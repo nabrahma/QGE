@@ -1,0 +1,353 @@
+// The SDL3 GPU backend, Vulkan only, with a window or without one. gpu.c has checked every argument already.
+//
+// "The window" (color.id 0) is always an RGBA8 texture of our own. gpu_end copies it to the swapchain, which SDL keeps in a
+// linear format. So a screenshot is what the player saw, and frames are the same with and without a window.
+#include "gpu/gpu_backend.h"
+#include <SDL3/SDL.h>
+#include <string.h>
+
+enum {
+    STAGING_BYTES = 8 << 20,        // one transfer buffer; SDL cycles it when it is full or a new frame starts
+    FRAMES_IN_FLIGHT = 2,           // SDL's own limit with a window
+};
+
+typedef struct { SDL_GPUGraphicsPipeline *pipe; uint64_t hash; } Pipeline;   // hash of both .spv files
+
+static struct {
+    SDL_GPUDevice *device;
+    SDL_Window *window;
+    SDL_GPUSampler *sampler;
+    SDL_GPUBuffer *buffers[MAX_BUFFERS + 1];
+    SDL_GPUTexture *textures[MAX_TEXTURES + 1];     // 0 is the window's texture
+    Pipeline pipelines[MAX_PIPELINES + 1];
+    uint32_t frame_w, frame_h;                      // of textures[0]
+
+    SDL_GPUTransferBuffer *staging, *download;
+    size_t staged, download_bytes;
+
+    SDL_GPUCommandBuffer *commands;                 // of the current frame, or of one upload while loading
+    SDL_GPUCopyPass *copy;
+    SDL_GPURenderPass *pass;
+    SDL_GPUTexture *swapchain;
+    bool in_frame;
+    SDL_GPUFence *fences[FRAMES_IN_FLIGHT];         // offscreen only: there is no swapchain to wait for
+    uint32_t frame;
+    char folder[512], device_name[128];
+} s;
+
+static bool failed(const char *what) {
+    gpu_fail("%s: %s", what, SDL_GetError());
+    return false;
+}
+
+static SDL_PropertiesID named(const char *property, const char *name) {   // validation messages show these names
+    SDL_PropertiesID properties = SDL_CreateProperties();
+    SDL_SetStringProperty(properties, property, name);
+    return properties;
+}
+
+// ---- loading ----
+static bool open_device(void) {
+    if (!s.window && !SDL_WasInit(SDL_INIT_VIDEO)) SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "offscreen");
+    bool video = SDL_InitSubSystem(SDL_INIT_VIDEO);
+    SDL_ResetHint(SDL_HINT_VIDEO_DRIVER);
+    if (!video) return failed("SDL video");
+    const char *layers = SDL_getenv("VK_INSTANCE_LAYERS");       // whoever asks for Vulkan's checks gets SDL's too
+    s.device = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV, layers && *layers, "vulkan");
+    if (!s.device) return failed("no Vulkan device");
+    // The default swapchain is linear 8-bit colour with vsync. Both always exist, so there is nothing to fall back to.
+    if (s.window && !SDL_ClaimWindowForGPUDevice(s.device, s.window)) return failed("no swapchain for the window");
+    s.sampler = SDL_CreateGPUSampler(s.device, &(SDL_GPUSamplerCreateInfo){
+        .min_filter = SDL_GPU_FILTER_LINEAR, .mag_filter = SDL_GPU_FILTER_LINEAR, .address_mode_u = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,
+        .address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE, .address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE});
+    s.staging = SDL_CreateGPUTransferBuffer(s.device, &(SDL_GPUTransferBufferCreateInfo){.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, .size = STAGING_BYTES});
+    return (s.sampler && s.staging) || failed("GPU memory");
+}
+
+bool sdl_init(void *window, const char *shader_folder) {
+    memset(&s, 0, sizeof s);
+    s.window = window;
+    if (SDL_strlcpy(s.folder, shader_folder, sizeof s.folder) >= sizeof s.folder) {
+        gpu_fail("the shader folder's path is too long");
+        return false;
+    }
+    if (!open_device()) {
+        sdl_shutdown();
+        return false;
+    }
+    SDL_strlcpy(s.device_name, SDL_GetStringProperty(SDL_GetGPUDeviceProperties(s.device), SDL_PROP_GPU_DEVICE_NAME_STRING, "unknown"), sizeof s.device_name);
+    return true;
+}
+
+void sdl_shutdown(void) {
+    if (s.device) {
+        SDL_WaitForGPUIdle(s.device);
+        for (int i = 0; i < FRAMES_IN_FLIGHT; i++) SDL_ReleaseGPUFence(s.device, s.fences[i]);
+        for (int i = 0; i <= MAX_PIPELINES; i++) SDL_ReleaseGPUGraphicsPipeline(s.device, s.pipelines[i].pipe);
+        for (int i = 0; i <= MAX_TEXTURES; i++) SDL_ReleaseGPUTexture(s.device, s.textures[i]);
+        for (int i = 0; i <= MAX_BUFFERS; i++) SDL_ReleaseGPUBuffer(s.device, s.buffers[i]);
+        SDL_ReleaseGPUTransferBuffer(s.device, s.staging);
+        SDL_ReleaseGPUTransferBuffer(s.device, s.download);
+        SDL_ReleaseGPUSampler(s.device, s.sampler);
+        if (s.window) SDL_ReleaseWindowFromGPUDevice(s.device, s.window);
+        SDL_DestroyGPUDevice(s.device);
+    }
+    SDL_QuitSubSystem(SDL_INIT_VIDEO);
+    memset(&s, 0, sizeof s);
+}
+
+const char *sdl_device_name(void) { return s.device_name; }
+
+bool sdl_buffer(uint32_t id, size_t bytes, const char *name) {
+    SDL_PropertiesID properties = named(SDL_PROP_GPU_BUFFER_CREATE_NAME_STRING, name);
+    s.buffers[id] = SDL_CreateGPUBuffer(s.device, &(SDL_GPUBufferCreateInfo){
+        .usage = SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ, .size = (Uint32)bytes, .props = properties});
+    SDL_DestroyProperties(properties);
+    return s.buffers[id] || failed(name);
+}
+
+bool sdl_texture(uint32_t id, uint32_t w, uint32_t h, uint32_t layers, GpuFormat format, bool target, const char *name) {
+    SDL_PropertiesID properties = named(SDL_PROP_GPU_TEXTURE_CREATE_NAME_STRING, name);
+    s.textures[id] = SDL_CreateGPUTexture(s.device, &(SDL_GPUTextureCreateInfo){
+        .type = SDL_GPU_TEXTURETYPE_2D_ARRAY,
+        .format = format == GPU_R8 ? SDL_GPU_TEXTUREFORMAT_R8_UNORM : SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
+        .usage = SDL_GPU_TEXTUREUSAGE_SAMPLER | (target ? SDL_GPU_TEXTUREUSAGE_COLOR_TARGET : 0u),
+        .width = w, .height = h, .layer_count_or_depth = layers, .num_levels = 1, .props = properties});
+    SDL_DestroyProperties(properties);
+    return s.textures[id] || failed(name);
+}
+
+// ---- pipelines ----
+// Drivers crash on broken SPIR-V. The build runs spirv-val on every file; this catches the rest: a file that is half written,
+// or not a shader at all. The words must form whole instructions, and one of them must be the entry point.
+static bool spirv_complete(const uint32_t *words, size_t bytes, uint32_t stage, const char *entry) {
+    size_t count = bytes / 4, entry_words = strlen(entry) / 4 + 1;
+    if (bytes % 4 != 0 || count < 5 || words[0] != 0x07230203u) return false;
+    bool found = false;
+    for (size_t at = 5; at < count;) {
+        size_t length = words[at] >> 16;
+        if (length == 0 || length > count - at) return false;
+        bool entry_point = (words[at] & 0xFFFF) == 15 && length >= 3 + entry_words && words[at + 1] == stage;   // OpEntryPoint stage id name
+        found |= entry_point && strncmp((const char *)&words[at + 3], entry, entry_words * 4) == 0;
+        at += length;
+    }
+    return found;
+}
+
+typedef struct { void *code; size_t bytes; char path[600]; } ShaderFile;
+
+static bool load_shader(ShaderFile *file, const char *name, const char *extension, uint32_t stage, const char *entry) {
+    SDL_snprintf(file->path, sizeof file->path, "%s/%s.%s.spv", s.folder, name, extension);
+    file->code = SDL_LoadFile(file->path, &file->bytes);
+    if (!file->code) return failed("shader");
+    if (spirv_complete(file->code, file->bytes, stage, entry)) return true;
+    gpu_fail("%s is not a complete SPIR-V shader with the entry point %s", file->path, entry);
+    return false;
+}
+
+static SDL_GPUShader *make_shader(const ShaderFile *file, const PipelineInfo *info, SDL_GPUShaderStage stage, const char *entry) {
+    SDL_GPUShader *shader = SDL_CreateGPUShader(s.device, &(SDL_GPUShaderCreateInfo){
+        .code = file->code, .code_size = file->bytes, .entrypoint = entry, .format = SDL_GPU_SHADERFORMAT_SPIRV, .stage = stage,
+        .num_samplers = stage == SDL_GPU_SHADERSTAGE_FRAGMENT ? info->textures : 0, .num_storage_buffers = info->buffers, .num_uniform_buffers = 1});
+    if (!shader) failed(file->path);
+    return shader;
+}
+
+static SDL_GPUGraphicsPipeline *make_pipeline(const ShaderFile *vertex, const ShaderFile *fragment, const PipelineInfo *info) {
+    SDL_GPUShader *vs = make_shader(vertex, info, SDL_GPU_SHADERSTAGE_VERTEX, "vs_main");
+    SDL_GPUShader *fs = make_shader(fragment, info, SDL_GPU_SHADERSTAGE_FRAGMENT, "fs_main");
+    SDL_GPUGraphicsPipeline *pipe = NULL;
+    if (vs && fs) {
+        SDL_GPUColorTargetDescription target = {.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, .blend_state = {.enable_blend = true,
+            .src_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE, .dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA, .color_blend_op = SDL_GPU_BLENDOP_ADD,
+            .src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE, .dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA, .alpha_blend_op = SDL_GPU_BLENDOP_ADD}};
+        pipe = SDL_CreateGPUGraphicsPipeline(s.device, &(SDL_GPUGraphicsPipelineCreateInfo){.vertex_shader = vs, .fragment_shader = fs,
+            .primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLESTRIP, .target_info = {.color_target_descriptions = &target, .num_color_targets = 1}});
+        if (!pipe) failed(info->name);
+    }
+    SDL_ReleaseGPUShader(s.device, vs);
+    SDL_ReleaseGPUShader(s.device, fs);
+    return pipe;
+}
+
+bool sdl_reload(uint32_t id, const PipelineInfo *info) {
+    ShaderFile vertex = {0}, fragment = {0};
+    Pipeline made = {0};
+    if (load_shader(&vertex, info->name, "vert", 0, "vs_main") && load_shader(&fragment, info->name, "frag", 4, "fs_main")) {
+        made.hash = hash_bytes(hash_bytes(HASH_START, vertex.code, vertex.bytes), fragment.code, fragment.bytes);
+        if (made.hash != s.pipelines[id].hash) made.pipe = make_pipeline(&vertex, &fragment, info);
+    }
+    SDL_free(vertex.code);
+    SDL_free(fragment.code);
+    if (!made.pipe) return false;
+    SDL_ReleaseGPUGraphicsPipeline(s.device, s.pipelines[id].pipe);      // SDL frees it when no frame uses it any more
+    s.pipelines[id] = made;
+    return true;
+}
+
+bool sdl_pipeline(uint32_t id, const PipelineInfo *info) { return sdl_reload(id, info); }
+
+// ---- uploads ----
+static bool begin_copy(void) {
+    if (!s.commands) s.commands = SDL_AcquireGPUCommandBuffer(s.device);
+    if (s.commands && !s.copy) s.copy = SDL_BeginGPUCopyPass(s.commands);
+    return s.copy || failed("upload");
+}
+
+static void end_copy(void) {
+    if (s.copy) SDL_EndGPUCopyPass(s.copy);
+    s.copy = NULL;
+}
+
+static void end_upload(void) {
+    if (s.in_frame) return;                         // the frame submits it
+    end_copy();
+    if (s.commands && !SDL_SubmitGPUCommandBuffer(s.commands)) failed("upload");
+    s.commands = NULL;
+}
+
+// Copies bytes into the staging buffer and returns their offset there. A full buffer is swapped for a fresh one by SDL.
+static uint32_t stage(const void *src, size_t bytes) {
+    size_t at = (s.staged + 15) & ~(size_t)15;
+    if (at + bytes > STAGING_BYTES) at = 0;
+    uint8_t *mapped = SDL_MapGPUTransferBuffer(s.device, s.staging, at == 0);
+    if (mapped) memcpy(mapped + at, src, bytes);
+    else failed("upload");
+    SDL_UnmapGPUTransferBuffer(s.device, s.staging);
+    s.staged = at + bytes;
+    return (uint32_t)at;
+}
+
+void sdl_upload(uint32_t id, size_t offset, const void *src, size_t bytes) {
+    if (!begin_copy()) return;
+    for (size_t done = 0; done < bytes;) {
+        size_t part = SDL_min(bytes - done, (size_t)STAGING_BYTES);
+        uint32_t at = stage((const uint8_t *)src + done, part);
+        // The target is not cycled: a fresh one would lose what this upload leaves alone. SDL orders the copy after the last frame.
+        SDL_UploadToGPUBuffer(s.copy, &(SDL_GPUTransferBufferLocation){.transfer_buffer = s.staging, .offset = at},
+                              &(SDL_GPUBufferRegion){.buffer = s.buffers[id], .offset = (Uint32)(offset + done), .size = (Uint32)part}, false);
+        done += part;
+    }
+    end_upload();
+}
+
+void sdl_upload_texture(uint32_t id, uint32_t layer, uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t texel_bytes, const void *pixels) {
+    if (!begin_copy()) return;
+    size_t row = (size_t)w * texel_bytes;
+    for (uint32_t done = 0; done < h;) {
+        uint32_t rows = SDL_min(h - done, (uint32_t)(STAGING_BYTES / row));
+        uint32_t at = stage((const uint8_t *)pixels + done * row, rows * row);
+        SDL_UploadToGPUTexture(s.copy, &(SDL_GPUTextureTransferInfo){.transfer_buffer = s.staging, .offset = at},
+                               &(SDL_GPUTextureRegion){.texture = s.textures[id], .layer = layer, .x = x, .y = y + done, .w = w, .h = rows, .d = 1}, false);
+        done += rows;
+    }
+    end_upload();
+}
+
+// ---- frames ----
+static bool frame_texture(uint32_t w, uint32_t h) {
+    if (s.textures[0] && s.frame_w == w && s.frame_h == h) return true;
+    SDL_ReleaseGPUTexture(s.device, s.textures[0]);
+    s.frame_w = w;
+    s.frame_h = h;
+    return sdl_texture(0, w, h, 1, GPU_RGBA8, true, "window");
+}
+
+bool sdl_begin(uint32_t *w, uint32_t *h) {
+    s.commands = SDL_AcquireGPUCommandBuffer(s.device);
+    if (!s.commands) return failed("begin");
+    if (s.window) {
+        bool ok = SDL_WaitAndAcquireGPUSwapchainTexture(s.commands, s.window, &s.swapchain, w, h);
+        if (!ok) failed("swapchain");
+        if (!ok || !s.swapchain) {                  // minimised or hidden: not an error
+            SDL_CancelGPUCommandBuffer(s.commands);
+            s.commands = NULL;
+            return false;
+        }
+    } else if (s.fences[s.frame % FRAMES_IN_FLIGHT]) {
+        SDL_GPUFence **oldest = &s.fences[s.frame % FRAMES_IN_FLIGHT];
+        SDL_WaitForGPUFences(s.device, true, oldest, 1);
+        SDL_ReleaseGPUFence(s.device, *oldest);
+        *oldest = NULL;
+    }
+    if (!frame_texture(*w, *h)) {
+        SDL_SubmitGPUCommandBuffer(s.commands);     // a command buffer with a swapchain texture cannot be cancelled
+        s.commands = NULL;
+        return false;
+    }
+    s.in_frame = true;
+    s.staged = STAGING_BYTES;                       // the first upload cycles the staging buffer
+    return true;
+}
+
+void sdl_pass_begin(const GpuPass *pass) {
+    end_copy();
+    s.pass = SDL_BeginGPURenderPass(s.commands, &(SDL_GPUColorTargetInfo){.texture = s.textures[pass->color.id],
+        .clear_color = {pass->clear[0], pass->clear[1], pass->clear[2], pass->clear[3]},
+        .load_op = pass->keep ? SDL_GPU_LOADOP_LOAD : SDL_GPU_LOADOP_CLEAR, .store_op = SDL_GPU_STOREOP_STORE}, 1, NULL);
+    if (!s.pass) failed("pass");
+}
+
+void sdl_draw(const GpuDraw *draw, const PipelineInfo *info, const void *constants, size_t bytes) {
+    if (!s.pass) return;
+    SDL_GPUBuffer *buffers[GPU_BINDINGS];
+    SDL_GPUTextureSamplerBinding textures[GPU_BINDINGS];
+    for (uint32_t i = 0; i < info->buffers; i++) buffers[i] = s.buffers[draw->buffers[i].id];
+    for (uint32_t i = 0; i < info->textures; i++) textures[i] = (SDL_GPUTextureSamplerBinding){.texture = s.textures[draw->textures[i].id], .sampler = s.sampler};
+    SDL_BindGPUGraphicsPipeline(s.pass, s.pipelines[draw->pipe.id].pipe);
+    if (info->buffers) {
+        SDL_BindGPUVertexStorageBuffers(s.pass, 0, buffers, info->buffers);
+        SDL_BindGPUFragmentStorageBuffers(s.pass, 0, buffers, info->buffers);
+    }
+    if (info->textures) SDL_BindGPUFragmentSamplers(s.pass, 0, textures, info->textures);
+    if (bytes) {
+        SDL_PushGPUVertexUniformData(s.commands, 0, constants, (Uint32)bytes);
+        SDL_PushGPUFragmentUniformData(s.commands, 0, constants, (Uint32)bytes);
+    }
+    SDL_DrawGPUPrimitives(s.pass, draw->vertex_count, draw->instance_count, 0, draw->first_instance);
+}
+
+void sdl_pass_end(void) {
+    if (s.pass) SDL_EndGPURenderPass(s.pass);
+    s.pass = NULL;
+}
+
+void sdl_end(void) {
+    end_copy();
+    bool ok;
+    if (s.window) {
+        SDL_BlitGPUTexture(s.commands, &(SDL_GPUBlitInfo){.source = {.texture = s.textures[0], .w = s.frame_w, .h = s.frame_h},
+            .destination = {.texture = s.swapchain, .w = s.frame_w, .h = s.frame_h}, .load_op = SDL_GPU_LOADOP_DONT_CARE, .filter = SDL_GPU_FILTER_NEAREST});
+        ok = SDL_SubmitGPUCommandBuffer(s.commands);
+    } else {
+        SDL_GPUFence *fence = SDL_SubmitGPUCommandBufferAndAcquireFence(s.commands);
+        s.fences[s.frame % FRAMES_IN_FLIGHT] = fence;
+        ok = fence != NULL;
+    }
+    if (!ok) failed("submit");
+    s.commands = NULL;
+    s.swapchain = NULL;
+    s.in_frame = false;
+    s.frame++;
+}
+
+bool sdl_readback(uint32_t id, uint32_t w, uint32_t h, void *dst, size_t bytes) {
+    if (s.download_bytes < bytes) {
+        SDL_ReleaseGPUTransferBuffer(s.device, s.download);
+        s.download = SDL_CreateGPUTransferBuffer(s.device, &(SDL_GPUTransferBufferCreateInfo){.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD, .size = (Uint32)bytes});
+        s.download_bytes = s.download ? bytes : 0;
+    }
+    SDL_GPUCommandBuffer *commands = s.download ? SDL_AcquireGPUCommandBuffer(s.device) : NULL;
+    if (!commands) return failed("readback");
+    SDL_GPUCopyPass *copy = SDL_BeginGPUCopyPass(commands);
+    SDL_DownloadFromGPUTexture(copy, &(SDL_GPUTextureRegion){.texture = s.textures[id], .w = w, .h = h, .d = 1}, &(SDL_GPUTextureTransferInfo){.transfer_buffer = s.download});
+    SDL_EndGPUCopyPass(copy);
+    SDL_GPUFence *fence = SDL_SubmitGPUCommandBufferAndAcquireFence(commands);
+    bool ok = fence && SDL_WaitForGPUFences(s.device, true, &fence, 1);
+    SDL_ReleaseGPUFence(s.device, fence);
+    const void *mapped = ok ? SDL_MapGPUTransferBuffer(s.device, s.download, false) : NULL;
+    if (!mapped) return failed("readback");
+    memcpy(dst, mapped, bytes);
+    SDL_UnmapGPUTransferBuffer(s.device, s.download);
+    return true;
+}

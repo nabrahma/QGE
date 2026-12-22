@@ -1,0 +1,28 @@
+// Private to src/gpu. gpu.c checks every argument, keeps the tables and records the null backend's log.
+// gpu_sdl.c is the only file that talks to SDL. Ids start at 1 and index its tables.
+#ifndef QGE_GPU_BACKEND_H
+#define QGE_GPU_BACKEND_H
+#include "gpu/gpu.h"
+
+enum { GPU_BINDINGS = 6, MAX_BUFFERS = 32, MAX_TEXTURES = 32, MAX_PIPELINES = 8 };
+
+typedef struct { const char *name; uint32_t buffers, textures; } PipelineInfo;   // what the shader binds
+
+void gpu_fail(const char *format, ...) __attribute__((format(printf, 1, 2)));     // sets gpu_error
+
+bool     sdl_init(void *window, const char *shader_folder);                       // window NULL = offscreen
+void     sdl_shutdown(void);
+const char *sdl_device_name(void);
+bool     sdl_buffer(uint32_t id, size_t bytes, const char *name);
+bool     sdl_texture(uint32_t id, uint32_t w, uint32_t h, uint32_t layers, GpuFormat format, bool target, const char *name);
+bool     sdl_pipeline(uint32_t id, const PipelineInfo *info);
+bool     sdl_reload(uint32_t id, const PipelineInfo *info);                       // true if a new pipeline is in place
+bool     sdl_begin(uint32_t *w, uint32_t *h);                                     // offscreen: reads them
+void     sdl_upload(uint32_t id, size_t offset, const void *src, size_t bytes);
+void     sdl_upload_texture(uint32_t id, uint32_t layer, uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t texel_bytes, const void *pixels);
+void     sdl_pass_begin(const GpuPass *pass);
+void     sdl_draw(const GpuDraw *draw, const PipelineInfo *info, const void *constants, size_t bytes);
+void     sdl_pass_end(void);
+void     sdl_end(void);
+bool     sdl_readback(uint32_t id, uint32_t w, uint32_t h, void *dst, size_t bytes);
+#endif
