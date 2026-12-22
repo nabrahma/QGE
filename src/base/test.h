@@ -27,6 +27,7 @@ void test_check_eq(long long a, long long b, const char *file, int line, const c
 
 void test_digest(const char *name, unsigned long long digest);
 long long test_option(const char *name, long long fallback);   // --name=5 on the command line
+bool test_asserts(void (*mistake)(void));                      // true if the function stops at an assert; it must not own anything
 
 // Registers itself before main() runs, so a new test needs no list anywhere.
 #define TEST(name)                                                                                      \
