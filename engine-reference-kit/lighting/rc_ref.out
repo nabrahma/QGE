@@ -1,0 +1,44 @@
+[T1] brute vs asin(r/d)/pi, max rel err = 0.00036 PASS
+
+scene open: 1 disc light r=8, no occluder | ref: 4083 px x 8192 rays 0.35s, mean 0.0336
+config                             cas   rays/px texel/px RMSE/mean  p50 rel  p95 rel    sec
+n0=4 branch=4x t0=1 vanilla          6      24.0     6.00   0.1267   0.0226   0.1949   0.03
+n0=4 branch=4x t0=1 bilinear-fix     6      84.0     6.00   0.0749   0.0094   0.0579   0.10
+n0=4 branch=4x t0=2 vanilla          5      20.0     5.00   0.0911   0.0284   0.1234   0.03
+n0=4 branch=4x t0=2 bilinear-fix     5      68.0     5.00   0.1148   0.0139   0.0463   0.07
+n0=16 branch=4x t0=4 vanilla         5      80.0    17.00   0.0643   0.0106   0.1172   0.11
+n0=16 branch=4x t0=4 bilinear-fix    5     272.0    17.00   0.0263   0.0061   0.0266   0.29
+n0=8 branch=2x t0=2 vanilla          8      15.9     4.97   0.2220   0.1008   0.2294   0.02
+n0=8 branch=2x t0=2 bilinear-fix     8      63.6     4.97   0.1550   0.1173   0.2909   0.08
+n0=16 branch=2x t0=4 vanilla         7      31.8     8.88   0.1585   0.0766   0.3072   0.05
+n0=16 branch=2x t0=4 bilinear-fix    7     126.2     8.88   0.0563   0.0351   0.1007   0.15
+
+scene room: 3 lights (r 6..10), 4 occluders | ref: 3909 px x 8192 rays 1.55s, mean 0.0719
+config                             cas   rays/px texel/px RMSE/mean  p50 rel  p95 rel    sec
+n0=4 branch=4x t0=1 vanilla          6      24.0     6.00   0.1464   0.0361   0.1935   0.13
+n0=4 branch=4x t0=1 bilinear-fix     6      84.0     6.00   0.0978   0.0205   0.1153   0.39
+n0=4 branch=4x t0=2 vanilla          5      20.0     5.00   0.1135   0.0368   0.1565   0.10
+n0=4 branch=4x t0=2 bilinear-fix     5      68.0     5.00   0.0962   0.0198   0.0986   0.32
+n0=16 branch=4x t0=4 vanilla         5      80.0    17.00   0.0583   0.0179   0.1035   0.51
+n0=16 branch=4x t0=4 bilinear-fix    5     272.0    17.00   0.0323   0.0096   0.0515   1.21
+n0=8 branch=2x t0=2 vanilla          8      15.9     4.97   0.2172   0.1440   0.4441   0.09
+n0=8 branch=2x t0=2 bilinear-fix     8      63.6     4.97   0.1643   0.1257   0.3514   0.28
+n0=16 branch=2x t0=4 vanilla         7      31.8     8.88   0.1192   0.0830   0.2708   0.17
+n0=16 branch=2x t0=4 bilinear-fix    7     126.2     8.88   0.0670   0.0425   0.1799   0.56
+
+scene stress: 2 tiny lights r=1, 4 occluders | ref: 3949 px x 8192 rays 1.66s, mean 0.0482
+config                             cas   rays/px texel/px RMSE/mean  p50 rel  p95 rel    sec
+n0=4 branch=4x t0=1 vanilla          6      24.0     6.00   0.5488   0.1087   3.3625   0.12
+n0=4 branch=4x t0=1 bilinear-fix     6      84.0     6.00   0.2392   0.0724   3.9197   0.37
+n0=4 branch=4x t0=2 vanilla          5      20.0     5.00   0.5241   0.1816   1.9506   0.11
+n0=4 branch=4x t0=2 bilinear-fix     5      68.0     5.00   0.3795   0.1227   1.8384   0.34
+n0=16 branch=4x t0=4 vanilla         5      80.0    17.00   0.3757   0.0893   0.6603   0.41
+n0=16 branch=4x t0=4 bilinear-fix    5     272.0    17.00   0.2012   0.0574   1.1386   1.16
+n0=8 branch=2x t0=2 vanilla          8      15.9     4.97   0.5250   0.2722  24.6274   0.08
+n0=8 branch=2x t0=2 bilinear-fix     8      63.6     4.97   0.2920   0.1807  17.2623   0.29
+n0=16 branch=2x t0=4 vanilla         7      31.8     8.88   0.4420   0.2006   7.8760   0.16
+n0=16 branch=2x t0=4 bilinear-fix    7     126.2     8.88   0.2838   0.1429  10.0990   0.52
+
+[T2] |RC(lampA)+RC(lampB,C)-RC(all)| max = 2.98e-08 PASS
+[T3] bitwise repeatable: PASS
+total 13.4s

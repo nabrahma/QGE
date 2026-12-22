@@ -1,0 +1,36 @@
+== correctness
+T1 code-only change keeps state
+  ok   module_swap(&cur,&next,mem)==KEEP
+  ok   get_u32(&cur,mem,"frame")==20
+  ok   get_u32(&cur,mem,"gold")==100
+T2 swapped fields: sizeof is equal, layout hash differs
+  ok   next.api.mem_size==cur.api.mem_size
+  ok   next.api.layout_hash!=cur.api.layout_hash
+  note: size-only check would read gold=7 instead of 100
+  ok   module_swap(&cur,&next,mem)==MIGRATED
+  ok   get_u32(&cur,mem,"gold")==100
+  ok   get_u32(&cur,mem,"docs_stamped")==7
+T3 field added in the middle
+  ok   module_swap(&cur,&next,mem)==MIGRATED
+  ok   get_u32(&cur,mem,"frame")==20
+  ok   get_u32(&cur,mem,"combo")==0
+  ok   get_u32(&cur,mem,"gold")==100
+T4 truncated module is rejected, old code keeps running
+  ok   !module_load(&next,"./broken.so",4)
+  note: without the length check, dlopen of the same file kills the process with signal 7
+  ok   get_u32(&cur,mem,"frame")>20
+T5 string literal from an unloaded module is a dangling pointer
+  before: "game module build step"
+  after dlclose: child killed by signal 11
+  ok   WIFSIGNALED(st)
+ALL PASSED
+== edit-to-running latency, 21 runs each
+gcc -O0 -g small                   compile+link median 39.7 ms (min 37.5, max 47.1) | copy+dlopen+dlsym median 0.136 ms | swap+dlclose median 0.035 ms
+clang -O0 -g small                 compile+link median 65.7 ms (min 57.1, max 72.9) | copy+dlopen+dlsym median 0.170 ms | swap+dlclose median 0.039 ms
+tcc -g small                       compile+link median 4.3 ms (min 3.8, max 4.7) | copy+dlopen+dlsym median 0.091 ms | swap+dlclose median 0.070 ms
+gcc -O0 -g 11k lines               compile+link median 1219.4 ms (min 1082.6, max 1442.7) | copy+dlopen+dlsym median 0.498 ms | swap+dlclose median 0.101 ms
+gcc -O0 -g 11k, mold               compile+link median 1336.6 ms (min 1096.5, max 1916.6) | copy+dlopen+dlsym median 0.462 ms | swap+dlclose median 0.109 ms
+clang -O0 -g 11k lines             compile+link median 571.1 ms (min 516.3, max 940.0) | copy+dlopen+dlsym median 0.503 ms | swap+dlclose median 0.115 ms
+tcc -g 11k lines                   compile+link median 13.3 ms (min 11.4, max 18.7) | copy+dlopen+dlsym median 0.412 ms | swap+dlclose median 0.132 ms
+gcc -O2 11k lines                  compile+link median 8383.5 ms (min 7647.3, max 10185.2) | copy+dlopen+dlsym median 0.257 ms | swap+dlclose median 0.063 ms
+clang -O2 11k lines                compile+link median 5084.4 ms (min 4628.2, max 5376.4) | copy+dlopen+dlsym median 0.300 ms | swap+dlclose median 0.055 ms

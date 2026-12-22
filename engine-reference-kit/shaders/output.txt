@@ -1,0 +1,7 @@
+Own measurement, 2-core VM, Intel Xeon 2.10GHz, Ubuntu 24.04. 21 runs, median. Same sprite/MSDF/tile-light logic in HLSL (Slang) and GLSL.
+Slang 2026.12 (libslang from the slangpy 0.43.1 PyPI wheel), in process: createGlobalSession 197.5 ms once; VS+PS to SPIR-V 71.3 ms at opt none, 73.5 ms at opt default
+glslangValidator 15.1.0, 2 process launches: 190.3 ms
+glslc (shaderc 2023.8, glslang 14.0.0), 2 process launches: -O0 184.4 ms, -O 186.8 ms
+Not like for like: Slang ran as a library with a warm global session, the other two paid process start twice.
+glslangValidator -D and glslc -x hlsl both REJECTED sprite.hlsl: no NonUniformResourceIndex overload.
+Build: g++ -O2 -std=c++17 -I<slang>/include t.cpp -o t <slangpy>/libslang-compiler.so.0.2026.12 -Wl,-rpath,<slangpy>

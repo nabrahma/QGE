@@ -1,0 +1,29 @@
+
+hard shadow, point lamp | round-trip max err 3.6e-07 PASS
+  haar keep  0.25% (   655) @16b coeff+8b index = 0.06 bpp  PSNR 43.4 dB  max err 0.158
+  haar keep  0.50% (  1310) @16b coeff+8b index = 0.12 bpp  PSNR 46.7 dB  max err 0.097
+  haar keep  1.00% (  2621) @16b coeff+8b index = 0.24 bpp  PSNR 50.1 dB  max err 0.059
+  haar keep  2.00% (  5242) @16b coeff+8b index = 0.48 bpp  PSNR 54.0 dB  max err 0.026
+  haar keep  5.00% ( 13107) @16b coeff+8b index = 1.20 bpp  PSNR 60.2 dB  max err 0.012
+  haar keep 10.00% ( 26217) @16b coeff+8b index = 2.40 bpp  PSNR 68.4 dB  max err 0.004
+  BC4-style 4x4 min/max, 3-bit idx         = 4.00 bpp  PSNR 64.4 dB  max err 0.015
+
+soft shadow, disc lamp r=12 | round-trip max err 3.6e-07 PASS
+  haar keep  0.25% (   655) @16b coeff+8b index = 0.06 bpp  PSNR 43.7 dB  max err 0.131
+  haar keep  0.50% (  1310) @16b coeff+8b index = 0.12 bpp  PSNR 47.1 dB  max err 0.085
+  haar keep  1.00% (  2623) @16b coeff+8b index = 0.24 bpp  PSNR 50.5 dB  max err 0.056
+  haar keep  2.00% (  5244) @16b coeff+8b index = 0.48 bpp  PSNR 54.3 dB  max err 0.020
+  haar keep  5.00% ( 13108) @16b coeff+8b index = 1.20 bpp  PSNR 60.3 dB  max err 0.009
+  haar keep 10.00% ( 26217) @16b coeff+8b index = 2.40 bpp  PSNR 67.8 dB  max err 0.004
+  BC4-style 4x4 min/max, 3-bit idx         = 4.00 bpp  PSNR 64.4 dB  max err 0.016
+
+hard shadow x noisy floor albedo | round-trip max err 4.8e-07 PASS
+  haar keep  0.25% (   655) @16b coeff+8b index = 0.06 bpp  PSNR 35.6 dB  max err 0.268
+  haar keep  0.50% (  1310) @16b coeff+8b index = 0.12 bpp  PSNR 36.7 dB  max err 0.217
+  haar keep  1.00% (  2621) @16b coeff+8b index = 0.24 bpp  PSNR 38.2 dB  max err 0.171
+  haar keep  2.00% (  5242) @16b coeff+8b index = 0.48 bpp  PSNR 40.5 dB  max err 0.109
+  haar keep  5.00% ( 13107) @16b coeff+8b index = 1.20 bpp  PSNR 45.2 dB  max err 0.049
+  haar keep 10.00% ( 26214) @16b coeff+8b index = 2.40 bpp  PSNR 50.5 dB  max err 0.025
+  BC4-style 4x4 min/max, 3-bit idx         = 4.00 bpp  PSNR 53.4 dB  max err 0.026
+
+per-texel point decode, full-depth 2D Haar: 1+3*log2(512) = 28 coefficient lookups (x4 for bilinear, unless cached); 8x8 local Haar: 10; BC: 1 fetch

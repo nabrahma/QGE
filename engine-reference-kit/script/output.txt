@@ -1,0 +1,30 @@
+== gcc -O2
+T1 replay: 100,000 ticks, twice, and against the golden hash
+  hash ea54688ca825d429
+T2 save at 50 points, load into a new host, continue 600 ticks
+T3 reload: new code runs, state stays, new fields get defaults
+T4 broken code: the old version keeps running and the error names the line
+T5 a tick that fails is undone completely
+T6 state accepts only what can be saved
+T7 nothing random or outside the game is reachable
+T8 pairs runs in sorted order and survives removal
+T9 drawing cannot change the state
+T10 damaged saves: every truncation and 200,000 random byte changes
+  no crash, 78296 still well formed
+T11 10,000 reloads during play: memory stays bounded, state hash unchanged
+T12 data hidden outside state is found by saving and reloading mid-run
+  counter in state: same result
+  counter in a file-level local: difference found
+timings
+  tick with undo snapshot  p50   13.4 us  p99   32.8 us  max  249.3 us  (1481 bytes of state)
+  draw, 17 calls           p50   13.4 us  p99   28.5 us
+  reload game.lua          p50   26.2 us  p99   51.4 us
+  tick, 300 moving items   p50  221.7 us  p99  300.5 us  max  968.5 us  (24024 bytes of state)
+ALL PASSED
+== gcc -O0
+ALL PASSED
+== clang -O3 -mavx2 -mfma
+ALL PASSED
+== gcc -O1 -g -fsanitize=address,undefined
+ALL PASSED
+SCRIPT CHECKS PASSED
