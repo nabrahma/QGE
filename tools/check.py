@@ -231,14 +231,12 @@ def unit_tests(folder, env=None):
 
 
 def fast():
-    """Lints, builds, runs the unit tests."""
+    """Lints, builds, runs the unit tests. Those of src/sim record replays and play them back."""
     start = time.monotonic()
     lint()
     compiled = build(BUILD, need(CLANG_NAMES, 18))
     print("  clang build ok" + ("" if compiled else ", nothing to do"))
     unit_tests(BUILD)
-    if not (ROOT / "src/sim").exists():
-        print("  replay: none yet, M2 adds the first")
     took = time.monotonic() - start
     if not compiled and took > FAST_LIMIT_S:
         raise Fail(f"took {took:.1f} s with nothing to compile, the limit is {FAST_LIMIT_S} s")
@@ -292,9 +290,6 @@ def image_tests():
 def fuzz_parsers():
     """Runs every src/*/*_fuzz.c for 60 s, side by side. Seeds live in tests/corpus/<name>/."""
     parsers = sorted(path.stem for path in (ROOT / "src").glob("*/*_fuzz.c"))
-    if not parsers:
-        print("  fuzzing: no parsers yet, M2 adds the first")
-        return
     env = sanitizer_env(need(CLANG_NAMES, 18))
     print(f"  fuzzing {', '.join(parsers)} for {FUZZ_S} s")
 
