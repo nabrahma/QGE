@@ -1,0 +1,445 @@
+"""The one entry point for building and testing QGE: ./check <command>, or check.cmd on Windows.
+
+Every command prints a one-line verdict last and exits with 0 only on success.
+PRD section 5 lists the commands.
+"""
+import sys
+
+if sys.version_info < (3, 10):
+    sys.exit("check: FAIL: Python 3.10 or newer is needed, this is " + sys.version.split()[0])
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import lint_includes
+
+ROOT = Path(__file__).resolve().parent.parent
+BUILD = ROOT / "build"
+WINDOWS = os.name == "nt"
+EXE = ".exe" if WINDOWS else ""
+
+FAST_LIMIT_S = 10       # PRD section 5, when there is nothing to compile
+RULES_LIMIT_S = 5       # PRD section 5, for playing the shift
+TEST_TIMEOUT_S = 300    # a hung test is a failure
+FUZZ_S = 60             # per parser
+
+LUA_URL = "https://github.com/lua/lua"
+LUA_COMMIT = "7579fc9d7ed90240487251dfb69168f8e64e9294"  # v5.5.1, PRD section 4
+
+
+class Fail(Exception):
+    """An expected failure. The message becomes the verdict."""
+
+
+def run(command, what, timeout=600, env=None, cwd=None):
+    """Runs a program and returns its output. A failure prints that output and stops the check."""
+    command = [str(part) for part in command]
+    try:
+        done = subprocess.run(command, cwd=cwd or ROOT, env=env, timeout=timeout, stdin=subprocess.DEVNULL,
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
+    except subprocess.TimeoutExpired as late:
+        output = late.stdout or ""
+        print(output if isinstance(output, str) else output.decode("utf-8", "replace"))
+        raise Fail(f"{what}: still running after {timeout} s, stopped")
+    if done.returncode != 0:
+        print(done.stdout.rstrip())
+        raise Fail(f"{what} (exit code {done.returncode})")
+    return done.stdout
+
+
+# ---- tools ----------------------------------------------------------------------------------------
+
+def add_windows_tools_to_path():
+    """The LLVM installer leaves its folder out of PATH, and CMake looks there for llvm-rc and llvm-mt too."""
+    folders = [Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "LLVM/bin"]
+    if os.environ.get("VULKAN_SDK"):
+        folders.append(Path(os.environ["VULKAN_SDK"]) / "Bin")
+    sdks = Path("C:/VulkanSDK").glob("*/Bin")
+    folders += sorted(sdks, key=lambda p: [int(n) for n in re.findall(r"\d+", p.parent.name)], reverse=True)
+    os.environ["PATH"] = os.pathsep.join([str(folder) for folder in folders if folder.is_dir()] + [os.environ["PATH"]])
+
+
+def find(names, min_version=0):
+    """The first of these programs that is new enough, as (path, version). (None, best version seen) if there is none."""
+    seen = None
+    for name in names:
+        path = shutil.which(name)
+        if not path:
+            continue
+        try:
+            text = subprocess.run([path, "--version"], capture_output=True, text=True, errors="replace", timeout=30).stdout
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        match = re.search(r"\d+(\.\d+)+", text)
+        seen = match.group() if match else "unknown version"
+        if min_version == 0 or (match and int(seen.split(".")[0]) >= min_version):
+            return path, seen
+    return None, seen
+
+
+CLANG_NAMES = ["clang"] + [f"clang-{n}" for n in range(30, 17, -1)]
+GCC_NAMES = ["gcc"] + [f"gcc-{n}" for n in range(20, 12, -1)]
+
+
+def need(names, min_version=0):
+    path, seen = find(names, min_version)
+    if path:
+        return path
+    wanted = names[0] + (f" {min_version} or newer" if min_version else "")
+    raise Fail(f"{wanted} not found" + (f", only {seen}" if seen else "") + ". Run ./check setup")
+
+
+def symbolizer(clang):
+    """The program that puts file names and lines into sanitizer reports. It sits next to the real clang."""
+    return Path(os.path.realpath(clang)).with_name("llvm-symbolizer" + EXE)
+
+
+def setup():
+    """Verifies the tools and prints how to install what is missing."""
+    clang, _ = find(CLANG_NAMES, 18)
+    wanted = [  # name, program names, lowest major version, winget id
+        ("clang 18+", CLANG_NAMES, 18, "LLVM.LLVM"),
+        ("cmake", ["cmake"], 0, "Kitware.CMake"),
+        ("ninja", ["ninja"], 0, "Ninja-build.Ninja"),
+        ("git", ["git"], 0, "Git.Git"),
+        ("glslc", ["glslc"], 0, "KhronosGroup.VulkanSDK"),
+        ("spirv-val", ["spirv-val"], 0, "KhronosGroup.VulkanSDK"),
+    ]
+    if not WINDOWS:
+        wanted.insert(1, ("gcc 13+", GCC_NAMES, 13, ""))
+    missing = []
+    print(f"  ok       {'python 3.10+':<14}{sys.version.split()[0]:<12}{sys.executable}")
+    for label, names, version, package in wanted:
+        path, seen = find(names, version)
+        print(f"  {'ok' if path else 'MISSING':<9}{label:<14}{seen or '':<12}{path or ''}")
+        if not path:
+            missing.append((label, package))
+
+    if clang:  # a compiler that cannot link is no use: on Windows that means no Visual Studio Build Tools
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "t.c"
+            source.write_text("#include <stdio.h>\nint main(void) { puts(\"ok\"); return 0; }\n")
+            built = subprocess.run([clang, "-fsanitize=address,undefined", source, "-o", Path(folder) / ("t" + EXE)],
+                                   capture_output=True, text=True, errors="replace")
+        print(f"  {'ok' if built.returncode == 0 else 'MISSING':<9}clang can link a program with sanitizers")
+        if built.returncode != 0:
+            print("    " + "\n    ".join(built.stderr.strip().splitlines()[-3:]))
+            missing.append(("C libraries", "Microsoft.VisualStudio.2022.BuildTools"))
+        if not symbolizer(clang).is_file():
+            print("  MISSING  llvm-symbolizer, so crash reports would have no line numbers")
+            missing.append(("llvm-symbolizer", "LLVM.LLVM"))
+
+    if missing:
+        print("\nTo install what is missing:")
+        if WINDOWS:
+            for package in dict.fromkeys(package for _, package in missing):
+                print(f"  winget install --id {package} --exact")
+            print("  (Build Tools also need the \"Desktop development with C++\" workload)")
+        else:
+            print("  sudo apt install clang-18 libclang-rt-18-dev llvm-18 gcc cmake ninja-build git glslc spirv-tools")
+        raise Fail("missing: " + ", ".join(label for label, _ in missing))
+
+
+# ---- steps ----------------------------------------------------------------------------------------
+
+def lint():
+    errors = lint_includes.lint(ROOT / "src")
+    if errors:
+        print("\n".join(errors))
+        raise Fail(f"include rules broken in {len(errors)} place{'s' * (len(errors) > 1)}")
+    print("  includes ok")
+
+
+def build(folder, compiler, *options):
+    """Configures if needed, then builds. Returns False when everything was already up to date."""
+    cmake = need(["cmake"])
+    ninja = need(["ninja"])
+    settings = json.dumps([str(ROOT), str(compiler), cmake, ninja, options])
+    stamp = folder / "check-settings.json"
+    if not stamp.is_file() or stamp.read_text(encoding="utf-8") != settings:
+        if (folder / "CMakeCache.txt").is_file():  # made by another compiler, or by WSL in the same folder
+            shutil.rmtree(folder)
+        run([cmake, "-S", ROOT, "-B", folder, "-G", "Ninja", f"-DCMAKE_MAKE_PROGRAM={ninja}",
+             f"-DCMAKE_C_COMPILER={compiler}", *options], "cmake configure failed")
+        stamp.write_text(settings, encoding="utf-8")
+    output = run([cmake, "--build", folder], "build failed")
+    return "no work to do" not in output
+
+
+def unit_tests(folder, env=None):
+    output = run([folder / ("engine_tests" + EXE)], "unit tests failed", TEST_TIMEOUT_S, env)
+    print("  " + output.strip().splitlines()[-1])
+
+
+def fast():
+    """Lints, builds, runs the unit tests."""
+    start = time.monotonic()
+    lint()
+    compiled = build(BUILD, need(CLANG_NAMES, 18))
+    print("  clang build ok" + ("" if compiled else ", nothing to do"))
+    unit_tests(BUILD)
+    if not (ROOT / "src/sim").exists():
+        print("  replay: none yet, M2 adds the first")
+    took = time.monotonic() - start
+    if not compiled and took > FAST_LIMIT_S:
+        raise Fail(f"took {took:.1f} s with nothing to compile, the limit is {FAST_LIMIT_S} s")
+
+
+def gcc_build():
+    build(BUILD / "gcc", need(GCC_NAMES, 13))
+    print("  gcc build ok")
+    unit_tests(BUILD / "gcc")
+
+
+def sanitizer_env(clang):
+    # Named outright, because Ubuntu's clang does not find it through PATH.
+    env = dict(os.environ, UBSAN_OPTIONS="print_stacktrace=1", ASAN_SYMBOLIZER_PATH=str(symbolizer(clang)))
+    if WINDOWS:  # the sanitizer library is a DLL that no installer puts in PATH
+        resources = run([clang, "-print-resource-dir"], "clang -print-resource-dir failed").strip()
+        env["PATH"] = str(Path(resources) / "lib/windows") + os.pathsep + env["PATH"]
+    return env
+
+
+def sanitizers():
+    clang = need(CLANG_NAMES, 18)
+    fuzz = [] if WINDOWS else ["-DQGE_FUZZ=ON"]
+    build(BUILD / "sanitize", clang, "-DQGE_SANITIZE=ON", *fuzz)
+    print("  sanitizer build ok")
+    unit_tests(BUILD / "sanitize", sanitizer_env(clang))
+
+
+def image_tests():
+    if (ROOT / "src/gpu").exists():  # an untested module must not look tested
+        raise Fail("src/gpu exists but its lavapipe image tests are not part of ./check full yet (M5 adds them here)")
+    print("  image tests: none yet, M5 adds them")
+
+
+def fuzz_parsers():
+    """Runs every src/*/*_fuzz.c for 60 s, side by side. Seeds live in tests/corpus/<name>/."""
+    parsers = sorted(path.stem for path in (ROOT / "src").glob("*/*_fuzz.c"))
+    if not parsers:
+        print("  fuzzing: no parsers yet, M2 adds the first")
+        return
+    env = sanitizer_env(need(CLANG_NAMES, 18))
+    print(f"  fuzzing {', '.join(parsers)} for {FUZZ_S} s")
+
+    def one(name):
+        found = BUILD / "sanitize/corpus" / name  # new inputs go here and never into tests/
+        found.mkdir(parents=True, exist_ok=True)
+        seeds = ROOT / "tests/corpus" / name
+        run([BUILD / "sanitize" / name, found, *([seeds] if seeds.is_dir() else []), f"-max_total_time={FUZZ_S}",
+             f"-artifact_prefix={BUILD}/{name}-"], f"{name} found a bad input", FUZZ_S + 60, env)
+
+    with ThreadPoolExecutor(max_workers=max(1, (os.cpu_count() or 2) // 2)) as pool:
+        list(pool.map(one, parsers))
+    print("  fuzzing clean")
+
+
+def full():
+    """Everything that needs no person and no real GPU. Linux only."""
+    if WINDOWS:
+        raise Fail("full needs Linux. Run it in WSL2 or let CI run it")
+    fast()
+    gcc_build()
+    sanitizers()
+    image_tests()
+    fuzz_parsers()
+
+
+# ---- game rules -----------------------------------------------------------------------------------
+
+def rules():
+    """Plays game/ against the fake engine, with the pinned Lua."""
+    source = ROOT / ".deps/lua"
+    git = need(["git"])
+    if not (source / "onelua.c").is_file():
+        print("  downloading Lua 5.5.1")
+        source.mkdir(parents=True, exist_ok=True)
+        run([git, "init", "-q"], "git init failed", cwd=source)
+        run([git, "-c", "core.autocrlf=false", "fetch", "-q", "--depth=1", LUA_URL, LUA_COMMIT], "Lua download failed", cwd=source)
+        run([git, "-c", "core.autocrlf=false", "checkout", "-q", "FETCH_HEAD"], "Lua checkout failed", cwd=source)
+    commit = run([git, "rev-parse", "HEAD"], "git rev-parse failed", cwd=source).strip()
+    if commit != LUA_COMMIT:
+        raise Fail(f".deps/lua is at {commit[:12]}, not at the pinned {LUA_COMMIT[:12]}. Delete .deps/lua and run this again")
+
+    lua = ROOT / ".deps" / f"lua-{LUA_COMMIT[:12]}-{sys.platform}{EXE}"
+    if not lua.is_file():
+        compiler = find(CLANG_NAMES, 18)[0] or need(GCC_NAMES, 13)
+        run([compiler, "-O2", "-std=c99", "-w", source / "onelua.c", "-o", lua, *([] if WINDOWS else ["-lm"])], "Lua build failed")
+    output = run([lua, ROOT / "engine-reference-kit/script/shift_test.lua", (ROOT / "game").as_posix()],
+                 "the shift in game/ does not play through", RULES_LIMIT_S)
+    print("  " + output.strip())
+
+
+# ---- selftest -------------------------------------------------------------------------------------
+
+FAILING_TEST = '''#include "base/test.h"
+TEST(planted_failing_test) {
+    volatile int one = 1;
+    CHECK(one + one == 3);
+}
+'''
+HEAP_OVERFLOW = '''#include "base/test.h"
+#include <stdlib.h>
+TEST(planted_heap_overflow) {
+    volatile int past_the_end = 16;
+    volatile char *bytes = malloc(16);
+    bytes[past_the_end] = 1;
+    free((void *)bytes);
+}
+'''
+INT_OVERFLOW = '''#include "base/test.h"
+#include <limits.h>
+TEST(planted_int_overflow) {
+    volatile int big = INT_MAX;
+    CHECK(big + 1 != 7);
+}
+'''
+BAD_PARSER = '''#include <stddef.h>
+#include <stdint.h>
+int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size);
+int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
+    if (size < 2 || data[0] != 'Q') return 0;
+    volatile uint8_t past_the_end = data[size];
+    (void)past_the_end;
+    return 0;
+}
+'''
+# On Linux the real `full` must catch the memory bugs. Windows has no `full`, so it runs that step alone.
+MEMORY_CHECK = "_sanitizers" if WINDOWS else "full"
+FAULTS = [  # name, command that must catch it, planted file, its text, what the report must contain
+    ("forbidden include", "fast", "src/base/planted.c", '#include "gpu/gpu.h"\n', ["src/base/planted.c:1: base may not include gpu"]),
+    ("failing test", "fast", "src/base/planted_test.c", FAILING_TEST, ["src/base/planted_test.c:4: failed: one + one == 3"]),
+    ("heap overflow", MEMORY_CHECK, "src/base/planted_test.c", HEAP_OVERFLOW, ["heap-buffer-overflow", "planted_test.c:6"]),
+    ("integer overflow", MEMORY_CHECK, "src/base/planted_test.c", INT_OVERFLOW, ["signed integer overflow", "planted_test.c:5"]),
+]
+if not WINDOWS:
+    FAULTS.append(("parser bug", "_fuzz", "src/base/planted_fuzz.c", BAD_PARSER, ["heap-buffer-overflow", "planted_fuzz.c:6"]))
+
+LINT_CASES = [  # including file, include line, allowed
+    ("src/sim/sim.c", '#include "base/base.h"', True),
+    ("src/sim/sim.c", '#include "sim/private.h"', True),
+    ("src/sim/sim.c", '#include <stdint.h>', True),
+    ("src/sim/sim.c", '// #include "gpu/gpu.h"', True),
+    ("src/sim/sim_test.c", '#include "base/test.h"', True),
+    ("src/sim/sim_test.c", '#include <stdio.h>', True),
+    ("src/desk/desk.c", '#include "script/qge_script.h"', True),
+    ("src/gpu/gpu.c", '#include <SDL3/SDL_gpu.h>', True),
+    ("src/main.c", '#include "platform/platform.h"', True),
+    ("src/sim/sim.c", '#include "platform/platform.h"', False),       # upwards
+    ("src/sim/sim.c", '  #  include   "../gpu/gpu.h" // why not', False),
+    ("src/sim/sim.c", '/* a */ #include "gpu/gpu.h"', False),
+    ("src/sim/sim.c", '#include <gpu/gpu.h>', False),
+    ("src/sim/sim.c", '#include GPU_HEADER', False),
+    ("src/sim/sim.c", '#include <time.h>', False),                     # clocks
+    ("src/sim/sim.c", '#include "base/test.h"', False),                # tests only
+    ("src/draw2d/draw2d.c", '#include "platform/platform.h"', False),  # rows are not transitive
+    ("src/draw2d/draw2d.c", '#include "gpu/gpu_vulkan.h"', False),     # private header
+    ("src/draw2d/draw2d.c", '#include <SDL3/SDL.h>', False),           # library of another module
+    ("src/text/text.c", '#include <vulkan/vulkan.h>', False),          # unknown library
+    ("src/light/light.c", '#include <stdint.h>', False),               # parked module
+]
+
+
+def lint_cases():
+    for file, line, allowed in LINT_CASES:
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / file
+            path.parent.mkdir(parents=True)
+            path.write_text(line + "\n", encoding="utf-8")
+            errors = lint_includes.lint(Path(folder) / "src")
+        if bool(errors) == allowed:
+            raise Fail(f"the include linter {'refuses' if allowed else 'allows'} {line!r} in {file}")
+    print(f"  ok       include linter, {len(LINT_CASES)} cases")
+
+
+def try_copy(command, planted=None, text=""):
+    """Runs one command in a temporary copy of the project, with a fault planted in it."""
+    with tempfile.TemporaryDirectory(prefix="qge-selftest-", ignore_cleanup_errors=True) as folder:
+        copy = Path(folder) / "qge"
+        for name in ("src", "tests", "tools"):
+            shutil.copytree(ROOT / name, copy / name, ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copy(ROOT / "CMakeLists.txt", copy)
+        if planted:
+            for parser in (copy / "src").glob("*/*_fuzz.c"):  # only the planted one, the real ones take a minute
+                parser.unlink()
+            (copy / planted).write_text(text, encoding="utf-8")
+        done = subprocess.run([sys.executable, copy / "tools/check.py", command], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", timeout=600)
+        return done.returncode, done.stdout.replace("\\", "/")  # clang on Windows prints backslashes
+
+
+def selftest():
+    """Plants known faults in temporary copies and proves that each one is caught."""
+    lint_cases()
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        # Without the faults the copy must pass. Otherwise "it failed" would prove nothing.
+        clean = {command: pool.submit(try_copy, command) for command in ("fast", "_sanitizers")}
+        faults = [(fault, pool.submit(try_copy, *fault[1:4])) for fault in FAULTS]
+        problems = []
+        for command, job in clean.items():
+            code, output = job.result()
+            print(f"  {'ok' if code == 0 else 'BROKEN':<9}no fault: {command.strip('_')} passes")
+            if code != 0:
+                problems.append("a clean copy fails")
+                print(output)
+        for (name, command, planted, _, expected), job in faults:
+            code, output = job.result()
+            caught = code != 0 and all(part in output for part in expected)
+            print(f"  {'caught' if caught else 'MISSED':<9}{name}, by {command.strip('_')}")
+            if caught:
+                shown = [line.strip() for line in output.splitlines() if any(part in line for part in expected)]
+                print("           " + shown[0][:150])
+            else:
+                problems.append(f"{name} was not caught")
+                print(output)
+    if problems:
+        raise Fail("; ".join(problems))
+
+
+# ---- commands -------------------------------------------------------------------------------------
+
+def later(module):
+    def command():
+        raise Fail(f"not built yet, {module} adds it")
+    return command
+
+
+COMMANDS = {
+    "setup": setup, "fast": fast, "full": full, "selftest": selftest, "rules": rules,
+    "script": later("M4"), "bless": later("M6"), "bench": later("M6"),
+    "cook": later("M8"), "cook_twice": later("M8"), "slice": later("M9"),
+}
+STEPS = {"_sanitizers": sanitizers, "_fuzz": lambda: (sanitizers(), fuzz_parsers())}  # single steps, for selftest
+
+
+def main():
+    name = sys.argv[1] if len(sys.argv) == 2 else ""
+    command = COMMANDS.get(name) or STEPS.get(name)
+    if not command:
+        print("usage: ./check " + " | ".join(COMMANDS))
+        return 2
+    if WINDOWS:  # a crashing test must exit, not wait behind an error window
+        import ctypes
+        ctypes.windll.kernel32.SetErrorMode(0x0001 | 0x0002)
+        add_windows_tools_to_path()
+    sys.stdout.reconfigure(line_buffering=True, errors="replace")
+    start = time.monotonic()
+    try:
+        command()
+    except Fail as failure:
+        print(f"check {name}: FAIL: {failure}")
+        return 1
+    print(f"check {name}: PASS in {time.monotonic() - start:.1f} s")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
