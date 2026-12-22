@@ -1,0 +1,84 @@
+// The test runner. Only *_test.c files include it; tests/main.c defines TEST_MAIN and provides main().
+//
+//   TEST(base_pool_reuses_slots) {
+//       CHECK(pool.count == 0);
+//       CHECK_EQ(pool_add(&pool), 1);      // whole numbers; prints both sides on failure
+//   }
+//
+// engine_tests [--filter=<part of a name>] [--list]
+#ifndef QGE_TEST_H
+#define QGE_TEST_H
+#include <stdbool.h>
+#include <stdio.h>
+#include <string.h>
+
+typedef struct TestCase {
+    const char *name;
+    void (*fn)(void);
+    struct TestCase *next;
+} TestCase;
+
+void test_register(TestCase *test);
+void test_check(bool ok, const char *file, int line, const char *text);
+void test_check_eq(long long a, long long b, const char *file, int line, const char *text);
+
+// Registers itself before main() runs, so a new test needs no list anywhere.
+#define TEST(name)                                                                                      \
+    static void name(void);                                                                             \
+    static TestCase name##_case = {#name, name, NULL};                                                  \
+    __attribute__((constructor)) static void name##_register(void) { test_register(&name##_case); }     \
+    static void name(void)
+
+// A failed check is reported and the test goes on.
+#define CHECK(condition) test_check((condition), __FILE__, __LINE__, #condition)
+#define CHECK_EQ(a, b) test_check_eq((long long)(a), (long long)(b), __FILE__, __LINE__, #a " == " #b)
+
+#ifdef TEST_MAIN
+enum { TEST_MAX_REPORTS = 10 };   // per test, so a check inside a long loop cannot flood the output
+static TestCase *test_first;
+static int test_failures;         // in the running test
+
+void test_register(TestCase *test) {   // sorted by name: the order must not depend on the linker
+    TestCase **at = &test_first;
+    while (*at && strcmp((*at)->name, test->name) < 0) at = &(*at)->next;
+    test->next = *at;
+    *at = test;
+}
+
+void test_check(bool ok, const char *file, int line, const char *text) {
+    if (ok) return;
+    if (test_failures++ < TEST_MAX_REPORTS) printf("%s:%d: failed: %s\n", file, line, text);
+}
+
+void test_check_eq(long long a, long long b, const char *file, int line, const char *text) {
+    if (a != b && test_failures < TEST_MAX_REPORTS) printf("  left %lld (0x%llx), right %lld (0x%llx)\n", a, (unsigned long long)a, b, (unsigned long long)b);
+    test_check(a == b, file, line, text);
+}
+
+int main(int argc, char **argv) {
+    const char *filter = "";
+    bool list = false;
+    for (int i = 1; i < argc; i++) {
+        if (strncmp(argv[i], "--filter=", 9) == 0) filter = argv[i] + 9;
+        else if (strcmp(argv[i], "--list") == 0) list = true;
+        else { printf("unknown argument %s\nusage: engine_tests [--filter=<part of a name>] [--list]\n", argv[i]); return 2; }
+    }
+    setvbuf(stdout, NULL, _IONBF, 0);   // the name of a test that crashes must reach the log
+    int ran = 0, failed = 0;
+    for (TestCase *t = test_first; t; t = t->next) {
+        if (!strstr(t->name, filter)) continue;
+        ran++;
+        if (list) { printf("%s\n", t->name); continue; }
+        printf("%s\n", t->name);
+        test_failures = 0;
+        t->fn();
+        if (test_failures) { failed++; printf("%s FAILED, %d failed checks\n", t->name, test_failures); }
+    }
+    if (ran == 0) { printf("no test matches \"%s\"\n", filter); return 1; }   // a typo in a filter is not a pass
+    if (list) return 0;
+    if (failed) printf("%d of %d tests FAILED\n", failed, ran);
+    else printf("%d tests passed\n", ran);
+    return failed ? 1 : 0;
+}
+#endif
+#endif
