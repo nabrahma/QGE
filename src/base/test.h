@@ -5,11 +5,14 @@
 //       CHECK_EQ(pool_add(&pool), 1);      // whole numbers; prints both sides on failure
 //   }
 //
-// engine_tests [--filter=<part of a name>] [--list]
+// A test that must give the same result on every compiler calls test_digest; ./check full compares them.
+//
+// engine_tests [--filter=<part of a name>] [--list] [--<option>=<number>]
 #ifndef QGE_TEST_H
 #define QGE_TEST_H
 #include <stdbool.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 typedef struct TestCase {
@@ -21,6 +24,9 @@ typedef struct TestCase {
 void test_register(TestCase *test);
 void test_check(bool ok, const char *file, int line, const char *text);
 void test_check_eq(long long a, long long b, const char *file, int line, const char *text);
+
+void test_digest(const char *name, unsigned long long digest);
+long long test_option(const char *name, long long fallback);   // --name=5 on the command line
 
 // Registers itself before main() runs, so a new test needs no list anywhere.
 #define TEST(name)                                                                                      \
@@ -55,13 +61,26 @@ void test_check_eq(long long a, long long b, const char *file, int line, const c
     test_check(a == b, file, line, text);
 }
 
+void test_digest(const char *name, unsigned long long digest) { printf("digest %s %016llx\n", name, digest); }
+
+static int test_argc;
+static char **test_argv;
+long long test_option(const char *name, long long fallback) {
+    size_t n = strlen(name);
+    for (int i = 1; i < test_argc; i++)
+        if (strncmp((test_argv[i] + 2), name, n) == 0 && (test_argv[i] + 2)[n] == '=') return atoll((test_argv[i] + 2) + n + 1);
+    return fallback;
+}
+
 int main(int argc, char **argv) {
+    test_argc = argc;
+    test_argv = argv;
     const char *filter = "";
     bool list = false;
     for (int i = 1; i < argc; i++) {
         if (strncmp(argv[i], "--filter=", 9) == 0) filter = argv[i] + 9;
         else if (strcmp(argv[i], "--list") == 0) list = true;
-        else { printf("unknown argument %s\nusage: engine_tests [--filter=<part of a name>] [--list]\n", argv[i]); return 2; }
+        else if (strncmp(argv[i], "--", 2) != 0 || !strchr(argv[i], '=')) { printf("unknown argument %s\n", argv[i]); return 2; }
     }
     setvbuf(stdout, NULL, _IONBF, 0);   // the name of a test that crashes must reach the log
     int ran = 0, failed = 0;
