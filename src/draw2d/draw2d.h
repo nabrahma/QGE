@@ -1,0 +1,64 @@
+// Everything on the desk as one array of instances in painter's order, drawn with one instanced call.
+// draw2d_raster is the slow CPU reference for shaders/desk.hlsl.
+#ifndef QGE_DRAW2D_H
+#define QGE_DRAW2D_H
+#include "base/base.h"
+#include "gpu/gpu.h"
+
+enum { K_RECT, K_BITMAP_GLYPH, K_MSDF, K_OUTLINE, K_SPRITE, K_STAMP, K_SHADOW };
+
+typedef struct {
+    float    x, y, w, h;            // rectangle in local units, before the transform
+    uint16_t uv[4];                 // atlas rectangle in texels: x0 y0 x1 y1. K_OUTLINE: see text.h
+    uint32_t color, border;         // R in the low byte, A in the high one; the shader premultiplies
+    uint16_t xform, clip, tex;      // side-table indices and texture array layer
+    uint8_t  kind, flags;
+    float    radius, param;         // corner radius; border width, MSDF range in local units, or shadow softness
+    uint16_t extra[4];              // K_STAMP: seed low, seed high, pressure, art
+    uint16_t angle, pad;            // rotation about the rectangle's centre, 65536 = one turn
+    uint32_t spare;
+} Inst;
+typedef struct { float m[6]; float px_per_unit; float pad; } Xform;      // px = (m0 x + m1 y + m2, m3 x + m4 y + m5)
+typedef struct {
+    float    inv[6];                // pixel to clip-local; the clip is a rounded box around its origin
+    float    hx, hy, radius, px_per_unit;
+    uint16_t parent, mask_layer;    // parent 0 = none; at most 4 nested
+    uint32_t flags;
+} Clip;
+_Static_assert(sizeof(Inst) == 64, "Inst");
+_Static_assert(sizeof(Xform) == 32, "Xform");
+_Static_assert(sizeof(Clip) == 48, "Clip");
+
+typedef struct { uint32_t depth, index; } DrawKey;
+typedef struct {
+    Inst    *insts, *sorted;
+    DrawKey *keys, *keys_tmp;
+    Xform   *xforms;
+    Clip    *clips;
+    uint32_t inst_count, inst_cap, xform_count, xform_cap, clip_count, clip_cap;
+    uint32_t depth;                 // given to every instance added from now on
+    uint32_t refused;               // things that did not fit (PRD R4)
+} DrawList;
+
+bool     draw_list_init(DrawList *l, Arena *a, uint32_t insts, uint32_t xforms, uint32_t clips);
+void     draw_list_clear(DrawList *l);                      // xform 0 = identity, clip 0 = none, depth 0
+void     draw_depth(DrawList *l, uint32_t depth);           // larger is nearer to the viewer
+// Local (pivot_x, pivot_y) lands on pixel (px, py), turned by `angle` (65536 = one turn, clockwise), `scale` pixels per unit.
+uint16_t draw_xform(DrawList *l, float px, float py, uint16_t angle, float scale, float pivot_x, float pivot_y);
+uint16_t draw_clip(DrawList *l, uint16_t xform, float x, float y, float w, float h, float radius, uint16_t parent);
+Inst    *draw_inst(DrawList *l, uint8_t kind, uint16_t xform, uint16_t clip, float x, float y, float w, float h, uint32_t color);   // never NULL; a dummy when full
+void     draw_list_finish(DrawList *l);                     // stable sort by depth into `sorted`
+
+typedef struct {                                            // what the kinds sample; NULL parts are simply not drawn
+    const uint8_t *glyph_bitmaps;  uint32_t bitmap_w, bitmap_h;                  // R8
+    const uint8_t *glyph_msdf;     uint32_t msdf_w, msdf_h;                      // RGBA8
+    const uint8_t *sprites;        uint32_t sprite_w, sprite_h, sprite_layers;   // RGBA8, not premultiplied
+    const float   *curves;         uint32_t curve_floats;                        // text.h describes the layout
+    const uint32_t *bands;         uint32_t band_words;
+} DrawSources;
+
+bool     draw2d_init(uint32_t max_insts, uint32_t max_xforms, uint32_t max_clips, const DrawSources *src);   // load time: pipeline, buffers, textures
+void     draw2d_upload(const DrawList *const *lists, uint32_t count);    // after gpu_begin, before the pass; lists are finished
+void     draw2d_draw(uint32_t list, uint32_t w, uint32_t h);             // inside a pass; one draw call per list
+void     draw2d_raster(const DrawList *l, const DrawSources *src, uint8_t *rgba, uint32_t w, uint32_t h);    // onto what is already there
+#endif
