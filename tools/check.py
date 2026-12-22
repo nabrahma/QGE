@@ -148,7 +148,7 @@ def setup():
                 print(f"  winget install --id {package} --exact")
             print("  (Build Tools also need the \"Desktop development with C++\" workload)")
         else:
-            print("  sudo apt install clang-18 libclang-rt-18-dev llvm-18 gcc cmake ninja-build git glslc spirv-tools")
+            print("  sudo apt install clang-18 libclang-rt-18-dev llvm-18 gcc cmake ninja-build git glslc spirv-tools mesa-vulkan-drivers vulkan-validationlayers")
         raise Fail("missing: " + ", ".join(label for label, _ in missing))
 
 
@@ -219,6 +219,8 @@ def build(folder, compiler, *options):
         run([cmake, "-S", ROOT, "-B", folder, "-G", "Ninja", f"-DCMAKE_MAKE_PROGRAM={ninja}",
              f"-DCMAKE_C_COMPILER={compiler}", *options], "cmake configure failed")
         stamp.write_text(settings, encoding="utf-8")
+    if (ROOT / "shaders").exists() and not find(["glslc"])[0]:
+        print("  glslc not found: shaders are not built and GPU tests skip themselves")
     output = run([cmake, "--build", folder], "build failed")
     return "no work to do" not in output
 
@@ -282,9 +284,32 @@ def sanitizers():
 
 
 def image_tests():
-    if (ROOT / "src/gpu").exists():  # an untested module must not look tested
-        raise Fail("src/gpu exists but its lavapipe image tests are not part of ./check full yet (M5 adds them here)")
-    print("  image tests: none yet, M5 adds them")
+    """Runs every test with "gpu" in its name under Vulkan's validation. On Linux the driver is lavapipe, so no GPU is needed."""
+    env = dict(os.environ, VK_INSTANCE_LAYERS="VK_LAYER_KHRONOS_validation", VK_KHRONOS_VALIDATION_VALIDATE_SYNC="1",
+               VK_VALIDATION_VALIDATE_SYNC="1", SDL_ASSERT="abort")
+    if not WINDOWS:
+        env.setdefault("VK_DRIVER_FILES", "/usr/share/vulkan/icd.d/lvp_icd.json")
+    tests = BUILD / ("engine_tests" + EXE)
+    complaint = re.compile(r"VUID|SYNC-HAZARD|Validation Error")  # validation writes to the program's output, not to SDL's log
+
+    output = run([tests, "--filter=gpu", "--gpu=1", "--swap_ms=20000"], "image tests failed", TEST_TIMEOUT_S, env)
+    if complaint.search(output):
+        print(output.rstrip())
+        raise Fail("Vulkan validation complained during the image tests")
+    skipped = [line.strip() for line in output.splitlines() if line.startswith("  skipped")]
+    if skipped and not WINDOWS:  # SDL's invisible window needs an extension that Windows drivers lack
+        raise Fail("image tests did not run, " + skipped[0])
+    for line in dict.fromkeys(output.splitlines()):  # device, measurements
+        if line.startswith("  "):
+            print("  " + line)
+
+    # A planted binding bug proves that validation is on and that the search above finds it. The driver may crash on it.
+    planted = subprocess.run([tests, "--filter=gpu_planted_binding_bug", "--gpu=1", "--plant=1"], cwd=ROOT, env=env, timeout=TEST_TIMEOUT_S,
+                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace").stdout
+    if not complaint.search(planted):
+        print(planted.rstrip())
+        raise Fail("Vulkan validation missed a planted binding bug, so the image tests prove nothing")
+    print(f"  image tests: {output.strip().splitlines()[-1]}, validation silent, planted binding bug reported")
 
 
 def fuzz_parsers():
@@ -314,6 +339,12 @@ def full():
     sanitizers()
     image_tests()
     fuzz_parsers()
+
+
+def bench():
+    """Runs every src/*/*_bench.c. They print medians and p99, and fail above a limit of their own."""
+    build(BUILD, need(CLANG_NAMES, 18))
+    print(run([BUILD / ("engine_bench" + EXE)], "a benchmark is over its limit").rstrip())
 
 
 # ---- game rules -----------------------------------------------------------------------------------
@@ -479,10 +510,10 @@ def later(module):
 
 COMMANDS = {
     "setup": setup, "fast": fast, "full": full, "selftest": selftest, "rules": rules,
-    "script": later("M4"), "bless": later("M6"), "bench": later("M6"),
+    "script": later("M4"), "bless": later("M6"), "bench": bench,
     "cook": later("M8"), "cook_twice": later("M8"), "slice": later("M9"),
 }
-STEPS = {"_sanitizers": sanitizers, "_fuzz": lambda: (sanitizers(), fuzz_parsers())}  # single steps, for selftest
+STEPS = {"_sanitizers": sanitizers, "_images": lambda: (fast(), image_tests()), "_fuzz": lambda: (sanitizers(), fuzz_parsers())}  # single steps
 
 
 def main():
