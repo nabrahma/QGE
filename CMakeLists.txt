@@ -53,7 +53,7 @@ list(FILTER fuzz_src INCLUDE REGEX "_fuzz\\.c$")
 add_library(qge_engine STATIC ${engine_src})
 target_include_directories(qge_engine PUBLIC src)
 if(NOT WIN32)
-  target_link_libraries(qge_engine PUBLIC m)
+  target_link_libraries(qge_engine PUBLIC m ${CMAKE_DL_LIBS})   # miniaudio loads the sound system while running
 endif()
 
 # ./check downloads these at the commits pinned in PRD section 4 and passes their folders.
@@ -69,7 +69,7 @@ if(QGE_SDL)
   target_link_libraries(qge_engine PUBLIC SDL3::SDL3)
 endif()
 if(EXISTS ${CMAKE_SOURCE_DIR}/third_party)
-  target_include_directories(qge_engine SYSTEM PRIVATE third_party)
+  target_include_directories(qge_engine SYSTEM PRIVATE third_party third_party/miniaudio)
 endif()
 
 add_executable(qge src/main.c)
