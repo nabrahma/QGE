@@ -46,9 +46,11 @@ endif()
 file(GLOB engine_src CONFIGURE_DEPENDS src/*/*.c)
 set(test_src ${engine_src})
 set(fuzz_src ${engine_src})
+set(bench_src ${engine_src})
 list(FILTER engine_src EXCLUDE REGEX "_(test|bench|fuzz)\\.c$")
 list(FILTER test_src INCLUDE REGEX "_test\\.c$")
 list(FILTER fuzz_src INCLUDE REGEX "_fuzz\\.c$")
+list(FILTER bench_src INCLUDE REGEX "_bench\\.c$")
 
 add_library(qge_engine STATIC ${engine_src})
 target_include_directories(qge_engine PUBLIC src)
@@ -78,6 +80,39 @@ target_link_libraries(qge PRIVATE qge_engine)
 
 add_executable(engine_tests tests/main.c ${test_src})
 target_link_libraries(engine_tests PRIVATE qge_engine)
+target_compile_definitions(engine_tests PRIVATE "QGE_BUILD=\"${CMAKE_BINARY_DIR}\"")   # where tests find shaders and leave images
+file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/images ${CMAKE_BINARY_DIR}/reload)
+
+if(bench_src)
+  add_executable(engine_bench tests/main.c ${bench_src})
+  target_link_libraries(engine_bench PRIVATE qge_engine)
+endif()
+
+# shaders/<name>.hlsl becomes shaders/<name>.vert.spv and .frag.spv in the build folder. A bad shader never replaces a good one.
+file(GLOB shader_src CONFIGURE_DEPENDS shaders/*.hlsl)
+find_program(GLSLC glslc)
+find_program(SPIRV_VAL spirv-val)
+if(GLSLC)
+  set(validate ${CMAKE_COMMAND} -E echo not validated:)
+  if(SPIRV_VAL)
+    set(validate ${SPIRV_VAL})
+  endif()
+  set(shaders)
+  foreach(source ${shader_src})
+    get_filename_component(name ${source} NAME_WE)
+    foreach(stage vert frag)
+      string(SUBSTRING ${stage} 0 1 letter)
+      set(out ${CMAKE_BINARY_DIR}/shaders/${name}.${stage}.spv)
+      add_custom_command(OUTPUT ${out} DEPENDS ${source} VERBATIM
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/shaders
+        COMMAND ${GLSLC} -x hlsl -O -fshader-stage=${stage} -fentry-point=${letter}s_main ${source} -o ${out}.new
+        COMMAND ${validate} ${out}.new
+        COMMAND ${CMAKE_COMMAND} -E rename ${out}.new ${out})
+      list(APPEND shaders ${out})
+    endforeach()
+  endforeach()
+  add_custom_target(shaders ALL DEPENDS ${shaders})
+endif()
 
 if(QGE_FUZZ)
   foreach(source ${fuzz_src})
