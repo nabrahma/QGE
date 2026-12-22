@@ -1,0 +1,730 @@
+// No test here opens a real window, a real sound device or the user's own save folder.
+#include "platform/platform.h"
+#include "base/test.h"
+#include "platform/internal.h"
+#include <SDL3/SDL.h>
+#include <limits.h>
+#include <math.h>
+
+#if defined(__SANITIZE_ADDRESS__)
+#define COUNT_MALLOC 1
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define COUNT_MALLOC 1
+#endif
+#endif
+#ifdef COUNT_MALLOC
+// AddressSanitizer reports every heap call of the whole program, SDL and miniaudio included.
+int __sanitizer_install_malloc_and_free_hooks(void (*on_malloc)(const volatile void *, size_t), void (*on_free)(const volatile void *));
+static SDL_AtomicInt mallocs;
+static void on_malloc(const volatile void *p, size_t bytes) { (void)p; (void)bytes; SDL_AddAtomicInt(&mallocs, 1); }
+static void on_free(const volatile void *p) { (void)p; }
+static int malloc_count(void) {
+    static bool hooked;
+    if (!hooked) hooked = __sanitizer_install_malloc_and_free_hooks(on_malloc, on_free) != 0;
+    if (!hooked) printf("  cannot count heap calls\n");
+    return hooked ? SDL_GetAtomicInt(&mallocs) : -1;
+}
+#else
+static int malloc_count(void) { return 0; }   // only the sanitizer build can count
+#endif
+
+static bool start_sdl(int width, int height) {
+    SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "dummy");
+    bool ok = plat_init(PLAT_SDL3, "test", width, height, true);
+    if (!ok) printf("  %s\n", plat_error());
+    return ok;
+}
+
+// ---- the canvas ----
+static const int SCREENS[][2] = {{1280, 720}, {1280, 800}, {1920, 1080}, {2560, 1440}, {3840, 2160}, {3440, 1440}, {1080, 1920}};
+enum { SCREEN_COUNT = sizeof SCREENS / sizeof *SCREENS };
+
+TEST(platform_view_fits_and_centres_the_canvas) {
+    uint64_t digest = HASH_START;
+    for (int i = 0; i < SCREEN_COUNT; i++) {
+        int w = SCREENS[i][0], h = SCREENS[i][1];
+        PlatView v = plat_view(w, h);
+        float right = CANVAS_W * v.scale + v.x, bottom = CANVAS_H * v.scale + v.y;
+        CHECK(v.x > -0.01f && v.y > -0.01f && right < (float)w + 0.01f && bottom < (float)h + 0.01f);   // all of it is visible
+        CHECK(fabsf(v.x - ((float)w - right)) < 0.01f && fabsf(v.y - ((float)h - bottom)) < 0.01f);     // the same margin on both sides
+        CHECK(v.x < 0.01f || v.y < 0.01f);                                                              // and as big as possible
+        int16_t x, y;
+        plat_to_canvas(v, (float)w / 2, (float)h / 2, &x, &y);
+        CHECK_EQ(x, 960 * 16);
+        CHECK_EQ(y, 540 * 16);
+        digest = hash_bytes(digest, &v, sizeof v);
+    }
+    PlatView full = plat_view(1920, 1080), deck = plat_view(1280, 800), wide = plat_view(3440, 1440);
+    CHECK(full.scale == 1 && full.x == 0 && full.y == 0);
+    CHECK(fabsf(deck.scale - 2.0f / 3) < 1e-6f && deck.x == 0 && fabsf(deck.y - 40) < 1e-3f);
+    CHECK(fabsf(wide.scale - 4.0f / 3) < 1e-6f && fabsf(wide.x - 440) < 1e-3f && fabsf(wide.y) < 1e-3f);
+    PlatView none = plat_view(0, 0);
+    CHECK(none.scale > 0);
+    test_digest("platform_view", digest);
+}
+
+TEST(platform_canvas_positions_survive_every_resolution) {
+    uint64_t digest = HASH_START;
+    for (int i = 0; i < SCREEN_COUNT; i++) {
+        PlatView v = plat_view(SCREENS[i][0], SCREENS[i][1]);
+        uint32_t wrong = 0;
+        for (int32_t x = 0; x <= CANVAS_W * 16; x++) {          // every position there is
+            int32_t y = x * CANVAS_H / CANVAS_W;
+            int16_t got_x, got_y;
+            plat_to_canvas(v, (float)x / 16 * v.scale + v.x, (float)y / 16 * v.scale + v.y, &got_x, &got_y);
+            wrong += got_x != x || got_y != y;
+        }
+        CHECK_EQ(wrong, 0);
+        for (int px = -50; px < SCREENS[i][0] + 50; px += 7) {
+            int16_t c[2];
+            plat_to_canvas(v, (float)px, (float)px / 2, &c[0], &c[1]);
+            digest = hash_bytes(digest, c, sizeof c);
+        }
+    }
+    int16_t x, y;
+    PlatView v = plat_view(1920, 1080);
+    plat_to_canvas(v, 1e9f, -1e9f, &x, &y);
+    CHECK_EQ(x, INT16_MAX);
+    CHECK_EQ(y, INT16_MIN);
+    plat_to_canvas(v, NAN, INFINITY, &x, &y);
+    CHECK_EQ(x, 0);
+    CHECK_EQ(y, INT16_MAX);
+    plat_to_canvas(v, -1, 0.04f, &x, &y);
+    CHECK_EQ(x, -16);
+    CHECK_EQ(y, 1);                                             // rounds to the nearest 1/16
+    test_digest("platform_to_canvas", digest);
+}
+
+// ---- both backends ----
+TEST(platform_null_needs_no_video_system) {
+    SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "there is no such driver");
+    CHECK(!plat_init(PLAT_SDL3, "test", 640, 360, true));
+    CHECK(plat_error()[0] != 0);
+    CHECK(plat_init(PLAT_NULL, "test", 640, 360, true));
+    CHECK(plat_error()[0] == 0);
+    CHECK(plat_window() == NULL);
+    int w, h;
+    plat_size(&w, &h);
+    CHECK(w == 640 && h == 360);
+
+    InputFrame in = {.tick = 5, .cursor_x = 77, .cursor_y = -8, .buttons = input_buttons(BUTTON_LEFT, -4), .keys = KEY_LENS, .text = 'q'};
+    plat_null_input(&in);
+    PlatInput got = plat_poll();
+    CHECK(!got.quit && !got.save && !got.load && !got.resized);
+    CHECK_EQ(got.frame.tick, 0);
+    CHECK(got.frame.cursor_x == 77 && got.frame.cursor_y == -8 && got.frame.text == 'q');
+    CHECK(got.frame.buttons == in.buttons && got.frame.keys == KEY_LENS);
+    got = plat_poll();                                          // nothing new: the cursor and what is held stay
+    CHECK(got.frame.cursor_x == 77 && got.frame.cursor_y == -8 && got.frame.keys == KEY_LENS);
+    CHECK(got.frame.buttons == BUTTON_LEFT && got.frame.text == 0);
+    plat_shutdown();
+    plat_shutdown();                                            // harmless
+    CHECK(start_sdl(1280, 720));
+    CHECK(plat_window() != NULL);
+    plat_shutdown();
+}
+
+TEST(platform_clock_and_sleep) {
+    CHECK(plat_init(PLAT_NULL, "test", 1, 1, true));
+    uint64_t before = plat_now_ns(), last = before;
+    for (int i = 0; i < 1000; i++) {
+        uint64_t now = plat_now_ns();
+        CHECK(now >= last);
+        last = now;
+    }
+    plat_sleep_ns(3000000);
+    CHECK(plat_now_ns() - before >= 3000000);
+    plat_shutdown();
+}
+
+static void push(SDL_Event e) { CHECK(SDL_PushEvent(&e)); }
+static void push_mouse(float x, float y) { push((SDL_Event){.motion = {.type = SDL_EVENT_MOUSE_MOTION, .x = x, .y = y}}); }
+static void push_button(uint8_t button, bool down, float x, float y) {
+    push((SDL_Event){.button = {.type = down ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP, .button = button, .down = down, .x = x, .y = y}});
+}
+static void push_key(SDL_Scancode code, bool down, bool repeat) {
+    push((SDL_Event){.key = {.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP, .scancode = code, .down = down, .repeat = repeat}});
+}
+static void push_wheel(int steps) {
+    push((SDL_Event){.wheel = {.type = SDL_EVENT_MOUSE_WHEEL, .y = (float)steps, .integer_y = steps}});
+}
+
+// What a person's mouse and keyboard would send to get from one frame's input to the next.
+static void push_frame(const InputFrame *before, const InputFrame *now) {
+    int w, h;
+    plat_size(&w, &h);
+    PlatView v = plat_view(w, h);
+    float x = (float)now->cursor_x / 16 * v.scale + v.x, y = (float)now->cursor_y / 16 * v.scale + v.y;
+    push_mouse(x / 2, y / 3);                                   // on the way there
+    push_mouse(x, y);
+    int changed = before->buttons ^ now->buttons;
+    if (changed & BUTTON_LEFT) push_button(SDL_BUTTON_LEFT, now->buttons & BUTTON_LEFT, x, y);
+    if (changed & BUTTON_RIGHT) push_button(SDL_BUTTON_RIGHT, now->buttons & BUTTON_RIGHT, x, y);
+    push_button(SDL_BUTTON_MIDDLE, true, x, y);                 // means nothing
+    const SDL_Scancode codes[] = {SDL_SCANCODE_1, SDL_SCANCODE_2, SDL_SCANCODE_SPACE};
+    const uint16_t keys[] = {KEY_CONNECT, KEY_REFUSE, KEY_LENS};
+    for (int i = 0; i < 3; i++)
+        if ((before->keys ^ now->keys) & keys[i]) push_key(codes[i], now->keys & keys[i], false);
+    int wheel = input_wheel(now);
+    for (; wheel > 0; wheel--) push_wheel(1);
+    if (wheel < 0) push_wheel(wheel);
+}
+
+// A small rule set: a paper that follows the cursor, and a hash of everything that was ever put in.
+typedef struct { uint64_t seen; int32_t x, y; uint32_t angle, stamps; } Desk;
+static void desk_init(void *state, uint64_t seed) { *(Desk *)state = (Desk){.seen = seed}; }
+static bool desk_step(void *state, const InputFrame *in) {
+    Desk *d = state;
+    d->seen = hash_bytes(d->seen, in, sizeof *in);
+    if (in->buttons & BUTTON_LEFT) { d->x = in->cursor_x; d->y = in->cursor_y; d->angle += (uint32_t)input_wheel(in) * 1024; }
+    d->stamps += (in->buttons & BUTTON_RIGHT) && (in->keys & (KEY_CONNECT | KEY_REFUSE));
+    return true;
+}
+static size_t desk_save(void *state, void *dst, size_t cap) {
+    if (cap < sizeof(Desk)) return 0;
+    memcpy(dst, state, sizeof(Desk));                           // no padding, asserted below
+    return sizeof(Desk);
+}
+_Static_assert(sizeof(Desk) == 24, "Desk");
+static bool desk_load(void *state, const void *src, size_t len) {
+    if (len != sizeof(Desk)) return false;
+    memcpy(state, src, len);
+    return true;
+}
+static uint32_t desk_sections(void *state, SimSection out[SIM_MAX_SECTIONS]) {
+    out[0] = (SimSection){"desk", hash_bytes(HASH_START, state, sizeof(Desk))};
+    return 1;
+}
+static const SimRules DESK = {.init = desk_init, .step = desk_step, .save = desk_save, .load = desk_load, .sections = desk_sections};
+
+enum { LOG_TICKS = 2000 };
+static void make_log(InputFrame *log) {
+    Pcg32 r;
+    pcg32_seed(&r, 3, 3);
+    InputFrame in = {0};
+    for (uint32_t i = 0; i < LOG_TICKS; i++) {
+        uint32_t held = in.buttons & 0xFF;
+        in.tick = i;
+        in.cursor_x = (int16_t)pcg32_below(&r, CANVAS_W * 16);
+        in.cursor_y = (int16_t)pcg32_below(&r, CANVAS_H * 16);
+        if (pcg32_below(&r, 6) == 0) held ^= BUTTON_LEFT;
+        if (pcg32_below(&r, 9) == 0) held ^= BUTTON_RIGHT;
+        if (pcg32_below(&r, 5) == 0) in.keys ^= (uint16_t)(1u << pcg32_below(&r, 3));
+        in.buttons = input_buttons(held, pcg32_below(&r, 4) == 0 ? (int)pcg32_below(&r, 9) - 4 : 0);
+        log[i] = in;
+    }
+}
+
+TEST(platform_replay_is_equal_under_both_backends) {
+    static InputFrame log[LOG_TICKS];
+    static uint8_t file[LOG_TICKS * 17 + 1024];
+    Desk desk;
+    SimRules rules = DESK;
+    rules.state = &desk;
+    make_log(log);
+    ReplayWriter w;
+    replay_begin(&w, file, sizeof file);
+    rules.init(&desk, 1);
+    CHECK(replay_segment(&w, &rules, 1));
+    CHECK(plat_init(PLAT_NULL, "test", 1920, 1080, true));
+    for (uint32_t i = 0; i < LOG_TICKS; i++) {
+        plat_null_input(&log[i]);
+        InputFrame in = plat_poll().frame;
+        in.tick = i;
+        rules.step(&desk, &in);
+        CHECK(replay_tick(&w, &rules, &in));
+    }
+    plat_shutdown();
+    uint64_t want = sim_hash(&rules);
+    size_t bytes = replay_end(&w, &rules);
+    CHECK(bytes > 0);
+    CHECK(desk.stamps > 0 && desk.angle != 0);
+
+    // The same input as SDL events, while the window changes its size.
+    CHECK(start_sdl(1000, 700));
+    rules.init(&desk, 1);
+    InputFrame before = {0};
+    uint32_t resizes = 0;
+    for (uint32_t i = 0; i < LOG_TICKS; i++) {
+        if (i % 100 == 50) {
+            const int *size = SCREENS[i / 100 % SCREEN_COUNT];
+            CHECK(SDL_SetWindowSize(plat_window(), size[0], size[1]));
+            PlatInput in = plat_poll();
+            int width, height;
+            plat_size(&width, &height);
+            CHECK(width == size[0] && height == size[1]);
+            resizes += in.resized;
+        }
+        push_frame(&before, &log[i]);
+        PlatInput in = plat_poll();
+        CHECK(!in.quit && !in.resized);
+        in.frame.tick = i;
+        CHECK(memcmp(&in.frame, &log[i], sizeof in.frame) == 0);
+        rules.step(&desk, &in.frame);
+        before = log[i];
+    }
+    CHECK_EQ(resizes, 20);
+    CHECK(sim_hash(&rules) == want);
+    plat_shutdown();
+    ReplayResult r = replay_verify(file, bytes, &rules);
+    CHECK(r.ok);
+    CHECK(sim_hash(&rules) == want);
+    test_digest("platform_replay", want);
+}
+
+// Playing a recording back in a window that somebody is resizing and clicking in.
+static uint32_t resizes_seen;
+static bool resize_and_step(void *state, const InputFrame *in) {
+    if (in->tick % 10 == 0) {
+        const int *size = SCREENS[in->tick / 10 % SCREEN_COUNT];
+        SDL_SetWindowSize(plat_window(), size[0], size[1]);
+        push_button(SDL_BUTTON_LEFT, in->tick % 20 == 0, 10, 10);
+    }
+    resizes_seen += plat_poll().resized;
+    return desk_step(state, in);
+}
+TEST(platform_resizing_does_not_change_a_replay) {
+    static InputFrame log[LOG_TICKS];
+    static uint8_t file[LOG_TICKS * 17 + 1024];
+    Desk desk;
+    SimRules rules = DESK;
+    rules.state = &desk;
+    make_log(log);
+    ReplayWriter w;
+    replay_begin(&w, file, sizeof file);
+    rules.init(&desk, 2);
+    CHECK(replay_segment(&w, &rules, 2));
+    for (uint32_t i = 0; i < LOG_TICKS; i++) CHECK(rules.step(&desk, &log[i]) && replay_tick(&w, &rules, &log[i]));
+    uint64_t want = sim_hash(&rules);
+    size_t bytes = replay_end(&w, &rules);
+    CHECK(start_sdl(1280, 720));
+    rules.step = resize_and_step;
+    resizes_seen = 0;
+    ReplayResult r = replay_verify(file, bytes, &rules);
+    if (!r.ok) printf("  %s\n", r.message);
+    CHECK(r.ok && r.ticks == LOG_TICKS);
+    CHECK(sim_hash(&rules) == want);
+    CHECK(resizes_seen > LOG_TICKS / 10 - 5);
+    plat_shutdown();
+}
+
+// ---- input ----
+static uint32_t held(void) { return plat_poll().frame.buttons & 0xFF; }
+
+TEST(platform_short_clicks_are_seen) {
+    CHECK(start_sdl(1920, 1080));
+    push_button(SDL_BUTTON_LEFT, true, 100, 50);                // all within one frame
+    push_button(SDL_BUTTON_LEFT, false, 100, 50);
+    push_key(SDL_SCANCODE_1, true, false);
+    push_key(SDL_SCANCODE_1, false, false);
+    push_mouse(400, 300);                                       // and the mouse has moved on
+    PlatInput in = plat_poll();
+    CHECK_EQ(in.frame.buttons, BUTTON_LEFT);
+    CHECK_EQ(in.frame.keys, KEY_CONNECT);
+    CHECK(in.frame.cursor_x == 1600 && in.frame.cursor_y == 800);   // the click counts where it happened
+    in = plat_poll();
+    CHECK(in.frame.buttons == 0 && in.frame.keys == 0);
+    CHECK(in.frame.cursor_x == 6400 && in.frame.cursor_y == 4800);
+    in = plat_poll();
+    CHECK(in.frame.cursor_x == 6400 && in.frame.cursor_y == 4800);  // nothing moved
+
+    push_button(SDL_BUTTON_RIGHT, true, 0, 0);
+    CHECK_EQ(held(), BUTTON_RIGHT);
+    CHECK_EQ(held(), BUTTON_RIGHT);                             // still held
+    push_button(SDL_BUTTON_RIGHT, false, 0, 0);                 // up and down again within a frame: two clicks
+    push_button(SDL_BUTTON_RIGHT, true, 0, 0);
+    CHECK_EQ(held(), 0);
+    CHECK_EQ(held(), BUTTON_RIGHT);
+    push_button(SDL_BUTTON_RIGHT, false, 0, 0);
+    CHECK_EQ(held(), 0);
+    for (int i = 0; i < 21; i++) push_button(SDL_BUTTON_LEFT, i % 2 == 0, 0, 0);   // hammering during a stall ends held down
+    uint32_t last = 0;
+    for (int i = 0; i < 3; i++) last = held();
+    CHECK_EQ(last, BUTTON_LEFT);
+    plat_shutdown();
+}
+
+TEST(platform_losing_focus_lets_go) {
+    CHECK(start_sdl(1920, 1080));
+    push_button(SDL_BUTTON_LEFT, true, 5, 5);
+    push_key(SDL_SCANCODE_SPACE, true, false);
+    PlatInput in = plat_poll();
+    CHECK(in.frame.buttons == BUTTON_LEFT && in.frame.keys == KEY_LENS);
+    push((SDL_Event){.window = {.type = SDL_EVENT_WINDOW_FOCUS_LOST}});
+    in = plat_poll();
+    CHECK(in.frame.buttons == 0 && in.frame.keys == 0);
+    push_button(SDL_BUTTON_LEFT, false, 5, 5);                  // the late release changes nothing
+    in = plat_poll();
+    CHECK(in.frame.buttons == 0 && in.frame.keys == 0);
+    push_button(SDL_BUTTON_LEFT, true, 5, 5);                   // and the next click works
+    CHECK_EQ(held(), BUTTON_LEFT);
+    plat_shutdown();
+}
+
+TEST(platform_wheel_keys_and_window_events) {
+    CHECK(start_sdl(1280, 720));
+    push_wheel(3);
+    push_wheel(-1);
+    push((SDL_Event){.wheel = {.type = SDL_EVENT_MOUSE_WHEEL, .y = 0.4f}});   // SDL has no whole step to report yet
+    PlatInput in = plat_poll();
+    CHECK_EQ(input_wheel(&in.frame), 2);
+    in = plat_poll();
+    CHECK_EQ(input_wheel(&in.frame), 0);
+    push_wheel(200);                                            // more than one frame can hold
+    in = plat_poll();
+    CHECK_EQ(input_wheel(&in.frame), 127);
+    in = plat_poll();
+    CHECK_EQ(input_wheel(&in.frame), 73);
+
+    push_key(SDL_SCANCODE_F5, true, false);
+    in = plat_poll();
+    CHECK(in.save && !in.load);
+    push_key(SDL_SCANCODE_F5, true, true);                      // held down, the system repeats it
+    in = plat_poll();
+    CHECK(!in.save);
+    push_key(SDL_SCANCODE_F5, false, false);
+    push_key(SDL_SCANCODE_F9, true, false);
+    in = plat_poll();
+    CHECK(!in.save && in.load && !in.quit);
+
+    push((SDL_Event){.quit = {.type = SDL_EVENT_QUIT}});
+    CHECK(plat_poll().quit);
+    CHECK(!plat_poll().quit);
+    push((SDL_Event){.window = {.type = SDL_EVENT_WINDOW_CLOSE_REQUESTED}});
+    CHECK(plat_poll().quit);
+    CHECK(SDL_SetWindowSize(plat_window(), 1920, 1080));
+    CHECK(plat_poll().resized);
+    CHECK(!plat_poll().resized);
+    plat_shutdown();
+}
+
+// ---- files ----
+// Next to the test program, with a space and letters outside ASCII.
+static const char *test_folder(void) {
+    static char folder[900];
+    snprintf(folder, sizeof folder, "%splatform test \xC3\xA9\xE6\x97\xA5/", plat_exe_folder());
+    return folder;
+}
+static const char *in_folder(const char *name) {
+    static char paths[4][1024];
+    static int next;
+    char *path = paths[next++ % 4];
+    snprintf(path, sizeof paths[0], "%s%.100s", test_folder(), name);
+    return path;
+}
+static bool start_files(void) {
+    bool ok = plat_init(PLAT_NULL, "test", 1, 1, true);
+    SDL_CreateDirectory(test_folder());
+    return ok;
+}
+
+TEST(platform_files_are_read_and_replaced) {
+    CHECK(start_files());
+    CHECK(plat_exe_folder()[strlen(plat_exe_folder()) - 1] == '/' && !strchr(plat_exe_folder(), '\\'));
+    CHECK(strcmp(plat_save_folder(), plat_exe_folder()) == 0);
+    char name[64], buffer[64];
+    snprintf(name, sizeof name, "%s", "a b \xC3\xBC\xE8\xAA\x9E.sav");
+    const char *path = in_folder(name);
+    CHECK(plat_write_file(path, "first version", 13));
+    CHECK(plat_write_file(path, "second", 6));                  // over a file that exists, and shorter
+    CHECK_EQ(plat_file_size(path), 6);
+    CHECK_EQ(plat_read_file(path, buffer, sizeof buffer), 6);
+    CHECK(memcmp(buffer, "second", 6) == 0);
+    CHECK_EQ(plat_read_file(path, buffer, 6), 6);               // fits exactly
+    buffer[5] = '#';
+    CHECK_EQ(plat_read_file(path, buffer, 5), -1);              // half a file is an error
+    CHECK_EQ(buffer[5], '#');
+    CHECK(plat_error()[0] != 0);
+    CHECK_EQ(plat_file_size(in_folder("missing")), -1);
+    CHECK_EQ(plat_read_file(in_folder("missing"), buffer, sizeof buffer), -1);
+    CHECK_EQ(plat_read_file(test_folder(), buffer, sizeof buffer), -1);
+    CHECK(!plat_write_file(in_folder("no such folder/x"), "x", 1));
+
+    CHECK(plat_write_file(path, "", 0));
+    CHECK_EQ(plat_file_size(path), 0);
+    CHECK_EQ(plat_read_file(path, buffer, 0), 0);
+    CHECK_EQ(SDL_RemovePath(path), true);
+
+    // A write that cannot finish leaves what was there: a folder in the way is one that no system replaces.
+    const char *blocked = in_folder("blocked");
+    CHECK(SDL_CreateDirectory(blocked) && plat_write_file(in_folder("blocked/x"), "x", 1));
+    CHECK(!plat_write_file(blocked, "y", 1));
+    CHECK_EQ(plat_file_size(in_folder("blocked/x")), 1);
+    char list[256];
+    CHECK_EQ(plat_list_files(test_folder(), "", list, sizeof list), 0);   // and no temporary file stays behind
+    SDL_RemovePath(in_folder("blocked/x"));
+    SDL_RemovePath(blocked);
+    SDL_RemovePath(test_folder());
+    plat_shutdown();
+}
+
+static FileResult wait_for(int32_t request) {
+    FileResult r = {FILE_PENDING, 0, 0};
+    for (uint64_t start = plat_now_ns(); r.state == FILE_PENDING && plat_now_ns() - start < 20000000000ull; plat_sleep_ns(100000)) r = plat_file_poll(request);
+    return r;
+}
+
+TEST(platform_lists_files) {
+    CHECK(start_files());
+    const char *names[] = {"main.lua", "a b.lua", "\xC3\xA9t\xC3\xA9.lua", "B.lua", "docs.lua", "docs.lua.bak", "doc.lua", "lua", ".lua"};
+    const char want[] = ".lua\nB.lua\na b.lua\ndoc.lua\ndocs.lua\nmain.lua\n\xC3\xA9t\xC3\xA9.lua\n";
+    enum { WANT = sizeof want - 1 };
+    char list[256];
+    CHECK_EQ(plat_list_files(test_folder(), ".lua", list, sizeof list), 0);
+    CHECK_EQ(list[0], 0);
+    for (size_t i = 0; i < sizeof names / sizeof *names; i++) CHECK(plat_write_file(in_folder(names[i]), "x", 1));
+    CHECK(SDL_CreateDirectory(in_folder("folder.lua")));        // not a file
+    CHECK_EQ(plat_list_files(test_folder(), ".lua", list, sizeof list), WANT);
+    CHECK(strcmp(list, want) == 0);
+    char folder[1000];                                          // the same without the '/' at the end
+    snprintf(folder, sizeof folder, "%s", test_folder());
+    folder[strlen(folder) - 1] = 0;
+    memset(list, '#', sizeof list);
+    CHECK_EQ(plat_list_files(folder, ".lua", list, WANT + 1), WANT);   // fits exactly
+    CHECK(strcmp(list, want) == 0);
+    CHECK_EQ(list[WANT + 1], '#');
+    for (size_t cap = 0; cap <= WANT; cap++) {
+        memset(list, '#', sizeof list);
+        CHECK_EQ(plat_list_files(test_folder(), ".lua", list, cap), -1);
+        CHECK_EQ(list[cap], '#');
+    }
+    CHECK_EQ(plat_list_files(in_folder("missing"), ".lua", list, sizeof list), -1);
+
+    memset(list, '#', sizeof list);
+    FileResult r = wait_for(plat_file_list(test_folder(), ".lua", list, sizeof list));
+    CHECK(r.state == FILE_DONE && r.bytes == WANT && strcmp(list, want) == 0);
+    r = wait_for(plat_file_list(test_folder(), ".lua", list, WANT));
+    CHECK(r.state == FILE_FAILED && r.bytes == -1);
+    r = wait_for(plat_file_list(in_folder("missing"), ".lua", list, sizeof list));
+    CHECK(r.state == FILE_FAILED);
+    CHECK_EQ(plat_file_list(test_folder(), "a suffix that is much longer than any real one", list, sizeof list), -1);
+
+    for (size_t i = 0; i < sizeof names / sizeof *names; i++) SDL_RemovePath(in_folder(names[i]));
+    SDL_RemovePath(in_folder("folder.lua"));
+
+    // More names than one call of the system returns, made in an order that is not the sorted one.
+    static char many[16384];
+    for (int i = 0; i < 300; i++) {
+        char name[64];
+        snprintf(name, sizeof name, "a file with a rather long name %03d", i * 7 % 300);
+        SDL_IOStream *file = SDL_IOFromFile(in_folder(name), "wb");   // plat_write_file waits for the disk each time
+        CHECK(file && SDL_CloseIO(file));
+    }
+    CHECK_EQ(plat_list_files(test_folder(), "", many, sizeof many), 300 * 35);
+    int sorted = 0;
+    for (int i = 0; i < 300; i++) sorted += atoi(many + i * 35 + 31) == i;
+    CHECK_EQ(sorted, 300);
+    for (int i = 0; i < 300; i++) { many[i * 35 + 34] = 0; SDL_RemovePath(in_folder(many + i * 35)); }
+    CHECK(SDL_RemovePath(test_folder()));
+    plat_shutdown();
+}
+
+TEST(platform_file_thread_does_what_was_asked) {
+    CHECK(start_files());
+    static uint8_t out[FILE_REQUESTS][100], in[FILE_REQUESTS][100];
+    int32_t request[FILE_REQUESTS];
+    int before = 0;
+    for (int round = 0; round < 3; round++) {
+        if (round == 1) before = malloc_count();
+        for (int i = 0; i < FILE_REQUESTS; i += 2) {            // a write, then a read of the same file: they go in order
+            char name[32];
+            snprintf(name, sizeof name, "file %d", i % 8);
+            memset(out[i], i + round * 64, sizeof out[i]);
+            request[i] = plat_file_write(in_folder(name), out[i], (size_t)(i + 1));
+            request[i + 1] = plat_file_read(in_folder(name), in[i], sizeof in[i]);
+            CHECK(request[i] >= 0 && request[i + 1] >= 0);
+        }
+        CHECK_EQ(plat_file_stat(in_folder("file 0")), -1);      // the queue is full until a result was fetched
+        for (int i = 0; i < FILE_REQUESTS; i++) {
+            FileResult r = wait_for(request[i]);
+            CHECK_EQ(r.state, FILE_DONE);
+            CHECK_EQ(r.bytes, i / 2 * 2 + 1);
+            CHECK_EQ(plat_file_poll(request[i]).state, FILE_FREE);   // reported once
+        }
+        for (int i = 0; i < FILE_REQUESTS; i += 2) CHECK(memcmp(in[i], out[i], (size_t)(i + 1)) == 0);
+    }
+    CHECK_EQ(malloc_count(), before);                           // reading and writing allocate nothing
+
+    int32_t old = request[0], stat = plat_file_stat(in_folder("file 0"));
+    CHECK(stat != old && plat_file_poll(old).state == FILE_FREE);    // an old number never means a new request
+    FileResult r = wait_for(stat);
+    CHECK_EQ(r.state, FILE_DONE);
+    CHECK_EQ(r.bytes, 57);
+    SDL_PathInfo info;
+    CHECK(SDL_GetPathInfo(in_folder("file 0"), &info));
+    CHECK_EQ(r.mtime_ns, info.modify_time);
+    r = wait_for(plat_file_stat(in_folder("missing")));
+    CHECK(r.state == FILE_FAILED && r.bytes == -1);
+    r = wait_for(plat_file_read(in_folder("file 0"), in[0], 5));
+    CHECK(r.state == FILE_FAILED);
+    CHECK_EQ(plat_file_poll(-1).state, FILE_FREE);
+    CHECK_EQ(plat_file_poll(INT32_MAX).state, FILE_FREE);
+    static char long_name[2000];
+    memset(long_name, 'x', sizeof long_name - 1);
+    CHECK_EQ(plat_file_stat(long_name), -1);
+
+    // Closing the game right after pressing F5 must not lose the save.
+    static uint8_t big[4 << 20];
+    for (size_t i = 0; i < sizeof big; i++) big[i] = (uint8_t)(i * 31 >> 7);
+    CHECK(plat_file_write(in_folder("big"), big, sizeof big) >= 0);
+    CHECK(plat_file_write(in_folder("last"), "saved", 5) >= 0);
+    plat_shutdown();
+    CHECK_EQ(plat_file_stat("x"), -1);                          // nobody there to do it
+    char last[8];
+    CHECK_EQ(plat_read_file(in_folder("last"), last, sizeof last), 5);
+    CHECK_EQ(plat_file_size(in_folder("big")), sizeof big);
+    const char *names[] = {"file 0", "file 2", "file 4", "file 6", "big", "last"};
+    for (int i = 0; i < 6; i++) CHECK(SDL_RemovePath(in_folder(names[i])));
+    CHECK(SDL_RemovePath(test_folder()));
+}
+
+#ifdef __linux__
+// Windows has no way to redirect the folder, so there it is only tried under the null backend.
+TEST(platform_save_folder_is_created) {
+    char want[1200];
+    char *old = SDL_getenv("XDG_DATA_HOME") ? SDL_strdup(SDL_getenv("XDG_DATA_HOME")) : NULL;
+    SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "XDG_DATA_HOME", test_folder(), true);
+    CHECK(start_sdl(100, 100));
+    snprintf(want, sizeof want, "%sQuietide Games/QGE/", test_folder());
+    CHECK(strcmp(plat_save_folder(), want) == 0);
+    CHECK(plat_write_file(in_folder("Quietide Games/QGE/x"), "x", 1));
+    CHECK(SDL_RemovePath(in_folder("Quietide Games/QGE/x")) && SDL_RemovePath(in_folder("Quietide Games/QGE")));
+    CHECK(SDL_RemovePath(in_folder("Quietide Games")) && SDL_RemovePath(test_folder()));
+    if (old) SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "XDG_DATA_HOME", old, true);
+    else SDL_UnsetEnvironmentVariable(SDL_GetEnvironment(), "XDG_DATA_HOME");
+    SDL_free(old);
+    plat_shutdown();
+}
+#endif
+
+// ---- sound ----
+enum { RING_FRAMES = 30000, CLICK_FRAMES = 700, LOUD_FRAMES = 900 };
+static int16_t ring[RING_FRAMES], click_sound[CLICK_FRAMES], loud[LOUD_FRAMES];
+
+static void make_sounds(void) {
+    Pcg32 r;
+    pcg32_seed(&r, 8, 8);
+    for (int i = 0; i < RING_FRAMES; i++) ring[i] = (int16_t)((sin_q15((uint16_t)(i * 601)) + sin_q15((uint16_t)(i * 757))) / 5 * (RING_FRAMES - i) / RING_FRAMES);
+    for (int i = 0; i < CLICK_FRAMES; i++) click_sound[i] = (int16_t)(((int32_t)pcg32_below(&r, 20001) - 10000) * (CLICK_FRAMES - i) / CLICK_FRAMES);
+    for (int i = 0; i < LOUD_FRAMES; i++) loud[i] = i % 100 < 50 ? 32767 : -32768;
+    CHECK(audio_add_sound(hash_name("ring"), ring, RING_FRAMES));
+    CHECK(audio_add_sound(hash_name("click"), click_sound, CLICK_FRAMES));
+    CHECK(audio_add_sound(hash_name("loud"), loud, LOUD_FRAMES));
+}
+
+TEST(platform_mix_adds_and_clamps) {
+    static const int16_t a[3] = {1000, -2000, 32767}, b[2] = {500, -31000};
+    CHECK(audio_init(false));
+    CHECK(audio_add_sound(1, a, 3) && audio_add_sound(2, b, 2));
+    CHECK(!audio_add_sound(1, b, 2) && !audio_add_sound(3, a, 0) && !audio_add_sound(3, NULL, 5));
+    audio_play(1);
+    audio_play(2);
+    audio_play(99);                                             // no such sound
+    float out[10];
+    memset(out, 0x7F, sizeof out);
+    audio_mix(out, 4);
+    const int32_t want[4] = {1500, -32768, 32767, 0};           // -33000 is clamped
+    for (int i = 0; i < 4; i++) CHECK(out[2 * i] * 32768 == (float)want[i] && out[2 * i + 1] == out[2 * i]);
+    CHECK(memcmp(&out[8], "\x7F\x7F\x7F\x7F\x7F\x7F\x7F\x7F", 8) == 0);
+    for (uint32_t i = 3; i <= MAX_SOUNDS; i++) CHECK(audio_add_sound(i, a, 3));
+    CHECK(!audio_add_sound(1000, a, 3));
+
+    CHECK_EQ(audio_refused(), 0);
+    for (int i = 0; i < 20; i++) audio_play(1);                 // 16 voices, 4 refused
+    audio_mix(out, 1);
+    CHECK(out[0] * 32768 == 16000);
+    CHECK_EQ(audio_refused(), 4);
+    audio_mix(out, 4);
+    CHECK(out[0] * 32768 == -32000 && out[2] * 32768 == 32767 && out[4] == 0);   // all of them end together
+    for (int i = 0; i < 70; i++) audio_play(1);                 // the queue holds 64
+    CHECK_EQ(audio_refused(), 4 + 6);
+    audio_mix(out, 1);
+    CHECK_EQ(audio_refused(), 4 + 6 + 48);
+    audio_shutdown();
+    audio_play(1);                                              // ignored, not a crash
+    CHECK(audio_init(false));                                   // starts empty
+    audio_play(1);
+    audio_mix(out, 1);
+    CHECK(out[0] == 0);
+    audio_shutdown();
+}
+
+static void put_u32(uint8_t *p, uint32_t v) { memcpy(p, &v, 4); }
+
+// Three seconds of sound as a WAV file. `engine_tests --filter=platform_mix_to_wav --keep=1` leaves it next to the program.
+TEST(platform_mix_to_wav) {
+    enum { FRAMES = 3 * AUDIO_HZ, WAV = 44 + FRAMES * 4 };
+    static float mixed[FRAMES * 2], again[FRAMES * 2];
+    static uint8_t wav[WAV];
+    CHECK(audio_init(false));
+    make_sounds();
+    for (int pass = 0; pass < 2; pass++) {
+        float *out = pass ? again : mixed;
+        Pcg32 r;
+        pcg32_seed(&r, 5, 5);
+        for (uint32_t tick = 0; tick < 180; tick++) {
+            if (tick % 60 == 0) audio_play(hash_name("ring"));
+            if (pcg32_below(&r, 12) == 0) audio_play(hash_name("click"));
+            if (tick == 100) { audio_play(hash_name("loud")); audio_play(hash_name("loud")); }
+            float *at = out + tick * 2 * (AUDIO_HZ / 60);
+            for (uint32_t left = AUDIO_HZ / 60; left;) {        // a device asks for any number of frames
+                uint32_t n = pass && left > 1 + tick % 300 ? 1 + tick % 300 : left;
+                audio_mix(at, n);
+                at += 2 * n;
+                left -= n;
+            }
+        }
+    }
+    CHECK(audio_refused() == 0);
+    audio_shutdown();
+    CHECK(memcmp(mixed, again, sizeof mixed) == 0);
+    memcpy(wav, "RIFF----WAVEfmt ", 16);
+    put_u32(wav + 4, WAV - 8);
+    put_u32(wav + 16, 16);
+    put_u32(wav + 20, 1 | 2 << 16);                             // whole numbers, two channels
+    put_u32(wav + 24, AUDIO_HZ);
+    put_u32(wav + 28, AUDIO_HZ * 4);
+    put_u32(wav + 32, 4 | 16 << 16);                            // 4 bytes per frame, 16 bits
+    memcpy(wav + 36, "data", 4);
+    put_u32(wav + 40, FRAMES * 4);
+    int32_t loudest = 0;
+    for (int i = 0; i < FRAMES * 2; i++) {
+        int32_t s = (int32_t)(mixed[i] * 32768);
+        if (s > loudest) loudest = s;
+        CHECK(s >= -32768 && s <= 32767);
+        wav[44 + 2 * i] = (uint8_t)s;
+        wav[45 + 2 * i] = (uint8_t)(s >> 8);
+    }
+    CHECK_EQ(loudest, 32767);
+    test_digest("platform_mix_samples", hash_bytes(HASH_START, mixed, sizeof mixed));
+    test_digest("platform_mix_to_wav", hash_bytes(HASH_START, wav, sizeof wav));
+    if (test_option("keep", 0)) {
+        char path[1100];
+        snprintf(path, sizeof path, "%smix.wav", plat_exe_folder());
+        CHECK(plat_write_file(path, wav, sizeof wav));
+        printf("  %s\n", path);
+    }
+}
+
+// miniaudio's null device calls audio_mix from a real audio thread, but no sound card is needed.
+TEST(platform_audio_callback_allocates_nothing) {
+    CHECK(audio_init(false));
+    make_sounds();
+    CHECK(speakers_open(true));
+    audio_play(hash_name("loud"));
+    int before = malloc_count();
+    uint32_t miniaudio_before = speakers_allocations();
+    CHECK(miniaudio_before > 0);                                // it does count
+    for (int i = 0; i < 30; i++) {
+        audio_play(hash_name("click"));
+        plat_sleep_ns(5000000);
+    }
+    CHECK_EQ(speakers_allocations(), miniaudio_before);
+    CHECK_EQ(malloc_count(), before);
+    speakers_close();
+    float out[2];
+    audio_mix(out, 1);                                          // the thread is gone, so this is ours again
+    CHECK_EQ(audio_refused(), 0);                               // it took the sounds out of the queue in time
+    audio_shutdown();
+}
