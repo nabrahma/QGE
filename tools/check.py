@@ -22,6 +22,7 @@ import lint_includes
 
 ROOT = Path(__file__).resolve().parent.parent
 BUILD = ROOT / "build"
+DEPS = Path(os.environ.get("QGE_DEPS") or ROOT / ".deps")  # QGE_DEPS: several checkouts can share one download
 WINDOWS = os.name == "nt"
 EXE = ".exe" if WINDOWS else ""
 
@@ -30,8 +31,12 @@ RULES_LIMIT_S = 5       # PRD section 5, for playing the shift
 TEST_TIMEOUT_S = 300    # a hung test is a failure
 FUZZ_S = 60             # per parser
 
-LUA_URL = "https://github.com/lua/lua"
-LUA_COMMIT = "7579fc9d7ed90240487251dfb69168f8e64e9294"  # v5.5.1, PRD section 4
+# PRD section 4. Each is downloaded once to .deps/<name> and refused at any other commit.
+DEPENDENCIES = {
+    "lua": ("https://github.com/lua/lua", "7579fc9d7ed90240487251dfb69168f8e64e9294"),  # v5.5.1
+    "SDL": ("https://github.com/libsdl-org/SDL", "4efb4a0d95e8187a77f2574d197e6843e483c5bf"),  # release-3.4.22
+    "msdfgen": ("https://github.com/Chlumsky/msdfgen", "32bd963d1377f107805ca7ab2b729ca54e0285fb"),
+}
 
 
 class Fail(Exception):
@@ -147,6 +152,45 @@ def setup():
         raise Fail("missing: " + ", ".join(label for label, _ in missing))
 
 
+# ---- dependencies ---------------------------------------------------------------------------------
+
+def dependency(name):
+    """Returns the folder of a pinned dependency, downloading it the first time."""
+    url, commit = DEPENDENCIES[name]
+    git, folder = need(["git"]), DEPS / name
+    if not (folder / ".git/HEAD").is_file():
+        print(f"  downloading {name}")
+        folder.mkdir(parents=True, exist_ok=True)
+        run([git, "init", "-q"], "git init failed", cwd=folder)
+        run([git, "config", "core.autocrlf", "false"], "git config failed", cwd=folder)
+        run([git, "fetch", "-q", "--depth=1", url, commit], f"{name} download failed", cwd=folder)
+        run([git, "checkout", "-q", "FETCH_HEAD"], f"{name} checkout failed", cwd=folder)
+    at = run([git, "rev-parse", "HEAD"], "git rev-parse failed", cwd=folder).strip()
+    if at != commit:
+        raise Fail(f"{folder} is at {at[:12]}, not at the pinned {commit[:12]}. Delete it and run this again")
+    return folder
+
+
+def sdl():
+    """Builds SDL once per system and returns its install folder. Every compiler and sanitizer build links the same one."""
+    source = dependency("SDL")
+    folder = DEPS / f"SDL-{DEPENDENCIES['SDL'][1][:12]}-{sys.platform}"
+    if not (folder / "done").is_file():
+        print("  building SDL, once")
+        options = []
+        if not WINDOWS and subprocess.run(["pkg-config", "--exists", "x11", "xext", "wayland-client", "xkbcommon"]).returncode != 0:
+            print("  no X11 or Wayland headers: this SDL cannot open windows, tests do not need any")
+            options = ["-DSDL_UNIX_CONSOLE_BUILD=ON", "-DSDL_X11=OFF", "-DSDL_WAYLAND=OFF"]
+        cmake, ninja = need(["cmake"]), need(["ninja"])
+        run([cmake, "-S", source, "-B", folder / "build", "-G", "Ninja", f"-DCMAKE_MAKE_PROGRAM={ninja}", "-DCMAKE_BUILD_TYPE=Release",
+             f"-DCMAKE_C_COMPILER={need(CLANG_NAMES, 18)}", "-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL", "-DSDL_SHARED=OFF", "-DSDL_STATIC=ON",
+             "-DSDL_TEST_LIBRARY=OFF", "-DCMAKE_INSTALL_LIBDIR=lib", f"-DCMAKE_INSTALL_PREFIX={folder}", *options], "SDL configure failed")
+        run([cmake, "--build", folder / "build", "--target", "install"], "SDL build failed", 1800)
+        shutil.rmtree(folder / "build")
+        (folder / "done").touch()
+    return folder
+
+
 # ---- steps ----------------------------------------------------------------------------------------
 
 def lint():
@@ -161,6 +205,12 @@ def build(folder, compiler, *options):
     """Configures if needed, then builds. Returns False when everything was already up to date."""
     cmake = need(["cmake"])
     ninja = need(["ninja"])
+    if (ROOT / "src/script").exists():
+        options += (f"-DQGE_LUA={dependency('lua').as_posix()}",)
+    if (ROOT / "src/platform").exists():
+        options += (f"-DQGE_SDL={sdl().as_posix()}",)
+    if (ROOT / "tools/cook").exists():
+        options += (f"-DQGE_MSDFGEN={dependency('msdfgen').as_posix()}",)
     settings = json.dumps([str(ROOT), str(compiler), cmake, ninja, options])
     stamp = folder / "check-settings.json"
     if not stamp.is_file() or stamp.read_text(encoding="utf-8") != settings:
@@ -174,8 +224,10 @@ def build(folder, compiler, *options):
 
 
 def unit_tests(folder, env=None):
-    output = run([folder / ("engine_tests" + EXE)], "unit tests failed", TEST_TIMEOUT_S, env)
-    print("  " + output.strip().splitlines()[-1])
+    """Runs every test and returns the digests they printed, as {name: digest}."""
+    output = run([folder / ("engine_tests" + EXE)], f"unit tests failed in {folder.relative_to(ROOT).as_posix()}", TEST_TIMEOUT_S, env)
+    print(f"  {folder.relative_to(ROOT).as_posix()}: {output.strip().splitlines()[-1]}")
+    return dict(re.findall(r"^digest (\S+) (\w+)$", output, re.M))
 
 
 def fast():
@@ -192,10 +244,26 @@ def fast():
         raise Fail(f"took {took:.1f} s with nothing to compile, the limit is {FAST_LIMIT_S} s")
 
 
-def gcc_build():
-    build(BUILD / "gcc", need(GCC_NAMES, 13))
-    print("  gcc build ok")
-    unit_tests(BUILD / "gcc")
+def compilers():
+    """gcc and clang, slow and fast code: every digest must be the same number (PRD R1)."""
+    clang, gcc = need(CLANG_NAMES, 18), need(GCC_NAMES, 13)
+    variants = [("clang-O0", clang, "-O0"), ("clang-O3", clang, "-O3 -mavx2 -mfma"),
+                ("gcc-O0", gcc, "-O0"), ("gcc-O3", gcc, "-O3 -mavx2 -mfma")]
+
+    def one(variant):
+        name, compiler, flags = variant
+        build(BUILD / name, compiler, f"-DQGE_OPTIMIZE={flags}")
+        return unit_tests(BUILD / name)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(one, variants))
+    wrong = [f"{digest} is {result.get(digest)} in {name} but {results[0].get(digest)} in {variants[0][0]}"
+             for (name, _, _), result in zip(variants, results) for digest in sorted(results[0].keys() | result.keys())
+             if result.get(digest) != results[0].get(digest)]
+    if wrong:
+        print("\n".join(wrong))
+        raise Fail("compilers disagree on a result")
+    print(f"  {len(results[0])} digests are equal in {', '.join(name for name, _, _ in variants)}")
 
 
 def sanitizer_env(clang):
@@ -247,7 +315,7 @@ def full():
     if WINDOWS:
         raise Fail("full needs Linux. Run it in WSL2 or let CI run it")
     fast()
-    gcc_build()
+    compilers()
     sanitizers()
     image_tests()
     fuzz_parsers()
@@ -257,19 +325,8 @@ def full():
 
 def rules():
     """Plays game/ against the fake engine, with the pinned Lua."""
-    source = ROOT / ".deps/lua"
-    git = need(["git"])
-    if not (source / "onelua.c").is_file():
-        print("  downloading Lua 5.5.1")
-        source.mkdir(parents=True, exist_ok=True)
-        run([git, "init", "-q"], "git init failed", cwd=source)
-        run([git, "-c", "core.autocrlf=false", "fetch", "-q", "--depth=1", LUA_URL, LUA_COMMIT], "Lua download failed", cwd=source)
-        run([git, "-c", "core.autocrlf=false", "checkout", "-q", "FETCH_HEAD"], "Lua checkout failed", cwd=source)
-    commit = run([git, "rev-parse", "HEAD"], "git rev-parse failed", cwd=source).strip()
-    if commit != LUA_COMMIT:
-        raise Fail(f".deps/lua is at {commit[:12]}, not at the pinned {LUA_COMMIT[:12]}. Delete .deps/lua and run this again")
-
-    lua = ROOT / ".deps" / f"lua-{LUA_COMMIT[:12]}-{sys.platform}{EXE}"
+    source = dependency("lua")
+    lua = DEPS / f"lua-{DEPENDENCIES['lua'][1][:12]}-{sys.platform}{EXE}"
     if not lua.is_file():
         compiler = find(CLANG_NAMES, 18)[0] or need(GCC_NAMES, 13)
         run([compiler, "-O2", "-std=c99", "-w", source / "onelua.c", "-o", lua, *([] if WINDOWS else ["-lm"])], "Lua build failed")
@@ -314,6 +371,15 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
 '''
 # On Linux the real `full` must catch the memory bugs. Windows has no `full`, so it runs that step alone.
 MEMORY_CHECK = "_sanitizers" if WINDOWS else "full"
+DIFFERENT = '''#include "base/test.h"
+TEST(planted_difference) {
+#ifdef __clang__
+    test_digest("planted", 1);
+#else
+    test_digest("planted", 2);
+#endif
+}
+'''
 FAULTS = [  # name, command that must catch it, planted file, its text, what the report must contain
     ("forbidden include", "fast", "src/base/planted.c", '#include "gpu/gpu.h"\n', ["src/base/planted.c:1: base may not include gpu"]),
     ("failing test", "fast", "src/base/planted_test.c", FAILING_TEST, ["src/base/planted_test.c:4: failed: one + one == 3"]),
@@ -321,6 +387,7 @@ FAULTS = [  # name, command that must catch it, planted file, its text, what the
     ("integer overflow", MEMORY_CHECK, "src/base/planted_test.c", INT_OVERFLOW, ["signed integer overflow", "planted_test.c:5"]),
 ]
 if not WINDOWS:
+    FAULTS.append(("compilers that disagree", "full", "src/base/planted_test.c", DIFFERENT, ["planted is 0000000000000002 in gcc-O0"]))
     FAULTS.append(("parser bug", "_fuzz", "src/base/planted_fuzz.c", BAD_PARSER, ["heap-buffer-overflow", "planted_fuzz.c:6"]))
 
 LINT_CASES = [  # including file, include line, allowed
@@ -371,7 +438,10 @@ def try_copy(command, planted=None, text=""):
             for parser in (copy / "src").glob("*/*_fuzz.c"):  # only the planted one, the real ones take a minute
                 parser.unlink()
             (copy / planted).write_text(text, encoding="utf-8")
-        done = subprocess.run([sys.executable, copy / "tools/check.py", command], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+        for name in ("shaders", "third_party", "game", "api"):
+            if (ROOT / name).is_dir():
+                shutil.copytree(ROOT / name, copy / name)
+        done = subprocess.run([sys.executable, copy / "tools/check.py", command], env=dict(os.environ, QGE_DEPS=str(DEPS)), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                               stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", timeout=600)
         return done.returncode, done.stdout.replace("\\", "/")  # clang on Windows prints backslashes
 
