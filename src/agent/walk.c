@@ -5,7 +5,7 @@
 #include <stdio.h>
 #include <string.h>
 
-enum { ARENA_BYTES = 128 * 1024 * 1024, VIEW_W = 960, VIEW_H = 540 };
+enum { ARENA_BYTES = 80 * 1024 * 1024, VIEW_W = 960, VIEW_H = 540 };
 static Walk W;
 
 // ---- what the game says ----
@@ -21,14 +21,15 @@ static void on_log(const char *text) {
 }
 
 void say_game_error(const char *text) {
+    static const char NIL[] = "Does new_state() give it a first value?", NIL_IN_ROOM[] = "Does new_state(), or on_spawn of its kind, give it a first value?";
     static const struct { const char *part, *advice; } REPAIRS[] = {
         {"variable 'print' not declared", "Use qge.log(text)"},
         {"variable 'os' not declared", "There is no clock: count ticks in state, 60 are a second"},
         {"variable 'io' not declared", "There are no files: put data into a .lua file and require it"},
         {"not declared", "Write `local` in front of it where it is first used, or keep it in state"},
-        {"arithmetic on a nil value (field", "Does new_state() give it a first value?"},
-        {"compare number with nil", "Does new_state() give it a first value?"},
-        {"compare nil with number", "Does new_state() give it a first value?"},
+        {"arithmetic on a nil value (field", NIL},
+        {"compare number with nil", NIL},
+        {"compare nil with number", NIL},
         {"(field 'random')", "Use qge.random(n)"},
         {"main.lua must return a table", "Its last line is `return game`"},
         {"main.lua: function", "A game needs new_state, on_start, on_tick, on_stamp and on_draw, also when they do nothing"},
@@ -39,6 +40,7 @@ void say_game_error(const char *text) {
         const char *found = strstr(text, REPAIRS[i].part);
         if (found && found < end) advice = REPAIRS[i].advice;
     }
+    if (advice == NIL && W.app.session && session_has_room(W.app.session)) advice = NIL_IN_ROOM;
     char trace[1024] = "", where[256] = "";
     size_t used = 0;
     for (const char *at = end; *at; at = end) {            // "\n  at main.lua:13 in field 'hit'". The place of the mistake itself is known already
@@ -283,12 +285,16 @@ bool survives_reload(Walk *w, char why[WHY_BYTES]) {
     void *memory = plat_allocate(session_bytes());
     Session *second = memory ? session_create(memory, session_bytes(), w->seed, plat_log) : NULL;
     if (!second) { snprintf(why, WHY_BYTES, "not enough memory for a second game"); plat_free(memory); return false; }
+    session_copy_scenes(second, w->app.session);
     w->quiet = true;                                       // it was all said before
     reloading = w;
     SimRules rules = session_rules(second);
     const HiddenStateTest test = {.straight = &w->app.rules, .reloaded = &rules, .reload = reload_again, .buffer = w->scratch, .buffer_bytes = SCRATCH_BYTES};
     bool ok = reload_again(second) && reload_again(w->app.session) && script_hidden_state(&test, w->seed, w->frames, ticks, ticks < 300 ? 10 : 60, why, WHY_BYTES);
-    if (!ok && !why[0]) snprintf(why, WHY_BYTES, "%s", session_error(second));
+    if (!ok && *session_error(second)) {                   // the second game stopped. What stopped it says more than that it did
+        if (w->tick == 0) snprintf(why, WHY_BYTES, "a second game does not start: %s", session_error(second));
+        else snprintf(why, WHY_BYTES, "it stops with %.*s", (int)strcspn(session_error(second), "\n"), session_error(second));
+    }
     session_destroy(second);
     plat_free(memory);
     w->quiet = false;

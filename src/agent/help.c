@@ -4,12 +4,13 @@
 #include <string.h>
 
 // ---- api ----
-enum { API_BYTES = 256 * 1024, API_ENTRIES = 512, DOC_LINES = 64, NAME_WIDTH = 40 };
+enum { API_BYTES = 256 * 1024, API_ENTRIES = 256, DOC_LINES = 128, NAME_WIDTH = 40 };
 typedef struct { const char *at; uint32_t bytes; } Text;
 typedef enum { API_FUNCTION, API_TABLE } ApiKind;
 typedef struct {
     ApiKind  kind;
     Text     name, rest;                                   // "qge.add_paper" and "(doc, x, y, angle)"; "Input" and nothing
+    Text     value;                                        // of a table: what one of them is called in the examples, "input" or "me"
     Text     docs[DOC_LINES];                              // without the three lines at their start
     uint32_t doc_count;
 } ApiEntry;
@@ -43,6 +44,8 @@ static Text take_type(Text t) {
 }
 
 static ApiEntry *add_entry(ApiKind kind, Text name, const Text *docs, uint32_t count) {
+    for (uint32_t i = 0; i < A.count && kind == API_TABLE; i++)                         // one table can stand in two places
+        if (A.entries[i].kind == API_TABLE && A.entries[i].name.bytes == name.bytes && memcmp(A.entries[i].name.at, name.at, name.bytes) == 0) return &A.entries[i];
     if (A.count == API_ENTRIES || !name.bytes) return NULL;
     ApiEntry *e = &A.entries[A.count++];
     *e = (ApiEntry){.kind = kind, .name = name, .doc_count = count};
@@ -74,6 +77,9 @@ static void read_api(const char *text, bool main_file) {
             const char *close = memchr(rest.at, ')', rest.bytes);
             if (e && close) e->rest = (Text){rest.at, (uint32_t)(close + 1 - rest.at)};
             count = 0;
+        } else if (starts(line, "local ") && table) {
+            table->value = take_name(skip(line, 6));
+            table = NULL;
         } else if (starts(line, "-- ") && main_file && !A.count) {
             if (A.intro_count < 8) A.intro[A.intro_count++] = skip(line, 3);
         } else {
@@ -121,17 +127,24 @@ static Text last_part(Text name) {                         // "add_paper" of "qg
 
 FieldAnswer api_field(const char *table, const char *name, size_t bytes, char *fields, size_t cap) {
     FieldAnswer answer = FIELD_NO_TABLE;
-    size_t used = 0, n = strlen(table);
+    size_t used = 0;
+    Text value = {"", 0};
     if (cap) fields[0] = 0;
+    for (uint32_t i = 0; i < A.count; i++)
+        if (A.entries[i].kind == API_TABLE && same(A.entries[i].name, table)) value = A.entries[i].value;
     for (uint32_t i = 0; i < A.count; i++) {
         const ApiEntry *e = &A.entries[i];
-        bool method = e->kind == API_FUNCTION && e->name.bytes > n && memcmp(e->name.at, table, n) == 0 && e->name.at[n] == ':';
+        const uint32_t n = value.bytes;
+        bool method = e->kind == API_FUNCTION && n && e->name.bytes > n && memcmp(e->name.at, value.at, n) == 0 && e->name.at[n] == ':';
         if (!method && !(e->kind == API_TABLE && same(e->name, table))) continue;
         if (answer == FIELD_NO_TABLE) answer = FIELD_UNKNOWN;
         for (uint32_t k = 0; k < (method ? 1 : e->doc_count); k++) {
             if (!method && !starts(e->docs[k], "@field ")) continue;
             Text field = method ? last_part(e->name) : take_name(skip(e->docs[k], 7));
             if (field.bytes == bytes && memcmp(field.at, name, bytes) == 0) return FIELD_THERE;
+            char wanted[AGENT_WORD + 2];
+            snprintf(wanted, sizeof wanted, "%.*s,", field.bytes < AGENT_WORD ? (int)field.bytes : AGENT_WORD, field.at);
+            if (method && strstr(fields, wanted)) continue;                             // input.pressed is there twice
             int more = snprintf(fields + used, cap - used, "%s%.*s", used ? ", " : "", (int)field.bytes, field.at);
             if (more > 0 && (size_t)more < cap - used) used += (size_t)more;
         }
@@ -139,9 +152,13 @@ FieldAnswer api_field(const char *table, const char *name, size_t bytes, char *f
     return answer;
 }
 
-static const char *find_example(Text name, const char **end) {                         // the lines between "function examples.<name>(" and "end"
+// The lines between "function examples.<name>(" and "end". That of qge.play is examples.play, that of me:play is examples.me_play.
+static const char *find_example(Text name, const char **end) {
     char start[AGENT_WORD * 2];
+    if (starts(name, "qge.")) name = last_part(name);
     snprintf(start, sizeof start, "\nfunction examples.%.*s(", (int)name.bytes, name.at);
+    for (char *c = start; *c; c++)
+        if (*c == ':') *c = '_';
     const char *at = strstr(A.examples, start);
     at = at ? strchr(at + 1, '\n') : NULL;
     *end = at ? strstr(at, "\nend") : NULL;
@@ -156,8 +173,20 @@ static void say_value(Text name, Text rest) {
     say("  %.*s: %.*s%s%s%.*s", (int)name.bytes, name.at, (int)type.bytes, type.at, optional ? ", may be left out" : "", about.bytes ? ", " : "", (int)about.bytes, about.at);
 }
 
+static void say_example(const ApiEntry *e) {
+    const char *end, *at = find_example(e->name, &end);
+    if (!at) return;
+    say("Example:");
+    for (const char *next; at < end; at = next + 1) {
+        next = memchr(at, '\n', (size_t)(end - at));
+        if (!next) next = end;
+        say("%.*s", (int)(next - at), at);
+    }
+}
 static void say_entry(const ApiEntry *e) {
     say("%.*s%.*s", (int)e->name.bytes, e->name.at, (int)e->rest.bytes, e->rest.at ? e->rest.at : "");
+    const bool first = e->doc_count > 30;                  // the example of a long table would be cut off at its end
+    if (first) say_example(e);
     for (uint32_t i = 0; i < e->doc_count; i++) {
         Text d = e->docs[i];
         if (starts(d, "@param ") || starts(d, "@field ")) {
@@ -179,41 +208,45 @@ static void say_entry(const ApiEntry *e) {
             used += (size_t)snprintf(list + used, sizeof list - used, "%s%.*s", used ? ", " : "", (int)(end - at < 64 ? end - at : 64), at);
         say("  The sounds are: %s", list);
     }
-    const char *end, *at = find_example(last_part(e->name), &end);
-    if (!at) return;
-    say("Example:");
-    for (const char *next; at < end; at = next + 1) {
-        next = memchr(at, '\n', (size_t)(end - at));
-        if (!next) next = end;
-        say("%.*s", (int)(next - at), at);
-    }
+    if (!first) say_example(e);
 }
 
-static void say_short(const ApiEntry *e) {                 // one line
+// The first sentence, and no more of it than fits in a line. It may also end where an explanation begins: "...: { x = 1 }".
+static Text first_sentence(Text t) {
+    for (uint32_t i = 0; i < t.bytes; i++)
+        if ((t.at[i] == '.' && (i + 1 == t.bytes || t.at[i + 1] == ' ')) || (t.at[i] == ':' && i + 1 < t.bytes && t.at[i + 1] == ' ')) return (Text){t.at, i};
+    return t;
+}
+static void say_short(const ApiEntry *e) {                 // one line about a function
     char name[128];
     snprintf(name, sizeof name, "%.*s%.*s", (int)e->name.bytes, e->name.at, (int)e->rest.bytes, e->rest.at ? e->rest.at : "");
-    if (e->kind == API_FUNCTION) {
-        Text about = {"", 0};
-        for (uint32_t i = 0; i < e->doc_count && !about.bytes; i++) about = starts(e->docs[i], "@") ? (Text){"", 0} : e->docs[i];
-        if (!about.bytes && e->doc_count && starts(e->docs[0], "@param ")) {    // "sound string the name of a file" says enough
-            Text rest = skip(e->docs[0], 7);
-            rest = skip(rest, take_name(rest).bytes);
-            about = skip(rest, take_type(rest).bytes);
+    Text about = {"", 0};
+    for (uint32_t i = 0; i < e->doc_count && !about.bytes; i++)
+        if (!starts(e->docs[i], "@")) about = first_sentence(e->docs[i]);
+    if (!about.bytes && e->doc_count && starts(e->docs[0], "@param ")) {                // "sound string a file name in assets/sounds" says enough
+        const Text rest = skip(e->docs[0], 7);
+        about = skip(rest, take_name(rest).bytes);
+        about = skip(about, take_type(about).bytes);
+    }
+    if (about.bytes) say("%-*s %.*s", NAME_WIDTH, name, (int)about.bytes, about.at);
+    else say("%s", name);
+}
+
+// "radius": a field of a table, for somebody who does not know of which.
+static uint32_t say_fields(const char *wanted) {
+    uint32_t shown = 0;
+    for (uint32_t i = 0; i < A.count; i++) {
+        const ApiEntry *e = &A.entries[i];
+        for (uint32_t k = 0; k < e->doc_count && e->kind == API_TABLE; k++) {
+            if (!starts(e->docs[k], "@field ")) continue;
+            const Text field = take_name(skip(e->docs[k], 7));
+            if (!same(field, wanted)) continue;
+            say("%.*s", (int)e->name.bytes, e->name.at);
+            say_value(field, skip((Text){field.at + field.bytes, (uint32_t)(e->docs[k].at + e->docs[k].bytes - field.at - field.bytes)}, 0));
+            shown++;
         }
-        const char *stop = about.bytes ? memchr(about.at, '.', about.bytes) : NULL;
-        while (stop && stop + 1 < about.at + about.bytes && stop[1] != ' ') stop = memchr(stop + 1, '.', (size_t)(about.at + about.bytes - stop - 1));
-        if (stop) about.bytes = (uint32_t)(stop - about.at);                    // the first sentence
-        say("%-*s %.*s", NAME_WIDTH, name, (int)about.bytes, about.at);
-        return;
     }
-    char fields[256] = "";
-    size_t used = 0;
-    for (uint32_t i = 0; i < e->doc_count && used < sizeof fields - 1; i++) {
-        if (!starts(e->docs[i], "@field ")) continue;
-        Text field = take_name(skip(e->docs[i], 7));
-        used += (size_t)snprintf(fields + used, sizeof fields - used, "%s%.*s", used ? ", " : "", (int)field.bytes, field.at);
-    }
-    say("%-*s { %s }", NAME_WIDTH, name, fields);
+    return shown;
 }
 
 int api_command(const Options *o) {
@@ -222,15 +255,20 @@ int api_command(const Options *o) {
         return end_fail("nothing to show");
     }
     const char *wanted = o->given_count ? o->given[0] : "";
+    print_help_only();
     if (!*wanted) {
         for (uint32_t i = 1; i < A.intro_count; i++) say("%.*s", (int)A.intro[i].bytes, A.intro[i].at);
+        char tables[512] = "";
+        size_t used = 0;
         uint32_t functions = 0;
-        for (uint32_t i = 0; i < A.count; i++) functions += A.entries[i].kind == API_FUNCTION;
-        for (uint32_t i = 0; i < A.count; i++)
-            if (A.entries[i].kind == API_FUNCTION) say_short(&A.entries[i]);
-        for (uint32_t i = 0; i < A.count; i++)
-            if (A.entries[i].kind == API_TABLE) say_short(&A.entries[i]);
-        return end_ok("%u functions, %u tables. More about one, with an example: qge api add_paper", functions, A.count - functions);
+        for (uint32_t i = 0; i < A.count; i++) {
+            const ApiEntry *e = &A.entries[i];
+            if (e->kind == API_FUNCTION) { say_short(e); functions++; continue; }
+            const int n = snprintf(tables + used, sizeof tables - used, "%s%.*s", used ? ", " : "", (int)e->name.bytes, e->name.at);
+            if (n > 0 && (size_t)n < sizeof tables - used) used += (size_t)n;
+        }
+        say("Tables, and what is in them: %s", tables);
+        return end_ok("%u functions, %u tables. All about one, with an example: qge api add_paper, qge api Game", functions, A.count - functions);
     }
     uint32_t shown = 0;
     Nearest near;
@@ -244,6 +282,7 @@ int api_command(const Options *o) {
         say_entry(e);
         shown++;
     }
+    if (!shown) shown = say_fields(wanted);
     if (shown) return end_ok("%s", wanted);
     const char *found = nearest_found(&near);
     mistake("there is nothing called %s.%s%s%s", wanted, found ? " Did you mean " : "", found ? found : "", found ? "?" : " `qge api` lists everything");
@@ -330,6 +369,7 @@ const char *help_of(const char *command) {
 }
 
 int help_command(const Options *o) {
+    print_help_only();
     const char *command = o->given_count ? o->given[0] : "", *text = help_of(command);
     if (!text) return wrong_use("there is no help about %s. `qge help` lists the commands", command);
     for (const char *at = text, *end; *at; at = *end ? end + 1 : end) {

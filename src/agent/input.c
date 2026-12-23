@@ -90,8 +90,8 @@ static bool read_expect(Rest *r, Expect *e, char *why) {
             if (*r->at == '"') text = !text;
         e->path_bytes = (uint32_t)(r->at - e->path);
         if (!e->path_bytes) REFUSE("%s", HOW);
-        if (!starts_with(e->path, e->path_bytes, "state") && !starts_with(e->path, e->path_bytes, "desk"))
-            REFUSE("a value is state.something or desk.something, not %.*s. `qge state` lists them", e->path_bytes < 60 ? (int)e->path_bytes : 60, e->path);
+        if (!starts_with(e->path, e->path_bytes, "state") && !starts_with(e->path, e->path_bytes, "desk") && !starts_with(e->path, e->path_bytes, "room"))
+            REFUSE("a value is state.something, desk.something or room.something, not %.*s. `qge state` lists them", e->path_bytes < 60 ? (int)e->path_bytes : 60, e->path);
         while (r->at < r->end && is_gap(*r->at)) r->at++;
         size_t k = 0, count = sizeof OPS / sizeof *OPS;
         while (k < count && ((size_t)(r->end - r->at) < strlen(OPS[k].text) || memcmp(r->at, OPS[k].text, strlen(OPS[k].text)) != 0)) k++;

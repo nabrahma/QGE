@@ -25,6 +25,7 @@ typedef struct {
 
 #define PRINTS(at, first) __attribute__((format(printf, at, first)))
 void print_start(bool all);                                // nothing was said and nothing is wrong yet. all: no limits
+void print_help_only(void);                                // no mistakes will come, so their lines are free too
 void say(const char *format, ...) PRINTS(1, 2);            // one line that is good to know. After LINES_MAX of them they are only counted
 void mistake(const char *format, ...) PRINTS(1, 2);        // "ERROR ...": always printed, and the command cannot end with OK any more
 void warning(const char *format, ...) PRINTS(1, 2);        // "WARNING ..."
@@ -88,11 +89,28 @@ InputFrame hand_frame(Hand *h, uint32_t tick);             // after all lines of
 
 // ---- look.c: everything the game remembers, as lines of "path = value" ----
 enum { LOOK_LINES = 65536, LOOK_BYTES = 8 * 1024 * 1024 };
-typedef struct { uint32_t path, value, children; bool table; } LookLine;               // where they start in `text`. Tables have a line too
+typedef struct {
+    uint32_t path, value;                                  // where they start in `text`. Tables have a line too
+    uint32_t children, thing;                              // thing: the id, when this line is a thing of the room
+    bool     table, quiet;                                 // quiet: part of a thing that hardly ever changes, such as its colour
+} LookLine;
 typedef struct { char *text; LookLine *lines; uint32_t count; size_t used; bool cut; } Look;
 bool look_open(Look *l, Arena *a);
 void look_at(Look *l, Session *s, char *scratch, size_t scratch_bytes);                // state, and the desk with its papers
+LookLine *look_add(Look *l, const char *path, const char *format, ...) PRINTS(3, 4);   // NULL when it is full, and `cut` is set
+char *look_at_fields(Look *l, char *text, size_t depth_of_top, const char *top, uint32_t top_line);    // lines of script_describe
+bool is_name(const char *text);                                                        // as in Lua: state.score, but state["my key"]
+bool path_below(const char *path, const char *top);                                    // the same, or something in it
 bool look_expect(Look *l, Session *s, const Expect *e, char *got, size_t cap);         // is it true? If not, `got` says what is there instead
+
+// ---- room.c: the same for the things of a room ----
+void room_path(const World *w, uint32_t id, char *out, size_t cap);                    // room.Zoe, room.imp[17]
+void room_plain_path(const World *w, char *path, size_t cap);                          // room.hero[1].hp becomes room.Zoe.hp
+bool room_default(const World *w, const char *path, char *out, size_t cap);            // a property that has no line, because it is as it always was
+bool room_first_value(const World *w, const char *property, char *out, size_t cap);   // the same for any thing
+void look_at_room(Look *l, const Session *s, char *described);
+void say_thing(const Look *l, uint32_t at, const char *after);                         // the line `at`, with everything in it
+uint32_t say_things(const Look *l, const char *top);
 
 // ---- walk.c: a game, tick by tick, in the hands of a script, a bot, a recording, or nobody ----
 enum { FRAMES_KEPT = 3600, BOT_LINES = 64 };
@@ -157,7 +175,8 @@ int shot_command(const Options *o);                        // shot.c
 
 // ---- scan.c: mistakes in Lua files that only show when their line runs, or never ----
 typedef enum { SCAN_ALL, SCAN_LOCALS } ScanFor;            // SCAN_LOCALS: only variables that are changed outside of `state`
-bool scan_files(const ScriptFile *files, uint32_t count, const DocSet *docs, ScanFor what, Arena *a);  // says each as a mistake or a warning. docs NULL: not known. False: no memory
+typedef struct { const char *docs, *kinds, *scenes; } Known;                            // names, as "\npaper\ncard\n". NULL: nobody knows them, so nobody can be wrong
+bool scan_files(const ScriptFile *files, uint32_t count, const Known *known, ScanFor what, Arena *a);  // says each as a mistake or a warning. False: no memory
 void scan_assigned(const ScriptFile *files, uint32_t count, const char *field, char *out, size_t cap);
 bool api_load(void);                                       // help.c
 typedef enum { FIELD_THERE, FIELD_UNKNOWN, FIELD_NO_TABLE } FieldAnswer;

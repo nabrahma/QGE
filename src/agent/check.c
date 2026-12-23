@@ -42,6 +42,83 @@ static void check_assets(Walk *w) {
     if (code != 0 && mistakes() == before) mistake("the assets cannot be used, and nobody says why");
 }
 
+// ---- scenes ----
+static uint32_t line_of(const char *text, const char *end, const char *key, const char *value) {      // the first "key = value" in a scene file
+    uint32_t line = 1;
+    for (const char *at = text; at < end; line++) {
+        const char *stop = memchr(at, '\n', (size_t)(end - at));
+        if (!stop) stop = end;
+        while (at < stop && (*at == ' ' || *at == '\t')) at++;
+        const char *equals = memchr(at, '=', (size_t)(stop - at));
+        if (equals && (size_t)(equals - at) >= strlen(key) && memcmp(at, key, strlen(key)) == 0) {
+            const char *from = equals + 1, *to = stop;
+            while (from < to && *from == ' ') from++;
+            while (to > from && (to[-1] == ' ' || to[-1] == '\r')) to--;
+            if ((size_t)(to - from) == strlen(value) && memcmp(from, value, strlen(value)) == 0) return line;
+        }
+        at = stop + 1;
+    }
+    return 1;
+}
+
+// `solidd = yes` is a field of the game's own, and the engine takes one that is a slip of the pen as a mistake when the room is
+// entered. So the same is said here, for rooms that nobody has entered yet.
+static void check_own_fields(const World *room, uint32_t id, const char *name, const char *text, const char *end) {
+    const PropTable *table = id ? &THING_TABLE : &SCENE_TABLE;
+    OwnField own;
+    for (uint32_t n = 0; world_own(room, id, n, &own); n++) {
+        const size_t bytes = strlen(own.name);
+        for (uint32_t p = 0; p < table->count; p++) {
+            const char *right = table->props[p].name;
+            const size_t n_right = strlen(right);
+            if (n_right < 5 || word_distance(own.name, bytes, right, n_right) != 1 || (bytes == n_right + 1 && memcmp(own.name, right, n_right) == 0)) continue;
+            mistake("scenes/%s:%u: %s has no %s. Did you mean %s?", name, line_of(text, end, own.name, own.value), id ? "a thing" : "a room", own.name, right);
+            break;
+        }
+    }
+}
+
+// Every scene file is read, also those that the game opens much later. `kinds`: "\nhero\nimp\n", or NULL when main.lua does not load.
+static uint32_t check_scenes(Walk *w, const char *kinds) {
+    const size_t start = w->arena.pos;
+    World *room = arena_push(&w->arena, sizeof *room, 16);
+    void *work_memory = arena_push(&w->arena, world_work_bytes(), 16);
+    char *text = arena_push(&w->arena, SESSION_SCENE_BYTES, 16);
+    WorldWork *work = work_memory ? world_work_init(work_memory, world_work_bytes()) : NULL;
+    if (!room || !work || !text) { mistake("not enough memory for the scenes"); arena_pop_to(&w->arena, start); return 0; }
+    for (uint32_t i = 0; i < w->app.scene_count; i++) {
+        const char *name = w->app.scenes[i];
+        SceneError error;
+        const int64_t bytes = plat_read_file(path_join(w->o->folder, "/scenes/", name).text, text, SESSION_SCENE_BYTES);
+        if (bytes < 0) { mistake("scenes/%s: %s", name, plat_error()); continue; }
+        world_init(room);
+        if (!scene_read(room, work, text, (size_t)bytes, &error)) { mistake("scenes/%s:%u: %s", name, error.line, error.message); continue; }
+        for (uint32_t k = 0; k <= room->count; k++) check_own_fields(room, k ? room->things[k - 1].id : 0, name, text, text + bytes);
+        for (uint32_t k = 0; k < room->count && kinds; k++) {
+            char wanted[THING_NAME + 3];
+            const char *kind = room->things[k].kind;
+            snprintf(wanted, sizeof wanted, "\n%s\n", kind);
+            if (!kind[0] || strstr(kinds, wanted)) continue;
+            Nearest near;
+            nearest_start(&near, kind, strlen(kind));
+            for (uint32_t n = 0; session_kind_name(w->app.session, n); n++) nearest_try(&near, session_kind_name(w->app.session, n), strlen(session_kind_name(w->app.session, n)));
+            const char *found = nearest_found(&near);
+            mistake("scenes/%s:%u: game.kinds in main.lua has no \"%s\"%s%s%s", name, line_of(text, text + bytes, "kind", kind), kind, found ? ". Did you mean \"" : "", found ? found : "", found ? "\"?" : "");
+        }
+    }
+    arena_pop_to(&w->arena, start);
+    return w->app.scene_count;
+}
+
+// ---- names for scan.c: "\npaper\ncard\n" ----
+typedef struct { char text[SCRIPT_MAX_KINDS * (THING_NAME + 1) + 2]; size_t used; } NameList;
+static void name_add(NameList *l, const char *name) {
+    if (!l->used) l->text[l->used++] = '\n';
+    const int n = snprintf(l->text + l->used, sizeof l->text - l->used, "%s\n", name);
+    if (n > 0 && (size_t)n < sizeof l->text - l->used) l->used += (size_t)n;
+    else l->text[l->used] = 0;
+}
+
 static uint32_t check_tests(Walk *w) {
     char names[16 * 1024];
     uint32_t count = 0;
@@ -63,7 +140,18 @@ int check_command(const Options *o) {
     char why[WHY_BYTES];
     if (!w->loaded) check_files(w);
     if (!w->loaded && mistakes() == 0) say_game_error(app_error());
-    if (!scan_files(a->scripts, a->script_count, w->loaded ? session_docs(a->session) : NULL, SCAN_ALL, &w->arena)) mistake("not enough memory");
+    static NameList docs, kinds, scenes;
+    docs = kinds = scenes = (NameList){.text = "\n"};
+    for (uint32_t i = 0; i < session_docs(a->session)->doc_count; i++) name_add(&docs, session_docs(a->session)->docs[i].name);
+    for (uint32_t i = 0; session_kind_name(a->session, i); i++) name_add(&kinds, session_kind_name(a->session, i));
+    for (uint32_t i = 0; i < a->scene_count; i++) {
+        char name[ASSET_NAME];
+        snprintf(name, sizeof name, "%.*s", (int)strcspn(a->scenes[i], "."), a->scenes[i]);
+        name_add(&scenes, name);
+    }
+    const Known known = {.docs = w->loaded ? docs.text : NULL, .kinds = w->loaded && session_has_room(a->session) ? kinds.text : NULL, .scenes = scenes.text};
+    if (!scan_files(a->scripts, a->script_count, &known, SCAN_ALL, &w->arena)) mistake("not enough memory");
+    check_scenes(w, known.kinds);
     uint32_t tests = check_tests(w), files = a->script_count;
     check_assets(w);
     const char *stopped = NULL;

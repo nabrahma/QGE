@@ -9,7 +9,7 @@
 // Somebody reads all of this and pays for every word. So a command prints at most about 50 lines, and says what it left out.
 enum { LINES_MAX = 40, COMPLAINTS_MAX = 8, LINE_BYTES = 4096 };
 static struct {
-    uint32_t lines, complaints, held_back, mistakes;
+    uint32_t lines, lines_max, complaints, held_back, mistakes;
     bool     all;
     char    *capture;
     size_t   capture_cap, capture_used;
@@ -17,8 +17,10 @@ static struct {
 
 void print_start(bool all) {
     P.lines = P.complaints = P.held_back = P.mistakes = 0;
+    P.lines_max = LINES_MAX;
     P.all = all;
 }
+void print_help_only(void) { P.lines_max = LINES_MAX + COMPLAINTS_MAX; }
 void agent_capture(char *dst, size_t cap) {
     P.capture = dst;
     P.capture_cap = cap;
@@ -52,7 +54,7 @@ static bool room_for(uint32_t *count, uint32_t max) {
 }
 
 void say(const char *format, ...) {
-    if (!room_for(&P.lines, LINES_MAX)) return;
+    if (!room_for(&P.lines, P.lines_max)) return;
     va_list arguments;
     va_start(arguments, format);
     put_line("", format, arguments);

@@ -76,7 +76,7 @@ static bool play_one(Walk *w, const char *input, const char *bot, char *line, si
         snprintf(line, cap, "%s: the game was not played to its end%s", name, replay);
     } else if (!survives_reload(w, why)) {
         mistake("the game is not the same after saving and loading: %s", why);
-        scan_files(w->app.scripts, w->app.script_count, NULL, SCAN_LOCALS, &w->arena);
+        scan_files(w->app.scripts, w->app.script_count, &(Known){0}, SCAN_LOCALS, &w->arena);
         snprintf(line, cap, "%s: played, but the game does not survive saving and loading", name);
     } else {
         snprintf(line, cap, "%s: %u ticks, %u expectation%s, hash %016llx%s", name, w->tick, w->expected, w->expected == 1 ? "" : "s", (unsigned long long)hash, replay);

@@ -13,8 +13,7 @@ bool look_open(Look *l, Arena *a) {
 }
 
 // One line: a path, and a value in the form that Lua would accept.
-static LookLine *add(Look *l, const char *path, const char *format, ...) PRINTS(3, 4);
-static LookLine *add(Look *l, const char *path, const char *format, ...) {
+LookLine *look_add(Look *l, const char *path, const char *format, ...) {
     size_t n = strlen(path) + 1, room = LOOK_BYTES - l->used;
     if (l->count == LOOK_LINES || room < n + 1024) { l->cut = true; return NULL; }
     LookLine *line = &l->lines[l->count++];
@@ -28,37 +27,44 @@ static LookLine *add(Look *l, const char *path, const char *format, ...) {
     return line;
 }
 
-static bool is_name(const char *text) {
+bool is_name(const char *text) {
     if (!*text || (*text >= '0' && *text <= '9')) return false;
     for (; *text; text++)
         if (*text != '_' && !(*text >= '0' && *text <= '9') && !(*text >= 'a' && *text <= 'z') && !(*text >= 'A' && *text <= 'Z')) return false;
     return true;
 }
 
-// Turns the lines of script_describe, "depth<tab>name<tab>value", into paths.
-static void look_at_state(Look *l, char *text) {
+// Turns lines of script_describe, "depth<tab>name<tab>value", into paths, as long as they are deeper than `depth_of_top`. They are
+// fields of `top`, which is the line top_line. Returns where it stopped.
+char *look_at_fields(Look *l, char *text, size_t depth_of_top, const char *top, uint32_t top_line) {
     enum { DEPTHS = 40 };
     char path[4096];
     size_t length[DEPTHS] = {0};
     uint32_t line_of[DEPTHS] = {0};
-    for (char *at = text, *end; (end = strchr(at, '\n')) != NULL; at = end + 1) {
+    snprintf(path, sizeof path, "%s", top);
+    length[0] = strlen(path);
+    line_of[0] = top_line;
+    char *at = text;
+    for (char *end; (end = strchr(at, '\n')) != NULL; at = end + 1) {
+        if ((size_t)atoi(at) <= depth_of_top) return at;
         *end = 0;
         char *name = strchr(at, '\t'), *value = name ? strchr(name + 1, '\t') : NULL;
-        if (!value) return;
+        if (!value) return end + 1;
         *name++ = 0;
         *value++ = 0;
-        size_t depth = (size_t)atoi(at);
+        size_t depth = (size_t)atoi(at) - depth_of_top;
         if (depth >= DEPTHS - 1) { l->cut = true; continue; }
-        size_t used = depth ? length[depth - 1] : 0;
-        int n = snprintf(path + used, sizeof path - used, !depth || name[0] == '[' ? "%s" : is_name(name) ? ".%s" : "[\"%s\"]", name);
+        size_t used = length[depth - 1];
+        int n = snprintf(path + used, sizeof path - used, name[0] == '[' ? "%s" : is_name(name) ? ".%s" : "[\"%s\"]", name);
         if (n < 0 || (size_t)n >= sizeof path - used) { l->cut = true; continue; }
         length[depth] = used + (size_t)n;
         line_of[depth] = l->count;
-        LookLine *line = add(l, path, "%s", *value ? value : "{}");
-        if (!line) return;
+        LookLine *line = look_add(l, path, "%s", *value ? value : "{}");
+        if (!line) return end + 1;
         line->table = !*value;
-        if (depth) l->lines[line_of[depth - 1]].children++;
+        l->lines[line_of[depth - 1]].children++;
     }
+    return at;
 }
 
 static void look_at_desk(Look *l, const Session *s) {
@@ -66,52 +72,56 @@ static void look_at_desk(Look *l, const Session *s) {
     const DocSet *docs = session_docs(s);
     static const char *const TOOLS[] = {"nil", "\"connect\"", "\"refuse\""};
     char path[160];
-    add(l, "desk", "{}")->table = true;
-    LookLine *papers = add(l, "desk.papers", "{}");
+    look_add(l, "desk", "{}")->table = true;
+    LookLine *papers = look_add(l, "desk.papers", "{}");
     papers->table = true;
     papers->children = d->paper_count;
 #define PAPER(...) (snprintf(path, sizeof path, __VA_ARGS__), path)
     for (uint32_t i = 0; i < d->paper_count; i++) {
         const Paper *p = &d->papers[i];
         const DocDef *doc = desk_doc(docs, p->doc);
-        LookLine *paper = add(l, PAPER("desk.papers[%u]", p->id), "{}");
+        LookLine *paper = look_add(l, PAPER("desk.papers[%u]", p->id), "{}");
         if (!paper) return;
         paper->table = true;
         paper->children = 5;
-        add(l, PAPER("desk.papers[%u].doc", p->id), "\"%s\"", doc->name ? doc->name : "");
-        add(l, PAPER("desk.papers[%u].x", p->id), "%d", p->x / POS_ONE);
-        add(l, PAPER("desk.papers[%u].y", p->id), "%d", p->y / POS_ONE);
-        add(l, PAPER("desk.papers[%u].angle", p->id), "%d", (p->angle * 360 + 32768) / 65536 % 360);
-        add(l, PAPER("desk.papers[%u].z", p->id), "%u", p->z);
-        if (p->slide_ticks) add(l, PAPER("desk.papers[%u].ticks_to_slide", p->id), "%u", p->slide_ticks);
+        look_add(l, PAPER("desk.papers[%u].doc", p->id), "\"%s\"", doc->name ? doc->name : "");
+        look_add(l, PAPER("desk.papers[%u].x", p->id), "%d", p->x / POS_ONE);
+        look_add(l, PAPER("desk.papers[%u].y", p->id), "%d", p->y / POS_ONE);
+        look_add(l, PAPER("desk.papers[%u].angle", p->id), "%d", (p->angle * 360 + 32768) / 65536 % 360);
+        look_add(l, PAPER("desk.papers[%u].z", p->id), "%u", p->z);
+        if (p->slide_ticks) look_add(l, PAPER("desk.papers[%u].ticks_to_slide", p->id), "%u", p->slide_ticks);
         for (uint32_t k = 0; k < doc->item_count; k++) {
             const DocItem *item = &docs->items[doc->first_item + k];
             if (item->kind != DOC_FIELD) continue;
             for (uint32_t f = 0; f < d->field_count; f++)
                 if (d->fields[f].paper_id == p->id && d->fields[f].field == desk_field_key(item->text))
-                    add(l, PAPER(is_name(item->text) ? "desk.papers[%u].text.%s" : "desk.papers[%u].text[\"%s\"]", p->id, item->text), "\"%.*s\"", TEXT_SHOWN, d->fields[f].text);
+                    look_add(l, PAPER(is_name(item->text) ? "desk.papers[%u].text.%s" : "desk.papers[%u].text[\"%s\"]", p->id, item->text), "\"%.*s\"", TEXT_SHOWN, d->fields[f].text);
         }
         for (uint32_t k = 0, number = 1; k < d->stamp_count; k++) {
             const StampRec *stamp = &d->stamps[k];
             if (stamp->paper_id != p->id) continue;
-            add(l, PAPER("desk.papers[%u].stamps[%u].art", p->id, number), "%s", TOOLS[stamp->art_id <= 2 ? stamp->art_id : 0]);
-            add(l, PAPER("desk.papers[%u].stamps[%u].x", p->id, number), "%d", stamp->x / STAMP_ONE);
-            add(l, PAPER("desk.papers[%u].stamps[%u].y", p->id, number), "%d", stamp->y / STAMP_ONE);
+            look_add(l, PAPER("desk.papers[%u].stamps[%u].art", p->id, number), "%s", TOOLS[stamp->art_id <= 2 ? stamp->art_id : 0]);
+            look_add(l, PAPER("desk.papers[%u].stamps[%u].x", p->id, number), "%d", stamp->x / STAMP_ONE);
+            look_add(l, PAPER("desk.papers[%u].stamps[%u].y", p->id, number), "%d", stamp->y / STAMP_ONE);
             number++;
         }
     }
 #undef PAPER
-    if (d->held >= 0) add(l, "desk.held", "%u", d->papers[d->held].id);
-    add(l, "desk.tool", "%s", TOOLS[d->tool <= 2 ? d->tool : 0]);
+    if (d->held >= 0) look_add(l, "desk.held", "%u", d->papers[d->held].id);
+    look_add(l, "desk.tool", "%s", TOOLS[d->tool <= 2 ? d->tool : 0]);
 }
 
 void look_at(Look *l, Session *s, char *scratch, size_t scratch_bytes) {
     l->count = 0;
     l->used = 0;
     l->cut = false;
-    session_describe(s, scratch, scratch_bytes);
-    look_at_state(l, scratch);
-    look_at_desk(l, s);
+    session_describe(s, scratch, scratch_bytes);           // "0<tab>state<tab>" and what is in it, then "0<tab>things<tab>"
+    LookLine *state = look_add(l, "state", "{}");
+    state->table = true;
+    char *rest = strchr(scratch, '\n');
+    if (rest) rest = look_at_fields(l, rest + 1, 0, "state", 0);
+    if (session_has_room(s)) look_at_room(l, s, rest);
+    if (!session_has_room(s) || session_desk(s)->paper_count) look_at_desk(l, s);
 }
 
 // ---- finding ----
@@ -192,7 +202,7 @@ static bool on_screen(Session *s, const char *text) {
 }
 
 bool look_expect(Look *l, Session *s, const Expect *e, char *got, size_t cap) {
-    char path[512], wanted[SCRIPT_LINE_MAX + 3];
+    char path[512], wanted[SCRIPT_LINE_MAX + 3], as_always[OWN_VALUE + 8];
     snprintf(wanted, sizeof wanted, "%.*s", (int)e->value_bytes, e->value);
     bool quoted = wanted[0] == '"';
     if (quoted) wanted[strlen(wanted) - 1] = 0;            // the last quote, or the end of a text that is too long to be anywhere
@@ -203,7 +213,9 @@ bool look_expect(Look *l, Session *s, const Expect *e, char *got, size_t cap) {
     }
 
     plain_path(e->path, e->path_bytes, path, sizeof path);
+    room_plain_path(session_world(s), path, sizeof path);
     const LookLine *line = find(l, path);
+    if (!line && e->kind == EXPECT_VALUE && room_default(session_world(s), path, as_always, sizeof as_always)) line = look_add(l, path, "%s", as_always);
     bool nil = strcmp(wanted, "nil") == 0;
     if (nil) {
         if (line) snprintf(got, cap, "it is %.200s", l->text + line->value);
@@ -241,21 +253,24 @@ bool state_visit(Walk *w) {
     return true;
 }
 
-static bool below(const char *path, const char *top) {     // state.player and everything in it
+bool path_below(const char *path, const char *top) {       // state.player and everything in it
     size_t n = strlen(top);
     return !n || (strncmp(path, top, n) == 0 && (!path[n] || path[n] == '.' || path[n] == '['));
 }
 
 static uint32_t say_values(const Look *l, const char *top) {
     uint32_t count = 0;
+    bool in_thing = false;                                 // of one thing every property gets its line
+    for (uint32_t i = 0; i < l->count; i++) in_thing |= l->lines[i].thing && path_below(top, l->text + l->lines[i].path);
     for (uint32_t i = 0; i < l->count; i++) {
         const LookLine *line = &l->lines[i];
-        if (!below(l->text + line->path, top) || (line->table && line->children)) continue;
+        if (!path_below(l->text + line->path, top) || (line->table && line->children)) continue;
         if (line->table && strncmp(l->text + line->path, "desk", 4) == 0) continue;
+        if (!in_thing && strncmp(l->text + line->path, "room", 4) == 0) continue;
         say("%s = %s", l->text + line->path, l->text + line->value);
         count++;
     }
-    return count;
+    return count + (in_thing ? 0 : say_things(l, top));
 }
 
 // Which line has this path? A table of 2^17 places for at most 2^16 lines.
@@ -275,22 +290,56 @@ static const LookLine *find_fast(const Look *l, const char *path) {
     return NULL;
 }
 
-static uint32_t say_changes(const Look *was, const Look *is, const char *top) {
+// room.imp, the table of a kind: only how many there are is worth a word.
+static bool is_kind(const Look *l, const LookLine *line) { return line->table && !line->thing && strncmp(l->text + line->path, "room", 4) == 0; }
+
+// A property of a thing has no line as long as it is what it always was, so it is neither new nor gone.
+static const char *first_value(const World *w, const char *path, char *out, size_t cap) {
+    const char *dot = strrchr(path, '.');
+    return strncmp(path, "room", 4) == 0 && dot && room_first_value(w, dot + 1, out, cap) ? out : NULL;
+}
+
+static uint32_t say_changes(const Look *was, const Look *is, const World *w, const char *top) {
+    char first[OWN_VALUE + 8];
     uint32_t count = 0;
+    const char *known = NULL;                              // a thing that came or went: one line says it all
     make_places(was);
     for (uint32_t i = 0; i < is->count; i++) {
         const LookLine *line = &is->lines[i], *old = find_fast(was, is->text + line->path);
-        if (!below(is->text + line->path, top) || (line->table && (line->children || (old && old->table && !old->children)))) continue;
+        if (known && path_below(is->text + line->path, known)) continue;
+        if (is_kind(is, line)) {
+            if (!old || old->children == line->children || !path_below(is->text + line->path, top)) continue;
+            say("count %s = %u, was %u", is->text + line->path, line->children, old->children);
+            count++;
+            continue;
+        }
+        if (line->thing && !old && path_below(is->text + line->path, top)) {
+            known = is->text + line->path;
+            say_thing(is, i, ", is new");
+            count++;
+            continue;
+        }
+        if (!path_below(is->text + line->path, top) || (line->table && (line->children || (old && old->table && !old->children)))) continue;
         if (old && !old->table && strcmp(was->text + old->value, is->text + line->value) == 0) continue;
         if (old) say("%s = %s, was %s", is->text + line->path, is->text + line->value, old->table ? "a table" : was->text + old->value);
+        else if (first_value(w, is->text + line->path, first, sizeof first)) say("%s = %s, was %s", is->text + line->path, is->text + line->value, first);
         else say("%s = %s, is new", is->text + line->path, is->text + line->value);
         count++;
     }
     make_places(is);
+    known = NULL;
     for (uint32_t i = 0; i < was->count; i++) {
         const LookLine *line = &was->lines[i];
-        if (!below(was->text + line->path, top) || line->table || find_fast(is, was->text + line->path)) continue;
-        say("%s is gone, was %s", was->text + line->path, was->text + line->value);
+        if (known && path_below(was->text + line->path, known)) continue;
+        if (line->thing && !find_fast(is, was->text + line->path) && path_below(was->text + line->path, top)) {
+            known = was->text + line->path;
+            say("%s is gone", known);
+            count++;
+            continue;
+        }
+        if (!path_below(was->text + line->path, top) || line->table || find_fast(is, was->text + line->path)) continue;
+        if (first_value(w, was->text + line->path, first, sizeof first)) say("%s = %s, was %s", was->text + line->path, first, was->text + line->value);
+        else say("%s is gone, was %s", was->text + line->path, was->text + line->value);
         count++;
     }
     return count;
@@ -301,7 +350,6 @@ int state_command(const Options *o) {
     Walk *w = walk_open(o, FOR_STATE);
     if (!w) return end_fail("the game does not load");
     char top[256];
-    plain_path(o->path ? o->path : "", o->path ? (uint32_t)strlen(o->path) : 0, top, sizeof top);
     if (o->diff != NOT_GIVEN && !look_open(&w->before, &w->arena)) { walk_close(w); return wrong_use("not enough memory"); }
     int code = 1;
     if (!walk_graphics(w, false) || !walk_hands(w, o->input, NULL)) {
@@ -318,6 +366,8 @@ int state_command(const Options *o) {
     } else {
         char why[WHY_BYTES];
         look_at(&w->look, w->app.session, w->scratch, SCRATCH_BYTES);
+        plain_path(o->path ? o->path : "", o->path ? (uint32_t)strlen(o->path) : 0, top, sizeof top);
+        room_plain_path(session_world(w->app.session), top, sizeof top);
         bool there = !*top || find(&w->look, top) || (o->diff != NOT_GIVEN && find(&w->before, top));
         if (w->look.cut) warning("the state is larger than what can be listed: the end is missing");
         if (!there) {
@@ -328,7 +378,7 @@ int state_command(const Options *o) {
             uint32_t count = say_values(&w->look, top);
             code = end_ok("tick %u, %u value%s", w->tick, count, count == 1 ? "" : "s");
         } else {
-            uint32_t count = say_changes(&w->before, &w->look, top);
+            uint32_t count = say_changes(&w->before, &w->look, session_world(w->app.session), top);
             code = end_ok("from tick %u to tick %u, %u change%s", o->diff, w->tick, count, count == 1 ? "" : "s");
         }
     }

@@ -1,6 +1,7 @@
 -- What `qge api <name>` shows below "Example:". A test runs every one of them, so they are true.
 local examples = {}
 
+-- The desk.
 function examples.Doc()
   return {
     letter = {
@@ -64,6 +65,192 @@ function examples.Stamp(state, stamp)
   if stamp.doc == "letter" and stamp.region == "answer" and stamp.art == "connect" then
     state.score = state.score + stamp.value
   end
+end
+
+-- A room, and the things in it. `me` is the thing whose on_tick this is.
+function examples.Kind()
+  -- imp.lua; in main.lua: game.kinds = { imp = require "imp" }
+  local Imp = { model = "cone", tint = "#b03a2e", radius = 0.3, solid = true, team = 2, speed = 2 }
+
+  function Imp.on_spawn(me, state)
+    me.hp = me.hp or 25                                   -- what the scene or qge.spawn gave stays
+  end
+
+  function Imp.hurt(me, amount, state)                    -- a function of its own: other:hurt(12, state)
+    me.hp = me.hp - amount
+    me.flash_ticks = 6
+    if me.hp <= 0 then state.score = state.score + 1 me:remove() end
+  end
+
+  function Imp.on_tick(me, state, input)
+    local hero = qge.nearest("hero", me)
+    if not hero then return end
+    local dx, dz = me:way_to(hero)
+    if dx then me:move(dx * me.speed / 60, dz * me.speed / 60) end
+  end
+
+  function Imp.on_touch(me, other, state)
+    if other.kind == "hero" then other.hp = other.hp - 5 end
+  end
+  return Imp
+end
+
+function examples.Game(hero, imp)
+  -- main.lua; there it is hero = require "hero", imp = require "imp"
+  local game = { kinds = { hero = hero, imp = imp }, scene = "arena" }        -- opens scenes/arena.scene
+
+  function game.new_state() return { score = 0, wait = 0 } end
+  function game.on_start(state) qge.spawn("imp", 4, 0) end
+  function game.on_draw(state) qge.draw_text("Score " .. state.score, 60, 50, 40) end
+  return game
+end
+
+function examples.Thing(me)
+  me.x, me.y = me.x + 0.01, 0.5                           -- metres; this goes through walls, me:move does not
+  me.vx, me.drag = 6, 5                                   -- a push that dies out
+  me.tint, me.glow = 0xFF8040FF, 2
+  me.hunger = 100                                         -- a name that is no property is a field of your own, and is saved
+end
+
+function examples.Room()
+  local room = qge.room()
+  room.sun_r, room.sun_g, room.sun_b = 0.1, 0.1, 0.3      -- night
+  room.camera_distance = 14
+end
+
+function examples.spawn(me)
+  local dx, dz = qge.direction(me.turn)
+  qge.spawn("imp", me.x + dx, me.z + dz, { hp = 10, vx = dx * 18, vz = dz * 18 })
+end
+
+function examples.load_scene(me, state)
+  if state.score >= 10 then qge.load_scene "cellar" end   -- scenes/cellar.scene
+end
+
+function examples.things()
+  for _, imp in ipairs(qge.things "imp") do imp.flash_ticks = 10 end
+end
+
+function examples.nearest(me)
+  local imp = qge.nearest("imp", me, 5)
+  if imp then me:look_at(imp) end
+end
+
+function examples.hit(me, state)
+  for _, other in ipairs(qge.hit(me, { distance = 2.2, width = 130 })) do
+    if other.hurt then other:hurt(12, state) end
+  end
+end
+
+function examples.ray(me, state)
+  local dx, dz = qge.direction(me.turn)
+  local thing, distance = qge.ray(me.x, me.z, me.x + dx * 10, me.z + dz * 10, { except = me })
+  if thing and distance < 3 and thing.hurt then thing:hurt(1, state) end
+end
+
+function examples.find()
+  local door = qge.find "door"
+  if door then door:remove() end
+end
+
+function examples.room()
+  qge.room().sun_height = 20
+end
+
+function examples.follow(me)
+  qge.follow(me)
+end
+
+function examples.shake()
+  qge.shake(0.1, 10)
+end
+
+function examples.freeze()
+  qge.freeze(4)
+end
+
+function examples.flash()
+  qge.flash(0xFF000060, 12)
+end
+
+function examples.sparks(me)
+  qge.sparks { at = me, turn = me.turn, width = 90, count = 20, color = 0xFF6040FF }
+end
+
+function examples.sin(me, state)
+  me.y = 0.5 + qge.sin(state.wait * 6) * 0.2              -- up and down once a second
+end
+
+function examples.cos(me, state)
+  me.x, me.z = qge.cos(state.wait) * 3, qge.sin(state.wait) * 3
+end
+
+function examples.turn_to(me)
+  me.turn = qge.turn_to(0 - me.x, 0 - me.z)               -- looks at the middle of the room
+end
+
+function examples.direction(me)
+  local dx, dz = qge.direction(me.turn)
+  me:move(dx * 4 / 60, dz * 4 / 60)                       -- straight on, 4 metres per second
+end
+
+function examples.sqrt(me)
+  me.speed_now = qge.sqrt(me.vx * me.vx + me.vz * me.vz)
+end
+
+function examples.input_pressed(me, state, input)
+  if input:pressed("dash") then me.dash = 9 end
+end
+
+function examples.input_down(me, state, input)
+  me.guard = input:down("special")
+end
+
+function examples.input_released(me, state, input)
+  if input:released("special") then me.guard = false end
+end
+
+function examples.me_move(me, state, input)
+  me:move(input.move_x * 4 / 60, input.move_z * 4 / 60)   -- 4 metres per second
+end
+
+function examples.me_way_to(me)
+  local imp = qge.nearest("imp", me)
+  if not imp then return end
+  local dx, dz = me:way_to(imp)
+  if dx then me:move(dx * 2 / 60, dz * 2 / 60) end        -- no way: dx is nil
+end
+
+function examples.me_look_at(me, state, input)
+  me:look_at(input.aim_x, input.aim_z)
+end
+
+function examples.me_distance(me)
+  local imp = qge.nearest("imp", me)
+  me.afraid = imp ~= nil and me:distance(imp) < 2
+end
+
+function examples.me_sees(me)
+  local imp = qge.nearest("imp", me)
+  if imp and imp:sees(me) then imp:look_at(me) end
+end
+
+function examples.me_play(me)
+  me:play(me.vx == 0 and me.vz == 0 and "idle" or "run")  -- names of clips in its model
+end
+
+function examples.me_clip_done(me)
+  if me.clip == "attack" and me:clip_done() then me:play "idle" end
+end
+
+function examples.me_remove(me)
+  me.left = (me.left or 90) - 1
+  if me.left == 0 then me:remove() end
+end
+
+function examples.me_hang_on(me)
+  local sword = qge.find "sword"
+  if sword then sword:hang_on(me, "hand") end
 end
 
 return examples
