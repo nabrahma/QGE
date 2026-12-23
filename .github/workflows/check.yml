@@ -9,7 +9,11 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - run: sudo apt-get update && sudo apt-get install -y clang-18 libclang-rt-18-dev llvm-18 gcc cmake ninja-build glslc spirv-tools mesa-vulkan-drivers vulkan-validationlayers
+      - uses: actions/cache@v6   # the pinned Lua, SDL and msdfgen, and SDL already built
+        with:
+          path: .deps
+          key: ${{ runner.os }}-${{ hashFiles('tools/check.py') }}
+      - run: sudo apt-get update && sudo apt-get install -y clang-18 libclang-rt-18-dev llvm-18 gcc g++ cmake ninja-build glslc spirv-tools mesa-vulkan-drivers vulkan-validationlayers
       - run: ./check setup
       - run: ./check full
       - run: ./check selftest
@@ -20,5 +24,9 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/cache@v6
+        with:
+          path: .deps
+          key: ${{ runner.os }}-${{ hashFiles('tools/check.py') }}
       - run: .\check.cmd fast
       - run: .\check.cmd cook_twice

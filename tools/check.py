@@ -122,6 +122,7 @@ def setup():
     ]
     if not WINDOWS:
         wanted.insert(1, ("gcc 13+", GCC_NAMES, 13, ""))
+        wanted.insert(2, ("g++ 13+", [name.replace("gcc", "g++") for name in GCC_NAMES], 13, ""))  # the cook tool; clang uses its library
     missing = []
     print(f"  ok       {'python 3.10+':<14}{sys.version.split()[0]:<12}{sys.executable}")
     for label, names, version, package in wanted:
@@ -151,7 +152,7 @@ def setup():
                 print(f"  winget install --id {package} --exact")
             print("  (Build Tools also need the \"Desktop development with C++\" workload)")
         else:
-            print("  sudo apt install clang-18 libclang-rt-18-dev llvm-18 gcc cmake ninja-build git glslc spirv-tools mesa-vulkan-drivers vulkan-validationlayers")
+            print("  sudo apt install clang-18 libclang-rt-18-dev llvm-18 gcc g++ cmake ninja-build git glslc spirv-tools mesa-vulkan-drivers vulkan-validationlayers")
         raise Fail("missing: " + ", ".join(label for label, _ in missing))
 
 
