@@ -9,3 +9,6 @@ Buttons, fields, lists, menus and the code field, drawn with `draw2d`. Immediate
 - `ui_find` tells a robot where a label is. Widgets of one's own say it with `ui_note`.
 - Ctrl and Alt together are AltGr and write letters. They are no shortcut.
 - `doc_edit` is the only place that changes a text, so undo cannot miss anything.
+- Icons: a box of 16, then 8, then the word. Radius 4 for fields, rows and buttons, 8 for panels and dialogs. Text on panels is `UI_TEXT`, `UI_DIM` or `UI_FAINT`; `UI_OFF` only for what cannot be used.
+- A button that has to look different gets a `UiLook` and no function of its own. A path uses `ui_text_end` and `ui_field_path`: its end says more than its start.
+- The tip for arguments goes below the line when the line above has a mark.
