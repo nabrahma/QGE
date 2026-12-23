@@ -299,3 +299,10 @@ bool session_drew_text(const Session *s, const char *part) {
 // ---- for src/agent: what a command can look at ----
 const DocSet *session_docs(const Session *s) { return &s->docs; }
 size_t session_script_state(Session *s, void *dst, size_t cap) { return script_save(s->script, dst, cap); }
+const char *session_kind_name(const Session *s, uint32_t nth) { return script_kind_name(s->script, nth); }
+void session_copy_scenes(Session *to, const Session *from) {
+    memcpy(to->scenes, from->scenes, sizeof to->scenes);
+    memcpy(to->scene_text, from->scene_text, sizeof to->scene_text);
+    to->scene_count = from->scene_count;
+    to->scene_bytes = from->scene_bytes;
+}

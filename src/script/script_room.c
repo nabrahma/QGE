@@ -668,3 +668,6 @@ void push_input(lua_State *L, const ScriptInput *in) {
     lua_rawgetp(L, LUA_REGISTRYINDEX, &INPUT_KEY);
     lua_setmetatable(L, -2);
 }
+
+// ---- for src/agent ----
+const char *script_kind_name(const Script *s, uint32_t nth) { return nth < s->kinds.count ? s->kinds.names[nth] : NULL; }
