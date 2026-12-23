@@ -1,0 +1,97 @@
+// Private to src/draw3d: small maths, and what models.c, list.c and draw3d.c know of each other.
+#ifndef QGE_DRAW3D_INSIDE_H
+#define QGE_DRAW3D_INSIDE_H
+#include "draw3d/draw3d.h"
+#include "assets/model_blob.h"
+#include <math.h>
+
+static inline float dot3(const float a[3], const float b[3]) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+static inline void cross3(const float a[3], const float b[3], float out[3]) {
+    const float x = a[1] * b[2] - a[2] * b[1], y = a[2] * b[0] - a[0] * b[2], z = a[0] * b[1] - a[1] * b[0];
+    out[0] = x, out[1] = y, out[2] = z;
+}
+static inline float unit3(float v[3]) {             // returns the length it had; a zero vector becomes "up"
+    const float n = sqrtf(dot3(v, v));
+    if (!(n > 1e-12f)) { v[0] = 0, v[1] = 1, v[2] = 0; return 0; }
+    v[0] /= n, v[1] /= n, v[2] /= n;
+    return n;
+}
+static inline float min3f(float a, float b) { return a < b ? a : b; }
+static inline float max3f(float a, float b) { return a > b ? a : b; }
+static inline float clamp3f(float v, float low, float high) { return v < low ? low : v > high ? high : v; }
+
+enum { MOST_LIGHT_3D = 64 };                         // as in shaders/held.hlsli
+bool sane3d(const float *v, size_t n);              // models.c: numbers, and small enough that their squares are numbers too
+
+// ---- models.c: the pools ----
+typedef struct { uint32_t first, count; } Range3D;
+typedef struct {
+    bool        used;
+    uint16_t    version;                            // goes up when the content is replaced
+    uint16_t    generation;
+    Range3D     vertices, indices, bytes;           // in the pools
+    uint32_t    part_count, joint_count, clip_count;
+    uint32_t    joints, clips;                      // offsets in the byte pool; poses of the clips are offsets there too
+    float       low[3], high[3];
+    float       middle[JOINTS_3D][3], reach[JOINTS_3D];    // a ball around the corners that hang on each joint, at rest; reach -1 = none
+    ModelPart   parts[MODEL_MAX_PARTS];             // .image is a slot of the image pool, or -1
+} Model;
+typedef struct {
+    bool     used, owned;                           // owned: belongs to a model
+    uint16_t generation;
+    uint32_t w, h, flags;
+} Image;
+
+const Model  *model_find(Handle h);                 // NULL when stale
+const Model  *model_at(uint32_t slot);
+uint32_t      model_slot(Handle h);
+const Image  *image_find(Handle h);
+uint32_t      image_slot(Handle h);
+GpuTexture    image_texture(int32_t slot);          // -1 = white
+bool          image_nearest(int32_t slot);
+void          image_texels(uint32_t slot, float size[2]);
+GpuBuffer     model_vertices(void), model_indices(void);
+const ModelVertex *model_vertex_data(const Model *m);
+const uint32_t    *model_index_data(const Model *m);
+const ModelJoint  *model_joint_data(const Model *m);
+const ModelClip   *model_clip(const Model *m, uint32_t clip);          // NULL after the last one
+const ModelPose   *model_clip_poses(const ModelClip *c);               // [frames][joints]
+bool          models_init(Arena *a, const Sizes3D *s);
+const char   *model_check(const void *blob, size_t bytes);          // what is wrong with it, or NULL
+
+// ---- shapes.c ----
+enum { SHAPE_VERTICES = 2048, SHAPE_INDICES = 8192 };
+typedef struct { ModelVertex v[SHAPE_VERTICES]; uint32_t i[SHAPE_INDICES]; uint32_t vn, in; } Shape3D;
+void shape_make(Shape3D *s, uint32_t kind);         // MODEL_BOX and so on
+
+// ---- pose.c ----
+void pose_matrices(const Model *m, const Pose3D *pose, Place3D world[JOINTS_3D]);     // joint to model
+void pose_skin(const Model *m, const Pose3D *pose, Place3D *skin);                    // rest place of a vertex to posed place
+
+// ---- list.c and draw3d.c ----
+typedef struct {                                    // struct Item in shaders/world.hlsli
+    float    row[3][4];                             // models: the place. Sprites: the right and up edge with its size, and the foot or centre
+    float    tint[4];                               // linear, A = how solid
+    float    flash[4];
+    float    part[4];                               // sprites
+    uint32_t joints, flags, pad[2];                 // joints: index of the first skin matrix + 1, 0 = none
+} GpuItem;
+_Static_assert(sizeof(GpuItem) == 112, "GpuItem");
+struct Item3D {
+    GpuItem  gpu;
+    Handle   handle;                                // of the model or the image
+    uint32_t id;
+    uint16_t version;
+    bool     sprite, see_through;                   // see_through: drawn after everything solid, from far to near
+};
+typedef struct { float at[3], size, tail[3], glow; uint32_t color; float cover, pad[2]; } GpuSpark;
+typedef struct { float at[3], radius, to[3], width; float turn, open, fill, glow; uint32_t color, kind, pad[2]; } GpuMark;
+typedef struct { float from[3], width, to[3]; uint32_t color; } GpuLine;             // width below 0: on top of everything
+_Static_assert(sizeof(GpuSpark) == 48 && sizeof(GpuMark) == 64 && sizeof(GpuLine) == 32, "as in the shaders");
+
+typedef struct { float eye[3], right[3], up[3], forward[3]; float tan_half; } Axes3D;     // tan_half 0 = flat
+Axes3D camera_axes(const Camera3D *c);
+void   sun_numbers(const Camera3D *c, float aspect, const Look3D *look, float rows[3][4], float *texel);      // draw3d.c: world to the shadow map's u, v and depth
+bool   model_hit(const List3D *l, const Item3D *item, const float from[3], const float way[3], bool use_box, float *distance, float normal[3]);   // use_box false: the slow reference
+void   sprite_edges(const Axes3D *a, const Sprite3D *s, float right[3], float up[3]);     // standing: see list.c
+#endif

@@ -8,25 +8,47 @@
 
 // What each shader in shaders/ binds. SDL wants these counts before it sees the shader.
 static const PipelineInfo known_pipelines[] = {
-    {"desk", 5, 3},              // insts xforms clips curves bands, glyph bitmaps, glyph fields, sprites
-    {"picture", 0, 1},
-    {"test_quad", 1, 0},
-    {"test_unbound", 0, 0},      // wrong on purpose: gpu_test.c gives it test_quad's shader to prove that validation is on
+    {.name = "desk", .buffers = 5, .textures = 3},              // insts xforms clips curves bands, glyph bitmaps, glyph fields, sprites
+    {.name = "picture", .textures = 1},
+    {.name = "test_quad", .buffers = 1},
+    {.name = "test_unbound"},    // wrong on purpose: gpu_test.c gives it test_quad's shader to prove that validation is on
+    // gpu_test.c: a depth buffer, and light brighter than 1
+    {.name = "test_cube", .buffers = 1, .format = GPU_RGBA16F, .blend = BLEND_OFF, .depth = DEPTH_WRITE, .triangles = true, .cull = true},
+    {.name = "test_cube_depth", .buffers = 1, .shader = "test_depth", .format = GPU_D32F, .depth = DEPTH_WRITE, .triangles = true},
+    {.name = "test_cube_hidden", .buffers = 1, .shader = "test_cube", .format = GPU_RGBA16F, .blend = BLEND_HIDDEN, .depth = DEPTH_WRITE, .triangles = true},
+    {.name = "test_cube_add", .buffers = 1, .shader = "test_cube", .format = GPU_RGBA16F, .blend = BLEND_ADD, .depth = DEPTH_TEST, .triangles = true},
+    {.name = "test_sample", .textures = 2, .blend = BLEND_OFF},
+    // draw3d. Buffers: views items joints corners. Textures: an image, the shadow map
+    {.name = "mesh", .buffers = 4, .textures = 2, .format = GPU_RGBA16F, .blend = BLEND_OFF, .depth = DEPTH_WRITE, .triangles = true, .cull = true},
+    {.name = "mesh_open", .shader = "mesh", .buffers = 4, .textures = 2, .format = GPU_RGBA16F, .blend = BLEND_OFF, .depth = DEPTH_WRITE, .triangles = true},
+    {.name = "mesh_depth", .buffers = 4, .textures = 1, .format = GPU_RGBA16F, .blend = BLEND_HIDDEN, .depth = DEPTH_WRITE, .triangles = true},
+    {.name = "mesh_fade", .shader = "mesh", .buffers = 4, .textures = 2, .format = GPU_RGBA16F, .depth = DEPTH_TEST, .triangles = true},
+    {.name = "mesh_shadow", .buffers = 4, .textures = 1, .format = GPU_D32F, .depth = DEPTH_WRITE, .triangles = true},
+    {.name = "sprite", .buffers = 2, .textures = 2, .format = GPU_RGBA16F, .depth = DEPTH_WRITE},
+    {.name = "sprite_lying", .shader = "sprite", .buffers = 2, .textures = 2, .format = GPU_RGBA16F, .depth = DEPTH_TEST},
+    {.name = "sprite_shadow", .buffers = 2, .textures = 1, .format = GPU_D32F, .depth = DEPTH_WRITE},
+    {.name = "spark", .buffers = 2, .format = GPU_RGBA16F, .depth = DEPTH_TEST},
+    {.name = "mark", .buffers = 2, .format = GPU_RGBA16F, .depth = DEPTH_TEST},
+    {.name = "line", .buffers = 2, .textures = 1},                       // on the finished picture; the texture is the scene's depth
+    {.name = "bloom_down", .textures = 1, .format = GPU_RGBA16F, .blend = BLEND_OFF},
+    {.name = "bloom_up", .textures = 1, .format = GPU_RGBA16F, .blend = BLEND_ADD},
+    {.name = "finish", .textures = 2, .blend = BLEND_OFF},
 };
 enum { NAME_CAP = 24, LOG_CAP = 16384, MAX_CONSTANTS = 256 };
 
-typedef struct { size_t bytes; char name[NAME_CAP]; } BufferInfo;
-typedef struct { uint32_t w, h, layers; GpuFormat format; bool target; char name[NAME_CAP]; } TextureInfo;
+typedef struct { size_t bytes; bool indices; char name[NAME_CAP]; } BufferInfo;
+typedef struct { uint32_t w, h, layers; GpuFormat format; bool target, levels; char name[NAME_CAP]; } TextureInfo;
 
 static struct {
     bool open, sealed, in_frame, in_pass, had_pass;
     GpuBackend backend;
+    size_t texture_bytes, texture_limit;                // limit 0 = none
     uint32_t wanted_w, wanted_h;                        // of the next frame, when there is no window
     uint32_t frame_w, frame_h;                          // of the current or the last frame
-    uint32_t target;                                    // the texture the current pass draws to
-    uint32_t buffer_count, texture_count, pipeline_count, draws;
+    GpuPass pass;                                       // the current one
+    uint32_t buffer_count, texture_count, pool_count, pipeline_count, draws;
     BufferInfo buffers[MAX_BUFFERS + 1];                // entry 0 stays empty
-    TextureInfo textures[MAX_TEXTURES + 1];
+    TextureInfo textures[ALL_TEXTURES + 1];             // first those of gpu_texture, after MAX_TEXTURES those of the pools
     const PipelineInfo *pipelines[MAX_PIPELINES + 1];
     size_t log_length;
     char log[LOG_CAP];
@@ -79,7 +101,47 @@ static void check_loading(void) {
     assert(!g.sealed && "buffers, textures and pipelines are made while loading (PRD R6)");
 }
 
-GpuBuffer gpu_buffer(size_t bytes, const char *name) {
+static const char *format_name(GpuFormat f) {
+    switch (f) {
+    case GPU_RGBA8:      return "RGBA8";
+    case GPU_R8:         return "R8";
+    case GPU_RGBA8_SRGB: return "sRGB";
+    case GPU_RGBA16F:    return "RGBA16F";
+    case GPU_D32F:       return "D32F";
+    }
+    return "?";
+}
+
+static uint32_t texel_bytes(GpuFormat f) { return f == GPU_R8 ? 1 : f == GPU_RGBA16F ? 8 : 4; }
+
+static bool known_texture(uint32_t id) {
+    return (id > 0 && id <= g.texture_count) || (id > MAX_TEXTURES && id <= MAX_TEXTURES + g.pool_count);
+}
+
+// Down to the level where the shorter side has one texel: SDL 3.4 shrinks a side of one texel to zero, which Vulkan forbids.
+static uint32_t level_count(const TextureInfo *t) {
+    uint32_t n = 1;
+    for (uint32_t side = t->w < t->h ? t->w : t->h; t->levels && side > 1; side >>= 1) n++;
+    return n;
+}
+
+// Makes the texture that `now` describes in the place of the one that is there. False: that one stays.
+static bool make_texture(uint32_t id, const TextureInfo *now) {
+    const TextureInfo *old = &g.textures[id];
+    const size_t was = (size_t)old->w * old->h * old->layers * texel_bytes(old->format), bytes = (size_t)now->w * now->h * now->layers * texel_bytes(now->format);
+    if (g.texture_limit && g.texture_bytes - was + bytes > g.texture_limit) {
+        gpu_fail("%s: no memory for %ux%u, the limit of gpu_memory_limit is reached", now->name, now->w, now->h);
+        return false;
+    }
+    if (g.backend != GPU_NULL && !sdl_texture(id, now->w, now->h, now->layers, level_count(now), now->format, now->target, now->name)) return false;
+    g.texture_bytes += bytes - was;
+    g.textures[id] = *now;
+    return true;
+}
+
+void gpu_memory_limit(size_t bytes) { g.texture_limit = bytes; }
+
+static GpuBuffer make_buffer(size_t bytes, bool indices, const char *name) {
     check_loading();
     assert(bytes > 0 && bytes % 4 == 0 && bytes <= UINT32_MAX);
     if (g.buffer_count == MAX_BUFFERS) {
@@ -87,41 +149,63 @@ GpuBuffer gpu_buffer(size_t bytes, const char *name) {
         return (GpuBuffer){0};
     }
     uint32_t id = g.buffer_count + 1;
-    if (g.backend != GPU_NULL && !sdl_buffer(id, bytes, name)) return (GpuBuffer){0};
+    if (g.backend != GPU_NULL && !sdl_buffer(id, bytes, indices, name)) return (GpuBuffer){0};
     g.buffer_count = id;
     g.buffers[id].bytes = bytes;
+    g.buffers[id].indices = indices;
     snprintf(g.buffers[id].name, NAME_CAP, "%s", name);
-    record("buffer %s, %zu bytes\n", name, bytes);
+    record("buffer %s, %zu bytes%s\n", name, bytes, indices ? " of indices" : "");
     return (GpuBuffer){id};
 }
+
+GpuBuffer gpu_buffer(size_t bytes, const char *name) { return make_buffer(bytes, false, name); }
+GpuBuffer gpu_index_buffer(size_t bytes, const char *name) { return make_buffer(bytes, true, name); }
 
 GpuTexture gpu_texture(uint32_t w, uint32_t h, uint32_t layers, GpuFormat format, bool target, const char *name) {
     check_loading();
     assert(w > 0 && h > 0 && layers > 0);
-    assert((!target || format == GPU_RGBA8) && "pipelines are built for RGBA8 targets");
+    assert((!target || format == GPU_RGBA8 || format == GPU_RGBA16F || format == GPU_D32F) && "no pipeline draws into this format");
+    assert((target || format != GPU_D32F) && "depth cannot be uploaded");
     if (g.texture_count == MAX_TEXTURES) {
         gpu_fail("no room for texture %s, the limit is %d", name, MAX_TEXTURES);
         return (GpuTexture){0};
     }
     uint32_t id = g.texture_count + 1;
-    if (g.backend != GPU_NULL && !sdl_texture(id, w, h, layers, format, target, name)) return (GpuTexture){0};
+    TextureInfo info = {.w = w, .h = h, .layers = layers, .format = format, .target = target};
+    snprintf(info.name, NAME_CAP, "%s", name);
+    if (!make_texture(id, &info)) return (GpuTexture){0};
     g.texture_count = id;
-    g.textures[id] = (TextureInfo){.w = w, .h = h, .layers = layers, .format = format, .target = target};
-    snprintf(g.textures[id].name, NAME_CAP, "%s", name);
-    record("texture %s, %ux%ux%u %s%s\n", name, w, h, layers, format == GPU_R8 ? "R8" : "RGBA8", target ? ", target" : "");
+    record("texture %s, %ux%ux%u %s%s\n", name, w, h, layers, format_name(format), target ? ", target" : "");
     return (GpuTexture){id};
 }
 
-void gpu_resize(GpuTexture t, uint32_t w, uint32_t h) {
-    assert(g.open && !g.in_frame && t.id > 0 && t.id <= g.texture_count && w > 0 && h > 0);
-    TextureInfo *info = &g.textures[t.id];
-    if (info->w == w && info->h == h) return;
-    info->w = w;
-    info->h = h;
-    record("resize %s to %ux%u\n", info->name, w, h);
-    if (g.backend == GPU_NULL) return;
-    sdl_release_texture(t.id);
-    sdl_texture(t.id, w, h, info->layers, info->format, info->target, info->name);
+GpuTexture gpu_texture_pool(uint32_t count, GpuFormat format, const char *name) {
+    check_loading();
+    assert(count > 0 && (format == GPU_RGBA8 || format == GPU_RGBA8_SRGB));
+    if (count > MAX_POOL - g.pool_count) {
+        gpu_fail("no room for %u textures %s, the pools together hold %d", count, name, MAX_POOL);
+        return (GpuTexture){0};
+    }
+    uint32_t first = MAX_TEXTURES + g.pool_count + 1;
+    for (uint32_t id = first; id < first + count; id++) {
+        TextureInfo info = {.w = 1, .h = 1, .layers = 1, .format = format, .levels = true};
+        snprintf(info.name, NAME_CAP, "%s", name);
+        if (!make_texture(id, &info)) return (GpuTexture){0};
+        g.pool_count++;
+    }
+    record("pool of %u textures %s, %s\n", count, name, format_name(format));
+    return (GpuTexture){first};
+}
+
+bool gpu_resize(GpuTexture t, uint32_t w, uint32_t h) {
+    assert(g.open && !g.in_frame && known_texture(t.id) && w > 0 && h > 0);
+    TextureInfo info = g.textures[t.id];
+    if (info.w == w && info.h == h) return true;
+    info.w = w;
+    info.h = h;
+    if (!make_texture(t.id, &info)) return false;
+    record("resize %s to %ux%u\n", info.name, w, h);
+    return true;
 }
 
 GpuPipeline gpu_pipeline(const char *name) {
@@ -181,7 +265,7 @@ bool gpu_begin(uint32_t *w, uint32_t *h) {
 
 static void check_upload(void) {
     assert(g.open);
-    assert((g.in_frame ? !g.had_pass : !g.sealed) && "uploads go between gpu_begin and the first pass, or into loading");
+    assert(!(g.in_frame && g.had_pass) && "uploads go between gpu_begin and the first pass, or between frames");
 }
 
 void gpu_upload(GpuBuffer dst, size_t offset, const void *src, size_t bytes) {
@@ -195,21 +279,37 @@ void gpu_upload(GpuBuffer dst, size_t offset, const void *src, size_t bytes) {
 
 void gpu_upload_texture(GpuTexture dst, uint32_t layer, uint32_t x, uint32_t y, uint32_t w, uint32_t h, const void *pixels) {
     check_upload();
-    assert(dst.id > 0 && dst.id <= g.texture_count);
+    assert(known_texture(dst.id) && g.textures[dst.id].format != GPU_D32F);
     const TextureInfo *t = &g.textures[dst.id];
     assert(layer < t->layers && x <= t->w && w <= t->w - x && y <= t->h && h <= t->h - y);
     record("upload %s layer %u, %ux%u at %u %u\n", t->name, layer, w, h, x, y);
-    if (w > 0 && h > 0 && g.backend != GPU_NULL) sdl_upload_texture(dst.id, layer, x, y, w, h, t->format == GPU_R8 ? 1 : 4, pixels);
+    if (w > 0 && h > 0 && g.backend != GPU_NULL) sdl_upload_texture(dst.id, layer, x, y, w, h, texel_bytes(t->format), pixels);
+}
+
+void gpu_shrink(GpuTexture t) {
+    check_upload();
+    assert(known_texture(t.id) && g.textures[t.id].levels && "only pool textures have smaller levels");
+    record("shrink %s, %u levels\n", g.textures[t.id].name, level_count(&g.textures[t.id]));
+    if (level_count(&g.textures[t.id]) > 1 && g.backend != GPU_NULL) sdl_shrink(t.id);
 }
 
 void gpu_pass_begin(const GpuPass *pass) {
     assert(g.in_frame && !g.in_pass);
-    assert(pass->color.id <= g.texture_count && (pass->color.id == 0 || g.textures[pass->color.id].target));
+    const TextureInfo *color = &g.textures[pass->color.id], *depth = &g.textures[pass->depth.id];
+    assert(pass->color.id <= g.texture_count && (pass->color.id == 0 || (color->target && color->format != GPU_D32F)));
+    assert(pass->depth.id <= g.texture_count && (pass->depth.id == 0 || depth->format == GPU_D32F));
+    assert(pass->depth_only ? pass->depth.id > 0 && pass->color.id == 0 : true);
+    const TextureInfo *size = pass->depth_only ? depth : color;
+    uint32_t w = pass->depth_only || pass->color.id ? size->w : g.frame_w, h = pass->depth_only || pass->color.id ? size->h : g.frame_h;
+    assert(pass->depth.id == 0 || (depth->w == w && depth->h == h && "colour and depth have one size"));
+    assert(pass->w <= w && pass->h <= h && (pass->w == 0) == (pass->h == 0));
     g.in_pass = g.had_pass = true;
-    g.target = pass->color.id;
-    const char *name = g.target ? g.textures[g.target].name : "window";
-    if (pass->keep) record("pass %s, keep\n", name);
-    else record("pass %s, clear %g %g %g %g\n", name, (double)pass->clear[0], (double)pass->clear[1], (double)pass->clear[2], (double)pass->clear[3]);
+    g.pass = *pass;
+    record("pass %s", pass->depth_only ? "nothing" : pass->color.id ? color->name : "window");
+    if (pass->depth.id) record(" and %s", depth->name);
+    if (pass->w) record(", %ux%u of it", pass->w, pass->h);
+    if (pass->keep) record(", keep\n");
+    else record(", clear %g %g %g %g\n", (double)pass->clear[0], (double)pass->clear[1], (double)pass->clear[2], (double)pass->clear[3]);
     if (g.backend != GPU_NULL) sdl_pass_begin(pass);
 }
 
@@ -220,12 +320,20 @@ void gpu_draw(const GpuDraw *draw, const void *constants, size_t bytes) {
     const PipelineInfo *info = g.pipelines[draw->pipe.id];
     for (uint32_t i = 0; i < GPU_BINDINGS; i++) {       // exactly what the shader binds, no more and no less
         assert(i < info->buffers ? draw->buffers[i].id > 0 && draw->buffers[i].id <= g.buffer_count : draw->buffers[i].id == 0);
-        assert(i < info->textures ? draw->textures[i].id > 0 && draw->textures[i].id <= g.texture_count : draw->textures[i].id == 0);
-        assert((draw->textures[i].id == 0 || draw->textures[i].id != g.target) && "a texture cannot be drawn to and sampled at once");
+        assert(i < info->textures ? known_texture(draw->textures[i].id) : draw->textures[i].id == 0);
+        assert((draw->textures[i].id == 0 || (draw->textures[i].id != g.pass.color.id && draw->textures[i].id != g.pass.depth.id)) && "a texture cannot be drawn to and sampled at once");
+        assert(draw->samplers[i] <= GPU_SHADOW && (draw->samplers[i] != GPU_SHADOW || g.textures[draw->textures[i].id].format == GPU_D32F));
+    }
+    assert(info->format == (g.pass.depth_only ? GPU_D32F : g.textures[g.pass.color.id].format) && "the pipeline was made for another target");
+    assert((info->depth != DEPTH_NONE) == (g.pass.depth.id != 0) && "the pipeline and the pass disagree about depth");
+    if (draw->indices.id) {
+        assert(draw->indices.id <= g.buffer_count && g.buffers[draw->indices.id].indices && draw->vertex_count == 0);
+        assert(((size_t)draw->first_index + draw->index_count) * 4 <= g.buffers[draw->indices.id].bytes);
     }
     g.draws++;
-    record("draw %s, %u vertices, instances %u to %u, constants %zu bytes", info->name, draw->vertex_count, draw->first_instance,
-           draw->first_instance + draw->instance_count, bytes);
+    if (draw->indices.id) record("draw %s, %u indices from %u, vertices from %d", info->name, draw->index_count, draw->first_index, (int)draw->first_vertex);
+    else record("draw %s, %u vertices", info->name, draw->vertex_count);
+    record(", instances %u to %u, constants %zu bytes", draw->first_instance, draw->first_instance + draw->instance_count, bytes);
     for (uint32_t i = 0; i < info->buffers; i++) record(" %s", g.buffers[draw->buffers[i].id].name);
     for (uint32_t i = 0; i < info->textures; i++) record(" %s", g.textures[draw->textures[i].id].name);
     record("\n");
@@ -247,15 +355,20 @@ void gpu_end(void) {
 }
 
 bool gpu_readback(GpuTexture src, void *dst, size_t bytes) {
-    assert(g.open && !g.in_frame && src.id <= g.texture_count);
+    assert(g.open && !g.in_frame && (src.id == 0 || known_texture(src.id)));
     const TextureInfo *t = &g.textures[src.id];
     uint32_t w = src.id ? t->w : g.frame_w, h = src.id ? t->h : g.frame_h;
-    assert(bytes == (size_t)w * h * (src.id && t->format == GPU_R8 ? 1 : 4) && "the size of layer 0");
+    assert(bytes == (size_t)w * h * texel_bytes(src.id ? t->format : GPU_RGBA8) && "the size of layer 0");
     if (g.backend == GPU_NULL || w == 0) {
         gpu_fail(w ? "the null backend has no pixels" : "no frame was drawn yet");
         return false;
     }
     return sdl_readback(src.id, w, h, dst, bytes);
+}
+
+void gpu_wait(void) {
+    assert(g.open && !g.in_frame);
+    if (g.backend != GPU_NULL) sdl_wait();
 }
 
 uint32_t gpu_timings(const char **names, float *ms, uint32_t cap) {

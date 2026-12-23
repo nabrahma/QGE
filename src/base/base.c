@@ -318,6 +318,24 @@ static float quarter_turns(float radians, int64_t shift) {
 float eng_sinf(float radians) { return quarter_turns(radians, 0); }
 float eng_cosf(float radians) { return quarter_turns(radians, 1); }
 
+// The smaller of the two numbers divided by the larger one, brought below tan(pi/8), where thirteen terms of the series
+// are more than a float can hold. Division is exact in the same way everywhere, atan2f() of the system is not.
+float eng_atan2f(float y, float x) {
+    double a = x < 0 ? -(double)x : (double)x, b = y < 0 ? -(double)y : (double)y;
+    if (!(a <= 3.5e38 && b <= 3.5e38) || (a == 0 && b == 0)) return 0;
+    double t = a >= b ? b / a : a / b, add = 0;
+    if (t > 0.41421356237309504880) {
+        t = (t - 1) / (t + 1);
+        add = 0.78539816339744830962;                            // pi / 4
+    }
+    double z = t * t, sum = 0;
+    for (int n = 25; n >= 1; n -= 2) sum = sum * -z + 1.0 / n;
+    double angle = add + t * sum;
+    if (a < b) angle = 1.57079632679489661923 - angle;
+    if (x < 0) angle = 3.14159265358979323846 - angle;
+    return (float)(y < 0 ? -angle : angle);
+}
+
 // ---- parallel_for ----
 void parallel_for(uint32_t count, uint32_t grain, RangeFn *fn, void *ctx) {
     assert(grain > 0);

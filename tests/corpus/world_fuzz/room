@@ -1,0 +1,47 @@
+qge scene 1
+
+[scene]
+sun = 0.9 0.8 0.7
+camera_follow = hero
+music = drums
+
+# the hero
+[thing]
+id = 1
+name = Zoe
+kind = hero
+at = 0 0 2
+solid = yes
+radius = 0.4
+velocity = 3 0 1
+model = hero
+clip = run
+hp = 30
+
+[thing]
+id = 2
+kind = imp
+at = 3 0 -2
+solid = yes
+drag = 5
+
+[thing]
+id = 4
+parent = 1
+# in the hand
+at = 0.1 1 0.5
+sensor = yes
+lamp = #ffaa0080
+lamp_range = 4
+
+[thing]
+id = 5
+at = 1.5 0 0
+turn = 30
+scale = 4 2 0.5
+shape = box
+solid = yes
+fixed = yes
+
+[weather]
+rain = 3

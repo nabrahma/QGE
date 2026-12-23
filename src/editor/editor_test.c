@@ -1451,6 +1451,13 @@ TEST(editor_case_names) {
     said = false;
     for (uint32_t i = 0; i < e->all_count; i++) said |= strcmp(e->all[i].path, "Low.lua") == 0;
     CHECK(said);
+
+    char far[240];                                         // the reason stands behind the name, and has to fit on the screen with it
+    memset(far, 'd', sizeof far - 1);
+    far[sizeof far - 1] = 0;
+    CHECK(ed_open_file(e, far, 0) < 0);
+    const char *text = e->messages[(e->message_first + e->message_count - 1) % MAX_MESSAGES].text;
+    CHECK(strlen(text) < 100 && strstr(text, "is not there any more"));
     end();
 }
 
