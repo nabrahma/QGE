@@ -49,6 +49,7 @@ uint band_index(float position, float bands_per_em, uint count) {
 }
 
 // One ray and the curves of its band. x: the winding as seen from the right end, y: how close the nearest edge is.
+// The loop has one way out on purpose: with `break` and `continue` in it, Mesa's software renderer (lavapipe) never leaves it.
 float2 cast(StructuredBuffer<float> curves, StructuredBuffer<uint> bands, uint record, uint list, float2 at, float px_per_em, bool vertical) {
     float coverage = 0, weight = 0;
     uint first = record + (list >> 16), count = list & 0xFFFF;
@@ -56,17 +57,19 @@ float2 cast(StructuredBuffer<float> curves, StructuredBuffer<uint> bands, uint r
         uint c = bands[first + i] * 6;
         float2 p = float2(curves[c], curves[c + 1]) - at, q = float2(curves[c + 2], curves[c + 3]) - at, r = float2(curves[c + 4], curves[c + 5]) - at;
         if (vertical) { p = p.yx; q = q.yx; r = r.yx; }
-        if (largest(p.x, q.x, r.x) * px_per_em < -0.5) break;  // sorted: the rest is behind too
-        uint code = root_code(p.y, q.y, r.y);
-        if (code == 0) continue;
-        float2 hit = solve(p, q, r) * px_per_em;
-        if (code & 1) {
-            coverage += saturate(hit.x + 0.5);
-            weight = max(weight, saturate(1 - abs(hit.x) * 2));
-        }
-        if (code > 1) {
-            coverage -= saturate(hit.y + 0.5);
-            weight = max(weight, saturate(1 - abs(hit.y) * 2));
+        if (largest(p.x, q.x, r.x) * px_per_em < -0.5) {
+            count = 0;                                         // sorted: the rest is behind too
+        } else {
+            uint code = root_code(p.y, q.y, r.y);
+            float2 hit = code ? solve(p, q, r) * px_per_em : 0;
+            if (code & 1) {
+                coverage += saturate(hit.x + 0.5);
+                weight = max(weight, saturate(1 - abs(hit.x) * 2));
+            }
+            if (code > 1) {
+                coverage -= saturate(hit.y + 0.5);
+                weight = max(weight, saturate(1 - abs(hit.y) * 2));
+            }
         }
     }
     return float2(coverage, weight);
