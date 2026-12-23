@@ -868,3 +868,237 @@ TEST(editor_monkey) {                                      // --editor_monkey=10
     check_untouched(before, left, NULL);
     end();
 }
+
+// ---- nothing disappears ----
+// Every text that is typed, or written by another program, has a number: T00012. A step of the editor may move it, but after the
+// step it must still be somewhere: in a tab, in a file, in the history, in a draft or in the trash. Only the other program may
+// destroy its own texts. --editor_steps=20000 --editor_seed=3 for a long run.
+enum { MARKS = 20000, ROOM = 5 << 20 };
+static uint32_t next_mark;
+static char *file_room;
+typedef struct { bool found[MARKS]; char where[MARKS][80]; } Marks;       // where: one of the places, to say what went wrong
+
+static void marks_in(const char *text, size_t n, const char *where, Marks *m) {
+    for (const char *at = text, *end = text + n; at + 6 <= end && (at = memchr(at, 'T', (size_t)(end - at - 5))) != NULL; at++) {
+        uint32_t number = 0;
+        int k = 1;
+        while (k < 6 && at[k] >= '0' && at[k] <= '9') number = number * 10 + (uint32_t)(at[k++] - '0');
+        if (k != 6 || number >= MARKS) continue;
+        m->found[number] = true;
+        size_t length = strlen(where);
+        ed_copy(m->where[number], sizeof m->where[number], length < 80 ? where : where + length - 79);
+    }
+}
+static void marks_below(const char *folder, Marks *m) {
+    char list[16 * 1024], inside[ED_PATH];
+    if (plat_list_folder(folder, list, sizeof list) < 0) return;
+    for (char *at = list, *stop; (stop = strchr(at, '\n')) != NULL; at = stop + 1) {
+        *stop = 0;
+        bool is_folder = stop > at && stop[-1] == '/';
+        if (is_folder) stop[-1] = 0;
+        if (!ed_join(inside, sizeof inside, folder, "/", at)) continue;
+        if (is_folder) marks_below(inside, m);
+        else {
+            int64_t n = plat_read_file(inside, file_room, ROOM);
+            if (n > 0) marks_in(file_room, (size_t)n, inside, m);
+        }
+    }
+}
+static void all_marks(Marks *m) {
+    memset(m->found, 0, sizeof m->found);
+    char all[ED_PATH];
+    ed_copy(all, sizeof all, home);
+    all[strlen(all) - 1] = 0;
+    marks_below(all, m);
+    for (int i = 0; r->e && i < r->e->tab_count; i++) {
+        char where[PATH_IN + 32];
+        snprintf(where, sizeof where, "the tab of %s, trouble %d", r->e->tabs[i].path, r->e->tabs[i].trouble);
+        marks_in(r->e->tabs[i].doc.text, r->e->tabs[i].doc.length, where, m);
+    }
+}
+
+static char project_folder[ED_PATH];
+static const char *const POOL[] = {"main.lua", "a.lua", "b.txt", "deep/c.txt", "deep/d.lua", "new.lua"};
+enum { POOL_COUNT = sizeof POOL / sizeof *POOL };
+
+static void outside_path(const char *path, char out[ED_PATH]) { ed_join(out, ED_PATH, project_folder, "/", path); }
+static void outside_write(Pcg32 *random, const char *path) {
+    char full[ED_PATH], *at = file_room;
+    outside_path(path, full);
+    static const size_t SIZES[] = {40, 40, 40, 40, 200000, 100000, 3 << 20};
+    size_t want = SIZES[pcg32_below(random, 7)];
+    const char *line = want == 100000 ? "\n" : pcg32_below(random, 2) ? "return {}\r\n" : "local x = 1\n";
+    if (want == 200000) line = "-- a longer line of a longer file\n";
+    at += sprintf(at, "-- T%05u\n", next_mark++);
+    while ((size_t)(at - file_room) < want) at += sprintf(at, "%s", line);
+    if (pcg32_below(random, 12) == 0) *at++ = 0;                          // and sometimes it is no text
+    plat_write_file(full, file_room, (size_t)(at - file_room));
+}
+
+static bool start_again(void) {
+    if (!open_editor()) return false;
+    r->e->history_files = 1000000;                                        // the limits have a test of their own
+    r->e->history_bytes = INT64_MAX / 4;
+    char full[ED_PATH];
+    outside_path("main.lua", full);
+    if (plat_file_size(full) < 0) {
+        plat_make_folder(project_folder);
+        char text[32];
+        snprintf(text, sizeof text, "return T%05u\n", next_mark++);
+        if (!plat_write_file(full, text, strlen(text))) {                 // a folder stands there
+            remove_tree(full);
+            plat_write_file(full, text, strlen(text));
+        }
+    }
+    return editor_project(r->e, project_folder);
+}
+
+static void answer_question(Pcg32 *random) {
+    static const char *const ANSWERS[] = {"Save", "Do not save", "Cancel"};
+    robot_frames(r, 2);
+    if (r->e->ask == ASK_UNSAVED) robot_press(r, ANSWERS[pcg32_below(random, 3)], 1);
+    robot_frame(r);
+    if (r->e->ask == ASK_UNSAVED) robot_press(r, "Cancel", 1);            // saving failed, and it says so
+    if (!r->open) {
+        editor_close(r->e);
+        CHECK(start_again());
+    }
+}
+
+static const char *editor_step(Pcg32 *random) {
+    Editor *e = r->e;
+    const char *path = POOL[pcg32_below(random, POOL_COUNT)];
+    char text[64];
+    uint32_t what = pcg32_below(random, 30);
+    if (e->ask) e->ask = ASK_NOTHING;
+    if (what < 4) {
+        if (ed_open_file(e, path, 0) >= 0) ed_screen(e, SCREEN_CODE);
+        robot_frame(r);
+        return "open";
+    }
+    if (what < 12) {
+        ed_screen(e, SCREEN_CODE);
+        robot_frame(r);
+        snprintf(text, sizeof text, " T%05u ", next_mark);
+        Tab *t = ed_tab(e);
+        robot_key(r, pcg32_below(random, 2) ? UK_HOME : UK_END, UI_CTRL);                 // never into the middle of another number
+        if (t && t->doc.length + 10 < TAB_CAP) robot_type(r, text), next_mark++;
+        return "type";
+    }
+    if (what < 15) { robot_key(r, 's', UI_CTRL); return "save"; }
+    if (what == 15) { robot_key(r, 's', UI_CTRL | UI_SHIFT); return "save all"; }
+    if (what == 16) { ed_screen(e, SCREEN_CODE); robot_key(r, 'w', UI_CTRL); answer_question(random); return "close a file"; }
+    if (what == 17) { r->in.in.quit = true; answer_question(random); return "quit"; }
+    if (what == 18) {
+        ed_ask_rename(e, path);
+        ed_copy(e->ask_name, sizeof e->ask_name, ed_file_name(POOL[1 + pcg32_below(random, POOL_COUNT - 1)]));
+        if (pcg32_below(random, 4) == 0) e->ask_name[0] = (char)(e->ask_name[0] - 32);
+        robot_frames(r, 2);
+        robot_press(r, "Rename", 1);
+        e->ask = ASK_NOTHING;
+        return "rename";
+    }
+    if (what == 19) {
+        ed_ask_delete(e, pcg32_below(random, 4) ? path : "deep");
+        robot_frames(r, 2);
+        robot_press(r, "Delete", 1);
+        e->ask = ASK_NOTHING;
+        return "delete";
+    }
+    if (what < 25) {
+        static const char *const BUTTONS[] = {"Keep mine", "Load the other", "Save it again", "Bring it back", "Forget it", "Look again"};
+        Rect at;
+        ed_screen(e, SCREEN_CODE);
+        robot_frame(r);
+        for (uint32_t i = 0, from = pcg32_below(random, 6); i < 6; i++) {
+            const char *button = BUTTONS[(from + i) % 6];
+            if (!ui_find(button, &at)) continue;
+            robot_press(r, button, 1);
+            return button;
+        }
+        return "no question";
+    }
+    if (what == 25) {                                                     // it dies, some time after the last letter
+        for (int i = 0; i < 240; i++) robot_frame(r), ed_wait_for_draft(e);               // the clock of the robot is faster than the disk
+        e->has_project = false;
+        editor_close(e);
+        CHECK(start_again());
+        return "crash";
+    }
+    if (what == 26) {
+        ed_ask_history(e, path);
+        for (uint32_t i = pcg32_below(random, 3); i > 0; i--) robot_key(r, UK_DOWN, 0);
+        robot_frame(r);
+        Rect at;
+        if (ui_find("Bring it back", &at)) robot_press(r, "Bring it back", 1);
+        e->ask = ASK_NOTHING;
+        return "earlier version";
+    }
+    if (what == 27) { ed_project_moved(e, project_folder); robot_frame(r); return "say where it is"; }
+    robot_wait(r, 1.1f);
+    return "wait";
+}
+
+static const char *outside_step(Pcg32 *random) {
+    const char *path = POOL[pcg32_below(random, POOL_COUNT)];
+    char full[ED_PATH], other[ED_PATH];
+    outside_path(path, full);
+    switch (pcg32_below(random, 8)) {
+    case 0: plat_delete(full); return "deleted outside";
+    case 1:
+        plat_delete(full);
+        plat_make_folder(full);
+        return "a folder in its place";
+    case 2:
+        ed_join(other, sizeof other, projects, strstr(project_folder, "two") ? "/one" : "/two", "");
+        if (plat_is_folder(other) || !plat_rename(project_folder, other)) return "nothing";
+        ed_copy(project_folder, sizeof project_folder, other);
+        return "the project was moved";
+    default:
+        if (plat_is_folder(full)) plat_delete(full);
+        outside_write(random, path);
+        return "written outside";
+    }
+}
+
+TEST(editor_nothing_disappears) {
+    static Marks before, after;
+    const long long steps = test_option("editor_steps", 500), seed = test_option("editor_seed", 1);
+    file_room = malloc(ROOM + 1024);
+    CHECK(file_room != NULL);
+    if (!file_room) return;
+    for (long long done = 0; done < steps;) {
+        char name[32];
+        Pcg32 random;
+        pcg32_seed(&random, (uint64_t)(seed * 1000 + done), 5);
+        snprintf(name, sizeof name, "robot%lld", seed);
+        next_mark = 1;
+        if (!begin(name)) return;
+        editor_close(r->e);
+        ed_join(project_folder, sizeof project_folder, projects, "/one", "");
+        if (!start_again()) return;
+        for (int i = 0; i < POOL_COUNT; i++) outside_write(&random, POOL[i]);
+        const char *last[6] = {"", "", "", "", "", ""};
+        for (int i = 0; i < 250 && done < steps; i++, done++) {
+            memmove(last, last + 1, 5 * sizeof *last);
+            if (pcg32_below(&random, 5) == 0) {
+                last[5] = outside_step(&random);
+                continue;
+            }
+            all_marks(&before);
+            uint32_t typed = next_mark;
+            last[5] = editor_step(&random);
+            all_marks(&after);
+            for (uint32_t m = 1; m < typed; m++) {
+                if (!before.found[m] || after.found[m]) continue;
+                printf("seed %lld, step %lld: T%05u disappeared from %s. The last steps: %s, %s, %s, %s, %s, %s\n", seed, done, m, before.where[m], last[0], last[1], last[2], last[3], last[4], last[5]);
+                CHECK(!"a text disappeared");
+                done = steps;                                             // one is enough
+                break;
+            }
+        }
+        r->lost = NULL;                                                   // a button that was not there is no fault here
+        end();
+    }
+    free(file_room);
+}
