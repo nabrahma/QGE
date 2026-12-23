@@ -92,3 +92,9 @@ The first step in a room takes about 3.5 ms, because nothing is remembered yet.
 ### Not tested
 
 gcc and Linux: `./check full` in CI must confirm the digests, then W02 can pass. The fuzzer in CI. Real models, Lua and drawing on top. Rooms wider than 128 m around the middle have no ways behind walls.
+
+### After the review
+
+All six points of `003-review.md` are repaired; what was done about each stands there. The whole gate ran again: `check fast: PASS in 6.4 s` with 215 tests, 33 digests equal in the three clang builds, one room of 100,000 ticks too, sanitizers clean, 90 s of fuzzing clean, and the brawl of 12,500 ticks in two rooms goes on alike with nothing remembered.
+
+What it costs, old and new side by side on a busy machine, nine rooms each: median 0.427 to 0.429 ms, p99 0.69 to 0.71 ms. The limit is 1 ms.
