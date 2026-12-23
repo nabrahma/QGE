@@ -1,6 +1,6 @@
 # 003: The world
 
-**Owner:** engine-programmer. **Module:** M17 `world`. **State:** in review. **Needs:** nothing.
+**Owner:** engine-programmer. **Module:** M17 `world`. **State:** merged. **Needs:** nothing.
 
 ## Goal
 The rules of a room in memory: things with properties, files that hold them, walking, bumping, hitting, finding the way. Exact to the last bit, so that a fight can be replayed and time can go back.
