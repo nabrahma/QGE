@@ -31,17 +31,14 @@ Varying vs_main(uint corner : SV_VertexID, uint index : SV_InstanceID) {
         o.at = at;
         o.position = to_clip(v_sheet.view, lift(v_sheet.view, at, 0.01));
     } else {
-        // Drawn parallel to the screen, but with the depth of an upright thing: where the same ray meets the vertical plane through
-        // its foot. For light it stands upright too.
+        // Drawn parallel to the screen, but with the depth of a thing that stands: where the same ray meets a nearly upright plane
+        // through its foot, see sprite_edges in list.c. For light it is quite upright.
         o.at = foot + v_views[v_sheet.view].right.xyz * dot(offset, v_views[v_sheet.view].right.xyz) + float3(0, dot(offset, v_views[v_sheet.view].up.xyz), 0);
         o.position = to_clip(v_sheet.view, at);
         float3 forward = v_views[v_sheet.view].forward.xyz, ray = v_views[v_sheet.view].eye.w > 0 ? forward : normalize(at - v_views[v_sheet.view].eye.xyz);
-        float3 ahead = normalize(float3(forward.x, 0, forward.z) + float3(0, 1e-6, 0));
-        float along = dot(ray, ahead);
-        if (along > 0.3) {
-            float4 upright = to_clip(v_sheet.view, at + ray * (dot(foot - at, ahead) / along));
-            o.position.z = upright.z / upright.w * o.position.w;
-        }
+        float3 plane = forward * float3(9, 1, 9);
+        float4 standing = to_clip(v_sheet.view, at + ray * (dot(foot - at, plane) / max(dot(ray, plane), 1e-3)));
+        o.position.z = standing.z / standing.w * o.position.w;
     }
     o.uv = lerp(item.part.xy, item.part.zw, float2(c.x, 1 - c.y));
     o.across = c.x * 2 - 1;

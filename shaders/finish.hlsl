@@ -40,17 +40,26 @@ float3 smoothed(float2 uv) {
     float2 across = level ? float2(0, t.y) : float2(t.x, 0), along = level ? float2(t.x, 0) : float2(0, t.y);
     if (towards_before) across = -across;
     float other = towards_before ? before : after, middle = (m + other) * 0.5, step_size = abs(m - other) * 0.25;
-    float2 on_edge = uv + across * 0.5;                                  // between the two rows: the sampler mixes them
     float far_a = 0, far_b = 0, end_a = 0, end_b = 0;
     static const float WALK[7] = {1, 1, 1, 1.5, 2, 3, 6};
-    [loop] for (int i = 0; i < 7; i++) { far_a += WALK[i]; end_a = luma_at(on_edge - along * far_a) - middle; if (abs(end_a) >= step_size) break; }
-    [loop] for (int j = 0; j < 7; j++) { far_b += WALK[j]; end_b = luma_at(on_edge + along * far_b) - middle; if (abs(end_b) >= step_size) break; }
+    // The step ends where the two rows together are no longer half and half. Both are read as they will be seen: next to a flame, light
+    // itself would be a bad measure.
+    [loop] for (int i = 0; i < 7; i++) {
+        far_a += WALK[i];
+        end_a = (luma_at(uv - along * far_a) + luma_at(uv + across - along * far_a)) * 0.5 - middle;
+        if (abs(end_a) >= step_size) break;
+    }
+    [loop] for (int j = 0; j < 7; j++) {
+        far_b += WALK[j];
+        end_b = (luma_at(uv + along * far_b) + luma_at(uv + across + along * far_b)) * 0.5 - middle;
+        if (abs(end_b) >= step_size) break;
+    }
     float nearer = min(far_a, far_b), end = far_a < far_b ? end_a : end_b;
     float shift = (end < 0) == (m - middle < 0) ? 0 : 0.5 - nearer / (far_a + far_b);          // only the row that sticks out moves
     // Single bright or dark pixels have no edge to walk along; they mix with their neighbours a little.
     float around = (2 * (n + s + w + e) + nw + ne + sw + se) / 12, alone = smoothstep(0, 1, saturate(abs(around - m) / range));
     shift = max(shift, alone * alone * 0.5);
-    return shown(uv + across * shift);
+    return lerp(color, shown(uv + across), shift);
 }
 
 float4 fs_main(float4 pixel : SV_Position) : SV_Target0 {

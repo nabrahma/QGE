@@ -155,7 +155,7 @@ static void seen_ground(const Camera3D *c, float aspect, float middle[3], float 
     for (*radius = 2; *radius < need; *radius *= 1.189207115f) {}
 }
 
-static void sun_view(const Camera3D *c, float aspect, const Look3D *look, GpuView *v) {
+void sun_numbers(const Camera3D *c, float aspect, const Look3D *look, float rows[3][4], float *texel_size) {
     float to_sun[3] = {-look->sun_way[0], -look->sun_way[1], -look->sun_way[2]}, right[3], up[3], middle[3], radius;
     unit3(to_sun);
     seen_ground(c, aspect, middle, &radius);
@@ -167,17 +167,19 @@ static void sun_view(const Camera3D *c, float aspect, const Look3D *look, GpuVie
     const float texel = 2 * radius / SHADOW_SIZE, scale = 0.5f / radius;
     const float x = floorf(dot3(middle, right) / texel) * texel, y = floorf(dot3(middle, up) / texel) * texel;
     const float above = 60, depth = 2 * radius + above + 20, top = floorf(dot3(middle, to_sun)) + radius + above;      // tall things outside the circle throw shadows into it
-    row(v->sun_clip[0], right, scale, 0.5f - x * scale);
-    row(v->sun_clip[1], up, -scale, 0.5f + y * scale);
-    row(v->sun_clip[2], to_sun, -1 / depth, top / depth);
-    row(v->sun_way, to_sun, 1, texel);
+    row(rows[0], right, scale, 0.5f - x * scale);
+    row(rows[1], up, -scale, 0.5f + y * scale);
+    row(rows[2], to_sun, -1 / depth, top / depth);
+    *texel_size = texel;
 }
 
 static void look_view(const List3D *l, float aspect, GpuView *v, ViewState *state) {
     const Look3D *look = &l->look;
     state->shadow = look->sun[0] > 0 || look->sun[1] > 0 || look->sun[2] > 0;
-    sun_view(&l->camera, aspect, look, v);
-    if (!state->shadow) v->sun_way[3] = 0;
+    float to_sun[3] = {-look->sun_way[0], -look->sun_way[1], -look->sun_way[2]}, texel;
+    unit3(to_sun);
+    sun_numbers(&l->camera, aspect, look, v->sun_clip, &texel);
+    row(v->sun_way, to_sun, 1, state->shadow ? texel : 0);
     row(v->sun, look->sun, 1, 1 - 0.85f * clamp3f(look->edge, 0, 1));
     row(v->sky, look->sky, 1, look->rim);
     row(v->ground, look->ground, 1, 0);

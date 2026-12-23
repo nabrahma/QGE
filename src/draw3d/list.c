@@ -4,7 +4,6 @@
 #include <string.h>
 
 enum { FLAT_BACK = 200 };                           // a flat camera also sees this many metres behind its eye
-static const float STEEP = 0.3f;                    // as in shaders/sprite.hlsl: seen from nearly above, nothing stands any more
 
 // ---- places and colours ----
 Place3D place3d(const float at[3], float turn, const float size[3]) {
@@ -121,8 +120,9 @@ bool add3d_model(List3D *l, const Model3D *m) {
 }
 
 // A standing sprite is drawn parallel to the screen, so that it looks as it was painted from every camera. Only its depth is that of
-// something upright: shaders/sprite.hlsl and sprite_hit take it from the vertical plane through its foot. So it hides behind things,
-// and hides them, as if it stood there, and never sinks into the wall behind it.
+// something upright: shaders/sprite.hlsl and sprite_hit take it from a plane through its foot. So it hides behind things, and hides
+// them, as if it stood there, and does not sink into the wall behind it. That plane leans back a little (7 degrees for a camera that
+// looks down by 47), and the more the steeper the camera is: seen from straight above it is parallel to the screen too.
 void sprite_edges(const Axes3D *a, const Sprite3D *s, float right[3], float up[3]) {
     const float sine = eng_sinf(s->turn), cosine = eng_cosf(s->turn);
     if (s->flags & LYING_3D) {
@@ -317,8 +317,8 @@ static bool sprite_hit(const List3D *l, const Item3D *item, const float from[3],
     if (!(t > 0 && x >= -0.5f && x <= 0.5f && y >= low && y <= low + 1)) return false;
     if (!(item->gpu.flags & LYING_3D)) {            // the upright plane, as in the shader
         const Axes3D a = camera_axes(&l->camera);
-        float ahead[3] = {a.forward[0], 0, a.forward[2]};
-        if (unit3(ahead) > 0 && dot3(way, ahead) > STEEP) t = dot3(d, ahead) / dot3(way, ahead);
+        const float plane[3] = {a.forward[0] * 9, a.forward[1], a.forward[2] * 9};
+        if (dot3(way, plane) > 0) t = dot3(d, plane) / dot3(way, plane);
     }
     if (!(t > 0 && t < *distance)) return false;
     *distance = t;

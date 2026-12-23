@@ -65,7 +65,7 @@ void shape_make(Shape3D *s, uint32_t kind);         // MODEL_BOX and so on
 void pose_matrices(const Model *m, const Pose3D *pose, Place3D world[JOINTS_3D]);     // joint to model
 void pose_skin(const Model *m, const Pose3D *pose, Place3D *skin);                    // rest place of a vertex to posed place
 
-// ---- list.c ----
+// ---- list.c and draw3d.c ----
 typedef struct {                                    // struct Item in shaders/world.hlsli
     float    row[3][4];                             // models: the place. Sprites: the right and up edge with its size, and the foot or centre
     float    tint[4];                               // linear, A = how solid
@@ -88,6 +88,7 @@ _Static_assert(sizeof(GpuSpark) == 48 && sizeof(GpuMark) == 64 && sizeof(GpuLine
 
 typedef struct { float eye[3], right[3], up[3], forward[3]; float tan_half; } Axes3D;     // tan_half 0 = flat
 Axes3D camera_axes(const Camera3D *c);
+void   sun_numbers(const Camera3D *c, float aspect, const Look3D *look, float rows[3][4], float *texel);      // draw3d.c: world to the shadow map's u, v and depth
 bool   model_hit(const List3D *l, const Item3D *item, const float from[3], const float way[3], bool use_box, float *distance, float normal[3]);   // use_box false: the slow reference
 void   sprite_edges(const Axes3D *a, const Sprite3D *s, float right[3], float up[3]);     // standing: see list.c
 #endif
