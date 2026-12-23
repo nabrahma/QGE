@@ -22,6 +22,7 @@ import lint_includes
 
 ROOT = Path(__file__).resolve().parent.parent
 BUILD = ROOT / "build"
+GOLDENS = ROOT / "tests/goldens"
 DEPS = Path(os.environ.get("QGE_DEPS") or ROOT / ".deps")  # QGE_DEPS: several checkouts can share one download
 WINDOWS = os.name == "nt"
 EXE = ".exe" if WINDOWS else ""
@@ -232,6 +233,33 @@ def unit_tests(folder, env=None):
     return dict(re.findall(r"^digest (\S+) (\w+)$", output, re.M))
 
 
+def goldens():
+    """Compares the pictures of the CPU raster with the ones a person approved. They are the same bytes on every machine."""
+    approved = sorted(GOLDENS.glob("*.ppm"))
+    wrong = [golden.name for golden in approved
+             if not (BUILD / "images" / golden.name).is_file() or (BUILD / "images" / golden.name).read_bytes() != golden.read_bytes()]
+    if wrong:
+        raise Fail(f"{', '.join(wrong)} differ from tests/goldens. Compare them with build/images. If the change is wanted, a person runs ./check bless")
+    print(f"  goldens: {len(approved)} equal" if approved else "  goldens: none yet. A person looks at build/images/*_cpu.ppm and runs ./check bless")
+
+
+def bless():
+    """Makes the pictures of the last test run the approved ones. People only: it asks at a terminal and has no way around that."""
+    if not sys.stdin.isatty():
+        raise Fail("only a person may bless pictures, at a terminal")
+    fresh = [image for image in sorted((BUILD / "images").glob("*_cpu.ppm"))
+             if not (GOLDENS / image.name).is_file() or (GOLDENS / image.name).read_bytes() != image.read_bytes()]
+    if not fresh:
+        print("  nothing new to bless. ./check fast makes the pictures")
+        return
+    print("  Look at these first:\n" + "\n".join(f"    {image}" for image in fresh))
+    if input("  Are they right? Type yes: ").strip() != "yes":
+        raise Fail("nothing was blessed")
+    GOLDENS.mkdir(parents=True, exist_ok=True)
+    for image in fresh:
+        shutil.copyfile(image, GOLDENS / image.name)
+
+
 def fast():
     """Lints, builds, runs the unit tests. Those of src/sim record replays and play them back."""
     start = time.monotonic()
@@ -239,6 +267,7 @@ def fast():
     compiled = build(BUILD, need(CLANG_NAMES, 18))
     print("  clang build ok" + ("" if compiled else ", nothing to do"))
     unit_tests(BUILD)
+    goldens()
     took = time.monotonic() - start
     if not compiled and took > FAST_LIMIT_S:
         raise Fail(f"took {took:.1f} s with nothing to compile, the limit is {FAST_LIMIT_S} s")
@@ -510,7 +539,7 @@ def later(module):
 
 COMMANDS = {
     "setup": setup, "fast": fast, "full": full, "selftest": selftest, "rules": rules,
-    "script": later("M4"), "bless": later("M6"), "bench": bench,
+    "script": later("M4"), "bless": bless, "bench": bench,
     "cook": later("M8"), "cook_twice": later("M8"), "slice": later("M9"),
 }
 STEPS = {"_sanitizers": sanitizers, "_images": lambda: (fast(), image_tests()), "_fuzz": lambda: (sanitizers(), fuzz_parsers())}  # single steps
