@@ -18,3 +18,19 @@ Approved by the technical director unless a line says otherwise. The builder tic
 12. **Grid of 4.** `GAP` 8, rows of lists 24, radius 4 for fields, rows and buttons, 8 for panels, dialogs and cards. In side panels all text starts at 12, fields at 8. The room for arrows in Files only when there is a folder.
 
 Must stay: three quiet columns with one clear Play button, the mistake beside its line, the timeline that says what F5 will do, the small live game beside the code.
+
+## Use (qa-tester, reproduced with a robot)
+
+The first three can lose work, so they come before everything else in this file. Every one needs a test that fails without the repair.
+
+1. **Delete loses unsaved text.** Type in `a.lua`, change it outside or make it read-only, Files > Delete: file and typing are gone, because `ed_delete` ignores a save that failed. Refuse, or keep the text as a draft.
+2. **"Do not save" throws away another file's draft.** After a crash `a.lua` has a draft that nobody has decided about. Edit `main.lua`, quit, Do not save: the draft of `a.lua` is gone. It must stay.
+3. **Save overwrites without asking** when another program made the file too large to read (3 MB). A file that cannot be read any more is a conflict.
+4. **Rename cuts long names.** A name of 74 characters, Rename, Enter: cut to 63, `.lua` lost. Take the whole name or refuse.
+5. **Long script names.** New script takes 70 letters and cuts them silently; Play then says the name is too long. Refuse at once with the limit. A file like this from outside is a problem in the list.
+6. **Small windows.** Give the window a smallest size. At 400x300 panels overlap; rows of the keys dialog overprint at 800x500, and at 1280x720 with 150%.
+7. **The project's folder was renamed outside.** Ctrl+S asks "Is it read only?" and cannot save. Say what happened and offer to save elsewhere or to look again.
+8. **`low.lua` to `Low.lua`** is refused as if it existed.
+9. **A path of 250 characters:** the message is cut before its reason.
+
+Held: 64 KiB and one byte more, 200 files, endless loop and repair, timeline after an error, Play twenty times, undo after reload, empty and binary scripts, read-only files on quitting, quitting while renaming, two files with one name.
