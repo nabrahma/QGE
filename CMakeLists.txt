@@ -59,8 +59,9 @@ endif()
 # ./check downloads these at the commits pinned in PRD section 4 and passes their folders.
 if(QGE_LUA)
   add_library(lua STATIC ${QGE_LUA}/onelua.c)
-  target_compile_definitions(lua PRIVATE MAKE_LIB "l_randomizePivot(L)=0")   # table.sort reads the clock otherwise
-  target_compile_options(lua PRIVATE -w)
+  target_compile_definitions(lua PRIVATE MAKE_LIB)
+  # table.sort reads the clock otherwise. As an option, because CMake drops definitions that take arguments.
+  target_compile_options(lua PRIVATE -w "-Dl_randomizePivot(L)=0")
   target_include_directories(lua SYSTEM PUBLIC ${QGE_LUA})
   target_link_libraries(qge_engine PRIVATE lua)
 endif()
