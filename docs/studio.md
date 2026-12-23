@@ -37,6 +37,8 @@ What we do better than people: no meetings, no waiting for each other, a full re
 
 ## Rules that save tokens
 
+- The plan has a limit for every five hours. Four builders at extra high effort reached it in about two hours (2026-12-23). So: at most three builders at once, first those that are close to the end, and nobody starts a large piece shortly before the limit.
+- After an interruption: look at each worktree, look through unreviewed changes for anything strange, then wake the same agent with SendMessage and tell it exactly where it stopped.
 - A report to the technical director has at most 400 words: what works, what does not, numbers, files. Everything longer goes into the work order.
 - Long output goes to a file. Print the last lines, or the lines with `ERROR`.
 - Read the part of a file you need. Never read `blueprint.md` or a whole module "to be safe".
