@@ -29,7 +29,7 @@ Somebody who has never written a line opens a project, presses F1, drags a floor
 Documents (008), exporting, terrain, painting of ground, curves, prefabs (a kind is one), editing materials or animations, several rooms at once.
 
 ## Interfaces
-`src/editor/ed_scene.c`, `ed_inspect.c`, and what they need in `ed.h`. New widgets go to `src/ui` with a test: a colour field and a list with small pictures. The world is changed through `world.h` only. If a function is missing there, say so in the report before adding it.
+`src/editor/ed_scene.c`, `ed_inspect.c`, and what they need in `ed.h`. The picture comes from `room_art_open`, `room_art_update`, `room_picture` and `room_camera` in `desk.h`, which need no Session; the id in `List3D` is that of the thing. Lengths of animations stand in `<project>/clips.txt`: the editor brings it up to date when it opens a project and when a model was imported, by the same function as `qge run`. New widgets go to `src/ui` with a test: a colour field and a list with small pictures. The world is changed through `world.h` only. If a function is missing there, say so in the report before adding it.
 
 ## Gate
 - `./check fast`, `_gcc`, `_sanitizers`, `_fuzz`.
