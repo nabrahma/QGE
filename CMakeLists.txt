@@ -116,8 +116,8 @@ endif()
 
 # C++ is only for tools that run while building. They are always optimised and never sanitised, because every build cooks the font.
 if(QGE_MSDFGEN)
-  string(REGEX REPLACE "clang(-[0-9]+)?(\\.[A-Za-z]+)?$" "clang++\\1\\2" cxx "${CMAKE_C_COMPILER}")
-  string(REGEX REPLACE "gcc(-[0-9]+)?(\\.[A-Za-z]+)?$" "g++\\1\\2" cxx "${cxx}")
+  string(REGEX REPLACE "clang([^/]*)$" "clang++\\1" cxx "${CMAKE_C_COMPILER}")
+  string(REGEX REPLACE "gcc([^/]*)$" "g++\\1" cxx "${cxx}")
   set(CMAKE_CXX_COMPILER "${cxx}")
   enable_language(CXX)
   set(CMAKE_CXX_FLAGS_RELWITHDEBINFO "-O2 -g")
