@@ -46,7 +46,8 @@ static inline void brawl_imp(Brawl *b) {
     brawl_set(w, id, "weight", brawl_random(b, 0.5f, 3), 0, 0);
     brawl_set(w, id, "team", 2, 0, 0);
     brawl_set(w, id, "drag", b->press ? 6 : 1, 0, 0);
-    brawl_set(w, id, "at", (right ? 1.0f : -1.0f) * brawl_random(b, 14, 19), 0, brawl_random(b, -13, 13));
+    const bool gate = pcg32_below(&b->random, 4) == 0;             // some come out of a gate, all on the very same spot
+    brawl_set(w, id, "at", (right ? 1.0f : -1.0f) * (gate ? 18 : brawl_random(b, 14, 19)), 0, gate ? 0 : brawl_random(b, -13, 13));
     brawl_set(w, id, "frame", 3, 0, 0);                            // stands in for the health, which would be a Lua field
 }
 

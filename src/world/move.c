@@ -121,7 +121,7 @@ static void put_at(World *w, uint32_t i, float x, float z, bool clear) {
     t->at[0] = clampf(x, -WORLD_FAR, WORLD_FAR);
     t->at[2] = clampf(z, -WORLD_FAR, WORLD_FAR);
     body_moved(w, i);
-    if (clear) w->bodies[i].clear_of = w->walls_hash;
+    w->bodies[i].clear_of = clear ? w->walls_hash : 0;
 }
 
 bool world_move(World *w, uint32_t id, float dx, float dz) {

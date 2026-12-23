@@ -8,6 +8,7 @@ static WorldWork work, work_two;
 static uint8_t save[WORLD_SAVE_BYTES + 32], again[WORLD_SAVE_BYTES + 32];
 static char why[WORLD_WHY];
 
+static void step(World *w) { if (world_begin(w)) world_tick(w, &work); }
 static uint64_t hash_of(Brawl *b) { const SimRules r = brawl_rules(b); return sim_hash(&r); }
 
 // What must hold after every tick, whatever happened.
@@ -159,6 +160,50 @@ TEST(world_save_holds_everything) {
     CHECK(refused > 300 && !world_load(&back, &work, NULL, 0) && !world_load(&back, &work, save, bytes + 1));
 }
 
+// Numbers that no function lets in, written past the functions: every one must be refused when it is loaded.
+TEST(world_load_refuses_impossible_numbers) {
+    static World w, back;
+    for (int fault = 0; fault <= 24; fault++) {
+        world_init(&w);
+        for (int i = 0; i < 3; i++) world_add(&w);
+        world_set_text(&w, 3, "parent", "1", why);
+        world_set_own(&w, 2, "hp", "30", why);
+        for (int i = 0; i < 5; i++) step(&w);
+        Thing *t = &w.things[1];
+        switch (fault) {
+        case 0: t->turn = NAN; break;
+        case 1: t->at[2] = INFINITY; break;
+        case 2: t->at[0] = -1000.5f; break;
+        case 3: t->velocity[1] = 101; break;
+        case 4: t->shape = 3; break;
+        case 5: t->columns = 0; break;
+        case 6: t->frame = -1; break;
+        case 7: strcpy(t->model, "../x"); break;
+        case 8: strcpy(t->name, "a\nb"); break;
+        case 9: strcpy(t->name, " a"); break;
+        case 10: t->parent = 2; break;
+        case 11: t->parent = 9; break;
+        case 12: w.things[0].parent = 3; break;
+        case 13: t->id = 1; break;
+        case 14: t->id = 3; break;
+        case 15: w.next_id = 3; break;
+        case 16: t->given = 1ull << 63; break;
+        case 17: t->clip_left = 3; break;
+        case 18: w.camera.at[1] = NAN; break;
+        case 19: w.camera.shake_left = 5; break;
+        case 20: w.camera.freeze = -1; break;
+        case 21: w.pair_count = 1, w.pairs[0].a = 2, w.pairs[0].b = 2; break;
+        case 22: w.ways[2].to = 1, w.ways[2].cell = 3; break;
+        case 23: w.own[0].owner = 77; break;
+        default: break;                                            // nothing wrong
+        }
+        const size_t bytes = world_save(&w, save, sizeof save);
+        const bool loaded = world_load(&back, &work, save, bytes);
+        CHECK(bytes > 0 && loaded == (fault == 24));
+        if (loaded != (fault == 24)) printf("  fault %d was not refused\n", fault);
+    }
+}
+
 TEST(world_replay) {
     static uint8_t file[4 << 20];
     memset(&one, 0, sizeof one);
@@ -188,8 +233,6 @@ TEST(world_replay) {
 }
 
 // ---- the camera ----
-static void step(World *w) { if (world_begin(w)) world_tick(w, &work); }
-
 TEST(world_camera_follows) {
     static World w;
     world_init(&w);

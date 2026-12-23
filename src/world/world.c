@@ -187,7 +187,6 @@ void refresh_all(World *w) {
 
 void body_moved(World *w, uint32_t index) {
     memcpy(w->bodies[index].at, w->things[index].at, sizeof w->bodies[index].at);
-    w->bodies[index].clear_of = 0;
     if (w->bodies[index].wall) wall_changed(w, index);
 }
 
