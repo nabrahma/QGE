@@ -750,6 +750,7 @@ TEST(platform_audio_callback_allocates_nothing) {
     CHECK(audio_init(false));
     make_sounds();
     CHECK(speakers_open(true));
+    plat_sleep_ns(5000000);                                     // the first sleep of a thread sets up a timer, once
     audio_play(hash_name("loud"));
     int before = malloc_count();
     uint32_t miniaudio_before = speakers_allocations();
