@@ -2,5 +2,6 @@
   "runtime.version": "Lua 5.5",
   "runtime.path": ["?.lua"],
   "workspace.library": ["api"],
+  "diagnostics.globals": ["require"],
   "runtime.builtin": { "os": "disable", "io": "disable", "debug": "disable", "coroutine": "disable", "package": "disable" }
 }
