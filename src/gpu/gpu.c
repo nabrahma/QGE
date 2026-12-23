@@ -18,6 +18,21 @@ static const PipelineInfo known_pipelines[] = {
     {.name = "test_cube_hidden", .buffers = 1, .shader = "test_cube", .format = GPU_RGBA16F, .blend = BLEND_HIDDEN, .depth = DEPTH_WRITE, .triangles = true},
     {.name = "test_cube_add", .buffers = 1, .shader = "test_cube", .format = GPU_RGBA16F, .blend = BLEND_ADD, .depth = DEPTH_TEST, .triangles = true},
     {.name = "test_sample", .textures = 2, .blend = BLEND_OFF},
+    // draw3d. Buffers: views items joints corners. Textures: an image, the shadow map
+    {.name = "mesh", .buffers = 4, .textures = 2, .format = GPU_RGBA16F, .blend = BLEND_OFF, .depth = DEPTH_WRITE, .triangles = true, .cull = true},
+    {.name = "mesh_open", .shader = "mesh", .buffers = 4, .textures = 2, .format = GPU_RGBA16F, .blend = BLEND_OFF, .depth = DEPTH_WRITE, .triangles = true},
+    {.name = "mesh_depth", .buffers = 4, .textures = 1, .format = GPU_RGBA16F, .blend = BLEND_HIDDEN, .depth = DEPTH_WRITE, .triangles = true},
+    {.name = "mesh_fade", .shader = "mesh", .buffers = 4, .textures = 2, .format = GPU_RGBA16F, .depth = DEPTH_TEST, .triangles = true},
+    {.name = "mesh_shadow", .buffers = 4, .textures = 1, .format = GPU_D32F, .depth = DEPTH_WRITE, .triangles = true},
+    {.name = "sprite", .buffers = 2, .textures = 2, .format = GPU_RGBA16F, .depth = DEPTH_WRITE},
+    {.name = "sprite_lying", .shader = "sprite", .buffers = 2, .textures = 2, .format = GPU_RGBA16F, .depth = DEPTH_TEST},
+    {.name = "sprite_shadow", .buffers = 2, .textures = 1, .format = GPU_D32F, .depth = DEPTH_WRITE},
+    {.name = "spark", .buffers = 2, .format = GPU_RGBA16F, .depth = DEPTH_TEST},
+    {.name = "mark", .buffers = 2, .format = GPU_RGBA16F, .depth = DEPTH_TEST},
+    {.name = "line", .buffers = 2, .textures = 1},                       // on the finished picture; the texture is the scene's depth
+    {.name = "bloom_down", .textures = 1, .format = GPU_RGBA16F, .blend = BLEND_OFF},
+    {.name = "bloom_up", .textures = 1, .format = GPU_RGBA16F, .blend = BLEND_ADD},
+    {.name = "finish", .textures = 2, .blend = BLEND_OFF},
 };
 enum { NAME_CAP = 24, LOG_CAP = 16384, MAX_CONSTANTS = 256 };
 

@@ -1,0 +1,67 @@
+// Models: src/draw3d draws every part of a model once for all of its copies.
+// mesh.hlsl is the whole thing. mesh_depth.hlsl defines ONLY_DEPTH: the same vertex stage, so that both find exactly the same depth.
+#define TEXTURES 2
+#define SHADOW_MAP 1
+#include "world.hlsli"
+[[vk::binding(2, 0)]] StructuredBuffer<float4> joints;       // three rows per matrix
+[[vk::binding(3, 0)]] ByteAddressBuffer corners;             // ModelVertex, 36 bytes
+[[vk::binding(0, 2)]] Texture2DArray image;
+[[vk::binding(0, 2)]] SamplerState   image_sampler;
+
+struct Part { uint view, flags, pad0, pad1; float4 color, glow; };      // flags: of the model's part
+static const uint CUTOUT = 1, PART_UNLIT = 4;
+[[vk::binding(0, 1)]] cbuffer VertexPart { Part v_part; };
+[[vk::binding(0, 3)]] cbuffer FragmentPart { Part part; };
+
+struct Varying {
+    float4 position : SV_Position;
+    [[vk::location(0)]] float3 at : TEXCOORD0;
+    [[vk::location(1)]] float3 normal : TEXCOORD1;
+    [[vk::location(2)]] float2 uv : TEXCOORD2;
+    [[vk::location(3)]] float4 color : TEXCOORD3;
+    [[vk::location(4)]] nointerpolation float4 flash : TEXCOORD4;
+    [[vk::location(5)]] nointerpolation uint flags : TEXCOORD5;
+};
+
+#include "skin.hlsli"
+
+Varying vs_main(uint index : SV_VertexID, uint copy : SV_InstanceID) {
+    Item item = v_items[copy];
+    Corner c = corner_at(index, item);
+    Varying o;
+    o.position = to_clip(v_part.view, c.at);
+    o.at = c.at;
+    o.normal = c.normal;
+    o.uv = c.uv;
+    o.color = c.color * v_part.color * item.tint;
+    o.color.a = item.tint.a;
+    o.flash = item.flash;
+    o.flags = item.flags;
+    return o;
+}
+
+#ifdef ONLY_DEPTH
+float4 fs_main(Varying v) : SV_Target0 {                     // no colour is written, and the lighting must not be here: NVIDIA's compiler crashes when all of it is for nothing
+    if ((part.flags & CUTOUT) && image.Sample(image_sampler, float3(v.uv, 0)).a < 0.5) discard;
+    return 0;
+}
+#else
+float4 fs_main(Varying v, bool front : SV_IsFrontFace) : SV_Target0 {
+    float4 texel = image.Sample(image_sampler, float3(v.uv, 0));
+    if (part.flags & CUTOUT) {
+        if (texel.a < 0.5) discard;
+        texel.rgb /= texel.a;                                            // it is stored multiplied
+    }
+    float3 color = v.color.rgb * texel.rgb;
+    if (!((v.flags & UNLIT) || (part.flags & PART_UNLIT))) {
+        float3 n = normalize(front ? v.normal : -v.normal);
+        float sun = in_sun(part.view, v.at, n);
+        color *= light_on(part.view, v.at, n, sun);
+        if (v.flags & FIGURE) color += rim_on(part.view, n, to_eye(part.view, v.at), sun);
+    }
+    color += part.glow.rgb;
+    color = lerp(color, v.flash.rgb, v.flash.a);
+    color = lerp(color, views[part.view].fog.rgb, fog_at(part.view, v.at));
+    return float4(color * v.color.a, v.color.a);
+}
+#endif
