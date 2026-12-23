@@ -179,8 +179,13 @@ void ed_say(Editor *e, Say kind, const char *format, ...) {
     if (e->message_count == MAX_MESSAGES) e->message_first = (e->message_first + 1) % MAX_MESSAGES, e->message_count--;
     Message *m = &e->messages[(e->message_first + e->message_count++) % MAX_MESSAGES];
     memcpy(m->text, short_text, sizeof m->text);
+    m->tip[0] = 0;
     m->kind = kind;
     m->times = 1;
+}
+
+void ed_say_tip(Editor *e, const char *tip) {
+    if (e->message_count) ed_copy(e->messages[(e->message_first + e->message_count - 1) % MAX_MESSAGES].tip, ED_PATH, tip);
 }
 
 void ed_status(Editor *e, Say kind, const char *text) {
@@ -212,7 +217,7 @@ bool ed_tool(Rect r, const char *icon, const char *tip, bool on, bool enabled) {
     return false;
 }
 
-static float centred(Rect r, float y, uint32_t font, float size, const char *text, uint32_t color) {      // every line; returns the y below them
+static float centred(Rect r, float y, uint32_t font, float size, const char *text, uint32_t color) {      // every line; returns the y below them. Colour 0 only measures
     const float widest = fminf(r.w - 24, 420), high = roundf(size * 1.4f);
     char line[MESSAGE_BYTES];
     while (*text) {
@@ -229,7 +234,7 @@ static float centred(Rect r, float y, uint32_t font, float size, const char *tex
         if (!n) break;
         memcpy(line, text, n);
         line[n] = 0;
-        if (y + high <= r.y + r.h) ui_text_font((Rect){r.x + 8, y, r.w - 16, high}, font, size, line, color, UI_CENTRE);
+        if (color && y + high <= r.y + r.h) ui_text_font((Rect){r.x + 8, y, r.w - 16, high}, font, size, line, color, UI_CENTRE);
         y += high;
         text += n;
         text += strspn(text, " ");
@@ -237,11 +242,12 @@ static float centred(Rect r, float y, uint32_t font, float size, const char *tex
     return y;
 }
 
-void ed_empty(Rect r, const char *icon, const char *title, const char *text) {
-    float y = r.y + fmaxf(r.h * 0.42f - 70, 8);
-    ui_icon((Rect){r.x, y, r.w, 44}, icon, 34, UI_RGB(0x565A62));
-    y = centred(r, y + 54, FONT_BOLD, 16, title, UI_TEXT);
-    centred(r, y + 6, FONT_TEXT, UI_SIZE, text, UI_DIM);
+float ed_empty(Rect r, const char *icon, const char *title, const char *text, float below) {
+    float high = centred(r, centred(r, 0, FONT_BOLD, 16, title, 0), FONT_TEXT, UI_SIZE, text, 0) + 34 + 12 + 4;
+    float y = r.y + fmaxf((r.h - high - below) * 0.5f, 4);
+    ui_icon((Rect){r.x, y, r.w, 34}, icon, 34, UI_OFF);
+    y = centred(r, y + 46, FONT_BOLD, 16, title, UI_TEXT);
+    return centred(r, y + 4, FONT_TEXT, UI_SIZE, text, UI_DIM);
 }
 
 // ---- the bar at the top ----
@@ -283,13 +289,14 @@ static void top_bar(Editor *e, Rect r) {
     static const char *const NAMES[SCREEN_COUNT] = {"Scene", "Document", "Code", "Game"};
     static const char *const ICONS[SCREEN_COUNT] = {ICON_CLAPPERBOARD, ICON_STAMP, ICON_CODE, ICON_GAMEPAD_2};
     const Play *p = &e->play;
-    const float tab_w = r.w > 1000 ? 108 : 92, tabs_w = tab_w * SCREEN_COUNT + 6;
+    const bool narrow = r.w < 1000;                        // then the words alone
+    const float tab_w = narrow ? 76 : 108, tabs_w = tab_w * SCREEN_COUNT + 6;
 
     float name_w = fminf(ui_width(FONT_BOLD, 14, e->name), fmaxf((r.w - tabs_w) * 0.5f - 110, 40));
     Rect home = {r.x + GAP, r.y + 7, name_w + 66, 30};
     UiMouse m = ui_mouse(ui_id("project"), home);
     if (m.pressed) ui_open("project menu", home.x, home.y + home.h + 4);
-    if (m.over || ui_is_open("project menu")) ui_fill(home, UI_RAISED, 6);
+    if (m.over || ui_is_open("project menu")) ui_fill(home, UI_RAISED, 4);
     ring(home.x + 10, home.y + 7, 14);
     ui_text_font((Rect){home.x + 36, home.y, name_w + 2, home.h}, FONT_BOLD, 14, e->name, UI_TEXT, UI_LEFT);
     ui_icon((Rect){home.x + 40 + name_w, home.y, 18, home.h}, ICON_CHEVRON_DOWN, 14, UI_DIM);
@@ -300,8 +307,9 @@ static void top_bar(Editor *e, Rect r) {
     box = ui_inset(box, 3);
     for (int i = 0; i < SCREEN_COUNT; i++) {
         Rect one = ui_cut_left(&box, tab_w);
-        if (ui_tab(one, ICONS[i], NAMES[i], (int)e->screen == i)) ed_screen(e, (Screen)i);
-        ui_tip(ui_id(NAMES[i]), one, COMMANDS[DO_SCENE + i].keys);
+        bool ready = i == SCREEN_CODE || i == SCREEN_GAME;
+        if (ui_tab_color(one, narrow ? NULL : ICONS[i], NAMES[i], (int)e->screen == i, ready ? 0 : UI_OFF)) ed_screen(e, (Screen)i);
+        ui_tip(ui_id(NAMES[i]), one, ready ? COMMANDS[DO_SCENE + i].keys : "Not ready yet");
     }
 
     Rect tools = {r.x, r.y + 7, r.w - GAP, 30};
@@ -316,13 +324,15 @@ static void top_bar(Editor *e, Rect r) {
         if (ui_button_icon(play, ICON_PLAY, "Play", true)) ed_do(e, DO_PLAY);
         ui_tip(ui_id("Play"), play, "Saves everything and starts the game (F5)");
     } else if (p->broken || !p->started) {
-        if (ui_button_icon(play, ICON_CIRCLE_ALERT, "Stopped", false)) ed_go_to_error(e, p->error);
+        static const UiLook RED = {UI_RGB(0x40262A), UI_RGB(0x55323A), UI_RED, UI_TEXT, NULL, false};
+        if (ui_button_look(play, ICON_CIRCLE_ALERT, "Stopped", &RED)) ed_go_to_error(e, p->error);
         ui_tip(ui_id("Stopped"), play, "A mistake stopped the game. Click to see its line");
     } else if (p->paused) {
         if (ui_button_icon(play, ICON_PLAY, "Go on", true)) ed_do(e, DO_PLAY);
         ui_tip(ui_id("Go on"), play, "Plays on from this moment (F5)");
     } else {
-        if (ui_button_icon(play, ICON_GAMEPAD_2, "Playing", false)) ed_screen(e, SCREEN_GAME);
+        static const UiLook ALIVE = {UI_RAISED, UI_HOVER, UI_GREEN, UI_TEXT, NULL, true};
+        if (ui_button_look(play, NULL, "Playing", &ALIVE)) ed_screen(e, SCREEN_GAME);
         ui_tip(ui_id("Playing"), play, "Shows the game (F4)");
     }
 }
@@ -336,7 +346,7 @@ static void status_bar(Editor *e, Rect r) {
     ed_text(text, sizeof text, n == 0 ? "No problems" : n == 1 ? "1 problem" : "%u problems", n);
     Rect count = ui_cut_left(&r, ui_width(FONT_TEXT, 12, text) + 32);
     UiMouse m = ui_mouse(ui_id("problem count"), count);
-    if (m.over) ui_fill(count, UI_RAISED, 5);
+    if (m.over) ui_fill(count, UI_RAISED, 4);
     if (m.clicked) {
         e->bottom_open = !e->bottom_open || !e->show_problems;
         e->show_problems = true;
@@ -366,8 +376,8 @@ static void status_bar(Editor *e, Rect r) {
 
 // ---- messages and problems ----
 static void message_rows(Editor *e, Rect r) {
-    const float row_h = 22;
-    if (!e->message_count) ui_text((Rect){r.x + 14, r.y, r.w - 20, row_h}, "What the editor does, and what qge.log writes, appears here.", UI_FAINT, UI_LEFT);
+    const float row_h = LINE;
+    if (!e->message_count) ui_text((Rect){r.x + EDGE, r.y, r.w - 20, row_h}, "What the editor does, and what qge.log writes, appears here.", UI_FAINT, UI_LEFT);
     if (e->messages_end) ui_scroll_to("messages", (float)e->message_count * row_h - row_h, row_h);
     e->messages_end = false;
     Rect rows = ui_scroll(r, "messages", (float)e->message_count * row_h), seen = ui_visible();
@@ -385,7 +395,9 @@ static void message_rows(Editor *e, Rect r) {
         if (mouse.clicked && leads) ed_go_to_error(e, m->text);
         const char *icon = m->kind == SAY_BAD ? ICON_CIRCLE_ALERT : m->kind == SAY_GOOD ? ICON_CHECK : m->kind == SAY_GAME ? ICON_GAMEPAD_2 : ICON_INFO;
         uint32_t color = m->kind == SAY_BAD ? UI_RED : m->kind == SAY_GOOD ? UI_GREEN : m->kind == SAY_GAME ? UI_BLUE : UI_FAINT;
-        ui_icon(ui_cut_left(&row, 26), icon, 13, color);
+        if (m->tip[0]) ui_push_number(i), ui_tip(ui_id("message"), row, m->tip), ui_pop();
+        ui_cut_left(&row, 8);
+        ui_icon((Rect){row.x, row.y, 16, row.h}, icon, 14, color), ui_cut_left(&row, 24);
         if (m->times > 1) {
             char times[16];
             ed_text(times, sizeof times, "%u times", m->times);
@@ -398,7 +410,7 @@ static void message_rows(Editor *e, Rect r) {
 
 static void problem_rows(Editor *e, Rect r) {
     const float row_h = 24;
-    if (!e->problem_count) ui_text((Rect){r.x + 14, r.y, r.w - 20, row_h}, "No mistakes found. The scripts are checked while you type.", UI_FAINT, UI_LEFT);
+    if (!e->problem_count) ui_text((Rect){r.x + EDGE, r.y, r.w - 20, row_h}, "No mistakes found. The scripts are checked while you type.", UI_FAINT, UI_LEFT);
     Rect rows = ui_scroll(r, "problems", (float)e->problem_count * row_h);
     for (uint32_t i = 0; i < e->problem_count; i++) {
         const Problem *p = &e->problems[i];
@@ -410,9 +422,13 @@ static void problem_rows(Editor *e, Rect r) {
         char where[PATH_IN + 16];
         if (p->line) ed_text(where, sizeof where, "%s, line %u", p->path, p->line);
         else ed_text(where, sizeof where, "%s", p->path);
-        ui_icon(ui_cut_left(&row, 26), p->from == FROM_GAME ? ICON_GAMEPAD_2 : ICON_CIRCLE_ALERT, 14, UI_RED);
+        ui_cut_left(&row, 8);
+        ui_icon((Rect){row.x, row.y, 16, row.h}, p->from == FROM_GAME ? ICON_GAMEPAD_2 : ICON_CIRCLE_ALERT, 14, UI_RED), ui_cut_left(&row, 24);
         ui_text(ui_cut_left(&row, fminf(170, row.w * 0.4f)), where, UI_DIM, UI_LEFT);
         ui_text(row, p->text, UI_TEXT, UI_LEFT);
+        ui_push_number(i);
+        ui_tip(ui_id("problem"), row, p->text);
+        ui_pop();
         if (m.clicked) {
             ed_open_file(e, p->path, p->line ? p->line : 1);
             ed_screen(e, SCREEN_CODE);
@@ -433,7 +449,7 @@ static void bottom_dock(Editor *e, Rect r) {
     if (ui_tab(ui_cut_left(&head, 104), ICON_TERMINAL, "Messages", !e->show_problems)) e->show_problems = false;
     ed_text(problems, sizeof problems, e->problem_count ? "Problems (%u)" : "Problems", e->problem_count);
     ui_cut_left(&head, 2);
-    if (ui_tab(ui_cut_left(&head, 124), ICON_CIRCLE_ALERT, problems, e->show_problems)) e->show_problems = true;
+    if (ui_tab_color(ui_cut_left(&head, 124), ICON_CIRCLE_ALERT, problems, e->show_problems, e->problem_count ? UI_RED : 0)) e->show_problems = true;
     ui_pop();
     if (e->show_problems) problem_rows(e, inside);
     else message_rows(e, inside);
@@ -503,7 +519,7 @@ static void palette(Editor *e) {
     uint32_t count = palette_hits(e, hits);
     bool line = e->palette_text[0] == ':', commands = e->palette_text[0] == '>';
     Rect r;
-    if (!ui_popup("palette", 580, 10 + 38 + (count && !line ? (float)count * 28 + 4 : 30), &r)) return;
+    if (!ui_popup("palette", 580, 10 + 38 + (count && !line ? (float)count * LINE + 4 : 30), &r)) return;
     if (ed_pressed(e, UK_ESCAPE)) {                        // ui_popup has closed it
         ui_popup_end();
         close_palette(e);
@@ -540,12 +556,12 @@ static void palette(Editor *e) {
         ui_text((Rect){r.x + 10, r.y, r.w - 10, 26}, "Nothing has these letters", UI_FAINT, UI_LEFT);
     }
     for (uint32_t i = 0; i < count; i++) {
-        Rect row = ui_cut_top(&r, 28);
+        Rect row = ui_cut_top(&r, LINE);
         ui_push_number(i);
         UiMouse m = ui_mouse(ui_id("hit"), row);
         ui_pop();
-        if ((int)i == e->palette_at) ui_fill(row, UI_CHOSEN, 5);
-        else if (m.over) ui_fill(row, ui_fade(UI_HOVER, 0.6f), 5);
+        if ((int)i == e->palette_at) ui_fill(row, UI_CHOSEN, 4);
+        else if (m.over) ui_fill(row, ui_fade(UI_HOVER, 0.6f), 4);
         if (m.clicked) wanted = (int)i;
         ui_cut_left(&row, 6), ui_cut_right(&row, 8);
         if (commands) {
@@ -709,21 +725,21 @@ static void keys_dialog(Editor *e) {
     columns[1] = r;
     for (int g = 0; g < 4; g++) {
         Rect *column = &columns[g >= BREAK], title = ui_cut_top(column, TITLE);
-        ui_text_font(title, FONT_BOLD, 11.5f, GROUPS[g].title, UI_FAINT, UI_LEFT);
+        ui_text_font(title, FONT_BOLD, 12, GROUPS[g].title, UI_FAINT, UI_LEFT);
         for (int i = 0; GROUPS[g].commands[i] != COMMAND_COUNT; i++) {
             Rect row = ui_cut_top(column, ROW);
-            ui_text(row, COMMANDS[GROUPS[g].commands[i]].keys, UI_ACCENT, UI_RIGHT);
+            ui_text(row, COMMANDS[GROUPS[g].commands[i]].keys, UI_DIM, UI_RIGHT);
             ui_text(row, COMMANDS[GROUPS[g].commands[i]].name, UI_TEXT, UI_LEFT);
         }
         for (int i = 0; GROUPS[g].extra[i][0]; i++) {
             Rect row = ui_cut_top(column, ROW);
-            ui_text(row, GROUPS[g].extra[i][1], UI_ACCENT, UI_RIGHT);
+            ui_text(row, GROUPS[g].extra[i][1], UI_DIM, UI_RIGHT);
             ui_text(row, GROUPS[g].extra[i][0], UI_TEXT, UI_LEFT);
         }
         ui_cut_top(column, 10);
     }
     ui_scroll_end();
-    if (ui_button_main(ui_cut_right(&buttons, 92), "Close") || ui_key(UK_ESCAPE, 0) || ui_key(UK_ENTER, 0) || ui_key(UK_F12, 0)) end_dialog(e);
+    if (ui_button(ui_cut_right(&buttons, 92), "Close") || ui_key(UK_ESCAPE, 0) || ui_key(UK_ENTER, 0) || ui_key(UK_F12, 0)) end_dialog(e);
     ui_popup_end();
 }
 
@@ -749,7 +765,7 @@ static void dialogs(Editor *e) {
 }
 
 // ---- a frame ----
-static void soon(Rect r, const char *icon, const char *title, const char *text) { ed_empty(ed_panel(r, NULL), icon, title, text); }
+static float soon(Rect r, const char *icon, const char *title, const char *text, float below) { return ed_empty(ed_panel(r, NULL), icon, title, text, below); }
 
 static void layout(Editor *e) {
     Rect all = {0, 0, e->ui.w, e->ui.h};
@@ -763,16 +779,19 @@ static void layout(Editor *e) {
     all.x += GAP, all.w -= 2 * GAP;
     const bool wide = e->wide && e->screen == SCREEN_GAME, right = !wide && (e->screen == SCREEN_CODE || e->screen == SCREEN_GAME);
     const float most = fmaxf(all.w * 0.4f, 170);
+    // What nobody has chosen follows the window: more room for the middle in a small one, whole signatures in a large one.
+    float left_w = e->left_w > 0 ? e->left_w : e->ui.w < 1400 ? 184 : 220, right_w = e->right_w > 0 ? e->right_w : e->ui.w < 1000 ? 248 : e->ui.w < 1900 ? 290 : 320;
+    float bottom_h = e->bottom_h > 0 ? e->bottom_h : e->ui.w < 1400 ? 104 : 150;
     if (!wide) {
-        e->left_w = fminf(e->left_w, most);
-        Rect dock = ui_cut_left(&all, e->left_w);
-        ui_splitter(ui_cut_left(&all, GAP), "left", true, &e->left_w, 1, 150, most);
+        left_w = fminf(left_w, most);
+        Rect dock = ui_cut_left(&all, left_w);
+        if (ui_splitter(ui_cut_left(&all, GAP), "left", true, &left_w, 1, 150, most)) e->left_w = left_w;
         ed_files_dock(e, dock);
     }
     if (right) {
-        e->right_w = fminf(e->right_w, most);
-        Rect dock = ui_cut_right(&all, e->right_w);
-        ui_splitter(ui_cut_right(&all, GAP), "right", true, &e->right_w, -1, 190, most);
+        right_w = fminf(right_w, most);
+        Rect dock = ui_cut_right(&all, right_w);
+        if (ui_splitter(ui_cut_right(&all, GAP), "right", true, &right_w, -1, 190, most)) e->right_w = right_w;
         if (e->screen == SCREEN_GAME) ed_state_dock(e, dock);
         else if (e->play.on) {
             ed_game_preview(e, ui_cut_top(&dock, roundf(dock.w * 9 / 16) + 30));
@@ -782,14 +801,20 @@ static void layout(Editor *e) {
     }
     if (!wide && e->bottom_open) {
         const float high = fmaxf(all.h * 0.6f, 80);
-        e->bottom_h = fminf(e->bottom_h, high);
-        Rect dock = ui_cut_bottom(&all, e->bottom_h);
-        ui_splitter(ui_cut_bottom(&all, GAP), "bottom", false, &e->bottom_h, -1, 80, high);
+        bottom_h = fminf(bottom_h, high);
+        Rect dock = ui_cut_bottom(&all, bottom_h);
+        if (ui_splitter(ui_cut_bottom(&all, GAP), "bottom", false, &bottom_h, -1, 80, high)) e->bottom_h = bottom_h;
         bottom_dock(e, dock);
     }
     switch (e->screen) {
-    case SCREEN_SCENE: soon(all, ICON_CLAPPERBOARD, "The Scene screen is coming", "Here you will build rooms with the mouse: place, move, turn and light things, and play what you see."); break;
-    case SCREEN_PAPER: soon(all, ICON_STAMP, "The Document screen is coming", "Here you will lay out papers with the mouse: texts, fields and places for stamps, with a look through the lens."); break;
+    case SCREEN_SCENE: soon(all, ICON_CLAPPERBOARD, "The Scene screen is coming", "Here you will build rooms with the mouse: place, move, turn and light things, and play what you see.", 0); break;
+    case SCREEN_PAPER: {
+        bool docs = false;                                 // until then papers are written in a script
+        for (uint32_t i = 0; i < e->entry_count; i++) docs |= strcmp(e->entries[i].path, "docs.lua") == 0;
+        float y = soon(all, ICON_STAMP, "The Document screen is coming", "Here you will lay out papers with the mouse: texts, fields and places for stamps, with a look through the lens.", docs ? 48 : 0);
+        if (docs && ui_button_icon((Rect){roundf(all.x + all.w * 0.5f - 72), y + 16, 144, 32}, ICON_FILE_CODE, "Open docs.lua", false) && ed_open_file(e, "docs.lua", 0) >= 0) ed_screen(e, SCREEN_CODE);
+        break;
+    }
     case SCREEN_CODE: ed_code_screen(e, all); break;
     case SCREEN_GAME: ed_game_screen(e, all); break;
     case SCREEN_COUNT: break;
@@ -891,9 +916,6 @@ void editor_draw(Editor *e, GpuTexture target, int width, int height) {
 static void usual_settings(Editor *e) {
     e->zoom = 1;
     e->code_size = 13;
-    e->left_w = 220;
-    e->right_w = 290;
-    e->bottom_h = 150;
     e->bottom_open = true;
     e->maximised = true;
     // Who keeps the program on another drive than the documents does so because the first one is full.
@@ -911,7 +933,7 @@ static void load_settings(Editor *e) {
     e->buffer[bytes] = 0;
     const char *at = e->buffer, *end = e->buffer + bytes;
     const struct { const char *key; float *value, low, high; } NUMBERS[] = {
-        {"zoom", &e->zoom, 0.6f, 3}, {"code", &e->code_size, 9, 32}, {"left", &e->left_w, 150, 800}, {"right", &e->right_w, 190, 800}, {"bottom", &e->bottom_h, 80, 900},
+        {"zoom", &e->zoom, 0.6f, 3}, {"code", &e->code_size, 9, 32}, {"left", &e->left_w, 0, 800}, {"right", &e->right_w, 0, 800}, {"bottom", &e->bottom_h, 0, 900},
     };
     for (TextLine l = {0}; text_line(&at, end, &l);) {
         char value[ED_PATH];

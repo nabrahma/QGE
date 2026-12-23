@@ -297,7 +297,7 @@ bool plat_remove(const char *path) {
     for (int i = 0; i < n; i++)
         if (wide[i] == L'/') wide[i] = L'\\';
     wide[n] = 0;                                      // the list of names ends with two zeros
-    SHFILEOPSTRUCTW job = {.wFunc = FO_DELETE, .pFrom = wide, .fFlags = (FILEOP_FLAGS)((plat_is_null() ? 0 : FOF_ALLOWUNDO) | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI | FOF_WANTNUKEWARNING)};
+    SHFILEOPSTRUCTW job = {.wFunc = FO_DELETE, .pFrom = wide, .fFlags = (FILEOP_FLAGS)((plat_is_null() ? 0 : FOF_ALLOWUNDO | FOF_WANTNUKEWARNING) | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI)};
     int error = SHFileOperationW(&job);
     return (error == 0 && !job.fAnyOperationsAborted) || plat_fail(path, "it could not be moved to the recycle bin");
 }

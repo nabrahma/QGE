@@ -207,7 +207,8 @@ void ed_files_dock(Editor *e, Rect r) {
     const float row_h = 24;
     Rect rows = ui_scroll(inside, "files", (float)e->entry_count * row_h + 40), seen = ui_visible();
     Entry menu_for = {0};
-    bool changed = false, on_row = false;
+    bool changed = false, on_row = false, folders = false;
+    for (uint32_t i = 0; i < e->entry_count; i++) folders |= e->entries[i].folder;
     for (uint32_t i = 0; i < e->entry_count && !changed; i++) {
         Entry *f = &e->entries[i];
         Rect line = {rows.x + 4, rows.y + (float)i * row_h, rows.w - 8, row_h};
@@ -215,7 +216,9 @@ void ed_files_dock(Editor *e, Rect r) {
         const char *icon;
         uint32_t color;
         ed_look_of(f, &icon, &color);
-        UiRow row = ui_row(line, f->path, (float)f->depth * 14, icon, color, ed_file_name(f->path), strcmp(e->chosen_file, f->path) == 0, f->folder ? f->open : -1);
+        bool chosen = strcmp(e->chosen_file, f->path) == 0;
+        if (chosen && e->screen != SCREEN_CODE) ui_fill(line, UI_RAISED, 4), chosen = false;                // brass only where the file is what one works on
+        UiRow row = ui_row(line, f->path, (float)f->depth * 16, icon, color, ed_file_name(f->path), chosen, f->folder ? f->open : folders ? -1 : -2);
         if (row.clicked || row.right) ed_copy(e->chosen_file, sizeof e->chosen_file, f->path);
         if (row.toggled || (row.clicked && f->folder)) toggle(e, f->path), changed = true;
         else if (row.clicked && is_text(f->path)) ed_open_file(e, f->path, 0), ed_screen(e, SCREEN_CODE);
@@ -372,7 +375,7 @@ void ed_history_dialog(Editor *e) {
     if (!ui_dialog("Earlier versions", fminf(e->ui.w - 40, 900), fminf(e->ui.h - 40, 600), &r)) return;
     Rect buttons = ui_cut_bottom(&r, 30);
     ui_cut_bottom(&r, 12);
-    if (!e->version_count) ed_empty(r, ICON_HISTORY, "None yet", "Every time this file is written over, its last version is kept here. The newest 20 stay.");
+    if (!e->version_count) ed_empty(r, ICON_HISTORY, "None yet", "Every time this file is written over, its last version is kept here. The newest 20 stay.", 0);
     else {
         uint32_t before = e->version_at;
         if (ui_key(UK_DOWN, 0) && e->version_at + 1 < e->version_count) e->version_at++;
@@ -384,7 +387,7 @@ void ed_history_dialog(Editor *e) {
             ed_copy(time, 20, at ? at + 1 : "");
             for (char *c = time; *c; c++) *c = *c == '.' ? ':' : *c;
             ui_push_number(i);
-            if (ui_row(ui_cut_top(&rows, ROW), e->versions[i], 0, NULL, 0, time, i == e->version_at, -1).clicked) e->version_at = i;
+            if (ui_row(ui_cut_top(&rows, ROW), e->versions[i], 0, NULL, 0, time, i == e->version_at, -2).clicked) e->version_at = i;
             ui_pop();
         }
         ui_scroll_end();
@@ -494,7 +497,8 @@ bool ed_open_project(Editor *e, const char *folder) {
     if (!e->tab_count) ed_open_file(e, "main.lua", 0);
     ed_scripts_changed(e);
     ed_screen(e, SCREEN_CODE);
-    ed_say(e, SAY_NOTE, "%s is open, in %s", e->name, e->folder);
+    ed_say(e, SAY_NOTE, "%s is open", e->name);
+    ed_say_tip(e, e->folder);
     return true;
 }
 

@@ -38,25 +38,14 @@ static void forget(Editor *e, uint32_t i) {                // the list, not the 
     ed_save_settings(e);
 }
 
-static void end_of_path(const char *path, float w, char *out, size_t cap) {       // the end says more than the beginning
-    const char *at = path;
-    ed_copy(out, cap, path);
-    while (ui_width(FONT_TEXT, 12, out) > w) {
-        const char *next = strchr(at + 1, '/');
-        if (!next) return;
-        at = next;
-        ed_text(out, cap, "\xE2\x80\xA6%s", at);
-    }
-}
-
 static void project_list(Editor *e, Rect r) {
     enum { ROW = 58 };
     ui_header((Rect){r.x - 10, r.y, r.w, 18}, "YOUR PROJECTS");
     ui_cut_top(&r, 28);
     if (!e->recent_count) {
         Rect box = ui_cut_top(&r, 190);
-        ui_frame(box, UI_LINE, 10, 1);
-        ed_empty(box, ICON_FOLDER_PLUS, "No projects yet", "Press New project. It takes a minute, and then you can play it.");
+        ui_frame(box, UI_LINE, ROUND, 1);
+        ed_empty(box, ICON_FOLDER_PLUS, "No projects yet", "Press New project. It takes a minute, and then you can play it.", 0);
         return;
     }
     if (!e->ask) {
@@ -67,7 +56,7 @@ static void project_list(Editor *e, Rect r) {
     if (e->recent_at >= 0) ui_scroll_to("projects", (float)(e->recent_at * ROW), ROW);
     Rect rows = ui_scroll(r, "projects", (float)(e->recent_count * ROW));
     for (uint32_t i = 0; i < e->recent_count; i++) {
-        char name[ED_PATH], shown[ED_PATH + 8];
+        char name[ED_PATH];
         ed_copy(name, sizeof name, e->recent[i]);
         if (name[0]) name[strlen(name) - 1] = 0;
         Rect row = {rows.x, rows.y + (float)(i * ROW), rows.w, ROW - 6};
@@ -85,8 +74,9 @@ static void project_list(Editor *e, Rect r) {
         tile(ui_middle(ui_cut_left(&row, 36), 36, 36), ed_file_name(name));
         ui_cut_left(&row, 14), ui_cut_right(&row, 44);
         ui_text_font((Rect){row.x, row.y + 7, row.w, 20}, FONT_BOLD, 14, ed_file_name(name), there ? UI_TEXT : UI_FAINT, UI_LEFT);
-        end_of_path(name, row.w, shown, sizeof shown);
-        ui_text_font((Rect){row.x, row.y + 27, row.w, 18}, FONT_TEXT, 12, there ? shown : "This folder is not there any more", there ? UI_DIM : UI_RED, UI_LEFT);
+        Rect where = {row.x, row.y + 27, row.w, 18};
+        if (there) ui_text_end(where, 12, name, UI_DIM);
+        else ui_text_font(where, FONT_TEXT, 12, "This folder is not there any more", UI_RED, UI_LEFT);
         if (off.over) ui_fill(cross, UI_HOVER, 5);
         if (m.over || off.over) ui_icon(cross, ICON_X, 15, off.over ? UI_TEXT : UI_FAINT);
     }
@@ -99,7 +89,7 @@ static void project_list(Editor *e, Rect r) {
 void ed_start_screen(Editor *e, Rect r) {
     Rect bottom = ui_cut_bottom(&r, 34);
     float w = fminf(r.w - 48, 860), h = fminf(r.h - 48, 600);
-    const float high = fmaxf(348, fminf(h, 28 + (float)e->recent_count * 58));                    // as high as what is on it, so that it sits in the middle
+    const float high = fmaxf(264, fminf(h, 28 + (float)e->recent_count * 58));                    // as high as what is on it, so that it sits in the middle
     Rect page = {r.x + (r.w - w) * 0.5f, r.y + (r.h - high) * 0.46f, w, high}, left = ui_cut_left(&page, fminf(270, w * 0.4f));
     ui_cut_left(&page, 48);
 
@@ -109,16 +99,10 @@ void ed_start_screen(Editor *e, Rect r) {
     ui_text_font((Rect){x + 66, left.y - 4, left.w - 66, 62}, FONT_BOLD, 40, "QGE", UI_TEXT, UI_LEFT);
     ui_cut_top(&left, 74);
     ui_cut_top(&left, ui_paragraph(left, "Desk games, and action games seen from above. Made, played and repaired in one window.", UI_DIM) + 22);
-    if (ui_button_icon(ui_cut_top(&left, 38), ICON_PLUS, "New project", true)) ed_do(e, DO_NEW_PROJECT);
+    static const UiLook NEW = {UI_ACCENT, UI_RGB(0xE9B758), UI_ON, UI_ON, "Ctrl+Shift+N", false}, OPEN = {UI_RAISED, UI_HOVER, UI_TEXT, UI_TEXT, "Ctrl+O", false};
+    if (ui_button_look(ui_cut_top(&left, 40), ICON_PLUS, "New project", &NEW)) ed_do(e, DO_NEW_PROJECT);
     ui_cut_top(&left, 8);
-    if (ui_button_icon(ui_cut_top(&left, 38), ICON_FOLDER_OPEN, "Open a folder", false)) ed_do(e, DO_OPEN_PROJECT);
-    ui_cut_top(&left, 18);
-    static const char *const HINTS[][2] = {{"New project", "Ctrl+Shift+N"}, {"Open a folder", "Ctrl+O"}, {"Choose from the list", "Up, Down, Enter"}, {"All keys", "F12"}};
-    for (int i = 0; i < 4 && left.h > 22; i++) {
-        Rect row = ui_cut_top(&left, 22);
-        ui_text_font(row, FONT_TEXT, 12, HINTS[i][0], UI_FAINT, UI_LEFT);
-        ui_text_font(row, FONT_TEXT, 12, HINTS[i][1], UI_FAINT, UI_RIGHT);
-    }
+    if (ui_button_look(ui_cut_top(&left, 40), ICON_FOLDER_OPEN, "Open a folder", &OPEN)) ed_do(e, DO_OPEN_PROJECT);
     project_list(e, page);
     if (e->status_for > 0) ui_text(bottom, e->status, e->status_kind == SAY_BAD ? UI_RED : UI_TEXT, UI_CENTRE);
 }
@@ -141,8 +125,8 @@ void ed_ask_new_project(Editor *e) {
 }
 
 static void desk_picture(Rect r) {                         // a sheet with a stamp, under a lens
-    ui_fill(r, UI_RGB(0x2B3A35), 6);
-    Rect sheet = {r.x + r.w * 0.5f - 34, r.y + 12, 52, 62};
+    ui_fill(r, UI_RGB(0x2B3A35), ROUND);
+    Rect sheet = {r.x + r.w * 0.5f - 34, r.y + 15, 52, 62};
     ui_shadow(sheet, 8);
     ui_fill(sheet, UI_RGB(0xE6DDC6), 2);
     for (int i = 0; i < 6; i++) ui_fill((Rect){sheet.x + 7, sheet.y + 8 + (float)i * 6, i % 3 == 2 ? 22 : 37, 2}, UI_RGB(0xA89E86), 1);
@@ -154,7 +138,7 @@ static void desk_picture(Rect r) {                         // a sheet with a sta
     ui_frame(lens, UI_ACCENT, 19, 4);
 }
 static void empty_picture(Rect r) {
-    ui_fill(r, UI_RGB(0x16181C), 6);
+    ui_fill(r, UI_RGB(0x16181C), ROUND);
     static const struct { float x, w; uint32_t color; } LINES[] = {
         {0, 46, UI_RGB(0xE0A458)}, {12, 30, UI_RGB(0x9CC7E8)}, {12, 54, UI_RGB(0x8CC98F)}, {0, 20, UI_RGB(0xE0A458)}, {0, 0, 0}, {0, 38, UI_RGB(0xE0A458)}, {0, 20, UI_RGB(0xE0A458)}};
     for (size_t i = 0; i < sizeof LINES / sizeof *LINES; i++) ui_fill((Rect){r.x + r.w * 0.5f - 40 + LINES[i].x, r.y + 15 + (float)i * 9, LINES[i].w, 4}, LINES[i].color, 2);
@@ -168,17 +152,16 @@ void ed_new_dialog(Editor *e) {
     Rect cards = ui_cut_top(&r, 158), buttons = ui_cut_bottom(&r, 32);
     const float w = (cards.w - 12) / TEMPLATE_COUNT;
     for (uint32_t i = 0; i < TEMPLATE_COUNT; i++) {
-        Rect card = {cards.x + (float)i * (w + 12), cards.y, w, cards.h}, picture = {card.x + 6, card.y + 6, w - 12, 86};
+        Rect card = {cards.x + (float)i * (w + 12), cards.y, w, cards.h}, picture = {card.x, card.y, w, 92};
         UiMouse m = ui_mouse(ui_id(ED_TEMPLATES[i][0]), card);
         if (m.pressed) e->ask_kind = i, e->ask_focus = true;
         if (m.over) ui_set_cursor(UI_CURSOR_HAND);
-        ui_fill(card, m.over ? UI_HOVER : UI_RAISED, 8);
         if (i == 0) desk_picture(picture);
         else empty_picture(picture);
-        ui_text_font((Rect){card.x + 12, card.y + 97, w - 24, 20}, FONT_BOLD, 14, ED_TEMPLATES[i][1], UI_TEXT, UI_LEFT);
-        const TextRun *run = text_layout(ED_TEMPLATES[i][2], 12, w - 24);
-        if (run) text_draw(ui_list(), run, card.x + 12, card.y + 117, UI_DIM, ui_xform(), ui_clip_index(), TEXT_AUTO);
-        if (e->ask_kind == i) ui_frame(card, UI_ACCENT, 8, 2);
+        ui_text_font((Rect){card.x, card.y + 100, w, 20}, FONT_BOLD, 14, ED_TEMPLATES[i][1], UI_TEXT, UI_LEFT);
+        const TextRun *run = text_layout(ED_TEMPLATES[i][2], 12, w - 8);
+        if (run) text_draw(ui_list(), run, card.x, card.y + 120, UI_DIM, ui_xform(), ui_clip_index(), TEXT_AUTO);
+        ui_frame(picture, e->ask_kind == i ? UI_ACCENT : m.over ? UI_DIM : UI_LINE, ROUND, e->ask_kind == i ? 2 : 1);
     }
     ui_cut_top(&r, 16);
     ui_text_font(ui_cut_top(&r, 20), FONT_TEXT, 12, "Name", UI_DIM, UI_LEFT);
@@ -191,7 +174,7 @@ void ed_new_dialog(Editor *e) {
     if (ui_button(ui_cut_right(&line, 96), "Choose")) e->folder_for = FOLDER_NEW, plat_ask_folder();
     ui_tip(ui_id("Choose"), (Rect){line.x + line.w, line.y, 96, 30}, "Another folder (Ctrl+O)");
     ui_cut_right(&line, 8);
-    ui_field(line, "folder", e->ask_path, sizeof e->ask_path, "Where new projects go");
+    ui_field_path(line, "folder", e->ask_path, sizeof e->ask_path, "Where new projects go");
     ui_cut_top(&r, 6);
     if (e->ask_error[0]) ui_text_font(ui_cut_top(&r, 18), FONT_TEXT, 12, e->ask_error, UI_RED, UI_LEFT);
 

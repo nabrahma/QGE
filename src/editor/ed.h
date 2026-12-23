@@ -15,7 +15,7 @@ enum {
     MAX_MESSAGES = 300, MESSAGE_BYTES = 300, MAX_PROBLEMS = 64, MAX_WORDS = 512, WORD_TEXT = 96 * 1024, MAX_MARKS = 16,
     FILE_BUFFER = 2 << 20, LISTING = 128 * 1024, MAX_RECENT = 12, STATE_TEXT = 256 * 1024, STATE_ROWS = 16 * 1024, SCRIPT_BYTES_MAX = 64 * 1024,
 };
-enum { GAP = 6, ROUND = 8, HEAD = 32 };                    // between panels, their corners, their titles
+enum { GAP = 8, ROUND = 8, HEAD = 32, LINE = 24, EDGE = 12 };                          // between panels, their corners, their titles; a line of a list; where text starts in a panel
 
 typedef enum { SCREEN_SCENE, SCREEN_PAPER, SCREEN_CODE, SCREEN_GAME, SCREEN_COUNT } Screen;
 typedef enum { SAY_NOTE, SAY_GOOD, SAY_BAD, SAY_GAME } Say;
@@ -45,7 +45,7 @@ typedef struct {
     float    keep_in;                                      // seconds
 } Tab;
 
-typedef struct { char text[MESSAGE_BYTES]; Say kind; uint32_t times; } Message;
+typedef struct { char text[MESSAGE_BYTES], tip[ED_PATH]; Say kind; uint32_t times; } Message;
 typedef struct { char path[PATH_IN]; uint32_t line; ProblemFrom from; char text[MESSAGE_BYTES]; } Problem;   // line 0 = the whole file
 
 // ---- the running game ----
@@ -123,7 +123,7 @@ struct Editor {
     bool        recent_there[MAX_RECENT];                  // the folder still exists
     uint32_t    recent_count;
     int         recent_at;                                 // chosen with the arrow keys
-    float       left_w, right_w, bottom_h;
+    float       left_w, right_w, bottom_h;                 // 0 = nobody has chosen, so the size of the window decides
     bool        bottom_open, wide;                         // wide: only the picture, not kept
     int         window_w, window_h;                        // 0 = never closed yet
     bool        maximised;
@@ -209,13 +209,14 @@ bool  ed_fail(const char *what, const char *why);
 void  ed_copy(char *dst, size_t cap, const char *src);     // cut to fit, at a whole character
 void  ed_text(char *dst, size_t cap, const char *format, ...) __attribute__((format(printf, 3, 4)));                 // snprintf, where cutting is meant
 void  ed_say(Editor *e, Say kind, const char *format, ...) __attribute__((format(printf, 3, 4)));   // in the list below
+void  ed_say_tip(Editor *e, const char *tip);              // to the message that was said last
 void  ed_status(Editor *e, Say kind, const char *text);    // for a few seconds, in the last line
 void  ed_screen(Editor *e, Screen screen);
 void  ed_do(Editor *e, Command command);
 Rect  ed_panel(Rect r, const char *title);                 // draws a panel and returns the inside below its title
 bool  ed_tool(Rect r, const char *icon, const char *tip, bool on, bool enabled);
 bool  ed_pressed(const Editor *e, uint16_t key);           // in this frame, also when a field has taken it
-void  ed_empty(Rect r, const char *icon, const char *title, const char *text);          // what a view shows when there is nothing
+float ed_empty(Rect r, const char *icon, const char *title, const char *text, float below);     // what a view shows when there is nothing, with room below it. Returns where it ends
 void  ed_save_settings(Editor *e);
 void  ed_leave(Editor *e, int then, const char *path);     // asks first when something is not saved
 

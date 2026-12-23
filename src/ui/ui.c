@@ -161,8 +161,8 @@ static void draw_tip(void) {
     if (r.x + r.w > ui.in.w - 4) r.x = ui.in.w - 4 - r.w;
     if (r.y + r.h > ui.in.h - 4) r.y = ui.tip.r.y - r.h - 4;
     ui_shadow(r, 12);
-    ui_fill(r, UI_RAISED, 5);
-    ui_frame(r, UI_LINE, 5, 1);
+    ui_fill(r, UI_RAISED, 4);
+    ui_frame(r, UI_LINE, 4, 1);
     text_draw(ui.l, run, r.x + 8, r.y + 5, UI_TEXT, ui.xform, 0, TEXT_AUTO);
 }
 
@@ -377,7 +377,7 @@ float ui_width(uint32_t font, float size, const char *text) {
 }
 
 void ui_text_font(Rect r, uint32_t font, float size, const char *text, uint32_t color, UiAlign align) {
-    if (!*text || !seen(r)) return;
+    if (!*text || r.w <= 0 || !seen(r)) return;
     const TextRun *run = text_layout_font(font, text, size, 0);
     if (!run) return;
     char cut[TEXT_MAX_BYTES + 1];
@@ -404,6 +404,21 @@ void ui_text_font(Rect r, uint32_t font, float size, const char *text, uint32_t 
     text_draw(ui.l, run, x, r.y + (r.h - run->height) * 0.5f, color, ui.xform, ui_clip_index(), TEXT_AUTO);
 }
 void ui_text(Rect r, const char *text, uint32_t color, UiAlign align) { ui_text_font(r, FONT_TEXT, UI_SIZE, text, color, align); }
+
+void ui_text_end(Rect r, float size, const char *text, uint32_t color) {
+    char out[1024];
+    const char *at = text;
+    if (ui_width(FONT_TEXT, size, text) > r.w) {
+        for (const char *next; (next = strchr(at + 1, '/')) != NULL;) {     // whole folders go, as few as possible
+            size_t n = strlen(at = next);
+            if (n + 4 > sizeof out) continue;
+            memcpy(out, "\xE2\x80\xA6", 3);
+            memcpy(out + 3, at, n + 1);
+            if (ui_width(FONT_TEXT, size, out) <= r.w) break;
+        }
+    }
+    ui_text_font(r, FONT_TEXT, size, at == text ? text : out, color, UI_LEFT);
+}
 
 float ui_paragraph(Rect r, const char *text, uint32_t color) {
     const TextRun *run = text_layout(text, UI_SIZE, r.w);
@@ -461,8 +476,8 @@ bool ui_popup(const char *name, float w, float h, Rect *inside) {
     if (r.y < 4) r.y = 4;
     begin_layer(i, r, id);
     ui_shadow(r, 22);
-    ui_fill(r, UI_PANEL, 7);
-    ui_frame(r, UI_LINE, 7, 1);
+    ui_fill(r, UI_PANEL, 8);
+    ui_frame(r, UI_LINE, 8, 1);
     *inside = ui_inset(r, 5);
     if (i + 1 == ui.open_count && ui_key(UK_ESCAPE, 0)) ui_close();
     return true;
@@ -482,8 +497,8 @@ bool ui_dialog(const char *title, float w, float h, Rect *inside) {
     ui.open[i].dialog = true;
     ui_fill(all, UI_RGBA(8, 8, 10, 150), 0);
     ui_shadow(r, 40);
-    ui_fill(r, UI_PANEL, 10);
-    ui_frame(r, UI_LINE, 10, 1);
+    ui_fill(r, UI_PANEL, 8);
+    ui_frame(r, UI_LINE, 8, 1);
     Rect body = ui_inset(r, 20);
     ui_text_font(ui_cut_top(&body, 26), FONT_BOLD, 17, title, UI_TEXT, UI_LEFT);
     ui_cut_top(&body, 12);

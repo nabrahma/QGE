@@ -7,7 +7,7 @@
 #define ui ui_state
 
 enum { INDENT = 2, TAB_STOP = 4, MAX_TOKENS = 512, MAX_FOUND = 48, LIST_ROWS = 9 };
-static const uint32_t C_PLAIN = 0xFFDAE0E2u, C_KEYWORD = 0xFF58A4E0u, C_VALUE = 0xFFE09AC9u, C_STRING = 0xFF8FC98Cu, C_NUMBER = 0xFFF0B47Fu,
+static const uint32_t C_PLAIN = 0xFFDAE0E2u, C_KEYWORD = 0xFFE09AC9u, C_VALUE = 0xFFBEC47Fu, C_STRING = 0xFF8FC98Cu, C_NUMBER = 0xFFF0B47Fu,
                       C_COMMENT = 0xFF7B7168u, C_CALL = 0xFFE8C79Cu, C_ENGINE = 0xFF7F9CE8u, C_SIGN = 0xFF9A9692u;
 
 typedef struct { uint32_t from, to, color; } Token;
@@ -631,8 +631,8 @@ static void draw_list(float x, float y, float line_h, const CodeStyle *style) {
     Rect r = {x, y + line_h + 2, w, h + help_h};
     ui.next_cover = r;
     ui_shadow(r, 18);
-    ui_fill(r, UI_PANEL, 6);
-    ui_frame(r, UI_LINE, 6, 1);
+    ui_fill(r, UI_PANEL, 8);
+    ui_frame(r, UI_LINE, 8, 1);
     Rect inside = ui_inset(r, 4);
     list.rows = inside;
     list.first = first;
@@ -657,16 +657,16 @@ static void draw_list(float x, float y, float line_h, const CodeStyle *style) {
     draw_depth(ui.l, (uint32_t)(ui.layer * DEPTH_STEP));
 }
 
-static void draw_call(float x, float y, float line_h, const CodeWord *w, uint32_t argument) {
+static void draw_call(float x, float y, float line_h, const CodeWord *w, uint32_t argument, bool below) {       // below: a mistake is written above
     char text[512];
     snprintf(text, sizeof text, "%s%s", w->name, w->detail);
     float size = UI_SIZE, width = ui_width(FONT_CODE, size, text) + 20, advance = ui_width(FONT_CODE, size, "MM") * 0.5f;
-    y = y - line_h * 0.5f - 22 < ui.clips[ui.clip_count - 1].r.y ? y + line_h + 4 : y - 30;
+    y = below || y - line_h * 0.5f - 22 < ui.clips[ui.clip_count - 1].r.y ? y + line_h + 4 : y - 30;
     Rect r = {fminf(x, fmaxf(ui.in.w - width - 8, 0)), y, width, 26};
     draw_depth(ui.l, DEPTH_STEP - 2);
     ui_shadow(r, 12);
-    ui_fill(r, UI_RAISED, 5);
-    ui_frame(r, UI_LINE, 5, 1);
+    ui_fill(r, UI_RAISED, 4);
+    ui_frame(r, UI_LINE, 4, 1);
     // The argument at the caret is bright.
     const char *open = strchr(text, '('), *from = open ? open + 1 : text;
     for (uint32_t i = 0; i < argument && from; i++) from = strchr(from, ',') ? strchr(from, ',') + 1 : NULL;
@@ -812,7 +812,7 @@ bool code_view(Rect r, const char *name, TextDoc *d, const CodeStyle *style) {
         char number[16];
         snprintf(number, sizeof number, "%u", line + 1);
         float y = r.y + (float)line * line_h - k->now;
-        ui_text_font((Rect){r.x, y, gutter - 18, line_h}, FONT_CODE, size - 1, number, line == caret_line ? UI_DIM : UI_RGB(0x4A4D53), UI_RIGHT);
+        ui_text_font((Rect){r.x, y, gutter - 18, line_h}, FONT_CODE, size - 1, number, line == caret_line ? UI_TEXT : UI_OFF, UI_RIGHT);
     }
     ui_clip(body);
     for (uint32_t line = first; line < last; line++) {
@@ -875,7 +875,9 @@ bool code_view(Rect r, const char *name, TextDoc *d, const CodeStyle *style) {
     else if (mine && style->lua) {
         uint32_t argument;
         const CodeWord *w = call_around(d, style, &argument);
-        if (w && w->detail && w->detail[0] == '(') draw_call(caret_x, caret_y, line_h, w, argument);
+        bool below = false;
+        for (uint32_t i = 0; i < style->mark_count; i++) below |= style->marks[i].line == caret_line;                  // lines of marks count from 1: the one above
+        if (w && w->detail && w->detail[0] == '(') draw_call(caret_x, caret_y, line_h, w, argument, below);
     }
     return d->version != version;
 }

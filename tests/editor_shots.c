@@ -4,7 +4,7 @@
 #include <stdlib.h>
 
 typedef struct { int w, h; float scale; const char *name; } Size;
-static const Size SIZES[] = {{1280, 720, 1, "1280x720"}, {1920, 1080, 1, "1920x1080"}, {2560, 1440, 1.5f, "2560x1440"}};
+static const Size SIZES[] = {{1280, 720, 1, "1280x720"}, {1920, 1080, 1, "1920x1080"}, {2560, 1440, 1.5f, "2560x1440"}, {1280, 720, 1.5f, "1280x720-at-150"}};       // the last one is about the smallest window
 enum { SIZE_COUNT = sizeof SIZES / sizeof *SIZES };
 static GpuTexture targets[SIZE_COUNT];
 static const char *out_folder, *only;
@@ -130,6 +130,17 @@ static void draw_all(const Size *s, GpuTexture target, const char *settings, con
     shot(r, s, "15-code-beside-the-game");
 
     // ---- the rest ----
+    snprintf(path, sizeof path, "%smain.lua", e->folder);                  // somebody else writes into the same file
+    plat_write_file(path, "return {}\n", 10);
+    robot_type(r, "-- mine");
+    robot_wait(r, 1.2f);
+    shot(r, s, "20-changed-outside");
+    press(r, "Keep mine");
+    ed_ask_history(e, "main.lua");
+    robot_key(r, UK_DOWN, 0);
+    robot_wait(r, 0.2f);
+    shot(r, s, "21-earlier-versions");
+    robot_key(r, UK_ESCAPE, 0);
     robot_type(r, "-- not saved");
     r->in.in.quit = true;
     robot_frames(r, 3);

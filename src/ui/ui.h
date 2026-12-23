@@ -32,8 +32,9 @@ uint32_t ui_fade(uint32_t color, float alpha);
 #define UI_FIELD   UI_RGB(0x111215)                        // where one can type
 #define UI_LINE    UI_RGB(0x2F333A)
 #define UI_TEXT    UI_RGB(0xE2E0DA)
-#define UI_DIM     UI_RGB(0x9C9D9C)
-#define UI_FAINT   UI_RGB(0x686B70)
+#define UI_DIM     UI_RGB(0xAEB0B2)
+#define UI_FAINT   UI_RGB(0x8A8D93)
+#define UI_OFF     UI_RGB(0x70747B)                        // line numbers, and what is not ready
 #define UI_ACCENT  UI_RGB(0xD9A441)                        // brass, like the ring of the lens
 #define UI_ON      UI_RGB(0x1A1408)                        // text on the accent colour
 #define UI_RED     UI_RGB(0xE5605A)
@@ -90,6 +91,7 @@ typedef enum { UI_LEFT, UI_CENTRE, UI_RIGHT } UiAlign;
 enum { UI_SIZE = 13, UI_ROW = 26 };                        // letters; a line of widgets
 void  ui_text(Rect r, const char *text, uint32_t color, UiAlign align);                // one line, cut off with "..." when it does not fit
 void  ui_text_font(Rect r, uint32_t font, float size, const char *text, uint32_t color, UiAlign align);
+void  ui_text_end(Rect r, float size, const char *text, uint32_t color);               // a path: cut off at its start, because its end says more
 float ui_paragraph(Rect r, const char *text, uint32_t color);                          // wraps; returns the height
 float ui_width(uint32_t font, float size, const char *text);
 void  ui_icon(Rect r, const char *icon, float size, uint32_t color);
@@ -115,14 +117,18 @@ void    ui_tip(UiId id, Rect r, const char *text);         // shown when the mou
 bool ui_button(Rect r, const char *label);
 bool ui_button_main(Rect r, const char *label);            // the one most people want
 bool ui_button_icon(Rect r, const char *icon, const char *label, bool main);
+typedef struct { uint32_t back, hover, icon, text; const char *keys; bool dot; } UiLook;       // keys: written small at the right end. dot: a round one in place of the icon
+bool ui_button_look(Rect r, const char *icon, const char *label, const UiLook *look);
 bool ui_icon_button(Rect r, const char *icon, const char *tip, bool on);
 bool ui_tab(Rect r, const char *icon, const char *label, bool on);
+bool ui_tab_color(Rect r, const char *icon, const char *label, bool on, uint32_t color);        // of icon and label; 0 = as usual
 bool ui_check(Rect r, const char *label, bool *value);     // these return true when they changed the value
 bool ui_choice(Rect r, const char *name, const char *const *options, uint32_t count, uint32_t *value);
 bool ui_colour(Rect r, const char *name, float rgb[3]);
 bool ui_slider(Rect r, const char *name, float *value, float low, float high);
 typedef enum { UI_SAME, UI_CHANGED, UI_DONE, UI_GIVEN_UP } UiEdit;                     // done: Enter, or the keyboard went elsewhere
 UiEdit ui_field(Rect r, const char *name, char *text, uint32_t cap, const char *hint);
+UiEdit ui_field_path(Rect r, const char *name, char *text, uint32_t cap, const char *hint);     // without the keyboard, the end of the path shows
 // A number that can be typed, or dragged sideways. `steady` is true from the first change to letting go: one step for undo.
 bool ui_number(Rect r, const char *name, const char *label, uint32_t label_color, float *value, float step, float low, float high, bool *steady);
 void ui_focus(const char *name);                           // gives a field the keyboard, with its text chosen
@@ -132,7 +138,7 @@ void ui_unfocus(void);
 void ui_header(Rect r, const char *label);                 // the title of a panel
 
 typedef struct { bool clicked, twice, right, toggled, dragged; } UiRow;
-UiRow ui_row(Rect r, const char *name, float indent, const char *icon, uint32_t icon_color, const char *label, bool chosen, int open);   // open: -1 has nothing inside, 0 closed, 1 open
+UiRow ui_row(Rect r, const char *name, float indent, const char *icon, uint32_t icon_color, const char *label, bool chosen, int open);   // open: -1 has nothing inside, 0 closed, 1 open; -2 no line of this list has, so there is no room for arrows
 
 // A view that is smaller than what is in it. Draw the content into the returned rectangle, which is as high as told.
 Rect  ui_scroll(Rect view, const char *name, float content_h);

@@ -214,10 +214,11 @@ static void report(Editor *e, bool jump) {
     ed_problem(e, FROM_GAME, all);
     ed_say(e, SAY_BAD, "%s", p->error);
     if (p->broken) add_mark(p, true);
-    if (p->broken || !p->started) ed_status(e, SAY_BAD, p->broken ? "The game stopped" : "The game cannot start");
-    else ed_status(e, SAY_BAD, "The new code has a mistake. The game goes on with the old one");
+    if (!p->broken && p->started) ed_status(e, SAY_BAD, "The new code has a mistake. The game goes on with the old one");
     const Tab *t = ed_tab(e);
     bool writing = e->screen == SCREEN_CODE && t && ed_tab_changed(t);    // nobody wants to be moved in the middle of a line
+    if (p->broken) e->status_for = 0;                      // the bar above says it, once is enough
+    if (p->broken && !writing) e->bottom_open = e->show_problems = true;
     if (jump && !writing && (p->broken || !p->started)) ed_go_to_error(e, p->error);
 }
 
@@ -465,7 +466,7 @@ static void track(Editor *e, Rect r) {
         float x = r.x + (float)(t - first) * per_tick;
         ed_text(text, sizeof text, "%u:%02u", t / SIM_HZ / 60, t / SIM_HZ % 60);
         ui_fill((Rect){x, y + 9, 1, 4}, UI_LINE, 0);
-        if (x + 30 < r.x + r.w) ui_text_font((Rect){x + 4, y + 8, 40, 14}, FONT_TEXT, 10.5f, text, UI_FAINT, UI_LEFT);
+        if (x + 34 < r.x + r.w) ui_text_font((Rect){x + 4, y + 8, 44, 16}, FONT_TEXT, 12, text, UI_FAINT, UI_LEFT);
     }
     for (uint32_t i = 0; i < p->mark_count; i++) {
         if (p->marks[i].tick < first) continue;
@@ -475,14 +476,16 @@ static void track(Editor *e, Rect r) {
         ui_tip(ui_id("mark"), (Rect){x - 4, r.y, 8, 24}, p->marks[i].error ? "The game stopped here" : "New code from here on");
         ui_pop();
     }
-    ui_fill((Rect){r.x + at - 7, y - 4, 14, 14}, m.held || m.over ? UI_RGB(0xF4C871) : UI_ACCENT, 7);
+    bool stopped = p->broken;                              // the handle is red on the tick of a mistake
+    for (uint32_t i = 0; i < p->mark_count; i++) stopped |= p->marks[i].error && p->marks[i].tick == p->tick;
+    ui_fill((Rect){r.x + at - 7, y - 4, 14, 14}, stopped ? UI_RED : m.held || m.over ? UI_RGB(0xF4C871) : UI_ACCENT, 7);
     ui_fill((Rect){r.x + at - 3, y, 6, 6}, UI_ON, 3);
     if (m.over && !m.held) {                               // the time under the mouse
         char text[24];
         ed_time_text(under, text, sizeof text);
         Rect tip = {r.x + mouse - 24, r.y - 17, 48, 18};
         ui_fill(tip, UI_RAISED, 4);
-        ui_text_font(tip, FONT_TEXT, 11.5f, text, UI_TEXT, UI_CENTRE);
+        ui_text_font(tip, FONT_TEXT, 12, text, UI_TEXT, UI_CENTRE);
         ui_fill((Rect){r.x + mouse, y - 3, 1, 12}, UI_DIM, 0);
     }
 }
@@ -517,10 +520,10 @@ static void time_panel(Editor *e, Rect r) {
         ui_tip(ui_id(SPEED_NAMES[i]), one, "How fast time goes (F9 slower, F10 faster)");
     }
     ui_cut_right(&row, 5 * 38 + 44);
-    const char *hint = p->broken ? "Stopped by a mistake. Repair it, or drag time back" : p->goal != p->tick ? "Going there..." :
+    const char *hint = p->broken ? "" : p->goal != p->tick ? "Going there..." :
                        p->paused && p->tick < p->end ? "F5 plays on from here, and replaces what came after" : p->paused ? "Paused. Drag the line to go back in time" : "";
-    if (ui_width(FONT_TEXT, 12, hint) > row.w) hint = p->broken ? "Stopped by a mistake" : p->tick < p->end ? "F5 plays on from here" : "Paused";
-    ui_text_font(row, FONT_TEXT, 12, hint, p->broken ? UI_RED : UI_DIM, UI_LEFT);
+    if (ui_width(FONT_TEXT, 12, hint) > row.w) hint = p->tick < p->end ? "F5 plays on from here" : "Paused";
+    ui_text_font(row, FONT_TEXT, 12, hint, UI_DIM, UI_LEFT);
     ui_pop();
 }
 
@@ -542,16 +545,16 @@ static void time_keys(Editor *e) {
 void ed_game_screen(Editor *e, Rect r) {
     Play *p = &e->play;
     if (!p->on) {
-        ed_empty(ed_panel(r, NULL), ICON_GAMEPAD_2, "The game is not running", "Play starts it from the beginning. Every script is saved first, and changes of the code go into the running game.");
-        Rect button = {roundf(r.x + r.w * 0.5f - 60), roundf(r.y + r.h * 0.42f + 78), 120, 34};
+        float y = ed_empty(ed_panel(r, NULL), ICON_GAMEPAD_2, "The game is not running", "Play starts it from the beginning. Every script is saved first, and changes of the code go into the running game.", 52);
+        Rect button = {roundf(r.x + r.w * 0.5f - 60), roundf(y + 16), 120, 36};
         if (ui_button_icon(button, ICON_PLAY, "Play  F5", true)) ed_do(e, DO_PLAY);
         return;
     }
     Rect time = ui_cut_bottom(&r, 74);
     ui_cut_bottom(&r, GAP);
     if (!p->has_code || !p->started) {
-        ed_empty(ed_panel(r, NULL), ICON_CIRCLE_ALERT, "The game cannot start", p->error[0] ? p->error : "Look into Problems.");
-        Rect button = {roundf(r.x + r.w * 0.5f - 70), roundf(r.y + r.h * 0.42f + 94), 140, 32};
+        float y = ed_empty(ed_panel(r, NULL), ICON_CIRCLE_ALERT, "The game cannot start", p->error[0] ? p->error : "Look into Problems.", 48);
+        Rect button = {roundf(r.x + r.w * 0.5f - 72), roundf(y + 16), 144, 32};
         if (ui_button_icon(button, ICON_CODE, "Go to the line", true)) ed_go_to_error(e, p->error);
         ui_fill(time, UI_PANEL, ROUND);
         return;
@@ -561,7 +564,7 @@ void ed_game_screen(Editor *e, Rect r) {
         ui_cut_top(&r, GAP);
         ui_fill(bar, UI_RGB(0x40262A), ROUND);
         ui_cut_left(&bar, 10), ui_cut_right(&bar, 5);
-        ui_icon(ui_cut_left(&bar, 26), ICON_CIRCLE_ALERT, 15, UI_RED);
+        ui_icon((Rect){bar.x, bar.y, 16, bar.h}, ICON_CIRCLE_ALERT, 15, UI_RED), ui_cut_left(&bar, 24);
         Rect button = ui_cut_right(&bar, 110);
         if (ui_button((Rect){button.x, button.y + 5, button.w, 26}, "Go to the line")) ed_go_to_error(e, p->error);
         ui_cut_right(&bar, 10);
@@ -586,12 +589,12 @@ void ed_game_preview(Editor *e, Rect r) {
         if (m.clicked) ed_screen(e, SCREEN_GAME);
     } else {
         ui_fill((Rect){r.x, r.y, r.w, r.h - 24}, UI_PANEL, ROUND);
-        ed_empty((Rect){r.x, r.y, r.w, r.h - 30}, ICON_CIRCLE_ALERT, "The game cannot start", "It will when the mistake is repaired.");
+        ed_empty((Rect){r.x, r.y, r.w, r.h - 30}, ICON_CIRCLE_ALERT, "The game cannot start", "It will when the mistake is repaired.", 0);
     }
     ed_time_text(p->tick, time, sizeof time);
-    const char *what = !p->started ? "Waiting" : p->broken ? "Stopped" : p->paused ? "Paused" : "Playing";
+    const char *what = !p->started ? "Waiting" : p->broken ? "" : p->paused ? "Paused" : "Playing";
     uint32_t color = !p->started || p->broken ? UI_RED : p->paused ? UI_ACCENT : UI_GREEN;
-    ed_text(text, sizeof text, "%s  %s", what, time);
+    ed_text(text, sizeof text, "%s%s%s", what, *what ? "  " : "", time);
     ui_fill(ui_middle(ui_cut_left(&line, 10), 8, 8), color, 4);
     ui_cut_left(&line, 8);
     if (ed_tool(ui_cut_right(&line, 26), ICON_MAXIMIZE_2, "Show the game (F4)", false, true)) ed_screen(e, SCREEN_GAME);
@@ -697,11 +700,11 @@ static uint32_t choose_rows(Editor *e) {                   // which of them are 
 }
 
 void ed_state_dock(Editor *e, Rect r) {
-    enum { ROW = 22 };
+    enum { ROW = LINE };
     Play *p = &e->play;
     Rect inside = ed_panel(r, "STATE");
     if (!p->started) {
-        ui_paragraph((Rect){inside.x + 12, inside.y + 4, inside.w - 24, 80}, "Everything your game remembers shows here while it runs.", UI_FAINT);
+        ui_paragraph((Rect){inside.x + EDGE, inside.y + 4, inside.w - 24, 80}, "Everything your game remembers shows here while it runs.", UI_FAINT);
         return;
     }
     ui_push("state", 5);
@@ -714,9 +717,11 @@ void ed_state_dock(Editor *e, Rect r) {
     Rect filter = ui_cut_top(&inside, 34);
     ui_field((Rect){filter.x + 8, filter.y, filter.w - 16, 28}, "filter", e->state_filter, sizeof e->state_filter, "Show only names or values with...");
     uint32_t count = choose_rows(e);
-    if (!count) ui_text((Rect){inside.x + 14, inside.y, inside.w - 20, ROW}, e->row_count ? "Nothing has these letters" : "The state is empty", UI_FAINT, UI_LEFT);
+    if (!count) ui_text((Rect){inside.x + EDGE, inside.y, inside.w - 20, ROW}, e->row_count ? "Nothing has these letters" : "The state is empty", UI_FAINT, UI_LEFT);
     Rect rows = ui_scroll(inside, "rows", (float)(count * ROW)), seen = ui_visible();
     float y = rows.y;
+    bool arrows = false;                                   // room for them only when there is one
+    for (uint32_t i = 0; i < e->row_count; i++) arrows |= e->rows[i].children > 0;
     for (uint32_t i = 0; i < e->row_count; i++) {
         const StateRow *row = &e->rows[i];
         if (!row->shown) continue;
@@ -732,8 +737,8 @@ void ed_state_dock(Editor *e, Rect r) {
         else if (m.over) ui_fill(line, ui_fade(UI_HOVER, 0.5f), 4);
         if (m.clicked && row->children) flip(e, row->path);
         Rect name = line;
-        ui_cut_left(&name, 4 + (float)row->depth * 12);
-        Rect arrow = ui_cut_left(&name, 16);
+        ui_cut_left(&name, 8 + (float)row->depth * 12);
+        Rect arrow = ui_cut_left(&name, arrows ? 16 : 0);
         if (row->children) ui_icon(arrow, e->state_filter[0] || row_open(e, row) ? ICON_CHEVRON_DOWN : ICON_CHEVRON_RIGHT, 12, UI_DIM);
         float from = fmaxf(line.w * 0.46f, name.x - line.x + ui_width(FONT_CODE, 12, row->name) + 12);
         from = fminf(from, line.w * 0.72f);

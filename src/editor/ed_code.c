@@ -556,13 +556,14 @@ static int banner(Editor *e, Rect *r, uint32_t color, const char *icon, const ch
     ui_fill((Rect){bar.x, bar.y, 3, bar.h}, color, 0);
     ui_cut_left(&bar, 10), ui_cut_right(&bar, 6);
     bar.y += 5, bar.h -= 10;
-    ui_icon(ui_cut_left(&bar, 24), icon, 15, color);
+    ui_icon((Rect){bar.x, bar.y, 16, bar.h}, icon, 15, color), ui_cut_left(&bar, 24);
     if (second && ui_button(ui_cut_right(&bar, ui_width(FONT_TEXT, UI_SIZE, second) + 24), second)) pressed = 2;
     ui_cut_right(&bar, 6);
     if (first && ui_button(ui_cut_right(&bar, ui_width(FONT_TEXT, UI_SIZE, first) + 24), first)) pressed = 1;
     if (pressed) e->focus_code = true;
     ui_cut_right(&bar, 10);
     ui_text(bar, text, UI_TEXT, UI_LEFT);
+    ui_tip(ui_id(text), bar, text);                        // a small window cuts it off
     return pressed;
 }
 
@@ -616,27 +617,27 @@ static bool middle_click(const Editor *e) {
 static void tabs_row(Editor *e, Rect r) {
     float wanted = 0, squeeze;
     int close = -1;
-    for (int i = 0; i < e->tab_count; i++) wanted += ui_width(FONT_TEXT, UI_SIZE, ed_file_name(e->tabs[i].path)) + 64;
+    for (int i = 0; i < e->tab_count; i++) wanted += ui_width(FONT_TEXT, UI_SIZE, ed_file_name(e->tabs[i].path)) + 66;
     squeeze = wanted > r.w ? r.w / wanted : 1;
     for (int i = 0; i < e->tab_count; i++) {
         const Tab *t = &e->tabs[i];
         const char *icon;
         uint32_t color;
-        Rect one = ui_cut_left(&r, (ui_width(FONT_TEXT, UI_SIZE, ed_file_name(t->path)) + 64) * squeeze);
-        Rect cross = {one.x + one.w - 26, one.y + 9, 20, 20};
+        Rect one = ui_cut_left(&r, (ui_width(FONT_TEXT, UI_SIZE, ed_file_name(t->path)) + 66) * squeeze);
+        Rect cross = {one.x + one.w - 26, one.y + 11, 20, 20};
         ui_push(t->path, (uint32_t)strlen(t->path));
         UiMouse c = ui_mouse(ui_id("close"), cross), m = ui_mouse(ui_id("tab"), one);
         ui_tip(ui_id("tab"), one, strchr(t->path, '/') ? t->path : "");
         ui_pop();
         bool front = i == e->tab, over = m.over || c.over, changed = ed_tab_changed(t);
         if (front) ui_fill((Rect){one.x, one.y + 4, one.w - 2, one.h + 4}, UI_FIELD, 7);
-        else if (over) ui_fill((Rect){one.x, one.y + 5, one.w - 2, one.h - 8}, ui_fade(UI_HOVER, 0.5f), 6);
+        else if (over) ui_fill((Rect){one.x, one.y + 5, one.w - 2, one.h - 8}, ui_fade(UI_HOVER, 0.5f), 4);
         ed_look_of(&(Entry){.path = ""}, &icon, &color);
         if (ed_ends_with(t->path, ".lua")) icon = ICON_FILE_CODE, color = UI_BLUE;
         Rect inside = {one.x + 8, one.y + 3, one.w - 36, one.h - 2};
-        ui_icon(ui_cut_left(&inside, 22), icon, 14, front ? color : ui_fade(color, 0.7f));
+        ui_icon((Rect){inside.x, inside.y, 16, inside.h}, icon, 14, front ? color : ui_fade(color, 0.7f)), ui_cut_left(&inside, 24);
         ui_text(inside, ed_file_name(t->path), t->trouble ? UI_RED : front || over ? UI_TEXT : UI_DIM, UI_LEFT);
-        if (c.over) ui_fill(cross, UI_HOVER, 5);
+        if (c.over) ui_fill(cross, UI_HOVER, 4);
         if (changed && !c.over) ui_fill(ui_middle(cross, 8, 8), UI_ACCENT, 4);
         else if (front || over) ui_icon(cross, ICON_X, 13, c.over ? UI_TEXT : UI_FAINT);
         if (m.pressed) ed_open_file(e, t->path, 0);
@@ -653,7 +654,7 @@ void ed_code_screen(Editor *e, Rect r) {
     Tab *t = ed_tab(e);
     ui_fill(r, UI_FIELD, ROUND);
     if (!t) {
-        ed_empty(r, ICON_FILE_CODE, "No file is open", "Click one in Files, or press Ctrl+P and type a few letters of its name.");
+        ed_empty(r, ICON_FILE_CODE, "No file is open", "Click one in Files, or press Ctrl+P and type a few letters of its name.", 0);
         return;
     }
     Rect head = ui_cut_top(&r, TABS);
@@ -910,7 +911,7 @@ static bool help_fits(const Editor *e, const CodeWord *w) {
 }
 
 void ed_help_dock(Editor *e, Rect r) {
-    enum { ROW = 24, TITLE = 26 };
+    enum { ROW = LINE, TITLE = 28 };
     Rect inside = ed_panel(r, "HELP");
     ui_push("help", 4);
     int before = e->help_word;
@@ -922,7 +923,10 @@ void ed_help_dock(Editor *e, Rect r) {
     float open_h = 0, y = 0, at = 0;
     const CodeWord *open = e->help_word >= 0 ? &e->words[e->help_word] : NULL;
     const TextRun *help = open && open->help[0] ? text_layout(open->help, UI_SIZE, inside.w - 44) : NULL;
-    if (open) open_h = (help ? help->height + 10 : 0) + 34;
+    char signature[256] = "";                              // whole, when the line above has no room for it
+    if (open) ed_text(signature, sizeof signature, "%s%s", open->name, open->detail[0] == '(' ? open->detail : "");
+    const TextRun *whole = open && ui_width(FONT_CODE, 12, signature) > inside.w - 34 ? text_layout_font(FONT_CODE, signature, 12, inside.w - 34) : NULL;
+    if (open) open_h = (help ? help->height + 8 : 0) + (whole ? whole->height + 4 : 0) + 36;
     int group = -1;
     for (uint32_t n = 0; n < e->word_count; n++) {
         int i = e->help_order[n], g = group_of(e->words[i].name);
@@ -932,7 +936,7 @@ void ed_help_dock(Editor *e, Rect r) {
         if (i == e->help_word) at = y;
         y += ROW + (i == e->help_word ? open_h : 0);
     }
-    if (y == 0) ui_text((Rect){inside.x + 14, inside.y, inside.w - 20, 24}, "Nothing about this", UI_FAINT, UI_LEFT);
+    if (y == 0) ui_text((Rect){inside.x + EDGE, inside.y, inside.w - 20, 24}, "Nothing about this", UI_FAINT, UI_LEFT);
     if (e->help_word != before && e->help_word >= 0) ui_scroll_to("words", at, ROW + open_h);
 
     Rect rows = ui_scroll(inside, "words", y), seen = ui_visible();
@@ -941,22 +945,28 @@ void ed_help_dock(Editor *e, Rect r) {
         int i = e->help_order[n], g = group_of(e->words[i].name);
         const CodeWord *w = &e->words[i];
         if (!help_fits(e, w)) continue;
-        if (GROUPS[g][1] != (group < 0 ? NULL : GROUPS[group][1])) ui_header(ui_cut_top(&rows, TITLE), GROUPS[g][1]);
+        if (GROUPS[g][1] != (group < 0 ? NULL : GROUPS[group][1])) {
+            Rect title = ui_cut_top(&rows, TITLE);
+            title.x += 2;
+            ui_header(title, GROUPS[g][1]);
+        }
         group = g;
         Rect all = ui_cut_top(&rows, ROW + (i == e->help_word ? open_h : 0)), line = {all.x + 4, all.y, all.w - 8, ROW};
         if (all.y > seen.y + seen.h || all.y + all.h < seen.y) continue;
         UiMouse m = ui_mouse(ui_id(w->name), line);
         bool is_open = i == e->help_word;
-        if (is_open) ui_fill((Rect){all.x + 4, all.y, all.w - 8, all.h - 2}, UI_FIELD, 6);
+        if (is_open) ui_fill((Rect){all.x + 4, all.y + 4, 2, all.h - 12}, UI_ACCENT, 1);
         else if (m.over) ui_fill(line, ui_fade(UI_HOVER, 0.6f), 4);
         ui_cut_left(&line, 8), ui_cut_right(&line, 6);
         ui_text_font(line, FONT_CODE, 12, w->name, is_open ? UI_ACCENT : UI_RGB(0xC4C3BE), UI_LEFT);
         ui_cut_left(&line, ui_width(FONT_CODE, 12, w->name) + (w->detail[0] == '(' ? 1 : 8));
         if (line.w > 12) ui_text_font(line, FONT_CODE, 12, w->detail, UI_FAINT, UI_LEFT);
         if (is_open) {
-            if (help) text_draw(ui_list(), help, all.x + 12, all.y + ROW + 2, UI_DIM, ui_xform(), ui_clip_index(), TEXT_AUTO);
-            Rect button = {all.x + 12, all.y + all.h - 33, 84, 24};
-            if (ed_tab(e) && ui_button(button, "Put it in")) {
+            float top = all.y + ROW;
+            if (whole) text_draw(ui_list(), whole, all.x + EDGE, top, UI_TEXT, ui_xform(), ui_clip_index(), TEXT_AUTO), top += whole->height + 4;
+            if (help) text_draw(ui_list(), help, all.x + EDGE, top, UI_DIM, ui_xform(), ui_clip_index(), TEXT_AUTO);
+            Rect button = {all.x + EDGE, all.y + all.h - 36, 72, 24};
+            if (ed_tab(e) && ui_button(button, "Insert")) {
                 TextDoc *d = &ed_tab(e)->doc;
                 char text[256];
                 ed_text(text, sizeof text, "%s%s", w->name, w->detail[0] == '(' ? w->detail : "");
@@ -966,7 +976,7 @@ void ed_help_dock(Editor *e, Rect r) {
                 doc_step(d);
                 e->focus_code = true;
             }
-            ui_tip(ui_id("Put it in"), button, "Writes it where the caret is");
+            ui_tip(ui_id("Insert"), button, "Writes it where the caret is");
         }
         if (m.clicked) e->help_word = is_open ? -1 : i;
     }
