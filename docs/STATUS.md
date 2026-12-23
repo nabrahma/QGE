@@ -11,7 +11,7 @@
 | [003 world](work/003-world.md) | engine-programmer | `worktree-agent-a95497c7b9fb98e35` | started |
 | [004 one file, import](work/004-one-file.md) | pipeline-programmer | `worktree-agent-af659e2677ab3d026, CI on 004-one-file` | started |
 
-Worktrees are in `.claude/worktrees/`, the technical director's own is `agent-a79394d0990ed5ac5`. Two researchers write `docs/research/combat-feel.md` and `docs/research/agent-made-games.md`.
+Worktrees are in `.claude/worktrees/`, the technical director's own is `agent-a79394d0990ed5ac5`. Research for the next steps is done: [combat feel](research/combat-feel.md) for order 010, [agent-made games](research/agent-made-games.md) for [order 009](work/009-agent-commands.md), which is written.
 
 ## Next
 
