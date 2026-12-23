@@ -377,11 +377,11 @@ def full():
     if WINDOWS:
         raise Fail("full needs Linux. Run it in WSL2 or let CI run it")
     fast()
+    compilers()
+    sanitizers()
     script()
     cook()
     cook_twice()
-    compilers()
-    sanitizers()
     text()
     image_tests()
     fuzz_parsers()
