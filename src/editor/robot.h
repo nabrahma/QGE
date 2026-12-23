@@ -48,7 +48,7 @@ static inline void robot_type(Robot *r, const char *text) {                // as
     for (size_t n; *text; text += n) {
         n = 1;
         while ((text[n] & 0xC0) == 0x80) n++;
-        if (*text == '\n') { robot_key(r, UK_ENTER, 0); continue; }
+        if (*text == '\n' || *text == '\t') { robot_key(r, *text == '\n' ? UK_ENTER : UK_TAB, 0); continue; }
         memcpy(one, text, n);
         one[n] = 0;
         robot_event(r, EVENT_TEXT)->text = one;

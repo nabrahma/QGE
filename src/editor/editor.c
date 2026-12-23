@@ -202,11 +202,29 @@ bool ed_tool(Rect r, const char *icon, const char *tip, bool on, bool enabled) {
     return false;
 }
 
-static float centred(Rect r, float y, uint32_t font, float size, const char *text, uint32_t color) {      // returns the y below it
-    const TextRun *run = text_layout_font(font, text, size, fminf(r.w - 24, 420));
-    if (!run) return y;
-    if (y + run->height <= r.y + r.h) text_draw(ui_list(), run, r.x + (r.w - run->width) * 0.5f, y, color, ui_xform(), ui_clip_index(), TEXT_AUTO);
-    return y + run->height;
+static float centred(Rect r, float y, uint32_t font, float size, const char *text, uint32_t color) {      // every line; returns the y below them
+    const float widest = fminf(r.w - 24, 420), high = roundf(size * 1.4f);
+    char line[MESSAGE_BYTES];
+    while (*text) {
+        size_t n = 0, end = 0;                             // as many whole words as fit
+        for (;;) {
+            size_t next = end + strspn(text + end, " ");
+            next += strcspn(text + next, " ");
+            if (next == end || next >= sizeof line) break;
+            memcpy(line, text, next);
+            line[next] = 0;
+            if (n && ui_width(font, size, line) > widest) break;
+            n = end = next;
+        }
+        if (!n) break;
+        memcpy(line, text, n);
+        line[n] = 0;
+        if (y + high <= r.y + r.h) ui_text_font((Rect){r.x + 8, y, r.w - 16, high}, font, size, line, color, UI_CENTRE);
+        y += high;
+        text += n;
+        text += strspn(text, " ");
+    }
+    return y;
 }
 
 void ed_empty(Rect r, const char *icon, const char *title, const char *text) {
@@ -280,7 +298,7 @@ static void top_bar(Editor *e, Rect r) {
     if (ed_tool(ui_cut_right(&tools, 32), ICON_CIRCLE_HELP, "All keys (F12)", false, true)) ed_do(e, DO_KEYS);
     ui_cut_right(&tools, 8);
     if (ed_tool(ui_cut_right(&tools, 32), ICON_SQUARE, "Stop (F8)", false, p->on)) ed_do(e, DO_STOP);
-    if (ed_tool(ui_cut_right(&tools, 32), ICON_STEP_FORWARD, "One tick (F7)", false, p->started)) ed_do(e, DO_STEP);
+    if (ed_tool(ui_cut_right(&tools, 32), ICON_STEP_FORWARD, "One tick (F7)", false, p->started && !p->broken)) ed_do(e, DO_STEP);
     if (ed_tool(ui_cut_right(&tools, 32), ICON_PAUSE, p->paused ? "Go on (F6)" : "Pause (F6)", p->paused, p->started && !p->broken)) ed_do(e, DO_PAUSE);
     ui_cut_right(&tools, 6);
     Rect play = ui_cut_right(&tools, 92);
@@ -655,26 +673,36 @@ static void delete_dialog(Editor *e) {
 }
 
 static void keys_dialog(Editor *e) {
-    static const char *const MORE[][2] = {
-        {"Complete a word", "Ctrl+Space"}, {"Undo, redo", "Ctrl+Z, Ctrl+Y"}, {"Double a line", "Ctrl+D"}, {"Move lines", "Alt+Up, Alt+Down"},
-        {"Indent, and back", "Tab, Shift+Tab"}, {"Turn into remarks", "Ctrl+/"},
-        {"Paused: a tick back or on", "Left, Right"}, {"Paused: a second", "Shift+Left, Right"},
+    typedef struct { const char *title, *extra[7][2]; Command commands[13]; } Group;                // COMMAND_COUNT ends a list
+    static const Group GROUPS[] = {
+        {"FILES", {{NULL}}, {DO_FILES, DO_SAVE, DO_SAVE_ALL, DO_CLOSE_TAB, DO_NEXT_TAB, DO_LAST_TAB, DO_NEW_SCRIPT, DO_NEW_PROJECT, DO_OPEN_PROJECT, COMMAND_COUNT}},
+        {"WINDOW", {{NULL}}, {DO_SCENE, DO_PAPER, DO_CODE, DO_GAME, DO_BOTTOM, DO_COMMANDS, DO_KEYS, DO_QUIT, COMMAND_COUNT}},
+        {"PLAYING", {{"Paused: one tick back, or on", "Left, Right"}, {"Paused: a second", "Shift+Left, Right"}, {NULL}},
+         {DO_PLAY, DO_PAUSE, DO_STEP, DO_STOP, DO_RESTART, DO_SLOWER, DO_FASTER, DO_BIG_PICTURE, COMMAND_COUNT}},
+        {"WRITING", {{"Complete a word", "Ctrl+Space"}, {"Undo, redo", "Ctrl+Z, Ctrl+Y"}, {"Double a line", "Ctrl+D"}, {"Move lines", "Alt+Up, Alt+Down"}, {"Indent, and back", "Tab, Shift+Tab"}, {NULL}},
+         {DO_FIND, DO_REPLACE, DO_GO_TO_LINE, DO_COMMENT, DO_LARGER, DO_SMALLER, DO_USUAL_SIZE, COMMAND_COUNT}},
     };
-    enum { EXTRA = sizeof MORE / sizeof *MORE, ROW = 23 };
-    int total = EXTRA, at = 0;
-    for (int i = 0; i < COMMAND_COUNT; i++) total += COMMANDS[i].key != 0;
-    const int down = (total + 1) / 2;
-    Rect r;
-    if (!ui_dialog("Keys", 760, (float)(down * ROW) + 122, &r)) return;
+    enum { ROW = 22, TITLE = 24, BREAK = 2 };              // the second column starts with group 2
+    Rect r, columns[2];
+    if (!ui_dialog("Keys", 780, 622, &r)) return;
     Rect buttons = ui_cut_bottom(&r, 30);
-    const float w = (r.w - 32) * 0.5f;
-    for (int i = 0; i < COMMAND_COUNT + EXTRA; i++) {
-        bool more = i >= COMMAND_COUNT;
-        if (!more && !COMMANDS[i].key) continue;
-        Rect row = {r.x + (float)(at / down) * (w + 32), r.y + (float)(at % down * ROW), w, ROW};
-        at++;
-        ui_text(row, more ? MORE[i - COMMAND_COUNT][1] : COMMANDS[i].keys, UI_ACCENT, UI_RIGHT);
-        ui_text(row, more ? MORE[i - COMMAND_COUNT][0] : COMMANDS[i].name, UI_TEXT, UI_LEFT);
+    columns[0] = ui_cut_left(&r, (r.w - 40) * 0.5f);
+    ui_cut_left(&r, 40);
+    columns[1] = r;
+    for (int g = 0; g < 4; g++) {
+        Rect *column = &columns[g >= BREAK], title = ui_cut_top(column, TITLE);
+        ui_text_font(title, FONT_BOLD, 11.5f, GROUPS[g].title, UI_FAINT, UI_LEFT);
+        for (int i = 0; GROUPS[g].commands[i] != COMMAND_COUNT; i++) {
+            Rect row = ui_cut_top(column, ROW);
+            ui_text(row, COMMANDS[GROUPS[g].commands[i]].keys, UI_ACCENT, UI_RIGHT);
+            ui_text(row, COMMANDS[GROUPS[g].commands[i]].name, UI_TEXT, UI_LEFT);
+        }
+        for (int i = 0; GROUPS[g].extra[i][0]; i++) {
+            Rect row = ui_cut_top(column, ROW);
+            ui_text(row, GROUPS[g].extra[i][1], UI_ACCENT, UI_RIGHT);
+            ui_text(row, GROUPS[g].extra[i][0], UI_TEXT, UI_LEFT);
+        }
+        ui_cut_top(column, 10);
     }
     if (ui_button_main(ui_cut_right(&buttons, 92), "Close") || ui_key(UK_ESCAPE, 0) || ui_key(UK_ENTER, 0) || ui_key(UK_F12, 0)) end_dialog(e);
     ui_popup_end();

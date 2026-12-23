@@ -140,7 +140,9 @@ void  ui_scroll_end(void);
 void  ui_scroll_to(const char *name, float y, float h);    // so that this part of the content can be seen
 bool  ui_splitter(Rect bar, const char *name, bool upright, float *value, float sign, float low, float high);   // drag to change *value
 
-bool  ui_find(const char *label, Rect *r);                 // where the widget with this label, tip or name was in this frame. For robots that test a program
+// For robots that test a program: every widget says where it is, and a robot asks for it by its label, tip or name.
+void  ui_note(const char *label, Rect r);                  // for widgets of your own
+bool  ui_find(const char *label, Rect *r);                 // in this frame
 
 // ---- things on top: menus, lists of choices, dialogs ----
 void ui_open(const char *name, float x, float y);          // now; x, y is its top left corner, moved until it fits

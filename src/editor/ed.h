@@ -251,6 +251,8 @@ void  ed_no_problems(Editor *e, ProblemFrom from, const char *path);            
 bool  ed_read_error(const char *error, char path[NAME_BYTES], uint32_t *line, char text[MESSAGE_BYTES]);
 bool  ed_go_to_error(Editor *e, const char *error);
 void  ed_drop_draft(Editor *e, const Tab *t);
+size_t ed_plain(char *text, size_t n);                     // a file as the editor has it: only '\n' ends a line, no mark at the start. In place
+size_t ed_as_file(const char *old, size_t old_n, const char *text, size_t n, char *out);      // and back. `out` has room for old_n + 2 * n
 
 // ---- ed_play.c ----
 bool  ed_play_init(Editor *e);                             // the memory, when the first project is opened

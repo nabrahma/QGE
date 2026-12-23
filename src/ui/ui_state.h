@@ -74,5 +74,4 @@ void  ui_blink(void);                                         // the caret shows
 bool  ui_caret_on(void);
 Kept *ui_keep(UiId id);
 bool  ui_eat(UiEvent *e);
-void  ui_note(const char *label, Rect r);                     // every widget with a name says where it is
 #endif

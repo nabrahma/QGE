@@ -38,10 +38,21 @@ static void forget(Editor *e, uint32_t i) {                // the list, not the 
     ed_save_settings(e);
 }
 
+static void end_of_path(const char *path, float w, char *out, size_t cap) {       // the end says more than the beginning
+    const char *at = path;
+    ed_copy(out, cap, path);
+    while (ui_width(FONT_TEXT, 12, out) > w) {
+        const char *next = strchr(at + 1, '/');
+        if (!next) return;
+        at = next;
+        snprintf(out, cap, "\xE2\x80\xA6%s", at);
+    }
+}
+
 static void project_list(Editor *e, Rect r) {
     enum { ROW = 58 };
-    ui_header((Rect){r.x, r.y, r.w, 26}, "YOUR PROJECTS");
-    ui_cut_top(&r, 32);
+    ui_header((Rect){r.x - 10, r.y, r.w, 18}, "YOUR PROJECTS");
+    ui_cut_top(&r, 28);
     if (!e->recent_count) {
         Rect box = ui_cut_top(&r, 190);
         ui_frame(box, UI_LINE, 10, 1);
@@ -56,7 +67,7 @@ static void project_list(Editor *e, Rect r) {
     if (e->recent_at >= 0) ui_scroll_to("projects", (float)(e->recent_at * ROW), ROW);
     Rect rows = ui_scroll(r, "projects", (float)(e->recent_count * ROW));
     for (uint32_t i = 0; i < e->recent_count; i++) {
-        char name[ED_PATH];
+        char name[ED_PATH], shown[ED_PATH + 8];
         ed_copy(name, sizeof name, e->recent[i]);
         if (name[0]) name[strlen(name) - 1] = 0;
         Rect row = {rows.x, rows.y + (float)(i * ROW), rows.w, ROW - 6};
@@ -74,7 +85,8 @@ static void project_list(Editor *e, Rect r) {
         tile(ui_middle(ui_cut_left(&row, 36), 36, 36), ed_file_name(name));
         ui_cut_left(&row, 14), ui_cut_right(&row, 44);
         ui_text_font((Rect){row.x, row.y + 7, row.w, 20}, FONT_BOLD, 14, ed_file_name(name), there ? UI_TEXT : UI_FAINT, UI_LEFT);
-        ui_text_font((Rect){row.x, row.y + 27, row.w, 18}, FONT_TEXT, 12, there ? name : "This folder is not there any more", there ? UI_DIM : UI_RED, UI_LEFT);
+        end_of_path(name, row.w, shown, sizeof shown);
+        ui_text_font((Rect){row.x, row.y + 27, row.w, 18}, FONT_TEXT, 12, there ? shown : "This folder is not there any more", there ? UI_DIM : UI_RED, UI_LEFT);
         if (off.over) ui_fill(cross, UI_HOVER, 5);
         if (m.over || off.over) ui_icon(cross, ICON_X, 15, off.over ? UI_TEXT : UI_FAINT);
     }
@@ -86,8 +98,9 @@ static void project_list(Editor *e, Rect r) {
 
 void ed_start_screen(Editor *e, Rect r) {
     Rect bottom = ui_cut_bottom(&r, 34);
-    float w = fminf(r.w - 48, 860), h = fminf(r.h - 48, 470);
-    Rect page = ui_middle(r, w, h), left = ui_cut_left(&page, fminf(270, w * 0.4f));
+    float w = fminf(r.w - 48, 860), h = fminf(r.h - 48, 600);
+    const float high = fmaxf(348, fminf(h, 28 + (float)e->recent_count * 58));                    // as high as what is on it, so that it sits in the middle
+    Rect page = {r.x + (r.w - w) * 0.5f, r.y + (r.h - high) * 0.46f, w, high}, left = ui_cut_left(&page, fminf(270, w * 0.4f));
     ui_cut_left(&page, 48);
 
     const float x = left.x;

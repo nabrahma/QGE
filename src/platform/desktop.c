@@ -198,6 +198,7 @@ const char *plat_documents_folder(void) {
 }
 
 void plat_show_in_folder(const char *path) {
+    if (plat_is_null()) return;
     char url[PATH_BYTES + 16];
     snprintf(url, sizeof url, "file:///%s", path[0] == '/' ? path + 1 : path);
     SDL_OpenURL(url);
@@ -268,7 +269,7 @@ bool plat_remove(const char *path) {
     for (int i = 0; i < n; i++)
         if (wide[i] == L'/') wide[i] = L'\\';
     wide[n] = 0;                                      // the list of names ends with two zeros
-    SHFILEOPSTRUCTW job = {.wFunc = FO_DELETE, .pFrom = wide, .fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI};
+    SHFILEOPSTRUCTW job = {.wFunc = FO_DELETE, .pFrom = wide, .fFlags = (FILEOP_FLAGS)((plat_is_null() ? 0 : FOF_ALLOWUNDO) | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI)};
     int error = SHFileOperationW(&job);
     return (error == 0 && !job.fAnyOperationsAborted) || plat_fail(path, "it could not be moved to the recycle bin");
 }
@@ -352,6 +353,7 @@ static void SDLCALL folder_chosen(void *ctx, const char *const *files, int filte
 }
 
 void plat_ask_folder(void) {
+    if (plat_is_null()) return;                       // nobody is there to answer
     if (!D.answer_lock) D.answer_lock = SDL_CreateMutex();
     if (D.answer_lock) SDL_ShowOpenFolderDialog(folder_chosen, NULL, plat_window(), NULL, false);
 }

@@ -124,7 +124,8 @@ static void report(Editor *e, bool jump) {
     ed_problem(e, FROM_GAME, all);
     ed_say(e, SAY_BAD, "%s", p->error);
     if (p->broken) add_mark(p, true);
-    if (!p->broken && p->started) ed_status(e, SAY_BAD, "The new code has a mistake. The game goes on with the old one");
+    if (p->broken || !p->started) ed_status(e, SAY_BAD, p->broken ? "The game stopped" : "The game cannot start");
+    else ed_status(e, SAY_BAD, "The new code has a mistake. The game goes on with the old one");
     const Tab *t = ed_tab(e);
     bool writing = e->screen == SCREEN_CODE && t && ed_tab_changed(t);    // nobody wants to be moved in the middle of a line
     if (jump && !writing && (p->broken || !p->started)) ed_go_to_error(e, p->error);
@@ -278,6 +279,7 @@ void ed_go_to_tick(Editor *e, uint32_t tick) {
     }
     p->goal = tick;
     catch_up(e);
+    report(e, false);
 }
 
 // ---- a frame ----
@@ -353,6 +355,7 @@ static void track(Editor *e, Rect r) {
     if (m.held && under != p->goal) ed_go_to_tick(e, under);
     else if (m.pressed) ed_pause(e, true);
 
+    ui_note("timeline", r);
     ui_fill((Rect){r.x, y, r.w, 6}, UI_FIELD, 3);
     ui_fill((Rect){r.x, y, (float)(p->end - first) * per_tick, 6}, UI_HOVER, 3);
     float at = (float)(p->tick - first) * per_tick;

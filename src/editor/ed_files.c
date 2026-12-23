@@ -400,7 +400,7 @@ bool ed_open_project(Editor *e, const char *folder) {
     if (!e->tab_count) ed_open_file(e, "main.lua", 0);
     ed_scripts_changed(e);
     ed_screen(e, SCREEN_CODE);
-    ed_say(e, SAY_NOTE, "Opened %s", e->folder);
+    ed_say(e, SAY_NOTE, "%s is open, in %s", e->name, e->folder);
     return true;
 }
 
@@ -415,6 +415,7 @@ void ed_close_project(Editor *e) {                         // whoever calls this
     e->chosen_file[0] = 0;
     e->find_open = false;
     e->message_count = 0;
+    e->status_for = 0;
     e->recent_at = -1;
     plat_set_title("QGE");
     ed_save_settings(e);

@@ -85,7 +85,7 @@ int64_t     plat_list_files(const char *folder, const char *suffix, char *dst, s
 
 // For the editor, when the person asks for it. Paths may use '/' everywhere. False: plat_error says why.
 bool        plat_make_folder(const char *path);            // with its parents; fine when it is there
-bool        plat_remove(const char *path);                 // a file, or a folder with everything in it. To the recycle bin where there is one
+bool        plat_remove(const char *path);                 // a file, or a folder with everything in it. To the recycle bin where there is one, but not under the null backend
 bool        plat_delete(const char *path);                 // a file of our own, for good
 bool        plat_rename(const char *from, const char *to); // never replaces anything
 bool        plat_copy_file(const char *from, const char *to);

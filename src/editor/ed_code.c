@@ -19,7 +19,7 @@ bool ed_unsaved(const Editor *e) {
 // In the editor a line ends with '\n'. The file may have "\r\n", or both, and a mark at its start that says it is UTF-8.
 static size_t bom_of(const char *text, size_t n) { return n >= 3 && memcmp(text, "\xEF\xBB\xBF", 3) == 0 ? 3 : 0; }
 
-static size_t plain(char *text, size_t n) {                // in place
+size_t ed_plain(char *text, size_t n) {
     size_t used = 0;
     for (size_t i = bom_of(text, n); i < n; i++)
         if (text[i] != '\r' || i + 1 == n || text[i + 1] != '\n') text[used++] = text[i];
@@ -29,7 +29,7 @@ static size_t plain(char *text, size_t n) {                // in place
 
 // The text as it goes into the file. A line that is still as it was in `old` keeps its own line break; new lines get the kind
 // that most of the file has. So saving changes the lines that were changed, and no other byte.
-static size_t as_file(const char *old, size_t old_n, const char *text, size_t n, char *out) {
+size_t ed_as_file(const char *old, size_t old_n, const char *text, size_t n, char *out) {
     const size_t bom = bom_of(old, old_n);
     size_t with = 0, breaks = 0, used = bom;
     memcpy(out, old, bom);
@@ -145,7 +145,7 @@ int ed_open_file(Editor *e, const char *path, uint32_t line) {
         if (bytes < 0) return refuse_file(e, path, "cannot be read, or is larger than 2 MB");
         if (memchr(e->buffer, 0, (size_t)bytes)) return refuse_file(e, path, "is not a text");
         uint64_t hash = hash_bytes(HASH_START, e->buffer, (size_t)bytes);
-        size_t n = plain(e->buffer, (size_t)bytes);
+        size_t n = ed_plain(e->buffer, (size_t)bytes);
         if (n > TAB_CAP) return refuse_file(e, path, "is larger than 128 KiB, too much for this editor");
         i = e->tab_count++;
         Tab *t = &e->tabs[i];
@@ -244,7 +244,7 @@ static bool write_tab(Editor *e, Tab *t) {
     ed_full_path(e, t->path, full);
     int64_t bytes = ed_read(e, t->path);
     if (!writable(e, t, bytes)) return false;
-    size_t n = as_file(e->buffer, bytes > 0 ? (size_t)bytes : 0, t->doc.text, t->doc.length, e->out);
+    size_t n = ed_as_file(e->buffer, bytes > 0 ? (size_t)bytes : 0, t->doc.text, t->doc.length, e->out);
     if (!full[0] || !plat_write_file(full, e->out, n)) {
         refuse_file(e, t->path, "could not be saved. Is it read only, or open in another program?");
         return false;
@@ -297,7 +297,7 @@ static void take_theirs(Editor *e, Tab *t) {               // it can be undone, 
     int64_t bytes = ed_read(e, t->path);
     if (bytes < 0) return;
     t->disk = hash_bytes(HASH_START, e->buffer, (size_t)bytes);
-    size_t n = plain(e->buffer, (size_t)bytes);
+    size_t n = ed_plain(e->buffer, (size_t)bytes);
     if (n > TAB_CAP || memchr(e->buffer, 0, n)) {
         refuse_file(e, t->path, "was changed into something that is not a text of at most 128 KiB");
         return;
@@ -323,7 +323,7 @@ void ed_files_changed(Editor *e) {
             t->conflict = false;
             continue;
         }
-        size_t n = plain(e->buffer, (size_t)bytes);
+        size_t n = ed_plain(e->buffer, (size_t)bytes);
         if (n == t->doc.length && memcmp(e->buffer, t->doc.text, n) == 0) {       // both sides wrote the same
             t->disk = hash;
             t->conflict = false;
@@ -552,7 +552,7 @@ static void find_bar(Editor *e, Rect *r) {
 }
 
 // ---- the screen ----
-static int banner(Rect *r, uint32_t color, const char *icon, const char *text, const char *first, const char *second) {   // 1, 2: a button
+static int banner(Editor *e, Rect *r, uint32_t color, const char *icon, const char *text, const char *first, const char *second) {   // 1, 2: a button
     Rect bar = ui_cut_top(r, 36);
     int pressed = 0;
     ui_fill(bar, UI_PANEL, 0);
@@ -564,6 +564,7 @@ static int banner(Rect *r, uint32_t color, const char *icon, const char *text, c
     if (second && ui_button(ui_cut_right(&bar, ui_width(FONT_TEXT, UI_SIZE, second) + 24), second)) pressed = 2;
     ui_cut_right(&bar, 6);
     if (first && ui_button(ui_cut_right(&bar, ui_width(FONT_TEXT, UI_SIZE, first) + 24), first)) pressed = 1;
+    if (pressed) e->focus_code = true;
     ui_cut_right(&bar, 10);
     ui_text(bar, text, UI_TEXT, UI_LEFT);
     return pressed;
@@ -627,7 +628,7 @@ void ed_code_screen(Editor *e, Rect r) {
     t = ed_tab(e);                                         // a click may have chosen another one
     if (e->find_open) find_bar(e, &r);
     if (t->conflict) {
-        int answer = banner(&r, UI_RED, ICON_TRIANGLE_ALERT, "Another program changed this file while you changed it here.", "Keep mine", "Load the other");
+        int answer = banner(e, &r, UI_RED, ICON_TRIANGLE_ALERT, "Another program changed this file while you changed it here.", "Keep mine", "Load the other");
         int64_t bytes = answer == 1 ? ed_read(e, t->path) : -1;
         if (answer == 1 && bytes >= 0) {
             t->disk = hash_bytes(HASH_START, e->buffer, (size_t)bytes);
@@ -636,9 +637,9 @@ void ed_code_screen(Editor *e, Rect r) {
         }
         if (answer == 2) take_theirs(e, t), ed_status(e, SAY_NOTE, "Loaded. Ctrl+Z brings yours back");
     } else if (t->missing >= 2) {
-        if (banner(&r, UI_RED, ICON_TRIANGLE_ALERT, "This file is not on the disk any more. Its text is still here.", "Save it again", NULL)) ed_save_tab(e, t);
+        if (banner(e, &r, UI_RED, ICON_TRIANGLE_ALERT, "This file is not on the disk any more. Its text is still here.", "Save it again", NULL)) ed_save_tab(e, t);
     } else if (t->found_draft) {
-        int answer = banner(&r, UI_ACCENT, ICON_HISTORY, "QGE ended last time before this file was saved.", "Bring back what I wrote", "Forget it");
+        int answer = banner(e, &r, UI_ACCENT, ICON_HISTORY, "QGE ended last time before this file was saved.", "Bring back what I wrote", "Forget it");
         char path[ED_PATH];
         if (answer == 1 && draft_path(e, t->path, path)) {
             int64_t bytes = plat_read_file(path, e->out, TAB_CAP);
@@ -662,7 +663,7 @@ void ed_code_screen(Editor *e, Rect r) {
         bool here = known && strcmp(path, t->path) == 0 && (!line || doc_line_of(&t->doc, t->doc.caret) + 1 == line);
         if (here) snprintf(shown, sizeof shown, "The game stopped here. Repair it and save, then it goes on.");
         else snprintf(shown, sizeof shown, "The game stopped: %s", known ? text : p->error);
-        if (banner(&r, UI_RED, ICON_GAMEPAD_2, shown, here || !known ? NULL : "Go to the line", NULL)) ed_go_to_error(e, p->error);
+        if (banner(e, &r, UI_RED, ICON_GAMEPAD_2, shown, here || !known ? NULL : "Go to the line", NULL)) ed_go_to_error(e, p->error);
         t = ed_tab(e);
     }
 
@@ -850,7 +851,17 @@ static void follow_caret(Editor *e) {                      // help shows the wor
     uint32_t from = d->caret, to = d->caret;
     static const char WORD[] = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_";
     while (from > 0 && (strchr(WORD, d->text[from - 1]) || d->text[from - 1] == '.' || d->text[from - 1] == ':')) from--;
-    while (to < d->length && strchr(WORD, d->text[to])) to++;
+    while (to < d->length && d->text[to] && strchr(WORD, d->text[to])) to++;
+    if (to == from) {                                      // between the brackets of a call: the function that is called
+        int depth = 0;
+        while (to > 0 && d->text[to - 1] != '\n' && !(d->text[to - 1] == '(' && depth == 0)) {
+            depth += (d->text[to - 1] == ')') - (d->text[to - 1] == '(');
+            to--;
+        }
+        if (to == 0 || d->text[to - 1] != '(') return;
+        from = --to;
+        while (from > 0 && (strchr(WORD, d->text[from - 1]) || d->text[from - 1] == '.' || d->text[from - 1] == ':')) from--;
+    }
     if (to == from || to - from >= 96) return;
     uint32_t seen = (uint32_t)hash_bytes(HASH_START, d->text + from, to - from);
     if (seen == e->help_seen) return;
