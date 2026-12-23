@@ -15,7 +15,7 @@ enum { MAGIC = 0x42454751, TYPE_FONT = 1, HEADER_BYTES = 40 };
 _Static_assert(sizeof(Header) == HEADER_BYTES, "Header");
 
 enum { MAX_ATLAS = 16384, MAX_LISTED = 1 << 22 };       // curves in all lists together: bounds the work of checking a bad file
-enum { MAX_SHAPED = 4 * TEXT_MAX_BYTES, TEXT_BYTES = 64 * 1024, TABLE = 2 * TEXT_MAX_RUNS };
+enum { MAX_SHAPED = 4 * TEXT_MAX_BYTES, TABLE = 2 * TEXT_MAX_RUNS };
 
 // ---- checking a font ----
 typedef struct {
@@ -156,7 +156,7 @@ bool text_init(Arena *permanent, const void *font_blob, size_t bytes) {
     T.entries = PUSH_ARRAY(permanent, Entry, TEXT_MAX_RUNS);
     T.table = PUSH_ARRAY(permanent, uint16_t, TABLE);
     T.pool = PUSH_ARRAY(permanent, TextGlyph, TEXT_MAX_GLYPHS);
-    T.text = PUSH_ARRAY(permanent, char, TEXT_BYTES);
+    T.text = PUSH_ARRAY(permanent, char, TEXT_CACHE_BYTES);
     T.characters = PUSH_ARRAY(permanent, uint32_t, TEXT_MAX_BYTES);
     T.shaped = PUSH_ARRAY(permanent, ShapedGlyph, MAX_SHAPED);
     if (!T.glyphs || !T.bitmaps || !T.entries || !T.table || !T.pool || !T.text || !T.characters || !T.shaped) return false;
@@ -182,6 +182,10 @@ void text_forget(void) {
     if (!T.ready) return;
     memset(T.table, 0, sizeof *T.table * TABLE);
     T.stats.runs = T.stats.glyphs = T.stats.bytes = 0;
+}
+
+void text_make_room(void) {
+    if (T.stats.runs > TEXT_MAX_RUNS / 2 || T.stats.glyphs > TEXT_MAX_GLYPHS / 2 || T.stats.bytes > TEXT_CACHE_BYTES / 2) text_forget();
 }
 
 // ---- layout ----
@@ -268,7 +272,7 @@ const TextRun *text_layout(const char *utf8, float size, float wrap_width) {
         const Entry *e = &T.entries[T.table[slot] - 1];
         if (e->hash == hash && e->bytes == bytes && e->run.size == size && e->wrap_width == wrap_width && memcmp(T.text + e->text, utf8, bytes) == 0) return &e->run;
     }
-    if (T.stats.runs == TEXT_MAX_RUNS || TEXT_BYTES - T.stats.bytes < bytes) { T.stats.refused++; return NULL; }
+    if (T.stats.runs == TEXT_MAX_RUNS || TEXT_CACHE_BYTES - T.stats.bytes < bytes) { T.stats.refused++; return NULL; }
 
     const double scale = (double)size / T.units_per_em;
     // Half a font unit of tolerance: a text always fits in the width that was measured for it.

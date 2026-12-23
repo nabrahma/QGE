@@ -10,7 +10,8 @@
 
 // Pixels per em decide how a glyph is drawn: baked bitmaps below 16, MSDF to 512, curves under the lens.
 enum { TEXT_BITMAP_BELOW = 16, TEXT_MSDF_UP_TO = 512, TEXT_MAX_BYTES = 1024 };
-enum { TEXT_MAX_RUNS = 512, TEXT_MAX_GLYPHS = 32768, TEXT_ARENA_BYTES = 4 << 20 };   // the cache, and what text_init may take
+enum { TEXT_MAX_RUNS = 512, TEXT_MAX_GLYPHS = 32768, TEXT_CACHE_BYTES = 64 * 1024 };  // the cache: texts, their glyphs, their letters
+enum { TEXT_ARENA_BYTES = 4 << 20 };                                                  // what text_init may take
 typedef enum { TEXT_AUTO, TEXT_OUTLINE } TextMode;
 
 typedef struct { uint16_t glyph, line; float x, y; } TextGlyph;            // pen position in document units; y is the baseline; spaces are left out
@@ -30,6 +31,7 @@ const TextRun *text_layout(const char *utf8, float size, float wrap_width);     
 // (x, y) is the top left corner. A NULL run draws nothing, so the result of text_layout can be passed on unchecked.
 void           text_draw(DrawList *l, const TextRun *run, float x, float y, uint32_t color, uint16_t xform, uint16_t clip, TextMode mode);
 void           text_forget(void);                                                     // empties the cache, between frames
+void           text_make_room(void);                                                  // before every frame: the same, once the cache is half full
 
 typedef struct {
     uint32_t runs, glyphs, bytes;                                          // now in the cache
