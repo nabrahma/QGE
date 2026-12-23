@@ -28,6 +28,8 @@
 6. **G6:** change a rule and a line of text in `game/` while the game runs.
 7. **By what date must M9a be playable?** Write it at the top (PRD section 10), or strike the line now that it runs.
 
+8. **A sentence for `api/qge.lua`?** The length `#list` of a list with holes (a `nil` in the middle) is not defined in Lua, and it can change after saving and loading. Rules should not depend on it. The contract is yours to change; the proposal is: "`#list` is only reliable when the list has no holes."
+
 ## Decisions made while building
 
 **M0**
@@ -48,7 +50,7 @@
 **M2 and M3**
 
 - `InputQueue` collects the input of frames that run no tick, so a 144 Hz screen loses no click and no wheel step.
-- A click counts where it happened, even if the mouse moved on within that frame. The keys are where 1, 2 and space are, on any keyboard.
+- A click counts where it happened, even if the mouse moved on before its tick. The keys are where 1, 2 and space are, on any keyboard.
 - The file thread uses a semaphore and atomics, so the main thread never waits for a lock. It calls the system directly, because SDL's file functions allocate (R3). Reading a file that is larger than its buffer fails.
 - `audio_init` returns true on a machine without speakers; `plat_error` says why there is no sound.
 - The cursor is a 16-bit number of 1/16 units, so on a 21:9 screen it stops about 200 units before the right edge of the desk. Papers cannot be there anyway.
@@ -59,7 +61,7 @@
 - Rules need whole numbers: 5.0 is refused with a hint to use `//`. Extra arguments are errors. A slide takes 1 to 65535 ticks. `draw_text` is white by default and 24 at the smallest.
 - All five callbacks and `docs` are required. Every `.lua` file in the folder is loaded, also one that nothing requires.
 - `pcall` cannot hide full memory or an endless loop. Rules cannot use the last 3 MB, so undoing and reloading always have room.
-- CMake drops definitions with arguments without failing, so `l_randomizePivot(L)=0` is passed as an option. Without it `table.sort` reads the clock.
+- `src/script/lua_config.h` is read before Lua's own source. It keeps `table.sort` from reading the clock, and `x ^ y` from using `pow()` of the system, which differs between Windows and Linux: y may be a whole number or 0.5, anything else is an error with file and line.
 - A save from before `new_state()` got a new field loads without that field; only a reload adds defaults.
 
 **M5 and M6**
@@ -81,6 +83,10 @@
 **M9**
 
 - A tick is input, `on_stamp`, slides, `on_tick`. A script error undoes all of it, shows file and line, and pauses until a fixed file is saved.
-- F5 saves and F9 loads one game, in the user's own folder.
+- When `on_start` fails, nothing of it stays, and the next good script starts again with the same seed.
+- F5 saves and F9 loads one game, in the user's own folder. A line at the bottom says for two seconds what happened.
+- The engine plays "paper" when a paper is picked up and "stamp" for every stamp; scripts play the rest. Every file in `assets/sounds` can be played by its name.
+- The scripts are read again when one of them changes and when the list of `.lua` files does (looked at twice a second).
+- The desk draws at most 128 things from `on_draw` in a frame, with 8 KiB of text. The log says so once when it is more.
 - `./check slice` records its 30 minutes fresh each time. Storing one would store expected hashes, which only a person may approve. Sessions that people play go to `tests/replays/`.
 - The tests run in several processes at once, each test in one of them; `./check fast` takes 3 s.
