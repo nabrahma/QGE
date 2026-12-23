@@ -42,6 +42,7 @@ typedef struct { uint32_t w, h, layers; GpuFormat format; bool target, levels; c
 static struct {
     bool open, sealed, in_frame, in_pass, had_pass;
     GpuBackend backend;
+    size_t texture_bytes, texture_limit;                // limit 0 = none
     uint32_t wanted_w, wanted_h;                        // of the next frame, when there is no window
     uint32_t frame_w, frame_h;                          // of the current or the last frame
     GpuPass pass;                                       // the current one
@@ -124,6 +125,22 @@ static uint32_t level_count(const TextureInfo *t) {
     return n;
 }
 
+// Makes the texture that `now` describes in the place of the one that is there. False: that one stays.
+static bool make_texture(uint32_t id, const TextureInfo *now) {
+    const TextureInfo *old = &g.textures[id];
+    const size_t was = (size_t)old->w * old->h * old->layers * texel_bytes(old->format), bytes = (size_t)now->w * now->h * now->layers * texel_bytes(now->format);
+    if (g.texture_limit && g.texture_bytes - was + bytes > g.texture_limit) {
+        gpu_fail("%s: no memory for %ux%u, the limit of gpu_memory_limit is reached", now->name, now->w, now->h);
+        return false;
+    }
+    if (g.backend != GPU_NULL && !sdl_texture(id, now->w, now->h, now->layers, level_count(now), now->format, now->target, now->name)) return false;
+    g.texture_bytes += bytes - was;
+    g.textures[id] = *now;
+    return true;
+}
+
+void gpu_memory_limit(size_t bytes) { g.texture_limit = bytes; }
+
 static GpuBuffer make_buffer(size_t bytes, bool indices, const char *name) {
     check_loading();
     assert(bytes > 0 && bytes % 4 == 0 && bytes <= UINT32_MAX);
@@ -154,10 +171,10 @@ GpuTexture gpu_texture(uint32_t w, uint32_t h, uint32_t layers, GpuFormat format
         return (GpuTexture){0};
     }
     uint32_t id = g.texture_count + 1;
-    if (g.backend != GPU_NULL && !sdl_texture(id, w, h, layers, 1, format, target, name)) return (GpuTexture){0};
+    TextureInfo info = {.w = w, .h = h, .layers = layers, .format = format, .target = target};
+    snprintf(info.name, NAME_CAP, "%s", name);
+    if (!make_texture(id, &info)) return (GpuTexture){0};
     g.texture_count = id;
-    g.textures[id] = (TextureInfo){.w = w, .h = h, .layers = layers, .format = format, .target = target};
-    snprintf(g.textures[id].name, NAME_CAP, "%s", name);
     record("texture %s, %ux%ux%u %s%s\n", name, w, h, layers, format_name(format), target ? ", target" : "");
     return (GpuTexture){id};
 }
@@ -171,25 +188,24 @@ GpuTexture gpu_texture_pool(uint32_t count, GpuFormat format, const char *name) 
     }
     uint32_t first = MAX_TEXTURES + g.pool_count + 1;
     for (uint32_t id = first; id < first + count; id++) {
-        if (g.backend != GPU_NULL && !sdl_texture(id, 1, 1, 1, 1, format, false, name)) return (GpuTexture){0};
-        g.textures[id] = (TextureInfo){.w = 1, .h = 1, .layers = 1, .format = format, .levels = true};
-        snprintf(g.textures[id].name, NAME_CAP, "%s", name);
+        TextureInfo info = {.w = 1, .h = 1, .layers = 1, .format = format, .levels = true};
+        snprintf(info.name, NAME_CAP, "%s", name);
+        if (!make_texture(id, &info)) return (GpuTexture){0};
         g.pool_count++;
     }
     record("pool of %u textures %s, %s\n", count, name, format_name(format));
     return (GpuTexture){first};
 }
 
-void gpu_resize(GpuTexture t, uint32_t w, uint32_t h) {
+bool gpu_resize(GpuTexture t, uint32_t w, uint32_t h) {
     assert(g.open && !g.in_frame && known_texture(t.id) && w > 0 && h > 0);
-    TextureInfo *info = &g.textures[t.id];
-    if (info->w == w && info->h == h) return;
-    info->w = w;
-    info->h = h;
-    record("resize %s to %ux%u\n", info->name, w, h);
-    if (g.backend == GPU_NULL) return;
-    sdl_release_texture(t.id);
-    sdl_texture(t.id, w, h, info->layers, level_count(info), info->format, info->target, info->name);
+    TextureInfo info = g.textures[t.id];
+    if (info.w == w && info.h == h) return true;
+    info.w = w;
+    info.h = h;
+    if (!make_texture(t.id, &info)) return false;
+    record("resize %s to %ux%u\n", info.name, w, h);
+    return true;
 }
 
 GpuPipeline gpu_pipeline(const char *name) {

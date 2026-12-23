@@ -5,5 +5,5 @@ float4 fs_main(float4 pixel : SV_Position) : SV_Target0 {
     float3 sum = read(uv) * 4;
     sum += (read(uv + t * float2(-1, 0)) + read(uv + t * float2(1, 0)) + read(uv + t * float2(0, -1)) + read(uv + t * float2(0, 1))) * 2;
     sum += read(uv + t * float2(-1, -1)) + read(uv + t * float2(1, -1)) + read(uv + t * float2(-1, 1)) + read(uv + t * float2(1, 1));
-    return float4(sum / 16, 0);
+    return held(float4(sum / 16, 0));
 }

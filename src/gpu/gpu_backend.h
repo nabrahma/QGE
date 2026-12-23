@@ -31,8 +31,8 @@ bool     sdl_init(void *window, const char *shader_folder);                     
 void     sdl_shutdown(void);
 const char *sdl_device_name(void);
 bool     sdl_buffer(uint32_t id, size_t bytes, bool indices, const char *name);
+// In the place of the one that is there, which is let go only when the new one exists. False: it stays.
 bool     sdl_texture(uint32_t id, uint32_t w, uint32_t h, uint32_t layers, uint32_t levels, GpuFormat format, bool target, const char *name);
-void     sdl_release_texture(uint32_t id);                                         // SDL waits until no frame uses it
 bool     sdl_pipeline(uint32_t id, const PipelineInfo *info);
 bool     sdl_reload(uint32_t id, const PipelineInfo *info);                       // true if a new pipeline is in place
 bool     sdl_begin(uint32_t *w, uint32_t *h);                                     // offscreen: reads them

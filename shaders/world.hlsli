@@ -1,6 +1,7 @@
 // What the shaders of src/draw3d share: the numbers of one picture, and light. The formulas are explained in docs/modules/draw3d.md,
 // and src/draw3d/draw3d_test.c works them out again in C. Change both together.
 //
+#include "held.hlsli"
 // Define TEXTURES before including this: how many textures the fragment stage has, because SDL counts buffers after them.
 struct Lamp { float4 at_reach, light; };
 struct View {                                       // GpuView in src/draw3d/draw3d.c
@@ -28,6 +29,13 @@ static const uint FIGURE = 1, UNLIT = 2, LYING = 8;     // Item.flags, as in dra
 [[vk::binding(TEXTURES, 2)]] StructuredBuffer<View> views;
 #endif
 
+// normalize() makes a vector of length 0 into something that is no number. Such normals exist: in files, on a sphere pressed flat, and
+// on what hangs on a joint of size 0. They point up here.
+float3 unit(float3 v) {
+    float n = dot(v, v);
+    return n > 1e-30 ? v / sqrt(n) : float3(0, 1, 0);
+}
+
 float4 to_clip(uint view, float3 p) {
     float4 q = float4(p, 1);
     return float4(dot(v_views[view].clip[0], q), dot(v_views[view].clip[1], q), dot(v_views[view].clip[2], q), dot(v_views[view].clip[3], q));
@@ -35,7 +43,7 @@ float4 to_clip(uint view, float3 p) {
 
 // Towards the eye by `metres`, so that things lying on the ground win against it.
 float3 lift(uint view, float3 p, float metres) {
-    float3 way = v_views[view].eye.w > 0 ? -v_views[view].forward.xyz : normalize(v_views[view].eye.xyz - p);
+    float3 way = v_views[view].eye.w > 0 ? -v_views[view].forward.xyz : unit(v_views[view].eye.xyz - p);
     return p + way * metres;
 }
 
@@ -57,7 +65,7 @@ float fog_at(uint view, float3 p) {
 }
 
 float3 to_eye(uint view, float3 p) {
-    return views[view].eye.w > 0 ? -views[view].forward.xyz : normalize(views[view].eye.xyz - p);
+    return views[view].eye.w > 0 ? -views[view].forward.xyz : unit(views[view].eye.xyz - p);
 }
 
 #ifdef SHADOW_MAP

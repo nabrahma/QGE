@@ -35,7 +35,7 @@ Varying vs_main(uint corner : SV_VertexID, uint index : SV_InstanceID) {
     o.position = to_clip(v_c.view, o.at);
     o.local = float2(k.x > 0 ? reach / radius + 1 : -1, k.y);
     float alpha = (s.color >> 24) / 255.0;
-    o.color = float4(light_of(s.color) * s.tail_glow.w, alpha);
+    o.color = held(float4(light_of(s.color) * s.tail_glow.w, alpha));     // before it fades out to its edge, or a very bright one gets larger
     o.length_cover = float2(reach / radius, s.cover);
     return o;
 }
@@ -47,5 +47,5 @@ float4 fs_main(Varying v) : SV_Target0 {
     float fade = v.length_cover.x > 0 ? 1 - 0.85 * saturate(v.local.x / v.length_cover.x) : 1;
     float a = t * t * v.color.a * fade, away = 1 - fog_at(c.view, v.at);
     float3 color = v.color.rgb * a * away + views[c.view].fog.rgb * a * v.length_cover.y * (1 - away);
-    return float4(color, a * v.length_cover.y);              // alpha 0 adds, alpha a covers
+    return held(float4(color, a * v.length_cover.y));        // alpha 0 adds, alpha a covers
 }

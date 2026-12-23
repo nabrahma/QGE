@@ -27,6 +27,6 @@ Corner corner_at(uint index, Item item) {
     c.at = float3(dot(item.row0, q), dot(item.row1, q), dot(item.row2, q));
     // A box that is stretched must keep normals that stand on its faces: the cofactors of the matrix do that.
     float3 x = item.row0.xyz, y = item.row1.xyz, z = item.row2.xyz;
-    c.normal = normalize(float3(dot(cross(y, z), n), dot(cross(z, x), n), dot(cross(x, y), n)));
+    c.normal = unit(float3(dot(cross(y, z), n), dot(cross(z, x), n), dot(cross(x, y), n)));
     return c;
 }

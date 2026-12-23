@@ -94,14 +94,21 @@ bool draw3d_init(Arena *a, const Sizes3D *s) {
     return ok;
 }
 
-void draw3d_resize(uint32_t w, uint32_t h) {
+static bool set_size(uint32_t w, uint32_t h) {
     d.sizes.w = w, d.sizes.h = h;
-    gpu_resize(d.light, w, h);
-    gpu_resize(d.depth, w, h);
-    for (uint32_t i = 0; i < GLOW_STEPS; i++) {
+    bool ok = gpu_resize(d.light, w, h) && gpu_resize(d.depth, w, h);
+    for (uint32_t i = 0; ok && i < GLOW_STEPS; i++) {
         w = half_of(w), h = half_of(h);
-        gpu_resize(d.glow[i], w, h);
+        ok = gpu_resize(d.glow[i], w, h);
     }
+    return ok;
+}
+
+bool draw3d_resize(uint32_t w, uint32_t h) {
+    uint32_t old_w = d.sizes.w, old_h = d.sizes.h;
+    if (set_size(w, h)) return true;
+    while (!set_size(old_w, old_h) && (old_w > 1 || old_h > 1)) old_w = half_of(old_w), old_h = half_of(old_h);      // all of them must have one size
+    return false;
 }
 
 // ---- the numbers of a view ----
@@ -173,8 +180,19 @@ void sun_numbers(const Camera3D *c, float aspect, const Look3D *look, float rows
     *texel_size = texel;
 }
 
+_Static_assert(sizeof(Look3D) % sizeof(float) == 0, "Look3D is nothing but floats");
 static void look_view(const List3D *l, float aspect, GpuView *v, ViewState *state) {
-    const Look3D *look = &l->look;
+    // Nobody counts what is wrong here, so one number that is none takes the usual value instead of a black picture.
+    enum { NUMBERS = sizeof(Look3D) / sizeof(float) };
+    const Look3D usual = look3d_default();
+    float number[NUMBERS], other[NUMBERS];
+    memcpy(number, &l->look, sizeof number);
+    memcpy(other, &usual, sizeof other);
+    for (int i = 0; i < NUMBERS; i++) if (!sane3d(&number[i], 1)) number[i] = other[i];
+    Look3D clean;
+    memcpy(&clean, number, sizeof clean);
+    for (int i = 0; i < 3; i++) clean.fog[i] = clamp3f(clean.fog[i], 0, MOST_LIGHT_3D);      // the empty picture has this colour without any shader
+    const Look3D *look = &clean;
     state->shadow = look->sun[0] > 0 || look->sun[1] > 0 || look->sun[2] > 0;
     float to_sun[3] = {-look->sun_way[0], -look->sun_way[1], -look->sun_way[2]}, texel;
     unit3(to_sun);

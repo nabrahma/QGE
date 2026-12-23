@@ -7,5 +7,5 @@ float4 fs_main(float4 pixel : SV_Position) : SV_Target0 {
     float3 sides = read(uv + t * float2(-2, 0)) + read(uv + t * float2(2, 0)) + read(uv + t * float2(0, -2)) + read(uv + t * float2(0, 2));
     float3 corners = read(uv + t * float2(-2, -2)) + read(uv + t * float2(2, -2)) + read(uv + t * float2(-2, 2)) + read(uv + t * float2(2, 2));
     // The inner square counts half, the four outer ones an eighth each. They share the middle and the sides.
-    return float4(inner * 0.125 + middle * 0.125 + sides * 0.0625 + corners * 0.03125, 1);
+    return held(float4(inner * 0.125 + middle * 0.125 + sides * 0.0625 + corners * 0.03125, 1));
 }

@@ -102,6 +102,10 @@ bool add3d_model(List3D *l, const Model3D *m) {
     const Model *model = model_find(m->model);
     const bool posed = model && m->pose && model->joint_count > 0;
     if (!model || l->item_count == ITEMS_3D || (posed && (m->pose->count != model->joint_count || l->joint_count + model->joint_count > LIST_JOINTS_3D))) return refuse(l);
+    // A place of nothing but zeros was forgotten. One number that is none would be spread over the whole picture by the glow.
+    bool placed = false;
+    for (int k = 0; k < 12; k++) placed |= m->place.m[k] != 0;
+    if (!placed || !sane3d(m->place.m, 12) || !sane3d(&m->fade, 1) || (posed && !sane3d(m->pose->joints[0].position, m->pose->count * sizeof(Joint3D) / sizeof(float)))) return refuse(l);
     Item3D *i = &l->items[l->item_count];
     *i = (Item3D){.handle = m->model, .id = m->id, .version = model->version};
     memcpy(i->gpu.row, m->place.m, sizeof i->gpu.row);
@@ -138,7 +142,7 @@ void sprite_edges(const Axes3D *a, const Sprite3D *s, float right[3], float up[3
 
 bool add3d_sprite(List3D *l, const Sprite3D *s) {
     const Image *image = image_find(s->image);
-    if (!image || l->item_count == ITEMS_3D) return refuse(l);
+    if (!image || l->item_count == ITEMS_3D || !sane3d((const float[]){s->at[0], s->at[1], s->at[2], s->width, s->height, s->turn, s->fade}, 7) || !sane3d(s->part, 4)) return refuse(l);
     Item3D *i = &l->items[l->item_count];
     *i = (Item3D){.handle = s->image, .id = s->id, .sprite = true, .see_through = true};
     const Axes3D axes = camera_axes(&l->camera);
@@ -165,27 +169,27 @@ void sheet3d(float part[4], uint32_t columns, uint32_t rows, uint32_t frame) {
 }
 
 bool add3d_spark(List3D *l, const Spark3D *s) {
-    if (l->spark_count == SPARKS_3D) return refuse(l);
+    if (l->spark_count == SPARKS_3D || !sane3d(s->at, 3) || !sane3d(s->tail, 3) || !sane3d((const float[]){s->size, s->glow, s->cover}, 3)) return refuse(l);
     ((GpuSpark *)l->sparks)[l->spark_count++] = (GpuSpark){.at = {s->at[0], s->at[1], s->at[2]}, .size = s->size, .tail = {s->tail[0], s->tail[1], s->tail[2]},
         .glow = s->glow == 0 ? 1 : s->glow, .color = s->color, .cover = clamp3f(s->cover, 0, 1)};
     return true;
 }
 
 bool add3d_mark(List3D *l, const Mark3D *m) {
-    if (l->mark_count == MARKS_3D) return refuse(l);
+    if (l->mark_count == MARKS_3D || !sane3d(m->at, 3) || !sane3d(m->to, 3) || !sane3d((const float[]){m->radius, m->width, m->turn, m->open, m->fill, m->glow}, 6)) return refuse(l);
     ((GpuMark *)l->marks)[l->mark_count++] = (GpuMark){.at = {m->at[0], m->at[1], m->at[2]}, .radius = m->radius, .to = {m->to[0], m->to[1], m->to[2]}, .width = m->width,
         .turn = m->turn, .open = m->open, .fill = clamp3f(m->fill, 0, 1), .glow = m->glow == 0 ? 1 : m->glow, .color = m->color, .kind = (uint32_t)m->kind};
     return true;
 }
 
 bool add3d_lamp(List3D *l, const Lamp3D *lamp) {
-    if (l->lamp_count == LAMPS_3D) return refuse(l);
+    if (l->lamp_count == LAMPS_3D || !sane3d(lamp->at, 3) || !sane3d(&lamp->reach, 1) || !sane3d(lamp->light, 3)) return refuse(l);
     if (lamp->reach > 0) l->lamps[l->lamp_count++] = *lamp;
     return true;
 }
 
 bool add3d_line(List3D *l, const float from[3], const float to[3], uint32_t color, float width, bool on_top) {
-    if (l->line_count == LINES_3D) return refuse(l);
+    if (l->line_count == LINES_3D || !sane3d(from, 3) || !sane3d(to, 3) || !sane3d(&width, 1)) return refuse(l);
     ((GpuLine *)l->lines)[l->line_count++] = (GpuLine){.from = {from[0], from[1], from[2]}, .width = on_top ? -width : width, .to = {to[0], to[1], to[2]}, .color = color};
     return true;
 }

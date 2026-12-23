@@ -11,8 +11,11 @@
 //         A thing with turn 0 looks along +z, with a quarter turn along +x.
 // Colour  uint32_t is a colour as a person picks it, as in draw2d.h: sRGB, R in the low byte, A in the high one.
 //         float[3] is light: linear, and it may be brighter than 1. light3d() makes one from a colour.
-// Zero    Every field that is left out is 0, and 0 always means "nothing special": no fade, no flash, the colours as they are.
-// Limits  What does not fit is left out and counted in List3D.refused.
+// Zero    A field that is left out is 0 and means "nothing special": no fade, no flash, the colours as they are. Three things have to
+//         be said: a place (place3d; one of only zeros is refused), a size, and the numbers of Look3D, where 0 is really none, so
+//         that a picture can fade to black. Begin with look3d_default().
+// Limits  What does not fit is left out and counted in List3D.refused. So is what holds a number that is none, or beyond a million.
+//         Light ends at 64 times white.
 #ifndef QGE_DRAW3D_H
 #define QGE_DRAW3D_H
 #include "base/base.h"
@@ -85,7 +88,7 @@ Sizes3D     sizes3d_default(void);
 size_t      sizes3d_arena(const Sizes3D *s);            // what draw3d_init takes from the arena
 size_t      sizes3d_gpu(const Sizes3D *s);              // and from the GPU, about
 bool        draw3d_init(Arena *a, const Sizes3D *s);    // load time, after gpu_init; false: gpu_error or draw3d_error says why
-void        draw3d_resize(uint32_t w, uint32_t h);      // between frames
+bool        draw3d_resize(uint32_t w, uint32_t h);      // between frames. False: no memory, the size stays or gets smaller, and pictures coarser
 const char *draw3d_error(void);                         // why the last model or image was refused; "" when it was not
 
 // Load them while loading or between frames. A handle is never 0 and stays valid when its content is replaced. 0 = refused.

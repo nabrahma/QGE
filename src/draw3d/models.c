@@ -8,7 +8,8 @@
 #include <stdio.h>
 #include <string.h>
 
-enum { SLOTS = MODELS_3D + MODEL_SHAPES, STRIP_BYTES = IMAGE_SIDE_3D * 4 * 32 };
+enum { SLOTS = MODELS_3D + MODEL_SHAPES, STRIP_BYTES = IMAGE_SIDE_3D * 4 * 32,
+       IMAGE_SLOTS = IMAGES_3D + MODEL_MAX_IMAGES };       // the new images of a model go into free places before its old ones leave
 
 static struct {
     Sizes3D      sizes;
@@ -16,7 +17,7 @@ static struct {
     uint32_t    *indices;
     uint8_t     *bytes;
     Model       *models;                            // slot 0 is the first shape
-    Image        images[IMAGES_3D];
+    Image        images[IMAGE_SLOTS];
     GpuBuffer    gpu_vertices, gpu_indices;
     GpuTexture   gpu_images, white;                 // the first of the pool
     size_t       image_bytes;
@@ -43,7 +44,7 @@ static bool range_ok(size_t bytes, uint32_t offset, uint32_t count, size_t each)
     return offset % 4 == 0 && offset >= sizeof(ModelBlob) && offset <= bytes && count <= (bytes - offset) / each;
 }
 
-static bool sane(const float *v, size_t n) {        // finite, and small enough that squares stay finite too
+bool sane3d(const float *v, size_t n) {
     for (size_t i = 0; i < n; i++) if (!(v[i] > -1e6f && v[i] < 1e6f)) return false;
     return true;
 }
@@ -61,11 +62,11 @@ const char *model_check(const void *blob, size_t bytes) {
     if (!range_ok(bytes, b->vertices, b->vertex_count, sizeof(ModelVertex)) || !range_ok(bytes, b->indices, b->index_count, 4) ||
         !range_ok(bytes, b->parts, b->part_count, sizeof(ModelPart)) || !range_ok(bytes, b->images, b->image_count, sizeof(ModelImage)) ||
         !range_ok(bytes, b->joints, b->joint_count, sizeof(ModelJoint)) || !range_ok(bytes, b->clips, b->clip_count, sizeof(ModelClip))) return "a table lies outside of it";
-    if (!sane(b->low, 3) || !sane(b->high, 3)) return "its box is not a number";
+    if (!sane3d(b->low, 3) || !sane3d(b->high, 3)) return "its box is not a number";
 
     const ModelVertex *v = (const ModelVertex *)(at + b->vertices);
     for (uint32_t i = 0; i < b->vertex_count; i++) {
-        if (!sane(v[i].position, 3) || !sane(v[i].uv, 2)) return "a corner is not a number";
+        if (!sane3d(v[i].position, 3) || !sane3d(v[i].uv, 2)) return "a corner is not a number";
         uint32_t sum = 0;
         for (int k = 0; k < 4; k++) {
             if (v[i].joints[k] >= b->joint_count && (v[i].joints[k] || b->joint_count)) return "a corner hangs on a joint that does not exist";
@@ -79,7 +80,7 @@ const char *model_check(const void *blob, size_t bytes) {
     for (uint32_t i = 0; i < b->part_count; i++) {
         if (part[i].index_count % 3 != 0 || part[i].first_index > b->index_count || part[i].index_count > b->index_count - part[i].first_index) return "a part lies outside of its triangles";
         if (part[i].image < -1 || part[i].image >= (int32_t)b->image_count || part[i].flags > (MODEL_CUTOUT | MODEL_TWO_SIDED | MODEL_UNLIT)) return "a part uses an image that does not exist";
-        if (!sane(part[i].color, 4) || !sane(part[i].glow, 3) || !ended(part[i].name)) return "a part has a broken colour or name";
+        if (!sane3d(part[i].color, 4) || !sane3d(part[i].glow, 3) || !ended(part[i].name)) return "a part has a broken colour or name";
     }
     const ModelImage *image = (const ModelImage *)(at + b->images);
     for (uint32_t i = 0; i < b->image_count; i++) {
@@ -89,14 +90,14 @@ const char *model_check(const void *blob, size_t bytes) {
     const ModelJoint *joint = (const ModelJoint *)(at + b->joints);
     for (uint32_t i = 0; i < b->joint_count; i++) {
         if (joint[i].parent < -1 || joint[i].parent >= (int32_t)i) return "its skeleton is out of order";
-        if (!sane(joint[i].inverse_bind, 12) || !sane(joint[i].position, 3) || !sane(joint[i].rotation, 4) || !sane(joint[i].scale, 3) || !ended(joint[i].name)) return "a joint is broken";
+        if (!sane3d(joint[i].inverse_bind, 12) || !sane3d(joint[i].position, 3) || !sane3d(joint[i].rotation, 4) || !sane3d(joint[i].scale, 3) || !ended(joint[i].name)) return "a joint is broken";
     }
     const ModelClip *clip = (const ModelClip *)(at + b->clips);
     for (uint32_t i = 0; i < b->clip_count; i++) {
         if (clip[i].frames == 0 || clip[i].frames > MODEL_MAX_FRAMES || !ended(clip[i].name)) return "a clip is empty, too long or has no name";
         if (!range_ok(bytes, clip[i].poses, clip[i].frames * b->joint_count, sizeof(ModelPose))) return "a clip lies outside of it";
         const ModelPose *pose = (const ModelPose *)(at + clip[i].poses);
-        for (uint32_t k = 0; k < clip[i].frames * b->joint_count; k++) if (!sane(pose[k].position, 3) || !sane(&pose[k].scale, 1)) return "a clip is broken";
+        for (uint32_t k = 0; k < clip[i].frames * b->joint_count; k++) if (!sane3d(pose[k].position, 3) || !sane3d(&pose[k].scale, 1)) return "a clip is broken";
     }
     return NULL;
 }
@@ -130,12 +131,12 @@ static size_t image_cost(uint32_t w, uint32_t h) { return (size_t)w * h * 16 / 3
 
 // Slots and bytes that a new version of this model could take.
 static uint32_t images_free(uint32_t replaced_model, size_t *bytes) {
-    uint32_t n = 0;
+    uint32_t n = IMAGES_3D;
     *bytes = p.sizes.image_bytes - p.image_bytes;
-    for (uint32_t i = 0; i < IMAGES_3D; i++) n += !p.images[i].used;
+    for (uint32_t i = 0; i < IMAGE_SLOTS; i++) n -= p.images[i].used;
     if (replaced_model < SLOTS && p.models[replaced_model].used) {
         const Model *m = &p.models[replaced_model];
-        bool seen[IMAGES_3D] = {0};
+        bool seen[IMAGE_SLOTS] = {0};
         for (uint32_t i = 0; i < m->part_count; i++) {
             const int32_t slot = m->parts[i].image;
             if (slot < 0 || seen[slot]) continue;
@@ -156,13 +157,14 @@ static void image_drop(uint32_t slot) {
 }
 
 // Colours are multiplied by alpha, as light: then the smaller levels and the edges of a cut out shape have no dark or bright seam.
-static void image_fill(uint32_t slot, const uint8_t *rgba, uint32_t w, uint32_t h, uint32_t flags, bool owned, bool cutout) {
+// False: the GPU has no memory for it, and the slot is as it was.
+static bool image_fill(uint32_t slot, const uint8_t *rgba, uint32_t w, uint32_t h, uint32_t flags, bool owned, bool cutout) {
     Image *i = &p.images[slot];
     const GpuTexture t = {p.gpu_images.id + slot};
+    if (!gpu_resize(t, w, h)) return refuse("the GPU has no memory for an image of %u x %u", w, h);
     if (i->used) p.image_bytes -= image_cost(i->w, i->h);
     p.image_bytes += image_cost(w, h);
     *i = (Image){.used = true, .owned = owned, .generation = i->generation, .w = w, .h = h, .flags = flags};
-    gpu_resize(t, w, h);
     bool solid = true;
     for (size_t k = 0; cutout && solid && k < (size_t)w * h; k++) solid = rgba[k * 4 + 3] == 255;
     const uint32_t rows = solid ? h : STRIP_BYTES / (w * 4);
@@ -178,14 +180,12 @@ static void image_fill(uint32_t slot, const uint8_t *rgba, uint32_t w, uint32_t 
         gpu_upload_texture(t, 0, 0, y, w, n, solid ? from : p.strip);
     }
     gpu_shrink(t);
+    return true;
 }
 
+// -1 = refused, and draw3d_error says why.
 static int32_t image_place(const uint8_t *rgba, uint32_t w, uint32_t h, uint32_t flags, bool owned, bool cutout) {
-    for (uint32_t i = 0; i < IMAGES_3D; i++) {
-        if (p.images[i].used) continue;
-        image_fill(i, rgba, w, h, flags, owned, cutout);
-        return (int32_t)i;
-    }
+    for (uint32_t i = 0; i < IMAGE_SLOTS; i++) if (!p.images[i].used) return image_fill(i, rgba, w, h, flags, owned, cutout) ? (int32_t)i : -1;
     return -1;
 }
 
@@ -238,11 +238,14 @@ static bool model_place(uint32_t slot, const ModelBlob *b) {
     for (uint32_t i = 0; i < b->image_count; i++) if (wanted[i]) image_need += image_cost(image[i].width, image[i].height), image_slots++;
     if (images_free(slot, &image_room) < image_slots || image_room < image_need) return refuse("there is no room for its %u images", image_slots);
 
-    Model *m = &p.models[slot];
-    if (m->used) model_drop(slot);
     for (uint32_t i = 0; i < b->image_count; i++) {
         placed[i] = wanted[i] ? image_place(at + image[i].pixels, image[i].width, image[i].height, 0, true, cutout[i]) : -1;
+        if (!wanted[i] || placed[i] >= 0) continue;
+        while (i-- > 0) if (placed[i] >= 0) image_drop((uint32_t)placed[i]);       // no memory: as if nothing had been tried
+        return false;
     }
+    Model *m = &p.models[slot];
+    if (m->used) model_drop(slot);
     *m = (Model){.used = true, .version = (uint16_t)(m->version + 1), .generation = m->generation, .vertices = {vertex, b->vertex_count}, .indices = {index, b->index_count},
                  .bytes = {byte, (uint32_t)bytes}, .part_count = b->part_count, .joint_count = b->joint_count, .clip_count = b->clip_count, .joints = byte, .clips = byte + clip_at};
     memcpy(m->low, b->low, sizeof m->low);
@@ -277,7 +280,7 @@ const Model *model_at(uint32_t slot) { return &p.models[slot]; }
 uint32_t image_slot(Handle h) { return (h & 0xFFFF) - 1; }
 const Image *image_find(Handle h) {
     const uint32_t slot = image_slot(h);
-    return slot < IMAGES_3D && p.images[slot].used && !p.images[slot].owned && p.images[slot].generation == h >> 16 ? &p.images[slot] : NULL;
+    return slot < IMAGE_SLOTS && p.images[slot].used && !p.images[slot].owned && p.images[slot].generation == h >> 16 ? &p.images[slot] : NULL;
 }
 GpuTexture image_texture(int32_t slot) { return slot < 0 ? p.white : (GpuTexture){p.gpu_images.id + (uint32_t)slot}; }
 bool image_nearest(int32_t slot) { return slot >= 0 && (p.images[slot].flags & IMAGE_NEAREST); }
@@ -318,8 +321,10 @@ Handle draw3d_image(const uint8_t *rgba, uint32_t w, uint32_t h, uint32_t flags)
     assert(p.models && "draw3d_init comes first");
     p.error[0] = 0;
     if (!image_size_ok(rgba, w, h, p.sizes.image_bytes - p.image_bytes)) return 0;
+    size_t room;
+    if (images_free(SLOTS, &room) == 0) return refuse("%d images are loaded already", IMAGES_3D), 0;
     const int32_t slot = image_place(rgba, w, h, flags, false, true);
-    if (slot < 0) return refuse("%d images are loaded already", IMAGES_3D), 0;
+    if (slot < 0) return 0;
     return ((uint32_t)slot + 1) | (Handle)p.images[slot].generation << 16;
 }
 
@@ -328,8 +333,7 @@ bool draw3d_image_replace(Handle image, const uint8_t *rgba, uint32_t w, uint32_
     const Image *i = image_find(image);
     if (!i) return refuse("there is no such image to replace");
     if (!image_size_ok(rgba, w, h, p.sizes.image_bytes - p.image_bytes + image_cost(i->w, i->h))) return false;
-    image_fill(image_slot(image), rgba, w, h, flags, false, true);
-    return true;
+    return image_fill(image_slot(image), rgba, w, h, flags, false, true);
 }
 
 void draw3d_forget(void) {
@@ -338,7 +342,7 @@ void draw3d_forget(void) {
         model_drop(i);
         p.models[i].generation = (uint16_t)(p.models[i].generation % 0xFFFF + 1);
     }
-    for (uint32_t i = 0; i < IMAGES_3D; i++) if (p.images[i].used) image_drop(i);
+    for (uint32_t i = 0; i < IMAGE_SLOTS; i++) if (p.images[i].used) image_drop(i);
 }
 
 // ---- asking ----
@@ -394,7 +398,7 @@ Use3D draw3d_use(void) {
         if (!m->used) continue;
         u.models += i >= MODEL_SHAPES, u.vertices += m->vertices.count, u.indices += m->indices.count, u.clip_bytes += m->bytes.count;
     }
-    for (uint32_t i = 0; i < IMAGES_3D; i++) u.images += p.images[i].used;
+    for (uint32_t i = 0; i < IMAGE_SLOTS; i++) u.images += p.images[i].used;
     return u;
 }
 
@@ -431,7 +435,7 @@ bool models_init(Arena *a, const Sizes3D *s) {
     p.models = PUSH_ARRAY(a, Model, SLOTS);
     if (!p.vertices || !p.indices || !p.bytes || !p.models) return refuse("the arena is too small, see sizes3d_arena");
     for (uint32_t i = 0; i < SLOTS; i++) p.models[i].generation = i >= MODEL_SHAPES;
-    for (uint32_t i = 0; i < IMAGES_3D; i++) p.images[i].generation = 1;
+    for (uint32_t i = 0; i < IMAGE_SLOTS; i++) p.images[i].generation = 1;
     for (int i = 0; i < 256; i++) {
         const float v = (float)i / 255;
         p.decode[i] = v <= 0.04045f ? v / 12.92f : powf((v + 0.055f) / 1.055f, 2.4f);
@@ -442,7 +446,7 @@ bool models_init(Arena *a, const Sizes3D *s) {
     }
     p.gpu_vertices = gpu_buffer(s->vertices * sizeof(ModelVertex), "model corners");
     p.gpu_indices = gpu_index_buffer(s->indices * sizeof(uint32_t), "model triangles");
-    p.gpu_images = gpu_texture_pool(IMAGES_3D, GPU_RGBA8_SRGB, "images");
+    p.gpu_images = gpu_texture_pool(IMAGE_SLOTS, GPU_RGBA8_SRGB, "images");
     p.white = gpu_texture(1, 1, 1, GPU_RGBA8_SRGB, false, "white");
     if (!p.gpu_vertices.id || !p.gpu_indices.id || !p.gpu_images.id || !p.white.id) return false;
     gpu_upload_texture(p.white, 0, 0, 0, 1, 1, (const uint8_t[4]){255, 255, 255, 255});

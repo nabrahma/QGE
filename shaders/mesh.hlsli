@@ -54,7 +54,7 @@ float4 fs_main(Varying v, bool front : SV_IsFrontFace) : SV_Target0 {
     }
     float3 color = v.color.rgb * texel.rgb;
     if (!((v.flags & UNLIT) || (part.flags & PART_UNLIT))) {
-        float3 n = normalize(front ? v.normal : -v.normal);
+        float3 n = unit(front ? v.normal : -v.normal);
         float sun = in_sun(part.view, v.at, n);
         color *= light_on(part.view, v.at, n, sun);
         if (v.flags & FIGURE) color += rim_on(part.view, n, to_eye(part.view, v.at), sun);
@@ -62,6 +62,6 @@ float4 fs_main(Varying v, bool front : SV_IsFrontFace) : SV_Target0 {
     color += part.glow.rgb;
     color = lerp(color, v.flash.rgb, v.flash.a);
     color = lerp(color, views[part.view].fog.rgb, fog_at(part.view, v.at));
-    return float4(color * v.color.a, v.color.a);
+    return held(float4(color * v.color.a, v.color.a));
 }
 #endif

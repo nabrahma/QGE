@@ -35,7 +35,7 @@ Varying vs_main(uint corner : SV_VertexID, uint index : SV_InstanceID) {
         // through its foot, see sprite_edges in list.c. For light it is quite upright.
         o.at = foot + v_views[v_sheet.view].right.xyz * dot(offset, v_views[v_sheet.view].right.xyz) + float3(0, dot(offset, v_views[v_sheet.view].up.xyz), 0);
         o.position = to_clip(v_sheet.view, at);
-        float3 forward = v_views[v_sheet.view].forward.xyz, ray = v_views[v_sheet.view].eye.w > 0 ? forward : normalize(at - v_views[v_sheet.view].eye.xyz);
+        float3 forward = v_views[v_sheet.view].forward.xyz, ray = v_views[v_sheet.view].eye.w > 0 ? forward : unit(at - v_views[v_sheet.view].eye.xyz);
         float3 plane = forward * float3(9, 1, 9);
         float4 standing = to_clip(v_sheet.view, at + ray * (dot(foot - at, plane) / max(dot(ray, plane), 1e-3)));
         o.position.z = standing.z / standing.w * o.position.w;
@@ -77,5 +77,5 @@ float4 fs_main(Varying v) : SV_Target0 {
     }
     color.rgb = lerp(color.rgb, v.flash.rgb * color.a, v.flash.a);
     color.rgb = lerp(color.rgb, views[sheet.view].fog.rgb * color.a, fog_at(sheet.view, v.at));
-    return color * v.tint.a;
+    return held(color * v.tint.a);
 }

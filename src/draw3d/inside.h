@@ -20,6 +20,9 @@ static inline float min3f(float a, float b) { return a < b ? a : b; }
 static inline float max3f(float a, float b) { return a > b ? a : b; }
 static inline float clamp3f(float v, float low, float high) { return v < low ? low : v > high ? high : v; }
 
+enum { MOST_LIGHT_3D = 64 };                         // as in shaders/held.hlsli
+bool sane3d(const float *v, size_t n);              // models.c: numbers, and small enough that their squares are numbers too
+
 // ---- models.c: the pools ----
 typedef struct { uint32_t first, count; } Range3D;
 typedef struct {

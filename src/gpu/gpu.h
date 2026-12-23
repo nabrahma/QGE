@@ -53,7 +53,8 @@ GpuTexture  gpu_texture(uint32_t w, uint32_t h, uint32_t layers, GpuFormat forma
 // Room for pictures that a project loads later: `count` textures with the ids first, first + 1, ... Each has one layer and
 // smaller levels, and is 1x1 until gpu_resize gives it a size. After an upload gpu_shrink fills the smaller levels.
 GpuTexture  gpu_texture_pool(uint32_t count, GpuFormat format, const char *name);
-void        gpu_resize(GpuTexture t, uint32_t w, uint32_t h);           // between frames, also later; its content is lost
+bool        gpu_resize(GpuTexture t, uint32_t w, uint32_t h);           // between frames, also later; its content is lost. False: no memory, and it stays as it was
+void        gpu_memory_limit(size_t bytes);            // of all textures together, for tests of what happens when there is no more; 0 = none
 GpuPipeline gpu_pipeline(const char *name);                // a line of the table in gpu.c: its shader, what it binds, blending, depth
 void        gpu_seal(void);                                // loading is over
 uint32_t    gpu_reload_shaders(void);                      // development: new pipelines whose .spv changed, swapped now; a bad one keeps the old

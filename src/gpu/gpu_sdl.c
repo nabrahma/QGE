@@ -132,16 +132,14 @@ bool sdl_texture(uint32_t id, uint32_t w, uint32_t h, uint32_t layers, uint32_t 
     SDL_GPUTextureUsageFlags usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
     if (format == GPU_D32F) usage |= SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET;
     else if (target || levels > 1) usage |= SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;     // SDL draws the smaller levels
-    s.textures[id] = SDL_CreateGPUTexture(s.device, &(SDL_GPUTextureCreateInfo){
+    SDL_GPUTexture *made = SDL_CreateGPUTexture(s.device, &(SDL_GPUTextureCreateInfo){
         .type = SDL_GPU_TEXTURETYPE_2D_ARRAY,
         .format = sdl_format(format), .usage = usage, .width = w, .height = h, .layer_count_or_depth = layers, .num_levels = levels, .props = properties});
     SDL_DestroyProperties(properties);
-    return s.textures[id] || failed(name);
-}
-
-void sdl_release_texture(uint32_t id) {
-    SDL_ReleaseGPUTexture(s.device, s.textures[id]);
-    s.textures[id] = NULL;
+    if (!made) return failed(name);
+    SDL_ReleaseGPUTexture(s.device, s.textures[id]);    // SDL waits until no frame uses it
+    s.textures[id] = made;
+    return true;
 }
 
 // ---- pipelines ----
@@ -290,10 +288,10 @@ void sdl_shrink(uint32_t id) {
 // ---- frames ----
 static bool frame_texture(uint32_t w, uint32_t h) {
     if (s.textures[0] && s.frame_w == w && s.frame_h == h) return true;
-    SDL_ReleaseGPUTexture(s.device, s.textures[0]);
+    if (!sdl_texture(0, w, h, 1, 1, GPU_RGBA8, true, "window")) return false;
     s.frame_w = w;
     s.frame_h = h;
-    return sdl_texture(0, w, h, 1, 1, GPU_RGBA8, true, "window");
+    return true;
 }
 
 bool sdl_begin(uint32_t *w, uint32_t *h) {

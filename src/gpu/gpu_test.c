@@ -383,6 +383,23 @@ TEST(gpu_samplers_levels_and_shadow) {
     gpu_shutdown();
 }
 
+TEST(gpu_resize_without_memory_keeps_the_old) {
+    if (!start(SHADERS)) return;
+    uint8_t sent[4 * 4 * 4], got[4 * 4 * 4];
+    for (int i = 0; i < 64; i++) sent[i] = (uint8_t)(i * 3);
+    GpuTexture pool = gpu_texture_pool(2, GPU_RGBA8, "pictures");
+    CHECK(gpu_resize(pool, 4, 4));
+    gpu_upload_texture(pool, 0, 0, 0, 4, 4, sent);
+    gpu_seal();
+    gpu_memory_limit(150);                                              // 64 are there, and 4 of the other one
+    CHECK(!gpu_resize(pool, 8, 8) && strstr(gpu_error(), "pictures"));
+    CHECK(gpu_readback(pool, got, sizeof got) && memcmp(sent, got, sizeof got) == 0);
+    CHECK(gpu_resize((GpuTexture){pool.id + 1}, 4, 4) && !gpu_resize((GpuTexture){pool.id + 1}, 8, 4) && gpu_resize((GpuTexture){pool.id + 1}, 2, 2));
+    gpu_memory_limit(0);
+    CHECK(gpu_resize(pool, 8, 8));
+    gpu_shutdown();
+}
+
 static GpuTexture mistake_depth, mistake_light;
 static GpuPipeline mistake_deep;
 static void draw_for_another_target(void) { gpu_draw(&(GpuDraw){.pipe = mistake_deep, .buffers = {mistake_buffer}, .vertex_count = 3, .instance_count = 1}, NULL, 0); }

@@ -63,5 +63,5 @@ float4 fs_main(Varying v) : SV_Target0 {
     float3 color = float3(m.color & 255, (m.color >> 8) & 255, (m.color >> 16) & 255) / 255.0;
     color = lerp(color / 12.92, pow((color + 0.055) / 1.055, 2.4), step(0.04045, color)) * m.glow;
     a *= (m.color >> 24) / 255.0 * (1 - fog_at(c.view, v.at));
-    return float4(color * a, a);
+    return held(float4(held(color, 0) * a, a));
 }
