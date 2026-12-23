@@ -25,7 +25,18 @@ set(CMAKE_C_STANDARD 17)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
-set(CMAKE_MSVC_RUNTIME_LIBRARY MultiThreadedDLL)   # the only Windows runtime AddressSanitizer accepts
+# The runtimes are linked in: the program needs nothing but the system (PRD section 12). AddressSanitizer accepts neither.
+if(QGE_SANITIZE)
+  set(CMAKE_MSVC_RUNTIME_LIBRARY MultiThreadedDLL)
+else()
+  set(CMAKE_MSVC_RUNTIME_LIBRARY MultiThreaded)
+  if(NOT WIN32)
+    add_link_options(-static-libgcc $<$<LINK_LANGUAGE:CXX>:-static-libstdc++>)
+  endif()
+endif()
+if(WIN32)
+  add_link_options(LINKER:/Brepro)   # no time in the file: the same code gives the same program
+endif()
 
 add_compile_options(
   -ffp-contract=off                          # PRD R1: the same floats from every compiler

@@ -175,19 +175,21 @@ def dependency(name):
     return folder
 
 
-def sdl():
-    """Builds SDL once per system and returns its install folder. Every compiler and sanitizer build links the same one."""
+def sdl(sanitize):
+    """Builds SDL once and returns its install folder. Every compiler links the same one. On Windows there are two, because
+    a program has one C runtime: the linked-in one, or the DLL that AddressSanitizer insists on."""
     source = dependency("SDL")
-    folder = DEPS / f"SDL-{DEPENDENCIES['SDL'][1][:12]}-{sys.platform}"
+    runtime = "MultiThreaded" + "DLL" * sanitize
+    folder = DEPS / f"SDL-{DEPENDENCIES['SDL'][1][:12]}-{sys.platform}{'-static' * (WINDOWS and not sanitize)}"
     if not (folder / "done").is_file():
-        print("  building SDL, once")
+        print(f"  building SDL, once: {folder.name}")
         options = []
         if not WINDOWS and subprocess.run(["pkg-config", "--exists", "x11", "xext", "wayland-client", "xkbcommon"]).returncode != 0:
             print("  no X11 or Wayland headers: this SDL cannot open windows, tests do not need any")
             options = ["-DSDL_UNIX_CONSOLE_BUILD=ON", "-DSDL_X11=OFF", "-DSDL_WAYLAND=OFF"]
         cmake, ninja = need(["cmake"]), need(["ninja"])
         run([cmake, "-S", source, "-B", folder / "build", "-G", "Ninja", f"-DCMAKE_MAKE_PROGRAM={ninja}", "-DCMAKE_BUILD_TYPE=Release",
-             f"-DCMAKE_C_COMPILER={need(CLANG_NAMES, 18)}", "-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL", "-DSDL_SHARED=OFF", "-DSDL_STATIC=ON",
+             f"-DCMAKE_C_COMPILER={need(CLANG_NAMES, 18)}", f"-DCMAKE_MSVC_RUNTIME_LIBRARY={runtime}", "-DSDL_SHARED=OFF", "-DSDL_STATIC=ON",
              "-DSDL_TEST_LIBRARY=OFF", "-DCMAKE_INSTALL_LIBDIR=lib", f"-DCMAKE_INSTALL_PREFIX={folder}", *options], "SDL configure failed")
         run([cmake, "--build", folder / "build", "--target", "install"], "SDL build failed", 1800)
         shutil.rmtree(folder / "build")
@@ -212,7 +214,7 @@ def build(folder, compiler, *options):
     if (ROOT / "src/script").exists():
         options += (f"-DQGE_LUA={dependency('lua').as_posix()}",)
     if (ROOT / "src/platform").exists():
-        options += (f"-DQGE_SDL={sdl().as_posix()}",)
+        options += (f"-DQGE_SDL={sdl('-DQGE_SANITIZE=ON' in options).as_posix()}",)
     if (ROOT / "tools/cook").exists():
         options += (f"-DQGE_MSDFGEN={dependency('msdfgen').as_posix()}",)
     options += ("-DCMAKE_BUILD_TYPE=RelWithDebInfo",)   # said outright, or a folder that was made as Debug stays Debug
