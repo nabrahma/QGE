@@ -30,5 +30,14 @@ struct Session {
     uint64_t    seed;
     const char *notice;                 // NULL = none
     char        error[SESSION_ERROR_BYTES];
+
+    // The room. All of it stands still in a game without one.
+    bool        has_room;
+    World       world, good_world;      // good_world: before the running tick
+    World       kinds[2];               // for the script
+    WorldWork  *work;
+    struct { char name[ASSET_NAME]; uint32_t at, bytes; } scenes[SESSION_SCENES];     // texts in scene_text, one behind the other
+    uint32_t    scene_count, scene_bytes;
+    char        scene_text[SESSION_SCENE_BYTES];
 };
 #endif

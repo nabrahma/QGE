@@ -1,0 +1,135 @@
+qge scene 1
+
+# By day. The hero is Zoe, the imps come from main.lua.
+[scene]
+sun = 2.2 2 1.7
+sun_turn = -40
+background = #1c1a22
+camera_follow = hero
+camera_distance = 20
+camera_pitch = 55
+camera_low = -9 -5 -5
+camera_high = 9 5 5
+
+[thing]
+id = 1
+name = Zoe
+kind = hero
+at = 0 0 3
+
+[thing]
+name = floor
+model = box
+at = 0 -0.1 0
+scale = 30 0.1 20
+tint = #8d8577
+shape = none
+
+[thing]
+at = 0 0 -10
+model = box
+scale = 31 2.5 1
+tint = #6b6470
+shape = box
+solid = yes
+fixed = yes
+
+[thing]
+at = 0 0 10
+model = box
+scale = 31 2.5 1
+tint = #6b6470
+shape = box
+solid = yes
+fixed = yes
+
+[thing]
+at = -15 0 0
+model = box
+scale = 1 2.5 20
+tint = #6b6470
+shape = box
+solid = yes
+fixed = yes
+
+[thing]
+at = 15 0 0
+model = box
+scale = 1 2.5 20
+tint = #6b6470
+shape = box
+solid = yes
+fixed = yes
+
+[thing]
+at = -8 0 -4
+model = box
+scale = 1.5 3 1.5
+tint = #6b6470
+shape = box
+solid = yes
+fixed = yes
+
+[thing]
+at = 8 0 -4
+model = box
+scale = 1.5 3 1.5
+tint = #6b6470
+shape = box
+solid = yes
+fixed = yes
+
+[thing]
+at = -8 0 4
+model = box
+scale = 1.5 3 1.5
+tint = #6b6470
+shape = box
+solid = yes
+fixed = yes
+
+[thing]
+at = 8 0 4
+model = box
+scale = 1.5 3 1.5
+tint = #6b6470
+shape = box
+solid = yes
+fixed = yes
+
+[thing]
+name = pit
+at = 0 0.01 -4
+model = box
+scale = 5 0.02 2
+tint = #100e14
+shape = box
+solid = yes
+fixed = yes
+low = yes
+shadow = no
+
+[thing]
+at = -3 0 6
+model = box
+scale = 4 1 0.6
+tint = #6b6470
+shape = box
+solid = yes
+fixed = yes
+
+[thing]
+kind = torch
+at = -14 0 -9
+
+[thing]
+kind = torch
+at = 14 0 -9
+
+[thing]
+kind = torch
+at = -14 0 9
+
+[thing]
+kind = torch
+at = 14 0 9

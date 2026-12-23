@@ -261,7 +261,7 @@ TEST(desk_session_undoes_a_failed_tick) {
 TEST(desk_session_repairs_a_failed_start) {
     static const char *const broken[] = {
         GAME("qge.add_paper('page', 960, 540) qge.play('ring') local x = nil; x.y = 1", "", ""),
-        GAME("state.n = 0.5", "", ""),                             // runs, but such a state cannot be saved
+        GAME("state.n = 0 / 0", "", ""),                           // runs, but such a state cannot be saved
         GAME("qge.add_paper('letter', 1, 1)", "", ""),
     };
     const char *good = GAME("state.n = qge.random(1000) qge.add_paper('page', 960, 540)", "", "state.n = state.n + 1");

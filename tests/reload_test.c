@@ -57,7 +57,7 @@ TEST(script_reload_after_saving_a_file) {
 
     void *memory = malloc(SCRIPT_MEMORY);
     int32_t ids = 0;
-    ScriptHost host = {&ids, add_paper, slide_paper, remove_paper, set_text, play, log_number, draw_text, draw_rect, NULL};
+    ScriptHost host = {.ctx = &ids, .add_paper = add_paper, .slide_paper = slide_paper, .remove_paper = remove_paper, .set_text = set_text, .play = play, .log = log_number, .draw_text = draw_text, .draw_rect = draw_rect};
     Script *s = script_create(memory, SCRIPT_MEMORY, 1, &host);
     CHECK(script_load(s, files, count, &docs) && script_start(s));
 
@@ -86,7 +86,7 @@ TEST(script_reload_after_saving_a_file) {
                 script_hash(s, &random[1], &state[1]);
                 CHECK(random[0] == random[1] && state[0] == state[1]);
             }
-            CHECK(script_tick(s, &(ScriptInput){0, 0, false}) && script_commit(s));
+            CHECK(script_tick(s, &(ScriptInput){0}) && script_commit(s));
             next_frame += 1000000000 / SIM_HZ;
             uint64_t now = plat_now_ns();
             if (last_logged != k && now < next_frame) plat_sleep_ns(next_frame - now);

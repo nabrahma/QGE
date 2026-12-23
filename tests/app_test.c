@@ -116,3 +116,33 @@ TEST(app_lives_through_a_day_of_editing) {
     app_close(&a);
     CHECK(bytes && plat_read_file(FOLDER "save.qgs", got, sizeof got) == (int64_t)bytes && memcmp(want, got, bytes) == 0);
 }
+
+static bool wait_for_things(uint32_t count) {
+    for (uint64_t start = plat_now_ns(); plat_now_ns() - start < 5000000000u; plat_sleep_ns(2000000)) {
+        frame(NO_KEYS);
+        if (!session_error(a.session)[0] && session_world(a.session)->count == count) return true;
+    }
+    printf("  waited for %u things, there are %u. %s\n", count, session_world(a.session)->count, session_error(a.session));
+    return false;
+}
+
+TEST(app_scenes_arrive_while_it_runs) {
+    static const char ROOM[] = "local g = { scene = 'one' } function g.on_tick(state) if #qge.things() == 1 then qge.load_scene('one') end end return g";
+    static const char ONE[] = "qge scene 1\n[thing]\nmodel = box\n", TWO[] = "qge scene 1\n[thing]\n[thing]\n", BAD[] = "qge scene 1\n[thing]\nradius = x\n";
+    remove_script("room/scenes/one.scene");
+    CHECK(plat_make_folder(FOLDER "room/scenes"));                 // its own folder: tests run side by side
+    write_script("room/main.lua", ROOM, sizeof ROOM - 1);
+    CHECK(plat_init(PLAT_NULL, "test", 1920, 1080, true));
+    CHECK(app_open(&a, FOLDER "room"));
+    CHECK(assets_init(&a.memory.level, QGE_BUILD "/assets"));
+    CHECK(!session_start(a.session, 5) && wait_for("there is no scenes/one.scene"));
+    write_script("room/scenes/one.scene", BAD, sizeof BAD - 1);         // a new file is seen without a change of a script
+    CHECK(wait_for("scenes/one.scene:3: "));
+    write_script("room/scenes/one.scene", ONE, sizeof ONE - 1);
+    CHECK(wait_for_things(1));
+    write_script("room/scenes/one.scene", TWO, sizeof TWO - 1);         // and a changed one is entered by the next qge.load_scene
+    CHECK(wait_for_things(2));
+    app_close(&a);
+    CHECK(app_open(&a, FOLDER "room") && session_start(a.session, 5) && session_world(a.session)->count == 2);     // loaded at once at the start
+    app_close(&a);
+}

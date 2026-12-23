@@ -5,8 +5,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-typedef struct { const char *name; int x, y; } Scene;      // the cursor, in canvas units
-static const Scene SCENES[] = {{"start", 1200, 700}, {"lens", 610, 298}, {"stamps", 1300, 640}, {"zoom", 616, 355}, {"report", 960, 900}, {"error", 960, 700}};
+typedef struct { const char *name; int x, y; } Shot;      // the cursor, in canvas units
+static const Shot SCENES[] = {{"start", 1200, 700}, {"lens", 610, 298}, {"stamps", 1300, 640}, {"zoom", 616, 355}, {"report", 960, 900}, {"error", 960, 700}};
 static const int SIZES[][2] = {{1280, 720}, {1280, 800}, {1920, 1080}, {2560, 1440}, {3840, 2160}, {3440, 1440}};
 
 static void hold(App *a, int x, int y, uint32_t buttons, int wheel, uint16_t keys, int ticks) {
@@ -27,7 +27,7 @@ static void drag(App *a, int x, int y, int to_x, int to_y, int wheel) {
     hold(a, to_x, to_y, 0, 0, 0, 2);
 }
 
-static void prepare(App *a, const Scene *scene) {
+static void prepare(App *a, const Shot *scene) {
     session_start(a->session, 1);
     session_notice(a->session, strcmp(scene->name, "stamps") == 0 ? "Saved" : NULL);   // as after F5
     hold(a, scene->x, scene->y, 0, 0, 0, 40);
@@ -79,7 +79,7 @@ int main(int argc, char **argv) {
     gpu_seal();
     uint8_t *pixels = malloc((size_t)3840 * 2160 * 4);
     for (size_t k = 0; k < sizeof SCENES / sizeof *SCENES; k++) {
-        const Scene *scene = &SCENES[k];
+        const Shot *scene = &SCENES[k];
         if (argc > 3 && strcmp(argv[3], scene->name) != 0) continue;
         for (size_t i = 0; i < SIZE_COUNT; i++) {
             int w = SIZES[i][0], h = SIZES[i][1];
