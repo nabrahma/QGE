@@ -22,3 +22,5 @@ Decisions of v0.1: PRD section 2 and `modules/v0.1-notes.md`.
 **9. cgltf, JetBrains Mono and Lucide** (2026-12-23). A glTF reader, a code font and icons are solved problems with permissive licences. The director allowed good existing parts.
 
 **10. We learn from other games, not from their files** (2026-12-23). Talks, papers, interviews, wikis, published source and playing are fine. Extracted, leaked or copied files of commercial games are not a source, not even for one number: QGE's games are sold, and everything in them has to be ours. Researchers leave such finds out and say that they did.
+
+**11. The desk grows before its editor does** (2026-12-24). v0.1's papers are cream sheets with text and two fixed stamps, and a game cannot tell where a paper was put. A Document screen for that would be rebuilt soon. So papers get pictures, colours, pages and own stamps first (013), as files with one property table like things, and then the screen (008). Change our mind: if the director wants to lay out plain sheets sooner.
