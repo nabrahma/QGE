@@ -153,7 +153,7 @@ bool pair_matters(const World *w, uint32_t a, uint32_t b) {
     return !((p->flags & BODY_LOW && q->flags & BODY_FLIES) || (q->flags & BODY_LOW && p->flags & BODY_FLIES));
 }
 
-#define BIN_SIZE 1.25f                    // metres. Things whose circle fits into half a bin can only meet the bins around theirs
+#define BIN_SIZE 2.0f                    // metres. Things whose circle fits into half a bin can only meet the bins around theirs
 static int32_t bin_at(float v) { return (int32_t)(v / BIN_SIZE + 4096); }
 static uint32_t bin(int32_t x, int32_t z) { return (uint32_t)(x & (BINS - 1)) | (uint32_t)(z & (BINS - 1)) * BINS; }
 
@@ -178,14 +178,14 @@ static void sort_near(WorldWork *k, uint32_t things) {
     }
 }
 
-uint32_t find_near(const World *w, WorldWork *k, float margin, bool walls) {
+uint32_t find_near(const World *w, WorldWork *k, float margin) {
     enum { LARGE = BINS * BINS, NOT_HERE };
     uint32_t large = 0, small = 0;
     memset(k->bin_first, 0, sizeof k->bin_first);
     for (uint32_t i = 0; i < w->count; i++) {
         const Body *b = &w->bodies[i];
         k->bin_of[i] = NOT_HERE;
-        if (!(b->flags & (BODY_SOLID | BODY_SENSOR)) || (!walls && b->flags & BODY_WALL)) continue;
+        if (!(b->flags & (BODY_SOLID | BODY_SENSOR))) continue;
         k->bound_x[i] = b->at[0];
         k->bound_z[i] = b->at[2];
         k->bound[i] = b->reach + k->travelled[i];
@@ -241,15 +241,16 @@ uint32_t find_near(const World *w, WorldWork *k, float margin, bool walls) {
 static bool gives_way(const Body *b) { return (b->flags & (BODY_SOLID | BODY_STILL)) == BODY_SOLID; }
 
 // Everybody who overlaps moves apart, the heavier one less, a few rounds of half the way. Then each walks from where it was to
-// where it was pushed, so nobody is pushed through a wall.
-static void push_apart(World *w, WorldWork *k) {
-    memset(k->travelled, 0, w->count * sizeof *k->travelled);
-    find_near(w, k, PUSH_MOST, false);
+// where it was pushed, so nobody is pushed through a wall. True when somebody came further than PUSH_MOST, out of a wall.
+static bool push_apart(World *w, WorldWork *k) {
     uint32_t count = 0;
+    bool far = false;
     for (uint32_t n = 0; n < k->near_count; n++) {
         const uint32_t i = k->near[n].a, j = k->near[n].b;
         const Body *a = &w->bodies[i], *b = &w->bodies[j];
-        if (!(a->flags & b->flags & BODY_SOLID) || (a->flags | b->flags) & BODY_GHOST) continue;
+        if (!(a->flags & b->flags & BODY_SOLID) || (a->flags | b->flags) & (BODY_GHOST | BODY_WALL)) continue;
+        const float dx = a->at[0] - b->at[0], dz = a->at[2] - b->at[2], reach = a->reach + b->reach + PUSH_MOST;
+        if (dx * dx + dz * dz > reach * reach) continue;
         const float wa = w->things[i].weight, wb = w->things[j].weight, share = !gives_way(a) ? 0 : !gives_way(b) ? 1 : wb / (wa + wb);
         const bool circles = w->things[i].shape == SHAPE_CIRCLE && w->things[j].shape == SHAPE_CIRCLE;
         k->pushes[count++] = (Push){(uint16_t)i, (uint16_t)j, share, circles ? a->radius + b->radius : -1};
@@ -298,8 +299,12 @@ static void push_apart(World *w, WorldWork *k) {
         if (square == 0 && w->bodies[i].clear_of == w->walls_hash) continue;
         bool clear;
         slide(w, i, &x, &z, dx, dz, false, 0, NULL, &clear);
+        dx = x - w->things[i].at[0];
+        dz = z - w->things[i].at[2];
+        far |= dx * dx + dz * dz > PUSH_MOST * PUSH_MOST * 1.01f;
         put_at(w, i, x, z, clear);
     }
+    return far;
 }
 
 // ---- touches ----
@@ -326,16 +331,19 @@ static void add_touch(World *w, uint32_t a, uint32_t b, float nx, float nz, bool
     else w->touches[w->touch_count++] = (Touch){a, b, nx, nz, began};
 }
 
-static void find_touches(World *w, WorldWork *k) {
+// The pairs that may touch, once for pushing and for touches: the margin holds what pushing can still add.
+static void find_pairs(World *w, WorldWork *k) {
     for (uint32_t i = 0; i < w->count; i++) {
         const Body *b = &w->bodies[i];
         const float dx = b->at[0] - b->was[0], dz = b->at[2] - b->was[2], *v = w->things[i].velocity;
         k->travelled[i] = sqrtf(dx * dx + dz * dz);
         if (k->hit_wall[i] != UINT16_MAX) k->travelled[i] += sqrtf(v[0] * v[0] + v[2] * v[2]) * TICK;     // it may have come back from there
     }
-    find_near(w, k, 2 * NEAR_SOLID, true);
-    w->refused += k->near_refused;
+    find_near(w, k, 2 * NEAR_SOLID + 2.1f * PUSH_MOST);
+}
 
+static void find_touches(World *w, WorldWork *k) {
+    w->refused += k->near_refused;
     uint32_t old = 0, count = 0;
     for (uint32_t n = 0; n < k->near_count; n++) {
         const uint32_t i = k->near[n].a, j = k->near[n].b, a = w->ids[i], b = w->ids[j];
@@ -427,8 +435,10 @@ void world_tick(World *w, WorldWork *k) {
         move_by_velocity(w, k, i);
     }
     refresh_children(w);
-    push_apart(w, k);
+    find_pairs(w, k);
+    const bool far = push_apart(w, k);
     refresh_children(w);
+    if (far) find_pairs(w, k);
     find_touches(w, k);
     camera_tick(w);
 }

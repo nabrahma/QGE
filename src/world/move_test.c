@@ -277,15 +277,14 @@ TEST(world_near_matches_all_pairs) {
             work.travelled[i] = pcg32_below(&r, 3) ? 0 : between(&r, 0, 1);
         }
         const float margin = between(&r, 0, 0.2f);
-        const bool walls = round % 4 > 0;
-        const uint32_t n = find_near(&w, &work, margin, walls);
+        const uint32_t n = find_near(&w, &work, margin);
         for (uint32_t i = 1; i < n; i++) CHECK(work.near[i - 1].a < work.near[i].a || (work.near[i - 1].a == work.near[i].a && work.near[i - 1].b < work.near[i].b));
         uint32_t at = 0;
         for (uint32_t a = 0; a < w.count; a++)
             for (uint32_t b = a + 1; b < w.count; b++) {
                 const Body *p = &w.bodies[a], *q = &w.bodies[b];
                 const bool in_list = at < n && work.near[at].a == a && work.near[at].b == b;
-                const bool allowed = p->flags & (BODY_SOLID | BODY_SENSOR) && q->flags & (BODY_SOLID | BODY_SENSOR) && pair_matters(&w, a, b) && (walls || !((p->flags | q->flags) & BODY_WALL));
+                const bool allowed = p->flags & (BODY_SOLID | BODY_SENSOR) && q->flags & (BODY_SOLID | BODY_SENSOR) && pair_matters(&w, a, b);
                 at += in_list;
                 if (!allowed) { CHECK(!in_list); continue; }
                 float nx, nz;                                      // whoever can have touched must be there; a few more may be

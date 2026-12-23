@@ -48,7 +48,7 @@ float pair_gap(const Body *a, const Body *b, float *nx, float *nz);        // n 
 typedef struct { uint16_t a, b; } Near;                            // indices, a < b
 // Fills k->near with the pairs that may touch, by rising a, then b. margin: how far apart they may still be. k->travelled says
 // how far each one came in this tick.
-uint32_t find_near(const World *w, WorldWork *k, float margin, bool walls);
+uint32_t find_near(const World *w, WorldWork *k, float margin);
 bool     pair_matters(const World *w, uint32_t a, uint32_t b);
 
 // ---- way.c ----
