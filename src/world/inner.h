@@ -48,8 +48,8 @@ bool     pair_matters(const World *w, uint32_t a, uint32_t b);
 
 // ---- way.c ----
 enum { WAY_SIDE = 256, WAY_CELLS = WAY_SIDE * WAY_SIDE, WAY_SETTLED = 16384, WAY_SIZES = 4, TILE_SIDE = 32, TILE_WALLS = 16384 };
-typedef struct { uint32_t cell; uint16_t size; bool flies, on; uint32_t used; uint16_t distance[WAY_CELLS]; } WayField;
-typedef struct { uint16_t size; bool flies, on; uint32_t used; uint8_t open[WAY_CELLS]; } WayGrid;    // 0 = not looked at yet
+typedef struct { uint32_t cell, used; uint16_t size; uint8_t point; bool flies, on; uint16_t distance[WAY_CELLS]; } WayField;
+typedef struct { uint32_t used; uint16_t size; bool flies, on; uint32_t points[WAY_CELLS]; } WayGrid;    // 0 = not looked at yet
 
 enum { MAX_NEAR = 16384, BINS = 64 };
 struct WorldWork {

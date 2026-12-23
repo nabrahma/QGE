@@ -3,7 +3,8 @@
 #include <math.h>
 #include <string.h>
 
-#define STEP_LENGTH 0.1f                  // longer ways are walked in parts, so that a pillar is walked around and not past
+#define STEP_LENGTH 0.1f                  // longer ways are walked in parts, so that a pillar is walked around and not past;
+#define STEP_OF_RADIUS 0.125f             // small things take smaller parts, because they turn sharper around a corner
 #define PUSH_MOST 0.1f                    // metres per tick that others can push a thing: a crowd gives way, it does not burst
 #define NEAR_SOLID 0.01f                  // two solid things touch when they are this close, and let go at twice that
 enum { MOST_PARTS = 32, PUSH_ROUNDS = 4, OUT_ROUNDS = 8 };
@@ -57,9 +58,21 @@ static uint32_t slide(const World *w, uint32_t i, float *x, float *z, float dx, 
         *z += dz;
         return NO_THING;
     }
+    bool blocked = false;
+    for (uint32_t k = 0; k < near.count && !blocked; k++) {
+        float t, nx, nz;
+        blocked = body_sweep(&w->bodies[near.index[k]], *x, *z, dx, dz, radius + SKIN, &t, &nx, &nz);
+    }
+    if (!blocked) {
+        *x += dx;
+        *z += dz;
+        push_out(w, &near, radius, x, z);
+        return NO_THING;
+    }
     uint32_t met = NO_THING;
     int parts = 1;
-    if (bounce == 0 && length > STEP_LENGTH) parts = length < STEP_LENGTH * MOST_PARTS ? (int)(length / STEP_LENGTH) + 1 : MOST_PARTS;
+    const float stride = clampf(radius * STEP_OF_RADIUS, STEP_LENGTH * 0.2f, STEP_LENGTH);
+    if (bounce == 0) parts = length < stride * (MOST_PARTS - 1) ? (int)(length / stride) + 1 : MOST_PARTS;
     for (int part = 0; part < parts && length > 0; part++) {
         float go_x = dx / (float)parts, go_z = dz / (float)parts, planes[4][2];
         int count = 0;
@@ -217,7 +230,8 @@ static void push_apart(World *w, WorldWork *k) {
                 nz = (float)sin_q15(angle) / 32768;
             }
             const float wa = w->things[i].weight, wb = w->things[j].weight;
-            const float share = !gives_way(a) ? 0 : !gives_way(b) ? 1 : wb / (wa + wb), half = gap * 0.5f;
+            const float share = !gives_way(a) ? 0 : !gives_way(b) ? 1 : wb / (wa + wb);
+            const float half = clampf(gap * 0.5f, -PUSH_MOST / PUSH_ROUNDS, 0);      // both are slowed down, so the shares stay right
             a->at[0] -= nx * half * share;
             a->at[2] -= nz * half * share;
             b->at[0] += nx * half * (1 - share);
