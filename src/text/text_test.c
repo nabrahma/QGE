@@ -1,0 +1,575 @@
+#include "base/test.h"
+#include "text/text.h"
+#include "text/font_blob.h"
+#include "text/font_fuzz.c"      // the fuzz target itself, so its steps also run where there is no libFuzzer
+#include <math.h>
+#define STBTT_STATIC
+#define STB_TRUETYPE_IMPLEMENTATION
+#include "stb_truetype.h"
+
+// ---- helpers ----
+typedef struct { uint8_t *data; size_t size; } File;
+
+static File read_file(const char *path) {
+    File file = {0};
+    FILE *f = fopen(path, "rb");
+    if (!f) { printf("cannot open %s\n", path); return file; }
+    fseek(f, 0, SEEK_END);
+    file.size = (size_t)ftell(f);
+    rewind(f);
+    file.data = malloc(file.size);
+    if (!file.data || fread(file.data, 1, file.size, f) != file.size) file.size = 0;
+    fclose(f);
+    return file;
+}
+
+static File font;                 // the shipping font, cooked by this build
+static Arena arena;
+static DrawList list;
+
+// A fresh text module with the shipping font, and an empty draw list.
+static bool begin(void) {
+    static _Alignas(16) uint8_t memory[TEXT_ARENA_BYTES], list_memory[1 << 20];
+    if (!font.data) font = read_file(QGE_TEST_FONT);
+    arena = arena_make(memory, sizeof memory);
+    Arena a = arena_make(list_memory, sizeof list_memory);
+    bool ok = font.size && draw_list_init(&list, &a, 4096, 64, 8) && text_init(&arena, font.data, font.size);
+    CHECK(ok);
+    return ok;
+}
+
+static float width_of(const char *s, float size) { return text_layout(s, size, 0)->width; }
+
+static uint32_t encode(char *out, uint32_t c) {
+    if (c < 0x80) { out[0] = (char)c; return 1; }
+    uint32_t n = c < 0x800 ? 2 : c < 0x10000 ? 3 : 4;
+    for (uint32_t i = n; i-- > 1; c >>= 6) out[i] = (char)(0x80 | (c & 0x3F));
+    out[0] = (char)((0xF00u >> n & 0xF0) | c);
+    return n;
+}
+
+// From game/shift_data.lua.
+static const struct { const char *name, *number, *about, *small_print; } PEOPLE[] = {
+    {"Ada Finch", "114", "Baker, Mill Lane", ""},           {"Tom Reyes", "207", "Oakhaven Mill", "Night foreman"},
+    {"Tom Reyes", "270", "Oakhaven Mill", "Dismissed in March"}, {"Ilse Marr", "331", "Wife of Dr. Marr", ""},
+    {"Dr. H. Marr", "332", "Physician", ""},                {"Peter Voss", "415", "Railway station", ""},
+    {"June Okafor", "428", "School, headmistress", ""},     {"Sam Pell", "503", "Garage, Station Road", ""},
+    {"Rosa Lind", "519", "Flower shop", ""},                {"Eli Crane", "602", "Church warden", ""},
+    {"Mae Holt", "644", "Post office", ""},                 {"Walter Dunn", "710", "Night watch, quarry", ""},
+};
+static const struct { const char *text; int want; } CALLS[] = {
+    {"The bakery, please. It's about a cake.", 1},          {"Get me the doctor's wife. Not the doctor.", 4},
+    {"Tom Reyes at the mill. The one still working there.", 2}, {"Whoever watches the quarry at night.", 12},
+    {"Anyone. I just want to hear who picks up.", 0},       {"Tom again. The other Tom. He'll know why.", 3},
+};
+enum { PERSON_COUNT = sizeof PEOPLE / sizeof *PEOPLE, CALL_COUNT = sizeof CALLS / sizeof *CALLS };
+
+// ---- the font ----
+TEST(text_font_loads_into_its_arena) {
+    if (!begin()) return;
+    CHECK(text_font_valid(font.data, font.size));
+    DrawSources s = {.sprite_w = 7};
+    text_sources(&s);
+    CHECK(s.glyph_bitmaps && s.glyph_msdf && s.curves && s.bands);
+    CHECK_EQ(s.sprite_w, 7);
+    uint64_t content_hash;                              // the cook tool must write the same bytes on every system
+    memcpy(&content_hash, font.data + 16, sizeof content_hash);
+    test_digest("text_cooked_font", content_hash);
+
+    static _Alignas(16) uint8_t small[1 << 20];
+    Arena a = arena_make(small, sizeof small);
+    CHECK(!text_init(&a, font.data, font.size));
+    CHECK(!text_layout("not ready", 20, 0));
+    text_draw(&list, NULL, 0, 0, ~0u, 0, 0, TEXT_AUTO);
+    CHECK_EQ(list.inst_count, 0);
+}
+
+TEST(text_bad_fonts_are_refused) {
+    File good = read_file(QGE_SOURCE "/tests/corpus/font_fuzz/small.qgeb");
+    CHECK(good.size && use_font(good.data, good.size));
+    if (!good.size) return;
+    enum { HEADERS = 40 + sizeof(FontBlob) };
+    for (size_t size = 0; size < good.size; size += size < HEADERS + 64 ? 4 : 4099) {
+        uint8_t *cut = malloc(size + 1);                // of exactly this size, so AddressSanitizer sees a read past the end
+        memcpy(cut, good.data, size);
+        CHECK(!text_font_valid(cut, size));
+        free(cut);
+    }
+
+    static const uint32_t VALUES[] = {0, 1, 3, 0x7FFF, 0xFFFF, 0x10000, 0x7FFFFFFF, 0x80000000, 0xFFFFFFFF, 0x7FC00000};
+    Pcg32 r;
+    pcg32_seed(&r, 7, 1);
+    int accepted = 0;
+    for (uint32_t i = 0; i < 1200; i++) {               // first every number of the two headers, then numbers anywhere
+        uint32_t old, value, word = i / 12, at = word < HEADERS / 4 ? word * 4 : pcg32_below(&r, (uint32_t)good.size / 4) * 4;
+        memcpy(&old, good.data + at, 4);
+        value = i % 12 < 10 ? VALUES[i % 12] : i % 12 == 10 ? old + 1 : old - 1;
+        memcpy(good.data + at, &value, 4);
+        if (text_font_valid(good.data, good.size) && (word < HEADERS / 4 || i % 16 == 0)) accepted += use_font(good.data, good.size);
+        memcpy(good.data + at, &old, 4);
+    }
+    CHECK(accepted > 0);
+    CHECK(use_font(good.data, good.size));
+    free(good.data);
+}
+
+// ---- shaping ----
+static stbtt_fontinfo ttf;
+
+// The x of every visible character as the font file itself says, read by a different program than the one in shaper.c.
+static void check_positions(const uint32_t *characters, uint32_t count) {
+    char text[TEXT_MAX_BYTES + 1];
+    uint32_t bytes = 0, at = 0;
+    for (uint32_t i = 0; i < count; i++) bytes += encode(text + bytes, characters[i]);
+    text[bytes] = 0;
+    const TextRun *run = text_layout(text, 1000, 0);    // 1000 units per em, so x is in font units
+    CHECK(run != NULL);
+    int pen = 0;
+    for (uint32_t i = 0; run && i < count; i++) {
+        int advance, bearing;
+        if (characters[i] != ' ') {
+            if (at >= run->glyph_count || run->glyphs[at].x != (float)pen) {
+                printf("  \"%s\", character %u: x is not %d\n", text, i, pen);
+                CHECK(!"position");
+                return;
+            }
+            at++;
+        }
+        stbtt_GetCodepointHMetrics(&ttf, (int)characters[i], &advance, &bearing);
+        pen += advance + (i + 1 < count ? stbtt_GetCodepointKernAdvance(&ttf, (int)characters[i], (int)characters[i + 1]) : 0);
+    }
+    if (run) CHECK_EQ(at, run->glyph_count);
+}
+
+TEST(text_kerning_is_that_of_the_font) {
+    File file = read_file(QGE_SOURCE "/assets/fonts/noto-sans.ttf");
+    if (!file.size || !begin() || !stbtt_InitFont(&ttf, file.data, 0)) { CHECK(!"font file"); return; }
+    CHECK(width_of("AV", 100) < width_of("A", 100) + width_of("V", 100) - 1);
+    static const char LEFT[] = "AFLPTVWYabfkorvwy-.,\"' 17";
+    uint32_t c[256];
+    for (const char *left = LEFT; *left; left++) {      // each of these before and after all of ASCII
+        uint32_t n = 0;
+        for (uint32_t right = ' '; right < 0x7F; right++) { c[n++] = (uint8_t)*left; c[n++] = right; }
+        check_positions(c, n);
+    }
+    for (uint32_t left = 0x410; left < 0x450; left += 5) {
+        uint32_t n = 0;
+        for (uint32_t right = 0x410; right < 0x450; right++) { c[n++] = left; c[n++] = right; }
+        check_positions(c, n);
+    }
+    free(file.data);
+}
+
+TEST(text_positions_are_equal_everywhere) {
+    if (!begin()) return;
+    uint64_t hash = HASH_START;
+    for (int i = 0; i < PERSON_COUNT + CALL_COUNT; i++) {
+        const TextRun *run = i < PERSON_COUNT ? text_layout(PEOPLE[i].about, 24, 130) : text_layout(CALLS[i - PERSON_COUNT].text, 32, 540);
+        hash = hash_bytes(hash, run->glyphs, run->glyph_count * sizeof *run->glyphs);
+        hash = hash_bytes(hash, &run->width, 2 * sizeof(float));
+    }
+    test_digest("text_positions", hash);
+}
+
+// ---- lines ----
+
+// The visible characters of a text with | where a new line starts.
+static const char *lines(const char *text, float width) {
+    static char out[2 * TEXT_MAX_BYTES];
+    const TextRun *run = text_layout(text, 20, width);
+    uint32_t n = 0, line = 0, g = 0;
+    for (const char *p = text; *p; p++) {
+        if (strchr(" \t\r\n", *p)) continue;
+        for (; g < run->glyph_count && line < run->glyphs[g].line; line++) out[n++] = '|';
+        out[n++] = *p;
+        g++;
+    }
+    for (; line + 1 < run->line_count; line++) out[n++] = '|';
+    out[n] = 0;
+    CHECK_EQ(g, run->glyph_count);
+    return out;
+}
+
+static void check_lines(const char *text, const char *as_wide_as, const char *expected) {
+    const char *got = lines(text, as_wide_as ? width_of(as_wide_as, 20) : 0);
+    if (strcmp(got, expected)) printf("  \"%s\" became \"%s\", not \"%s\"\n", text, got, expected);
+    CHECK(strcmp(got, expected) == 0);
+}
+
+TEST(text_breaks_lines_at_spaces_and_hyphens) {
+    if (!begin()) return;
+    check_lines("one two three", "one two three", "onetwothree");
+    check_lines("one two three", "one two", "onetwo|three");
+    check_lines("one two three", "one tw", "one|two|three");
+    check_lines("one    two", "one", "one|two");
+    check_lines("one    ", "one", "one");               // spaces at the end hang over
+    check_lines("one\ttwo\r\nthree", "one tw", "one|two|three");
+    check_lines("a well-known man", "a well-kn", "awell-|known|man");
+    check_lines("minus -55", "minus -", "minus|-55");
+    check_lines("aaa--bbb", "aaa--", "aaa--|bbb");
+    check_lines("aaa--bbb", "bbb-", "aaa-|-bbb");       // only because nothing else fits
+    check_lines("a\n\nb\n", NULL, "a||b|");
+    check_lines("", NULL, "");
+    check_lines("an incomprehensible word", "incomp", "an|incomp|rehensi|ble|word");
+    check_lines("wide", ".", "w|i|d|e");                // always at least one character
+    const TextRun *empty = text_layout("", 20, 0);
+    CHECK(empty->line_count == 1 && empty->height > 20 && empty->width == 0);
+}
+
+// Where the lines must start, found by measuring pieces of the text, each laid out alone.
+static uint32_t next_line(const char *s, uint32_t start, uint32_t n, float width) {
+    char piece[128];
+    uint32_t best = 0, longest = start + 1;
+    for (uint32_t end = start + 1; end <= n; end++) {
+        memcpy(piece, s + start, end - start);
+        piece[end - start] = 0;
+        if (text_stats().runs > TEXT_MAX_RUNS - 2) text_forget();
+        if (width_of(piece, 20) > width) break;
+        longest = end;
+        bool dash = s[end - 1] == '-' && end - 1 > 0 && s[end - 2] != ' ' && end < n && s[end] != '-';
+        if (end == n || (s[end - 1] == ' ' && s[end] != ' ') || dash) best = end;
+    }
+    return best ? best : longest;
+}
+
+TEST(text_line_breaks_match_measured_pieces) {
+    if (!begin()) return;
+    Pcg32 r;
+    pcg32_seed(&r, 3, 1);
+    for (int round = 0; round < 40; round++) {
+        char s[64], piece[64];
+        const uint32_t n = 20 + pcg32_below(&r, 40);
+        for (uint32_t i = 0; i < n; i++) s[i] = "AVTo.Wyeimr-  - "[pcg32_below(&r, 16)];
+        s[n] = 0;
+        const float width = 15 + (float)pcg32_below(&r, 200);
+        text_forget();
+        TextGlyph got[64];
+        const TextRun *run = text_layout(s, 20, width);
+        const uint32_t count = run->glyph_count, line_count = run->line_count;
+        memcpy(got, run->glyphs, count * sizeof *got);
+
+        uint32_t line = 0, at = 0;
+        bool same = true;
+        for (uint32_t start = 0; start < n; line++) {
+            uint32_t end = next_line(s, start, n, width);
+            memcpy(piece, s + start, end - start);
+            piece[end - start] = 0;
+            run = text_layout(piece, 20, 0);
+            for (uint32_t i = 0; i < run->glyph_count; i++, at++)
+                same = same && at < count && got[at].line == line && got[at].glyph == run->glyphs[i].glyph && got[at].x == run->glyphs[i].x;
+            start = end;
+        }
+        if (!same || at != count || line != line_count) printf("  \"%s\" at width %g\n", s, (double)width);
+        CHECK(same && at == count && line == line_count);
+    }
+}
+
+// ---- the cache and its limits ----
+TEST(text_is_laid_out_once) {
+    if (!begin()) return;
+    const TextRun *a = text_layout("INCOMING CALL", 28, 540);
+    const size_t used = arena.pos;
+    CHECK(a == text_layout("INCOMING CALL", 28, 540));
+    CHECK(a != text_layout("INCOMING CALL", 28, 541));
+    CHECK(a != text_layout("INCOMING CALL", 29, 540));
+    CHECK(a != text_layout("INCOMING CALl", 28, 540));
+    CHECK(text_layout("x", 20, 0) == text_layout("x", 20, -1));
+    CHECK_EQ(text_stats().runs, 5);
+    CHECK_EQ(text_stats().refused, 0);
+
+    char s[TEXT_MAX_BYTES + 2];
+    uint32_t added = 0;
+    for (; added < 2 * TEXT_MAX_RUNS; added++) {
+        snprintf(s, sizeof s, "text %u", added);
+        if (!text_layout(s, 20, 0)) break;
+    }
+    CHECK_EQ(added, TEXT_MAX_RUNS - 5);
+    CHECK_EQ(text_stats().refused, 1);
+    CHECK(a == text_layout("INCOMING CALL", 28, 540));  // what is in the cache still works
+    text_forget();
+    CHECK(text_layout("INCOMING CALL", 28, 540) != NULL);
+    CHECK_EQ(text_stats().runs, 1);
+
+    memset(s, 'n', sizeof s);
+    s[TEXT_MAX_BYTES + 1] = 0;
+    CHECK(!text_layout(s, 20, 0));                      // one byte too long
+    CHECK(!text_layout("size", 0, 0) && !text_layout("size", NAN, 0) && !text_layout("size", INFINITY, 0));
+    s[TEXT_MAX_BYTES] = 0;
+    text_forget();
+    for (added = 0; text_layout(s, 20, (float)(added + 1)); added++) {}
+    CHECK_EQ(added, TEXT_MAX_GLYPHS / TEXT_MAX_BYTES);
+    CHECK_EQ(arena.pos, used);                          // nothing is allocated after text_init
+}
+
+TEST(text_unknown_characters_are_boxes) {
+    if (!begin()) return;
+    const TextRun *run = text_layout("\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E\xE3\x81\xAE\xE6\x89\x8B\xE7\xB4\x99", 20, 0);   // six Japanese characters
+    CHECK_EQ(run->glyph_count, 6);
+    CHECK_EQ(text_stats().missing, 6);
+    for (uint32_t i = 0; i < run->glyph_count; i++) CHECK_EQ(run->glyphs[i].glyph, 0);
+    for (int scale = 0; scale < 3; scale++) {           // drawn as boxes by every method
+        draw_list_clear(&list);
+        text_draw(&list, run, 0, 0, ~0u, draw_xform(&list, 0, 0, 0, scale == 0 ? 0.5f : scale == 1 ? 2 : 50, 0, 0), 0, TEXT_AUTO);
+        CHECK_EQ(list.inst_count, 6);
+    }
+    run = text_layout("\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E\xE3\x81\xAE\xE6\x89\x8B\xE7\xB4\x99", 20, run->width / 2);
+    CHECK_EQ(run->line_count, 2);
+    CHECK_EQ(text_stats().missing, 12);
+    static const struct { const char *text; uint32_t boxes; } BROKEN[] = {
+        {"\xFF", 1}, {"a\x80" "b", 1}, {"\xC0\x80", 2}, {"\xE3\x81", 2}, {"\xED\xA0\x80", 3}, {"\xF4\x90\x80\x80", 4}, {"\xF0\x9F\x98\x80", 1}, {"\xC3\xA9", 0},
+    };
+    for (size_t i = 0; i < sizeof BROKEN / sizeof *BROKEN; i++) {
+        uint32_t before = text_stats().missing;
+        CHECK(text_layout(BROKEN[i].text, 20, 0) != NULL);
+        CHECK_EQ(text_stats().missing - before, BROKEN[i].boxes);
+    }
+}
+
+TEST(text_longest_texts_of_any_script_fit) {
+    if (!begin()) return;
+    static const uint32_t RANGES[][2] = {               // scripts that the shaper reorders, joins, splits or reads right to left
+        {0x20, 0x7E}, {0xA0, 0x17F}, {0x300, 0x36F}, {0x400, 0x4FF}, {0x590, 0x5FF}, {0x600, 0x6FF}, {0x900, 0x97F}, {0xE00, 0xE7F}, {0x1100, 0x11FF},
+        {0x1780, 0x17FF}, {0x2000, 0x206F}, {0x3040, 0x30FF}, {0xAC00, 0xD7A3}, {0xFE00, 0xFE0F}, {0x1F1E6, 0x1F64F}, {0x20, 0x10FFFF},
+    };
+    enum { RANGE_COUNT = sizeof RANGES / sizeof *RANGES };
+    Pcg32 r;
+    pcg32_seed(&r, 11, 1);
+    for (int round = 0; round < 2 * RANGE_COUNT; round++) {
+        char s[TEXT_MAX_BYTES + 8];
+        uint32_t n = 0;
+        while (n + 4 <= TEXT_MAX_BYTES) {               // the second time around, letters between them
+            const uint32_t *range = RANGES[round >= RANGE_COUNT && n % 3 ? 0 : round % RANGE_COUNT];
+            uint32_t c = range[0] + pcg32_below(&r, range[1] - range[0] + 1);
+            if (c < 0xD800 || c > 0xDFFF) n += encode(s + n, c);
+        }
+        s[n] = 0;
+        text_forget();
+        const TextRun *run = text_layout(s, 20, round & 1 ? 0 : 300);
+        CHECK(run != NULL);
+        for (uint32_t i = 0; run && i < run->glyph_count; i++)
+            if (!(run->glyphs[i].x >= -20 && run->glyphs[i].x <= run->width + 20 && run->glyphs[i].line < run->line_count)) { CHECK(!"glyph outside its text"); break; }
+        if (run && !(round & 1)) CHECK(run->width <= 300.01f);
+    }
+    CHECK_EQ(text_stats().refused, 0);
+}
+
+// ---- drawing ----
+static const char REQUEST[] = "Tom Reyes at the mill. The one still working there. \xD0\x96\xD0\xB4\xD1\x91\xD0\xBC \xC3\xA0 l'h\xC3\xB4tel.";
+
+TEST(text_zoom_never_wraps_again) {
+    if (!begin()) return;
+    static const struct { int w, h; } SCREENS[] = {{1280, 720}, {1280, 800}, {1920, 1080}, {2560, 1440}, {3840, 2160}};
+    const TextRun *run = text_layout(REQUEST, 32, 540);
+    CHECK_EQ(run->line_count, 2);
+    uint64_t hash = HASH_START;
+    for (int i = 0; i < 5 + 60; i++) {                  // the five screens, then a slow zoom to 60 times
+        float scale = i < 5 ? fminf((float)SCREENS[i].w / 1920, (float)SCREENS[i].h / 1080) : 0.2f * powf(1.1f, (float)(i - 5));
+        draw_list_clear(&list);
+        uint16_t xform = draw_xform(&list, 100.3f, 50.7f, 0, scale, 0, 0);
+        CHECK(text_layout(REQUEST, 32, 540) == run);
+        text_draw(&list, run, 40, 110, ~0u, xform, 0, TEXT_AUTO);
+        CHECK_EQ(list.inst_count, run->glyph_count);
+        const float slack = 32 * 0.12f + 1.5f / scale;  // side bearings, padding and pixel rounding
+        for (uint32_t g = 0; g < list.inst_count; g++) {
+            const Inst *inst = &list.insts[g];
+            const TextGlyph *at = &run->glyphs[g];
+            if (inst->x < 40 + at->x - slack || inst->x > 40 + at->x + slack || inst->y > 110 + at->y || inst->y < 110 + at->y - 40 - slack) { CHECK(!"glyph moved"); break; }
+        }
+        if (i < 5) hash = hash_bytes(hash, list.insts, list.inst_count * sizeof(Inst));
+    }
+    test_digest("text_instances", hash);
+}
+
+TEST(text_method_follows_pixels_per_em) {
+    if (!begin()) return;
+    static const struct { float px; TextMode mode; uint8_t kind; } CASES[] = {
+        {4, TEXT_AUTO, K_BITMAP_GLYPH}, {15.9f, TEXT_AUTO, K_BITMAP_GLYPH}, {16, TEXT_AUTO, K_MSDF}, {512, TEXT_AUTO, K_MSDF},
+        {513, TEXT_AUTO, K_OUTLINE}, {6, TEXT_OUTLINE, K_OUTLINE}, {100, TEXT_OUTLINE, K_OUTLINE},
+    };
+    DrawSources s = {0};
+    text_sources(&s);
+    for (size_t i = 0; i < sizeof CASES / sizeof *CASES; i++)
+        for (int size = 1; size <= 64; size *= 8) {     // the size on paper does not matter, only pixels
+            draw_list_clear(&list);
+            text_draw(&list, text_layout("Ag. \xD0\x96", (float)size, 0), 5, 5, 0xFF102030, draw_xform(&list, 9, 9, 100, CASES[i].px / (float)size, 0, 0), 0, CASES[i].mode);
+            CHECK_EQ(list.inst_count, 4);
+            for (uint32_t g = 0; g < list.inst_count; g++) {
+                CHECK_EQ(list.insts[g].kind, CASES[i].kind);
+                CHECK_EQ(list.insts[g].color, 0xFF102030);
+                use_instance(&s, &list.insts[g]);
+            }
+        }
+}
+
+static bool whole(float v) { return fabsf(v - floorf(v + 0.5f)) < 1.0f / 64; }
+
+TEST(text_small_upright_glyphs_sit_on_pixels) {
+    if (!begin()) return;
+    for (int i = 0; i < 48; i++) {
+        const float scale = 0.7f + 0.11f * (float)i;    // 4 to 35 pixels per em
+        draw_list_clear(&list);
+        uint16_t xform = draw_xform(&list, 200 + 0.13f * (float)i, 90 + 0.29f * (float)i, 0, scale, 0, 0);
+        text_draw(&list, text_layout("Dismissed in March", 6, 0), 11.7f, 3.1f, ~0u, xform, 0, TEXT_AUTO);
+        const float *m = list.xforms[xform].m;
+        for (uint32_t g = 0; g < list.inst_count; g++) {
+            const Inst *inst = &list.insts[g];
+            const float left = m[0] * inst->x + m[2], top = m[4] * inst->y + m[5];
+            if (inst->kind == K_BITMAP_GLYPH) {         // one texel is one pixel
+                CHECK(whole(left) && whole(top));
+                CHECK(fabsf(inst->w * scale - (float)(inst->uv[2] - inst->uv[0])) < 0.01f && fabsf(inst->h * scale - (float)(inst->uv[3] - inst->uv[1])) < 0.01f);
+            }
+        }
+        // All baselines are the same whole pixel: 'D' and 'M' have flat feet, so their rectangles end at the same height.
+        CHECK(list.inst_count == 16);
+        const Inst *d = &list.insts[0], *big_m = &list.insts[11];
+        CHECK(fabsf((d->y + d->h - big_m->y - big_m->h) * scale) < 0.01f);
+    }
+}
+
+// ---- outlines ----
+TEST(text_outline_bands_leave_nothing_out) {
+    if (!begin()) return;
+    DrawSources s = {0};
+    text_sources(&s);
+    static uint32_t all[3 + 2 + 4096];                  // the same glyph with one row and one column that hold every curve
+    Pcg32 r;
+    pcg32_seed(&r, 5, 1);
+    uint64_t hash = HASH_START;
+    float worst = 0;
+    draw_list_clear(&list);
+    const TextRun *run = text_layout("Rag&8@%\xC3\xA5\xD0\x96\xD1\x84\xD1\x89-.", 100, 0);
+    text_draw(&list, run, 0, 0, ~0u, 0, 0, TEXT_OUTLINE);
+    CHECK_EQ(list.inst_count, run->glyph_count);
+    for (uint32_t g = 0; g < list.inst_count; g++) {
+        const Inst *inst = &list.insts[g];
+        const uint32_t *record = s.bands + (inst->uv[0] | (uint32_t)inst->uv[1] << 16);
+        const uint32_t rows = record[0] & 0xFFFF, columns = record[0] >> 16;
+        uint32_t first = ~0u, last = 0;                 // a glyph's curves are neighbours in the buffer
+        for (uint32_t b = 0; b < rows + columns; b++)
+            for (uint32_t i = 0; i < (record[3 + b] & 0xFFFF); i++) {
+                uint32_t c = record[(record[3 + b] >> 16) + i];
+                first = c < first ? c : first;
+                last = c > last ? c : last;
+            }
+        const uint32_t n = last - first + 1;
+        CHECK(n <= 2048);
+        all[0] = 1 | 1 << 16;
+        all[1] = all[2] = 0;
+        all[3] = n | 5 << 16;
+        all[4] = n | (5 + n) << 16;
+        for (int axis = 0; axis < 2; axis++)            // sorted by their furthest point, by insertion
+            for (uint32_t i = 0; i < n; i++) {
+                const float *p = s.curves + 6 * (size_t)(first + i) + axis;
+                float key = fmaxf(p[0], fmaxf(p[2], p[4]));
+                uint32_t *sorted = all + 5 + (uint32_t)axis * n, at = i;
+                for (; at > 0; at--) {
+                    const float *q = s.curves + 6 * (size_t)sorted[at - 1] + axis;
+                    if (fmaxf(q[0], fmaxf(q[2], q[4])) >= key) break;
+                    sorted[at] = sorted[at - 1];
+                }
+                sorted[at] = first + i;
+            }
+        DrawSources slow = s;
+        slow.bands = all;
+        const uint16_t record_0[4] = {0};
+        for (int i = 0; i < 120; i++) {
+            const float x = (float)pcg32_below(&r, 4096) / 4096 * inst->w / 100, y = (float)pcg32_below(&r, 4096) / 4096 * inst->h / 100;
+            const float px = (float)(8 << pcg32_below(&r, 9));
+            const float a = text_outline_coverage(&s, inst->uv, x, y, px), b = text_outline_coverage(&slow, record_0, x, y, px);
+            worst = fmaxf(worst, fabsf(a - b));
+            hash = hash_bytes(hash, &a, sizeof a);
+        }
+    }
+    CHECK(worst < 1e-4f);
+    test_digest("text_outline_coverage", hash);
+}
+
+TEST(text_outline_fills_the_area_of_the_glyph) {
+    if (!begin()) return;
+    DrawSources s = {0};
+    text_sources(&s);
+    draw_list_clear(&list);
+    text_draw(&list, text_layout("I8\xD0\x96g", 1, 0), 0, 0, ~0u, 0, 0, TEXT_OUTLINE);
+    for (uint32_t g = 0; g < list.inst_count; g++) {
+        const Inst *inst = &list.insts[g];
+        const uint32_t *record = s.bands + (inst->uv[0] | (uint32_t)inst->uv[1] << 16);
+        static uint8_t seen[65536];
+        memset(seen, 0, sizeof seen);
+        double area = 0, covered = 0;                   // Green's theorem over every curve once, in square ems
+        for (uint32_t b = 0; b < (record[0] & 0xFFFF) + (record[0] >> 16); b++)
+            for (uint32_t i = 0; i < (record[3 + b] & 0xFFFF); i++) {
+                uint32_t c = record[(record[3 + b] >> 16) + i];
+                if (seen[c]++) continue;
+                const float *p = s.curves + 6 * (size_t)c;
+                double x1 = p[0], y1 = p[1], x2 = p[2], y2 = p[3], x3 = p[4], y3 = p[5];
+                area += (2 * (x1 * y2 - x2 * y1) + 2 * (x2 * y3 - x3 * y2) + (x1 * y3 - x3 * y1)) / 6;
+            }
+        enum { EM = 64 };
+        for (int y = 0; y < (int)(inst->h * EM); y++)
+            for (int x = 0; x < (int)(inst->w * EM); x++)
+                covered += (double)text_outline_coverage(&s, inst->uv, ((float)x + 0.5f) / EM, ((float)y + 0.5f) / EM, EM) / (EM * EM);
+        if (fabs(covered / fabs(area) - 1) > 0.01) printf("  glyph %u covers %g, its area is %g\n", g, covered, fabs(area));
+        CHECK(fabs(covered / fabs(area) - 1) <= 0.01);
+    }
+}
+
+// ---- other languages ----
+
+// A text as a translator might return it: with accents, and at least 40% longer in Cyrillic, where letters are wide.
+static const char *longer(const char *s) {
+    static char out[4][512];
+    static int turn;
+    char *to = out[turn = (turn + 1) % 4];
+    static const char PLAIN[] = "aeiouncszAEIOU";
+    static const uint16_t ACCENT[] = {0xE5, 0xE9, 0xEE, 0xF6, 0xFC, 0xF1, 0xE7, 0x161, 0x17E, 0xC4, 0xCA, 0xCF, 0xD6, 0xDC};
+    static const uint16_t MORE[] = {' ', 0x441, 0x44A, 0x435, 0x448, 0x44C, ' ', 0x435, 0x449, 0x451, ' ', 0x43C, 0x44F, 0x433, 0x43A, 0x438, 0x445};
+    uint32_t n = 0, length = (uint32_t)strlen(s);
+    for (uint32_t i = 0; i < length; i++) {
+        const char *plain = strchr(PLAIN, s[i]);
+        n += encode(to + n, plain ? ACCENT[plain - PLAIN] : (uint8_t)s[i]);
+    }
+    for (uint32_t i = 0; 5 * i < 2 * length; i++) n += encode(to + n, MORE[i % (sizeof MORE / sizeof *MORE)]);
+    to[n] = 0;
+    return to;
+}
+
+static float check_box(const char *what, const char *text, float size, float wrap, float w, float h) {
+    const TextRun *run = text_layout(longer(text), size, wrap);
+    if (run->width > w || run->height > h)
+        printf("  %s, 40%% longer than \"%s\": %g x %g in a box of %g x %g\n", what, text, (double)run->width, (double)run->height, (double)w, (double)h);
+    CHECK(run->width <= w && run->height <= h);
+    return run->width;
+}
+
+// The boxes are those of game/docs.lua and of the report in game/main.lua: from the text's corner to the edge of the paper,
+// the next column or the next row.
+TEST(text_longer_languages_fit_the_papers) {
+    if (!begin()) return;
+    char s[256];
+    check_box("directory title", "OAKHAVEN DIRECTORY", 40, 0, 880 - 60, 70);
+    for (int i = 0; i < PERSON_COUNT; i++) {
+        snprintf(s, sizeof s, "%s   %s", PEOPLE[i].number, PEOPLE[i].name);
+        check_box("directory name", s, 30, 0, 480 - 60, 70);
+        check_box("directory about", PEOPLE[i].about, 24, 0, 880 - 480, 70);
+        check_box("directory small print", PEOPLE[i].small_print, 6, 0, 880 - 480, 40);
+    }
+    check_box("slip title", "INCOMING CALL", 28, 0, 620 - 40, 70);
+    for (int i = 0; i < CALL_COUNT; i++) check_box("slip request", CALLS[i].text, 32, 540, 540, 300 - 110);
+
+    // The report draws the player's answer and the right one on one line that cannot wrap. In English every line fits. 40% longer,
+    // the longest wrong answer is 52 units too wide, which only a change of the game can solve.
+    enum { REPORT = 1460 - 520, TOO_WIDE = 53 };
+    float widest = 0;
+    check_box("report title", "END OF SHIFT", 48, 0, REPORT, 90);
+    for (int i = 0; i < CALL_COUNT; i++)
+        for (int k = 0; k <= PERSON_COUNT; k++) {       // answer 0 is "refused"
+            const int want = CALLS[i].want;
+            int n = k ? snprintf(s, sizeof s, "Call %d: %s %s", i + 1, PEOPLE[k - 1].name, PEOPLE[k - 1].number) : snprintf(s, sizeof s, "Call %d: refused", i + 1);
+            if (want != k && want) snprintf(s + n, sizeof s - (size_t)n, "   should be %s %s", PEOPLE[want - 1].name, PEOPLE[want - 1].number);
+            else if (want != k) snprintf(s + n, sizeof s - (size_t)n, "   should be refused");
+            text_forget();
+            CHECK(width_of(s, 28) <= REPORT);
+            widest = fmaxf(widest, check_box("report line", s, 28, 0, REPORT + TOO_WIDE, 70));
+        }
+    printf("  the widest report line, 40%% longer, needs %g of %d units\n", (double)widest, REPORT);
+}
