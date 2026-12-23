@@ -74,7 +74,7 @@ size_t ed_as_file(const char *old, size_t old_n, const char *text, size_t n, cha
 static bool draft_path(const Editor *e, const char *path, char out[ED_PATH]) {
     char name[40];
     uint64_t h = hash_bytes(hash_bytes(HASH_START, e->folder, strlen(e->folder)), path, strlen(path));
-    snprintf(name, sizeof name, "draft-%08x%08x.txt", (uint32_t)(h >> 32), (uint32_t)h);
+    ed_text(name, sizeof name, "draft-%08x%08x.txt", (uint32_t)(h >> 32), (uint32_t)h);
     return ed_join(out, ED_PATH, e->settings_folder, name, "");
 }
 
@@ -130,7 +130,7 @@ static bool room_for_tab(Editor *e) {
 
 static int refuse_file(Editor *e, const char *path, const char *why) {
     char text[MESSAGE_BYTES];
-    snprintf(text, sizeof text, "%s %s", path, why);
+    ed_text(text, sizeof text, "%s %s", path, why);
     ed_status(e, SAY_BAD, text);
     ed_say(e, SAY_BAD, "%s", text);
     return -1;
@@ -268,7 +268,7 @@ bool ed_save_tab(Editor *e, Tab *t) {
     }
     ed_copy(path, sizeof path, t->path);
     if (!write_tab(e, t)) return false;
-    snprintf(text, sizeof text, "Saved %s", path);
+    ed_text(text, sizeof text, "Saved %s", path);
     ed_status(e, SAY_GOOD, text);
     ed_scripts_changed(e);
     ed_keep_tabs(e);
@@ -285,7 +285,7 @@ bool ed_save_all(Editor *e) {
     }
     if (!saved) return ok;
     char text[64];
-    snprintf(text, sizeof text, saved == 1 ? "Saved 1 file" : "Saved %d files", saved);
+    ed_text(text, sizeof text, saved == 1 ? "Saved 1 file" : "Saved %d files", saved);
     if (ok) ed_status(e, SAY_GOOD, text);
     ed_scripts_changed(e);
     ed_keep_tabs(e);
@@ -494,7 +494,7 @@ static void replace_all(Editor *e) {                       // built beside it an
         d->caret = d->anchor = caret < d->length ? caret : d->length;
         d->show_caret = true;
     }
-    snprintf(text, sizeof text, count == 1 ? "Replaced 1 place" : "Replaced %u places", count);
+    ed_text(text, sizeof text, count == 1 ? "Replaced 1 place" : "Replaced %u places", count);
     ed_status(e, count ? SAY_GOOD : SAY_NOTE, text);
 }
 
@@ -528,9 +528,9 @@ static void find_bar(Editor *e, Rect *r) {
     count_found(e);
     char text[48];
     if (!e->find[0]) text[0] = 0;
-    else if (!e->found.count) snprintf(text, sizeof text, "not found");
-    else if (e->found.at) snprintf(text, sizeof text, "%u of %u", e->found.at, e->found.count);
-    else snprintf(text, sizeof text, "%u places", e->found.count);
+    else if (!e->found.count) ed_text(text, sizeof text, "not found");
+    else if (e->found.at) ed_text(text, sizeof text, "%u of %u", e->found.at, e->found.count);
+    else ed_text(text, sizeof text, "%u places", e->found.count);
     ui_text_font(ui_cut_right(&line, 84), FONT_TEXT, 12, text, e->found.count ? UI_DIM : UI_RED, UI_CENTRE);
     if (e->focus_find) ui_focus("find");
     e->focus_find = false;
@@ -661,8 +661,8 @@ void ed_code_screen(Editor *e, Rect r) {
         uint32_t line;
         bool known = ed_read_error(p->error, path, &line, text);
         bool here = known && strcmp(path, t->path) == 0 && (!line || doc_line_of(&t->doc, t->doc.caret) + 1 == line);
-        if (here) snprintf(shown, sizeof shown, "The game stopped here. Repair it and save, then it goes on.");
-        else snprintf(shown, sizeof shown, "The game stopped: %s", known ? text : p->error);
+        if (here) ed_text(shown, sizeof shown, "The game stopped here. Repair it and save, then it goes on.");
+        else ed_text(shown, sizeof shown, "The game stopped: %s", known ? text : p->error);
         if (banner(e, &r, UI_RED, ICON_GAMEPAD_2, shown, here || !known ? NULL : "Go to the line", NULL)) ed_go_to_error(e, p->error);
         t = ed_tab(e);
     }
@@ -755,8 +755,8 @@ static void add_field(Keeper *k, const char *class_name, const char *at) {      
             c += strcspn(c, ",)");
             if (*c == ',') c = skip(c + 1);
         }
-        snprintf(detail + n, sizeof detail - n, ")");
-    } else snprintf(detail, sizeof detail, "%.*s", (int)(help - type < 100 ? help - type : 100), type);
+        ed_text(detail + n, sizeof detail - n, ")");
+    } else ed_text(detail, sizeof detail, "%.*s", (int)(help - type < 100 ? help - type : 100), type);
     add_word(k, name, detail, skip(help));
 }
 
@@ -769,7 +769,7 @@ static void read_api(Keeper *k, char *text) {              // api/qge.lua: remar
         line[strcspn(line, "\r")] = 0;
         size_t room = sizeof help - used;
         if (strncmp(line, "---@class ", 10) == 0) {
-            snprintf(class_name, sizeof class_name, "%.*s", (int)strcspn(line + 10, " :"), line + 10);
+            ed_text(class_name, sizeof class_name, "%.*s", (int)strcspn(line + 10, " :"), line + 10);
             for (char *c = class_name; *c; c++)
                 if (*c >= 'A' && *c <= 'Z') *c = (char)(*c + 32);
             if (strcmp(class_name, "thing") == 0) ed_copy(class_name, sizeof class_name, "me");     // that is what it is called in a kind
@@ -780,19 +780,19 @@ static void read_api(Keeper *k, char *text) {              // api/qge.lua: remar
             bool back = line[4] == 'r';
             const char *name = line + (back ? 11 : 10), *type = back ? name : skip(name + strcspn(name, " ")), *rest = type_end(type);
             char what[80];
-            snprintf(what, sizeof what, "%.*s", back ? 10 : (int)strcspn(name, " ?"), back ? "gives back" : name);
-            if (*skip(rest)) snprintf(help + used, room, "%s%s: %s", used ? "\n" : "", what, skip(rest));
-            else snprintf(help + used, room, "%s%s: %.*s", used ? "\n" : "", what, (int)(rest - type), type);
+            ed_text(what, sizeof what, "%.*s", back ? 10 : (int)strcspn(name, " ?"), back ? "gives back" : name);
+            if (*skip(rest)) ed_text(help + used, room, "%s%s: %s", used ? "\n" : "", what, skip(rest));
+            else ed_text(help + used, room, "%s%s: %.*s", used ? "\n" : "", what, (int)(rest - type), type);
             used += strlen(help + used);
         } else if (strncmp(line, "---", 3) == 0 && line[3] != '@') {
-            snprintf(help + used, room, "%s%s", used ? " " : "", skip(line + 3));
+            ed_text(help + used, room, "%s%s", used ? " " : "", skip(line + 3));
             used += strlen(help + used);
         } else if (strncmp(line, "function ", 9) == 0) {
             const char *open = strchr(line, '('), *close = open ? strchr(open, ')') : NULL;
             char name[96], detail[160];
             if (close) {
-                snprintf(name, sizeof name, "%.*s", (int)(open - line - 9), line + 9);
-                snprintf(detail, sizeof detail, "%.*s", (int)(close + 1 - open), open);
+                ed_text(name, sizeof name, "%.*s", (int)(open - line - 9), line + 9);
+                ed_text(detail, sizeof detail, "%.*s", (int)(close + 1 - open), open);
                 add_word(k, name, detail, used ? help : "");
             }
             used = 0;
@@ -928,7 +928,7 @@ void ed_help_dock(Editor *e, Rect r) {
         if (all.y > seen.y + seen.h || all.y + all.h < seen.y) continue;
         UiMouse m = ui_mouse(ui_id(w->name), line);
         bool is_open = i == e->help_word;
-        if (is_open) ui_fill((Rect){all.x + 4, all.y, all.w - 8, all.h - 2}, UI_RAISED, 6);
+        if (is_open) ui_fill((Rect){all.x + 4, all.y, all.w - 8, all.h - 2}, UI_FIELD, 6);
         else if (m.over) ui_fill(line, ui_fade(UI_HOVER, 0.6f), 4);
         ui_cut_left(&line, 8), ui_cut_right(&line, 6);
         ui_text_font(line, FONT_CODE, 12, w->name, is_open ? UI_ACCENT : UI_RGB(0xC4C3BE), UI_LEFT);
@@ -936,11 +936,11 @@ void ed_help_dock(Editor *e, Rect r) {
         if (line.w > 12) ui_text_font(line, FONT_CODE, 12, w->detail, UI_FAINT, UI_LEFT);
         if (is_open) {
             if (help) text_draw(ui_list(), help, all.x + 12, all.y + ROW + 2, UI_DIM, ui_xform(), ui_clip_index(), TEXT_AUTO);
-            Rect button = {all.x + 12, all.y + all.h - 32, 112, 24};
+            Rect button = {all.x + 12, all.y + all.h - 33, 84, 24};
             if (ed_tab(e) && ui_button(button, "Put it in")) {
                 TextDoc *d = &ed_tab(e)->doc;
                 char text[256];
-                snprintf(text, sizeof text, "%s%s", w->name, w->detail[0] == '(' ? w->detail : "");
+                ed_text(text, sizeof text, "%s%s", w->name, w->detail[0] == '(' ? w->detail : "");
                 uint32_t low = d->caret < d->anchor ? d->caret : d->anchor, chosen = (d->caret < d->anchor ? d->anchor : d->caret) - low;
                 doc_step(d);
                 if (doc_edit(d, low, chosen, text, (uint32_t)strlen(text))) d->caret = d->anchor = low + (uint32_t)strlen(text), d->show_caret = true;

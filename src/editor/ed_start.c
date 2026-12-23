@@ -45,7 +45,7 @@ static void end_of_path(const char *path, float w, char *out, size_t cap) {     
         const char *next = strchr(at + 1, '/');
         if (!next) return;
         at = next;
-        snprintf(out, cap, "\xE2\x80\xA6%s", at);
+        ed_text(out, cap, "\xE2\x80\xA6%s", at);
     }
 }
 
@@ -137,7 +137,7 @@ void ed_ask_new_project(Editor *e) {
     e->ask_error[0] = 0;
     ed_copy(e->ask_path, sizeof e->ask_path, e->projects_folder);
     ed_copy(e->ask_name, sizeof e->ask_name, "My game");
-    for (int i = 2; i < 100 && name_taken(e, e->ask_name); i++) snprintf(e->ask_name, sizeof e->ask_name, "My game %d", i);
+    for (int i = 2; i < 100 && name_taken(e, e->ask_name); i++) ed_text(e->ask_name, sizeof e->ask_name, "My game %d", i);
 }
 
 static void desk_picture(Rect r) {                         // a sheet with a stamp, under a lens
@@ -204,7 +204,7 @@ void ed_new_dialog(Editor *e) {
         char name[NAME_BYTES], parent[ED_PATH];
         ed_copy(name, sizeof name, e->ask_name);
         ed_copy(parent, sizeof parent, e->ask_path);
-        if (e->has_project && ed_unsaved(e)) snprintf(e->ask_error, sizeof e->ask_error, "Save the open project first (Ctrl+Shift+S)");
+        if (e->has_project && ed_unsaved(e)) ed_text(e->ask_error, sizeof e->ask_error, "Save the open project first (Ctrl+Shift+S)");
         else if (ed_new_project(e, parent, name, e->ask_kind)) e->ask = ASK_NOTHING;
         else e->ask_focus = true;
     }

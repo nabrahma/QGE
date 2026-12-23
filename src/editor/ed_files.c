@@ -119,7 +119,7 @@ uint32_t ed_scripts(Editor *e, ScriptFile out[SCRIPT_MAX_FILES], uint64_t *hash,
         ed_full_path(e, at, full);
         int64_t n = full[0] ? plat_read_file(full, e->buffer + used, SCRIPT_BYTES_MAX) : -1;      // the limit of qge run, so that both play the same
         if (n < 0) {
-            snprintf(text, sizeof text, "%s: cannot read this file, or it is larger than 64 KiB", at);
+            ed_text(text, sizeof text, "%s: cannot read this file, or it is larger than 64 KiB", at);
             *why = text;
             return 0;
         }
@@ -269,7 +269,7 @@ bool ed_create(Editor *e) {
     bool script = e->ask_kind == 0;
     const char *ending = script && !ed_ends_with(e->ask_name, ".lua") ? ".lua" : "";
     char name[NAME_BYTES + 8];
-    snprintf(name, sizeof name, "%s%s", e->ask_name, ending);
+    ed_text(name, sizeof name, "%s%s", e->ask_name, ending);
     if (!ed_join(path, sizeof path, e->ask_path, e->ask_path[0] ? "/" : "", name)) return refuse(e, "The name is too long");
     ed_full_path(e, path, full);
     if (!script) {
@@ -398,7 +398,7 @@ bool ed_open_project(Editor *e, const char *folder) {
     remember(e);
     ed_save_settings(e);
     char title[NAME_BYTES + 8];
-    snprintf(title, sizeof title, "%s - QGE", e->name);
+    ed_text(title, sizeof title, "%s - QGE", e->name);
     plat_set_title(title);
     ed_remember_tabs(e);
     if (!e->tab_count) ed_open_file(e, "main.lua", 0);

@@ -183,6 +183,7 @@ struct Editor {
 // ---- editor.c ----
 bool  ed_fail(const char *what, const char *why);
 void  ed_copy(char *dst, size_t cap, const char *src);     // cut to fit, at a whole character
+void  ed_text(char *dst, size_t cap, const char *format, ...) __attribute__((format(printf, 3, 4)));                 // snprintf, where cutting is meant
 void  ed_say(Editor *e, Say kind, const char *format, ...) __attribute__((format(printf, 3, 4)));   // in the list below
 void  ed_status(Editor *e, Say kind, const char *text);    // for a few seconds, in the last line
 void  ed_screen(Editor *e, Screen screen);

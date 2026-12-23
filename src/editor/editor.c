@@ -11,8 +11,15 @@ enum { FONT_ROOM = 24 << 20 };
 static char error_text[400];
 const char *editor_error(void) { return error_text; }
 bool ed_fail(const char *what, const char *why) {
-    snprintf(error_text, sizeof error_text, "%s%s%s", what, why && *why ? ": " : "", why ? why : "");
+    ed_text(error_text, sizeof error_text, "%s%s%s", what, why && *why ? ": " : "", why ? why : "");
     return false;
+}
+
+void ed_text(char *dst, size_t cap, const char *format, ...) {
+    va_list list;
+    va_start(list, format);
+    vsnprintf(dst, cap, format, list);
+    va_end(list);
 }
 
 void ed_copy(char *dst, size_t cap, const char *src) {
@@ -323,7 +330,7 @@ static void status_bar(Editor *e, Rect r) {
     ui_cut_right(&r, GAP + 6);
     char text[96];
     uint32_t n = e->problem_count;
-    snprintf(text, sizeof text, n == 0 ? "No problems" : n == 1 ? "1 problem" : "%u problems", n);
+    ed_text(text, sizeof text, n == 0 ? "No problems" : n == 1 ? "1 problem" : "%u problems", n);
     Rect count = ui_cut_left(&r, ui_width(FONT_TEXT, 12, text) + 32);
     UiMouse m = ui_mouse(ui_id("problem count"), count);
     if (m.over) ui_fill(count, UI_RAISED, 5);
@@ -340,14 +347,14 @@ static void status_bar(Editor *e, Rect r) {
         const TextDoc *d = &t->doc;
         uint32_t chosen = d->caret > d->anchor ? d->caret - d->anchor : d->anchor - d->caret;
         int used = snprintf(text, sizeof text, "Line %u, column %u", doc_line_of(d, d->caret) + 1, doc_column_of(d, d->caret) + 1);
-        if (chosen) snprintf(text + used, sizeof text - (size_t)used, "  (%u chosen)", chosen);
+        if (chosen) ed_text(text + used, sizeof text - (size_t)used, "  (%u chosen)", chosen);
         ui_text_font(ui_cut_right(&r, 200), FONT_TEXT, 12, text, UI_DIM, UI_RIGHT);
         if (e->code_size != 13) {
-            snprintf(text, sizeof text, "%.0f%%", (double)(e->code_size / 13 * 100));
+            ed_text(text, sizeof text, "%.0f%%", (double)(e->code_size / 13 * 100));
             ui_text_font(ui_cut_right(&r, 50), FONT_TEXT, 12, text, UI_DIM, UI_RIGHT);
         }
     } else if (e->screen == SCREEN_GAME && e->play.started) {
-        snprintf(text, sizeof text, "%d x %d   Tick %u", e->play.width, e->play.height, e->play.tick);
+        ed_text(text, sizeof text, "%d x %d   Tick %u", e->play.width, e->play.height, e->play.tick);
         ui_text_font(ui_cut_right(&r, 200), FONT_TEXT, 12, text, UI_DIM, UI_RIGHT);
     }
     if (e->status_for > 0)
@@ -378,7 +385,7 @@ static void message_rows(Editor *e, Rect r) {
         ui_icon(ui_cut_left(&row, 26), icon, 13, color);
         if (m->times > 1) {
             char times[16];
-            snprintf(times, sizeof times, "%u times", m->times);
+            ed_text(times, sizeof times, "%u times", m->times);
             ui_text_font(ui_cut_right(&row, 70), FONT_TEXT, 12, times, UI_FAINT, UI_RIGHT);
         }
         ui_text(row, m->text, m->kind == SAY_BAD ? UI_RGB(0xF0A39F) : m->kind == SAY_NOTE ? UI_DIM : UI_TEXT, UI_LEFT);
@@ -398,8 +405,8 @@ static void problem_rows(Editor *e, Rect r) {
         ui_pop();
         if (m.over) ui_fill(row, ui_fade(UI_HOVER, 0.6f), 4), ui_set_cursor(UI_CURSOR_HAND);
         char where[NAME_BYTES + 16];
-        if (p->line) snprintf(where, sizeof where, "%s, line %u", p->path, p->line);
-        else snprintf(where, sizeof where, "%s", p->path);
+        if (p->line) ed_text(where, sizeof where, "%s, line %u", p->path, p->line);
+        else ed_text(where, sizeof where, "%s", p->path);
         ui_icon(ui_cut_left(&row, 26), p->from == FROM_GAME ? ICON_GAMEPAD_2 : ICON_CIRCLE_ALERT, 14, UI_RED);
         ui_text(ui_cut_left(&row, fminf(170, row.w * 0.4f)), where, UI_DIM, UI_LEFT);
         ui_text(row, p->text, UI_TEXT, UI_LEFT);
@@ -421,7 +428,7 @@ static void bottom_dock(Editor *e, Rect r) {
     ui_cut_left(&head, 4);
     head.y += 4, head.h -= 6;
     if (ui_tab(ui_cut_left(&head, 104), ICON_TERMINAL, "Messages", !e->show_problems)) e->show_problems = false;
-    snprintf(problems, sizeof problems, e->problem_count ? "Problems (%u)" : "Problems", e->problem_count);
+    ed_text(problems, sizeof problems, e->problem_count ? "Problems (%u)" : "Problems", e->problem_count);
     ui_cut_left(&head, 2);
     if (ui_tab(ui_cut_left(&head, 124), ICON_CIRCLE_ALERT, problems, e->show_problems)) e->show_problems = true;
     ui_pop();
@@ -518,8 +525,8 @@ static void palette(Editor *e) {
         char text[80];
         const Tab *t = ed_tab(e);
         uint32_t number = 0;
-        if (sscanf(e->palette_text + 1, "%u", &number) == 1 && t) snprintf(text, sizeof text, "Enter goes to line %u", number > t->doc.line_count ? t->doc.line_count : number);
-        else snprintf(text, sizeof text, "Type a line from 1 to %u", t ? t->doc.line_count : 1);
+        if (sscanf(e->palette_text + 1, "%u", &number) == 1 && t) ed_text(text, sizeof text, "Enter goes to line %u", number > t->doc.line_count ? t->doc.line_count : number);
+        else ed_text(text, sizeof text, "Type a line from 1 to %u", t ? t->doc.line_count : 1);
         ui_text((Rect){r.x + 10, r.y, r.w - 10, 26}, text, UI_DIM, UI_LEFT);
         if (ed_pressed(e, UK_ENTER)) {
             if (number && t) ed_open_file(e, t->path, number), ed_screen(e, SCREEN_CODE);
@@ -551,7 +558,7 @@ static void palette(Editor *e) {
             ui_text(row, name, UI_TEXT, UI_LEFT);
             if (name != f->path) {
                 char in[PATH_IN];
-                snprintf(in, sizeof in, "%.*s", (int)(name - f->path - 1), f->path);
+                ed_text(in, sizeof in, "%.*s", (int)(name - f->path - 1), f->path);
                 ui_cut_left(&row, ui_width(FONT_TEXT, UI_SIZE, name) + 12);
                 ui_text(row, in, UI_FAINT, UI_LEFT);
             }
@@ -624,7 +631,7 @@ static void unsaved_dialog(Editor *e) {
         for (int i = 0; i < e->tab_count; i++)
             if (ed_tab_changed(&e->tabs[i]) && (!one || i == e->tab)) ok &= ed_save_tab(e, &e->tabs[i]);
         if (ok) end_dialog(e), then(e);
-        else snprintf(e->ask_error, sizeof e->ask_error, "Not everything could be saved. The files say why.");
+        else ed_text(e->ask_error, sizeof e->ask_error, "Not everything could be saved. The files say why.");
     } else if (drop) {
         for (int i = 0; i < e->tab_count; i++)
             if (!one || i == e->tab) ed_drop_draft(e, &e->tabs[i]);
@@ -662,7 +669,7 @@ static void delete_dialog(Editor *e) {
     char text[PATH_IN + 80];
     if (!ui_dialog("Delete this?", 440, 172, &r)) return;
     Rect buttons = ui_cut_bottom(&r, 30);
-    snprintf(text, sizeof text, "%s goes to the recycle bin, where you can get it back.", e->ask_path);
+    ed_text(text, sizeof text, "%s goes to the recycle bin, where you can get it back.", e->ask_path);
     ui_paragraph(ui_cut_top(&r, 44), text, UI_DIM);
     if (e->ask_error[0]) ui_text_font(r, FONT_TEXT, 12, e->ask_error, UI_RED, UI_LEFT);
     bool yes = ui_button_main(ui_cut_right(&buttons, 92), "Delete") || ui_key(UK_ENTER, 0);
@@ -676,15 +683,15 @@ static void keys_dialog(Editor *e) {
     typedef struct { const char *title, *extra[7][2]; Command commands[13]; } Group;                // COMMAND_COUNT ends a list
     static const Group GROUPS[] = {
         {"FILES", {{NULL}}, {DO_FILES, DO_SAVE, DO_SAVE_ALL, DO_CLOSE_TAB, DO_NEXT_TAB, DO_LAST_TAB, DO_NEW_SCRIPT, DO_NEW_PROJECT, DO_OPEN_PROJECT, COMMAND_COUNT}},
-        {"WINDOW", {{NULL}}, {DO_SCENE, DO_PAPER, DO_CODE, DO_GAME, DO_BOTTOM, DO_COMMANDS, DO_KEYS, DO_QUIT, COMMAND_COUNT}},
+        {"WINDOW", {{NULL}}, {DO_SCENE, DO_PAPER, DO_CODE, DO_GAME, DO_BOTTOM, DO_LARGER, DO_SMALLER, DO_USUAL_SIZE, DO_COMMANDS, DO_KEYS, DO_QUIT, COMMAND_COUNT}},
         {"PLAYING", {{"Paused: one tick back, or on", "Left, Right"}, {"Paused: a second", "Shift+Left, Right"}, {NULL}},
          {DO_PLAY, DO_PAUSE, DO_STEP, DO_STOP, DO_RESTART, DO_SLOWER, DO_FASTER, DO_BIG_PICTURE, COMMAND_COUNT}},
         {"WRITING", {{"Complete a word", "Ctrl+Space"}, {"Undo, redo", "Ctrl+Z, Ctrl+Y"}, {"Double a line", "Ctrl+D"}, {"Move lines", "Alt+Up, Alt+Down"}, {"Indent, and back", "Tab, Shift+Tab"}, {NULL}},
-         {DO_FIND, DO_REPLACE, DO_GO_TO_LINE, DO_COMMENT, DO_LARGER, DO_SMALLER, DO_USUAL_SIZE, COMMAND_COUNT}},
+         {DO_FIND, DO_REPLACE, DO_GO_TO_LINE, DO_COMMENT, COMMAND_COUNT}},
     };
     enum { ROW = 22, TITLE = 24, BREAK = 2 };              // the second column starts with group 2
     Rect r, columns[2];
-    if (!ui_dialog("Keys", 780, 622, &r)) return;
+    if (!ui_dialog("Keys", 780, 636, &r)) return;
     Rect buttons = ui_cut_bottom(&r, 30);
     columns[0] = ui_cut_left(&r, (r.w - 40) * 0.5f);
     ui_cut_left(&r, 40);
@@ -717,12 +724,12 @@ static void dialogs(Editor *e) {
     case ASK_KEYS: keys_dialog(e); break;
     case ASK_DELETE: delete_dialog(e); break;
     case ASK_CREATE:
-        if (e->ask_path[0]) snprintf(text, sizeof text, "In the folder %s", e->ask_path);
-        else snprintf(text, sizeof text, e->ask_kind ? "In the project's folder" : "Other scripts load it with require \"name\"");
+        if (e->ask_path[0]) ed_text(text, sizeof text, "In the folder %s", e->ask_path);
+        else ed_text(text, sizeof text, e->ask_kind ? "In the project's folder" : "Other scripts load it with require \"name\"");
         name_dialog(e, e->ask_kind ? "New folder" : "New script", text, "Create", ed_create);
         break;
     case ASK_RENAME:
-        snprintf(text, sizeof text, "New name for %s", ed_file_name(e->ask_path));
+        ed_text(text, sizeof text, "New name for %s", ed_file_name(e->ask_path));
         name_dialog(e, "Rename", text, "Rename", ed_rename);
         break;
     }

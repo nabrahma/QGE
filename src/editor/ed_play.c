@@ -17,7 +17,7 @@ static void on_log(const char *text) {
 
 void ed_time_text(uint32_t tick, char *out, size_t cap) {
     uint32_t tenths = tick / 6;
-    snprintf(out, cap, "%u:%02u.%u", tenths / 600, tenths / 10 % 60, tenths % 10);
+    ed_text(out, cap, "%u:%02u.%u", tenths / 600, tenths / 10 % 60, tenths % 10);
 }
 
 bool ed_play_init(Editor *e) {
@@ -368,7 +368,7 @@ static void track(Editor *e, Rect r) {
     for (uint32_t t = (first + step - 1) / step * step; t <= first + span; t += step) {
         char text[16];
         float x = r.x + (float)(t - first) * per_tick;
-        snprintf(text, sizeof text, "%u:%02u", t / SIM_HZ / 60, t / SIM_HZ % 60);
+        ed_text(text, sizeof text, "%u:%02u", t / SIM_HZ / 60, t / SIM_HZ % 60);
         ui_fill((Rect){x, y + 9, 1, 4}, UI_LINE, 0);
         if (x + 30 < r.x + r.w) ui_text_font((Rect){x + 4, y + 8, 40, 14}, FONT_TEXT, 10.5f, text, UI_FAINT, UI_LEFT);
     }
@@ -409,7 +409,7 @@ static void time_panel(Editor *e, Rect r) {
     ed_time_text(p->end, end, sizeof end);
     ui_text_font(ui_cut_left(&row, 58), FONT_CODE, 13, now, p->tick < p->end ? UI_ACCENT : UI_TEXT, UI_LEFT);
     if (p->tick < p->end) {
-        snprintf(text, sizeof text, "of %s", end);
+        ed_text(text, sizeof text, "of %s", end);
         ui_text_font(ui_cut_left(&row, 72), FONT_CODE, 12, text, UI_FAINT, UI_LEFT);
     }
     Rect speed = {row.x + row.w - 5 * 38 - 34, row.y, 5 * 38 + 34, row.h};
@@ -487,7 +487,6 @@ void ed_game_preview(Editor *e, Rect r) {
         place_picture(e, (Rect){r.x, r.y, r.w, r.h - 30});
         UiMouse m = ui_mouse(ui_id("picture"), p->shown);
         if (m.over) ui_set_cursor(UI_CURSOR_HAND), ui_frame(p->shown, UI_ACCENT, ROUND, 2);
-        ui_tip(ui_id("picture"), p->shown, "Show it large (F4)");
         if (m.clicked) ed_screen(e, SCREEN_GAME);
     } else {
         ui_fill((Rect){r.x, r.y, r.w, r.h - 24}, UI_PANEL, ROUND);
@@ -496,7 +495,7 @@ void ed_game_preview(Editor *e, Rect r) {
     ed_time_text(p->tick, time, sizeof time);
     const char *what = !p->started ? "Waiting" : p->broken ? "Stopped" : p->paused ? "Paused" : "Playing";
     uint32_t color = !p->started || p->broken ? UI_RED : p->paused ? UI_ACCENT : UI_GREEN;
-    snprintf(text, sizeof text, "%s  %s", what, time);
+    ed_text(text, sizeof text, "%s  %s", what, time);
     ui_fill(ui_middle(ui_cut_left(&line, 10), 8, 8), color, 4);
     ui_cut_left(&line, 8);
     if (ed_tool(ui_cut_right(&line, 26), ICON_MAXIMIZE_2, "Show the game (F4)", false, true)) ed_screen(e, SCREEN_GAME);
@@ -647,7 +646,7 @@ void ed_state_dock(Editor *e, Rect r) {
         char many[32];
         const char *text = row->value;
         uint32_t color = text[0] == '"' ? UI_RGB(0x8CC98F) : text[0] == 't' || text[0] == 'f' ? UI_RGB(0xC99AE0) : UI_RGB(0x7FB4F0);
-        if (!text[0]) snprintf(many, sizeof many, row->children == 1 ? "1 entry" : "%u entries", row->children), text = many, color = UI_FAINT;
+        if (!text[0]) ed_text(many, sizeof many, row->children == 1 ? "1 entry" : "%u entries", row->children), text = many, color = UI_FAINT;
         ui_text_font(value, FONT_CODE, 12, text, color, UI_LEFT);
         if (m.over && row->value[0]) ui_tip(row->path, line, row->value);
     }

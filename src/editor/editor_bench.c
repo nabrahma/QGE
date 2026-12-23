@@ -15,11 +15,11 @@ TEST(editor_bench_frame) {
     Robot *r = &robot;
     char home[ED_PATH];
     CHECK(plat_init(PLAT_NULL, "editor_bench", 2560, 1440, true));
-    snprintf(home, sizeof home, "%seditor_bench/", plat_exe_folder());
+    ed_join(home, sizeof home, plat_exe_folder(), "editor_bench/", "");
     CHECK(plat_make_folder(home));
     Editor *e = editor_open(GPU_NULL, NULL, home);
     char folder[ED_PATH];
-    snprintf(folder, sizeof folder, "%stemplates/desk", plat_exe_folder());
+    ed_join(folder, sizeof folder, plat_exe_folder(), "templates/desk", "");
     CHECK(e && editor_project(e, folder));                 // it is only looked at, never saved
     if (!e || !e->has_project) return;
     robot_start(r, e, 2560, 1440, 1.5f);
@@ -43,7 +43,7 @@ TEST(editor_bench_frame) {
     char draft[ED_PATH];
     if (ed_tab(e)) ed_drop_draft(e, ed_tab(e));
     editor_close(e);
-    snprintf(draft, sizeof draft, "%seditor.txt", home);
+    ed_join(draft, sizeof draft, home, "editor.txt", "");
     plat_delete(draft);
     plat_delete(home);
     plat_shutdown();
