@@ -111,7 +111,7 @@ static bool says(const Script *s, const char *part) {
     if (!ok) printf("  expected: %s\n  got: %s\n", part, script_error(s));
     return ok;
 }
-static const ScriptInput NO_INPUT = {0, 0, false};
+static const ScriptInput NO_INPUT = {0};
 static bool tick(Script *s) { return script_tick(s, &NO_INPUT) && script_commit(s); }
 static bool tick_fails(Script *s, const char *message) {   // and is undone completely
     uint64_t before[2], after[2];
@@ -222,7 +222,7 @@ static const char KIT_GAME[] =
 
 static ScriptInput kit_input(uint32_t t) {
     uint32_t h = t * 2654435761u;
-    return (ScriptInput){(int32_t)(h % 30720), (int32_t)(h >> 8) % 17280, h % 7 == 0};
+    return (ScriptInput){.x = (int32_t)(h % 30720), .y = (int32_t)(h >> 8) % 17280, .pressed = h % 7 == 0};
 }
 
 TEST(script_kit_golden_hash) {   // group 1
@@ -290,8 +290,8 @@ TEST(script_reload_keeps_state) {   // group 3
     CHECK_EQ(state_hash(h->s), before);
 
     // A default that cannot be saved is refused before it reaches the state.
-    CHECK(!load(h->s, RULES("n = 0, speed = 0.5", "", "")));
-    CHECK(says(h->s, "new_state().speed is not a whole number"));
+    CHECK(!load(h->s, RULES("n = 0, speed = 0 / 0", "", "")));
+    CHECK(says(h->s, "new_state().speed is not a number"));
     CHECK(!load(h->s, RULES("n = 0, text = string.rep('x', 262120)", "", "")));   // fits alone, but not on top of the state
     CHECK(says(h->s, "larger than 256 KiB"));
     CHECK_EQ(state_hash(h->s), before);
@@ -353,12 +353,13 @@ TEST(script_failed_tick_is_undone) {   // group 5
 
 TEST(script_state_accepts_what_can_be_saved) {   // group 6
     static const char *const bad[][2] = {
-        {GAME("state.n = 1 / 3"), "state.n is not a whole number"},
+        {GAME("state.n = 0 / 0"), "state.n is not a number"},
+        {GAME("state.n = -1 / 0"), "state.n is endless"},
         {GAME("state.f = function() end"), "state.f is a function"},
         {GAME("state.t = {} state.u = state.t"), "state.u is the same table"},
         {GAME("state.me = state"), "state.me is the same table"},
         {GAME("state[1.5] = 1"), "table keys must be"},
-        {GAME("state.list = { 1, { deep = { 1, 2, 2.5 } } }"), "state.list[2].deep[3] is not a whole number"},
+        {GAME("state.list = { 1, { deep = { 1, 2, 1 / 0 } } }"), "state.list[2].deep[3] is endless"},
         {GAME("state.s = string.rep('x', 100000) state.s2 = state.s state.s3 = state.s"), "state.s3 does not fit"},
         {GAME("local t = state for i = 1, 40 do t.t = {} t = t.t end"), "nested too deeply"},
     };
@@ -370,12 +371,12 @@ TEST(script_state_accepts_what_can_be_saved) {   // group 6
     }
     // Every kind of value survives, with the limits of 64-bit numbers and any bytes in a text.
     static uint8_t save[4096];
-    CHECK(load(h->s, GAME("state.a = { [-5] = true, [0] = false, x = math.mininteger, y = math.maxinteger, z = '\\0\\255\\n', e = {}, [''] = '' }")));
+    CHECK(load(h->s, GAME("state.a = { [-5] = true, [0] = false, x = math.mininteger, y = math.maxinteger, z = '\\0\\255\\n', e = {}, [''] = '', half = 0.5, third = 1 / 3, tiny = -5e-324, most = 1.7976931348623157e308, zero = -0.0 }")));
     CHECK(tick(h->s));
     size_t bytes = script_save(h->s, save, sizeof save);
     CHECK(bytes && script_save(h->s, save, bytes - 1) == 0);
     CHECK(load(h->s, GAME("local a = state.a if not (a[-5] == true and a[0] == false and a.x == math.mininteger and a.y == math.maxinteger and "
-                          "a.z == '\\0\\255\\n' and #a.e == 0 and a[''] == '') then error('lost something') end")));
+                          "a.z == '\\0\\255\\n' and #a.e == 0 and a[''] == '' and a.half == 0.5 and a.third == 1 / 3 and a.tiny == -5e-324 and a.most == 1.7976931348623157e308 and 1 / a.zero < 0) then error('lost something') end")));
     CHECK(script_restore(h->s, save, bytes) && tick(h->s));
     host_free(h);
 }
@@ -541,20 +542,20 @@ TEST(script_reloads_leave_nothing_behind) {   // group 11
 }
 
 // ---- a small world for the hidden state test: the script, and the desk as far as the recorder knows it ----
-typedef struct { Host *host; const GameFiles *files; DocSet docs; char error[1024]; } World;
+typedef struct { Host *host; const GameFiles *files; DocSet docs; char error[1024]; } Toy;
 
 static bool world_reload(void *state) {
-    World *w = state;
+    Toy *w = state;
     return script_load(w->host->s, w->files->files, w->files->count, &w->docs);
 }
-static void world_init(void *state, uint64_t seed) {
-    World *w = state;
+static void toy_init(void *state, uint64_t seed) {
+    Toy *w = state;
     memset(&w->host->rec.desk, 0, sizeof w->host->rec.desk);
     script_seed(w->host->s, seed);
     if (!world_reload(w) || !script_start(w->host->s)) printf("  %s\n", script_error(w->host->s));
 }
 // Stamps a paper that is there, in one of its regions or beside them, so any game can be played without knowing its rules.
-static bool world_stamp(World *w, const InputFrame *in) {
+static bool world_stamp(Toy *w, const InputFrame *in) {
     const Desk *desk = &w->host->rec.desk;
     if (desk->count == 0) return true;
     uint32_t paper = (uint16_t)in->cursor_x % desk->count;
@@ -571,32 +572,32 @@ static bool world_stamp(World *w, const InputFrame *in) {
     }
     return !stamp.doc || script_stamp(w->host->s, &stamp);
 }
-static bool world_step(void *state, const InputFrame *in) {
-    World *w = state;
+static bool toy_step(void *state, const InputFrame *in) {
+    Toy *w = state;
     Script *s = w->host->s;
     Desk before = w->host->rec.desk;
-    ScriptInput input = {in->cursor_x / 16, in->cursor_y / 16, (in->buttons & BUTTON_LEFT) != 0};
+    ScriptInput input = {.x = in->cursor_x / 16, .y = in->cursor_y / 16, .pressed = (in->buttons & BUTTON_LEFT) != 0};
     if ((!(in->buttons & BUTTON_RIGHT) || world_stamp(w, in)) && script_tick(s, &input) && script_commit(s) && script_draw(s)) return true;
     snprintf(w->error, sizeof w->error, "%s", script_error(s));
     script_rollback(s);
     w->host->rec.desk = before;
     return false;
 }
-static size_t world_save(void *state, void *dst, size_t cap) {
-    World *w = state;
+static size_t toy_save(void *state, void *dst, size_t cap) {
+    Toy *w = state;
     if (cap < sizeof(Desk)) return 0;
     memcpy(dst, &w->host->rec.desk, sizeof(Desk));
     size_t bytes = script_save(w->host->s, (uint8_t *)dst + sizeof(Desk), cap - sizeof(Desk));
     return bytes ? bytes + sizeof(Desk) : 0;
 }
-static bool world_load(void *state, const void *src, size_t len) {
-    World *w = state;
+static bool toy_load(void *state, const void *src, size_t len) {
+    Toy *w = state;
     if (len < sizeof(Desk) || !script_restore(w->host->s, (const uint8_t *)src + sizeof(Desk), len - sizeof(Desk))) return false;
     memcpy(&w->host->rec.desk, src, sizeof(Desk));
     return true;
 }
-static uint32_t world_sections(void *state, SimSection out[SIM_MAX_SECTIONS]) {
-    World *w = state;
+static uint32_t toy_sections(void *state, SimSection out[SIM_MAX_SECTIONS]) {
+    Toy *w = state;
     const Desk *desk = &w->host->rec.desk;
     uint64_t hash = hash_bytes(desk->calls, &desk->next_id, sizeof desk->next_id);
     for (uint32_t i = 0; i < desk->count; i++) hash = hash_bytes(hash, &desk->papers[i].id, sizeof desk->papers[i].id);
@@ -610,11 +611,11 @@ static uint32_t world_sections(void *state, SimSection out[SIM_MAX_SECTIONS]) {
 static char hidden_state_error[2048];   // when a tick failed
 static bool hidden_state_test(const GameFiles *files, uint32_t ticks, uint32_t every, char *why, size_t why_bytes) {
     static uint8_t buffer[SCRIPT_STATE_CAP + sizeof(Desk)];
-    static World worlds[2];
+    static Toy worlds[2];
     SimRules rules[2];
     for (int i = 0; i < 2; i++) {
-        worlds[i] = (World){.host = host_new(1), .files = files};
-        rules[i] = (SimRules){&worlds[i], world_init, world_step, world_save, world_load, world_sections};
+        worlds[i] = (Toy){.host = host_new(1), .files = files};
+        rules[i] = (SimRules){&worlds[i], toy_init, toy_step, toy_save, toy_load, toy_sections};
     }
     InputFrame *inputs = calloc(ticks, sizeof *inputs);
     Pcg32 r;
@@ -685,12 +686,24 @@ typedef struct { char name[32]; ApiArgument arguments[8]; int count; bool draws,
 typedef struct { char owner[32], name[32], type[32]; bool optional; } ApiField;
 typedef struct { ApiEntry functions[32]; ApiField fields[64]; int function_count, field_count; } ApiFile;
 
+// Here: the functions of a desk, which take only texts and whole numbers. script_room_api_matches_contract has the others.
+static bool of_the_desk(const char *name) {
+    static const char *const DESK[] = {"add_paper", "slide_paper", "remove_paper", "set_text", "random", "play", "log", "draw_text", "draw_rect"};
+    for (size_t i = 0; i < sizeof DESK / sizeof *DESK; i++)
+        if (strcmp(name, DESK[i]) == 0) return true;
+    return false;
+}
+
 static void api_parse(ApiFile *api, char *text) {
     ApiEntry next = {0};
     char owner[32] = "";
     memset(api, 0, sizeof *api);
     for (char *line = strtok(text, "\n"); line; line = strtok(NULL, "\n")) {
         char name[32] = "", type[32] = "";
+        if (strncmp(line, "function ", 9) == 0 && (sscanf(line, "function qge.%31[a-z_](", name) != 1 || !of_the_desk(name))) {
+            next = (ApiEntry){0};
+            continue;
+        }
         if (strstr(line, "Only inside on_draw")) next.draws = true;
         if (strncmp(line, "---@return", 10) == 0) next.returns = true;
         if (sscanf(line, "---@class %31s", owner) == 1) continue;
@@ -698,9 +711,9 @@ static void api_parse(ApiFile *api, char *text) {
             ApiArgument *a = &next.arguments[next.count++];
             a->optional = strchr(name, '?') != NULL;
             a->is_text = strcmp(type, "string") == 0;
-            CHECK(a->is_text || strcmp(type, "integer") == 0);
             snprintf(a->name, sizeof a->name, "%.*s", (int)strcspn(name, "?"), name);
         } else if (sscanf(line, "---@field %31s %31s", name, type) == 2) {
+            if (strcmp(type, "number") == 0 || (strcmp(owner, "Input") != 0 && strcmp(owner, "Stamp") != 0)) continue;    // only in a room
             ApiField *f = &api->fields[api->field_count++];
             snprintf(f->owner, sizeof f->owner, "%s", owner);
             snprintf(f->name, sizeof f->name, "%s", name);
@@ -742,14 +755,7 @@ TEST(script_api_matches_contract) {
     char *text = read_file("api/qge.lua", &bytes);
     api_parse(&api, text);
     free(text);
-    CHECK(api.function_count >= 9);
-    uint32_t in_c = 0;
-    for (; script_api_name(in_c); in_c++) {
-        bool documented = false;
-        for (int i = 0; i < api.function_count; i++) documented |= strcmp(api.functions[i].name, script_api_name(in_c)) == 0;
-        if (!documented) { printf("  qge.%s is not in api/qge.lua\n", script_api_name(in_c)); CHECK(documented); }
-    }
-    CHECK_EQ(in_c, api.function_count);
+    CHECK_EQ(api.function_count, 9);
 
     Host *h = host_new(1);
     char message[96];
@@ -1126,11 +1132,11 @@ TEST(script_timings) {
     enum { N = 20000 };
     static double us[N];
     static GameFiles files;
-    static World world;
+    static Toy world;
     game_files_read(&files, "game");
-    world = (World){.host = host_new(1), .files = &files};
+    world = (Toy){.host = host_new(1), .files = &files};
     Script *s = world.host->s;
-    world_init(&world, 1);
+    toy_init(&world, 1);
     uint64_t random, state;
     for (int i = 0; i < N; i++) {
         ScriptInput in = kit_input((uint32_t)i);

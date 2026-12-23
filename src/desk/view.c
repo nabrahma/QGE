@@ -23,7 +23,7 @@ typedef struct {
     TextMode  mode;
 } Target;
 
-typedef struct { float x, y; uint16_t angle; } Place;      // canvas units
+typedef struct { float x, y; uint16_t angle; } PaperPlace;      // canvas units
 
 static float to_px(float canvas, float scale, float offset) { return canvas * scale + offset; }
 
@@ -35,14 +35,14 @@ static bool in_reach(const Target *t, float px, float py, float radius) {
 static float half_diagonal(float w, float h) { return (w + h) * 0.5f; }   // never too small, and no square root
 
 // Local paper coordinates to pixels, for leaving out what cannot be seen.
-static void local_to_px(const Target *t, const Place *at, const DocDef *doc, float x, float y, float *px, float *py) {
+static void local_to_px(const Target *t, const PaperPlace *at, const DocDef *doc, float x, float y, float *px, float *py) {
     float s = (float)sin_q15(at->angle) / 32768, c = (float)cos_q15(at->angle) / 32768;
     float dx = x - (float)doc->w * 0.5f, dy = y - (float)doc->h * 0.5f;
     *px = to_px(at->x + dx * c - dy * s, t->view.scale, t->view.x);
     *py = to_px(at->y + dx * s + dy * c, t->view.scale, t->view.y);
 }
 
-static void draw_line(const Target *t, uint16_t xform, uint16_t clip, const Place *at, const DocDef *doc, const char *text,
+static void draw_line(const Target *t, uint16_t xform, uint16_t clip, const PaperPlace *at, const DocDef *doc, const char *text,
                       const DocItem *it, uint32_t color) {
     const TextRun *run = text_layout(text, (float)it->size, (float)it->w);
     if (!run) return;
@@ -52,7 +52,7 @@ static void draw_line(const Target *t, uint16_t xform, uint16_t clip, const Plac
         text_draw(t->list, run, (float)it->x, (float)it->y, color, xform, clip, t->mode);
 }
 
-static void draw_stamp(const Target *t, uint16_t clip, const Place *at, const DocDef *doc, const StampRec *stamp) {
+static void draw_stamp(const Target *t, uint16_t clip, const PaperPlace *at, const DocDef *doc, const StampRec *stamp) {
     float px, py;
     local_to_px(t, at, doc, (float)stamp->x / STAMP_ONE, (float)stamp->y / STAMP_ONE, &px, &py);
     if (!in_reach(t, px, py, half_diagonal(STAMP_W, STAMP_H) * t->view.scale)) return;
@@ -76,7 +76,7 @@ static void draw_stamp(const Target *t, uint16_t clip, const Place *at, const Do
     }
 }
 
-static void draw_paper(const Session *s, const Target *t, const Paper *p, const Place *at, bool lifted) {
+static void draw_paper(const Session *s, const Target *t, const Paper *p, const PaperPlace *at, bool lifted) {
     const DocDef *doc = desk_doc(&s->docs, p->doc);
     float w = (float)doc->w, h = (float)doc->h, scale = t->view.scale;
     float px = to_px(at->x, scale, t->view.x), py = to_px(at->y, scale, t->view.y);
@@ -177,18 +177,18 @@ static void draw_error(const Session *s, const Target *t) {
 
 static float between(int32_t a, int32_t b, float t) { return ((float)a + (float)(b - a) * t) / POS_ONE; }
 
-static Place place(const Session *s, uint32_t index, float alpha, int32_t cursor_x, int32_t cursor_y) {
+static PaperPlace place(const Session *s, uint32_t index, float alpha, int32_t cursor_x, int32_t cursor_y) {
     const Paper *now = &s->desk.papers[index], *old = now;
     if (s->desk.held == (int32_t)index && !s->paused) {      // the held paper follows the newest cursor, not the last tick
         float x = (float)(cursor_x + s->desk.grab_x) / POS_ONE, y = (float)(cursor_y + s->desk.grab_y) / POS_ONE;
         x = x < 0 ? 0 : x > CANVAS_W ? CANVAS_W : x;
         y = y < 0 ? 0 : y > CANVAS_H ? CANVAS_H : y;
-        return (Place){x, y, now->angle};
+        return (PaperPlace){x, y, now->angle};
     }
     for (uint32_t i = 0; i < s->before_count; i++)
         if (s->before[i].id == now->id) old = &s->before[i];
     int32_t turned = (int16_t)(now->angle - old->angle);
-    return (Place){between(old->x, now->x, alpha), between(old->y, now->y, alpha), (uint16_t)(old->angle + (int32_t)((float)turned * alpha))};
+    return (PaperPlace){between(old->x, now->x, alpha), between(old->y, now->y, alpha), (uint16_t)(old->angle + (int32_t)((float)turned * alpha))};
 }
 
 void session_draw(Session *s, float alpha, PlatView view, int width, int height, int16_t cursor_x, int16_t cursor_y,
@@ -225,7 +225,7 @@ void session_draw(Session *s, float alpha, PlatView view, int width, int height,
         if (k == 0) draw_desk(s, t, w * 0.5f, h * 0.5f);
         else draw_desk(s, t, t->reach, t->reach);
         for (uint32_t i = 0; i < s->desk.paper_count; i++) {
-            Place at = place(s, i, alpha, cursor_x, cursor_y);
+            PaperPlace at = place(s, i, alpha, cursor_x, cursor_y);
             draw_paper(s, t, &s->desk.papers[i], &at, s->desk.held == (int32_t)i);
         }
     }

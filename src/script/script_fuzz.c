@@ -39,7 +39,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     static Script *s;
     static uint8_t again[SCRIPT_STATE_CAP];
     if (!s) {
-        ScriptHost host = {NULL, add_paper, slide_paper, remove_paper, set_text, one_text, one_text, draw_text, draw_rect, NULL};
+        ScriptHost host = {.add_paper = add_paper, .slide_paper = slide_paper, .remove_paper = remove_paper, .set_text = set_text, .play = one_text, .log = one_text, .draw_text = draw_text, .draw_rect = draw_rect};
         s = script_create(malloc(SCRIPT_MEMORY), SCRIPT_MEMORY, 1, &host);
         ScriptFile file = {"main.lua", GAME, sizeof GAME - 1};
         expect(s && script_load(s, &file, 1, NULL) && script_start(s), "the game starts");
@@ -53,7 +53,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     }
     expect(script_save(s, again, sizeof again) == size && memcmp(again, data, size) == 0, "a save that loads is saved as the same bytes");
     script_draw(s);
-    if (!script_tick(s, &(ScriptInput){1, 2, true}) || !script_commit(s)) {
+    if (!script_tick(s, &(ScriptInput){.x = 1, .y = 2, .pressed = true}) || !script_commit(s)) {
         expect(script_error(s)[0] != 0, "a failure has a message");
         script_rollback(s);
         expect(script_save(s, again, sizeof again) == size && memcmp(again, data, size) == 0, "a rollback gives the save back");

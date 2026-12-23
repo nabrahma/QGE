@@ -1,0 +1,119 @@
+qge scene 1
+
+# By night, smaller.
+[scene]
+sun = 0.12 0.16 0.3
+sky = 0.05 0.06 0.1
+ground = 0.03 0.03 0.04
+background = #07070b
+fog = #0a0c16c0
+fog_start = 20
+fog_end = 45
+bloom = 0.35
+vignette = 0.4
+camera_follow = Zoe
+camera_distance = 17
+camera_turn = 45
+
+[thing]
+id = 1
+name = Zoe
+kind = hero
+at = 0 0 0
+lamp = #c8d8ff
+lamp_range = 5
+lamp_power = 2
+
+[thing]
+name = floor
+model = box
+at = 0 -0.1 0
+scale = 30 0.1 20
+tint = #5c6068
+shape = none
+
+[thing]
+at = 0 0 -10
+model = box
+scale = 31 2.5 1
+tint = #6b6470
+shape = box
+solid = yes
+fixed = yes
+
+[thing]
+at = 0 0 10
+model = box
+scale = 31 2.5 1
+tint = #6b6470
+shape = box
+solid = yes
+fixed = yes
+
+[thing]
+at = -15 0 0
+model = box
+scale = 1 2.5 20
+tint = #6b6470
+shape = box
+solid = yes
+fixed = yes
+
+[thing]
+at = 15 0 0
+model = box
+scale = 1 2.5 20
+tint = #6b6470
+shape = box
+solid = yes
+fixed = yes
+
+[thing]
+at = -5 0 0
+model = box
+scale = 3 2.5 1
+tint = #6b6470
+shape = box
+solid = yes
+fixed = yes
+turn = 30
+
+[thing]
+at = 5 0 2
+model = box
+scale = 3 2.5 1
+tint = #6b6470
+shape = box
+solid = yes
+fixed = yes
+turn = -20
+
+[thing]
+at = 0 0 -6
+model = box
+scale = 3 2.5 1
+tint = #6b6470
+shape = box
+solid = yes
+fixed = yes
+turn = 45
+
+[thing]
+kind = torch
+at = -6 0 -5
+
+[thing]
+kind = torch
+at = 6 0 -5
+
+[thing]
+kind = torch
+at = -6 0 6
+
+[thing]
+kind = torch
+at = 6 0 6
+
+[thing]
+kind = torch
+at = 0 0 8

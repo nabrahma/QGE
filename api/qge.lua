@@ -1,6 +1,9 @@
 ---@meta
--- The QGE script API, v0.1. This file is the contract: the engine must match it, and your editor reads it for autocomplete.
--- Positions are whole canvas units on a 1920 x 1080 desk. Angles are whole degrees. Time is in ticks, 60 per second.
+-- The QGE script API, v0.2. This file is the contract: the engine must match it, and your editor reads it for autocomplete.
+-- Time is in ticks, 60 per second.
+-- On the desk, positions are whole canvas units on a 1920 x 1080 desk and angles are whole degrees.
+-- In a room, positions are metres: x is right, z is towards the camera, y is up. A turn is in degrees: 0 looks towards the
+-- camera, 90 to the right. A game has a room when main.lua gives it `kinds` or a `scene`, see Game at the end.
 
 ---@class qge
 qge = {}
@@ -58,10 +61,132 @@ function qge.draw_text(text, x, y, size, color) end
 ---@param color integer
 function qge.draw_rect(x, y, w, h, color) end
 
+---Puts a new thing into the room and returns it. `fields` holds properties and own fields; what is missing comes from the kind. Its on_spawn runs at once, its first on_tick in the next tick.
+---@param kind string a name from game.kinds
+---@param x number
+---@param z number
+---@param fields? table such as { hp = 30, turn = 90, size = { 1, 2, 1 } }
+---@return Thing
+function qge.spawn(kind, x, z, fields) end
+
+---Leaves this room at the end of the tick and opens scenes/<name>.scene. Every thing of this room is then gone, without on_remove. Keep what has to survive in state.
+---@param name string
+function qge.load_scene(name) end
+
+---All things of a kind, the oldest first. Without a kind: everything in the room.
+---@param kind? string
+---@return Thing[]
+function qge.things(kind) end
+
+---The nearest thing of a kind, or nil. Measured from a thing, which is never the answer itself, or from a point: qge.nearest(kind, x, z, within).
+---@overload fun(kind: string, x: number, z: number, within?: number): Thing?
+---@param kind string
+---@param me Thing
+---@param within? number metres; default: everywhere
+---@return Thing?
+function qge.nearest(kind, me, within) end
+
+---Everything that a blow of this thing reaches, the oldest first: { distance = 2, width = 120 } is a swing in front of it, without a width it is all around.
+---Left out are the thing itself, everybody in its own team, and things without a kind, because walls and floors have nobody to feel it. To hit exactly those, say kind = "".
+---@param me Thing
+---@param options? table distance (metres, 1.5), width (degrees, 360), turn (where it looks), x, z (where it stands), kind, team (only this one, also its own)
+---@return Thing[]
+function qge.hit(me, options) end
+
+---The first thing on a straight way: thing, distance, x, z where it was met, and nx, nz, which point away from it. Nothing when the way is free. Only solid things count, but no low walls; with a kind, everything of that kind counts.
+---@param x number
+---@param z number
+---@param to_x number
+---@param to_z number
+---@param options? table radius (metres, 0), kind, except (a thing), walls (true: only walls, low ones too)
+---@return Thing? thing
+---@return number distance
+---@return number x
+---@return number z
+---@return number nx
+---@return number nz
+function qge.ray(x, z, to_x, to_z, options) end
+
+---The thing with this name in the scene, or nil.
+---@param name string
+---@return Thing?
+function qge.find(name) end
+
+---The settings of the room, to read and to write: qge.room().sun_r = 0. It takes own fields too.
+---@return Room
+function qge.room() end
+
+---The camera goes with this thing. nil: again with the one that the scene names.
+---@param thing? Thing
+function qge.follow(thing) end
+
+---Shakes the camera. It dies out; a weaker one does not end a stronger one.
+---@param metres number 0.1 is a blow, 0.5 an explosion
+---@param ticks integer
+function qge.shake(metres, ticks) end
+
+---Stops everything in the room for a moment, so that a hit is felt. on_tick of main.lua goes on, and no press is lost.
+---@param ticks integer 3 to 6 for a hit
+function qge.freeze(ticks) end
+
+---Lights up the whole picture. It dies out.
+---@param color integer 0xRRGGBBAA, the last two digits say how strongly
+---@param ticks integer
+function qge.flash(color, ticks) end
+
+---A burst of sparks, dust or splinters. Only the picture shows it: the game never sees it again.
+---@param options table at (a thing) or x, z; y (metres, 1); count (12), speed (4), up (3), turn and width (degrees, all around), size (0.08), seconds (0.4), gravity (10), glow (2), color (0xFFB050FF), cover (0 is light, 1 is something solid like dust)
+function qge.sparks(options) end
+
+---Exact for quarter turns, and the same on every computer.
+---@param degrees number
+---@return number
+function qge.sin(degrees) end
+
+---@param degrees number
+---@return number
+function qge.cos(degrees) end
+
+---The turn that looks in this direction, from -180 to 180.
+---@param dx number
+---@param dz number
+---@return number
+function qge.turn_to(dx, dz) end
+
+---The direction of a turn, one metre long.
+---@param turn number
+---@return number dx
+---@return number dz
+function qge.direction(turn) end
+
+---@param n number 0 or more
+---@return number
+function qge.sqrt(n) end
+
 ---@class Input
 ---@field x integer cursor
 ---@field y integer cursor
----@field pressed boolean left button went down on this tick
+---@field pressed boolean left button went down on this tick. For desk games; in a room ask input:pressed("attack")
+---@field move_x number where the player wants to go, from the keys or the left stick. Only in a room. Together with move_z one long at most, and turned with the camera
+---@field move_z number see move_x
+---@field aim_x number the point on the ground under the cursor, or 5 metres ahead in the direction of the right stick. Only in a room
+---@field aim_z number see aim_x
+local input = {}
+
+---True on the tick in which an action began. A press is never lost: not between two ticks, and not while the room is frozen.
+---@param name "attack"|"special"|"dash"|"use"|"first"|"second"|"menu" left and right mouse button, space, E, 1, 2, escape; X, Y, A, B, the shoulder buttons and start on a gamepad
+---@return boolean
+function input:pressed(name) end
+
+---True as long as the action is held.
+---@param name string see input:pressed
+---@return boolean
+function input:down(name) end
+
+---True on the tick in which an action ended.
+---@param name string see input:pressed
+---@return boolean
+function input:released(name) end
 
 ---@class Stamp
 ---@field art "connect"|"refuse"
@@ -72,10 +197,185 @@ function qge.draw_rect(x, y, w, h, color) end
 ---@field x integer position on the document
 ---@field y integer position on the document
 
+-- A thing in the room is what on_tick(me, state, input) of its kind gets as `me`. It is the same value every time, so two of them
+-- can be compared with ==, and it can be kept in state and in own fields. It has:
+--   every property below: reading and writing go straight to the room. A wrong value is an error that says what is allowed;
+--   own fields: any other name, saved with the game. nil until the kind's table or somebody else gives it a value;
+--   the functions below, and what its kind's table holds, so a function hurt(me, n) of a kind is called as other:hurt(n).
+-- A name that is one letter away from a property is an error, not an own field. Colours are 0xRRGGBBAA or "#ff8800".
+-- Three numbers that belong together have one name for each: x, y, z; vx, vy, vz (velocity); sx, sy, sz (scale); width,
+-- height, depth (size). Only a kind's table and the fields of qge.spawn also take them together: size = { 1, 2, 1 }.
+
+---@class Thing
+---@field gone boolean it was removed, or its room was left. Everything else is then an error
+local me = {}
+
+---Walks by this much, sliding along walls. True when nothing was in the way.
+---@param dx number metres; for a speed of 4 metres per second, 4 / 60
+---@param dz number
+---@return boolean
+function me:move(dx, dz) end
+
+---The way to another thing around walls: the direction to walk now, one metre long, and how far it is. Nothing when there is no way.
+---@param other Thing
+---@return number? dx
+---@return number dz
+---@return number distance
+function me:way_to(other) end
+
+---Turns towards a thing, or towards a point: me:look_at(input.aim_x, input.aim_z).
+---@overload fun(self: Thing, x: number, z: number)
+---@param other Thing
+function me:look_at(other) end
+
+---Metres to a thing, or to a point, from middle to middle.
+---@overload fun(self: Thing, x: number, z: number): number
+---@param other Thing
+---@return number
+function me:distance(other) end
+
+---True when no wall is between the two. Low walls hide nobody.
+---@param other Thing
+---@return boolean
+function me:sees(other) end
+
+---Plays an animation of its model. The same one again goes on where it is, so this can be called in every tick.
+---@param clip string
+---@param options? table loop (true), speed (1), blend (seconds, 0.15), length (seconds, the clip's own), again (true: from the start)
+function me:play(clip, options) end
+
+---True when an animation that does not loop is over, and when there is none.
+---@return boolean
+function me:clip_done() end
+
+---Takes it out of the room, with everything that hangs on it. on_remove runs first.
+function me:remove() end
+
+---Hangs it on another thing, or on a joint of that thing's model, such as a sword in a hand. nil lets go, and it stays where it is.
+---@param other Thing?
+---@param joint? string
+function me:hang_on(other, joint) end
+
+-- made by the program from src/world/props.c: ./build/engine_tests --filter=script_room_api_properties --write=1
+---@class Thing
+---@field id integer The number of this thing. It never changes and is never used again.
+---@field name string What you call it. Other things and the camera can find it by this name.
+---@field kind string Which Lua kind gives it its rules, such as player or imp. Empty: it is only there.
+---@field parent Thing? The thing it hangs on. It then moves, turns, scales and disappears with it.
+---@field x number The first number of at. Its place in metres: right, up, towards the camera. Measured from the parent if there is one.
+---@field y number The second number of at.
+---@field z number The third number of at.
+---@field turn number Degrees around the upright axis. 0 looks towards the camera, 90 to the right.
+---@field pitch number Leans the picture forwards, in degrees. The body on the ground stays as it is.
+---@field roll number Leans the picture to the side, in degrees. The body on the ground stays as it is.
+---@field sx number The first number of scale. How many times wider, higher and deeper it is. Its body grows with it.
+---@field sy number The second number of scale.
+---@field sz number The third number of scale.
+---@field hidden boolean Not drawn, and its lamp is off. It is still there for the rules.
+---@field model string A model from assets/models, or a built-in shape: box, sphere, cylinder, cone, capsule, plane, wedge.
+---@field sprite string An image from assets/images that stands in the room and faces the camera.
+---@field sprite_way "stands"|"lies" Stands on the ground and faces the camera, or lies flat on it, like a carpet or a crack.
+---@field sprite_height number The height of the sprite in metres. The width follows from the image.
+---@field flip boolean Mirrors the sprite, left to right.
+---@field columns integer Pictures next to each other in the sprite's image.
+---@field rows integer Pictures below each other in the sprite's image.
+---@field frame integer The first picture that is shown, counted from 0, left to right and then down.
+---@field frames integer How many pictures from there on the animation has. 1 stands still.
+---@field frame_rate number Pictures per second.
+---@field directions integer How many sides were drawn. The animation of each side follows the one before, from the front on, turning as `turn` does.
+---@field tint integer Multiplies its colours. The last two digits make it see-through.
+---@field flash integer The colour it shows while flash_ticks run, as after a hit. The last two digits say how strongly.
+---@field flash_ticks integer Ticks the flash still lasts. It counts down by itself.
+---@field glow number Light of its own, whatever the lamps do. Above 1 it blooms.
+---@field shadow boolean Throws a shadow in the sun.
+---@field clip string The animation of the model that plays. A new one starts at 0 and blends in.
+---@field clip_time number Seconds since the animation began. Set it to 0 to start again.
+---@field clip_speed number How fast it plays. 0 holds it.
+---@field clip_loop boolean Starts again at the end. Otherwise the last picture stays.
+---@field clip_length number Seconds the animation lasts, for the rules: clip_time then repeats or stops there. 0: a sprite's own length, or it counts on.
+---@field clip_blend number Seconds it takes to go over from one animation to the next.
+---@field joint string The joint of the parent's model that holds it, like a sword in a hand. Only the picture follows it.
+---@field shape "none"|"circle"|"box" Its shape on the ground. With none, nothing can touch it.
+---@field radius number Of the circle, in metres.
+---@field width number The first number of size. Of the box in metres: width, height, depth. The height is only for looking at.
+---@field height number The second number of size.
+---@field depth number The third number of size.
+---@field solid boolean Other solid things cannot walk through it.
+---@field sensor boolean Notices solid things that touch it and lets them through: a trap, a door sill, an arrow.
+---@field fixed boolean Nothing pushes it. Solid and fixed together make a wall.
+---@field low boolean A wall one can see and shoot over, like a pit or a table.
+---@field flies boolean Passes over low walls.
+---@field ghost boolean Passes through everything but walls, as in a dash. It still notices whom it touches.
+---@field weight number When two push each other, the heavier one moves less.
+---@field team integer Sensors ignore their own team. 0 belongs to nobody.
+---@field vx number The first number of velocity. Metres per second. Walls take away what points into them.
+---@field vy number The second number of velocity.
+---@field vz number The third number of velocity.
+---@field drag number How quickly the velocity dies out: with 5, half of it is gone after 0.14 seconds. 0: never.
+---@field bounce number How much of the velocity comes back from a wall. 0 slides along it.
+---@field lamp integer The colour of its light.
+---@field lamp_range number How far its light reaches in metres. 0: no lamp.
+---@field lamp_power number How bright it is.
+---@field lamp_height number Metres above the thing's own place.
+---@field lamp_flicker number 0 is a calm light, 1 a torch in the wind. Only the picture changes.
+
+---@class Room
+---@field sun_r number The first number of sun. Red, green and blue of the sun's light. 0 0 0 is night.
+---@field sun_g number The second number of sun.
+---@field sun_b number The third number of sun.
+---@field sun_turn number Where the sun stands, in degrees like `turn`: 0 is behind the camera, 90 to the right.
+---@field sun_height number Degrees above the ground. Low means long shadows.
+---@field sun_shadow number How dark its shadows are.
+---@field sky_r number The first number of sky. Red, green and blue of the light from above, which also reaches the shadows.
+---@field sky_g number The second number of sky.
+---@field sky_b number The third number of sky.
+---@field ground_r number The first number of ground. Red, green and blue of the light that comes back from the ground.
+---@field ground_g number The second number of ground.
+---@field ground_b number The third number of ground.
+---@field light_edge number The step from light to dark on a figure: 0 is soft, 1 is hard like a drawing.
+---@field rim number The bright edge that lifts figures off the ground.
+---@field background integer What one sees where nothing is.
+---@field fog integer The colour of the fog. The last two digits say how thick it can get.
+---@field fog_start number Metres from the camera where the fog begins.
+---@field fog_end number Metres from the camera where nothing else is left. 0: no fog.
+---@field exposure number Brightness of the whole picture.
+---@field bloom number How far bright light spreads.
+---@field vignette number Darkens the corners. 0: off.
+---@field camera_follow string The name or the kind of the thing it follows. Empty, or nobody there: it looks at camera_at.
+---@field camera_at_x number The first number of camera_at. The point it looks at. When it follows a thing: how far beside the thing it looks, such as 0 1 0 for its chest.
+---@field camera_at_y number The second number of camera_at.
+---@field camera_at_z number The third number of camera_at.
+---@field camera_distance number Metres from that point.
+---@field camera_pitch number Degrees it looks down. 90 is straight from above.
+---@field camera_turn number Degrees it goes around the point. 45 gives a room seen over its corner.
+---@field camera_angle number How much it sees, in degrees from the bottom to the top of the picture.
+---@field camera_flat boolean No perspective: things far away are as large as near ones, for 2D games.
+---@field camera_soft number Seconds it stays behind whom it follows. 0: it is glued to them.
+---@field camera_low_x number The first number of camera_low. The point it looks at never goes below these three numbers, so that it stays in the room.
+---@field camera_low_y number The second number of camera_low.
+---@field camera_low_z number The third number of camera_low.
+---@field camera_high_x number The first number of camera_high. The point it looks at never goes above these three numbers.
+---@field camera_high_y number The second number of camera_high.
+---@field camera_high_z number The third number of camera_high.
+-- end of the made part
+
+-- A kind is a file like imp.lua that returns such a table; main.lua lists it in game.kinds. Its properties are what every thing
+-- of the kind begins with, unless the scene or qge.spawn says something else. A change of the file reaches all things at once,
+-- while the game runs. Other values and functions in it are shared by all of the kind, so me.speed finds Imp.speed.
+
+---@class Kind
+---@field on_spawn? fun(me: Thing, state: table) it is in the room now
+---@field on_tick? fun(me: Thing, state: table, input: Input) 60 times per second, the oldest thing first
+---@field on_touch? fun(me: Thing, other: Thing, state: table) once when they begin to touch. Solid things touch each other, a sensor notices solid things of other teams
+---@field on_leave? fun(me: Thing, other: Thing, state: table) once when they stop. The other one may be gone
+---@field on_remove? fun(me: Thing, state: table) just before it is gone
+
 ---@class Game
 ---@field docs table<string, table> every kind of paper
----@field new_state fun(): table the starting state
+---@field new_state fun(): table the starting state: numbers, texts, booleans, things and tables of them. No endless numbers
 ---@field on_start fun(state: table)
----@field on_tick fun(state: table, input: Input) 60 times per second
+---@field on_tick fun(state: table, input: Input) 60 times per second, before the things
 ---@field on_stamp fun(state: table, stamp: Stamp) before on_tick, once per stamp
----@field on_draw fun(state: table) once per frame; may read state, never change it
+---@field on_draw fun(state: table) once per frame; may read state and things, never change them
+---@field kinds? table<string, Kind> the kinds of things in the room, such as { player = require "player" }
+---@field scene? string the first room, a file in scenes/. With kinds or a scene, everything above may be left out

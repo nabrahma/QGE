@@ -3,7 +3,7 @@
 #include <assert.h>
 #include <string.h>
 
-enum { SAVE_MAGIC = 0x31534751 };   // "QGS1"
+enum { SAVE_DESK = 0x31534751, SAVE_ROOM = 0x32534751 };   // "QGS1", and "QGS2" for a game with a room
 
 void session_set_error(Session *s, const char *text) {
     size_t n = strlen(text);
@@ -67,9 +67,50 @@ static void host_draw_rect(void *ctx, int32_t x, int32_t y, int32_t w, int32_t h
 }
 static const char *host_why(void *ctx) { return ((Session *)ctx)->why; }
 
-// ---- life ----
+// ---- scenes ----
+static uint32_t find_scene(const Session *s, const char *name, size_t bytes) {
+    uint32_t i = 0;
+    while (i < s->scene_count && !(strlen(s->scenes[i].name) == bytes && memcmp(s->scenes[i].name, name, bytes) == 0)) i++;
+    return i;
+}
+static bool host_scene(void *ctx, const char *name, const char **text, size_t *bytes) {
+    const Session *s = ctx;
+    const uint32_t i = find_scene(s, name, strlen(name));
+    if (i == s->scene_count) return false;
+    *text = s->scene_text + s->scenes[i].at;
+    *bytes = s->scenes[i].bytes;
+    return true;
+}
+
+bool session_set_scene(Session *s, const char *name, const char *text, size_t bytes) {
+    static const char ENDING[] = ".scene";
+    size_t length = strlen(name);
+    if (length >= sizeof ENDING - 1 && strcmp(name + length - (sizeof ENDING - 1), ENDING) == 0) length -= sizeof ENDING - 1;
+    const uint32_t i = find_scene(s, name, length);
+    const uint32_t was = i < s->scene_count ? s->scenes[i].bytes : 0;
+    if (length == 0 || length >= ASSET_NAME || i == SESSION_SCENES || bytes > SESSION_SCENE_BYTES - (s->scene_bytes - was)) return false;
+    if (i < s->scene_count) {                                      // the old text goes, and the ones behind it move up
+        const uint32_t at = s->scenes[i].at;
+        memmove(s->scene_text + at, s->scene_text + at + was, s->scene_bytes - at - was);
+        for (uint32_t k = 0; k < s->scene_count; k++)
+            if (s->scenes[k].at > at) s->scenes[k].at -= was;
+        s->scene_bytes -= was;
+    } else {
+        memset(s->scenes[i].name, 0, sizeof s->scenes[i].name);
+        memcpy(s->scenes[i].name, name, length);
+        s->scene_count++;
+    }
+    s->scenes[i].at = s->scene_bytes;
+    s->scenes[i].bytes = (uint32_t)bytes;
+    memcpy(s->scene_text + s->scene_bytes, text, bytes);
+    s->scene_bytes += (uint32_t)bytes;
+    return true;
+}
+
+// ---- life: one block with the session, the script's memory and the world's ----
 static size_t script_offset(void) { return (sizeof(Session) + 63) & ~(size_t)63; }
-size_t session_bytes(void) { return script_offset() + SCRIPT_MEMORY; }
+static size_t work_offset(void) { return script_offset() + SCRIPT_MEMORY; }
+size_t session_bytes(void) { return work_offset() + world_work_bytes(); }
 
 Session *session_create(void *memory, size_t bytes, uint64_t seed, void (*log)(const char *text)) {
     if (!memory || (uintptr_t)memory % 16 || bytes < session_bytes()) return NULL;
@@ -81,10 +122,14 @@ Session *session_create(void *memory, size_t bytes, uint64_t seed, void (*log)(c
     const ScriptHost host = {
         .ctx = s, .add_paper = host_add_paper, .slide_paper = host_slide_paper, .remove_paper = host_remove_paper,
         .set_text = host_set_text, .play = host_play, .log = host_log, .draw_text = host_draw_text,
-        .draw_rect = host_draw_rect, .why = host_why,
+        .draw_rect = host_draw_rect, .why = host_why, .scene = host_scene,
     };
     s->script = script_create((uint8_t *)memory + script_offset(), SCRIPT_MEMORY, seed, &host);
-    return s->script ? s : NULL;
+    s->work = world_work_init((uint8_t *)memory + work_offset(), world_work_bytes());
+    if (!s->script || !s->work) return NULL;
+    world_init(&s->world);
+    script_use_room(s->script, &(ScriptRoom){.world = &s->world, .work = s->work, .kinds = {&s->kinds[0], &s->kinds[1]}});
+    return s;
 }
 
 void session_destroy(Session *s) { script_destroy(s->script); }
@@ -100,9 +145,11 @@ bool session_load_scripts(Session *s, const ScriptFile *files, uint32_t count) {
         session_set_error(s, script_error(s->script));
         return false;
     }
+    const bool new_room = s->has_scripts && !s->has_room && script_has_room(s->script);
     s->has_scripts = true;
+    s->has_room = script_has_room(s->script);
     s->said_too_much = false;
-    if (s->unstarted) return session_start(s, s->seed);
+    if (s->unstarted || new_room) return session_start(s, s->seed);     // a game that gets its first room has to enter it
     s->paused = false;
     s->error[0] = 0;
     return true;
@@ -114,11 +161,13 @@ bool session_start(Session *s, uint64_t seed) {
     s->sound_count = 0;
     s->seed = seed;
     script_seed(s->script, seed);
+    if (s->has_room) s->good_world = s->world;
     bool ok = script_start(s->script);
     if (ok) {
         s->error[0] = 0;
     } else {                              // half a start is no game: nothing of it stays, so the fixed script can be loaded
         session_set_error(s, script_error(s->script));
+        if (s->has_room) s->world = s->good_world;     // it belongs to what the rollback gives back
         script_rollback(s->script);
         desk_reset(&s->desk);
         s->sound_count = 0;
@@ -128,12 +177,15 @@ bool session_start(Session *s, uint64_t seed) {
     return ok;
 }
 
-// ---- one tick: input, on_stamp, slides, on_tick (PRD section 7) ----
+// ---- one tick: input, on_stamp, slides, on_tick (PRD section 7), then the room ----
+// The world begins its step before on_tick of main.lua, so that a thing which is moved there glides and touches like any other.
 static bool step(void *state, const InputFrame *in) {
     Session *s = state;
     if (s->paused) return false;
     s->good = s->desk;
-    uint32_t sounds = s->sound_count;
+    if (s->has_room) s->good_world = s->world;
+    const uint32_t sounds = s->sound_count, born = s->world.next_id;
+    const bool frozen = s->has_room && !world_begin(&s->world);
 
     s->desk.tick++;
     ScriptStamp stamp;
@@ -143,11 +195,12 @@ static bool step(void *state, const InputFrame *in) {
     bool ok = !stamped || script_stamp(s->script, &stamp);
     if (ok) {
         desk_slides(&s->desk);
-        ScriptInput mouse = {in->cursor_x >> 4, in->cursor_y >> 4, (in->buttons & ~s->good.buttons_before & BUTTON_LEFT) != 0};
-        ok = script_tick(s->script, &mouse) && script_commit(s->script);
+        ScriptInput input = {.x = in->cursor_x >> 4, .y = in->cursor_y >> 4, .pressed = (in->buttons & ~s->good.buttons_before & BUTTON_LEFT) != 0, .aims = s->has_room};
+        ok = script_tick(s->script, &input) && (!s->has_room || script_room_tick(s->script, &input, born, frozen)) && script_commit(s->script);
     }
     if (!ok) {   // as if the tick had never begun
         session_set_error(s, script_error(s->script));
+        if (s->has_room) s->world = s->good_world;     // first: the script looks at it
         script_rollback(s->script);
         s->desk = s->good;
         s->sound_count = sounds;
@@ -161,29 +214,43 @@ static bool step(void *state, const InputFrame *in) {
 
 static void init(void *state, uint64_t seed) { session_start(state, seed); }
 
-// ---- saving: magic, length of the desk part, desk, script ----
+// ---- saving: magic, length of the desk part, in a game with a room the length of the world, then desk, world and script ----
 static size_t save(void *state, void *dst, size_t cap) {
     Session *s = state;
     uint8_t *out = dst;
-    if (cap < 8 || s->unstarted) return 0;
-    size_t desk = desk_save(&s->desk, out + 8, cap - 8);
+    const size_t head_bytes = s->has_room ? 12 : 8;
+    if (cap < head_bytes || s->unstarted) return 0;
+    size_t desk = desk_save(&s->desk, out + head_bytes, cap - head_bytes), at = head_bytes + desk;
     if (!desk) return 0;
-    uint32_t head[2] = {SAVE_MAGIC, (uint32_t)desk};
-    memcpy(out, head, 8);
-    size_t script = script_save(s->script, out + 8 + desk, cap - 8 - desk);
-    return script ? 8 + desk + script : 0;
+    const size_t world = s->has_room ? world_save(&s->world, out + at, cap - at) : 0;
+    if (s->has_room && !world) return 0;
+    const uint32_t head[3] = {s->has_room ? SAVE_ROOM : SAVE_DESK, (uint32_t)desk, (uint32_t)world};
+    memcpy(out, head, head_bytes);
+    at += world;
+    size_t script = script_save(s->script, out + at, cap - at);
+    return script ? at + script : 0;
 }
 
 static bool load(void *state, const void *src, size_t len) {
     Session *s = state;
     const uint8_t *in = src;
-    uint32_t head[2];
-    if (len < 8) return false;
-    memcpy(head, in, 8);
-    if (head[0] != SAVE_MAGIC || head[1] > len - 8) return false;
+    uint32_t head[3] = {0};
+    const size_t head_bytes = s->has_room ? 12 : 8;
+    if (len < head_bytes) return false;
+    memcpy(head, in, head_bytes);
+    len -= head_bytes;
+    in += head_bytes;
+    if (head[0] != (s->has_room ? SAVE_ROOM : SAVE_DESK) || head[1] > len || head[2] > len - head[1]) return false;
     // The desk goes to the side first, so a damaged script part leaves the running game alone.
-    if (!desk_load(&s->loading, in + 8, head[1])) return false;
-    if (!script_restore(s->script, in + 8 + head[1], len - 8 - head[1])) return false;
+    if (!desk_load(&s->loading, in, head[1])) return false;
+    if (s->has_room) {                                             // the script looks at the world while it reads its part
+        s->good_world = s->world;
+        if (!world_load(&s->world, s->work, in + head[1], head[2])) return false;
+    }
+    if (!script_restore(s->script, in + head[1] + head[2], len - head[1] - head[2])) {
+        if (s->has_room) s->world = s->good_world;
+        return false;
+    }
     s->desk = s->loading;
     s->sound_count = 0;
     s->paused = s->unstarted = false;
@@ -198,7 +265,9 @@ static uint32_t sections(void *state, SimSection out[SIM_MAX_SECTIONS]) {
     out[n].name = "random numbers";
     out[n + 1].name = "script state";
     script_hash(s->script, &out[n].hash, &out[n + 1].hash);
-    return n + 2;
+    n += 2;
+    if (s->has_room) n += world_sections(&s->world, out + n);
+    return n;
 }
 
 SimRules session_rules(Session *s) {
@@ -209,6 +278,8 @@ const char *session_error(const Session *s) { return s->error; }
 void session_notice(Session *s, const char *text) { s->notice = text; }
 bool session_paused(const Session *s) { return s->paused; }
 const DeskState *session_desk(const Session *s) { return &s->desk; }
+bool session_has_room(const Session *s) { return s->has_room; }
+const World *session_world(const Session *s) { return &s->world; }
 
 uint32_t session_take_sounds(Session *s, uint32_t *names, uint32_t cap) {
     uint32_t n = s->sound_count < cap ? s->sound_count : cap;

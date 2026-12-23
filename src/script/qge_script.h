@@ -3,8 +3,15 @@
 #define QGE_SCRIPT_H
 #include "base/base.h"
 #include "sim/sim.h"
+#include "world/world.h"
 
-enum { SCRIPT_MEMORY = 16 * 1024 * 1024, SCRIPT_STATE_CAP = 256 * 1024, SCRIPT_MAX_FILES = 32 };
+enum {
+    SCRIPT_STATE_CAP = 256 * 1024,                                // the game's `state` as bytes
+    SCRIPT_FIELDS_CAP = 512 * 1024,                               // the own fields of all things together
+    SCRIPT_SAVE_CAP = SCRIPT_STATE_CAP + SCRIPT_FIELDS_CAP,       // the most that script_save writes
+    SCRIPT_MEMORY = 16 * 1024 * 1024 + 2 * SCRIPT_FIELDS_CAP,     // so Lua itself has as much as in v0.1
+    SCRIPT_MAX_FILES = 32, SCRIPT_MAX_KINDS = 256,
+};
 enum {                                                            // what the host functions below can rely on
     SCRIPT_COORD_MAX = 1000000,                                   // positions, sizes and angles are within +- this
     SCRIPT_TEXT_MAX = 155,                                        // bytes in set_text
@@ -12,6 +19,13 @@ enum {                                                            // what the ho
     SCRIPT_NAME_MAX = 63,                                         // bytes in names: documents, fields, regions, sounds, files
 };
 typedef struct Script Script;
+
+// One qge.sparks: a burst for the picture. The game never sees it again. api/qge.lua explains the numbers.
+typedef struct {
+    float    x, y, z, speed, up, turn, width, size, seconds, gravity, glow, cover;
+    int32_t  count;
+    uint32_t color;                                               // 0xRRGGBBAA
+} ScriptSparks;
 
 // What the qge functions do. M4's tests record the calls; the desk makes them real.
 // Arguments are checked before they get here. `false` or 0 means the desk refused, and becomes a Lua error with `why`.
@@ -26,9 +40,22 @@ typedef struct {
     void        (*draw_text)(void *ctx, const char *text, int32_t x, int32_t y, int32_t size, uint32_t rgba);   // 0xRRGGBBAA
     void        (*draw_rect)(void *ctx, int32_t x, int32_t y, int32_t w, int32_t h, uint32_t rgba);
     const char *(*why)(void *ctx);
+    // For games with a room. All of these may be NULL.
+    bool        (*scene)(void *ctx, const char *name, const char **text, size_t *bytes);   // the text of scenes/<name>.scene
+    void        (*sparks)(void *ctx, const ScriptSparks *burst);
+    float       (*clip_seconds)(void *ctx, const char *model, const char *clip);           // 0 = not known. The game depends on it, so it may not depend on what is loaded
 } ScriptHost;
 
-typedef struct { int32_t x, y; bool pressed; } ScriptInput;       // whole canvas units
+// What input:down(name) and the like know, as bits.
+enum { ACTION_ATTACK = 1, ACTION_SPECIAL = 2, ACTION_DASH = 4, ACTION_USE = 8, ACTION_FIRST = 16, ACTION_SECOND = 32, ACTION_MENU = 64, ACTION_COUNT = 7 };
+typedef struct {
+    int32_t  x, y;                                                // the cursor, whole canvas units
+    bool     pressed;                                             // the left button went down
+    uint8_t  down, went_down, went_up;                            // ACTION_...; the last two since the same functions were asked before
+    float    move_x, move_z;                                      // on the ground, one long at most
+    bool     aims;                                                // there is a room, so aim_x and aim_z mean something
+    float    aim_x, aim_z;
+} ScriptInput;
 typedef struct {
     const char *art, *doc, *region;                               // region NULL = none
     int32_t     paper, value, x, y;                               // value counts only with a region
@@ -53,8 +80,21 @@ typedef struct {
 
 typedef struct { const char *name; const char *text; size_t len; } ScriptFile;   // name without folder: "main.lua"
 
+// ---- the room: a game whose main.lua gives `kinds` or `scene` has one, see api/qge.lua ----
+// The script changes `world` through world.h and keeps the own fields of things in Lua. Both sides belong together: the caller
+// copies the world before a tick, and puts it back before it calls script_rollback. The same for saves: first world_load, then
+// script_restore. The pointers stay as long as the script.
+typedef struct {
+    World     *world;
+    WorldWork *work;
+    World     *kinds[2];                                          // memory for the script: what kinds give to their things, now and while loading
+} ScriptRoom;
+
 Script     *script_create(void *memory, size_t bytes, uint64_t seed, const ScriptHost *host);   // all Lua memory comes from this block
 void        script_destroy(Script *s);
+void        script_use_room(Script *s, const ScriptRoom *room);   // before the first script_load. Without it, kinds and scenes are refused
+bool        script_has_room(const Script *s);                     // the version that is loaded has kinds or a scene
+uint32_t    script_room(const Script *s);                         // the number of the room: another one after every change, 0 = none yet
 void        script_seed(Script *s, uint64_t seed);                // restarts the random generator, exactly as script_create does
 
 // A commit is the state and the random generator that a rollback returns to. Successful calls of script_load, script_start and
@@ -68,9 +108,13 @@ bool        script_load(Script *s, const ScriptFile *files, uint32_t count, DocS
 // For collecting the files: start with main.lua and *at = 0, and call this until it returns false. It finds each `require "x"`
 // in the text, also in comments, so a file that does not exist is no mistake yet: script_load knows better.
 bool        script_next_require(const ScriptFile *file, size_t *at, char name[SCRIPT_NAME_MAX + 1]);
-bool        script_start(Script *s);                              // fresh state, then on_start
+bool        script_start(Script *s);                              // fresh state, the first room, then on_start
 bool        script_stamp(Script *s, const ScriptStamp *stamp);    // on_stamp
 bool        script_tick(Script *s, const ScriptInput *in);        // on_tick
+// The rest of a tick in a game with a room, after world_begin and script_tick: on_tick of every thing, world_tick, on_touch and
+// on_leave, and the next room if qge.load_scene asked for one. Things with an id of `born` or more came in this tick and wait
+// for the next one: pass world->next_id from before the tick. frozen: world_begin said no, so only the next room is left to do.
+bool        script_room_tick(Script *s, const ScriptInput *in, uint32_t born, bool frozen);
 bool        script_draw(Script *s);                               // on_draw may not change state; if it does, the change is undone
 size_t      script_save(Script *s, void *dst, size_t cap);        // random generator and state; 0 on error
 bool        script_restore(Script *s, const void *src, size_t len);   // false on malformed input, then nothing has changed
@@ -80,10 +124,13 @@ const char *script_error(const Script *s);                        // file, line 
 // For the editor. script_check only looks for mistakes the compiler can see: nothing runs, nothing changes but script_error.
 bool        script_check(Script *s, const ScriptFile *file);
 // The state as lines of "depth<tab>name<tab>value", tables without a value, in a fixed order. Cut to fit. Returns the bytes.
+// In a game with a room, "things" and the own fields of every thing that has some follow in the same way.
 size_t      script_describe(Script *s, char *dst, size_t cap);
 
 size_t      script_memory_peak(const Script *s);                  // the most bytes Lua ever held
 const char *script_api_name(uint32_t i);                          // the functions in the qge table; NULL past the last one
+const char *script_method_name(uint32_t i);                       // the functions of a thing, as in me:move
+size_t      script_api_properties(char *dst, size_t cap);         // the part of api/qge.lua that is made from the tables in src/world/props.c; 0 = it does not fit
 
 // Plays the same input through two equal worlds. The second one is saved, gets its scripts loaded again and is restored
 // every `every` ticks. A difference means the script keeps data outside `state`; `why` says so and names the tick.
