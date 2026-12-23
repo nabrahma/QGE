@@ -394,7 +394,8 @@ TEST(desk_session_load_is_all_or_nothing) {
     uint32_t accepted = 0;
     for (int i = 0; i < 3000; i++) {
         memcpy(b, a, n);
-        b[pcg32_below(&bot.r, (uint32_t)n)] ^= (uint8_t)(1u << pcg32_below(&bot.r, 8));
+        const uint32_t at = pcg32_below(&bot.r, (uint32_t)n), bit = pcg32_below(&bot.r, 8);
+        b[at] ^= (uint8_t)(1u << bit);
         if (!rules.load(s, b, n)) continue;
         accepted++;
         InputFrame in = robot_play(&bot, s, 700);

@@ -494,8 +494,9 @@ TEST(script_damaged_saves) {   // group 10
     uint32_t accepted = 0, tries = full_run() ? 200000 : 5000;
     for (uint32_t i = 0; i < tries; i++) {
         memcpy(copy, save, bytes);
-        copy[pcg32_below(&r, (uint32_t)bytes)] = (uint8_t)pcg32_next(&r);
-        copy[pcg32_below(&r, (uint32_t)bytes)] ^= (uint8_t)(1u << pcg32_below(&r, 8));
+        const uint32_t at = pcg32_below(&r, (uint32_t)bytes), value = pcg32_next(&r), other = pcg32_below(&r, (uint32_t)bytes), bit = pcg32_below(&r, 8);
+        copy[at] = (uint8_t)value;
+        copy[other] ^= (uint8_t)(1u << bit);
         if (!script_restore(h->s, copy, bytes)) continue;
         accepted++;
         CHECK(script_save(h->s, again, sizeof again) == bytes && memcmp(copy, again, bytes) == 0);
@@ -619,8 +620,10 @@ static bool hidden_state_test(const GameFiles *files, uint32_t ticks, uint32_t e
     Pcg32 r;
     pcg32_seed(&r, 7, 7);
     for (uint32_t t = 0; t < ticks; t++) {
-        inputs[t] = (InputFrame){.tick = t, .cursor_x = (int16_t)pcg32_below(&r, 30720), .cursor_y = (int16_t)pcg32_below(&r, 17280)};
-        inputs[t].buttons = (uint16_t)((pcg32_below(&r, 7) == 0 ? BUTTON_LEFT : 0) | (pcg32_below(&r, 5) == 0 ? BUTTON_RIGHT : 0));
+        const uint32_t x = pcg32_below(&r, 30720), y = pcg32_below(&r, 17280);
+        const bool left = pcg32_below(&r, 7) == 0, right = pcg32_below(&r, 5) == 0;
+        inputs[t] = (InputFrame){.tick = t, .cursor_x = (int16_t)x, .cursor_y = (int16_t)y};
+        inputs[t].buttons = (uint16_t)((left ? BUTTON_LEFT : 0) | (right ? BUTTON_RIGHT : 0));
         inputs[t].keys = pcg32_below(&r, 2) ? KEY_CONNECT : KEY_REFUSE;
     }
     HiddenStateTest test = {&rules[0], &rules[1], world_reload, buffer, sizeof buffer};

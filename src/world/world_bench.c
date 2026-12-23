@@ -73,14 +73,18 @@ TEST(world_bench_large_room) {
     world_init(w);
     for (int side = 0; side < 4; side++) brawl_wall(w, side == 0 ? 32 : side == 1 ? -32 : 0, side == 2 ? 32 : side == 3 ? -32 : 0, 65, 1, side < 2 ? 90 : 0);
     b.random = r;
-    for (int i = 0; i < 300; i++) brawl_wall(w, brawl_random(&b, -30, 30), brawl_random(&b, -30, 30), brawl_random(&b, 1, 4), 0.4f, brawl_random(&b, 0, 180));
+    for (int i = 0; i < 300; i++) {
+        const float x = brawl_random(&b, -30, 30), z = brawl_random(&b, -30, 30), width = brawl_random(&b, 1, 4), turn = brawl_random(&b, 0, 180);
+        brawl_wall(w, x, z, width, 0.4f, turn);
+    }
     const uint32_t hero = world_add(w), door = brawl_wall(w, 3, 3, 2, 1, 0);
     uint32_t ids[200];
     for (int i = 0; i < 200; i++) {
         ids[i] = world_add(w);
         world_set_text(w, ids[i], "solid", "yes", NULL);
         brawl_set(w, ids[i], "radius", 0.4f, 0, 0);
-        brawl_set(w, ids[i], "at", brawl_random(&b, -30, 30), 0, brawl_random(&b, -30, 30));
+        const float x = brawl_random(&b, -30, 30), z = brawl_random(&b, -30, 30);
+        brawl_set(w, ids[i], "at", x, 0, z);
     }
     for (int moves = 0; moves < 2; moves++) {
         for (int tick = 0; tick < 1000; tick++) {

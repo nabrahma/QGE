@@ -21,6 +21,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import lint_includes
+import lint_random
 
 ROOT = Path(__file__).resolve().parent.parent
 BUILD = ROOT / "build"
@@ -203,6 +204,10 @@ def lint():
         print("\n".join(errors))
         raise Fail(f"include rules broken in {len(errors)} place{'s' * (len(errors) > 1)}")
     print("  includes ok")
+    errors = lint_random.lint(ROOT / "src") + lint_random.lint(ROOT / "tests")
+    if errors:
+        print("\n".join(errors))
+        raise Fail("the order of random numbers is open")
 
 
 def build(folder, compiler, *options):
@@ -549,6 +554,13 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
 '''
 # On Linux the real `full` must catch the memory bugs. Windows has no `full`, so it runs that step alone.
 MEMORY_CHECK = "_sanitizers" if WINDOWS else "full"
+TWO_DRAWS = '''#include "base/base.h"
+#include "base/test.h"
+static uint32_t less(uint32_t a, uint32_t b) { return a - b; }
+TEST(planted_order) {
+    Pcg32 r; pcg32_seed(&r, 1, 1); CHECK(less(pcg32_below(&r, 9), pcg32_below(&r, 9)) < 9);
+}
+'''
 DIFFERENT = '''#include "base/test.h"
 TEST(planted_difference) {
 #ifdef __clang__
@@ -560,6 +572,7 @@ TEST(planted_difference) {
 '''
 FAULTS = [  # name, command that must catch it, planted file, its text, what the report must contain
     ("forbidden include", "fast", "src/base/planted.c", '#include "gpu/gpu.h"\n', ["src/base/planted.c:1: base may not include gpu"]),
+    ("open order", "fast", "src/base/planted_test.c", TWO_DRAWS, ["src/base/planted_test.c:5: two random numbers in one expression"]),
     ("failing test", "fast", "src/base/planted_test.c", FAILING_TEST, ["src/base/planted_test.c:4: failed: one + one == 3"]),
     ("heap overflow", MEMORY_CHECK, "src/base/planted_test.c", HEAP_OVERFLOW, ["heap-buffer-overflow", "planted_test.c:6"]),
     ("integer overflow", MEMORY_CHECK, "src/base/planted_test.c", INT_OVERFLOW, ["signed integer overflow", "planted_test.c:5"]),

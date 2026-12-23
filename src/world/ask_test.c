@@ -23,13 +23,15 @@ static void random_room(Pcg32 *r) {
     world_init(&w);
     for (uint32_t i = 0; i < THINGS; i++) {
         const uint32_t id = world_add(&w);
-        set3(id, "at", between(r, -6, 6), 0, between(r, -6, 6));
+        const float x = between(r, -6, 6), z = between(r, -6, 6);
+        set3(id, "at", x, 0, z);
         set(id, "kind", KINDS[pcg32_below(r, 4)]);
         set3(id, "team", (float)pcg32_below(r, 3), 0, 0);
         const uint32_t shape = pcg32_below(r, 8);
         set(id, "shape", shape == 0 ? "none" : shape < 5 ? "circle" : "box");
         set3(id, "radius", between(r, 0, 0.8f), 0, 0);
-        set3(id, "size", between(r, 0.05f, 2), 1, between(r, 0.05f, 2));
+        const float width = between(r, 0.05f, 2), depth = between(r, 0.05f, 2);
+        set3(id, "size", width, 1, depth);
         set3(id, "turn", between(r, 0, 360), 0, 0);
         if (pcg32_below(r, 2)) set(id, "solid", "yes");
         if (pcg32_below(r, 2)) set(id, "fixed", "yes");
@@ -77,8 +79,12 @@ static bool allowed(const Ask *a, uint32_t i) {
 
 static Ask random_ask(Pcg32 *r) {
     static const char *const KINDS[] = {"imp", "hero", "nobody"};
-    return (Ask){.kind = pcg32_below(r, 3) ? NULL : KINDS[pcg32_below(r, 3)], .except = pcg32_below(r, 3) ? 0 : 1 + pcg32_below(r, THINGS),
-                 .not_team = pcg32_below(r, 3) ? 0 : 1 + (int32_t)pcg32_below(r, 2), .only = pcg32_below(r, 5)};
+    Ask ask = {0};
+    if (pcg32_below(r, 3) == 0) ask.kind = KINDS[pcg32_below(r, 3)];
+    if (pcg32_below(r, 3) == 0) ask.except = 1 + pcg32_below(r, THINGS);
+    if (pcg32_below(r, 3) == 0) ask.not_team = 1 + (int32_t)pcg32_below(r, 2);
+    ask.only = pcg32_below(r, 5);
+    return ask;
 }
 
 static bool has(const uint32_t *ids, uint32_t count, uint32_t id) {
@@ -99,7 +105,7 @@ TEST(world_ask_circle_and_arc) {
     Pcg32 r;
     pcg32_seed(&r, 31, 1);
     uint32_t ids[THINGS], found = 0, unsure = 0, asked = 0;
-    for (int round = 0; round < 25; round++) {
+    for (int round = 0; round < 35; round++) {
         random_room(&r);
         for (int n = 0; n < 30; n++) {
             const Ask ask = random_ask(&r);
