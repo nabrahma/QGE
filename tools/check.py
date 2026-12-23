@@ -869,7 +869,7 @@ one() {   # -O0 and -O3 like ./check full, and compiled for real: some warnings 
     '-DQGE_BUILD="b"' '-DQGE_TEST_FONT="f"' '-DQGE_SOURCE="s"' "$1" 2>&1 | grep error
 }
 export -f one
-for level in -O0 "-O3 -mavx2 -mfma"; do ls src/*/*.c src/main.c tests/*.c | grep -v "_fuzz.c\|miniaudio_impl" | sed "s/$/ '$level'/"; done | xargs -P $(nproc) -d '\n' -I{} bash -c "one {}"
+for level in -O0 "-O3 -mavx2 -mfma"; do ls src/*/*.c src/main.c tests/*.c | grep -v "miniaudio_impl" | sed "s/$/ '$level'/"; done | xargs -P $(nproc) -d '\n' -I{} bash -c "one {}"
 echo looked at everything
 """
 

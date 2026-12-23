@@ -352,7 +352,7 @@ Before M0, write a date in `docs/STATUS.md` by which M9a must be playable. Eight
 
 **Open QGE, press New, press Play, and change everything from there.** v0.2 turns the engine into a program with windows, a code editor and a scene editor. It can make two kinds of game, and no third kind:
 
-- **Desk games** like Papers, Please: documents, stamps, a lens. Built in v0.1.
+- **Desk games** like Papers, Please: documents, stamps, a lens. Built in v0.1. v0.2 adds photos, colours and pages on papers, stamps of the game's own, and a counter where papers are handed over (order 013).
 - **Action games seen from above** like Hades: a 3D or painted 2D room, a fixed slanted camera, fast fighting, many enemies.
 
 One game may use both, for example a desk with a room behind it.

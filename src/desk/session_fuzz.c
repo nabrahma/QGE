@@ -28,9 +28,9 @@ static const char START[] = "qge scene 1\n[thing]\nkind = imp\nat = 1 0 2\nhp = 
                             "[thing]\nat = 4 0 0\nshape = box\nsize = 1 1 8\nsolid = yes\nfixed = yes\n";
 
 static void expect(bool ok, const char *what) {
-    static const char *volatile broken;                            // for the debugger
-    broken = what;
-    if (!ok) __builtin_trap();
+    if (ok) return;
+    plat_log(what);
+    __builtin_trap();
 }
 
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {

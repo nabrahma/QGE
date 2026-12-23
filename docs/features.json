@@ -28,6 +28,7 @@
   {"id": "S01", "area": "scene", "does": "Things are placed, moved, turned and scaled with the mouse and by number, with undo for all of it", "passes": false, "proof": ""},
   {"id": "S02", "area": "scene", "does": "A model is dragged from Files into the room", "passes": false, "proof": ""},
   {"id": "S03", "area": "scene", "does": "The scene can be played from the editor, and the game starts in it", "passes": false, "proof": ""},
+  {"id": "P02", "area": "paper", "does": "Papers have photos, colours, pages and stamps of the game's own; a game knows when one is handed over", "passes": false, "proof": ""},
   {"id": "P01", "area": "paper", "does": "A paper is laid out with the mouse and used by a desk game", "passes": false, "proof": ""},
   {"id": "A01", "area": "agent", "does": "`qge new`, `check`, `play`, `shot`, `state`, `api` and `export` work without a window", "passes": false, "proof": ""},
   {"id": "A02", "area": "agent", "does": "An agent that has never seen QGE makes a small working game from the guide alone", "passes": false, "proof": ""},
