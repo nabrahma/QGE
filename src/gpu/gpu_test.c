@@ -307,7 +307,7 @@ TEST(gpu_reload_swaps_whole_shaders_only) {
     CHECK_EQ(gpu_error()[0], 0);
     uint32_t swaps = 0;
     Uint64 stop = SDL_GetTicks() + (Uint64)test_option("swap_ms", 2000);
-    for (uint32_t *shader = grey; swaps < 10000 && SDL_GetTicks() < stop; swaps++) {
+    for (uint32_t *shader = grey; swaps < 10000 && (swaps < 100 || SDL_GetTicks() < stop); swaps++) {
         shader = shader == grey ? color : grey;
         shader[2] = swaps + 1;
         write_file(fragment_file, shader, shader == grey ? grey_bytes : color_bytes);

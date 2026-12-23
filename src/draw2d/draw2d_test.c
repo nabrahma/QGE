@@ -220,6 +220,22 @@ TEST(draw2d_hairlines_keep_their_ink) {
     }
 }
 
+TEST(draw2d_border_lies_over_the_fill) {
+    DrawList l = new_list(0, 2, 1, 1);
+    Inst *i = draw_inst(&l, K_RECT, 0, 0, 4, 4, 20, 20, 0xFF0000FF);            // red with a half blue line
+    i->param = 4, i->border = 0x80FF0000;
+    i = draw_inst(&l, K_RECT, 0, 0, 34, 4, 20, 20, 0x00FFFFFF);                 // the lens rim: no fill, a solid line
+    i->param = 4, i->border = 0xFF00FF00, i->radius = 10;
+    draw_list_finish(&l);
+    memset(pixels, 0, sizeof pixels);
+    draw2d_raster(&l, &no_sources, pixels, SIDE, SIDE);
+    const uint8_t *line = &pixels[(14 * SIDE + 5) * 4], *fill = &pixels[(14 * SIDE + 14) * 4], *rim = &pixels[(14 * SIDE + 35) * 4], *hole = &pixels[(14 * SIDE + 44) * 4];
+    CHECK(line[0] == 127 && line[1] == 0 && line[2] == 128 && line[3] == 255);
+    CHECK(fill[0] == 255 && fill[2] == 0 && fill[3] == 255);
+    CHECK(rim[0] == 0 && rim[1] == 255 && rim[3] == 255);
+    CHECK_EQ(hole[0] + hole[1] + hole[2] + hole[3], 0);
+}
+
 TEST(draw2d_shadow_matches_a_blur) {
     static const Box boxes[] = {{0, 0, 20, 13, 0, 0, 0}, {0, 0, 20, 13, 3, 0, 0}, {0, 0, 18, 18, 9, 0, 0}, {0, 0, 5, 9, 2, 0, 0}};
     static const double softness[] = {4, 10};
@@ -364,7 +380,7 @@ static void build_scene(DrawList *l, float zoom) {                          // a
         i = draw_inst(l, K_SPRITE, paper, sheet, 95, 160, 48, 48, 0xC0FFFFFF);
         i->tex = 1, i->uv[2] = i->uv[3] = 32, i->radius = 8;
         i = draw_inst(l, K_RECT, paper, sheet, 160, 165, 60, 40, 0x604090E0);
-        i->radius = 20, i->border = 0xFF2030A0, i->param = 5, i->angle = 5000;
+        i->radius = 20, i->border = 0xB02030A0, i->param = 5, i->angle = 5000;
         draw_inst(l, K_OUTLINE, paper, sheet, 10, 10, 50, 50, 0xFFFFFFFF);          // nothing until src/text gives it curves
         stamp(l, paper, sheet, 40, 70, ART_CONNECT, 77 + (uint32_t)n, 230);
         stamp(l, paper, sheet, n ? 100 : 48, 128, ART_REFUSE, 0x12345678, n ? 255 : 180);
