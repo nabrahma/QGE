@@ -36,6 +36,7 @@ const char *assets_error(void);                            // why the last load 
 typedef struct Watcher Watcher;
 Watcher    *watcher_create(Arena *a, uint32_t max_files);  // NULL when the arena is too small
 int32_t     watcher_add(Watcher *w, const char *path);     // loading time, before you read the file yourself; -1 when full
+int32_t     watcher_add_loaded(Watcher *w, const char *path, const void *content, size_t bytes);   // when you have just read it
 // Call it once per frame. It never blocks, looks at every file each 100 ms, and returns at most one changed file per call.
 uint32_t    watcher_poll(Watcher *w, uint64_t now_ns, int32_t *changed, uint32_t cap);
 const void *watcher_content(const Watcher *w, size_t *bytes);   // the new content of the file just returned, until the next poll

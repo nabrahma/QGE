@@ -44,6 +44,12 @@ bool audio_add_sound(uint32_t name, const int16_t *mono, uint32_t frames) {
     return true;
 }
 
+void audio_change_sound(uint32_t name, const int16_t *mono, uint32_t frames) {
+    if (!mono || frames == 0) return;
+    for (uint32_t i = 0; i < audio.sound_count; i++)
+        if (audio.sounds[i].name == name) audio.sounds[i] = (Sound){name, frames, mono};
+}
+
 static void refuse(void) { atomic_fetch_add_explicit(&audio.refused, 1, memory_order_relaxed); }
 uint32_t audio_refused(void) { return atomic_load_explicit(&audio.refused, memory_order_relaxed); }
 

@@ -656,6 +656,15 @@ TEST(platform_mix_adds_and_clamps) {
     const int32_t want[4] = {1500, -32768, 32767, 0};           // -33000 is clamped
     for (int i = 0; i < 4; i++) CHECK(out[2 * i] * 32768 == (float)want[i] && out[2 * i + 1] == out[2 * i]);
     CHECK(memcmp(&out[8], "\x7F\x7F\x7F\x7F\x7F\x7F\x7F\x7F", 8) == 0);
+    audio_play(2);
+    audio_mix(out, 1);
+    audio_change_sound(2, a, 3);                                // the one that is playing goes on as it was
+    audio_change_sound(99, a, 3);
+    audio_play(2);
+    audio_mix(out, 1);
+    CHECK(out[0] * 32768 == -31000 + 1000);
+    audio_mix(out, 3);
+    CHECK(out[0] * 32768 == -2000 && out[4] == 0);
     for (uint32_t i = 3; i <= MAX_SOUNDS; i++) CHECK(audio_add_sound(i, a, 3));
     CHECK(!audio_add_sound(1000, a, 3));
 

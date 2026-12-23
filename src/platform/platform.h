@@ -63,6 +63,7 @@ bool        audio_init(bool with_device);                  // false for with_dev
                                                            // no speakers found is not an error: true, and plat_error says why
 void        audio_shutdown(void);
 bool        audio_add_sound(uint32_t name, const int16_t *mono, uint32_t frames);     // loading time; samples must stay alive
+void        audio_change_sound(uint32_t name, const int16_t *mono, uint32_t frames);  // from the next play on; one that is playing goes on with the old samples
 void        audio_play(uint32_t name);                     // hash_name("ring"); an unknown name is ignored
 void        audio_mix(float *stereo, uint32_t frames);     // what the device callback runs; tests call it directly
 uint32_t    audio_refused(void);                           // plays that found 16 sounds already playing, or a full queue
