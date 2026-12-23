@@ -1,4 +1,8 @@
 // Shaping, line breaking and glyph instances. A text is laid out once in document units, so zooming never re-wraps it.
+//
+// Lines break after spaces and after hyphens and dashes inside a word, and anywhere in a word only when the word alone
+// is too long for a line. Spaces at the end of a line hang over and do not count. There are no ligatures. \r is dropped,
+// a tab is a space, and a character the font does not have (or a broken UTF-8 byte) is drawn as an empty box and counted.
 #ifndef QGE_TEXT_H
 #define QGE_TEXT_H
 #include "base/base.h"
@@ -6,19 +10,45 @@
 
 // Pixels per em decide how a glyph is drawn: baked bitmaps below 16, MSDF to 512, curves under the lens.
 enum { TEXT_BITMAP_BELOW = 16, TEXT_MSDF_UP_TO = 512, TEXT_MAX_BYTES = 1024 };
+enum { TEXT_MAX_RUNS = 512, TEXT_MAX_GLYPHS = 32768, TEXT_ARENA_BYTES = 4 << 20 };   // the cache, and what text_init may take
 typedef enum { TEXT_AUTO, TEXT_OUTLINE } TextMode;
 
-typedef struct { uint16_t glyph, line; float x, y; } TextGlyph;            // pen position in document units; y is the baseline
+typedef struct { uint16_t glyph, line; float x, y; } TextGlyph;            // pen position in document units; y is the baseline; spaces are left out
 typedef struct {
     const TextGlyph *glyphs;
     uint32_t         glyph_count, line_count;
     float            size, width, height;                                  // widest line; line_count * line height
 } TextRun;
 
-bool           text_init(Arena *permanent, const void *font_blob, size_t bytes);      // a cooked font; false if malformed
-void           text_sources(DrawSources *out);                                        // the atlases and curves for draw2d_init
+// A cooked font with its BlobHeader; false if malformed, whatever the bytes. Layout and drawing never look at the blob again,
+// only the pointers from text_sources do. The blob is aligned to 4 bytes or better. Needs TEXT_ARENA_BYTES at most.
+bool           text_init(Arena *permanent, const void *font_blob, size_t bytes);
+bool           text_font_valid(const void *font_blob, size_t bytes);                  // the check alone, for the asset loader
+void           text_sources(DrawSources *out);                                        // the atlases and curves for draw2d_init; leaves the sprites alone
 // Cached by string, size and width. The top of the first line is y = 0. NULL when the text is too long or the cache is full.
 const TextRun *text_layout(const char *utf8, float size, float wrap_width);           // wrap_width 0 = one line per \n
+// (x, y) is the top left corner. A NULL run draws nothing, so the result of text_layout can be passed on unchecked.
 void           text_draw(DrawList *l, const TextRun *run, float x, float y, uint32_t color, uint16_t xform, uint16_t clip, TextMode mode);
 void           text_forget(void);                                                     // empties the cache, between frames
+
+typedef struct {
+    uint32_t runs, glyphs, bytes;                                          // now in the cache
+    uint32_t missing, refused;                                             // since text_init: characters without a glyph, texts not laid out
+} TextStats;
+TextStats      text_stats(void);
+
+// K_BITMAP_GLYPH and K_MSDF: the instance's rectangle shows exactly the texels in `uv`, with empty texels inside the edge.
+//
+// K_OUTLINE: the rectangle is the glyph's box with a margin of 1/32 em, `param` is the size of one em in local units, and
+// uv[0] | uv[1] << 16 is the word in `bands` where the glyph's record starts; uv[2] and uv[3] are 0. A point p of the
+// rectangle has the coverage text_outline_coverage(src, uv, (p.x - x) / param, (p.y - y) / param, px_per_unit * param).
+//   curves  6 floats per quadratic curve: x1 y1 x2 y2 x3 y3, in ems from the rectangle's top left corner, y down.
+//           A straight line repeats its last point.
+//   bands   one record per glyph:
+//             word 0             rows | columns << 16, each 1 to 16. The box is cut into equal rows and equal columns.
+//             word 1, word 2     float bits: rows per em, columns per em
+//             rows + columns     words, rows first: number of curves | offset of the list in words from word 0 << 16
+//             lists              curve numbers. Rows: by falling largest x. Columns: by falling largest y.
+// This is the slow reference for shaders/slug.hlsli, after Slug by Eric Lengyel.
+float          text_outline_coverage(const DrawSources *src, const uint16_t uv[4], float em_x, float em_y, float px_per_em);
 #endif
