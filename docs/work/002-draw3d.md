@@ -1,6 +1,6 @@
 # 002: The third dimension
 
-**Owner:** graphics-programmer. **Module:** M16 `draw3d`, with additions to M5 `gpu`. **State:** building. **Needs:** nothing. The model format is `src/assets/model_blob.h`.
+**Owner:** graphics-programmer. **Module:** M16 `draw3d`, with additions to M5 `gpu`. **State:** merged. **Needs:** nothing. The model format is `src/assets/model_blob.h`.
 
 ## Goal
 A room that looks painted: models and standing sprites in warm light, a soft shadow from one sun, lamps, fog, sparks, and figures that stand out from the ground. Fast enough for a fight.

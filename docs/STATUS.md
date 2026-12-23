@@ -7,7 +7,6 @@
 | Order | Who | Branch | State |
 |---|---|---|---|
 | [001 editor window](work/001-editor-window.md) | tools-programmer | `worktree-agent-a0923f3265ecfebad`, 771677a | built and checked; reviewed; repairing: seven ways to lose a text, then the look, see [001-review](work/001-review.md) |
-| [002 draw3d](work/002-draw3d.md) | graphics-programmer | `worktree-agent-a865619c79dae4067` | reviewed; repairing two faults and three small ones, see [002-review](work/002-review.md). Looks very good |
 | [003 world](work/003-world.md) | engine-programmer | `worktree-agent-a95497c7b9fb98e35` | reviewed; repairing: in rare rooms a loaded save went on differently, see [003-review](work/003-review.md) |
 | [004 one file, import](work/004-one-file.md) | pipeline-programmer | `worktree-agent-af659e2677ab3d026, CI on 004-one-file` | complete but for CI, `selftest` and the report |
 
@@ -15,12 +14,13 @@ Worktrees are in `.claude/worktrees/`, the technical director's own is `agent-a7
 
 ## Next
 
-1. When 001 to 004 report: `reviewer` for each, `ui-designer` for the pictures of 001 and 002, `qa-tester` for 001. Merge in the order 003, 004, 002, 001.
-2. [Order 005](work/005-world-in-lua.md), kinds and `me` in Lua, the world in `Session` and in the picture: written, starts when 002, 003 and 004 are merged. It includes 006.
+1. Merge 003, 004 and 001 when their repairs and checks are done. 001 and 003 were reviewed; look at the repairs, no second full review. 004 still needs its `reviewer`. `main` is pushed after a green run on Windows; the director's folder follows when CI is green.
+2. [Order 005](work/005-world-in-lua.md), kinds and `me` in Lua, the world in `Session` and in the picture: written, starts when 003 and 004 are merged. It includes 006.
 3. Then 007 Scene screen, 008 Document screen, 009 commands for agents, 010 sample games, 011 look and sound, 012 export.
 
 ## Done in v0.2
 
+- **draw3d** (order 002, merged): models, sprites, sun and shadow, lamps, fog, sparks, bloom, poses, picking. 100 figures with 32 lamps at 1920x1080: 3.3 ms on the RTX 3060, 7.6 ms on the Radeon. `docs/images/room.png`. Linux: CI of the merge.
 - Fonts: several at once, with a code font and icons. `src/ui`: widgets, menus, a code field with undo and completion, tested by a robot.
 - `platform`: keys, letters, clipboard, folders, dialogs, child processes. `base`: our own text files.
 
