@@ -276,6 +276,38 @@ TEST(assets_watcher_matches_rescan) {
     for (int i = 0; i < FILES; i++) remove(paths[i]);
 }
 
+// Two writes of the same size within one step of the file system's clock leave the same size and time.
+TEST(assets_watcher_sees_a_quick_second_write) {
+    static uint8_t memory[256 * 1024];
+    Arena level = arena_make(memory, sizeof memory);
+    Watcher *w = watcher_create(&level, 1);
+    char path[96];
+    snprintf(path, sizeof path, "%s", file_path("quick"));
+    CHECK(save_file(true, path, "0000", 4));
+    CHECK_EQ(watcher_add(w, path), 0);
+    uint64_t now = 1;
+    uint32_t missed = 0;
+    for (int i = 1; i <= 25; i++) {
+        char data[8], last[5] = "";
+        plat_sleep_ns(20000000);   // the sweeps below are 100 ms apart only in name; without this, rounds could share a step too
+        for (int write = 0; write < 2; write++) {
+            snprintf(data, sizeof data, "%d%03d", write, i);
+            CHECK(save_file(true, path, data, 4));
+            for (int sweep = 0; sweep < (write ? 3 : 1); sweep++) {   // the second write follows as soon as the first is read
+                now += 100000000;
+                do {
+                    int32_t changed;
+                    size_t bytes;
+                    if (watcher_poll(w, now, &changed, 1)) memcpy(last, watcher_content(w, &bytes), 4);
+                } while (!watcher_idle(w));
+            }
+        }
+        missed += strcmp(last, data) != 0;
+    }
+    CHECK_EQ(missed, 0);
+    remove(path);
+}
+
 // ./check cook runs this on the real build/assets.
 TEST(assets_cooked_sounds_load) {
     if (!test_option("cooked", 0)) return;
