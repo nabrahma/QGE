@@ -21,6 +21,7 @@ struct Varying {
     [[vk::location(3)]] float4 color : TEXCOORD3;
     [[vk::location(4)]] nointerpolation float4 flash : TEXCOORD4;
     [[vk::location(5)]] nointerpolation uint flags : TEXCOORD5;
+    [[vk::location(6)]] nointerpolation float glow : TEXCOORD6;
 };
 
 #include "skin.hlsli"
@@ -37,6 +38,7 @@ Varying vs_main(uint index : SV_VertexID, uint copy : SV_InstanceID) {
     o.color.a = item.tint.a;
     o.flash = item.flash;
     o.flags = item.flags;
+    o.glow = item.glow;
     return o;
 }
 
@@ -52,14 +54,14 @@ float4 fs_main(Varying v, bool front : SV_IsFrontFace) : SV_Target0 {
         if (texel.a < 0.5) discard;
         texel.rgb /= texel.a;                                            // it is stored multiplied
     }
-    float3 color = v.color.rgb * texel.rgb;
+    float3 color = v.color.rgb * texel.rgb, own = color * v.glow;
     if (!((v.flags & UNLIT) || (part.flags & PART_UNLIT))) {
         float3 n = unit(front ? v.normal : -v.normal);
         float sun = in_sun(part.view, v.at, n);
         color *= light_on(part.view, v.at, n, sun);
         if (v.flags & FIGURE) color += rim_on(part.view, n, to_eye(part.view, v.at), sun);
     }
-    color += part.glow.rgb;
+    color += part.glow.rgb + own;
     color = lerp(color, v.flash.rgb, v.flash.a);
     color = lerp(color, views[part.view].fog.rgb, fog_at(part.view, v.at));
     return held(float4(color * v.color.a, v.color.a));
