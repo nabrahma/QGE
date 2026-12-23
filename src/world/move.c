@@ -33,8 +33,9 @@ static float moving_radius(const Body *b) {
 }
 
 // Out of the wall it is deepest in, until it is in none. A door that closes on somebody, a dash that ends in a pit.
-// True when it stands in no wall in the end.
-static bool push_out(const World *w, const Walls *near, float radius, float *x, float *z) {
+// True when it stands in no wall in the end, and in no wall of the whole room: whoever is pushed may come to walls that were
+// too far away before, so they are looked up again.
+static bool push_out(const World *w, uint32_t i, Walls *near, float radius, float *x, float *z) {
     for (int round = 0; round <= OUT_ROUNDS; round++) {
         float worst = radius + SKIN * 0.5f, out_x = 0, out_z = 0;
         for (uint32_t k = 0; k < near->count; k++) {
@@ -45,6 +46,7 @@ static bool push_out(const World *w, const Walls *near, float radius, float *x, 
         if (round == OUT_ROUNDS) break;
         *x += out_x * (radius + SKIN - worst);
         *z += out_z * (radius + SKIN - worst);
+        walls_near(w, i, *x, *z, 0, near);
     }
     return false;
 }
@@ -69,7 +71,7 @@ static uint32_t slide(const World *w, uint32_t i, float *x, float *z, float dx, 
     if (!blocked) {
         *x += dx;
         *z += dz;
-        *clear = push_out(w, &near, radius, x, z);
+        *clear = push_out(w, i, &near, radius, x, z);
         return NO_THING;
     }
     uint32_t met = NO_THING;
@@ -78,6 +80,7 @@ static uint32_t slide(const World *w, uint32_t i, float *x, float *z, float dx, 
     if (walks && bounce == 0) parts = length < stride * (MOST_PARTS - 1) ? (int)(length / stride) + 1 : MOST_PARTS;
     for (int part = 0; part < parts && length > 0; part++) {
         float go_x = dx / (float)parts, go_z = dz / (float)parts, planes[4][2];
+        const float from_x = *x, from_z = *z;
         int count = 0;
         for (int turn = 0; turn < 8; turn++) {
             float first = 2, nx = 0, nz = 0;
@@ -111,17 +114,19 @@ static uint32_t slide(const World *w, uint32_t i, float *x, float *z, float dx, 
             planes[count][0] = nx;
             planes[count++][1] = nz;
         }
+        if (*x == from_x && *z == from_z) break;                   // stuck: the other parts would find the same
     }
-    *clear = push_out(w, &near, radius, x, z);
+    *clear = push_out(w, i, &near, radius, x, z);
     return met;
 }
 
+// `clear` is for this place only, not for the edge of the world.
 static void put_at(World *w, uint32_t i, float x, float z, bool clear) {
     Thing *t = &w->things[i];
     t->at[0] = clampf(x, -WORLD_FAR, WORLD_FAR);
     t->at[2] = clampf(z, -WORLD_FAR, WORLD_FAR);
     body_moved(w, i);
-    w->bodies[i].clear_of = clear ? w->walls_hash : 0;
+    w->bodies[i].clear_of = clear && t->at[0] == x && t->at[2] == z ? w->walls_hash : 0;
 }
 
 bool world_move(World *w, uint32_t id, float dx, float dz) {
@@ -295,8 +300,9 @@ static bool push_apart(World *w, WorldWork *k) {
             dx *= less;
             dz *= less;
         }
-        // A wall may have come to it, also when nobody pushed. But where it was found clear of these very walls, nothing happens.
-        if (square == 0 && w->bodies[i].clear_of == w->walls_hash) continue;
+        // A wall may have come to it, also when nobody pushed. But where it was found clear of these very walls, the lines below
+        // would change nothing.
+        if (square == 0 && w->bodies[i].clear_of == w->walls_hash && !k->forget) continue;
         bool clear;
         slide(w, i, &x, &z, dx, dz, false, 0, NULL, &clear);
         dx = x - w->things[i].at[0];
@@ -441,4 +447,8 @@ void world_tick(World *w, WorldWork *k) {
     if (far) find_pairs(w, k);
     find_touches(w, k);
     camera_tick(w);
+    if (k->forget) {                                               // as if it was saved and loaded here
+        refresh_all(w);
+        k->walls_ready = false;
+    }
 }

@@ -387,6 +387,7 @@ TEST(world_parents) {
     set3(hero, "turn", 0, 0, 0);
     world_begin(&w);
     world_move(&w, hero, 0, 0.2f);
+    CHECK(fabsf(b->at[2] - 1.2f) < 1e-6f);                         // at once, for questions within the same step
     world_tick(&w, &work);
     CHECK(fabsf(b->at[2] - 1.2f) < 1e-6f && touch_of(sword, imp) && touch_of(sword, imp)->began);
     CHECK(!world_move(&w, arm, 1, 0));

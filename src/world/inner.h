@@ -60,6 +60,9 @@ typedef struct { uint16_t a, b; float share, reach; } Push;       // share: of t
 enum { MAX_NEAR = 16384, BINS = 64 };
 struct WorldWork {
     World    spare;                                                // files and saves are read into it first
+    // For tests: nothing that is only remembered outlives a tick. What is remembered may save work, but never change a result,
+    // so every game must go on alike with and without it.
+    bool     forget;
     // pairs
     uint32_t near_count, near_refused;
     Near     near[MAX_NEAR], near_sorted[MAX_NEAR];

@@ -8,7 +8,6 @@ static WorldWork work, work_two;
 static uint8_t save[WORLD_SAVE_BYTES + 32], again[WORLD_SAVE_BYTES + 32];
 static char why[WORLD_WHY];
 
-static void step(World *w) { if (world_begin(w)) world_tick(w, &work); }
 static uint64_t hash_of(Brawl *b) { const SimRules r = brawl_rules(b); return sim_hash(&r); }
 
 // What must hold after every tick, whatever happened.
@@ -99,6 +98,146 @@ TEST(world_save_and_load_go_on_alike) {
         CHECK(p->count == q->count && p->touch_count == q->touch_count && memcmp(p->touches, q->touches, p->touch_count * sizeof *p->touches) == 0);
     }
     printf("  a brawl of 60 is saved in %u bytes at most\n", largest);
+}
+
+// ---- what is only remembered may save work, but never change a result ----
+static float between(Pcg32 *r, float low, float high) { return low + (float)(pcg32_next(r) >> 8) / 16777216.0f * (high - low); }
+
+static void step(World *w) { if (world_begin(w)) world_tick(w, &work); }
+
+// A small, crowded room: walls across each other, some of them moving or turning, things in walls, on each other, on
+// each other's shoulders, fast and slow, looking for ways. With `closed`, four walls around it.
+static void random_room(World *w, Pcg32 *r, bool closed) {
+    world_init(w);
+    for (int side = 0; side < 4 && closed; side++) brawl_wall(w, side == 0 ? 8.0f : side == 1 ? -8.0f : 0, side == 2 ? 8.0f : side == 3 ? -8.0f : 0, 17, 1, side < 2 ? 90 : 0);
+    const uint32_t walls = 2 + pcg32_below(r, 10), things = 4 + pcg32_below(r, 14);
+    const float wide = between(r, 2, 7);
+    for (uint32_t i = 0; i < walls; i++) {
+        const uint32_t id = brawl_wall(w, between(r, -wide, wide), between(r, -wide, wide), between(r, 0.1f, 5), between(r, 0.1f, 3), pcg32_below(r, 2) ? 0 : between(r, 0, 360));
+        if (pcg32_below(r, 4) == 0) world_set_text(w, id, "shape", "circle", NULL);
+        if (pcg32_below(r, 5) == 0) world_set_text(w, id, "low", "yes", NULL);
+        if (pcg32_below(r, 4) == 0) brawl_set(w, id, "velocity", between(r, -20, 20), 0, between(r, -20, 20));
+    }
+    for (uint32_t i = 0; i < things; i++) {
+        const uint32_t id = world_add(w);
+        world_set_text(w, id, pcg32_below(r, 5) ? "solid" : "sensor", "yes", NULL);
+        if (pcg32_below(r, 5) == 0) world_set_text(w, id, "shape", "box", NULL);
+        if (pcg32_below(r, 6) == 0) world_set_text(w, id, "ghost", "yes", NULL);
+        brawl_set(w, id, "radius", between(r, 0, 0.7f), 0, 0);
+        brawl_set(w, id, "weight", between(r, 0.1f, 5), 0, 0);
+        brawl_set(w, id, "at", between(r, -wide, wide), 0, between(r, -wide, wide));
+        if (pcg32_below(r, 3) == 0) brawl_set(w, id, "velocity", between(r, -40, 40), 0, between(r, -40, 40));
+        if (pcg32_below(r, 3) == 0) brawl_set(w, id, "bounce", between(r, 0, 1), 0, 0);
+        if (pcg32_below(r, 6) == 0) brawl_set(w, id, "parent", (float)(1 + pcg32_below(r, id - 1)), 0, 0);
+    }
+}
+
+// The scripts of that room: they walk, jump, turn walls and switch them on and off. The dice are the caller's, so that two
+// worlds get the same.
+static void random_step(World *w, WorldWork *k, Pcg32 r, bool ways) {
+    if (!world_begin(w)) return;
+    for (uint32_t id = 0; (id = world_next(w, id)) != 0;) {
+        const uint32_t dice = pcg32_below(&r, 60);
+        if (dice < 20) world_move(w, id, between(&r, -0.3f, 0.3f), between(&r, -0.3f, 0.3f));
+        else if (dice < 30 && ways) {
+            const Way way = world_way(w, k, id, world_next(w, id - 1 - pcg32_below(&r, id)));
+            world_move(w, id, way.dx * 0.1f, way.dz * 0.1f);
+        } else if (dice == 30) brawl_set(w, id, "at", between(&r, -5, 5), 0, between(&r, -5, 5));
+        else if (dice == 31) world_set_text(w, id, "solid", world_thing(w, id)->solid ? "no" : "yes", NULL);
+        else if (dice == 32) world_set_text(w, id, "flies", world_thing(w, id)->flies ? "no" : "yes", NULL);
+        else if (dice < 36) brawl_set(w, id, "turn", world_thing(w, id)->turn + between(&r, -20, 20), 0, 0);
+    }
+    world_tick(w, k);
+    for (uint32_t i = 0; i < w->touch_count; i++)
+        if (w->touches[i].began && pcg32_below(&r, 40) == 0) world_set_text(w, w->touches[i].b, "low", "yes", NULL);
+}
+
+static uint64_t world_hash(const World *w) {
+    SimSection s[2];
+    world_sections(w, s);
+    return s[0].hash * 31 + s[1].hash;
+}
+
+// Three games of the same room: one simply runs, one remembers nothing, and one is saved and loaded after every single tick.
+static void forgetful_rooms(uint64_t seed) {
+    static World plain, forgetful, loaded;
+    static WorldWork forgets;
+    memset(&forgets, 0, sizeof forgets);
+    forgets.forget = true;
+    Pcg32 r;
+    pcg32_seed(&r, seed, 60);
+    int different = 0;
+    for (int room = 0; room < 125 && different < 5; room++) {
+        const bool ways = room % 10 == 0;                          // they are dear without a memory
+        random_room(&plain, &r, ways);
+        forgetful = loaded = plain;
+        for (int tick = 0; tick < 20; tick++) {
+            const size_t bytes = world_save(&loaded, save, sizeof save);
+            CHECK(bytes && world_load(&loaded, &work_two, save, bytes));
+            random_step(&plain, &work, r, ways);
+            random_step(&forgetful, &forgets, r, ways);
+            random_step(&loaded, &work_two, r, ways);
+            pcg32_next(&r);
+            const uint64_t hash = world_hash(&plain);
+            const bool same = hash == world_hash(&forgetful) && hash == world_hash(&loaded);
+            CHECK(same);
+            if (same) continue;
+            printf("  seed %d, room %d, tick %d: %s\n", (int)seed, room, tick, hash == world_hash(&loaded) ? "forgetting changes it" : "loading changes it");
+            different++;
+            break;
+        }
+    }
+}
+TEST(world_forgets_1) { forgetful_rooms(1); }
+TEST(world_forgets_2) { forgetful_rooms(2); }
+TEST(world_forgets_3) { forgetful_rooms(3); }
+TEST(world_forgets_4) { forgetful_rooms(4); }
+TEST(world_forgets_5) { forgetful_rooms(5); }
+TEST(world_forgets_6) { forgetful_rooms(6); }
+TEST(world_forgets_7) { forgetful_rooms(7); }
+TEST(world_forgets_8) { forgetful_rooms(8); }
+
+// The brawl with and without a memory. --forget_ticks=12500 is as long as the brawls above.
+TEST(world_forgets_brawl) {
+    const uint32_t ticks = (uint32_t)test_option("forget_ticks", 120);
+    for (uint64_t room = 1; room <= 2; room++) {
+        Pcg32 r;
+        pcg32_seed(&r, room, 5);
+        memset(&one, 0, sizeof one);
+        memset(&two, 0, sizeof two);
+        memset(&work_two, 0, sizeof work_two);
+        one.work = &work;
+        two.work = &work_two;
+        work_two.forget = true;
+        const SimRules a = brawl_rules(&one), b = brawl_rules(&two);
+        a.init(&one, room);
+        b.init(&two, room);
+        InputFrame in = {0};
+        bool same = true;
+        for (uint32_t tick = 0; tick < ticks && same; tick++) {
+            in = brawl_input(&r, in, tick);
+            a.step(&one, &in);
+            b.step(&two, &in);
+            same = hash_of(&one) == hash_of(&two);
+        }
+        CHECK(same);
+        work_two.forget = false;
+    }
+}
+
+// Pushed out of one wall into another one that was too far away to be looked at first.
+TEST(world_pushed_into_the_next_wall) {
+    static World w;
+    world_init(&w);
+    brawl_wall(&w, 0, 0, 4, 4, 0);
+    const uint32_t pillar = brawl_wall(&w, 2.8f, 0.1f, 1, 1, 0), me = world_add(&w);
+    world_set_text(&w, pillar, "shape", "circle", why);
+    world_set_text(&w, me, "solid", "yes", why);
+    world_set_text(&w, me, "radius", "0.3", why);
+    world_set_text(&w, me, "at", "1.5 0 0", why);
+    for (int i = 0; i < 60; i++) step(&w);
+    float nx, nz;
+    for (uint32_t i = 0; i < 2; i++) CHECK(body_gap(&w.bodies[i], w.bodies[2].at[0], w.bodies[2].at[2], &nx, &nz) >= 0.3f);
 }
 
 // Every property, own fields, a blend, touches and the camera, through a save and back.
