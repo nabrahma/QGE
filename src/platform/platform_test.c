@@ -441,6 +441,18 @@ TEST(platform_files_are_read_and_replaced) {
     CHECK_EQ(plat_read_file(test_folder(), buffer, sizeof buffer), -1);
     CHECK(!plat_write_file(in_folder("no such folder/x"), "x", 1));
 
+    // Whoever is reading the old file never sees half of the new one. Windows refuses to replace a file that is
+    // open like this, and then nothing may have changed.
+    SDL_IOStream *reader = SDL_IOFromFile(path, "rb");
+    CHECK(reader != NULL);
+    bool replaced = plat_write_file(path, "third", 5);
+    memset(buffer, 0, sizeof buffer);
+    CHECK_EQ(SDL_ReadIO(reader, buffer, sizeof buffer), 6);
+    CHECK(memcmp(buffer, "second", 6) == 0);
+    SDL_CloseIO(reader);
+    CHECK_EQ(plat_read_file(path, buffer, sizeof buffer), replaced ? 5 : 6);
+    CHECK(memcmp(buffer, replaced ? "third" : "second", 5) == 0);
+
     CHECK(plat_write_file(path, "", 0));
     CHECK_EQ(plat_file_size(path), 0);
     CHECK_EQ(plat_read_file(path, buffer, 0), 0);
@@ -477,6 +489,7 @@ TEST(platform_lists_files) {
     CHECK(SDL_CreateDirectory(in_folder("folder.lua")));        // not a file
     CHECK_EQ(plat_list_files(test_folder(), ".lua", list, sizeof list), WANT);
     CHECK(strcmp(list, want) == 0);
+    CHECK(plat_list_files(test_folder(), "", list, sizeof list) > WANT && strstr(list, "docs.lua\ndocs.lua.bak\nlua\nmain.lua"));   // shorter first
     char folder[1000];                                          // the same without the '/' at the end
     snprintf(folder, sizeof folder, "%s", test_folder());
     folder[strlen(folder) - 1] = 0;
