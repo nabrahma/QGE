@@ -50,7 +50,12 @@ static Token next_token(Source *s) {
     if (c == '"' || c == '\'') {
         t.kind = TOKEN_TEXT;
         t.at = s->at;
-        while (s->at < s->end && *s->at != c && *s->at != '\n') s->at += *s->at == '\\' && s->end - s->at > 1 ? 2 : 1;
+        while (s->at < s->end && *s->at != c && *s->at != '\n') {
+            bool escape = *s->at == '\\' && s->end - s->at > 1, skips = escape && s->at[1] == 'z';
+            if (escape && s->at[1] == '\n') s->line++;     // a text can go on in the next line
+            s->at += escape ? 2 : 1;
+            while (skips && s->at < s->end && (*s->at == ' ' || *s->at == '\t' || *s->at == '\r' || *s->at == '\n')) s->line += *s->at++ == '\n';
+        }
         t.bytes = (uint32_t)(s->at - t.at);
         if (s->at < s->end && *s->at == c) s->at++;
         return t;

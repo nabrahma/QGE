@@ -70,7 +70,7 @@ static bool play_one(Walk *w, const char *input, const char *bot, char *line, si
     if (!ran) {
         snprintf(line, cap, "%s: the game stopped in tick %u%s", name, w->tick, replay);
     } else if (w->missed) {
-        snprintf(line, cap, "%s: %u of %u expectations were wrong%s", name, w->missed, w->expected, replay);
+        snprintf(line, cap, "%s: %u of %u expectation%s wrong%s", name, w->missed, w->expected, w->expected == 1 ? " was" : "s were", replay);
     } else if (w->hands == HANDS_BOT && !w->finished && w->o->ticks == NOT_GIVEN) {
         mistake("%s: the bot did not say \"end\" within %u ticks, which are ten minutes", w->name, w->tick);
         snprintf(line, cap, "%s: the game was not played to its end%s", name, replay);
@@ -79,7 +79,7 @@ static bool play_one(Walk *w, const char *input, const char *bot, char *line, si
         scan_files(w->app.scripts, w->app.script_count, NULL, SCAN_LOCALS, &w->arena);
         snprintf(line, cap, "%s: played, but the game does not survive saving and loading", name);
     } else {
-        snprintf(line, cap, "%s: %u ticks, %u expectations, hash %016llx%s", name, w->tick, w->expected, (unsigned long long)hash, replay);
+        snprintf(line, cap, "%s: %u ticks, %u expectation%s, hash %016llx%s", name, w->tick, w->expected, w->expected == 1 ? "" : "s", (unsigned long long)hash, replay);
     }
     return mistakes() == before;
 }

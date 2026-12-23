@@ -38,9 +38,10 @@ static bool no_text(void *ctx, int32_t id, const char *field, const char *text) 
 static void no_play(void *ctx, const char *sound) { (void)ctx; (void)sound; }
 
 static bool bot_stopped(Walk *w) {
-    const char *text = script_error(w->bot);
-    if (strstr(text, ".lua:")) say_game_error(text);
-    else mistake("%s: %s", w->name, text);
+    const char *text = script_error(w->bot), *place = strstr(text, ".lua:");
+    int first = (int)strcspn(text, "\n");
+    if (place && place < text + first) say_game_error(text);
+    else mistake("%s: %.*s", w->name, first, text);        // said by MAIN, whose lines nobody knows
     return false;
 }
 

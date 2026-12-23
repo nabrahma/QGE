@@ -15,6 +15,10 @@ static struct {
     size_t   capture_cap, capture_used;
 } P;
 
+void print_start(bool all) {
+    P.lines = P.complaints = P.held_back = P.mistakes = 0;
+    P.all = all;
+}
 void agent_capture(char *dst, size_t cap) {
     P.capture = dst;
     P.capture_cap = cap;
@@ -282,8 +286,7 @@ static int read_options(Options *o, int argc, char **argv) {
 int agent_main(int argc, char **argv) {
     static char folder[AGENT_PATH];
     Options o = {.command = argc > 1 ? argv[1] : "help", .folder = "", .at = NOT_GIVEN, .diff = NOT_GIVEN, .ticks = NOT_GIVEN, .step = NOT_GIVEN, .seed = 1};
-    P.lines = P.complaints = P.held_back = P.mistakes = 0;
-    P.all = false;
+    print_start(false);
     if (strcmp(o.command, "--help") == 0 || strcmp(o.command, "-h") == 0) o.command = "help";
     if (strcmp(o.command, "export") == 0) {
         end_fail("qge export does not exist yet: it comes with a later version. Until then `qge run <folder>` plays the game in a window");
@@ -304,7 +307,7 @@ int agent_main(int argc, char **argv) {
         if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) return help_command(&(Options){.command = "help", .given = {o.command}, .given_count = 1});
     int code = read_options(&o, argc, argv);
     if (code) return code;
-    P.all = o.all;
+    print_start(o.all);
 
     if (o.given_count > 1) return wrong_use("qge %s does not know what to do with %s", o.command, o.given[1]);
     if (!(COMMANDS[k].needs & HAS_NAME)) {

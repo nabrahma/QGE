@@ -260,5 +260,6 @@ if(QGE_FUZZ)
     add_executable(${name} ${source})
     target_link_libraries(${name} PRIVATE qge_engine)
     target_link_options(${name} PRIVATE -fsanitize=fuzzer)
+    add_dependencies(${name} editor_files assets)          # agent_scan_fuzz compares with api/ and the names of the sounds
   endforeach()
 endif()

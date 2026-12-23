@@ -1,6 +1,7 @@
 // A game, tick by tick, exactly as the window plays it: the same Session, the same rules, the same drawing after every tick.
 // Only the hands are different.
 #include "agent/inner.h"
+#include "text/text.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -66,6 +67,7 @@ static bool stopped(Walk *w) {
 // ---- opening ----
 void walk_close(Walk *w) {
     if (w->bot) script_destroy(w->bot);
+    text_init(&w->arena, "", 0);                           // refused, which makes it forget the font in the block that app_close gives back
     app_close(&w->app);
     plat_free(w->block);
     plat_log_into(NULL);
