@@ -1,7 +1,7 @@
 // Cooks one font by itself, for the tests of src/text. The cook tool does the same for a whole folder.
 //
 //   cook_font <font.ttf> <out>                  the characters of the game
-//   cook_font <font.ttf> <out> 41 56 433        only these, in hexadecimal: tests/corpus/font_fuzz/README.md
+//   cook_font <font.ttf> <out> 41 56 433        only these, in hexadecimal: tests/corpus/text_font_fuzz/README.md
 #include "../font.h"
 
 #define _Static_assert static_assert   // the engine's headers are C

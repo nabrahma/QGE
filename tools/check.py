@@ -388,8 +388,8 @@ def image_tests():
 
 
 def fuzz_parsers():
-    """Runs every src/*/*_fuzz.c for 60 s, side by side. Seeds live in tests/corpus/<name>/."""
-    parsers = sorted(path.stem for path in (ROOT / "src").glob("*/*_fuzz.c"))
+    """Runs every src/<module>/<name>_fuzz.c for 60 s, side by side, as <module>_<name>_fuzz. Seeds live in tests/corpus/ under the same name."""
+    parsers = sorted(f"{path.parent.name}_{path.stem}" for path in (ROOT / "src").glob("*/*_fuzz.c"))
     env = sanitizer_env(need(CLANG_NAMES, 18))
     print(f"  fuzzing {', '.join(parsers)} for {FUZZ_S} s")
 

@@ -172,7 +172,7 @@ target_link_libraries(cookers PUBLIC msdfgen Threads::Threads)
 
 set(engine_parts src/base/base.c src/assets/blob.c src/assets/model.c src/platform/pack.c)
 add_executable(cook tools/cook/tool.cpp ${engine_parts})
-add_executable(cook_font EXCLUDE_FROM_ALL tools/cook/check/cook_font.cpp ${engine_parts})   # makes tests/corpus/font_fuzz
+add_executable(cook_font EXCLUDE_FROM_ALL tools/cook/check/cook_font.cpp ${engine_parts})   # makes tests/corpus/text_font_fuzz
 foreach(tool cook cook_font)
   target_link_libraries(${tool} PRIVATE cookers)
   target_compile_options(${tool} PRIVATE -fno-sanitize=all)
@@ -223,7 +223,7 @@ endif()
 
 if(QGE_FUZZ)
   foreach(source ${fuzz_src})
-    get_filename_component(name ${source} NAME_WE)
+    string(REGEX REPLACE "^.*/([^/]+)/([^/]+)\\.c$" "\\1_\\2" name ${source})   # src/text/font_fuzz.c is text_font_fuzz: two modules may read one format
     add_executable(${name} ${source})
     target_link_libraries(${name} PRIVATE qge_engine)
     target_link_options(${name} PRIVATE -fsanitize=fuzzer)

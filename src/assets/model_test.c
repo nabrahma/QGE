@@ -8,7 +8,7 @@ enum { MOST = 64 * 1024 };
 static _Alignas(16) uint8_t model[MOST], copy[MOST];
 
 static size_t read_model(void) {
-    FILE *f = fopen(QGE_SOURCE "/tests/corpus/model_fuzz/robot", "rb");
+    FILE *f = fopen(QGE_SOURCE "/tests/corpus/assets_model_fuzz/robot", "rb");
     size_t bytes = f ? fread(model, 1, sizeof model, f) : 0;
     if (f) fclose(f);
     CHECK(bytes > sizeof(ModelBlob) && bytes < MOST);
