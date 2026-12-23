@@ -30,6 +30,7 @@ DEPENDS = {
 }
 PUBLIC_HEADER = {"script": "qge_script.h"}  # every other module: <name>.h
 ALSO_PUBLIC = {"desk/app.h", "ui/icons.h"}  # the editor runs the same program parts as `qge run`
+FORMATS = {"assets/model_blob.h": {"draw3d"}}  # layouts of files, no code: whoever reads such a file may include them
 
 C_HEADERS = {
     "assert.h", "errno.h", "float.h", "inttypes.h", "limits.h", "math.h", "stdalign.h", "stdarg.h",
@@ -96,6 +97,8 @@ def problem(src, path, header, quoted):
         return None
     if (owner, name) == ("base", "test.h"):
         return None if is_test else "only _test.c and _bench.c files may include base/test.h"
+    if module in FORMATS.get(f"{owner}/{name}", ()):
+        return None
     if module and owner not in DEPENDS[module]:
         return f"{module} may not include {owner}. Allowed: {', '.join(DEPENDS[module]) or 'nothing'} (PRD section 8)"
     public = PUBLIC_HEADER.get(owner, owner + ".h")

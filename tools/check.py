@@ -464,6 +464,7 @@ def slice():
         shutil.rmtree(pictures)
     pictures.mkdir()
     output = run([BUILD / ("shots" + EXE), ROOT / "game", pictures], "drawing the game failed", TEST_TIMEOUT_S, validation_env())
+    output += run([BUILD / ("room_shots" + EXE), pictures], "drawing the test room failed", TEST_TIMEOUT_S, validation_env())
     if COMPLAINT.search(output):
         print(output.rstrip())
         raise Fail("Vulkan validation complained while the game was drawn")
@@ -780,11 +781,44 @@ def selftest():
 
 # ---- commands -------------------------------------------------------------------------------------
 
+GCC_SCRIPT = r"""
+one() {
+  gcc -std=c17 -fsyntax-only -O2 -ffp-contract=off -Wall -Wextra -Wshadow -Wstrict-prototypes -Wvla -Werror -Isrc \
+    -isystem "$DEPS/SDL/include" -isystem "$DEPS/lua" -isystem third_party -isystem third_party/kb -isystem third_party/miniaudio -isystem third_party/stb \
+    '-DQGE_BUILD="b"' '-DQGE_TEST_FONT="f"' '-DQGE_SOURCE="s"' "$1" 2>&1 | grep error
+}
+export -f one
+ls src/*/*.c src/main.c tests/*.c | grep -v "_fuzz.c\|miniaudio_impl" | xargs -P 8 -I{} bash -c "one {}"
+echo looked at everything
+"""
+
+
+def gcc():
+    """Shows every C file to gcc, without linking. On Windows through WSL: what Linux refuses is known before GitHub says it."""
+    def seen(path):   # as WSL sees it
+        path = path.as_posix()
+        return f"/mnt/{path[0].lower()}{path[2:]}" if WINDOWS else path
+
+    if WINDOWS and not shutil.which("wsl"):
+        raise Fail("this needs WSL with gcc")
+    BUILD.mkdir(exist_ok=True)
+    script = BUILD / "gcc.sh"   # a file, because WSL changes $ and quotes on a command line
+    script.write_text(f'cd "{seen(ROOT)}"\nexport DEPS="{seen(DEPS)}"\n{GCC_SCRIPT}', encoding="utf-8", newline="\n")
+    found = subprocess.run([*(["wsl", "--"] if WINDOWS else []), "bash", seen(script)], capture_output=True, text=True, errors="replace", timeout=TEST_TIMEOUT_S).stdout
+    if "looked at everything" not in found:
+        raise Fail("gcc did not run")
+    errors = [line for line in found.splitlines() if "error" in line]
+    if errors:
+        print("\n".join("  " + line[:240] for line in errors[:20]))
+        raise Fail(f"gcc refuses {len(errors)} lines")
+    print("  gcc accepts every file")
+
+
 COMMANDS = {
     "setup": setup, "fast": fast, "full": full, "selftest": selftest, "rules": rules, "script": script, "text": text,
     "cook": cook, "cook_twice": cook_twice, "portable": portable, "bless": bless, "bench": bench, "slice": slice,
 }
-STEPS = {"_sanitizers": sanitizers, "_images": lambda: (fast(), image_tests()), "_fuzz": lambda: (sanitizers(), fuzz_parsers())}  # single steps
+STEPS = {"_gcc": gcc, "_sanitizers": sanitizers, "_images": lambda: (fast(), image_tests()), "_fuzz": lambda: (sanitizers(), fuzz_parsers())}  # single steps
 
 
 def main():

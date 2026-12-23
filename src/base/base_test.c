@@ -226,6 +226,41 @@ static void mark_range(void *ctx, uint32_t begin, uint32_t end) {
     CHECK(begin < end && end - begin <= 7 && begin % 7 == 0);
     for (uint32_t i = begin; i < end; i++) seen[i]++;
 }
+// Every pair of 1,500 numbers of all sizes, and a fine circle. The system's double atan2 is the reference for the value,
+// the digest for the bits.
+TEST(base_float_arctangent) {
+    enum { NUMBERS = 1500 };
+    static float numbers[NUMBERS];
+    Pcg32 r;
+    pcg32_seed(&r, 5, 1);
+    for (int i = 0; i < NUMBERS; i++) {
+        uint32_t bits = pcg32_next(&r);
+        if ((bits >> 23 & 255) == 255) bits &= 0x7FFFFF;         // very small instead of infinite
+        memcpy(&numbers[i], &bits, 4);
+        if (i % 2) numbers[i] = (float)((int32_t)pcg32_below(&r, 2000001) - 1000000) * 0.001f;
+        if (i < 20) numbers[i] = (float)(i - 10);
+    }
+    uint64_t digest = HASH_START;
+    double worst = 0;
+    for (int i = 0; i < NUMBERS; i++)
+        for (int k = 0; k < NUMBERS; k++) {
+            float y = numbers[i], x = numbers[k], angle = eng_atan2f(y, x);
+            digest = hash_bytes(digest, &angle, sizeof angle);
+            if (y == 0 && x <= 0) continue;                       // the system tells 0 from -0 there, we do not
+            double right = atan2((double)y, (double)x);
+            worst = fmax(worst, fabs(right) > 1e-30 ? fabs(angle - right) / fabs(right) : 0);
+        }
+    for (int i = -100000; i <= 100000; i++) {
+        float turn = (float)i * 3.1415926e-5f, back = eng_atan2f(eng_sinf(turn), eng_cosf(turn));
+        digest = hash_bytes(digest, &back, sizeof back);
+        CHECK(fabsf(back - turn) < 4e-7f);
+    }
+    CHECK(worst < 6.1e-8);                                        // half of the last bit of a float
+    CHECK(eng_atan2f(0, 0) == 0 && eng_atan2f(0, 1) == 0 && eng_atan2f(NAN, 1) == 0 && eng_atan2f(1, INFINITY) == 0);
+    CHECK(eng_atan2f(1, 0) == 1.57079637f && eng_atan2f(-1, 0) == -1.57079637f && eng_atan2f(0, -1) == 3.14159274f);
+    test_digest("base_float_arctangent", digest);
+}
+
 TEST(base_parallel_for_covers_everything_once) {
     for (uint32_t count = 0; count < 50; count++) {
         uint8_t seen[50] = {0};

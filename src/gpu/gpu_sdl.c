@@ -17,9 +17,9 @@ typedef struct { SDL_GPUGraphicsPipeline *pipe; uint64_t hash; } Pipeline;   // 
 static struct {
     SDL_GPUDevice *device;
     SDL_Window *window;
-    SDL_GPUSampler *sampler;
+    SDL_GPUSampler *samplers[GPU_SHADOW + 1];       // by GpuSampler
     SDL_GPUBuffer *buffers[MAX_BUFFERS + 1];
-    SDL_GPUTexture *textures[MAX_TEXTURES + 1];     // 0 is the window's texture
+    SDL_GPUTexture *textures[ALL_TEXTURES + 1];     // 0 is the window's texture
     Pipeline pipelines[MAX_PIPELINES + 1];
     uint32_t frame_w, frame_h;                      // of textures[0]
 
@@ -48,6 +48,17 @@ static SDL_PropertiesID named(const char *property, const char *name) {   // val
 }
 
 // ---- loading ----
+static SDL_GPUSampler *make_sampler(GpuSampler kind) {
+    SDL_GPUFilter filter = kind == GPU_NEAREST ? SDL_GPU_FILTER_NEAREST : SDL_GPU_FILTER_LINEAR;
+    SDL_GPUSamplerAddressMode edge = kind == GPU_REPEAT ? SDL_GPU_SAMPLERADDRESSMODE_REPEAT : SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+    return SDL_CreateGPUSampler(s.device, &(SDL_GPUSamplerCreateInfo){
+        .min_filter = filter, .mag_filter = filter, .address_mode_u = edge, .address_mode_v = edge, .address_mode_w = edge,
+        .mipmap_mode = kind == GPU_NEAREST ? SDL_GPU_SAMPLERMIPMAPMODE_NEAREST : SDL_GPU_SAMPLERMIPMAPMODE_LINEAR,
+        .max_lod = kind == GPU_SMOOTH || kind == GPU_REPEAT ? 16.0f : 0.0f,
+        .enable_anisotropy = kind == GPU_REPEAT, .max_anisotropy = 4,
+        .enable_compare = kind == GPU_SHADOW, .compare_op = SDL_GPU_COMPAREOP_LESS_OR_EQUAL});
+}
+
 static bool open_device(void) {
     if (!s.window && !SDL_WasInit(SDL_INIT_VIDEO)) SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "offscreen");
     bool video = SDL_InitSubSystem(SDL_INIT_VIDEO);
@@ -58,11 +69,10 @@ static bool open_device(void) {
     if (!s.device) return failed("no Vulkan device");
     // The default swapchain is linear 8-bit colour with vsync. Both always exist, so there is nothing to fall back to.
     if (s.window && !SDL_ClaimWindowForGPUDevice(s.device, s.window)) return failed("no swapchain for the window");
-    s.sampler = SDL_CreateGPUSampler(s.device, &(SDL_GPUSamplerCreateInfo){
-        .min_filter = SDL_GPU_FILTER_LINEAR, .mag_filter = SDL_GPU_FILTER_LINEAR, .address_mode_u = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,
-        .address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE, .address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE});
+    bool samplers = true;
+    for (int i = 0; i <= GPU_SHADOW; i++) samplers &= (s.samplers[i] = make_sampler((GpuSampler)i)) != NULL;
     s.staging = SDL_CreateGPUTransferBuffer(s.device, &(SDL_GPUTransferBufferCreateInfo){.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, .size = STAGING_BYTES});
-    return (s.sampler && s.staging) || failed("GPU memory");
+    return (samplers && s.staging) || failed("GPU memory");
 }
 
 bool sdl_init(void *window, const char *shader_folder) {
@@ -85,11 +95,11 @@ void sdl_shutdown(void) {
         SDL_WaitForGPUIdle(s.device);
         for (int i = 0; i < FRAMES_IN_FLIGHT; i++) SDL_ReleaseGPUFence(s.device, s.fences[i]);
         for (int i = 0; i <= MAX_PIPELINES; i++) SDL_ReleaseGPUGraphicsPipeline(s.device, s.pipelines[i].pipe);
-        for (int i = 0; i <= MAX_TEXTURES; i++) SDL_ReleaseGPUTexture(s.device, s.textures[i]);
+        for (int i = 0; i <= ALL_TEXTURES; i++) SDL_ReleaseGPUTexture(s.device, s.textures[i]);
         for (int i = 0; i <= MAX_BUFFERS; i++) SDL_ReleaseGPUBuffer(s.device, s.buffers[i]);
         SDL_ReleaseGPUTransferBuffer(s.device, s.staging);
         SDL_ReleaseGPUTransferBuffer(s.device, s.download);
-        SDL_ReleaseGPUSampler(s.device, s.sampler);
+        for (int i = 0; i <= GPU_SHADOW; i++) SDL_ReleaseGPUSampler(s.device, s.samplers[i]);
         if (s.window) SDL_ReleaseWindowFromGPUDevice(s.device, s.window);
         SDL_DestroyGPUDevice(s.device);
     }
@@ -99,28 +109,38 @@ void sdl_shutdown(void) {
 
 const char *sdl_device_name(void) { return s.device_name; }
 
-bool sdl_buffer(uint32_t id, size_t bytes, const char *name) {
+bool sdl_buffer(uint32_t id, size_t bytes, bool indices, const char *name) {
     SDL_PropertiesID properties = named(SDL_PROP_GPU_BUFFER_CREATE_NAME_STRING, name);
     s.buffers[id] = SDL_CreateGPUBuffer(s.device, &(SDL_GPUBufferCreateInfo){
-        .usage = SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ, .size = (Uint32)bytes, .props = properties});
+        .usage = indices ? SDL_GPU_BUFFERUSAGE_INDEX : SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ, .size = (Uint32)bytes, .props = properties});
     SDL_DestroyProperties(properties);
     return s.buffers[id] || failed(name);
 }
 
-bool sdl_texture(uint32_t id, uint32_t w, uint32_t h, uint32_t layers, GpuFormat format, bool target, const char *name) {
-    SDL_PropertiesID properties = named(SDL_PROP_GPU_TEXTURE_CREATE_NAME_STRING, name);
-    s.textures[id] = SDL_CreateGPUTexture(s.device, &(SDL_GPUTextureCreateInfo){
-        .type = SDL_GPU_TEXTURETYPE_2D_ARRAY,
-        .format = format == GPU_R8 ? SDL_GPU_TEXTUREFORMAT_R8_UNORM : SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
-        .usage = SDL_GPU_TEXTUREUSAGE_SAMPLER | (target ? SDL_GPU_TEXTUREUSAGE_COLOR_TARGET : 0u),
-        .width = w, .height = h, .layer_count_or_depth = layers, .num_levels = 1, .props = properties});
-    SDL_DestroyProperties(properties);
-    return s.textures[id] || failed(name);
+static SDL_GPUTextureFormat sdl_format(GpuFormat f) {
+    switch (f) {
+    case GPU_RGBA8:      return SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+    case GPU_R8:         return SDL_GPU_TEXTUREFORMAT_R8_UNORM;
+    case GPU_RGBA8_SRGB: return SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM_SRGB;
+    case GPU_RGBA16F:    return SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT;
+    case GPU_D32F:       return SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
+    }
+    return SDL_GPU_TEXTUREFORMAT_INVALID;
 }
 
-void sdl_release_texture(uint32_t id) {
-    SDL_ReleaseGPUTexture(s.device, s.textures[id]);
-    s.textures[id] = NULL;
+bool sdl_texture(uint32_t id, uint32_t w, uint32_t h, uint32_t layers, uint32_t levels, GpuFormat format, bool target, const char *name) {
+    SDL_PropertiesID properties = named(SDL_PROP_GPU_TEXTURE_CREATE_NAME_STRING, name);
+    SDL_GPUTextureUsageFlags usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
+    if (format == GPU_D32F) usage |= SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET;
+    else if (target || levels > 1) usage |= SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;     // SDL draws the smaller levels
+    SDL_GPUTexture *made = SDL_CreateGPUTexture(s.device, &(SDL_GPUTextureCreateInfo){
+        .type = SDL_GPU_TEXTURETYPE_2D_ARRAY,
+        .format = sdl_format(format), .usage = usage, .width = w, .height = h, .layer_count_or_depth = layers, .num_levels = levels, .props = properties});
+    SDL_DestroyProperties(properties);
+    if (!made) return failed(name);
+    SDL_ReleaseGPUTexture(s.device, s.textures[id]);    // SDL waits until no frame uses it
+    s.textures[id] = made;
+    return true;
 }
 
 // ---- pipelines ----
@@ -169,11 +189,19 @@ static SDL_GPUGraphicsPipeline *make_pipeline(const ShaderFile *vertex, const Sh
     SDL_GPUShader *fs = make_shader(fragment, info, SDL_GPU_SHADERSTAGE_FRAGMENT, "fs_main");
     SDL_GPUGraphicsPipeline *pipe = NULL;
     if (vs && fs) {
-        SDL_GPUColorTargetDescription target = {.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, .blend_state = {.enable_blend = true,
-            .src_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE, .dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA, .color_blend_op = SDL_GPU_BLENDOP_ADD,
-            .src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE, .dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA, .alpha_blend_op = SDL_GPU_BLENDOP_ADD}};
+        bool color = info->format != GPU_D32F, depth = info->depth != DEPTH_NONE;
+        SDL_GPUBlendFactor behind = info->blend == BLEND_ADD ? SDL_GPU_BLENDFACTOR_ONE : SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+        SDL_GPUColorTargetDescription target = {.format = color ? sdl_format(info->format) : SDL_GPU_TEXTUREFORMAT_INVALID,
+            .blend_state = {.enable_blend = info->blend == BLEND_OVER || info->blend == BLEND_ADD, .enable_color_write_mask = info->blend == BLEND_HIDDEN,
+                            .src_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE, .dst_color_blendfactor = behind, .color_blend_op = SDL_GPU_BLENDOP_ADD,
+                            .src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE, .dst_alpha_blendfactor = behind, .alpha_blend_op = SDL_GPU_BLENDOP_ADD}};
         pipe = SDL_CreateGPUGraphicsPipeline(s.device, &(SDL_GPUGraphicsPipelineCreateInfo){.vertex_shader = vs, .fragment_shader = fs,
-            .primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLESTRIP, .target_info = {.color_target_descriptions = &target, .num_color_targets = 1}});
+            .primitive_type = info->triangles ? SDL_GPU_PRIMITIVETYPE_TRIANGLELIST : SDL_GPU_PRIMITIVETYPE_TRIANGLESTRIP,
+            .rasterizer_state = {.cull_mode = info->cull ? SDL_GPU_CULLMODE_BACK : SDL_GPU_CULLMODE_NONE, .front_face = SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE,
+                                 .enable_depth_clip = true},
+            .depth_stencil_state = {.compare_op = SDL_GPU_COMPAREOP_LESS_OR_EQUAL, .enable_depth_test = depth, .enable_depth_write = info->depth == DEPTH_WRITE},
+            .target_info = {.color_target_descriptions = &target, .num_color_targets = color ? 1 : 0,
+                            .depth_stencil_format = depth ? SDL_GPU_TEXTUREFORMAT_D32_FLOAT : SDL_GPU_TEXTUREFORMAT_INVALID, .has_depth_stencil_target = depth}});
         if (!pipe) failed(info->name);
     }
     SDL_ReleaseGPUShader(s.device, vs);
@@ -184,7 +212,8 @@ static SDL_GPUGraphicsPipeline *make_pipeline(const ShaderFile *vertex, const Sh
 bool sdl_reload(uint32_t id, const PipelineInfo *info) {
     ShaderFile vertex = {0}, fragment = {0};
     Pipeline made = {0};
-    if (load_shader(&vertex, info->name, "vert", 0, "vs_main") && load_shader(&fragment, info->name, "frag", 4, "fs_main")) {
+    const char *shader = info->shader ? info->shader : info->name;
+    if (load_shader(&vertex, shader, "vert", 0, "vs_main") && load_shader(&fragment, shader, "frag", 4, "fs_main")) {
         made.hash = hash_bytes(hash_bytes(HASH_START, vertex.code, vertex.bytes), fragment.code, fragment.bytes);
         if (made.hash != s.pipelines[id].hash) made.pipe = make_pipeline(&vertex, &fragment, info);
     }
@@ -255,13 +284,20 @@ void sdl_upload_texture(uint32_t id, uint32_t layer, uint32_t x, uint32_t y, uin
     end_upload();
 }
 
+void sdl_shrink(uint32_t id) {
+    if (!begin_copy()) return;                      // for the command buffer; SDL draws the levels between copy passes
+    end_copy();
+    SDL_GenerateMipmapsForGPUTexture(s.commands, s.textures[id]);
+    end_upload();
+}
+
 // ---- frames ----
 static bool frame_texture(uint32_t w, uint32_t h) {
     if (s.textures[0] && s.frame_w == w && s.frame_h == h) return true;
-    SDL_ReleaseGPUTexture(s.device, s.textures[0]);
+    if (!sdl_texture(0, w, h, 1, 1, GPU_RGBA8, true, "window")) return false;
     s.frame_w = w;
     s.frame_h = h;
-    return sdl_texture(0, w, h, 1, GPU_RGBA8, true, "window");
+    return true;
 }
 
 bool sdl_begin(uint32_t *w, uint32_t *h) {
@@ -293,10 +329,20 @@ bool sdl_begin(uint32_t *w, uint32_t *h) {
 
 void sdl_pass_begin(const GpuPass *pass) {
     end_copy();
-    s.pass = SDL_BeginGPURenderPass(s.commands, &(SDL_GPUColorTargetInfo){.texture = s.textures[pass->color.id],
-        .clear_color = {pass->clear[0], pass->clear[1], pass->clear[2], pass->clear[3]},
-        .load_op = pass->keep ? SDL_GPU_LOADOP_LOAD : SDL_GPU_LOADOP_CLEAR, .store_op = SDL_GPU_STOREOP_STORE}, 1, NULL);
-    if (!s.pass) failed("pass");
+    SDL_GPULoadOp load = pass->keep ? SDL_GPU_LOADOP_LOAD : SDL_GPU_LOADOP_CLEAR;
+    SDL_GPUColorTargetInfo color = {.texture = s.textures[pass->color.id], .clear_color = {pass->clear[0], pass->clear[1], pass->clear[2], pass->clear[3]},
+        .load_op = load, .store_op = SDL_GPU_STOREOP_STORE};
+    SDL_GPUDepthStencilTargetInfo depth = {.texture = s.textures[pass->depth.id], .clear_depth = 1, .load_op = load, .store_op = SDL_GPU_STOREOP_STORE,
+        .stencil_load_op = SDL_GPU_LOADOP_DONT_CARE, .stencil_store_op = SDL_GPU_STOREOP_DONT_CARE};
+    s.pass = SDL_BeginGPURenderPass(s.commands, &color, pass->depth_only ? 0 : 1, pass->depth.id ? &depth : NULL);
+    if (!s.pass) {
+        failed("pass");
+        return;
+    }
+    if (pass->w) {
+        SDL_SetGPUViewport(s.pass, &(SDL_GPUViewport){.w = (float)pass->w, .h = (float)pass->h, .max_depth = 1});
+        SDL_SetGPUScissor(s.pass, &(SDL_Rect){.w = (int)pass->w, .h = (int)pass->h});
+    }
 }
 
 void sdl_draw(const GpuDraw *draw, const PipelineInfo *info, const void *constants, size_t bytes) {
@@ -304,7 +350,7 @@ void sdl_draw(const GpuDraw *draw, const PipelineInfo *info, const void *constan
     SDL_GPUBuffer *buffers[GPU_BINDINGS];
     SDL_GPUTextureSamplerBinding textures[GPU_BINDINGS];
     for (uint32_t i = 0; i < info->buffers; i++) buffers[i] = s.buffers[draw->buffers[i].id];
-    for (uint32_t i = 0; i < info->textures; i++) textures[i] = (SDL_GPUTextureSamplerBinding){.texture = s.textures[draw->textures[i].id], .sampler = s.sampler};
+    for (uint32_t i = 0; i < info->textures; i++) textures[i] = (SDL_GPUTextureSamplerBinding){.texture = s.textures[draw->textures[i].id], .sampler = s.samplers[draw->samplers[i]]};
     SDL_BindGPUGraphicsPipeline(s.pass, s.pipelines[draw->pipe.id].pipe);
     if (info->buffers) {
         SDL_BindGPUVertexStorageBuffers(s.pass, 0, buffers, info->buffers);
@@ -315,7 +361,12 @@ void sdl_draw(const GpuDraw *draw, const PipelineInfo *info, const void *constan
         SDL_PushGPUVertexUniformData(s.commands, 0, constants, (Uint32)bytes);
         SDL_PushGPUFragmentUniformData(s.commands, 0, constants, (Uint32)bytes);
     }
-    SDL_DrawGPUPrimitives(s.pass, draw->vertex_count, draw->instance_count, 0, draw->first_instance);
+    if (draw->indices.id) {
+        SDL_BindGPUIndexBuffer(s.pass, &(SDL_GPUBufferBinding){.buffer = s.buffers[draw->indices.id]}, SDL_GPU_INDEXELEMENTSIZE_32BIT);
+        SDL_DrawGPUIndexedPrimitives(s.pass, draw->index_count, draw->instance_count, draw->first_index, draw->first_vertex, draw->first_instance);
+    } else {
+        SDL_DrawGPUPrimitives(s.pass, draw->vertex_count, draw->instance_count, 0, draw->first_instance);
+    }
 }
 
 void sdl_pass_end(void) {
@@ -341,6 +392,8 @@ void sdl_end(void) {
     s.in_frame = false;
     s.frame++;
 }
+
+void sdl_wait(void) { SDL_WaitForGPUIdle(s.device); }
 
 bool sdl_readback(uint32_t id, uint32_t w, uint32_t h, void *dst, size_t bytes) {
     if (s.download_bytes < bytes) {

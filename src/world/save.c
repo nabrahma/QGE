@@ -1,0 +1,225 @@
+// Saving, loading and hashing. One function writes, reads and hashes each part, so the three cannot disagree. A thing is
+// saved as what differs from the default, by the property table: a new property needs no change here.
+#include "world/inner.h"
+#include <assert.h>
+#include <string.h>
+
+enum { MAGIC = 0x57454751, VERSION = 1 };                          // "QGEW"
+
+typedef struct { uint8_t *out; const uint8_t *in; size_t at, cap; uint64_t hash; bool ok; } Bytes;   // neither out nor in: hash
+
+static void bytes(Bytes *b, void *value, size_t count) {
+    if (!b->out && !b->in) {
+        b->hash = hash_bytes(b->hash, value, count);
+        return;
+    }
+    if (!b->ok || b->cap - b->at < count) {
+        b->ok = false;
+        return;
+    }
+    if (b->out) memcpy(b->out + b->at, value, count);
+    else memcpy(value, b->in + b->at, count);
+    b->at += count;
+}
+#define N(field) bytes(b, &(field), sizeof(field))
+
+static void expect(Bytes *b, bool right) { if (b->in && !right) b->ok = false; }
+static bool in_range(float v, float low, float high) { return v >= low && v <= high; }     // false for NaN
+
+// Length and characters. In the struct, zeros follow up to its end.
+static void text_bytes(Bytes *b, char *text, size_t cap) {
+    uint8_t length = b->in ? 0 : (uint8_t)strlen(text);
+    N(length);
+    expect(b, length < cap);
+    if (!b->ok) return;
+    if (b->in) memset(text, 0, cap);
+    bytes(b, text, length);
+    expect(b, text_ok(text, length));
+}
+
+// A property that is saved must differ from the default, or one world would have two saves.
+static void prop_bytes(Bytes *b, const Prop *p, void *owner, const void *fallback) {
+    char *at = (char *)owner + p->at;
+    const PropValue before = prop_load(p, fallback);
+    if (p->kind == PROP_TEXT || p->kind == PROP_ASSET) text_bytes(b, at, p->bytes);
+    else bytes(b, at, p->bytes);
+    if (!b->in || !b->ok) return;
+    if ((p->kind == PROP_YES_NO || p->kind == PROP_CHOICE) && *(uint8_t *)at > p->high) {   // first: a choice without a name cannot be loaded
+        b->ok = false;
+        return;
+    }
+    PropValue v = prop_load(p, owner);
+    const uint32_t length = v.bytes;
+    if (p->kind == PROP_CHOICE) v.text = NULL;
+    expect(b, prop_check(p, &v, NULL) && v.bytes == length);
+    expect(b, before.bytes != length || memcmp(at, (const char *)fallback + p->at, p->bytes) != 0);
+}
+
+static void table_bytes(Bytes *b, const PropTable *table, void *owner, const void *fallback, uint64_t *given) {
+    const uint64_t all = table->count == 64 ? ~0ull : (1ull << table->count) - 1;
+    uint64_t differs = 0;
+    for (uint32_t i = 0; i < table->count && !b->in; i++) {
+        const Prop *p = &table->props[i];
+        if (memcmp((char *)owner + p->at, (const char *)fallback + p->at, p->bytes) != 0) differs |= 1ull << i;
+    }
+    N(differs);
+    N(*given);
+    expect(b, (differs | *given) <= all);
+    for (uint32_t i = 0; i < table->count && b->ok; i++)
+        if (differs >> i & 1) prop_bytes(b, &table->props[i], owner, fallback);
+}
+
+// ---- section 1: the things ----
+static void things_bytes(Bytes *b, World *w) {
+    N(w->count);
+    expect(b, w->count <= MAX_THINGS);
+    for (uint32_t i = 0; b->ok && i < w->count; i++) {
+        Thing *t = &w->things[i];
+        if (b->in) *t = *thing_default();
+        table_bytes(b, &THING_TABLE, t, thing_default(), &t->given);
+        expect(b, t->id > (i ? t[-1].id : 0) && t->id < w->next_id);
+        uint8_t blends = t->clip_left > 0;
+        N(blends);
+        expect(b, blends <= 1);
+        if (!blends || !b->ok) continue;
+        text_bytes(b, t->clip_was, sizeof t->clip_was);
+        N(t->clip_was_time);
+        N(t->clip_left);
+        expect(b, in_range(t->clip_was_time, 0, 1e6f) && t->clip_left > 0 && t->clip_left <= 2);
+    }
+}
+
+// ---- section 2: the room ----
+static void camera_bytes(Bytes *b, Camera *c) {
+    for (int i = 0; i < 3; i++) {
+        N(c->at[i]);
+        N(c->speed[i]);
+        expect(b, in_range(c->at[i], -8 * WORLD_FAR, 8 * WORLD_FAR) && in_range(c->speed[i], -1e6f, 1e6f));
+    }
+    N(c->follow); N(c->shake); N(c->shake_left); N(c->shake_ticks); N(c->freeze); N(c->flash); N(c->flash_left); N(c->flash_ticks);
+    uint8_t placed = c->placed;
+    N(placed);
+    expect(b, placed <= 1);
+    c->placed = placed != 0;
+    expect(b, in_range(c->shake, 0, 100) && c->shake_left >= 0 && c->shake_left <= c->shake_ticks && c->shake_ticks <= 3600);
+    expect(b, c->flash_left >= 0 && c->flash_left <= c->flash_ticks && c->flash_ticks <= 3600 && c->freeze >= 0 && c->freeze <= 3600);
+}
+
+static void own_bytes(Bytes *b, World *w) {
+    N(w->own_count);
+    expect(b, w->own_count <= MAX_OWN);
+    for (uint32_t i = 0; b->ok && i < w->own_count; i++) {
+        uint32_t owner = w->own[i].owner;
+        uint8_t what = w->own[i].what;
+        uint8_t lengths[2] = {0};
+        char *text = w->own_text + (b->in ? w->own_bytes : w->own[i].text);
+        if (!b->in) {
+            lengths[0] = (uint8_t)strlen(text);
+            lengths[1] = (uint8_t)strlen(text + lengths[0] + 1);
+        }
+        N(owner);
+        N(what);
+        N(lengths);
+        const uint32_t name = lengths[0], value = lengths[1];
+        if (!b->in) {
+            bytes(b, text, name);
+            bytes(b, text + name + 1, value);
+            continue;
+        }
+        expect(b, what <= OWN_SECTION && (i == 0 || w->own[i - 1].owner <= owner) && name + value + 2 <= OWN_TEXT - w->own_bytes);
+        expect(b, owner == 0 || owner == NO_THING || world_index(w, owner) != NO_THING);
+        if (!b->ok) return;
+        w->own[i].owner = owner;
+        w->own[i].what = what;
+        w->own[i].text = w->own_bytes;
+        bytes(b, text, name);
+        bytes(b, text + name + 1, value);
+        expect(b, text_ok(text, name) && line_ok(text + name + 1, value) && (what == OWN_FIELD ? name_ok(text, name) : name == 0));
+        w->own_bytes += name + value + 2;
+    }
+}
+
+static void ways_bytes(Bytes *b, World *w) {
+    for (uint32_t i = 0; i < MAX_WAYS; i++) {
+        N(w->ways[i].to);
+        if (!w->ways[i].to) continue;
+        uint8_t flies = w->ways[i].flies;
+        N(w->ways[i].asked); N(w->ways[i].cell); N(w->ways[i].size); N(w->ways[i].point); N(flies);
+        w->ways[i].flies = flies != 0;
+        const uint32_t x = w->ways[i].cell % WAY_SIDE, z = w->ways[i].cell / WAY_SIDE;
+        expect(b, x > 0 && x < WAY_SIDE - 1 && z > 0 && z < WAY_SIDE - 1 && w->ways[i].size <= 40 && flies <= 1);
+        expect(b, w->ways[i].to < w->next_id && w->ways[i].asked <= w->tick && (w->ways[i].point < 25 || w->ways[i].point == 255));
+    }
+}
+
+static void room_bytes(Bytes *b, World *w) {
+    N(w->tick);
+    N(w->refused);
+    table_bytes(b, &SCENE_TABLE, &w->scene, scene_default(), &w->scene.given);
+    camera_bytes(b, &w->camera);
+    ways_bytes(b, w);
+    N(w->pair_count);
+    expect(b, w->pair_count <= MAX_PAIRS);
+    for (uint32_t i = 0; b->ok && i < w->pair_count; i++) {
+        const uint32_t a = i ? w->pairs[i - 1].a : 0, second = i ? w->pairs[i - 1].b : 0;
+        N(w->pairs[i].a);
+        N(w->pairs[i].b);
+        const uint32_t c = w->pairs[i].a, d = w->pairs[i].b;
+        expect(b, c < d && d < w->next_id && (a < c || (a == c && second < d)));
+    }
+    own_bytes(b, w);
+}
+
+// ---- together ----
+static uint32_t table_mark(uint32_t mark, const PropTable *table) {   // another table is another format
+    for (uint32_t i = 0; i < table->count; i++) mark = mark * 31 + hash_name(table->props[i].name) + (uint32_t)table->props[i].kind * 7 + table->props[i].bytes;
+    return mark;
+}
+
+static void head_bytes(Bytes *b, World *w) {
+    const uint32_t right[3] = {MAGIC, VERSION, table_mark(table_mark(1, &THING_TABLE), &SCENE_TABLE)};
+    uint32_t head[3];
+    memcpy(head, right, sizeof head);
+    N(head);
+    expect(b, memcmp(head, right, sizeof head) == 0);
+    N(w->next_id);
+    expect(b, w->next_id >= 1 && w->next_id <= (uint32_t)THING_TABLE.props[0].high + 1);
+}
+
+size_t world_save(const World *w, void *dst, size_t cap) {
+    Bytes b = {.out = dst, .cap = cap, .ok = true};
+    World *readable = (World *)w;                                  // writing out changes nothing
+    head_bytes(&b, readable);
+    things_bytes(&b, readable);
+    room_bytes(&b, readable);
+    return b.ok ? b.at : 0;
+}
+
+bool world_load(World *w, WorldWork *k, const void *src, size_t len) {
+    if (!src) return false;
+    World *fresh = &k->spare;
+    world_init(fresh);
+    Bytes b = {.in = src, .cap = len, .ok = true};
+    head_bytes(&b, fresh);
+    things_bytes(&b, fresh);
+    if (!b.ok) return false;
+    for (uint32_t i = 0; i < fresh->count; i++) fresh->ids[i] = fresh->things[i].id;
+    for (uint32_t i = 0; i < fresh->count; i++)
+        if (parents_wrong(fresh, i)) return false;
+    room_bytes(&b, fresh);
+    if (!b.ok || b.at != len) return false;
+    refresh_all(fresh);
+    memcpy(fresh->camera.was, fresh->camera.at, sizeof fresh->camera.was);
+    *w = *fresh;
+    return true;
+}
+
+uint32_t world_sections(const World *w, SimSection out[2]) {
+    Bytes things = {.hash = HASH_START, .ok = true}, room = things;
+    things_bytes(&things, (World *)w);
+    bytes(&room, (void *)&w->next_id, sizeof w->next_id);
+    room_bytes(&room, (World *)w);
+    out[0] = (SimSection){"world things", things.hash};
+    out[1] = (SimSection){"world room", room.hash};
+    return 2;
+}
