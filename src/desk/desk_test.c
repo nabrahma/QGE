@@ -278,8 +278,9 @@ static void play(Pcg32 *r) {
     }
     if (d.paper_count && what >= 3 && what < 9) {
         int id = d.papers[pcg32_below(r, d.paper_count)].id;
+        int to_x = (int)pcg32_below(r, 1920), to_y = (int)pcg32_below(r, 1080), ticks = (int)pcg32_below(r, 50);   // in this order on every compiler
         if (what < 5) desk_remove_paper(&d, id, &why);
-        else if (what < 7) desk_slide_paper(&d, id, (int)pcg32_below(r, 1920), (int)pcg32_below(r, 1080), (int)pcg32_below(r, 50), &why);
+        else if (what < 7) desk_slide_paper(&d, id, to_x, to_y, ticks, &why);
         else desk_set_text(&d, &docs, id, what == 7 ? "request" : "note", what == 7 ? "abc" : "", &why);
     }
     x += (int)pcg32_below(r, 121) - 60;

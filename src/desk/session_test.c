@@ -106,7 +106,9 @@ static void robot_fidget(Robot *b, const Session *s) {
     case 0: case 1:                                                // pick a paper up
         if (d->paper_count && !b->held) {
             const Paper *p = &d->papers[pcg32_below(&b->r, d->paper_count)];
-            robot_go(b, p->x / 16 + (int)pcg32_below(&b->r, 200) - 100, p->y / 16 + (int)pcg32_below(&b->r, 100) - 50, ticks, BUTTON_LEFT, 5);
+            x = p->x / 16 + (int)pcg32_below(&b->r, 200) - 100;    // one after the other: compilers evaluate arguments in any order
+            y = p->y / 16 + (int)pcg32_below(&b->r, 100) - 50;
+            robot_go(b, x, y, ticks, BUTTON_LEFT, 5);
         }
         break;
     case 2: robot_go(b, x, y, ticks, 0, 5); break;                 // carry it somewhere, or just look around
