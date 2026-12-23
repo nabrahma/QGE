@@ -233,3 +233,47 @@ TEST(base_parallel_for_covers_everything_once) {
         for (uint32_t i = 0; i < 50; i++) CHECK_EQ(seen[i], i < count);
     }
 }
+
+// ---- text files of ours ----
+TEST(base_text_lines) {
+    static const char TEXT[] = "# remark\n[thing]\r\n  name =  Zoe the brave \n\nat=0 -1.5 2e-3\nnonsense\nempty =\n[ ]\n= 3";
+    const char *at = TEXT, *end = TEXT + sizeof TEXT - 1;
+    TextLine l = {0};
+    CHECK(text_line(&at, end, &l) && l.section && text_is(l.key, l.key_bytes, "thing") && l.number == 2);
+    CHECK(text_line(&at, end, &l) && !l.section && text_is(l.key, l.key_bytes, "name") && text_is(l.value, l.value_bytes, "Zoe the brave"));
+    CHECK(text_line(&at, end, &l) && text_is(l.key, l.key_bytes, "at") && l.number == 5);
+    float n[3];
+    const char *v = l.value;
+    for (int i = 0; i < 3; i++) CHECK(text_number(&v, l.value + l.value_bytes, &n[i]));
+    CHECK(n[0] == 0 && n[1] == -1.5f && n[2] == 0.002f && !text_number(&v, l.value + l.value_bytes, &n[0]));
+    CHECK(text_line(&at, end, &l) && !l.key && l.number == 6);
+    CHECK(text_line(&at, end, &l) && text_is(l.key, l.key_bytes, "empty") && l.value_bytes == 0);
+    CHECK(text_line(&at, end, &l) && l.section);
+    CHECK(text_line(&at, end, &l) && !l.key);
+    CHECK(!text_line(&at, end, &l));
+}
+
+TEST(base_text_numbers_come_back_exactly) {
+    Pcg32 r;
+    pcg32_seed(&r, 3, 9);
+    uint64_t digest = HASH_START;
+    for (int i = 0; i < 200000; i++) {
+        uint32_t bits = pcg32_next(&r);
+        float value, back = 0;
+        memcpy(&value, &bits, 4);
+        if (!(value - value == 0) || (value != 0 && (value > 1e30f || value < -1e30f || (value < 1e-30f && value > -1e-30f)))) continue;
+        if (i % 2) value = (float)((int)(bits % 200001) - 100000) / 1000;                 // what people type
+        char text[32];
+        text_put_number(text, sizeof text, value);
+        const char *at = text;
+        if (!text_number(&at, text + strlen(text), &back) || back != value) { CHECK(!"a number changed"); printf("%s\n", text); return; }
+        digest = hash_bytes(digest, text, strlen(text));
+    }
+    test_digest("text_numbers", digest);
+    static const char *const BAD[] = {"", "-", ".", "x", "1e99", "- 1"};
+    for (int i = 0; i < 6; i++) {
+        const char *at = BAD[i];
+        float n;
+        CHECK(!text_number(&at, at + strlen(at), &n));
+    }
+}

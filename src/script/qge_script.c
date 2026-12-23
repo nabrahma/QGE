@@ -903,6 +903,60 @@ static int require(lua_State *L) {
     return 1;
 }
 
+static int p_check(lua_State *L) {
+    compile(L, lua_touserdata(L, 1));
+    return 0;
+}
+bool script_check(Script *s, const ScriptFile *file) { return guarded(s, p_check, (void *)(uintptr_t)file); }
+
+typedef struct { char *dst; size_t cap, used; } Lines;
+static void describe(lua_State *L, Lines *l, int value, const Key *key, int depth) {
+    char name[80], text[160] = "";
+    value = lua_absindex(L, value);
+    if (key->is_text) snprintf(name, sizeof name, "%.70s", key->text);
+    else snprintf(name, sizeof name, "[%lld]", (long long)key->number);
+    bool table = lua_type(L, value) == LUA_TTABLE;
+    if (lua_type(L, value) == LUA_TSTRING) snprintf(text, sizeof text, "\"%.150s\"", lua_tostring(L, value));
+    else if (!table) {
+        snprintf(text, sizeof text, "%.150s", luaL_tolstring(L, value, NULL));
+        lua_pop(L, 1);
+    }
+    for (char *c = text; *c; c++)
+        if (*c == '\n' || *c == '\t') *c = ' ';
+    int n = snprintf(l->dst + l->used, l->cap - l->used, "%d\t%s\t%s\n", depth, name, text);
+    if (n < 0 || (size_t)n >= l->cap - l->used) { l->dst[l->used] = 0; l->cap = l->used; return; }   // full: nothing after this fits either
+    l->used += (size_t)n;
+    if (!table || depth >= MAX_DEPTH) return;
+    luaL_checkstack(L, 8, "state");
+    uint32_t count;
+    const Key *keys = sorted_keys(L, value, &count);
+    if (!keys) { lua_pop(L, 1); return; }
+    for (uint32_t i = 0; i < count && l->cap > l->used; i++) {
+        push_key(L, &keys[i]);
+        lua_rawget(L, value);
+        describe(L, l, -1, &keys[i], depth + 1);
+        lua_pop(L, 1);
+    }
+    keys_drop(L, keys);
+}
+static int p_describe(lua_State *L) {
+    Script *s = self(L);
+    if (s->state == LUA_NOREF) return 0;
+    lua_rawgeti(L, LUA_REGISTRYINDEX, s->state);
+    describe(L, lua_touserdata(L, 1), -1, &(Key){.is_text = true, .text = "state", .bytes = 5}, 0);
+    return 0;
+}
+size_t script_describe(Script *s, char *dst, size_t cap) {
+    char kept[sizeof s->error];
+    Lines l = {dst, cap, 0};
+    if (!cap) return 0;
+    dst[0] = 0;
+    memcpy(kept, s->error, sizeof kept);
+    guarded(s, p_describe, &l);
+    memcpy(s->error, kept, sizeof kept);
+    return l.used;
+}
+
 // Fields that this version of new_state() has and the last one did not. A field that the game has set to nil is not new.
 static void add_new_fields(lua_State *L, int defaults, const Key *keys, uint32_t count) {
     Script *s = self(L);

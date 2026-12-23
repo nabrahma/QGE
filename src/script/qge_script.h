@@ -77,6 +77,11 @@ bool        script_restore(Script *s, const void *src, size_t len);   // false o
 void        script_hash(Script *s, uint64_t *random, uint64_t *state);
 const char *script_error(const Script *s);                        // file, line and message; "" after a successful call
 
+// For the editor. script_check only looks for mistakes the compiler can see: nothing runs, nothing changes but script_error.
+bool        script_check(Script *s, const ScriptFile *file);
+// The state as lines of "depth<tab>name<tab>value", tables without a value, in a fixed order. Cut to fit. Returns the bytes.
+size_t      script_describe(Script *s, char *dst, size_t cap);
+
 size_t      script_memory_peak(const Script *s);                  // the most bytes Lua ever held
 const char *script_api_name(uint32_t i);                          // the functions in the qge table; NULL past the last one
 

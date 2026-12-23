@@ -27,6 +27,7 @@ void        gpu_shutdown(void);
 const char *gpu_error(void);
 GpuBuffer   gpu_buffer(size_t bytes, const char *name);
 GpuTexture  gpu_texture(uint32_t w, uint32_t h, uint32_t layers, GpuFormat format, bool target, const char *name);
+void        gpu_resize(GpuTexture t, uint32_t w, uint32_t h);           // between frames, also later; its content is lost
 GpuPipeline gpu_pipeline(const char *name);                // <name>.vert.spv and <name>.frag.spv, premultiplied blending
 void        gpu_seal(void);                                // loading is over
 uint32_t    gpu_reload_shaders(void);                      // development: new pipelines whose .spv changed, swapped now; a bad one keeps the old

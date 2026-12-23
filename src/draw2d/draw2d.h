@@ -71,9 +71,12 @@ typedef struct DrawSources {                                // what the kinds sa
     float         (*outline)(const struct DrawSources *src, const uint16_t uv[4], float em_x, float em_y, float px_per_em);
 } DrawSources;
 
-enum { DRAW2D_LISTS = 2 };                                  // per frame: the desk and the lens
+enum { DRAW2D_LISTS = 6 };                                  // per frame: the desk and the lens, and more in the editor
 bool     draw2d_init(uint32_t max_insts, uint32_t max_xforms, uint32_t max_clips, const DrawSources *src);   // load time: pipeline, buffers, textures. The limits hold for all lists of a frame together
 void     draw2d_upload(const DrawList *const *lists, uint32_t count);    // after gpu_begin, before the pass; lists are finished
 void     draw2d_draw(uint32_t list, uint32_t w, uint32_t h);             // inside a pass; one draw call per list
+// Inside a pass: the part (u0, v0) to (u1, v1) of a texture in a rectangle of pixels of the target, which is w x h.
+bool     draw2d_picture_init(void);                         // load time; a game does not need it
+void     draw2d_picture(GpuTexture t, float x, float y, float width, float height, float u0, float v0, float u1, float v1, uint32_t w, uint32_t h);
 void     draw2d_raster(const DrawList *l, const DrawSources *src, uint8_t *rgba, uint32_t w, uint32_t h);    // onto what is already there
 #endif

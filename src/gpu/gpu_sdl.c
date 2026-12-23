@@ -117,6 +117,11 @@ bool sdl_texture(uint32_t id, uint32_t w, uint32_t h, uint32_t layers, GpuFormat
     return s.textures[id] || failed(name);
 }
 
+void sdl_release_texture(uint32_t id) {
+    SDL_ReleaseGPUTexture(s.device, s.textures[id]);
+    s.textures[id] = NULL;
+}
+
 // ---- pipelines ----
 // Drivers crash on broken SPIR-V. The build runs spirv-val on every file; this catches the rest: a file that is half written,
 // or not a shader at all. The words must form whole instructions, and one of them must be the entry point.

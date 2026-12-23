@@ -9,6 +9,7 @@
 // What each shader in shaders/ binds. SDL wants these counts before it sees the shader.
 static const PipelineInfo known_pipelines[] = {
     {"desk", 5, 3},              // insts xforms clips curves bands, glyph bitmaps, glyph fields, sprites
+    {"picture", 0, 1},
     {"test_quad", 1, 0},
     {"test_unbound", 0, 0},      // wrong on purpose: gpu_test.c gives it test_quad's shader to prove that validation is on
 };
@@ -109,6 +110,18 @@ GpuTexture gpu_texture(uint32_t w, uint32_t h, uint32_t layers, GpuFormat format
     snprintf(g.textures[id].name, NAME_CAP, "%s", name);
     record("texture %s, %ux%ux%u %s%s\n", name, w, h, layers, format == GPU_R8 ? "R8" : "RGBA8", target ? ", target" : "");
     return (GpuTexture){id};
+}
+
+void gpu_resize(GpuTexture t, uint32_t w, uint32_t h) {
+    assert(g.open && !g.in_frame && t.id > 0 && t.id <= g.texture_count && w > 0 && h > 0);
+    TextureInfo *info = &g.textures[t.id];
+    if (info->w == w && info->h == h) return;
+    info->w = w;
+    info->h = h;
+    record("resize %s to %ux%u\n", info->name, w, h);
+    if (g.backend == GPU_NULL) return;
+    sdl_release_texture(t.id);
+    sdl_texture(t.id, w, h, info->layers, info->format, info->target, info->name);
 }
 
 GpuPipeline gpu_pipeline(const char *name) {

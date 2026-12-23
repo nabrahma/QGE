@@ -106,7 +106,7 @@ typedef struct {                                    // cbuffer Frame in desk.hls
 _Static_assert(sizeof(Frame) == 48, "Frame");
 
 static struct {
-    GpuPipeline pipe;
+    GpuPipeline pipe, picture;
     GpuBuffer insts, xforms, clips, curves, bands;
     GpuTexture bitmaps, msdf, sprites;
     uint32_t max_insts, max_xforms, max_clips, list_count;
@@ -203,4 +203,15 @@ void draw2d_draw(uint32_t list, uint32_t w, uint32_t h) {
     frame.first_xform = r->first_xform, frame.first_clip = r->first_clip;
     gpu_draw(&(GpuDraw){.pipe = d.pipe, .buffers = {d.insts, d.xforms, d.clips, d.curves, d.bands}, .textures = {d.bitmaps, d.msdf, d.sprites},
                         .vertex_count = 4, .instance_count = r->count, .first_instance = r->first_inst}, &frame, sizeof frame);
+}
+
+bool draw2d_picture_init(void) {
+    d.picture = gpu_pipeline("picture");
+    return d.picture.id != 0;
+}
+
+void draw2d_picture(GpuTexture t, float x, float y, float width, float height, float u0, float v0, float u1, float v1, uint32_t w, uint32_t h) {
+    const float sx = 2.0f / (float)w, sy = 2.0f / (float)h;
+    const float constants[8] = {x * sx - 1, 1 - y * sy, (x + width) * sx - 1, 1 - (y + height) * sy, u0, v0, u1, v1};
+    gpu_draw(&(GpuDraw){.pipe = d.picture, .textures = {t}, .vertex_count = 4, .instance_count = 1}, constants, sizeof constants);
 }

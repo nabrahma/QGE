@@ -2,6 +2,7 @@
 #include "base/base.h"
 #include <assert.h>
 #include <limits.h>
+#include <stdio.h>
 #include <string.h>
 
 #ifdef __FAST_MATH__
@@ -170,6 +171,97 @@ uint32_t hash_name(const char *name) {
     uint32_t hash = 2166136261u;
     for (; *name; name++) hash = (hash ^ (uint8_t)*name) * 16777619u;
     return hash;
+}
+
+// ---- text files of ours ----
+static bool blank(char c) { return c == ' ' || c == '\t' || c == '\r'; }
+
+bool text_line(const char **at, const char *end, TextLine *line) {
+    while (*at < end) {
+        const char *from = *at, *to = memchr(from, '\n', (size_t)(end - from));
+        *at = to ? to + 1 : end;
+        if (!to) to = end;
+        line->number++;
+        while (from < to && blank(*from)) from++;
+        while (to > from && blank(to[-1])) to--;
+        if (from == to || *from == '#') continue;
+        line->key = line->value = NULL;
+        line->key_bytes = line->value_bytes = 0;
+        line->section = *from == '[' && to[-1] == ']' && to - from > 2;
+        if (line->section) {
+            line->key = from + 1;
+            line->key_bytes = (uint32_t)(to - from - 2);
+            return true;
+        }
+        const char *equals = memchr(from, '=', (size_t)(to - from));
+        if (!equals || equals == from) return true;
+        const char *key_end = equals, *value = equals + 1;
+        while (key_end > from && blank(key_end[-1])) key_end--;
+        while (value < to && blank(*value)) value++;
+        line->key = from;
+        line->key_bytes = (uint32_t)(key_end - from);
+        line->value = value;
+        line->value_bytes = (uint32_t)(to - value);
+        return true;
+    }
+    return false;
+}
+
+bool text_is(const char *text, uint32_t bytes, const char *word) { return strlen(word) == bytes && memcmp(text, word, bytes) == 0; }
+
+// Digits as one whole number, times or divided by one power of ten: two exact steps and one rounding, so every system agrees.
+bool text_number(const char **at, const char *end, float *out) {
+    static const double TEN[] = {1, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18, 1e19, 1e20, 1e21, 1e22};
+    const char *p = *at;
+    while (p < end && blank(*p)) p++;
+    bool minus = p < end && *p == '-', digits = false;
+    if (p < end && (*p == '-' || *p == '+')) p++;
+    uint64_t whole = 0;
+    int power = 0, used = 0;
+    for (bool point = false; p < end; p++) {
+        if (*p == '.' && !point) { point = true; continue; }
+        if (*p < '0' || *p > '9') break;
+        digits = true;
+        if (used < 15) {
+            whole = whole * 10 + (uint64_t)(*p - '0');
+            used += whole > 0;
+            power -= point;
+        } else power += !point;
+        if (power > 1000 || power < -1000) return false;
+    }
+    if (!digits) return false;
+    if (p + 1 < end && (*p == 'e' || *p == 'E')) {
+        const char *q = p + 1;
+        bool down = *q == '-';
+        int more = 0;
+        if (*q == '-' || *q == '+') q++;
+        if (q < end && *q >= '0' && *q <= '9') {
+            for (; q < end && *q >= '0' && *q <= '9' && more < 1000; q++) more = more * 10 + (*q - '0');
+            power += down ? -more : more;
+            p = q;
+        }
+    }
+    double value = (double)whole;
+    if (whole && (power > 40 || power < -60)) return false;            // larger or smaller than any number we use
+    for (; power > 0; power -= power > 22 ? 22 : power) value *= TEN[power > 22 ? 22 : power];
+    for (; power < 0; power += power < -22 ? 22 : -power) value /= TEN[power < -22 ? 22 : -power];
+    if (value > 3e38) return false;
+    *out = (float)(minus ? -value : value);
+    *at = p;
+    return true;
+}
+
+void text_put_number(char *out, uint32_t cap, float value) {
+    char text[32];
+    if (!(value - value == 0)) value = 0;                              // not a number, or endless
+    if (value == 0) value = 0;                                         // no minus zero
+    for (int digits = 6; digits <= 9; digits++) {
+        const char *at = text;
+        float back = 0;
+        snprintf(text, sizeof text, "%.*g", digits, (double)value);
+        if (text_number(&at, text + strlen(text), &back) && back == value) break;
+    }
+    snprintf(out, cap, "%s", text);
 }
 
 // ---- trigonometry ----

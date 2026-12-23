@@ -45,7 +45,7 @@ LIBRARIES = [
     (re.compile(r"miniaudio\.h$"), {"platform"}),
     (re.compile(r"(lua|lauxlib|lualib)\.h$"), {"script"}),
     (re.compile(r"(stb_truetype|stb_rect_pack|kb_text_shape)\.h$"), {"text"}),
-    (re.compile(r"(windows|unistd|fcntl|pthread|sys/\w+)\.h$", re.I), {"base", "platform"}),
+    (re.compile(r"(windows|shellapi|unistd|fcntl|pthread|sys/\w+)\.h$", re.I), {"base", "platform"}),
 ]
 
 COMMENT_OR_STRING = re.compile(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\\n])*"', re.S)

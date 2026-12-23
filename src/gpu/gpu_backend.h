@@ -4,7 +4,7 @@
 #define QGE_GPU_BACKEND_H
 #include "gpu/gpu.h"
 
-enum { GPU_BINDINGS = 6, MAX_BUFFERS = 32, MAX_TEXTURES = 32, MAX_PIPELINES = 8 };
+enum { GPU_BINDINGS = 6, MAX_BUFFERS = 32, MAX_TEXTURES = 32, MAX_PIPELINES = 32 };
 
 typedef struct { const char *name; uint32_t buffers, textures; } PipelineInfo;   // what the shader binds
 
@@ -15,6 +15,7 @@ void     sdl_shutdown(void);
 const char *sdl_device_name(void);
 bool     sdl_buffer(uint32_t id, size_t bytes, const char *name);
 bool     sdl_texture(uint32_t id, uint32_t w, uint32_t h, uint32_t layers, GpuFormat format, bool target, const char *name);
+void     sdl_release_texture(uint32_t id);                                         // SDL waits until no frame uses it
 bool     sdl_pipeline(uint32_t id, const PipelineInfo *info);
 bool     sdl_reload(uint32_t id, const PipelineInfo *info);                       // true if a new pipeline is in place
 bool     sdl_begin(uint32_t *w, uint32_t *h);                                     // offscreen: reads them

@@ -65,6 +65,14 @@ uint32_t pcg32_below(Pcg32 *r, uint32_t n);        // 0 to n-1, all equally like
 uint64_t hash_bytes(uint64_t hash, const void *data, size_t bytes);
 uint32_t hash_name(const char *name);              // 32 bits, for names stored in saves
 
+// ---- text files of ours: "[section]" and "key = value" lines, # for remarks ----
+// Points into the text; nothing is copied. A line that is neither has key NULL. False at the end.
+typedef struct { const char *key, *value; uint32_t key_bytes, value_bytes, number; bool section; } TextLine;   // number: from 1
+bool text_line(const char **at, const char *end, TextLine *line);        // start with line->number = 0
+bool text_is(const char *text, uint32_t bytes, const char *word);
+bool text_number(const char **at, const char *end, float *out);          // the next number after spaces; the same float everywhere
+void text_put_number(char *out, uint32_t cap, float value);              // the shortest text that text_number reads back exactly
+
 // ---- trigonometry ----
 // For game state: a 16-bit angle, 65536 = one turn, 1024 steps. Q15: 32768 = 1.0, so quarter turns are exact.
 int32_t sin_q15(uint16_t angle);
