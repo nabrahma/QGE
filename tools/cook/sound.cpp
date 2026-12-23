@@ -44,6 +44,8 @@ static double whole_power(double base, int times) {
 #define sin same_sin
 #define cos same_cos
 #define pow whole_power
+#undef M_PI
+#define M_PI 3.14159265358979323846   // Windows has none, and stb_vorbis would take a shorter one there
 #include "stb/stb_vorbis.c"
 #undef sin
 #undef cos

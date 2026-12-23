@@ -48,7 +48,7 @@ Export from Blender with *File > Export > glTF 2.0*, format glTF Binary, compres
 ## Equal bytes everywhere
 
 The output depends on the files alone. In models there are only `+ - * /` and square roots: `slerp` halves the way ten times instead of asking for a sine.
-`stb_vorbis` gets our own sine, cosine and power, `stb_image` runs without its SSE code. `-fwrapv` makes the overflows of damaged JPEG files defined.
+`stb_vorbis` gets our own sine, cosine, power and pi (Windows has no `M_PI`, and it would take a shorter one), `stb_image` runs without its SSE code. `-fwrapv` makes the overflows of damaged JPEG files defined.
 Raise the number in `KINDS` in `cook.cpp` when the output of a cooker changes, and `BLOB_VERSION` when the layout of a blob does.
 
 ## Damaged files
