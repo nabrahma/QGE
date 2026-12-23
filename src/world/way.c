@@ -11,7 +11,7 @@
 #define CELL 0.5f
 #define MOST_SIZE 2.0f                    // metres of radius; whoever is larger looks for the way of one this large
 #define TILE_CELLS (WAY_SIDE / TILE_SIDE)
-#define NEXT_TO 3.0f                      // metres around a tile in which walls count for it: MOST_SIZE, a cell and some air
+#define NEXT_TO 3.0f                      // metres around a tile in which walls count for it: MOST_SIZE, a cell and its neighbour
 #define APART 0.1f                        // between the 5 by 5 points of a cell where somebody could stand
 #define SIZE_STEP 0.05f                   // sizes are rounded up to this, so that a door needs at most this and APART to spare
 enum { STRAIGHT = 5, DIAGONAL = 7, FAR = UINT16_MAX, LOOK_AHEAD = 8, RINGS = 6, POINTS = 25, ALL_OF_IT = 255 };
@@ -43,8 +43,10 @@ static void forget_around(WorldWork *k, const Body *wall) {
     int32_t low[2], high[2];
     covered(wall, NEXT_TO, CELL, WAY_SIDE, low, high);
     for (uint32_t g = 0; g < WAY_SIZES; g++)
-        for (int32_t z = low[1]; z <= high[1] && low[0] <= high[0]; z++)
+        for (int32_t z = low[1]; z <= high[1] && low[0] <= high[0]; z++) {
             memset(k->grids[g].points + z * WAY_SIDE + low[0], 0, (size_t)(high[0] - low[0] + 1) * sizeof *k->grids[g].points);
+            memset(k->grids[g].links + z * WAY_SIDE + low[0], 0, (size_t)(high[0] - low[0] + 1) * sizeof *k->grids[g].links);
+        }
 }
 
 static void list_tiles(WorldWork *k) {
@@ -95,19 +97,6 @@ static void walls_now(const World *w, WorldWork *k) {
 }
 
 // ---- where one can stand ----
-static float air_at(const WorldWork *k, uint32_t cell, bool flies, float x, float z) {
-    const uint32_t tile = cell / WAY_SIDE / TILE_CELLS * TILE_SIDE + cell % WAY_SIDE / TILE_CELLS;
-    uint32_t from = k->tiles_full ? 0 : k->tile_first[tile], to = k->tiles_full ? k->wall_count : k->tile_first[tile + 1];
-    float air = NEXT_TO;
-    for (; from < to; from++) {
-        const Body *b = &k->walls[k->tiles_full ? from : k->tile_items[from]];
-        if (flies && b->flags & BODY_LOW) continue;
-        float nx, nz, gap = body_gap(b, x, z, &nx, &nz);
-        if (gap < air) air = gap;
-    }
-    return air;
-}
-
 static void point_of(uint32_t cell, int point, float *x, float *z) {
     *x = cell_middle(cell % WAY_SIDE) + (float)(point % 5 - 2) * APART;
     *z = cell_middle(cell / WAY_SIDE) + (float)(point / 5 - 2) * APART;
@@ -128,16 +117,21 @@ static uint32_t spread(uint32_t from, uint32_t points) {
 static uint32_t standing(const WorldWork *k, WayGrid *g, uint32_t cell) {
     if (g->points[cell]) return g->points[cell] & ALL_POINTS;
     const uint32_t cx = cell % WAY_SIDE, cz = cell / WAY_SIDE;
-    uint32_t points = 0, best = 0;
-    if (cx > 0 && cz > 0 && cx < WAY_SIDE - 1 && cz < WAY_SIDE - 1) {
-        const float needs = (float)g->size * SIZE_STEP + SKIN, air = air_at(k, cell, g->flies, cell_middle(cx), cell_middle(cz)), corner = 2.83f * APART;
-        if (air >= needs + corner) best = ALL_POINTS;
-        else if (air >= needs - corner)
-            for (int i = 0; i < POINTS; i++) {
-                float x, z;
-                point_of(cell, i, &x, &z);
-                points |= (uint32_t)(air_at(k, cell, g->flies, x, z) >= needs) << i;
-            }
+    uint32_t points = cx > 0 && cz > 0 && cx < WAY_SIDE - 1 && cz < WAY_SIDE - 1 ? ALL_POINTS : 0, best = 0;
+    const uint32_t tile = cz / TILE_CELLS * TILE_SIDE + cx / TILE_CELLS;
+    const uint32_t from = k->tiles_full ? 0 : k->tile_first[tile], to = k->tiles_full ? k->wall_count : k->tile_first[tile + 1];
+    const float needs = (float)g->size * SIZE_STEP + SKIN, corner = 2.83f * APART;
+    for (uint32_t n = from; n < to && points; n++) {               // each wall takes away the points that are too close to it
+        const Body *b = &k->walls[k->tiles_full ? n : k->tile_items[n]];
+        float x, z, nx, nz;
+        if (g->flies && b->flags & BODY_LOW) continue;
+        const float gap = body_gap(b, cell_middle(cx), cell_middle(cz), &nx, &nz);
+        if (gap < needs - corner) points = 0;                      // too close for every corner of the cell
+        for (int i = 0; i < POINTS && gap < needs + corner; i++) {
+            if (!(points >> i & 1)) continue;
+            point_of(cell, i, &x, &z);
+            if (body_gap(b, x, z, &nx, &nz) < needs) points &= ~(1u << i);
+        }
     }
     while (points) {
         const uint32_t part = spread(points & (0u - points), points);
@@ -171,6 +165,7 @@ static WayGrid *grid_for(WorldWork *k, uint16_t size, bool flies) {
         if (!g->on || (oldest->on && g->used < oldest->used)) oldest = g;
     }
     memset(oldest->points, 0, sizeof oldest->points);
+    memset(oldest->links, 0, sizeof oldest->links);
     oldest->size = size;
     oldest->flies = flies;
     oldest->on = true;
@@ -188,12 +183,24 @@ static bool linked(uint32_t from, uint32_t to, int32_t step_x, int32_t step_z) {
     return step_z > 0 ? from >> 20 & to & 31 : to >> 20 & from & 31;
 }
 
-static bool can_step(const WorldWork *k, WayGrid *g, uint32_t cell, int n) {
+static bool find_link(const WorldWork *k, WayGrid *g, uint32_t cell, int n) {
     const int32_t x = STEP_X[n], z = STEP_Z[n];
     const uint32_t from = standing(k, g, cell), to = standing(k, g, (uint32_t)((int32_t)cell + x + z * WAY_SIDE));
     if (!to || n < 4) return to && linked(from, to, x, z);
     const uint32_t beside = standing(k, g, (uint32_t)((int32_t)cell + x)), below = standing(k, g, (uint32_t)((int32_t)cell + z * WAY_SIDE));
     return linked(from, beside, x, 0) && linked(beside, to, 0, z) && linked(from, below, 0, z) && linked(below, to, x, 0);
+}
+
+static const int32_t STEP[8] = {1, -1, WAY_SIDE, -WAY_SIDE, 1 + WAY_SIDE, -1 + WAY_SIDE, 1 - WAY_SIDE, -1 - WAY_SIDE};
+
+// One bit for each neighbour that can be reached. Only for cells where one can stand, which are never at the edge of the grid.
+static uint32_t links_of(const WorldWork *k, WayGrid *g, uint32_t cell) {
+    if (!g->links[cell]) {
+        uint32_t links = 0;
+        for (int n = 0; n < 8; n++) links |= (uint32_t)find_link(k, g, cell, n) << n;
+        g->links[cell] = (uint16_t)(links | 256);
+    }
+    return g->links[cell] & 255;
 }
 
 static bool walls_between(const WorldWork *k, bool flies, float x, float z, float to_x, float to_z, float radius) {
@@ -249,9 +256,10 @@ static void make_field(WorldWork *k, WayField *f, WayGrid *g) {
         else cell = k->diagonal[diagonal_from++];
         const uint32_t here = f->distance[cell];
         if (here > FAR - DIAGONAL - 1) return;
-        for (int n = 0; n < 8; n++) {
-            const uint32_t to = (uint32_t)((int32_t)cell + STEP_X[n] + STEP_Z[n] * WAY_SIDE), there = here + (n < 4 ? STRAIGHT : DIAGONAL);
-            if (f->distance[to] <= there || !can_step(k, g, cell, n)) continue;
+        for (uint32_t links = links_of(k, g, cell); links; links &= links - 1) {
+            const int n = __builtin_ctz(links);
+            const uint32_t to = (uint32_t)((int32_t)cell + STEP[n]), there = here + (n < 4 ? STRAIGHT : DIAGONAL);
+            if (f->distance[to] <= there) continue;
             f->distance[to] = (uint16_t)there;
             if (n < 4) k->straight[straight_to++] = (uint16_t)to;
             else k->diagonal[diagonal_to++] = (uint16_t)to;
@@ -281,20 +289,6 @@ static WayField *field_for(WorldWork *k, WayGrid *g, uint32_t cell, uint8_t poin
 }
 
 // ---- asking ----
-static bool one_more_goal(World *w, uint32_t cell, uint8_t point, uint16_t size, bool flies) {
-    for (uint32_t i = 0; i < w->way_count; i++)
-        if (w->ways[i].cell == cell && w->ways[i].point == point && w->ways[i].size == size && w->ways[i].flies == flies) return true;
-    if (w->way_count == MAX_WAYS) {
-        w->refused++;
-        return false;
-    }
-    w->ways[w->way_count].cell = cell;
-    w->ways[w->way_count].point = point;
-    w->ways[w->way_count].size = size;
-    w->ways[w->way_count++].flies = flies;
-    return true;
-}
-
 // A cell speaks for everybody in it who sees the point where one stands in it. In most cells that is everybody.
 static bool on_this_side(const WorldWork *k, WayGrid *g, uint32_t cell, float x, float z) {
     const uint32_t points = standing(k, g, cell);
@@ -310,6 +304,36 @@ static Way go(float dx, float dz, float distance) {
     return (Way){true, dx / length, dz / length, distance};
 }
 
+// The remembered goal, or UINT32_MAX when there are too many. They are part of the game and are saved. Each has its own tick
+// of eight in which it may go on to the cell where its target is by then. So there is one new field per tick at most, but for
+// new goals and changed walls.
+static uint32_t goal_for(World *w, WorldWork *k, WayGrid *g, uint32_t to, const Body *goal) {
+    uint32_t n = 0, free = UINT32_MAX, cell;
+    for (; n < MAX_WAYS && !(w->ways[n].to == to && w->ways[n].size == g->size && w->ways[n].flies == g->flies); n++)
+        if (free == UINT32_MAX && (!w->ways[n].to || w->tick - w->ways[n].asked > SIM_HZ / 4)) free = n;
+    const bool known = n < MAX_WAYS;
+    if (known && w->ways[n].asked + MAX_WAYS >= w->tick && w->tick % MAX_WAYS != n) {
+        w->ways[n].asked = w->tick;
+        return n;
+    }
+    const float x = goal->at[0], z = goal->at[2];
+    if (!known) n = free;
+    if (n == UINT32_MAX) w->refused++;
+    if (n == UINT32_MAX || !cell_of(x, z, &cell)) return UINT32_MAX;
+    uint8_t point = ALL_OF_IT;
+    if (!on_this_side(k, g, cell, x, z)) {                         // the point of its cell that is nearest to it
+        const float px = (x - cell_middle(cell % WAY_SIDE)) / APART + 2.5f, pz = (z - cell_middle(cell / WAY_SIDE)) / APART + 2.5f;
+        point = (uint8_t)((uint32_t)clampf(pz, 0, 4) * 5 + (uint32_t)clampf(px, 0, 4));
+    }
+    w->ways[n].to = to;
+    w->ways[n].asked = w->tick;
+    w->ways[n].cell = cell;
+    w->ways[n].size = g->size;
+    w->ways[n].flies = g->flies;
+    w->ways[n].point = point;
+    return n;
+}
+
 Way world_way(World *w, WorldWork *k, uint32_t id, uint32_t to) {
     const uint32_t i = world_index(w, id), j = world_index(w, to);
     const Way none = {0};
@@ -321,16 +345,12 @@ Way world_way(World *w, WorldWork *k, uint32_t id, uint32_t to) {
     walls_now(w, k);
     if (!walls_between(k, flies, x, z, goal_x, goal_z, radius)) return go(dx, dz, away);
 
-    uint32_t cell, goal_cell;
-    if (!cell_of(x, z, &cell) || !cell_of(goal_x, goal_z, &goal_cell)) return none;
+    uint32_t cell;
+    if (!cell_of(x, z, &cell)) return none;
     WayGrid *g = grid_for(k, (uint16_t)(clampf(radius, 0, MOST_SIZE) / SIZE_STEP + 0.999f), flies);
-    uint8_t point = ALL_OF_IT;
-    if (!on_this_side(k, g, goal_cell, goal_x, goal_z)) {          // the point of its cell that is nearest to it
-        const float px = (goal_x - cell_middle(goal_cell % WAY_SIDE)) / APART + 2.5f, pz = (goal_z - cell_middle(goal_cell / WAY_SIDE)) / APART + 2.5f;
-        point = (uint8_t)((uint32_t)clampf(pz, 0, 4) * 5 + (uint32_t)clampf(px, 0, 4));
-    }
-    if (!one_more_goal(w, goal_cell, point, g->size, flies)) return none;
-    const WayField *f = field_for(k, g, goal_cell, point);
+    const uint32_t n_goal = goal_for(w, k, g, to, goal);
+    if (n_goal == UINT32_MAX) return none;
+    const WayField *f = field_for(k, g, w->ways[n_goal].cell, w->ways[n_goal].point);
 
     float to_x, to_z;
     if (f->distance[cell] == FAR || !on_this_side(k, g, cell, x, z)) {   // pushed against a wall: first to the best cell in sight
@@ -354,10 +374,10 @@ Way world_way(World *w, WorldWork *k, uint32_t id, uint32_t to) {
     uint32_t path[LOOK_AHEAD], steps = 0;
     for (uint32_t at = cell; steps < LOOK_AHEAD && f->distance[at] > 0;) {
         uint32_t best = UINT32_MAX, next = at;
-        for (int n = 0; n < 8; n++) {
-            const uint32_t c = (uint32_t)((int32_t)at + STEP_X[n] + STEP_Z[n] * WAY_SIDE);
-            const uint32_t total = f->distance[c] + (uint32_t)(n < 4 ? STRAIGHT : DIAGONAL);
-            if (f->distance[c] < f->distance[at] && total < best && can_step(k, g, at, n)) best = total, next = c;
+        for (uint32_t links = links_of(k, g, at); links; links &= links - 1) {
+            const int n = __builtin_ctz(links);
+            const uint32_t c = (uint32_t)((int32_t)at + STEP[n]), total = f->distance[c] + (uint32_t)(n < 4 ? STRAIGHT : DIAGONAL);
+            if (f->distance[c] < f->distance[at] && total < best) best = total, next = c;
         }
         if (next == at) break;
         path[steps++] = at = next;

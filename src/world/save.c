@@ -139,11 +139,25 @@ static void own_bytes(Bytes *b, World *w) {
     }
 }
 
+static void ways_bytes(Bytes *b, World *w) {
+    for (uint32_t i = 0; i < MAX_WAYS; i++) {
+        N(w->ways[i].to);
+        if (!w->ways[i].to) continue;
+        uint8_t flies = w->ways[i].flies;
+        N(w->ways[i].asked); N(w->ways[i].cell); N(w->ways[i].size); N(w->ways[i].point); N(flies);
+        w->ways[i].flies = flies != 0;
+        const uint32_t x = w->ways[i].cell % WAY_SIDE, z = w->ways[i].cell / WAY_SIDE;
+        expect(b, x > 0 && x < WAY_SIDE - 1 && z > 0 && z < WAY_SIDE - 1 && w->ways[i].size <= 40 && flies <= 1);
+        expect(b, w->ways[i].to < w->next_id && w->ways[i].asked <= w->tick && (w->ways[i].point < 25 || w->ways[i].point == 255));
+    }
+}
+
 static void room_bytes(Bytes *b, World *w) {
     N(w->tick);
     N(w->refused);
     table_bytes(b, &SCENE_TABLE, &w->scene, scene_default(), &w->scene.given);
     camera_bytes(b, &w->camera);
+    ways_bytes(b, w);
     N(w->pair_count);
     expect(b, w->pair_count <= MAX_PAIRS);
     for (uint32_t i = 0; b->ok && i < w->pair_count; i++) {

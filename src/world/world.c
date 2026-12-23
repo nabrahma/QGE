@@ -97,10 +97,20 @@ static uint64_t wall_hash(uint32_t id, const Body *b) {
     return hash_bytes(hash_bytes(HASH_START, numbers, sizeof numbers), more, sizeof more) | 1;   // 0 means: no wall
 }
 
+static void put_spot(World *w, uint32_t n) {
+    const Body *b = &w->bodies[w->walls[n]];
+    w->wall_spots[n].x = b->at[0];
+    w->wall_spots[n].z = b->at[2];
+    w->wall_spots[n].reach = b->reach;
+}
+
 static void list_walls(World *w) {
     w->wall_count = 0;
-    for (uint32_t i = 0; i < w->count; i++)
-        if (w->bodies[i].wall) w->walls[w->wall_count++] = (uint16_t)i;
+    for (uint32_t i = 0; i < w->count; i++) {
+        if (!w->bodies[i].wall) continue;
+        w->walls[w->wall_count] = (uint16_t)i;
+        put_spot(w, w->wall_count++);
+    }
 }
 
 // The sum of all hashes does not depend on the order in which walls came.
@@ -110,6 +120,14 @@ static void wall_changed(World *w, uint32_t index) {
     b->wall = b->flags & BODY_WALL ? wall_hash(w->ids[index], b) : 0;
     w->walls_hash += b->wall - before;
     if ((before != 0) != (b->wall != 0)) list_walls(w);
+    if (before == b->wall || !b->wall) return;
+    uint32_t low = 0, high = w->wall_count;
+    while (low + 1 < high) {
+        const uint32_t middle = (low + high) / 2;
+        if (w->walls[middle] <= index) low = middle;
+        else high = middle;
+    }
+    put_spot(w, low);
 }
 
 static void stand_still(Body *b) {                               // it came here without a way
@@ -136,6 +154,7 @@ static void refresh_one(World *w, uint32_t index) {
     b->half_z = t->shape == SHAPE_BOX ? t->size[2] * b->scale[2] * 0.5f : 0;
     b->radius = t->shape == SHAPE_CIRCLE ? t->radius * (b->scale[0] > b->scale[2] ? b->scale[0] : b->scale[2]) : 0;
     b->reach = b->radius + absf(b->half_x) + absf(b->half_z);      // a little more than the corner is away, and no root
+    b->clear_of = 0;
     if (b->flags & BODY_NEW) stand_still(b);
     wall_changed(w, index);
 }
@@ -168,6 +187,7 @@ void refresh_all(World *w) {
 
 void body_moved(World *w, uint32_t index) {
     memcpy(w->bodies[index].at, w->things[index].at, sizeof w->bodies[index].at);
+    w->bodies[index].clear_of = 0;
     if (w->bodies[index].wall) wall_changed(w, index);
 }
 

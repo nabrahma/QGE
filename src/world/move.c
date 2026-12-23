@@ -12,14 +12,22 @@ enum { MOST_PARTS = 32, PUSH_ROUNDS = 4, OUT_ROUNDS = 8 };
 // ---- walls ----
 typedef struct { uint32_t count; uint16_t index[MAX_THINGS]; } Walls;
 
+// A long wall is near to few of those who are in the circle around it. So look at it as a box, from its own side.
+static bool near_box(const Body *box, float x, float z, float reach) {
+    const float dx = x - box->at[0], dz = z - box->at[2], all = box->radius + reach;
+    return absf(dx * box->cosine - dz * box->sine) <= box->half_x + all && absf(dx * box->sine + dz * box->cosine) <= box->half_z + all;
+}
+
 // All walls that the thing can meet on a way of this length.
 static void walls_near(const World *w, uint32_t i, float x, float z, float length, Walls *near) {
     const Body *me = &w->bodies[i];
+    const float mine = me->reach + length + 2 * SKIN;
     near->count = 0;
     for (uint32_t k = 0; k < w->wall_count; k++) {
+        const float dx = w->wall_spots[k].x - x, dz = w->wall_spots[k].z - z, reach = w->wall_spots[k].reach + mine;
+        if (dx * dx + dz * dz > reach * reach) continue;
         const Body *b = &w->bodies[w->walls[k]];
-        float dx = b->at[0] - x, dz = b->at[2] - z, reach = b->reach + me->reach + length + 2 * SKIN;
-        if (dx * dx + dz * dz > reach * reach || b->root == me->root) continue;
+        if (b->root == me->root || !near_box(b, x, z, mine)) continue;
         if ((b->flags & BODY_LOW) && (me->flags & BODY_FLIES)) continue;
         near->index[near->count++] = w->walls[k];
     }
@@ -31,31 +39,32 @@ static float moving_radius(const Body *b) {
 }
 
 // Out of the wall it is deepest in, until it is in none. A door that closes on somebody, a dash that ends in a pit.
+// True when it stands in no wall in the end.
 static bool push_out(const World *w, const Walls *near, float radius, float *x, float *z) {
-    bool pushed = false;
-    for (int round = 0; round < OUT_ROUNDS; round++) {
+    for (int round = 0; round <= OUT_ROUNDS; round++) {
         float worst = radius + SKIN * 0.5f, out_x = 0, out_z = 0;
         for (uint32_t k = 0; k < near->count; k++) {
             float nx, nz, gap = body_gap(&w->bodies[near->index[k]], *x, *z, &nx, &nz);
             if (gap < worst) worst = gap, out_x = nx, out_z = nz;
         }
-        if (out_x == 0 && out_z == 0) return pushed;
+        if (out_x == 0 && out_z == 0) return true;
+        if (round == OUT_ROUNDS) break;
         *x += out_x * (radius + SKIN - worst);
         *z += out_z * (radius + SKIN - worst);
-        pushed = true;
     }
-    return pushed;
+    return false;
 }
 
 // Walks by (dx, dz) and slides where a wall is in the way. `velocity` loses what points into the walls it met, or comes back
-// from them. Returns the first wall it met, or NO_THING.
-static uint32_t slide(const World *w, uint32_t i, float *x, float *z, float dx, float dz, float bounce, float velocity[3]) {
+// from them. Returns the first wall it met, or NO_THING. *clear: it stands in no wall now. `walks`: exactly, in small parts.
+static uint32_t slide(const World *w, uint32_t i, float *x, float *z, float dx, float dz, bool walks, float bounce, float velocity[3], bool *clear) {
     float length = sqrtf(dx * dx + dz * dz), radius = moving_radius(&w->bodies[i]);
     Walls near;
     walls_near(w, i, *x, *z, length, &near);
     if (near.count == 0) {
         *x += dx;
         *z += dz;
+        *clear = true;
         return NO_THING;
     }
     bool blocked = false;
@@ -66,13 +75,13 @@ static uint32_t slide(const World *w, uint32_t i, float *x, float *z, float dx, 
     if (!blocked) {
         *x += dx;
         *z += dz;
-        push_out(w, &near, radius, x, z);
+        *clear = push_out(w, &near, radius, x, z);
         return NO_THING;
     }
     uint32_t met = NO_THING;
     int parts = 1;
     const float stride = clampf(radius * STEP_OF_RADIUS, STEP_LENGTH * 0.2f, STEP_LENGTH);
-    if (bounce == 0) parts = length < stride * (MOST_PARTS - 1) ? (int)(length / stride) + 1 : MOST_PARTS;
+    if (walks && bounce == 0) parts = length < stride * (MOST_PARTS - 1) ? (int)(length / stride) + 1 : MOST_PARTS;
     for (int part = 0; part < parts && length > 0; part++) {
         float go_x = dx / (float)parts, go_z = dz / (float)parts, planes[4][2];
         int count = 0;
@@ -109,15 +118,16 @@ static uint32_t slide(const World *w, uint32_t i, float *x, float *z, float dx, 
             planes[count++][1] = nz;
         }
     }
-    push_out(w, &near, radius, x, z);
+    *clear = push_out(w, &near, radius, x, z);
     return met;
 }
 
-static void put_at(World *w, uint32_t i, float x, float z) {
+static void put_at(World *w, uint32_t i, float x, float z, bool clear) {
     Thing *t = &w->things[i];
     t->at[0] = clampf(x, -WORLD_FAR, WORLD_FAR);
     t->at[2] = clampf(z, -WORLD_FAR, WORLD_FAR);
     body_moved(w, i);
+    if (clear) w->bodies[i].clear_of = w->walls_hash;
 }
 
 bool world_move(World *w, uint32_t id, float dx, float dz) {
@@ -126,9 +136,10 @@ bool world_move(World *w, uint32_t id, float dx, float dz) {
     if (!(absf(dx) <= 2 * WORLD_FAR && absf(dz) <= 2 * WORLD_FAR)) return false;   // also not a number
     float x = w->things[i].at[0], z = w->things[i].at[2];
     uint32_t met = NO_THING;
-    if ((w->bodies[i].flags & (BODY_SOLID | BODY_STILL)) == BODY_SOLID) met = slide(w, i, &x, &z, dx, dz, 0, NULL);
+    bool clear = false;
+    if ((w->bodies[i].flags & (BODY_SOLID | BODY_STILL)) == BODY_SOLID) met = slide(w, i, &x, &z, dx, dz, true, 0, NULL, &clear);
     else x += dx, z += dz;
-    put_at(w, i, x, z);
+    put_at(w, i, x, z, clear);
     if (w->child_count) refresh(w, i);
     return met == NO_THING;
 }
@@ -148,26 +159,39 @@ bool pair_matters(const World *w, uint32_t a, uint32_t b) {
     return !((p->flags & BODY_LOW && q->flags & BODY_FLIES) || (q->flags & BODY_LOW && p->flags & BODY_FLIES));
 }
 
-#define BIN_SIZE 2.0f                     // metres. Things whose circle fits into half a bin can only meet the bins around theirs
+#define BIN_SIZE 1.25f                    // metres. Things whose circle fits into half a bin can only meet the bins around theirs
 static int32_t bin_at(float v) { return (int32_t)(v / BIN_SIZE + 4096); }
 static uint32_t bin(int32_t x, int32_t z) { return (uint32_t)(x & (BINS - 1)) | (uint32_t)(z & (BINS - 1)) * BINS; }
 
-static void add_near(const World *w, WorldWork *k, uint32_t a, uint32_t b, float margin) {
-    if (b <= a) return;
-    float dx = k->bound_x[a] - k->bound_x[b], dz = k->bound_z[a] - k->bound_z[b], reach = k->bound[a] + k->bound[b] + margin;
-    if (dx * dx + dz * dz > reach * reach || !pair_matters(w, a, b)) return;
+static void add_near(const World *w, WorldWork *k, uint32_t a, uint32_t b) {
+    if (!pair_matters(w, a, b)) return;
     if (k->near_count == MAX_NEAR) k->near_refused++;
-    else k->near[k->near_count++] = (Near){(uint16_t)a, (uint16_t)b};
+    else k->near[k->near_count++] = a < b ? (Near){(uint16_t)a, (uint16_t)b} : (Near){(uint16_t)b, (uint16_t)a};
 }
 
-uint32_t find_near(const World *w, WorldWork *k, float margin) {
+// By a, then by b: first counted into place by b, then, keeping that order, by a.
+static void sort_near(WorldWork *k, uint32_t things) {
+    Near *from = k->near, *to = k->near_sorted;
+    for (int by = 1; by >= 0; by--) {
+        uint16_t *first = k->near_first;
+        memset(first, 0, (things + 1) * sizeof *first);
+        for (uint32_t n = 0; n < k->near_count; n++) first[(by ? from[n].b : from[n].a) + 1]++;
+        for (uint32_t i = 1; i <= things; i++) first[i] = (uint16_t)(first[i] + first[i - 1]);
+        for (uint32_t n = 0; n < k->near_count; n++) to[first[by ? from[n].b : from[n].a]++] = from[n];
+        Near *swap = from;
+        from = to;
+        to = swap;
+    }
+}
+
+uint32_t find_near(const World *w, WorldWork *k, float margin, bool walls) {
     enum { LARGE = BINS * BINS, NOT_HERE };
-    uint32_t large = 0;
+    uint32_t large = 0, small = 0;
     memset(k->bin_first, 0, sizeof k->bin_first);
     for (uint32_t i = 0; i < w->count; i++) {
         const Body *b = &w->bodies[i];
         k->bin_of[i] = NOT_HERE;
-        if (!(b->flags & (BODY_SOLID | BODY_SENSOR))) continue;
+        if (!(b->flags & (BODY_SOLID | BODY_SENSOR)) || (!walls && b->flags & BODY_WALL)) continue;
         k->bound_x[i] = b->at[0];
         k->bound_z[i] = b->at[2];
         k->bound[i] = b->reach + k->travelled[i];
@@ -178,32 +202,44 @@ uint32_t find_near(const World *w, WorldWork *k, float margin) {
         }
         k->bin_of[i] = (uint16_t)bin(bin_at(b->at[0]), bin_at(b->at[2]));
         k->bin_first[k->bin_of[i] + 2]++;                          // two further on: see below
+        k->small[small++] = (uint16_t)i;
     }
     for (uint32_t i = 2; i < BINS * BINS + 2; i++) k->bin_first[i] = (uint16_t)(k->bin_first[i] + k->bin_first[i - 1]);
-    for (uint32_t i = 0; i < w->count; i++)                        // bin n begins at first[n + 1] and grows, until that is where n + 1 begins
-        if (k->bin_of[i] < LARGE) k->bin_items[k->bin_first[k->bin_of[i] + 1]++] = (uint16_t)i;
+    for (uint32_t n = 0; n < small; n++) {                         // bin n begins at first[n + 1] and grows, until that is where n + 1 begins
+        const uint32_t i = k->small[n], at = k->bin_first[k->bin_of[i] + 1]++;
+        k->bin_items[at] = (uint16_t)i;
+        k->bin_x[at] = k->bound_x[i];
+        k->bin_z[at] = k->bound_z[i];
+        k->bin_reach[at] = k->bound[i];
+    }
 
     k->near_count = k->near_refused = 0;
-    for (uint32_t a = 0; a < w->count; a++) {
-        const uint32_t first = k->near_count;
-        if (k->bin_of[a] == NOT_HERE) continue;
-        if (k->bin_of[a] == LARGE) {
-            for (uint32_t b = a + 1; b < w->count; b++)
-                if (k->bin_of[b] != NOT_HERE) add_near(w, k, a, b, margin);
-            continue;
-        }
+    for (uint32_t s = 0; s < small; s++) {                         // small with small, each pair once
+        const uint32_t a = k->small[s];
+        const float x = k->bound_x[a], z = k->bound_z[a], mine = k->bound[a] + margin;
         for (int32_t n = 0; n < 9; n++) {
-            const uint32_t from = bin(bin_at(k->bound_x[a]) + n % 3 - 1, bin_at(k->bound_z[a]) + n / 3 - 1);
-            for (uint32_t c = k->bin_first[from]; c < k->bin_first[from + 1]; c++) add_near(w, k, a, k->bin_items[c], margin);
-        }
-        for (uint32_t c = 0; c < large; c++) add_near(w, k, a, k->large[c], margin);
-        for (uint32_t c = first + 1; c < k->near_count; c++) {     // the bins came one after the other: sort the few of this thing
-            const Near one = k->near[c];
-            uint32_t to = c;
-            for (; to > first && k->near[to - 1].b > one.b; to--) k->near[to] = k->near[to - 1];
-            k->near[to] = one;
+            const uint32_t from = bin(bin_at(x) + n % 3 - 1, bin_at(z) + n / 3 - 1);
+            for (uint32_t c = k->bin_first[from]; c < k->bin_first[from + 1]; c++) {
+                const float dx = k->bin_x[c] - x, dz = k->bin_z[c] - z, reach = k->bin_reach[c] + mine;
+                if (dx * dx + dz * dz <= reach * reach && k->bin_items[c] > a) add_near(w, k, a, k->bin_items[c]);
+            }
         }
     }
+    for (uint32_t n = 0; n < large; n++) {                         // large with small, and with the large ones after it
+        const uint32_t a = k->large[n];
+        const Body *b = &w->bodies[a];
+        const float mine = k->bound[a] + margin;
+        for (uint32_t c = 0; c < small; c++) {
+            const float dx = k->bin_x[c] - k->bound_x[a], dz = k->bin_z[c] - k->bound_z[a], reach = k->bin_reach[c] + mine;
+            if (dx * dx + dz * dz > reach * reach) continue;
+            if (near_box(b, k->bin_x[c], k->bin_z[c], k->bin_reach[c] + margin + k->travelled[a])) add_near(w, k, a, k->bin_items[c]);
+        }
+        for (uint32_t c = n + 1; c < large; c++) {
+            const uint32_t other = k->large[c];
+            if (near_box(b, k->bound_x[other], k->bound_z[other], k->bound[other] + margin + k->travelled[a])) add_near(w, k, a, other);
+        }
+    }
+    sort_near(k, w->count);
     return k->near_count;
 }
 
@@ -214,49 +250,68 @@ static bool gives_way(const Body *b) { return (b->flags & (BODY_SOLID | BODY_STI
 // where it was pushed, so nobody is pushed through a wall.
 static void push_apart(World *w, WorldWork *k) {
     memset(k->travelled, 0, w->count * sizeof *k->travelled);
-    find_near(w, k, PUSH_MOST);
-    memset(k->push_x, 0, w->count * sizeof *k->push_x);
-    memset(k->push_z, 0, w->count * sizeof *k->push_z);
+    find_near(w, k, PUSH_MOST, false);
+    uint32_t count = 0;
+    for (uint32_t n = 0; n < k->near_count; n++) {
+        const uint32_t i = k->near[n].a, j = k->near[n].b;
+        const Body *a = &w->bodies[i], *b = &w->bodies[j];
+        if (!(a->flags & b->flags & BODY_SOLID) || (a->flags | b->flags) & BODY_GHOST) continue;
+        const float wa = w->things[i].weight, wb = w->things[j].weight, share = !gives_way(a) ? 0 : !gives_way(b) ? 1 : wb / (wa + wb);
+        const bool circles = w->things[i].shape == SHAPE_CIRCLE && w->things[j].shape == SHAPE_CIRCLE;
+        k->pushes[count++] = (Push){(uint16_t)i, (uint16_t)j, share, circles ? a->radius + b->radius : -1};
+    }
+    for (uint32_t i = 0; i < w->count; i++) {
+        k->push_x[i] = w->bodies[i].at[0];
+        k->push_z[i] = w->bodies[i].at[2];
+    }
     for (int round = 0; round < PUSH_ROUNDS; round++)
-        for (uint32_t n = 0; n < k->near_count; n++) {
-            const uint32_t i = k->near[n].a, j = k->near[n].b;
-            Body *a = &w->bodies[i], *b = &w->bodies[j];
-            if (!(a->flags & b->flags & BODY_SOLID) || (a->flags | b->flags) & (BODY_GHOST | BODY_WALL)) continue;
-            float nx, nz, gap = pair_gap(a, b, &nx, &nz), dx = a->at[0] - b->at[0], dz = a->at[2] - b->at[2];
-            if (gap >= 0) continue;
-            if (dx * dx + dz * dz < 1e-10f) {                      // at the same place: any direction, but not the same for all
+        for (uint32_t n = 0; n < count; n++) {
+            const Push *p = &k->pushes[n];
+            const uint32_t i = p->a, j = p->b;
+            const float dx = k->push_x[i] - k->push_x[j], dz = k->push_z[i] - k->push_z[j], square = dx * dx + dz * dz;
+            float nx, nz, gap;
+            if (p->reach >= 0) {
+                if (square >= p->reach * p->reach) continue;
+                const float away = sqrtf(square);
+                gap = away - p->reach;
+                nx = away > 0 ? dx / away : 0;
+                nz = away > 0 ? dz / away : 0;
+            } else {
+                Body a = w->bodies[i], b = w->bodies[j];
+                a.at[0] = k->push_x[i], a.at[2] = k->push_z[i], b.at[0] = k->push_x[j], b.at[2] = k->push_z[j];
+                if ((gap = pair_gap(&a, &b, &nx, &nz)) >= 0) continue;
+            }
+            if (square < 1e-10f) {                                 // at the same place: any direction, but not the same for all
                 const uint16_t angle = (uint16_t)(w->ids[i] * 40503u + w->ids[j] * 10007u);
                 nx = (float)cos_q15(angle) / 32768;
                 nz = (float)sin_q15(angle) / 32768;
             }
-            const float wa = w->things[i].weight, wb = w->things[j].weight;
-            const float share = !gives_way(a) ? 0 : !gives_way(b) ? 1 : wb / (wa + wb);
             const float half = clampf(gap * 0.5f, -PUSH_MOST / PUSH_ROUNDS, 0);      // both are slowed down, so the shares stay right
-            a->at[0] -= nx * half * share;
-            a->at[2] -= nz * half * share;
-            b->at[0] += nx * half * (1 - share);
-            b->at[2] += nz * half * (1 - share);
-            k->push_x[i] -= nx * half * share;
-            k->push_z[i] -= nz * half * share;
-            k->push_x[j] += nx * half * (1 - share);
-            k->push_z[j] += nz * half * (1 - share);
+            k->push_x[i] -= nx * half * p->share;
+            k->push_z[i] -= nz * half * p->share;
+            k->push_x[j] += nx * half * (1 - p->share);
+            k->push_z[j] += nz * half * (1 - p->share);
         }
     for (uint32_t i = 0; i < w->count; i++) {
         if (!gives_way(&w->bodies[i]) || w->things[i].parent) continue;
-        float x = w->things[i].at[0], z = w->things[i].at[2], dx = k->push_x[i], dz = k->push_z[i], square = dx * dx + dz * dz;
+        float x = w->things[i].at[0], z = w->things[i].at[2], dx = k->push_x[i] - x, dz = k->push_z[i] - z, square = dx * dx + dz * dz;
         if (square > PUSH_MOST * PUSH_MOST) {
             const float less = PUSH_MOST / sqrtf(square);
             dx *= less;
             dz *= less;
         }
-        slide(w, i, &x, &z, dx, dz, 0, NULL);                      // also when nobody pushed: a wall may have come to it
-        put_at(w, i, x, z);
+        // A wall may have come to it, also when nobody pushed. But where it was found clear of these very walls, nothing happens.
+        if (square == 0 && w->bodies[i].clear_of == w->walls_hash) continue;
+        bool clear;
+        slide(w, i, &x, &z, dx, dz, false, 0, NULL, &clear);
+        put_at(w, i, x, z, clear);
     }
 }
 
 // ---- touches ----
 // Did they meet between the last step and this one? One flies, the other one stands still, as seen by the other one.
-static bool flew_past(const Body *a, const Body *b, float *nx, float *nz) {
+// `gap` is how far they are apart now: whoever came a shorter way cannot have touched.
+static bool flew_past(const Body *a, const Body *b, float gap, float *nx, float *nz) {
     const bool swap = a->half_x + a->half_z > 0 && b->half_x + b->half_z == 0;      // the one that flies counts as a circle
     if (swap) {
         const Body *c = a;
@@ -265,7 +320,7 @@ static bool flew_past(const Body *a, const Body *b, float *nx, float *nz) {
     }
     const float dx = a->at[0] - a->was[0] - (b->at[0] - b->was[0]), dz = a->at[2] - a->was[2] - (b->at[2] - b->was[2]);
     float t;
-    if (dx * dx + dz * dz < 1e-8f || !body_sweep(b, a->at[0] - dx, a->at[2] - dz, dx, dz, moving_radius(a), &t, nx, nz)) return false;
+    if (dx * dx + dz * dz < gap * gap * 0.99f || !body_sweep(b, a->at[0] - dx, a->at[2] - dz, dx, dz, moving_radius(a), &t, nx, nz)) return false;
     if (swap) *nx = -*nx, *nz = -*nz;
     return true;
 }
@@ -284,7 +339,7 @@ static void find_touches(World *w, WorldWork *k) {
         k->travelled[i] = sqrtf(dx * dx + dz * dz);
         if (k->hit_wall[i] != UINT16_MAX) k->travelled[i] += sqrtf(v[0] * v[0] + v[2] * v[2]) * TICK;     // it may have come back from there
     }
-    find_near(w, k, 2 * NEAR_SOLID);
+    find_near(w, k, 2 * NEAR_SOLID, true);
     w->refused += k->near_refused;
 
     uint32_t old = 0, count = 0;
@@ -299,7 +354,7 @@ static void find_touches(World *w, WorldWork *k) {
         old += known;
         float nx, nz, gap = pair_gap(p, q, &nx, &nz);
         bool touch = gap <= (!solid ? 0 : known ? 2 * NEAR_SOLID : NEAR_SOLID) || k->hit_wall[i] == j || k->hit_wall[j] == i;
-        if (!touch && !(solid && (p->flags | q->flags) & BODY_WALL)) touch = flew_past(p, q, &nx, &nz);
+        if (!touch && !(solid && (p->flags | q->flags) & BODY_WALL)) touch = flew_past(p, q, gap, &nx, &nz);
         if (touch && count == MAX_PAIRS) {
             w->refused++;
             touch = false;
@@ -341,10 +396,11 @@ static void move_by_velocity(World *w, WorldWork *k, uint32_t i) {
     float *v = t->velocity;
     if (t->parent || (v[0] == 0 && v[1] == 0 && v[2] == 0)) return;
     float x = t->at[0], z = t->at[2];
-    if (gives_way(&w->bodies[i])) k->hit_wall[i] = (uint16_t)slide(w, i, &x, &z, v[0] * TICK, v[2] * TICK, t->bounce, v);
+    bool clear = false;
+    if (gives_way(&w->bodies[i])) k->hit_wall[i] = (uint16_t)slide(w, i, &x, &z, v[0] * TICK, v[2] * TICK, true, t->bounce, v, &clear);
     else x += v[0] * TICK, z += v[2] * TICK;
     t->at[1] = clampf(t->at[1] + v[1] * TICK, -WORLD_FAR, WORLD_FAR);
-    put_at(w, i, x, z);
+    put_at(w, i, x, z, clear);
     const float keep = 1 / (1 + t->drag * TICK);
     for (int n = 0; n < 3; n++) v[n] = t->drag > 0 && absf(v[n]) < 1e-3f ? 0 : clampf(v[n] * keep, -100, 100);   // a bounce may round up
 }
@@ -352,7 +408,7 @@ static void move_by_velocity(World *w, WorldWork *k, uint32_t i) {
 // ---- a step ----
 bool world_begin(World *w) {
     camera_begin(w);
-    w->touch_count = w->way_count = 0;
+    w->touch_count = 0;
     for (uint32_t i = 0; i < w->count; i++) {
         Body *b = &w->bodies[i];
         memcpy(b->was, b->at, sizeof b->was);

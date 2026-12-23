@@ -219,7 +219,7 @@ TEST(world_way_doors_and_sizes) {
     set3(hero, "at", 500, 0, 0);
     CHECK(!world_way(&w, &work, imp, hero).found);
 
-    // More than eight goals behind walls in one step: refused and counted. In the next step there is room again.
+    // More than eight goals behind walls: refused and counted, until one was not asked for in a quarter of a second.
     world_init(&w);
     add_wall(0, 0, 0.4f, 24, 0);
     const uint32_t me = add_walker(-2, 0, 0.4f);
@@ -228,8 +228,37 @@ TEST(world_way_doors_and_sizes) {
     world_begin(&w);
     for (int i = 0; i < 9; i++) CHECK(world_way(&w, &work, me, goals[i]).found == (i < 8));
     CHECK(world_way(&w, &work, me, goals[3]).found && w.refused == 1);
-    world_begin(&w);
-    CHECK(world_way(&w, &work, me, goals[8]).found);
+    for (int tick = 0; tick < 17; tick++) {
+        CHECK(world_begin(&w) && !world_way(&w, &work, me, goals[8]).found);
+        for (int i = 1; i < 8; i++) CHECK(world_way(&w, &work, me, goals[i]).found);
+        world_tick(&w, &work);
+        if (tick == 15) break;
+    }
+    CHECK(world_way(&w, &work, me, goals[8]).found && !world_way(&w, &work, me, goals[0]).found);
+}
+
+// Everybody follows where the goal was a few ticks ago, one size after the other: a crowd of many sizes never makes more than one
+// field in a tick, except for the first ones.
+TEST(world_way_one_field_per_tick) {
+    world_init(&w);
+    memset(&work, 0, sizeof work);
+    add_wall(0, 0, 0.4f, 24, 0);
+    const uint32_t hero = add_walker(3, -10, 0.3f);
+    uint32_t ids[6], most = 0;
+    for (int i = 0; i < 6; i++) ids[i] = add_walker(-3, (float)i * 2 - 6, 0.2f + 0.05f * (float)i);
+    for (int tick = 0; tick < 200; tick++) {
+        const uint32_t before = work.fields_made;
+        world_begin(&w);
+        world_move(&w, hero, 0, 0.1f);
+        for (int i = 0; i < 6; i++) CHECK(world_way(&w, &work, ids[i], hero).found);
+        world_tick(&w, &work);
+        if (tick && work.fields_made - before > most) most = work.fields_made - before;
+        for (int i = 0; i < 6; i++) {                              // eight ticks of the hero are 0.8 metres
+            const float z = ((float)(w.ways[i].cell / WAY_SIDE) - WAY_SIDE / 2 + 0.5f) * 0.5f;
+            CHECK(fabsf(z - w.things[1].at[2]) <= 0.8f + 0.25f + 0.1f);
+        }
+    }
+    CHECK_EQ(most, 1);
 }
 
 // What was remembered must never show: a fresh memory gives the same bits, whatever happened to the walls.

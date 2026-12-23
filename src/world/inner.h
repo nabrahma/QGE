@@ -43,23 +43,28 @@ float pair_gap(const Body *a, const Body *b, float *nx, float *nz);        // n 
 
 // ---- move.c ----
 typedef struct { uint16_t a, b; } Near;                            // indices, a < b
-uint32_t find_near(const World *w, WorldWork *k, float margin);    // fills k->near: pairs that may touch, by rising a, then b
+// Fills k->near with the pairs that may touch, by rising a, then b. margin: how far apart they may still be. k->travelled says
+// how far each one came in this tick.
+uint32_t find_near(const World *w, WorldWork *k, float margin, bool walls);
 bool     pair_matters(const World *w, uint32_t a, uint32_t b);
 
 // ---- way.c ----
-enum { WAY_SIDE = 256, WAY_CELLS = WAY_SIDE * WAY_SIDE, WAY_SETTLED = 16384, WAY_SIZES = 4, TILE_SIDE = 32, TILE_WALLS = 16384 };
+enum { WAY_SIDE = 256, WAY_CELLS = WAY_SIDE * WAY_SIDE, WAY_SETTLED = 16384, WAY_SIZES = MAX_WAYS, TILE_SIDE = 32, TILE_WALLS = 16384 };
 typedef struct { uint32_t cell, used; uint16_t size; uint8_t point; bool flies, on; uint16_t distance[WAY_CELLS]; } WayField;
-typedef struct { uint32_t used; uint16_t size; bool flies, on; uint32_t points[WAY_CELLS]; } WayGrid;    // 0 = not looked at yet
+typedef struct { uint32_t used; uint16_t size; bool flies, on; uint32_t points[WAY_CELLS]; uint16_t links[WAY_CELLS]; } WayGrid;    // 0 = not looked at yet
 
+typedef struct { uint16_t a, b; float share, reach; } Push;       // share: of the way that a takes; reach: of two circles, or -1
 enum { MAX_NEAR = 16384, BINS = 64 };
 struct WorldWork {
     World    spare;                                                // files and saves are read into it first
     // pairs
     uint32_t near_count, near_refused;
-    Near     near[MAX_NEAR];
-    uint16_t bin_first[BINS * BINS + 2], bin_items[MAX_THINGS], bin_of[MAX_THINGS], large[MAX_THINGS];
+    Near     near[MAX_NEAR], near_sorted[MAX_NEAR];
+    uint16_t bin_first[BINS * BINS + 2], bin_items[MAX_THINGS], bin_of[MAX_THINGS], large[MAX_THINGS], small[MAX_THINGS], near_first[MAX_THINGS + 1];
+    float    bin_x[MAX_THINGS], bin_z[MAX_THINGS], bin_reach[MAX_THINGS];     // next to each other, by bin
     float    bound_x[MAX_THINGS], bound_z[MAX_THINGS], bound[MAX_THINGS], travelled[MAX_THINGS];
-    float    push_x[MAX_THINGS], push_z[MAX_THINGS];
+    Push     pushes[MAX_NEAR];
+    float    push_x[MAX_THINGS], push_z[MAX_THINGS];                 // where pushing puts them
     uint16_t hit_wall[MAX_THINGS];                                 // the first wall a thing ran into in this tick
     struct { uint32_t a, b; } pairs[MAX_PAIRS];
     // ways

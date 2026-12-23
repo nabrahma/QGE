@@ -116,6 +116,7 @@ typedef struct {
     uint32_t root, kind, flags;           // root: id of the topmost parent; kind: hash_name
     int32_t  team;
     uint64_t wall;                        // hash of the shape while it is a wall, or 0
+    uint64_t clear_of;                    // walls_hash when it was last found to stand in no wall, here and with this shape
 } Body;
 
 typedef struct { uint32_t a, b; float nx, nz; bool began; } Touch;    // ids, a < b; (nx, nz) points from b to a; began false = ended
@@ -131,7 +132,7 @@ typedef struct {
 typedef struct {
     uint32_t tick, next_id, count;        // frozen steps do not count as ticks
     uint32_t refused;                     // things, touches and ways that did not fit, for a message
-    uint32_t touch_count, pair_count, wall_count, child_count, way_count, own_count, own_bytes;
+    uint32_t touch_count, pair_count, wall_count, child_count, own_count, own_bytes;
     uint64_t walls_hash;                  // changes whenever a wall changes
     Scene    scene;
     Camera   camera;
@@ -141,7 +142,8 @@ typedef struct {
     uint16_t walls[MAX_THINGS];           // indices of walls, rising
     Touch    touches[MAX_TOUCHES];        // what began and ended in the last tick, by rising a, then b
     struct { uint32_t a, b; } pairs[MAX_PAIRS];               // who touches whom
-    struct { uint32_t cell; uint16_t size; uint8_t point; bool flies; } ways[MAX_WAYS];   // goals asked for in this step
+    struct { float x, z, reach; } wall_spots[MAX_THINGS];     // of the walls in `walls`
+    struct { uint32_t to, asked, cell; uint16_t size; uint8_t point; bool flies; } ways[MAX_WAYS];   // the goals that somebody walks to, see world_way
     struct { uint32_t owner, text; uint8_t what; } own[MAX_OWN];           // see world_own
     char     own_text[OWN_TEXT];
 } World;
@@ -215,8 +217,10 @@ bool     world_sees(const World *w, float x, float z, float to_x, float to_z);  
 
 // The way for `id` to `to` around walls, for its size. dx, dz: the direction to walk now, one long. Straight on when nothing
 // is in between. No way: found is false, dx and dz are 0. A door must be 15 cm wider than who walks through it. Ways around
-// walls exist up to 64 m from the middle of the room, within the 4,096 square metres nearest to the goal, and in one step for
-// MAX_WAYS different goals (a goal is half a metre of the ground, a size and whether it flies).
+// walls exist up to 64 m from the middle of the room, within the 4,096 square metres nearest to the goal.
+// The world remembers MAX_WAYS goals; a goal is a target, a size (in steps of 5 cm of radius) and whether it flies. One more
+// is refused until one of them was not asked for in a quarter of a second. Around walls, everybody follows where the target
+// was at most MAX_WAYS ticks ago, so that a crowd of many sizes costs one new field per tick and not all at once.
 typedef struct { bool found; float dx, dz, distance; } Way;
 Way world_way(World *w, WorldWork *work, uint32_t id, uint32_t to);
 
