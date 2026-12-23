@@ -52,9 +52,8 @@ Built on `0340d96`, branch `004-one-file`. The pages [import](../modules/import.
 **Changes to what was there**
 - `ImageBlob` has `columns` and `rows`, `BlobType` has `BLOB_MODEL`, `BLOB_VERSION` is 2. `model_blob.h` is as ordered, plus `model_valid`.
 - The third argument of `cook`, which copied the scripts of the game, is gone with its test: the game is packed as `templates/desk`, and `qge` without arguments plays that.
-- Linux did not build before this order, on main neither: `readlink` in `desktop.c` was not declared. That is repaired here. gcc also refuses `src/editor/ed_files.c`
-  (`format-truncation`) and `src/text/text.c` (`maybe-uninitialized`). Neither module is mine, so `CMakeLists.txt` lets these two warnings pass for these two files.
-  Whoever owns them should repair them and take the lines out.
+- Linux did not build before this order: `readlink` in `desktop.c` was not declared. Main has the same repair. The two gcc warnings that `CMakeLists.txt` let pass for a while are
+  repaired on main, so these lines are gone again.
 - `src/desk/app.c` was not named in the order: `--ticks <n>`, the usage text and the start without arguments.
 
 **Numbers** (Windows, 2026-12-23)
@@ -80,11 +79,27 @@ All packed files are read in 66 ms.
 | Skinned corners at 5 times | 0.27 mm apart at most, in 2 clips and at rest. A knight exported from Blender (KayKit, CC0, 41 bones, not in the repository): 0.6 mm |
 | Damaged files | 600 in `cook_test.py`. Once by hand in WSL, gcc with address and undefined sanitizer: 3.0 million damaged `.glb`, `.png`, `.jpg`, `.ogg`, `.wav`, no crash |
 | The same bytes everywhere | 89 files, among them 6 models by others and our own, a font and damaged ones: every blob equal between clang on Windows and gcc `-O3 -mavx2 -mfma` on Linux, compared once by hand |
-| Fuzz targets | `pack_fuzz`, `model_fuzz`, 60 s each in `./check full` |
+| Fuzz targets | `platform_pack_fuzz`, `assets_model_fuzz`, 60 s each in `./check full` |
 
 Faults that were caught on the way: a negative error code that turned into 4 billion next to an unsigned number (a test), three copies of `selftest` that built the
 second SDL at once in one folder (CI), and `stb_vorbis` taking a shorter pi on Windows, so that a sound differed from Linux (the comparison above; nothing in CI
 would see that again, because the two systems do not compare their results).
+
+**Repairs after the review** (main is merged; each has a test that failed before)
+1. Fuzz programs and their seeds are called `<module>_<file>`: `assets_model_fuzz`, `draw3d_model_fuzz`. Before, CMake refused the merged tree with `QGE_FUZZ=ON`. The two files are the test.
+2. A joint has the scale 1 at rest, its size, stretch and mirror lie in `inverse_bind` (`import.md`). Mirrored, stretched, tiny and hidden things were up to 79 cm away in clips,
+   and mirrored skins showed their back; now ten such models are within 0.27 mm of the reference, at rest and in both clips. What cannot be held gets a warning with clip, bone and percent.
+3. Names are decoded, cut between letters, and two that become one get a warning. `try_names`, with letters of one to four bytes and broken ones.
+4. The pack depends on `build/pack.list`, the assets on `build/assets.list`. Before, a renamed template, a deleted script and a deleted shader stayed in the program.
+   `selftest` does that in a copy, with a sound too, and looks into the next program.
+5. `portable` compares every template and the help inside the lone program with the project, plays `templates/empty` from it, and shows that a program without one of them fails.
+6. `Hero.png` and `hero.jpg` are the same name on every system: an error that names both. Tested with Latin and Cyrillic pairs.
+
+The new code of the cook tool also ran with gcc `-O3 -mavx2 -mfma` in WSL: all its tests pass, and the 13 changed models and 600 damaged files give the same lines and the same bytes as on Windows.
+`cook unpack` is new, for looking into a program. The normals of a *skinned* body on a bone that is stretched at rest are shaded slightly wrong by `draw3d`, which counts on one scale; the corners are right.
+
+Gate after the merge (Windows): `fast` exit 0, 255 tests, 17.2 s. `_gcc` exit 0, 7.4 s. `cook_twice` exit 0, 25.4 s. `portable` exit 0, 8.1 s: 7,049,216 bytes of program and
+5,717,557 of files. `selftest` exit 0, 149.3 s. The repairs have not run in CI yet: Linux `full`, and the fuzzing under the new names, run when this is merged into main.
 
 **Not tested**
 - The models have not been drawn by `draw3d` yet, only by a throwaway rasteriser in Python. So `I01` stays open in `features.json`, like `I02` (the editor has to start it) and
