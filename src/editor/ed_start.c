@@ -201,7 +201,7 @@ void ed_new_dialog(Editor *e) {
     if (no) e->ask = ASK_NOTHING, e->focus_code = true;
     else if (yes) {
         // The project that is open may have unsaved work, and that question comes first. Then this one is made and opened.
-        char name[NAME_BYTES], parent[ED_PATH];
+        char name[PATH_IN], parent[ED_PATH];
         ed_copy(name, sizeof name, e->ask_name);
         ed_copy(parent, sizeof parent, e->ask_path);
         if (e->has_project && ed_unsaved(e)) ed_text(e->ask_error, sizeof e->ask_error, "Save the open project first (Ctrl+Shift+S)");

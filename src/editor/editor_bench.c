@@ -40,11 +40,13 @@ TEST(editor_bench_frame) {
     printf("  a frame of the editor, %u letters and boxes: median %.2f ms, p99 %.2f ms, longest %.2f ms\n", drawn, (double)times[FRAMES / 2], (double)times[FRAMES * 99 / 100], (double)times[FRAMES - 1]);
     CHECK(times[FRAMES * 99 / 100] < 4);
     e->has_project = false;                                // so that nothing is written into the template
-    char draft[ED_PATH];
+    char left[ED_PATH];
     if (ed_tab(e)) ed_drop_draft(e, ed_tab(e));
     editor_close(e);
-    ed_join(draft, sizeof draft, home, "editor.txt", "");
-    plat_delete(draft);
+    ed_join(left, sizeof left, home, "drafts", "");
+    plat_delete(left);
+    ed_join(left, sizeof left, home, "editor.txt", "");
+    plat_delete(left);
     plat_delete(home);
     plat_shutdown();
 }

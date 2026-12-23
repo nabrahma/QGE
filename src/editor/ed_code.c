@@ -1,116 +1,41 @@
-// The Code screen: files in tabs, loading and saving without changing a byte that nobody typed, finding, mistakes, and help.
+// The Code screen: files in tabs, finding, mistakes, and help. How a text gets into a file and out of a tab is in ed_keep.c.
 #include "editor/ed.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-static const float CHECK_AFTER = 0.35f, KEEP_AFTER = 2;    // seconds after typing
+static const float CHECK_AFTER = 0.35f;                    // seconds after typing
 
 Tab *ed_tab(Editor *e) { return e->tab >= 0 && e->tab < e->tab_count ? &e->tabs[e->tab] : NULL; }
-bool ed_tab_changed(const Tab *t) { return doc_changed(&t->doc) || t->missing >= 2; }   // a file that is gone lives only here
+bool ed_tab_changed(const Tab *t) { return doc_changed(&t->doc) || (t->trouble && t->doc.length); }   // with trouble, the text may live only here
 bool ed_unsaved(const Editor *e) {
     for (int i = 0; i < e->tab_count; i++)
         if (ed_tab_changed(&e->tabs[i])) return true;
     return false;
 }
 
-// ---- line breaks ----
-// In the editor a line ends with '\n'. The file may have "\r\n", or both, and a mark at its start that says it is UTF-8.
-static size_t bom_of(const char *text, size_t n) { return n >= 3 && memcmp(text, "\xEF\xBB\xBF", 3) == 0 ? 3 : 0; }
-
-size_t ed_plain(char *text, size_t n) {
-    size_t used = 0;
-    for (size_t i = bom_of(text, n); i < n; i++)
-        if (text[i] != '\r' || i + 1 == n || text[i + 1] != '\n') text[used++] = text[i];
-    text[used] = 0;
-    return used;
-}
-
-// The text as it goes into the file. A line that is still as it was in `old` keeps its own line break; new lines get the kind
-// that most of the file has. So saving changes the lines that were changed, and no other byte.
-size_t ed_as_file(const char *old, size_t old_n, const char *text, size_t n, char *out) {
-    const size_t bom = bom_of(old, old_n);
-    size_t with = 0, breaks = 0, used = bom;
-    memcpy(out, old, bom);
-    for (size_t i = bom; i < old_n; i++)
-        if (old[i] == '\n') breaks++, with += i > 0 && old[i - 1] == '\r';
-    const bool most = with * 2 > breaks;
-
-    size_t from = bom, same = 0;                           // the whole lines at the start that are the same
-    for (size_t a = bom, b = 0;;) {
-        const char *x = memchr(old + a, '\n', old_n - a), *y = memchr(text + b, '\n', n - b);
-        if (!x || !y) break;
-        size_t length = (size_t)(x - old) - a, now = (size_t)(y - text) - b;
-        bool cr = length > 0 && old[a + length - 1] == '\r';
-        if (length - cr != now || memcmp(old + a, text + b, now) != 0) break;
-        a += length + 1, b += now + 1;
-        from = a, same = b;
-    }
-    memcpy(out + used, old + bom, from - bom);
-    used += from - bom;
-
-    size_t to = old_n, rest = n;                           // and at the end
-    for (size_t a = old_n, b = n;;) {                      // a, b: behind the line that is looked at
-        size_t x = a, y = b;
-        while (x > from && old[x - 1] != '\n') x--;
-        while (y > same && text[y - 1] != '\n') y--;
-        size_t length = a - x;
-        bool cr = a < old_n && length > 0 && old[a - 1] == '\r';
-        if (length - cr != b - y || memcmp(old + x, text + y, b - y) != 0) break;
-        to = x, rest = y;
-        if (x <= from || y <= same) break;
-        a = x - 1, b = y - 1;
-    }
-    for (size_t i = same; i < rest; i++) {
-        if (text[i] == '\n' && most) out[used++] = '\r';
-        out[used++] = text[i];
-    }
-    memcpy(out + used, old + to, old_n - to);
-    return used + old_n - to;
-}
-
-// ---- drafts: what was typed and not saved survives a crash ----
-static bool draft_path(const Editor *e, const char *path, char out[ED_PATH]) {
-    char name[40];
-    uint64_t h = hash_bytes(hash_bytes(HASH_START, e->folder, strlen(e->folder)), path, strlen(path));
-    ed_text(name, sizeof name, "draft-%08x%08x.txt", (uint32_t)(h >> 32), (uint32_t)h);
-    return ed_join(out, ED_PATH, e->settings_folder, name, "");
-}
-
-static bool draft_busy(Editor *e) {
-    if (e->draft_request >= 0 && plat_file_poll(e->draft_request).state != FILE_PENDING) e->draft_request = -1;
-    return e->draft_request >= 0;
-}
-
-static void keep_draft(Editor *e, Tab *t) {
-    char path[ED_PATH];
-    if (draft_busy(e) || !draft_path(e, t->path, path)) return;           // later
-    memcpy(e->draft, t->doc.text, t->doc.length);
-    e->draft_request = plat_file_write(path, e->draft, t->doc.length);
-    if (e->draft_request < 0) return;
-    t->kept = t->doc.version;
-    t->keep_in = 0;
-}
-
-void ed_drop_draft(Editor *e, const Tab *t) {
-    char path[ED_PATH];
-    while (draft_busy(e)) plat_sleep_ns(1000000);                         // or it would come back
-    if (draft_path(e, t->path, path) && plat_file_size(path) >= 0) plat_delete(path);
-}
-
 // ---- opening and closing ----
 // Puts another text in place of the one that is there, as one step that can be undone. Only the part that differs moves.
-static void replace_text(TextDoc *d, const char *text, uint32_t n) {
+// False: it has no room, and nothing has changed.
+static bool replace_text(TextDoc *d, const char *text, uint32_t n) {
     uint32_t head = 0, tail = 0, caret = d->caret;
     while (head < n && head < d->length && text[head] == d->text[head]) head++;
     while (tail < n - head && tail < d->length - head && text[n - 1 - tail] == d->text[d->length - 1 - tail]) tail++;
     uint32_t gone = d->length - head - tail, more = n - head - tail;
+    if (n > d->cap) return false;
     doc_step(d);
-    if (!doc_edit(d, head, gone, text + head, more)) doc_set(d, text, n);
+    if (!doc_edit(d, head, gone, text + head, more)) return false;
+    doc_step(d);
     if (caret > head) caret = caret >= head + gone ? caret - gone + more : head;
     d->caret = d->anchor = caret < d->length ? caret : d->length;
-    doc_saved(d);
+    return true;
+}
+
+bool ed_put_text(Editor *e, Tab *t, const char *text, uint32_t n) {
+    if (!ed_let_go(e, t) || !replace_text(&t->doc, text, n)) return false;
+    e->focus_code = true;
+    return true;
 }
 
 static int find_tab(const Editor *e, const char *path) {
@@ -124,73 +49,81 @@ static bool room_for_tab(Editor *e) {
     int oldest = -1;
     for (int i = 0; i < e->tab_count; i++)
         if (!ed_tab_changed(&e->tabs[i]) && (oldest < 0 || e->tabs[i].used < e->tabs[oldest].used)) oldest = i;
-    if (oldest >= 0) ed_close_tab(e, oldest);
-    return oldest >= 0;
+    return oldest >= 0 && ed_close_tab(e, oldest);
 }
 
-static int refuse_file(Editor *e, const char *path, const char *why) {
+static int refuse_file(Editor *e, const char *path, const char *why) {            // the reason first: a path may be longer than the line
     char text[MESSAGE_BYTES];
-    ed_text(text, sizeof text, "%s %s", path, why);
+    ed_text(text, sizeof text, "%s %s", ed_file_name(path), why);
     ed_status(e, SAY_BAD, text);
     ed_say(e, SAY_BAD, "%s", text);
     return -1;
 }
 
+static int new_tab(Editor *e, const char *path, const char *text, size_t n) {     // -1: no room for it
+    Tab *t = &e->tabs[e->tab_count];
+    TextDoc doc = t->doc;                                  // its memory is used again
+    if (!doc_set(&doc, text, (uint32_t)n)) return -1;
+    doc.scroll_x = 0;
+    *t = (Tab){.doc = doc, .noticed = doc.version, .jump = 1};
+    ed_copy(t->path, sizeof t->path, path);
+    return e->tab_count++;
+}
+
 int ed_open_file(Editor *e, const char *path, uint32_t line) {
     int i = find_tab(e, path);
     if (i < 0) {
-        char draft[ED_PATH];
+        int64_t bytes;
         if (!room_for_tab(e)) return refuse_file(e, path, "was not opened: 16 files are open, and none of them is saved");
-        int64_t bytes = ed_read(e, path);
-        if (bytes < 0) return refuse_file(e, path, "cannot be read, or is larger than 2 MB");
+        Trouble now = ed_disk(e, path, NOT_SEEN, &bytes);
+        if (now == TROUBLE_LARGE) return refuse_file(e, path, "is larger than 2 MB, too much for this editor");
+        if (now == TROUBLE_LOCKED) return refuse_file(e, path, "cannot be read now. Does another program use it?");
+        if (now != TROUBLE_CHANGED) return refuse_file(e, path, "is not there any more");
         if (memchr(e->buffer, 0, (size_t)bytes)) return refuse_file(e, path, "is not a text");
         uint64_t hash = hash_bytes(HASH_START, e->buffer, (size_t)bytes);
+        LineEnds ends = ed_line_ends(e->buffer, (size_t)bytes);
         size_t n = ed_plain(e->buffer, (size_t)bytes);
-        if (n > TAB_CAP) return refuse_file(e, path, "is larger than 128 KiB, too much for this editor");
-        i = e->tab_count++;
-        Tab *t = &e->tabs[i];
-        TextDoc doc = t->doc;                              // its memory is used again
-        if (!doc_set(&doc, e->buffer, (uint32_t)n)) {
-            e->tab_count--;
-            return refuse_file(e, path, "has too many lines for this editor");
-        }
-        doc.scroll_x = 0;
-        *t = (Tab){.doc = doc, .disk = hash, .noticed = doc.version, .jump = 1};
-        ed_copy(t->path, sizeof t->path, path);
-        if (draft_path(e, path, draft)) {
-            int64_t kept = plat_read_file(draft, e->out, 2 * TAB_CAP);
-            t->found_draft = kept >= 0 && ((size_t)kept != doc.length || memcmp(e->out, doc.text, doc.length) != 0);
-            if (kept >= 0 && !t->found_draft) plat_delete(draft);
-        }
+        if (n > TAB_CAP || (i = new_tab(e, path, e->buffer, n)) < 0) return refuse_file(e, path, "is larger than 128 KiB, too much for this editor");
+        e->tabs[i].disk = hash;
+        e->tabs[i].ends = ends;
     }
     e->tab = i;
     e->tabs[i].used = ++e->use_count;
     if (line) e->tabs[i].jump = line;
     ed_copy(e->chosen_file, sizeof e->chosen_file, path);
-    e->focus_code = true;
+    e->focus_code = e->tabs_moved = true;
     return i;
 }
 
-void ed_close_tab(Editor *e, int i) {
+bool ed_close_tab(Editor *e, int i) {
+    if (!ed_let_go(e, &e->tabs[i])) {
+        ed_status(e, SAY_BAD, "This file stays open: its text could not be kept anywhere else");
+        return false;
+    }
+    ed_drop_draft(e, &e->tabs[i]);
     Tab closed = e->tabs[i];
     memmove(&e->tabs[i], &e->tabs[i + 1], (size_t)(e->tab_count - i - 1) * sizeof *e->tabs);
     e->tabs[--e->tab_count] = closed;                      // for the memory of its text
     if (e->tab > i || e->tab == e->tab_count) e->tab--;
-    e->focus_code = true;
+    e->focus_code = e->tabs_moved = true;
+    return true;
 }
 
-void ed_close_tabs(Editor *e) {
+void ed_close_tabs(Editor *e) {                            // a text that can go nowhere keeps its draft, and comes back with the next start
+    for (int i = 0; i < e->tab_count; i++)
+        if (ed_let_go(e, &e->tabs[i])) ed_drop_draft(e, &e->tabs[i]);
     e->tab_count = 0;
     e->tab = -1;
 }
 
 void ed_keep_tabs(Editor *e) {
     char text[MAX_TABS * (PATH_IN + 24) + 64], folder[ED_PATH];
+    e->tabs_moved = false;
     size_t n = (size_t)snprintf(text, sizeof text, "# Which files were open. The editor writes this.\n");
     for (int i = 0; i < e->tab_count; i++)
         n += (size_t)snprintf(text + n, sizeof text - n, "%s = %u %s\n", i == e->tab ? "front" : "open", doc_line_of(&e->tabs[i].doc, e->tabs[i].doc.caret) + 1, e->tabs[i].path);
     ed_full_path(e, ".qge", folder);
-    if (!folder[0] || !plat_make_folder(folder)) return;   // a folder that nobody may write to: then not
+    if (!folder[0] || !plat_is_folder(e->folder) || !plat_make_folder(folder)) return;     // a folder that nobody may write to: then not
     ed_full_path(e, ".qge/open.txt", folder);
     plat_write_file(folder, text, n);
 }
@@ -198,66 +131,79 @@ void ed_keep_tabs(Editor *e) {
 void ed_remember_tabs(Editor *e) {
     char text[MAX_TABS * (PATH_IN + 24) + 64], front[PATH_IN] = "";
     int64_t bytes = ed_read(e, ".qge/open.txt");
-    if (bytes <= 0 || (size_t)bytes >= sizeof text) return;
-    memcpy(text, e->buffer, (size_t)bytes);                // opening a file uses the buffer
-    const char *at = text, *end = text + bytes;
-    for (TextLine l = {0}; text_line(&at, end, &l);) {
-        float line = 0;
-        char path[PATH_IN], full[ED_PATH];
-        const char *value = l.value, *value_end = l.value + l.value_bytes;
-        if (!l.key || l.section || !text_number(&value, value_end, &line) || value >= value_end || value_end - value - 1 >= (int)sizeof path) continue;
-        memcpy(path, value + 1, (size_t)(value_end - value - 1));
-        path[value_end - value - 1] = 0;
-        ed_full_path(e, path, full);
-        if (strstr(path, "..") || plat_file_size(full) < 0) continue;     // it was deleted since
-        if (ed_open_file(e, path, line >= 1 && line < 1e6f ? (uint32_t)line : 1) >= 0 && text_is(l.key, l.key_bytes, "front")) ed_copy(front, sizeof front, path);
+    if (bytes > 0 && (size_t)bytes < sizeof text) {
+        memcpy(text, e->buffer, (size_t)bytes);            // opening a file uses the buffer
+        const char *at = text, *end = text + bytes;
+        for (TextLine l = {0}; text_line(&at, end, &l);) {
+            float line = 0;
+            char path[PATH_IN], full[ED_PATH];
+            const char *value = l.value, *value_end = l.value + l.value_bytes;
+            if (!l.key || l.section || !text_number(&value, value_end, &line) || value >= value_end || value_end - value - 1 >= (int)sizeof path) continue;
+            memcpy(path, value + 1, (size_t)(value_end - value - 1));
+            path[value_end - value - 1] = 0;
+            ed_full_path(e, path, full);
+            if (strstr(path, "..") || plat_file_size(full) < 0) continue;     // it was deleted since
+            if (ed_open_file(e, path, line >= 1 && line < 1e6f ? (uint32_t)line : 1) >= 0 && text_is(l.key, l.key_bytes, "front")) ed_copy(front, sizeof front, path);
+        }
     }
     if (front[0] && find_tab(e, front) >= 0) ed_open_file(e, front, 0);
+
+    ed_find_drafts(e);                                     // text from a run that ended without saving: its file comes up, whether it was open or not
+    if (!e->draft_count) return;
+    for (uint32_t i = e->draft_count; i-- > 0;) {
+        const char *path = e->drafts[i].path;
+        char full[ED_PATH];
+        ed_full_path(e, path, full);
+        int tab = find_tab(e, path);
+        if (tab < 0 && e->tab_count < MAX_TABS && plat_file_size(full) < 0 && (tab = new_tab(e, path, "", 0)) >= 0) e->tabs[tab].trouble = TROUBLE_GONE;
+        if (tab >= 0 || e->tab_count < MAX_TABS) ed_open_file(e, path, 0);
+    }
+    ed_say(e, SAY_BAD, e->draft_count == 1 ? "%s has text that was not saved when QGE ended" : "%s and others have text that was not saved when QGE ended", e->drafts[0].path);
 }
 
 void ed_file_moved(Editor *e, const char *from, const char *to) {
     size_t n = strlen(from);
+    ed_wait_for_draft(e);
     for (int i = e->tab_count; i-- > 0;) {
         Tab *t = &e->tabs[i];
         if (strncmp(t->path, from, n) != 0 || (t->path[n] != 0 && t->path[n] != '/')) continue;
-        if (t->kept) ed_drop_draft(e, t);
-        t->kept = 0;
         char path[PATH_IN];
-        if (to && ed_join(path, sizeof path, to, t->path + n, "")) ed_copy(t->path, sizeof t->path, path);
-        else if (!to) ed_close_tab(e, i);
+        if (!to) ed_close_tab(e, i);
+        else if (ed_join(path, sizeof path, to, t->path + n, "")) {
+            ed_copy(t->path, sizeof t->path, path);
+            t->kept = t->keeping = 0;                      // its draft gets the new name now
+            t->keep_in = 0.01f;
+        }
     }
+    if (to) ed_moved_beside(e, from, to);
+    e->tabs_moved = true;
 }
 
 // ---- saving ----
-static bool writable(Editor *e, Tab *t, int64_t bytes) {   // bytes: of what is on disk now, in e->buffer
-    if (bytes < 0 || hash_bytes(HASH_START, e->buffer, (size_t)bytes) == t->disk || !doc_changed(&t->doc)) return true;
-    t->conflict = true;
-    ed_open_file(e, t->path, 0);
-    ed_screen(e, SCREEN_CODE);
-    ed_status(e, SAY_BAD, "Not saved: another program changed this file. Choose above which one to keep");
-    return false;
-}
-
 static bool write_tab(Editor *e, Tab *t) {
     if (!ed_tab_changed(t)) return true;
-    char full[ED_PATH];
-    ed_full_path(e, t->path, full);
-    int64_t bytes = ed_read(e, t->path);
-    if (!writable(e, t, bytes)) return false;
-    size_t n = ed_as_file(e->buffer, bytes > 0 ? (size_t)bytes : 0, t->doc.text, t->doc.length, e->out);
-    if (!full[0] || !plat_write_file(full, e->out, n)) {
-        refuse_file(e, t->path, "could not be saved. Is it read only, or open in another program?");
+    const char *why;
+    char text[MESSAGE_BYTES];
+    Trouble now = ed_write(e, t->path, &t->disk, t->doc.text, t->doc.length, t->ends, &why);
+    if (now == TROUBLE_NONE) {
+        t->trouble = TROUBLE_NONE;
+        t->looks = 0;
+        doc_saved(&t->doc);
+        ed_drop_draft(e, t);
+        ed_check_drafts(e, t->path);
+        if (t->doc.length > SCRIPT_BYTES_MAX && ed_ends_with(t->path, ".lua")) ed_say(e, SAY_BAD, "%s is larger than 64 KiB, and a game cannot load it. Cut it into two files", t->path);
+        return true;
+    }
+    if (*why) {
+        ed_text(text, sizeof text, "could not be saved: %s", why);
+        refuse_file(e, t->path, text);
         return false;
     }
-    t->disk = hash_bytes(HASH_START, e->out, n);
-    t->conflict = false;
-    t->missing = 0;
-    doc_saved(&t->doc);
-    if (t->kept || t->found_draft) ed_drop_draft(e, t);
-    t->kept = 0;
-    t->found_draft = false;
-    if (n > SCRIPT_BYTES_MAX && ed_ends_with(t->path, ".lua")) ed_say(e, SAY_BAD, "%s is larger than 64 KiB, and a game cannot load it. Cut it into two files", t->path);
-    return true;
+    t->trouble = now;                                      // the bar above the text says what it is, and asks
+    ed_open_file(e, t->path, 0);
+    ed_screen(e, SCREEN_CODE);
+    ed_status(e, SAY_BAD, "Not saved. The bar above the text says why");
+    return false;
 }
 
 bool ed_save_tab(Editor *e, Tab *t) {
@@ -268,10 +214,9 @@ bool ed_save_tab(Editor *e, Tab *t) {
     }
     ed_copy(path, sizeof path, t->path);
     if (!write_tab(e, t)) return false;
-    ed_text(text, sizeof text, "Saved %s", path);
+    ed_text(text, sizeof text, "Saved %s", ed_file_name(path));
     ed_status(e, SAY_GOOD, text);
     ed_scripts_changed(e);
-    ed_keep_tabs(e);
     return true;
 }
 
@@ -288,63 +233,109 @@ bool ed_save_all(Editor *e) {
     ed_text(text, sizeof text, saved == 1 ? "Saved 1 file" : "Saved %d files", saved);
     if (ok) ed_status(e, SAY_GOOD, text);
     ed_scripts_changed(e);
-    ed_keep_tabs(e);
     return ok;
 }
 
 // ---- files that change on disk ----
-static void take_theirs(Editor *e, Tab *t) {               // it can be undone, so nothing is lost here either
-    int64_t bytes = ed_read(e, t->path);
-    if (bytes < 0) return;
-    t->disk = hash_bytes(HASH_START, e->buffer, (size_t)bytes);
-    size_t n = ed_plain(e->buffer, (size_t)bytes);
-    if (n > TAB_CAP || memchr(e->buffer, 0, n)) {
-        refuse_file(e, t->path, "was changed into something that is not a text of at most 128 KiB");
-        return;
+static bool take_theirs(Editor *e, Tab *t) {
+    int64_t bytes;
+    if (!ed_let_go(e, t)) {
+        ed_status(e, SAY_BAD, "Not loaded: your text could not be kept anywhere else");
+        return false;
     }
-    replace_text(&t->doc, e->buffer, (uint32_t)n);
-    t->conflict = false;
-    if (t->kept) ed_drop_draft(e, t);
-    t->kept = 0;
+    Trouble now = ed_disk(e, t->path, t->disk, &bytes);
+    if (now != TROUBLE_NONE && now != TROUBLE_CHANGED) {
+        t->trouble = now;
+        return false;
+    }
+    uint64_t hash = hash_bytes(HASH_START, e->buffer, (size_t)bytes);
+    LineEnds ends = ed_line_ends(e->buffer, (size_t)bytes);
+    size_t n = ed_plain(e->buffer, (size_t)bytes);
+    if (n > TAB_CAP || memchr(e->buffer, 0, n) || !replace_text(&t->doc, e->buffer, (uint32_t)n)) {
+        t->trouble = TROUBLE_LARGE;                        // and t->disk stays what it was: this text has never been in the tab
+        return false;
+    }
+    t->disk = hash;
+    t->ends = ends;
+    t->trouble = TROUBLE_NONE;
+    doc_saved(&t->doc);
+    ed_drop_draft(e, t);
+    return true;
+}
+
+static void say_trouble(Editor *e, const Tab *t) {
+    static const char *const WHAT[] = {
+        [TROUBLE_CHANGED] = "was changed by another program, and you have changed it here too", [TROUBLE_LARGE] = "was made into something this editor cannot open by another program",
+        [TROUBLE_LOCKED] = "cannot be read now. Does another program use it?", [TROUBLE_GONE] = "is not on the disk any more. Its text is still open here",
+    };
+    if (t->trouble != TROUBLE_NO_FOLDER) ed_say(e, SAY_BAD, "%s %s", ed_file_name(t->path), WHAT[t->trouble]);
+    else if (t == e->tabs) ed_say(e, SAY_BAD, "The project's folder is not there any more. Its open files are still here");
 }
 
 void ed_files_changed(Editor *e) {
     for (int i = 0; i < e->tab_count; i++) {
         Tab *t = &e->tabs[i];
-        int64_t bytes = ed_read(e, t->path);
-        if (bytes < 0) {
-            // Once is no reason to believe it: a program that is just saving may have taken it away for a moment.
-            if (++t->missing == 2) ed_say(e, SAY_BAD, "%s is not on the disk any more. Its text is still open here", t->path);
+        int64_t bytes;
+        Trouble now = ed_disk(e, t->path, t->disk, &bytes), before = t->trouble;
+        if (now == TROUBLE_NONE) {
+            t->trouble = TROUBLE_NONE;
+            t->looks = 0;
             continue;
         }
-        t->missing = 0;
+        // Once is no reason to believe it: a program that is just saving may have taken the file away for a moment.
+        if (now != TROUBLE_CHANGED && now != TROUBLE_LARGE && ++t->looks < 2) continue;
+        if (now != TROUBLE_CHANGED) {
+            t->trouble = now;
+            if (now != before) say_trouble(e, t);
+            continue;
+        }
+        t->looks = 0;
         uint64_t hash = hash_bytes(HASH_START, e->buffer, (size_t)bytes);
-        if (hash == t->disk) {
-            t->conflict = false;
-            continue;
-        }
+        LineEnds ends = ed_line_ends(e->buffer, (size_t)bytes);
         size_t n = ed_plain(e->buffer, (size_t)bytes);
         if (n == t->doc.length && memcmp(e->buffer, t->doc.text, n) == 0) {       // both sides wrote the same
             t->disk = hash;
-            t->conflict = false;
+            t->ends = ends;
+            t->trouble = TROUBLE_NONE;
             doc_saved(&t->doc);
         } else if (doc_changed(&t->doc)) {
-            if (!t->conflict) ed_say(e, SAY_BAD, "%s was changed by another program, and you have changed it here too", t->path);
-            t->conflict = true;
-        } else {
-            take_theirs(e, t);
+            t->trouble = TROUBLE_CHANGED;
+            if (now != before) say_trouble(e, t);
+        } else if (take_theirs(e, t)) {
             ed_say(e, SAY_NOTE, "%s was changed by another program and loaded again", t->path);
             ed_status(e, SAY_NOTE, "Loaded again: another program changed this file");
-        }
+        } else if (t->trouble != before) say_trouble(e, t);
     }
 }
 
+void ed_project_moved(Editor *e, const char *folder) {     // the person says where it is. What is missing there is written
+    char clean[ED_PATH];
+    if (!folder[0] || !plat_full_path(folder, clean, sizeof clean - 1) || !plat_is_folder(clean)) return;
+    size_t n = strlen(clean);
+    if (clean[n - 1] != '/') clean[n] = '/', clean[n + 1] = 0;
+    ed_wait_for_draft(e);
+    ed_copy(e->folder, sizeof e->folder, clean);
+    for (int i = 0; i < e->tab_count; i++) {
+        Tab *t = &e->tabs[i];
+        int64_t bytes;
+        t->trouble = ed_disk(e, t->path, t->disk, &bytes);
+        t->looks = 0;
+        t->kept = 0;                                       // the draft has to say where its project is
+        if (t->trouble != TROUBLE_GONE) continue;
+        t->disk = NOT_SEEN;
+        write_tab(e, t);
+    }
+    ed_remember_project(e);
+    ed_scripts_changed(e);
+    ed_say(e, SAY_GOOD, "The project is in %s now", e->folder);
+}
+
 // ---- mistakes ----
-bool ed_read_error(const char *error, char path[NAME_BYTES], uint32_t *line, char text[MESSAGE_BYTES]) {
+bool ed_read_error(const char *error, char path[PATH_IN], uint32_t *line, char text[MESSAGE_BYTES]) {
     const char *end = strchr(error, '\n'), *dot = strstr(error, ".lua:");
     char first[MESSAGE_BYTES];
     *line = 0;
-    if (!dot || (end && dot > end) || (size_t)(dot - error) + 5 > NAME_BYTES) return false;
+    if (!dot || (end && dot > end) || (size_t)(dot - error) + 5 > PATH_IN) return false;
     memcpy(path, error, (size_t)(dot - error) + 4);
     path[dot - error + 4] = 0;
     const char *at = dot + 5;
@@ -373,9 +364,12 @@ void ed_problem(Editor *e, ProblemFrom from, const char *error) {
         ed_copy(p.text, sizeof p.text, error);
         p.text[strcspn(p.text, "\n")] = 0;
     }
+    ed_add_problem(e, &p);
+}
+void ed_add_problem(Editor *e, const Problem *p) {
     for (uint32_t i = 0; i < e->problem_count; i++)        // the compiler and the game may find the same
-        if (e->problems[i].line == p.line && strcmp(e->problems[i].path, p.path) == 0 && strcmp(e->problems[i].text, p.text) == 0) return;
-    if (e->problem_count < MAX_PROBLEMS) e->problems[e->problem_count++] = p;
+        if (e->problems[i].line == p->line && strcmp(e->problems[i].path, p->path) == 0 && strcmp(e->problems[i].text, p->text) == 0) return;
+    if (e->problem_count < MAX_PROBLEMS) e->problems[e->problem_count++] = *p;
 }
 
 void ed_check(Editor *e, const char *path, const char *text, size_t bytes) {
@@ -384,7 +378,7 @@ void ed_check(Editor *e, const char *path, const char *text, size_t bytes) {
 }
 
 bool ed_go_to_error(Editor *e, const char *error) {
-    char path[NAME_BYTES], text[MESSAGE_BYTES];
+    char path[PATH_IN], text[MESSAGE_BYTES];
     uint32_t line;
     if (!ed_read_error(error, path, &line, text) || ed_open_file(e, path, line ? line : 1) < 0) return false;
     ed_screen(e, SCREEN_CODE);
@@ -392,7 +386,6 @@ bool ed_go_to_error(Editor *e, const char *error) {
 }
 
 void ed_code_frame(Editor *e) {
-    draft_busy(e);
     for (int i = 0; i < e->tab_count; i++) {
         Tab *t = &e->tabs[i];
         if (t->noticed != t->doc.version) t->noticed = t->doc.version, t->check_in = CHECK_AFTER;      // not in the middle of a word
@@ -400,16 +393,9 @@ void ed_code_frame(Editor *e) {
             t->check_in = 0;
             ed_check(e, t->path, t->doc.text, t->doc.length);
         }
-        if (t->found_draft) continue;                      // it may not be written over before the person has decided
-        if (!ed_tab_changed(t)) {
-            if (t->kept) ed_drop_draft(e, t);
-            t->kept = 0;
-            t->keep_in = 0;
-        } else if (t->kept != t->doc.version) {
-            if (t->keep_in <= 0) t->keep_in = KEEP_AFTER;
-            else if ((t->keep_in -= e->seconds) <= 0) keep_draft(e, t);
-        }
     }
+    ed_drafts_frame(e);
+    if (e->has_project && e->tabs_moved && (e->tabs_in += e->seconds) > 0.5f) ed_keep_tabs(e), e->tabs_in = 0;
 }
 
 // ---- finding ----
@@ -570,6 +556,47 @@ static int banner(Editor *e, Rect *r, uint32_t color, const char *icon, const ch
     return pressed;
 }
 
+static void file_banners(Editor *e, Tab *t, Rect *r) {
+    int answer;
+    if (ed_draft_of(e, t->path)) {
+        answer = banner(e, r, UI_ACCENT, ICON_HISTORY, "QGE ended before this file was saved. What you had written is still there.", "Bring it back", "Forget it");
+        if (answer == 1 && ed_take_draft(e, t)) ed_status(e, SAY_NOTE, "Back again, and not saved yet. Ctrl+Z shows the file as it was");
+        if (answer == 2 && ed_forget_draft(e, t->path)) ed_status(e, SAY_NOTE, "It is among the earlier versions now, should you want it after all");
+    }
+    switch (t->trouble) {
+    case TROUBLE_NONE: break;
+    case TROUBLE_CHANGED: {
+        answer = banner(e, r, UI_RED, ICON_TRIANGLE_ALERT, "Another program changed this file while you changed it here.", "Keep mine", "Load the other");
+        int64_t bytes;
+        if (answer == 1) {                                 // the person has seen it: the door may write over what is there now
+            Trouble now = ed_disk(e, t->path, NOT_SEEN, &bytes);
+            if (now == TROUBLE_CHANGED) t->disk = hash_bytes(HASH_START, e->buffer, (size_t)bytes);
+            ed_save_tab(e, t);
+        }
+        if (answer == 2 && take_theirs(e, t)) ed_status(e, SAY_NOTE, "Loaded. Ctrl+Z brings yours back, and it is among the earlier versions");
+        break;
+    }
+    case TROUBLE_LARGE:
+        answer = banner(e, r, UI_RED, ICON_TRIANGLE_ALERT, "Another program made this file too large for this editor, or it is no text now.", "Keep mine", NULL);
+        if (answer == 1 && ed_set_aside(e, t->path)) t->disk = NOT_SEEN, ed_save_tab(e, t);
+        else if (answer == 1) ed_status(e, SAY_BAD, "Not saved: the other file cannot be moved away. Does another program use it?");
+        break;
+    case TROUBLE_LOCKED:
+        answer = banner(e, r, UI_RED, ICON_LOCK, "This file cannot be read now, so nothing is written over it. Does another program use it?", "Look again", NULL);
+        if (answer) e->look_in = 0, t->trouble = TROUBLE_NONE, t->looks = 0;
+        break;
+    case TROUBLE_GONE:
+        answer = banner(e, r, UI_RED, ICON_TRIANGLE_ALERT, "This file is not on the disk any more. Its text is still here.", "Save it again", NULL);
+        if (answer == 1) t->disk = NOT_SEEN, ed_save_tab(e, t);
+        break;
+    case TROUBLE_NO_FOLDER:
+        answer = banner(e, r, UI_RED, ICON_FOLDER, "The project's folder is not there any more. Was it moved or renamed?", "Look again", "Say where it is");
+        if (answer == 1) e->look_in = 0;
+        if (answer == 2) e->folder_for = FOLDER_MOVED, plat_ask_folder();
+        break;
+    }
+}
+
 static bool middle_click(const Editor *e) {
     for (uint32_t i = 0; i < e->ui.count; i++)
         if (e->events[i].kind == UI_BUTTON && e->events[i].button == 3) return true;
@@ -598,7 +625,7 @@ static void tabs_row(Editor *e, Rect r) {
         if (ed_ends_with(t->path, ".lua")) icon = ICON_FILE_CODE, color = UI_BLUE;
         Rect inside = {one.x + 8, one.y + 3, one.w - 36, one.h - 2};
         ui_icon(ui_cut_left(&inside, 22), icon, 14, front ? color : ui_fade(color, 0.7f));
-        ui_text(inside, ed_file_name(t->path), t->conflict || t->missing >= 2 ? UI_RED : front || over ? UI_TEXT : UI_DIM, UI_LEFT);
+        ui_text(inside, ed_file_name(t->path), t->trouble ? UI_RED : front || over ? UI_TEXT : UI_DIM, UI_LEFT);
         if (c.over) ui_fill(cross, UI_HOVER, 5);
         if (changed && !c.over) ui_fill(ui_middle(cross, 8, 8), UI_ACCENT, 4);
         else if (front || over) ui_icon(cross, ICON_X, 13, c.over ? UI_TEXT : UI_FAINT);
@@ -607,7 +634,7 @@ static void tabs_row(Editor *e, Rect r) {
     }
     if (close >= 0) {
         e->tab = close;
-        ed_leave(e, THEN_CLOSE_TAB, "");
+        ed_leave(e, THEN_CLOSE_TAB, e->tabs[close].path);
     }
 }
 
@@ -627,37 +654,15 @@ void ed_code_screen(Editor *e, Rect r) {
     tabs_row(e, head);
     t = ed_tab(e);                                         // a click may have chosen another one
     if (e->find_open) find_bar(e, &r);
-    if (t->conflict) {
-        int answer = banner(e, &r, UI_RED, ICON_TRIANGLE_ALERT, "Another program changed this file while you changed it here.", "Keep mine", "Load the other");
-        int64_t bytes = answer == 1 ? ed_read(e, t->path) : -1;
-        if (answer == 1 && bytes >= 0) {
-            t->disk = hash_bytes(HASH_START, e->buffer, (size_t)bytes);
-            t->conflict = false;
-            ed_save_tab(e, t);
-        }
-        if (answer == 2) take_theirs(e, t), ed_status(e, SAY_NOTE, "Loaded. Ctrl+Z brings yours back");
-    } else if (t->missing >= 2) {
-        if (banner(e, &r, UI_RED, ICON_TRIANGLE_ALERT, "This file is not on the disk any more. Its text is still here.", "Save it again", NULL)) ed_save_tab(e, t);
-    } else if (t->found_draft) {
-        int answer = banner(e, &r, UI_ACCENT, ICON_HISTORY, "QGE ended last time before this file was saved.", "Bring back what I wrote", "Forget it");
-        char path[ED_PATH];
-        if (answer == 1 && draft_path(e, t->path, path)) {
-            int64_t bytes = plat_read_file(path, e->out, TAB_CAP);
-            if (bytes >= 0) {
-                doc_step(&t->doc);
-                doc_edit(&t->doc, 0, t->doc.length, e->out, (uint32_t)bytes);
-                doc_step(&t->doc);
-                t->doc.caret = t->doc.anchor = 0;
-            }
-        }
-        if (answer) {
-            ed_drop_draft(e, t);
-            t->found_draft = false;
-        }
+    file_banners(e, t, &r);
+    t = ed_tab(e);
+    if (!t) {
+        ui_pop();
+        return;
     }
     const Play *p = &e->play;
     if (p->on && p->error[0] && (p->broken || !p->started)) {
-        char path[NAME_BYTES], text[MESSAGE_BYTES], shown[MESSAGE_BYTES + 80];
+        char path[PATH_IN], text[MESSAGE_BYTES], shown[MESSAGE_BYTES + 80];
         uint32_t line;
         bool known = ed_read_error(p->error, path, &line, text);
         bool here = known && strcmp(path, t->path) == 0 && (!line || doc_line_of(&t->doc, t->doc.caret) + 1 == line);
@@ -817,10 +822,14 @@ bool ed_code_init(Editor *e) {
     e->words = PUSH_ARRAY(p, CodeWord, MAX_WORDS);
     e->help_order = PUSH_ARRAY(p, uint16_t, MAX_WORDS);
     e->word_text = arena_push_zero(p, WORD_TEXT, 16);
-    e->draft = arena_push_zero(p, TAB_CAP, 16);
+    e->draft = arena_push_zero(p, TAB_CAP + ED_PATH + PATH_IN + 16, 16);
     e->draft_request = -1;
+    e->drafts = PUSH_ARRAY(p, Draft, MAX_DRAFTS);
+    e->history_files = 20;
+    e->history_bytes = 20 << 20;
+    e->history_used = INT64_MAX / 2;                       // not known yet: the first version that is kept adds them up
     void *memory = arena_push(p, SCRIPT_MEMORY, 64);
-    bool ok = e->tabs && e->words && e->help_order && e->word_text && e->draft && memory;
+    bool ok = e->tabs && e->words && e->help_order && e->word_text && e->draft && e->drafts && memory && doc_init(&e->preview, p, TAB_CAP);
     for (int i = 0; ok && i < MAX_TABS; i++) ok = doc_init(&e->tabs[i].doc, p, TAB_CAP);
     if (!ok) return ed_fail("not enough memory", "");
 

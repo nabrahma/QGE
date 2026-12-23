@@ -64,6 +64,7 @@ static const struct { const char *name, *keys, *icon; uint16_t key; uint8_t mods
     [DO_NEW_FOLDER] = {"New folder", "", ICON_FOLDER_PLUS, 0, 0, true},
     [DO_RENAME] = {"Rename the file", "", ICON_PENCIL, 0, 0, true},
     [DO_DELETE] = {"Delete the file", "", ICON_TRASH_2, 0, 0, true},
+    [DO_HISTORY] = {"Earlier versions of the file", "", ICON_HISTORY, 0, 0, true},
     [DO_SHOW_FILE] = {"Show the project's folder", "", ICON_EXTERNAL_LINK, 0, 0, true},
     [DO_BOTTOM] = {"Show or hide messages", "Ctrl+J", ICON_TERMINAL, 'j', UI_CTRL, true},
     [DO_NEW_PROJECT] = {"New project", "Ctrl+Shift+N", ICON_PLUS, 'n', UI_CTRL | UI_SHIFT, false},
@@ -99,11 +100,12 @@ void ed_do(Editor *e, Command command) {
     case DO_SAVE: if (ed_tab(e)) ed_save_tab(e, ed_tab(e)); break;
     case DO_SAVE_ALL: ed_save_all(e); break;
     case DO_CLOSE_TAB:
-        if (e->screen == SCREEN_CODE && ed_tab(e)) ed_leave(e, THEN_CLOSE_TAB, "");
+        if (e->screen == SCREEN_CODE && ed_tab(e)) ed_leave(e, THEN_CLOSE_TAB, ed_tab(e)->path);
         break;
     case DO_NEXT_TAB:
     case DO_LAST_TAB:
         if (e->tab_count) e->tab = (e->tab + (command == DO_NEXT_TAB ? 1 : e->tab_count - 1)) % e->tab_count;
+        e->tabs_moved = true;
         ed_screen(e, SCREEN_CODE);
         break;
     case DO_FIND: ed_open_find(e, false); break;
@@ -131,6 +133,7 @@ void ed_do(Editor *e, Command command) {
     case DO_NEW_FOLDER: ed_ask_create(e, "", 1); break;
     case DO_RENAME: if (*file_in_hand(e)) ed_ask_rename(e, file_in_hand(e)); break;
     case DO_DELETE: if (*file_in_hand(e)) ed_ask_delete(e, file_in_hand(e)); break;
+    case DO_HISTORY: if (*file_in_hand(e)) ed_ask_history(e, file_in_hand(e)); break;
     case DO_SHOW_FILE: plat_show_in_folder(e->folder); break;
     case DO_BOTTOM: e->bottom_open = !e->bottom_open; break;
     case DO_NEW_PROJECT: ed_ask_new_project(e); break;
@@ -372,7 +375,7 @@ static void message_rows(Editor *e, Rect r) {
         Rect row = {rows.x + 4, rows.y + (float)i * row_h, rows.w - 8, row_h};
         if (row.y + row_h < seen.y || row.y > seen.y + seen.h) continue;
         const Message *m = &e->messages[(e->message_first + i) % MAX_MESSAGES];
-        char path[NAME_BYTES], rest[MESSAGE_BYTES];
+        char path[PATH_IN], rest[MESSAGE_BYTES];
         uint32_t line;
         bool leads = ed_read_error(m->text, path, &line, rest) && line;
         ui_push_number(i);
@@ -404,7 +407,7 @@ static void problem_rows(Editor *e, Rect r) {
         UiMouse m = ui_mouse(ui_id("problem"), row);
         ui_pop();
         if (m.over) ui_fill(row, ui_fade(UI_HOVER, 0.6f), 4), ui_set_cursor(UI_CURSOR_HAND);
-        char where[NAME_BYTES + 16];
+        char where[PATH_IN + 16];
         if (p->line) ed_text(where, sizeof where, "%s, line %u", p->path, p->line);
         else ed_text(where, sizeof where, "%s", p->path);
         ui_icon(ui_cut_left(&row, 26), p->from == FROM_GAME ? ICON_GAMEPAD_2 : ICON_CIRCLE_ALERT, 14, UI_RED);
@@ -579,7 +582,13 @@ static void then(Editor *e) {                              // nothing is in the 
     switch (what) {
     case THEN_QUIT: e->quit = true; break;
     case THEN_LIST: ed_close_project(e); break;
-    case THEN_CLOSE_TAB: if (e->tab >= 0) ed_close_tab(e, e->tab); break;
+    case THEN_CLOSE_TAB:                                   // the one that was asked about. Saving may have brought another one to the front
+        for (int i = 0; i < e->tab_count; i++)
+            if (strcmp(e->tabs[i].path, e->then_path) == 0) {
+                ed_close_tab(e, i);
+                break;
+            }
+        break;
     case THEN_OPEN: {
         char folder[ED_PATH];
         ed_copy(folder, sizeof folder, e->then_path);
@@ -590,10 +599,13 @@ static void then(Editor *e) {                              // nothing is in the 
     }
 }
 
+static bool asked_about(const Editor *e, const Tab *t) { return ed_tab_changed(t) && (e->then != THEN_CLOSE_TAB || strcmp(t->path, e->then_path) == 0); }
+
 void ed_leave(Editor *e, int what, const char *path) {
     e->then = what;
     ed_copy(e->then_path, sizeof e->then_path, path);
-    bool unsaved = e->has_project && (what == THEN_CLOSE_TAB ? ed_tab(e) && ed_tab_changed(ed_tab(e)) : ed_unsaved(e));
+    bool unsaved = false;
+    for (int i = 0; i < e->tab_count; i++) unsaved |= asked_about(e, &e->tabs[i]);
     e->ask = unsaved ? ASK_UNSAVED : ASK_NOTHING;
     e->ask_error[0] = 0;
     if (!unsaved) then(e);
@@ -606,15 +618,14 @@ static void end_dialog(Editor *e) {
 
 static void unsaved_dialog(Editor *e) {
     Rect r;
-    const bool one = e->then == THEN_CLOSE_TAB;
     uint32_t count = 0;
-    for (int i = 0; i < e->tab_count; i++) count += ed_tab_changed(&e->tabs[i]) && (!one || i == e->tab);
+    for (int i = 0; i < e->tab_count; i++) count += asked_about(e, &e->tabs[i]);
     if (!ui_dialog("Save your work?", 460, 178 + (float)(count < 6 ? count : 6) * 22, &r)) return;
     Rect buttons = ui_cut_bottom(&r, 30);
     ui_text(ui_cut_top(&r, 22), count == 1 ? "This file has changes that are not saved:" : "These files have changes that are not saved:", UI_DIM, UI_LEFT);
     ui_cut_top(&r, 4);
     for (int i = 0, shown = 0; i < e->tab_count && shown < 6; i++) {
-        if (!ed_tab_changed(&e->tabs[i]) || (one && i != e->tab)) continue;
+        if (!asked_about(e, &e->tabs[i])) continue;
         Rect row = ui_cut_top(&r, 22);
         ui_icon(ui_cut_left(&row, 24), ICON_FILE_CODE, 14, UI_BLUE);
         ui_text(row, e->tabs[i].path, UI_TEXT, UI_LEFT);
@@ -629,13 +640,11 @@ static void unsaved_dialog(Editor *e) {
     if (save) {
         bool ok = true;
         for (int i = 0; i < e->tab_count; i++)
-            if (ed_tab_changed(&e->tabs[i]) && (!one || i == e->tab)) ok &= ed_save_tab(e, &e->tabs[i]);
+            if (asked_about(e, &e->tabs[i])) ok &= ed_save_tab(e, &e->tabs[i]);
         if (ok) end_dialog(e), then(e);
         else ed_text(e->ask_error, sizeof e->ask_error, "Not everything could be saved. The files say why.");
     } else if (drop) {
-        for (int i = 0; i < e->tab_count; i++)
-            if (!one || i == e->tab) ed_drop_draft(e, &e->tabs[i]);
-        end_dialog(e);
+        end_dialog(e);                                     // closing a tab puts its text among the earlier versions, in case this was a mistake
         then(e);
     } else if (stay) {
         e->then = THEN_NOTHING;
@@ -669,7 +678,7 @@ static void delete_dialog(Editor *e) {
     char text[PATH_IN + 80];
     if (!ui_dialog("Delete this?", 440, 172, &r)) return;
     Rect buttons = ui_cut_bottom(&r, 30);
-    ed_text(text, sizeof text, "%s goes to the recycle bin, where you can get it back.", e->ask_path);
+    ed_text(text, sizeof text, plat_has_recycle_bin() ? "%s goes to the recycle bin, where you can get it back." : "%s goes to the folder .qge/trash of the project, where you can get it back.", ed_file_name(e->ask_path));
     ui_paragraph(ui_cut_top(&r, 44), text, UI_DIM);
     if (e->ask_error[0]) ui_text_font(r, FONT_TEXT, 12, e->ask_error, UI_RED, UI_LEFT);
     bool yes = ui_button_main(ui_cut_right(&buttons, 92), "Delete") || ui_key(UK_ENTER, 0);
@@ -722,6 +731,7 @@ static void dialogs(Editor *e) {
     case ASK_NEW: ed_new_dialog(e); break;
     case ASK_UNSAVED: unsaved_dialog(e); break;
     case ASK_KEYS: keys_dialog(e); break;
+    case ASK_HISTORY: ed_history_dialog(e); break;
     case ASK_DELETE: delete_dialog(e); break;
     case ASK_CREATE:
         if (e->ask_path[0]) ed_text(text, sizeof text, "In the folder %s", e->ask_path);
@@ -807,6 +817,7 @@ static void outside(Editor *e, const EditorInput *in) {    // what comes from th
     char folder[ED_PATH];
     if (e->folder_for && plat_folder_answer(folder, sizeof folder)) {
         if (e->folder_for == FOLDER_OPEN) ed_leave(e, THEN_OPEN, folder);
+        else if (e->folder_for == FOLDER_MOVED) ed_project_moved(e, folder);
         else ed_copy(e->ask_path, sizeof e->ask_path, folder);
         e->folder_for = FOLDER_NOBODY;
         e->awake = 3;
@@ -983,7 +994,7 @@ static bool open_all(Editor *e, GpuBackend backend, void *window) {
 }
 
 Editor *editor_open(GpuBackend backend, void *window, const char *settings_folder) {
-    const size_t room = FONT_ROOM + TEXT_ARENA_BYTES_FONTS + (size_t)(MAX_INSTS + 2 * GAME_INSTS) * 150 + (size_t)MAX_TABS * (TAB_CAP * 8 + 256 * 1024) + SCRIPT_MEMORY + (16u << 20);
+    const size_t room = FONT_ROOM + TEXT_ARENA_BYTES_FONTS + (size_t)(MAX_INSTS + 2 * GAME_INSTS) * 150 + (size_t)(MAX_TABS + 1) * (TAB_CAP * 11 + 256 * 1024) + SCRIPT_MEMORY + (16u << 20);
     Editor *e = plat_allocate(sizeof(Editor) + room);
     if (!e) {
         ed_fail("not enough memory", plat_error());
@@ -1003,6 +1014,7 @@ bool editor_project(Editor *e, const char *folder) { return ed_open_project(e, f
 
 void editor_close(Editor *e) {
     if (!e) return;
+    if (e->checker) ed_wait_for_draft(e);                  // the file thread reads from this memory
     if (e->has_project) ed_close_project(e);
     if (e->checker) ed_save_settings(e);                   // only when everything was opened
     ed_play_close(e);

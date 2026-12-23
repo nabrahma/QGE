@@ -13,6 +13,7 @@
 #include <shellapi.h>
 #else
 #include <stdlib.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
@@ -143,6 +144,10 @@ bool plat_window_place(int *width, int *height) {
     if (window && !maximised) SDL_GetWindowSize(window, &D.width, &D.height);
     *width = D.width, *height = D.height;
     return maximised;
+}
+
+void plat_smallest_window(int width, int height) {
+    if (plat_window()) SDL_SetWindowMinimumSize(plat_window(), width, height);
 }
 
 void plat_wait(uint32_t ms) {
@@ -292,15 +297,16 @@ bool plat_remove(const char *path) {
     for (int i = 0; i < n; i++)
         if (wide[i] == L'/') wide[i] = L'\\';
     wide[n] = 0;                                      // the list of names ends with two zeros
-    SHFILEOPSTRUCTW job = {.wFunc = FO_DELETE, .pFrom = wide, .fFlags = (FILEOP_FLAGS)((plat_is_null() ? 0 : FOF_ALLOWUNDO) | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI)};
+    SHFILEOPSTRUCTW job = {.wFunc = FO_DELETE, .pFrom = wide, .fFlags = (FILEOP_FLAGS)((plat_is_null() ? 0 : FOF_ALLOWUNDO) | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI | FOF_WANTNUKEWARNING)};
     int error = SHFileOperationW(&job);
     return (error == 0 && !job.fAnyOperationsAborted) || plat_fail(path, "it could not be moved to the recycle bin");
 }
 #else
 static SDL_EnumerationResult SDLCALL remove_one(void *ctx, const char *folder, const char *name);
 bool plat_remove(const char *path) {
-    if (!exists(path)) return plat_fail(path, "it is not there");
-    if (plat_is_folder(path)) SDL_EnumerateDirectory(path, remove_one, NULL);
+    struct stat s;
+    if (lstat(path, &s) != 0) return plat_fail(path, "it is not there");
+    if (S_ISDIR(s.st_mode)) SDL_EnumerateDirectory(path, remove_one, NULL);       // a link to a folder is only a link
     return SDL_RemovePath(path) || plat_fail(path, SDL_GetError());
 }
 static SDL_EnumerationResult SDLCALL remove_one(void *ctx, const char *folder, const char *name) {
@@ -313,8 +319,31 @@ static SDL_EnumerationResult SDLCALL remove_one(void *ctx, const char *folder, c
 
 bool plat_delete(const char *path) { return SDL_RemovePath(path) || plat_fail(path, SDL_GetError()); }
 
+bool plat_same_path(const char *a, const char *b) {
+#ifdef _WIN32
+    return SDL_strcasecmp(a, b) == 0;
+#else
+    return strcmp(a, b) == 0;
+#endif
+}
+
+bool plat_has_recycle_bin(void) {
+#ifdef _WIN32
+    return !plat_is_null();
+#else
+    return false;
+#endif
+}
+
+void plat_time_text(char out[20]) {
+    SDL_Time now = 0;
+    SDL_DateTime t = {0};
+    if (SDL_GetCurrentTime(&now)) SDL_TimeToDateTime(now, &t, true);
+    snprintf(out, 20, "%04u-%02u-%02u %02u.%02u.%02u", (unsigned)t.year % 10000, (unsigned)t.month % 100, (unsigned)t.day % 100, (unsigned)t.hour % 100, (unsigned)t.minute % 100, (unsigned)t.second % 100);
+}
+
 bool plat_rename(const char *from, const char *to) {
-    if (exists(to)) return plat_fail(to, "there is already something with this name");
+    if (exists(to) && !plat_same_path(from, to)) return plat_fail(to, "there is already something with this name");
     return SDL_RenamePath(from, to) || plat_fail(from, SDL_GetError());
 }
 

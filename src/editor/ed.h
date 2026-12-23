@@ -22,23 +22,31 @@ typedef enum { SAY_NOTE, SAY_GOOD, SAY_BAD, SAY_GAME } Say;
 typedef enum { FROM_CHECK, FROM_GAME } ProblemFrom;        // the compiler while typing; the running game
 
 typedef struct { char path[PATH_IN]; uint8_t depth; bool folder, open; } Entry;      // path: from the project folder, no '/' at the end
+// What stands between a text here and its file. LARGE: too much for this editor, or no text at all. LOCKED: it is there and cannot
+// be read or written now. NO_FOLDER: the whole project is somewhere else.
+typedef enum { TROUBLE_NONE, TROUBLE_CHANGED, TROUBLE_LARGE, TROUBLE_LOCKED, TROUBLE_GONE, TROUBLE_NO_FOLDER } Trouble;
+typedef struct { bool crlf, bom; } LineEnds;
+enum { NOT_SEEN = 0, DRAFT_NAME = 24, MAX_DRAFTS = 64, VERSION_BYTES = 48, SHOWN_VERSIONS = 40 };
+typedef struct { char name[DRAFT_NAME], path[PATH_IN]; } Draft;                   // nobody has decided about it yet
+
 typedef struct {
     char     path[PATH_IN];
     TextDoc  doc;                                          // line breaks are '\n' in here, whatever the file has
     uint64_t disk;                                         // hash of the file as we last saw it
-    bool     conflict;                                     // it changed on disk while there were changes here
-    uint32_t missing;                                      // looks in a row that did not find it; 2 = it is gone
+    Trouble  trouble;                                      // why it cannot simply be saved
+    uint32_t looks;                                        // in a row that did not find it, or could not read it. The second one is believed
+    LineEnds ends;                                         // for new lines, and for a file that has to be made again
     uint32_t noticed;                                      // the version that will be looked for mistakes
     float    check_in;                                     // seconds until then, 0 = nothing to do
     uint32_t jump;                                         // go to this line when it is drawn, 0 = stay
     uint32_t used;                                         // when it was last looked at, for making room
-    uint32_t kept;                                         // the version that is safe as a draft, 0 = there is no draft
+    char     draft[DRAFT_NAME];                            // the one this tab writes, "" = none yet
+    uint32_t kept, keeping;                                // the version that is safe in it, and the one that is being written
     float    keep_in;                                      // seconds
-    bool     found_draft;                                  // the last run ended without saving this one
 } Tab;
 
 typedef struct { char text[MESSAGE_BYTES]; Say kind; uint32_t times; } Message;
-typedef struct { char path[NAME_BYTES]; uint32_t line; ProblemFrom from; char text[MESSAGE_BYTES]; } Problem;   // line 0 = the whole file
+typedef struct { char path[PATH_IN]; uint32_t line; ProblemFrom from; char text[MESSAGE_BYTES]; } Problem;   // line 0 = the whole file
 
 // ---- the running game ----
 enum {
@@ -89,7 +97,7 @@ typedef struct { uint32_t path, value; float changed; } Seen;                   
 typedef enum {
     DO_FILES, DO_COMMANDS, DO_GO_TO_LINE, DO_SAVE, DO_SAVE_ALL, DO_CLOSE_TAB, DO_NEXT_TAB, DO_LAST_TAB, DO_FIND, DO_REPLACE, DO_COMMENT, DO_LARGER, DO_SMALLER,
     DO_USUAL_SIZE, DO_PLAY, DO_PAUSE, DO_STEP, DO_STOP, DO_RESTART, DO_SLOWER, DO_FASTER, DO_BIG_PICTURE, DO_SCENE, DO_PAPER, DO_CODE, DO_GAME,
-    DO_NEW_SCRIPT, DO_NEW_FOLDER, DO_RENAME, DO_DELETE, DO_SHOW_FILE, DO_BOTTOM, DO_NEW_PROJECT, DO_OPEN_PROJECT, DO_PROJECTS, DO_KEYS,
+    DO_NEW_SCRIPT, DO_NEW_FOLDER, DO_RENAME, DO_DELETE, DO_HISTORY, DO_SHOW_FILE, DO_BOTTOM, DO_NEW_PROJECT, DO_OPEN_PROJECT, DO_PROJECTS, DO_KEYS,
     DO_QUIT, COMMAND_COUNT
 } Command;
 
@@ -133,8 +141,19 @@ struct Editor {
     uint32_t    use_count;
     float       code_size;
     bool        focus_code, focus_find;                    // to be done when they are drawn
-    char       *draft;                                     // being written by the file thread
+    char       *draft, draft_name[DRAFT_NAME];              // being written by the file thread
     int32_t     draft_request;                             // -1 = none
+    uint32_t    draft_version;
+    bool        said_no_draft;
+    Draft      *drafts;                                    // from earlier runs
+    uint32_t    draft_count;
+    uint32_t    history_files;                             // how many earlier versions of one file, and bytes of all
+    int64_t     history_bytes, history_used;
+    char        versions[SHOWN_VERSIONS + 1][VERSION_BYTES];                      // of the file in ask_path
+    uint32_t    version_count, version_at;
+    TextDoc     preview;
+    bool        tabs_moved;                                // the list of open files on the disk is old
+    float       tabs_in;
     bool        find_open, replace_open;
     char        find[128], replace[128];
     struct { uint32_t version, tab, text, count, at; } found;
@@ -167,11 +186,11 @@ struct Editor {
     uint32_t    state_flipped[MAX_FOLDERS], state_flipped_count;   // opened or closed by hand
 
     // dialogs
-    enum { ASK_NOTHING, ASK_NEW, ASK_UNSAVED, ASK_RENAME, ASK_CREATE, ASK_DELETE, ASK_KEYS } ask;
-    char        ask_name[NAME_BYTES], ask_path[ED_PATH], ask_error[MESSAGE_BYTES];
+    enum { ASK_NOTHING, ASK_NEW, ASK_UNSAVED, ASK_RENAME, ASK_CREATE, ASK_DELETE, ASK_HISTORY, ASK_KEYS } ask;
+    char        ask_name[PATH_IN], ask_path[ED_PATH], ask_error[MESSAGE_BYTES];
     uint32_t    ask_kind;                                  // template, or what to create
     bool        ask_focus;                                 // the dialog has just opened: its field gets the keyboard
-    enum { FOLDER_NOBODY, FOLDER_OPEN, FOLDER_NEW } folder_for;
+    enum { FOLDER_NOBODY, FOLDER_OPEN, FOLDER_NEW, FOLDER_MOVED } folder_for;
     enum { THEN_NOTHING, THEN_QUIT, THEN_OPEN, THEN_LIST, THEN_CLOSE_TAB } then;    // after the question about unsaved work
     char        then_path[ED_PATH];
     bool        palette, palette_new;
@@ -214,6 +233,7 @@ void  ed_look_of(const Entry *f, const char **icon, uint32_t *color);
 bool  ed_new_project(Editor *e, const char *parent, const char *name, uint32_t kind);
 bool  ed_open_project(Editor *e, const char *folder);
 void  ed_close_project(Editor *e);
+void  ed_remember_project(Editor *e);                      // at the top of the list, and in the settings
 void  ed_look_at_recent(Editor *e);                        // which of them still exist
 uint32_t ed_scripts(Editor *e, ScriptFile out[SCRIPT_MAX_FILES], uint64_t *hash, const char **why);      // all .lua files, read into e->buffer. 0: *why
 void  ed_scripts_changed(Editor *e);                       // looks for mistakes in all of them and gives them to the running game
@@ -223,8 +243,33 @@ void  ed_ask_delete(Editor *e, const char *path);
 bool  ed_create(Editor *e);                                // what the dialog asked for
 bool  ed_rename(Editor *e);
 bool  ed_delete(Editor *e);
+void  ed_project_moved(Editor *e, const char *folder);     // it is here now, or shall be
+void  ed_ask_history(Editor *e, const char *path);
+void  ed_history_dialog(Editor *e);
 extern const char *const ED_TEMPLATES[][3];                // folder, title, what it is
 enum { TEMPLATE_COUNT = 2 };
+
+// ---- ed_keep.c ----
+size_t ed_plain(char *text, size_t n);                     // a file as the editor has it: only '\n' ends a line, no mark at the start. In place
+LineEnds ed_line_ends(const char *text, size_t n);         // the kind that most lines of a file have
+size_t ed_as_file(const char *old, size_t old_n, const char *text, size_t n, LineEnds ends, char *out);              // and back. `out` has room for old_n + 2 * n + 3
+Trouble ed_disk(Editor *e, const char *path, uint64_t seen, int64_t *bytes);                                         // NONE or CHANGED: the file is in e->buffer
+Trouble ed_write(Editor *e, const char *path, uint64_t *seen, const char *text, size_t n, LineEnds ends, const char **why);      // the door. NONE: written
+bool  ed_let_go(Editor *e, Tab *t);                        // the way out
+bool  ed_keep_version(Editor *e, const char *path, const char *bytes, size_t n);
+bool  ed_set_aside(Editor *e, const char *path);
+uint32_t ed_versions(Editor *e, const char *path, char out[][VERSION_BYTES], uint32_t cap);                          // `out` has room for one more than cap
+int64_t ed_read_version(Editor *e, const char *path, const char *version);
+void  ed_drafts_frame(Editor *e);
+void  ed_wait_for_draft(Editor *e);
+void  ed_drop_draft(Editor *e, Tab *t);
+Draft *ed_draft_of(Editor *e, const char *path);           // one that waits for a decision, or NULL
+void  ed_find_drafts(Editor *e);
+void  ed_check_drafts(Editor *e, const char *path);
+bool  ed_take_draft(Editor *e, Tab *t);
+bool  ed_forget_draft(Editor *e, const char *path);
+void  ed_moved_beside(Editor *e, const char *from, const char *to);
+bool  ed_trash(Editor *e, const char *path);
 
 // ---- ed_code.c ----
 bool  ed_code_init(Editor *e);
@@ -233,11 +278,12 @@ void  ed_code_frame(Editor *e);                            // checks what was ty
 void  ed_help_dock(Editor *e, Rect r);
 int   ed_open_file(Editor *e, const char *path, uint32_t line);                        // line 0 = where it was; -1 on failure
 Tab  *ed_tab(Editor *e);                                   // the one on the screen, or NULL
+bool  ed_put_text(Editor *e, Tab *t, const char *text, uint32_t n);                            // instead of the one that is there, which goes the way out. text is not in e->buffer or e->out
 bool  ed_save_tab(Editor *e, Tab *t);
 bool  ed_save_all(Editor *e);
 bool  ed_unsaved(const Editor *e);
 bool  ed_tab_changed(const Tab *t);
-void  ed_close_tab(Editor *e, int i);                      // without asking
+bool  ed_close_tab(Editor *e, int i);                      // without asking. False: its text can go nowhere, so it stays
 void  ed_close_tabs(Editor *e);
 void  ed_keep_tabs(Editor *e);                             // which files are open, in .qge/ of the project
 void  ed_remember_tabs(Editor *e);                         // opens them again
@@ -248,11 +294,9 @@ void  ed_open_find(Editor *e, bool replace);
 void  ed_check(Editor *e, const char *path, const char *text, size_t bytes);
 void  ed_problem(Editor *e, ProblemFrom from, const char *error);                      // "main.lua:12: text"
 void  ed_no_problems(Editor *e, ProblemFrom from, const char *path);                   // path NULL = all of them
-bool  ed_read_error(const char *error, char path[NAME_BYTES], uint32_t *line, char text[MESSAGE_BYTES]);
+void  ed_add_problem(Editor *e, const Problem *p);
+bool  ed_read_error(const char *error, char path[PATH_IN], uint32_t *line, char text[MESSAGE_BYTES]);
 bool  ed_go_to_error(Editor *e, const char *error);
-void  ed_drop_draft(Editor *e, const Tab *t);
-size_t ed_plain(char *text, size_t n);                     // a file as the editor has it: only '\n' ends a line, no mark at the start. In place
-size_t ed_as_file(const char *old, size_t old_n, const char *text, size_t n, char *out);      // and back. `out` has room for old_n + 2 * n
 
 // ---- ed_play.c ----
 bool  ed_play_init(Editor *e);                             // the memory, when the first project is opened

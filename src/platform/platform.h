@@ -46,6 +46,7 @@ float       plat_ui_scale(void);                           // how large the pers
 void        plat_set_title(const char *title);
 void        plat_place_window(int width, int height, bool maximised);             // when it opens again as it was closed; shows a hidden one. 0 = as it is
 bool        plat_window_place(int *width, int *height);                           // true: it is maximised, and the size is the one it goes back to
+void        plat_smallest_window(int width, int height);
 void        plat_wait(uint32_t ms);                        // until something happens, but no longer: a program that has nothing to do sleeps here
 void        plat_text_input(bool on);                      // while a text field has the keyboard
 typedef enum { CURSOR_ARROW, CURSOR_TEXT, CURSOR_HAND, CURSOR_SIZE_X, CURSOR_SIZE_Y, CURSOR_MOVE, CURSOR_COUNT } PlatCursor;
@@ -61,6 +62,7 @@ void        plat_free(void *block);                        // NULL is fine
 void        plat_leave_console(void);                      // Windows opens one for a program that was started with a double click. Not when a person or another program uses it
 void        plat_stop_message(const char *title, const char *text);                   // plat_log, and a box when nobody would see that
 void        plat_log(const char *text);                    // one line to stderr; works before plat_init
+void        plat_time_text(char out[20]);                  // the time of day here: "2026-12-23 13.05.22"
 uint64_t    plat_random_seed(void);                        // from the system, never 0; only for the seed of a new game
 
 // Where the canvas is on the screen: pixel = canvas * scale + offset, uniform and centred.
@@ -86,7 +88,9 @@ int64_t     plat_list_files(const char *folder, const char *suffix, char *dst, s
 
 // For the editor, when the person asks for it. Paths may use '/' everywhere. False: plat_error says why.
 bool        plat_make_folder(const char *path);            // with its parents; fine when it is there
-bool        plat_remove(const char *path);                 // a file, or a folder with everything in it. To the recycle bin where there is one, but not under the null backend
+bool        plat_remove(const char *path);                 // a file, or a folder with everything in it, but never what a link in it leads to
+bool        plat_has_recycle_bin(void);                    // true: plat_remove moves it there. False: it deletes for good, also under the null backend
+bool        plat_same_path(const char *a, const char *b);  // Windows does not look at capitals
 bool        plat_delete(const char *path);                 // a file of our own, for good
 bool        plat_rename(const char *from, const char *to); // never replaces anything
 bool        plat_copy_file(const char *from, const char *to);

@@ -381,14 +381,14 @@ TEST(editor_e06_two_programs_one_file) {
     robot_type(r, "-- mine\n");
     write_file("main.lua", "-- theirs 2\nreturn {}\n");
     robot_key(r, 's', UI_CTRL);                            // at once, before the editor has looked: it still does not write over it
-    CHECK(ed_tab(e)->conflict && strcmp(file_text("main.lua"), "-- theirs 2\nreturn {}\n") == 0);
+    CHECK(ed_tab(e)->trouble == TROUBLE_CHANGED && strcmp(file_text("main.lua"), "-- theirs 2\nreturn {}\n") == 0);
     robot_press(r, "Load the other", 1);
-    CHECK(strcmp(ed_tab(e)->doc.text, "-- theirs 2\nreturn {}\n") == 0 && !ed_tab(e)->conflict);
+    CHECK(strcmp(ed_tab(e)->doc.text, "-- theirs 2\nreturn {}\n") == 0 && !ed_tab(e)->trouble);
     robot_key(r, 'z', UI_CTRL);                            // even that can be undone
     CHECK(strcmp(ed_tab(e)->doc.text, "-- mine\n-- theirs 1\nreturn {}\n") == 0);
     write_file("main.lua", "-- theirs 3\n");
     robot_wait(r, 1.2f);
-    CHECK(ed_tab(e)->conflict);
+    CHECK(ed_tab(e)->trouble == TROUBLE_CHANGED);
     robot_press(r, "Keep mine", 1);
     CHECK(strcmp(file_text("main.lua"), "-- mine\n-- theirs 1\nreturn {}\n") == 0 && !ed_unsaved(e));
 
@@ -436,8 +436,8 @@ TEST(editor_e07_loses_nothing) {
     e = r->e;
     CHECK(editor_project(e, folder));
     robot_wait(r, 0.2f);
-    CHECK(ed_tab(e)->found_draft && strstr(ed_tab(e)->doc.text, "-- 2") == NULL);
-    robot_press(r, "Bring back what I wrote", 1);
+    CHECK(ed_draft_of(e, "main.lua") && strstr(ed_tab(e)->doc.text, "-- 2") == NULL);
+    robot_press(r, "Bring it back", 1);
     CHECK(strstr(ed_tab(e)->doc.text, "-- 2\n") != NULL && ed_unsaved(e));
     CHECK(strstr(file_text("main.lua"), "-- 2") == NULL);
     r->in.in.quit = true;
@@ -446,7 +446,7 @@ TEST(editor_e07_loses_nothing) {
     CHECK(!r->open && strstr(file_text("main.lua"), "-- 2") == NULL);
     editor_close(e);
     if (!open_editor()) return;                            // what was thrown away does not come back
-    CHECK(editor_project(r->e, folder) && !ed_tab(r->e)->found_draft);
+    CHECK(editor_project(r->e, folder) && !r->e->draft_count);
     end();
 }
 
@@ -736,7 +736,7 @@ TEST(editor_line_breaks_against_a_simple_rule) {           // random files, rand
         }
         memcpy(text, old, n);
         size_t m = ed_plain(text, n);
-        CHECK(ed_as_file(old, n, text, m, out) == n && memcmp(old, out, n) == 0);                    // nothing changed: every byte is the same
+        CHECK(ed_as_file(old, n, text, m, ed_line_ends(old, n), out) == n && memcmp(old, out, n) == 0);                    // nothing changed: every byte is the same
         size_t at = pcg32_below(&random, (uint32_t)m + 1), gone = pcg32_below(&random, (uint32_t)(m - at) + 1);
         char put[8];
         size_t add = pcg32_below(&random, 6);
@@ -744,7 +744,7 @@ TEST(editor_line_breaks_against_a_simple_rule) {           // random files, rand
         memmove(text + at + add, text + at + gone, m - at - gone);
         memcpy(text + at, put, add);
         m += add - gone;
-        size_t used = ed_as_file(old, n, text, m, out);
+        size_t used = ed_as_file(old, n, text, m, ed_line_ends(old, n), out);
         CHECK(used <= n + 2 * m && used < sizeof check);
         memcpy(check, out, used);
         CHECK(ed_plain(check, used) == m && memcmp(check, text, m) == 0);                           // and always the same text

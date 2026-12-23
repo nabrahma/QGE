@@ -1,5 +1,6 @@
 // The project folder: the tree of files, creating, renaming and deleting, new projects, and what changed on disk.
 #include "editor/ed.h"
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -136,7 +137,16 @@ static void check_all(Editor *e) {
     const char *why;
     uint32_t count = ed_scripts(e, files, &hash, &why);
     ed_no_problems(e, FROM_CHECK, NULL);
+    for (int i = 0; i < e->tab_count; i++)                 // a script with changes that are not saved is checked even if its folder is gone
+        if (!count && ed_ends_with(e->tabs[i].path, ".lua")) ed_check(e, e->tabs[i].path, e->tabs[i].doc.text, e->tabs[i].doc.length);
     for (uint32_t i = 0; i < count; i++) {
+        if (strlen(files[i].name) > SCRIPT_NAME_MAX) {
+            Problem p = {.from = FROM_CHECK};
+            ed_copy(p.path, sizeof p.path, files[i].name);
+            ed_copy(p.text, sizeof p.text, "The name of a script has at most 63 letters, so the game cannot load this one. Rename it");
+            ed_add_problem(e, &p);
+            continue;
+        }
         const Tab *open = NULL;                            // what is being written here counts more than the file
         for (int t = 0; t < e->tab_count; t++)
             if (strcmp(e->tabs[t].path, files[i].name) == 0) open = &e->tabs[t];
@@ -221,7 +231,7 @@ void ed_files_dock(Editor *e, Rect r) {
     for (uint32_t i = 0; i < e->entry_count; i++)
         if (strcmp(e->entries[i].path, e->chosen_file) == 0) menu_for = e->entries[i];
     Rect menu;
-    if (ui_popup("file menu", 210, 6 * UI_ROW + 28, &menu)) {
+    if (ui_popup("file menu", 220, 7 * UI_ROW + 28, &menu)) {
         char folder[PATH_IN];
         bool one = menu_for.path[0] != 0;
         folder_of(&menu_for, folder);
@@ -230,6 +240,7 @@ void ed_files_dock(Editor *e, Rect r) {
         ui_item_line(&menu);
         if (ui_item(&menu, ICON_PENCIL, "Rename...", "", one)) ed_ask_rename(e, menu_for.path);
         if (ui_item(&menu, ICON_TRASH_2, "Delete...", "", one)) ed_ask_delete(e, menu_for.path);
+        if (ui_item(&menu, ICON_HISTORY, "Earlier versions...", "", one && !menu_for.folder)) ed_ask_history(e, menu_for.path);
         ui_item_line(&menu);
         if (ui_item(&menu, ICON_REFRESH_CW, "Look again", "", true)) ed_look_at_folder(e);
         if (ui_item(&menu, ICON_EXTERNAL_LINK, "Show in system", "", true)) {
@@ -263,23 +274,30 @@ static bool refuse(Editor *e, const char *why) {
     return false;
 }
 
+static bool good_script_name(const char *name) { return !ed_ends_with(name, ".lua") || strlen(name) <= SCRIPT_NAME_MAX; }
+static const char LONG_SCRIPT[] = "The name of a script has at most 63 letters, with .lua";
+
 bool ed_create(Editor *e) {
     char path[PATH_IN], full[ED_PATH];
     if (!good_name(e->ask_name)) return refuse(e, BAD_NAME);
     bool script = e->ask_kind == 0;
     const char *ending = script && !ed_ends_with(e->ask_name, ".lua") ? ".lua" : "";
-    char name[NAME_BYTES + 8];
+    char name[PATH_IN + 8];
     ed_text(name, sizeof name, "%s%s", e->ask_name, ending);
+    if (script && !good_script_name(name)) return refuse(e, LONG_SCRIPT);
     if (!ed_join(path, sizeof path, e->ask_path, e->ask_path[0] ? "/" : "", name)) return refuse(e, "The name is too long");
     ed_full_path(e, path, full);
     if (!script) {
         if (plat_is_folder(full)) return refuse(e, "There is already a folder with this name");
-        if (!plat_make_folder(full)) return refuse(e, plat_error());
+        if (!plat_make_folder(full)) return refuse(e, "The folder could not be made. Is the name too long, or the disk write protected?");
         if (e->ask_path[0] && !is_open(e, e->ask_path)) toggle(e, e->ask_path);
     } else {
         static const char TEXT[] = "local M = {}\n\n\nreturn M\n";
-        if (plat_file_size(full) >= 0) return refuse(e, "There is already a file with this name");
-        if (!plat_write_file(full, TEXT, sizeof TEXT - 1)) return refuse(e, plat_error());
+        uint64_t seen = NOT_SEEN;
+        const char *why;
+        Trouble now = ed_write(e, path, &seen, TEXT, sizeof TEXT - 1, (LineEnds){0}, &why);
+        if (now == TROUBLE_CHANGED || now == TROUBLE_LARGE || (now == TROUBLE_LOCKED && !*why)) return refuse(e, "There is already a file with this name");
+        if (now) return refuse(e, *why ? why : "The project's folder is not there any more");
         ed_open_file(e, path, 2);
         ed_screen(e, SCREEN_CODE);
         ed_scripts_changed(e);
@@ -290,17 +308,22 @@ bool ed_create(Editor *e) {
 }
 
 bool ed_rename(Editor *e) {
-    char to[PATH_IN], from_full[ED_PATH], to_full[ED_PATH];
+    char to[PATH_IN], from[PATH_IN], from_full[ED_PATH], to_full[ED_PATH];
     if (!good_name(e->ask_name)) return refuse(e, BAD_NAME);
-    ed_copy(to, sizeof to, e->ask_path);
+    if (!good_script_name(e->ask_name)) return refuse(e, LONG_SCRIPT);
+    ed_copy(from, sizeof from, e->ask_path);
+    ed_copy(to, sizeof to, from);
     char *name = strrchr(to, '/');
     name = name ? name + 1 : to;
-    if ((size_t)snprintf(name, sizeof to - (size_t)(name - to), "%s", e->ask_name) >= sizeof to - (size_t)(name - to)) return refuse(e, "The name is too long");
-    if (strcmp(to, e->ask_path) == 0) return true;
-    ed_full_path(e, e->ask_path, from_full);
+    *name = 0;
+    if (strlen(to) + strlen(e->ask_name) >= sizeof to) return refuse(e, "The name is too long");
+    memcpy(name, e->ask_name, strlen(e->ask_name) + 1);
+    if (strcmp(to, from) == 0) return true;
+    ed_full_path(e, from, from_full);
     ed_full_path(e, to, to_full);
-    if (!plat_rename(from_full, to_full)) return refuse(e, plat_error());
-    ed_file_moved(e, e->ask_path, to);
+    if (!plat_same_path(from, to) && (plat_file_size(to_full) >= 0 || plat_is_folder(to_full))) return refuse(e, "There is already something with this name");
+    if (!plat_rename(from_full, to_full)) return refuse(e, "It cannot be renamed now. Does another program use it?");
+    ed_file_moved(e, from, to);
     ed_scripts_changed(e);
     ed_copy(e->chosen_file, sizeof e->chosen_file, to);
     ed_look_at_folder(e);
@@ -308,21 +331,83 @@ bool ed_rename(Editor *e) {
 }
 
 bool ed_delete(Editor *e) {
-    char full[ED_PATH];
+    char path[PATH_IN];
     if (!e->ask_path[0]) return refuse(e, "Nothing is chosen");       // never the project itself
-    size_t n = strlen(e->ask_path);
-    for (int i = 0; i < e->tab_count; i++) {               // the recycle bin gets what is on the screen, not an older text
+    ed_copy(path, sizeof path, e->ask_path);
+    size_t n = strlen(path);
+    for (int i = 0; i < e->tab_count; i++) {               // what goes away is what is on the screen, not an older text
         Tab *t = &e->tabs[i];
-        if (strncmp(t->path, e->ask_path, n) == 0 && (!t->path[n] || t->path[n] == '/') && doc_changed(&t->doc)) ed_save_tab(e, t);
+        if (strncmp(t->path, path, n) != 0 || (t->path[n] && t->path[n] != '/') || !ed_tab_changed(t) || t->trouble == TROUBLE_GONE) continue;
+        if (!ed_save_tab(e, t)) return refuse(e, "Not deleted: this file has changes that could not be saved. Decide about them first");
     }
-    ed_full_path(e, e->ask_path, full);
-    if (!plat_remove(full)) return refuse(e, plat_error());
-    ed_file_moved(e, e->ask_path, NULL);
+    if (!ed_trash(e, path)) return refuse(e, "It cannot be deleted now. Does another program use it?");
+    ed_file_moved(e, path, NULL);
     ed_scripts_changed(e);
-    ed_say(e, SAY_NOTE, "%s was moved to the recycle bin", e->ask_path);
+    ed_say(e, SAY_NOTE, plat_has_recycle_bin() ? "%s is in the recycle bin" : "%s is in the folder .qge/trash of the project", path);
     e->chosen_file[0] = 0;
     ed_look_at_folder(e);
     return true;
+}
+
+// ---- earlier versions ----
+static void show_version(Editor *e) {
+    int64_t bytes = e->version_at < e->version_count ? ed_read_version(e, e->ask_path, e->versions[e->version_at]) : -1;
+    size_t n = bytes > 0 ? ed_plain(e->buffer, (size_t)bytes) : 0;
+    bool text = bytes >= 0 && n <= TAB_CAP && !memchr(e->buffer, 0, n);
+    static const char NO[] = "This version is too large to be shown here. It is in .qge/history.";
+    doc_set(&e->preview, text ? e->buffer : NO, text ? (uint32_t)n : sizeof NO - 1);
+    e->ask_kind = text;
+}
+
+void ed_ask_history(Editor *e, const char *path) {
+    ask(e, ASK_HISTORY, path, "");
+    e->version_count = ed_versions(e, path, e->versions, SHOWN_VERSIONS);
+    e->version_at = 0;
+    if (e->version_count) show_version(e);
+}
+
+void ed_history_dialog(Editor *e) {
+    enum { ROW = 24 };
+    Rect r;
+    if (!ui_dialog("Earlier versions", fminf(e->ui.w - 40, 900), fminf(e->ui.h - 40, 600), &r)) return;
+    Rect buttons = ui_cut_bottom(&r, 30);
+    ui_cut_bottom(&r, 12);
+    if (!e->version_count) ed_empty(r, ICON_HISTORY, "None yet", "Every time this file is written over, its last version is kept here. The newest 20 stay.");
+    else {
+        uint32_t before = e->version_at;
+        if (ui_key(UK_DOWN, 0) && e->version_at + 1 < e->version_count) e->version_at++;
+        if (ui_key(UK_UP, 0) && e->version_at) e->version_at--;
+        Rect list = ui_cut_left(&r, 172), rows = ui_scroll(list, "versions", (float)(e->version_count * ROW));
+        for (uint32_t i = 0; i < e->version_count; i++) {
+            char time[24];
+            const char *at = strchr(e->versions[i], ' ');
+            ed_copy(time, 20, at ? at + 1 : "");
+            for (char *c = time; *c; c++) *c = *c == '.' ? ':' : *c;
+            ui_push_number(i);
+            if (ui_row(ui_cut_top(&rows, ROW), e->versions[i], 0, NULL, 0, time, i == e->version_at, -1).clicked) e->version_at = i;
+            ui_pop();
+        }
+        ui_scroll_end();
+        ui_cut_left(&r, 12);
+        if (e->version_at != before) show_version(e);
+        ui_push("version", 7);
+        if (code_view(r, "text", &e->preview, &(CodeStyle){.size = 12, .lua = ed_ends_with(e->ask_path, ".lua")})) show_version(e);        // it is only shown, not written in
+        ui_pop();
+    }
+    bool back = e->version_count && e->ask_kind && ui_button_main(ui_cut_right(&buttons, 120), "Bring it back"), done = false;
+    if (back) ui_cut_right(&buttons, 8);
+    if (back && plat_is_folder(e->folder)) {
+        static char text[TAB_CAP + 1];                     // opening a file uses the buffers
+        uint32_t n = e->preview.length;
+        memcpy(text, e->preview.text, n + 1);
+        int64_t bytes;
+        if (ed_disk(e, e->ask_path, NOT_SEEN, &bytes) == TROUBLE_GONE) done = ed_write(e, e->ask_path, &(uint64_t){NOT_SEEN}, text, n, (LineEnds){0}, &(const char *){NULL}) == TROUBLE_NONE && ed_open_file(e, e->ask_path, 0) >= 0;
+        else done = ed_open_file(e, e->ask_path, 0) >= 0 && ed_put_text(e, ed_tab(e), text, n);
+        ed_status(e, done ? SAY_GOOD : SAY_BAD, done ? "Back again. Save it if it is the one you want" : "It could not be brought back");
+        if (done) ed_screen(e, SCREEN_CODE);
+    }
+    if (ui_button(ui_cut_right(&buttons, 92), "Close") || ui_key(UK_ESCAPE, 0) || done) e->ask = ASK_NOTHING, e->focus_code = true;
+    ui_popup_end();
 }
 
 // ---- projects ----
@@ -344,7 +429,7 @@ static bool copy_tree(Editor *e, const char *from, const char *to, size_t used, 
 }
 
 bool ed_new_project(Editor *e, const char *parent, const char *name, uint32_t kind) {
-    char folder[ED_PATH], from[ED_PATH], path[ED_PATH], text[256], home[ED_PATH];
+    char folder[ED_PATH], from[ED_PATH], path[ED_PATH], text[PATH_IN + 128], home[ED_PATH];
     if (!good_name(name)) return refuse(e, BAD_NAME);
     if (!parent[0]) return refuse(e, "Choose a folder for it first");
     if (!plat_full_path(parent, home, sizeof home)) return refuse(e, plat_error());
@@ -352,6 +437,7 @@ bool ed_new_project(Editor *e, const char *parent, const char *name, uint32_t ki
     if (!ed_join(folder, sizeof folder, home, home[n - 1] == '/' ? "" : "/", name)) return refuse(e, "The path is too long");
     if (plat_is_folder(folder) || plat_file_size(folder) >= 0) return refuse(e, "There is already something with this name in that folder");
     if (!ed_join(from, sizeof from, plat_exe_folder(), "templates/", ED_TEMPLATES[kind][0]) || !copy_tree(e, from, folder, 0, 0)) return refuse(e, plat_error());
+    // This folder was made a moment ago and nobody has written in it, so it needs no door.
     n = (size_t)snprintf(text, sizeof text, "# A QGE project. Open this folder with QGE.\nname = %s\n", name);
     if (!ed_join(path, sizeof path, folder, "/project.qge", "") || !plat_write_file(path, text, n)) return refuse(e, plat_error());
     ed_copy(e->projects_folder, sizeof e->projects_folder, home);
@@ -370,6 +456,10 @@ static void remember(Editor *e) {                          // the newest first
     memmove(e->recent[1], e->recent[0], at * sizeof e->recent[0]);
     ed_copy(e->recent[0], ED_PATH, e->folder);
     ed_look_at_recent(e);
+}
+void ed_remember_project(Editor *e) {
+    remember(e);
+    ed_save_settings(e);
 }
 
 bool ed_open_project(Editor *e, const char *folder) {
@@ -394,9 +484,9 @@ bool ed_open_project(Editor *e, const char *folder) {
             e->name[l.value_bytes] = 0;
         }
 
+    e->history_used = INT64_MAX / 2;
     ed_look_at_folder(e);
-    remember(e);
-    ed_save_settings(e);
+    ed_remember_project(e);
     char title[NAME_BYTES + 8];
     ed_text(title, sizeof title, "%s - QGE", e->name);
     plat_set_title(title);
@@ -419,6 +509,7 @@ void ed_close_project(Editor *e) {                         // whoever calls this
     e->chosen_file[0] = 0;
     e->find_open = false;
     e->message_count = 0;
+    e->draft_count = 0;
     e->status_for = 0;
     e->recent_at = -1;
     plat_set_title("QGE");
