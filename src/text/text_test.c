@@ -114,6 +114,10 @@ TEST(text_bad_fonts_are_refused) {
         bitmaps[i].x++;
         CHECK(!text_font_valid(good.data, good.size));
         bitmaps[i].x = old;
+        const uint8_t h = bitmaps[i].h;
+        bitmaps[i].h = 0;                               // found by fuzzing: a width without a height
+        CHECK(!text_font_valid(good.data, good.size));
+        bitmaps[i].h = h;
     }
 
     static const uint32_t VALUES[] = {0, 1, 3, 0x7FFF, 0xFFFF, 0x10000, 0x7FFFFFFF, 0x80000000, 0xFFFFFFFF, 0x7FC00000};

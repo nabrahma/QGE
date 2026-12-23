@@ -106,7 +106,7 @@ static bool font_check(Font *out, const void *font_blob, size_t bytes) {
         if (a->outline_w && !outline_ok(d.bands, f->band_words, a->outline, f->curve_floats / FONT_CURVE_FLOATS, &listed)) return false;
         for (int size = 0; size < FONT_BITMAP_SIZES; size++) {
             const FontBitmap *b = &bitmaps[g * FONT_BITMAP_SIZES + (size_t)size];
-            if (b->x + FONT_BITMAP_PHASES * b->w > (int)f->bitmap_w || b->y + b->h > (int)f->bitmap_h) return false;
+            if (!b->w != !b->h || b->x + FONT_BITMAP_PHASES * b->w > (int)f->bitmap_w || b->y + b->h > (int)f->bitmap_h) return false;
         }
     }
     *out = (Font){s, bitmaps, d};
