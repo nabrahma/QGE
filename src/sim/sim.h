@@ -7,12 +7,16 @@
 enum { SIM_HZ = 60, SIM_MAX_STEPS_PER_FRAME = 5, SIM_HASH_EVERY = 60, SIM_MAX_SECTIONS = 8 };
 
 enum { BUTTON_LEFT = 1, BUTTON_RIGHT = 2 };                       // InputFrame.buttons, bits 0 to 7: held now
-enum { KEY_CONNECT = 1, KEY_REFUSE = 2, KEY_LENS = 4 };           // InputFrame.keys: held now
+// InputFrame.keys: held now. Each one is a control, and what it means is up to the game: 1, 2 and space on the keyboard are two
+// tools and the lens on a desk, and first, second and dash in a room. The mouse buttons are in `buttons` and not here too.
+enum { KEY_CONNECT = 1, KEY_REFUSE = 2, KEY_LENS = 4, KEY_USE = 8, KEY_MENU = 16, KEY_ATTACK = 32, KEY_SPECIAL = 64, KEY_PAD = 128 };
+                                                                  // attack and special: of the gamepad. KEY_PAD: the player holds one now
 typedef struct {
     uint32_t tick;
     int16_t  cursor_x, cursor_y;      // in 1/16 canvas units, never window pixels
     uint16_t buttons, keys;           // buttons bits 8 to 15: wheel steps on this tick, signed
-    uint32_t text;                    // one Unicode code point, 0 = none
+    int8_t   move_x, move_y;          // the left stick, or keys: 127 is all the way to the right and down
+    int8_t   aim_x, aim_y;            // the right stick
 } InputFrame;
 _Static_assert(sizeof(InputFrame) == 16, "one minute of input is 57,600 bytes");
 
@@ -24,13 +28,17 @@ static inline uint16_t input_buttons(uint32_t held, int wheel) {
 
 // Frames and ticks do not line up: a 144 Hz screen draws frames that run no tick, a slow one runs several in one.
 // input_add takes every frame's input, input_take gives one tick's. A click or key seen between two ticks is held
-// for one tick, wheel steps add up and count once. A tick with a click in it gets the cursor of the click, however far
-// the mouse has moved on since. Zero the queue to start.
+// for one tick, wheel steps add up and count once. What goes up and down again so fast that no tick was between is still seen
+// to go up and down. A stick that was pushed and let go is seen pushed once. A tick with a click in it gets the cursor of the
+// click, however far the mouse has moved on since. Zero the queue to start.
 typedef struct {
-    InputFrame next;
-    uint16_t   held_buttons, held_keys;
+    InputFrame next;                                           // of its buttons only the wheel
+    uint32_t   held, down;                                     // buttons and, above them, keys: now, and in the next tick
+    uint32_t   again, let_go;                                  // pressed a second time since the last tick; has to be up in the next one
     int16_t    cursor_x, cursor_y;                             // the newest
     bool       clicked;                                        // next.cursor_x and cursor_y stay where a button changed
+    int8_t     sticks[4];                                      // the newest: move_x, move_y, aim_x, aim_y
+    bool       pushed[2];                                      // next has a stick that no tick has seen yet
 } InputQueue;
 void       input_add(InputQueue *q, const InputFrame *polled);
 InputFrame input_take(InputQueue *q, uint32_t tick);

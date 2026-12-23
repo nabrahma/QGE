@@ -54,10 +54,37 @@ static Session *open_room(uint64_t seed) {
 }
 static bool one_script(Session *s, const char *code) { return session_load_scripts(s, &(ScriptFile){"main.lua", code, strlen(code)}, 1); }
 
-// ---- the robot: runs about, looks at the nearest imp, and strikes ----
-static InputFrame robot(Pcg32 *r, uint32_t tick) {
-    const uint32_t x = pcg32_below(r, 30720), y = pcg32_below(r, 17280), left = pcg32_below(r, 6);
-    return (InputFrame){.tick = tick, .cursor_x = (int16_t)x, .cursor_y = (int16_t)y, .buttons = input_buttons(left == 0 ? BUTTON_LEFT : 0, 0)};
+// ---- the robot: runs about, strikes, dashes and shoots. Every few seconds it changes between mouse and gamepad ----
+typedef struct { Pcg32 r; InputFrame in; uint32_t steps_left; } Robot;
+static Robot new_robot(uint64_t seed) {
+    Robot b = {.in = {.cursor_x = 15360, .cursor_y = 8640}};
+    pcg32_seed(&b.r, seed, 1);
+    return b;
+}
+static InputFrame robot(Robot *b, uint32_t tick) {
+    static const int8_t WAYS[9][2] = {{0, 0}, {127, 0}, {-127, 0}, {0, 127}, {0, -127}, {90, 90}, {-90, 90}, {90, -90}, {-90, -90}};
+    InputFrame *in = &b->in;
+    in->tick = tick;
+    if (b->steps_left-- == 0) {
+        b->steps_left = 5 + pcg32_below(&b->r, 40);
+        const uint32_t way = pcg32_below(&b->r, 9), device = pcg32_below(&b->r, 8);
+        in->move_x = WAYS[way][0];
+        in->move_y = WAYS[way][1];
+        if (device == 0) in->keys ^= KEY_PAD;
+        const uint32_t x = pcg32_below(&b->r, 200), y = pcg32_below(&b->r, 200), far_x = pcg32_below(&b->r, 12000), far_y = pcg32_below(&b->r, 9000);
+        in->aim_x = (int8_t)(in->keys & KEY_PAD ? (int)x - 100 : 0);
+        in->aim_y = (int8_t)(in->keys & KEY_PAD ? (int)y - 100 : 0);
+        in->cursor_x = (int16_t)(15360 - 6000 + (int)far_x);
+        in->cursor_y = (int16_t)(8640 - 4500 + (int)far_y);
+    }
+    const bool pad = in->keys & KEY_PAD;
+    const uint32_t attack = pcg32_below(&b->r, 12), special = pcg32_below(&b->r, 60), dash = pcg32_below(&b->r, 50), other = pcg32_below(&b->r, 90);
+    if (attack == 0 && pad) in->keys ^= KEY_ATTACK;
+    if (attack == 0 && !pad) in->buttons ^= BUTTON_LEFT;
+    if (special == 0) in->buttons ^= BUTTON_RIGHT;
+    if (dash == 0) in->keys ^= KEY_LENS;
+    if (other == 0) in->keys ^= KEY_USE;
+    return *in;
 }
 
 // One session goes straight on. The other is saved and loaded, gets its scripts again, and loses its memory of ways, at random ticks.
@@ -65,10 +92,10 @@ TEST(session_room_interrupted_plays_the_same) {
     const uint32_t ticks = (uint32_t)test_option("room_ticks", 2400);
     Session *s = open_room(5), *other = open_room(5), *spare = open_room(77);
     SimRules straight = session_rules(s), broken = session_rules(other), third = session_rules(spare);
-    Pcg32 play, chance;
-    pcg32_seed(&play, 11, 1);
+    Robot play = new_robot(11);
+    Pcg32 chance;
     pcg32_seed(&chance, 12, 1);
-    uint32_t saves = 0, reloads = 0, most = 0;
+    uint32_t saves = 0, reloads = 0, most = 0, kinds = 0, cellar_ticks = 0;
     for (uint32_t t = 0; t < ticks; t++) {
         const InputFrame in = robot(&play, t);
         const uint32_t what = pcg32_below(&chance, 40);
@@ -100,10 +127,14 @@ TEST(session_room_interrupted_plays_the_same) {
             CHECK(!"the same game");
             break;
         }
-        if (session_world(s)->count > most) most = session_world(s)->count;
+        const World *w = session_world(s);
+        if (w->count > most) most = w->count;
+        cellar_ticks += w->scene.camera_turn != 0;
+        for (uint32_t i = 0; i < w->count; i++) kinds |= 1u << (hash_name(w->things[i].kind) & 31);
     }
-    printf("  %u ticks, %u saves, %u reloads, %u things at most\n", ticks, saves, reloads, most);
+    printf("  %u ticks, %u saves, %u reloads, %u things at most, %u ticks in the cellar\n", ticks, saves, reloads, most, cellar_ticks);
     CHECK(saves > 10 && reloads > 10 && most > 200);
+    CHECK((kinds >> (hash_name("arrow") & 31) & 1) && cellar_ticks > 100 && cellar_ticks < ticks - 100);     // he shoots, and dies
     test_digest("session_room", sim_hash(&straight));
     free_session(s);
     free_session(other);
@@ -177,10 +208,11 @@ TEST(session_room_starts) {
 TEST(session_room_damaged_saves) {                                 // refused as a whole, whatever part is damaged
     Session *s = open_room(3), *other = open_room(3);
     SimRules rules = session_rules(s), others = session_rules(other);
+    Robot b = new_robot(2);
     Pcg32 r;
     pcg32_seed(&r, 1, 2);
     for (uint32_t t = 0; t < 60; t++) {
-        const InputFrame in = robot(&r, t);
+        const InputFrame in = robot(&b, t);
         rules.step(s, &in);
     }
     const size_t bytes = rules.save(s, save, sizeof save);

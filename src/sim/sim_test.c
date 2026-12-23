@@ -13,7 +13,8 @@ static InputFrame play(Pcg32 *r, const InputFrame *before, uint32_t tick) {
     if (pcg32_below(r, 50) == 0) held ^= BUTTON_RIGHT;
     in.buttons = input_buttons(held, pcg32_below(r, 8) == 0 ? (int)pcg32_below(r, 7) - 3 : 0);
     if (pcg32_below(r, 60) == 0) in.keys ^= (uint16_t)(1u << pcg32_below(r, 3));
-    in.text = pcg32_below(r, 100) == 0 ? 'a' + pcg32_below(r, 26) : 0;
+    const uint32_t sticks = pcg32_below(r, 100) == 0 ? 'a' + pcg32_below(r, 26) : 0;
+    memcpy(&in.move_x, &sticks, sizeof sticks);
     return in;
 }
 
@@ -410,7 +411,7 @@ TEST(sim_timestep_does_not_change_the_result) {
 
 TEST(sim_input_survives_frames_without_ticks) {
     InputQueue q = {0};
-    InputFrame click = {.cursor_x = 100, .cursor_y = 50, .buttons = input_buttons(BUTTON_LEFT, 2), .keys = KEY_LENS, .text = 'x'};
+    InputFrame click = {.cursor_x = 100, .cursor_y = 50, .buttons = input_buttons(BUTTON_LEFT, 2), .keys = KEY_LENS, .move_x = 90, .aim_y = -127};
     InputFrame idle = {.cursor_x = 200, .cursor_y = 60};
     input_add(&q, &click);                                      // three frames at 144 Hz, then a tick
     input_add(&q, &(InputFrame){.buttons = input_buttons(0, -5)});
@@ -422,16 +423,16 @@ TEST(sim_input_survives_frames_without_ticks) {
     CHECK_EQ(in.buttons & 0xFF, BUTTON_LEFT);
     CHECK_EQ(input_wheel(&in), -3);
     CHECK_EQ(in.keys, KEY_LENS);
-    CHECK_EQ(in.text, 'x');
+    CHECK(in.move_x == 90 && in.move_y == 0 && in.aim_x == 0 && in.aim_y == -127);
     in = input_take(&q, 8);                                     // released, and nothing counts twice
-    CHECK(in.buttons == 0 && in.keys == 0 && in.text == 0 && in.cursor_x == 200 && in.cursor_y == 60);
+    CHECK(in.buttons == 0 && in.keys == 0 && in.move_x == 0 && in.aim_y == 0 && in.cursor_x == 200 && in.cursor_y == 60);
 
     input_add(&q, &click);                                      // one slow frame, three ticks: held in all of them
     for (uint32_t tick = 9; tick < 12; tick++) {
         in = input_take(&q, tick);
         CHECK_EQ(in.buttons & 0xFF, BUTTON_LEFT);
         CHECK_EQ(input_wheel(&in), tick == 9 ? 2 : 0);
-        CHECK_EQ(in.text, tick == 9 ? 'x' : 0);
+        CHECK(in.move_x == 90 && in.aim_y == -127);
     }
     InputFrame dragged = {.cursor_x = 300, .cursor_y = 70, .buttons = BUTTON_LEFT}, dropped = {.cursor_x = 310, .cursor_y = 71};
     input_add(&q, &dragged);                                    // a held button does not hold the cursor back
@@ -446,4 +447,42 @@ TEST(sim_input_survives_frames_without_ticks) {
     for (int i = 0; i < 100; i++) input_add(&q, &click);
     in = input_take(&q, 12);
     CHECK_EQ(input_wheel(&in), 127);                            // the most one tick can hold
+}
+
+// Frames and ticks in any order: every press is seen as one press, a stick is never pushed for nothing, and all is up at the end.
+TEST(sim_input_loses_no_press) {
+    enum { ROUNDS = 3000, CONTROLS = 10 };
+    static const uint16_t KEYS[CONTROLS - 2] = {KEY_CONNECT, KEY_REFUSE, KEY_LENS, KEY_USE, KEY_MENU, KEY_ATTACK, KEY_SPECIAL, KEY_PAD};
+    Pcg32 r;
+    pcg32_seed(&r, 5, 9);
+    InputQueue q = {0};
+    InputFrame now = {0}, last = {0};
+    int pressed[CONTROLS] = {0}, seen[CONTROLS] = {0}, pushes = 0, pushes_seen = 0;
+    for (int round = 0; round < ROUNDS; round++) {
+        const int c = (int)pcg32_below(&r, CONTROLS), taps = 1 + (int)pcg32_below(&r, 2);
+        const bool lean = pcg32_below(&r, 2) != 0;
+        for (int step = 0; step < 2 * taps; step++) {              // down, up and perhaps down, up again, with a tick somewhere or nowhere
+            if (c < 2) now.buttons ^= (uint16_t)(BUTTON_LEFT << c);
+            else now.keys ^= KEYS[c - 2];
+            pressed[c] += step % 2 == 0;
+            if (lean) now.move_x = step == 0 ? -5 : 0;
+            for (uint32_t polls = 1 + pcg32_below(&r, 3); polls > 0; polls--) input_add(&q, &now);
+            const bool end = step == 2 * taps - 1;
+            if (!end && pcg32_below(&r, 3)) continue;
+            for (int ticks = end ? 6 : 1; ticks > 0; ticks--) {
+                const InputFrame in = input_take(&q, 0);
+                const uint32_t went_down = ((uint32_t)(in.buttons & ~last.buttons) & 3) | (uint32_t)(in.keys & ~last.keys) << 2;
+                for (int i = 0; i < CONTROLS; i++) {
+                    const uint32_t bit = i < 2 ? 1u << i : (uint32_t)KEYS[i - 2] << 2;
+                    seen[i] += (went_down & bit) != 0;
+                }
+                pushes_seen += in.move_x == -5 && last.move_x == 0;
+                last = in;
+            }
+        }
+        pushes += lean;
+        CHECK(last.buttons == 0 && last.keys == 0 && last.move_x == 0);
+    }
+    for (int i = 0; i < CONTROLS; i++) CHECK_EQ(seen[i], pressed[i]);
+    CHECK_EQ(pushes_seen, pushes);
 }
