@@ -254,6 +254,8 @@ add_custom_command(OUTPUT ${program} DEPENDS cook bare_qge ${pack} VERBATIM ${st
 add_custom_target(one_file ALL DEPENDS ${program})
 endif()
 
+add_library(fuzz_sources OBJECT ${fuzz_src})   # not linked: only so that every compiler sees them, also where there is no libFuzzer
+target_link_libraries(fuzz_sources PRIVATE qge_engine)
 if(QGE_FUZZ)
   foreach(source ${fuzz_src})
     string(REGEX REPLACE "^.*/([^/]+)/([^/]+)\\.c$" "\\1_\\2" name ${source})   # src/text/font_fuzz.c is text_font_fuzz: two modules may read one format

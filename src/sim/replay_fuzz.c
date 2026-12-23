@@ -42,7 +42,7 @@ static void as_damaged_recording(const uint8_t *data, size_t size) {
     for (; size >= sizeof(InputFrame); size -= sizeof(InputFrame), data += sizeof(InputFrame)) {
         InputFrame in;
         memcpy(&in, data, sizeof in);
-        if (in.text == 1) replay_segment(&w, &rules, in.tick);
+        if (in.move_x == 1 && in.aim_y == 0) replay_segment(&w, &rules, in.tick);
         rules.step(&t, &in);
         replay_tick(&w, &rules, &in);
     }

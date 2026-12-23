@@ -11,6 +11,8 @@ void events_clear(void);                             // desktop.c: a new poll be
 void events_add(const union SDL_Event *e, float density);
 void desktop_stop(void);
 
+void pad_stick(int x, int y, int8_t *out_x, int8_t *out_y);   // what a stick reports, -32768 to 32767, as InputFrame has it
+
 bool files_start(void);                              // the file thread
 void files_stop(void);                               // finishes what was asked for first, so no save is lost
 bool files_on_disk(const char *path, char disk[1024]);   // where a path leads on the disk: pack:/name is next to the program

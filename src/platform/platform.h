@@ -21,7 +21,7 @@ void       *plat_window(void);                             // for gpu_init; NULL
 void        plat_size(int *width, int *height);            // in pixels
 PlatInput   plat_poll(void);                               // once per frame; wheel steps add up between calls
 void        plat_null_input(const InputFrame *in);         // what the next plat_poll returns under the null backend
-                                                           // later polls repeat it without wheel and text
+                                                           // later polls repeat it without the wheel
 
 // ---- for programs with buttons and text fields: the editor ----
 // Everything that happened since the last poll, in order. The simulation never sees these, only PlatInput.frame.

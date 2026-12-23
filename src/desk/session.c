@@ -161,6 +161,7 @@ bool session_start(Session *s, uint64_t seed) {
     s->sound_count = 0;
     s->seed = seed;
     script_seed(s->script, seed);
+    s->actions = (Actions){0};
     if (s->has_room) s->good_world = s->world;
     bool ok = script_start(s->script);
     if (ok) {
@@ -183,7 +184,7 @@ static bool step(void *state, const InputFrame *in) {
     Session *s = state;
     if (s->paused) return false;
     s->good = s->desk;
-    if (s->has_room) s->good_world = s->world;
+    if (s->has_room) s->good_world = s->world, s->good_actions = s->actions;
     const uint32_t sounds = s->sound_count, born = s->world.next_id;
     const bool frozen = s->has_room && !world_begin(&s->world);
 
@@ -195,12 +196,18 @@ static bool step(void *state, const InputFrame *in) {
     bool ok = !stamped || script_stamp(s->script, &stamp);
     if (ok) {
         desk_slides(&s->desk);
-        ScriptInput input = {.x = in->cursor_x >> 4, .y = in->cursor_y >> 4, .pressed = (in->buttons & ~s->good.buttons_before & BUTTON_LEFT) != 0, .aims = s->has_room};
-        ok = script_tick(s->script, &input) && (!s->has_room || script_room_tick(s->script, &input, born, frozen)) && script_commit(s->script);
+        ScriptInput input = {.x = in->cursor_x >> 4, .y = in->cursor_y >> 4, .pressed = (in->buttons & ~s->good.buttons_before & BUTTON_LEFT) != 0};
+        if (s->has_room) room_input(&s->good_world, in, &s->actions, &input);
+        ok = script_tick(s->script, &input);
+        if (ok && s->has_room) {
+            room_input_for_kinds(&s->actions, frozen, &input);
+            ok = script_room_tick(s->script, &input, born, frozen);
+        }
+        ok = ok && script_commit(s->script);
     }
     if (!ok) {   // as if the tick had never begun
         session_set_error(s, script_error(s->script));
-        if (s->has_room) s->world = s->good_world;     // first: the script looks at it
+        if (s->has_room) s->world = s->good_world, s->actions = s->good_actions;     // first: the script looks at the world
         script_rollback(s->script);
         s->desk = s->good;
         s->sound_count = sounds;
@@ -214,17 +221,18 @@ static bool step(void *state, const InputFrame *in) {
 
 static void init(void *state, uint64_t seed) { session_start(state, seed); }
 
-// ---- saving: magic, length of the desk part, in a game with a room the length of the world, then desk, world and script ----
+// ---- saving: magic, length of the desk part, in a game with a room the length of the world and the actions, then desk, world and script ----
 static size_t save(void *state, void *dst, size_t cap) {
     Session *s = state;
     uint8_t *out = dst;
-    const size_t head_bytes = s->has_room ? 12 : 8;
+    const size_t head_bytes = s->has_room ? 16 : 8;
     if (cap < head_bytes || s->unstarted) return 0;
     size_t desk = desk_save(&s->desk, out + head_bytes, cap - head_bytes), at = head_bytes + desk;
     if (!desk) return 0;
     const size_t world = s->has_room ? world_save(&s->world, out + at, cap - at) : 0;
     if (s->has_room && !world) return 0;
-    const uint32_t head[3] = {s->has_room ? SAVE_ROOM : SAVE_DESK, (uint32_t)desk, (uint32_t)world};
+    uint32_t head[4] = {s->has_room ? SAVE_ROOM : SAVE_DESK, (uint32_t)desk, (uint32_t)world};
+    memcpy(&head[3], &s->actions, sizeof s->actions);
     memcpy(out, head, head_bytes);
     at += world;
     size_t script = script_save(s->script, out + at, cap - at);
@@ -234,13 +242,16 @@ static size_t save(void *state, void *dst, size_t cap) {
 static bool load(void *state, const void *src, size_t len) {
     Session *s = state;
     const uint8_t *in = src;
-    uint32_t head[3] = {0};
-    const size_t head_bytes = s->has_room ? 12 : 8;
+    uint32_t head[4] = {0};
+    Actions actions;
+    const size_t head_bytes = s->has_room ? 16 : 8;
     if (len < head_bytes) return false;
     memcpy(head, in, head_bytes);
     len -= head_bytes;
     in += head_bytes;
     if (head[0] != (s->has_room ? SAVE_ROOM : SAVE_DESK) || head[1] > len || head[2] > len - head[1]) return false;
+    memcpy(&actions, &head[3], sizeof actions);
+    if (!actions_ok(&actions)) return false;
     // The desk goes to the side first, so a damaged script part leaves the running game alone.
     if (!desk_load(&s->loading, in, head[1])) return false;
     if (s->has_room) {                                             // the script looks at the world while it reads its part
@@ -252,6 +263,7 @@ static bool load(void *state, const void *src, size_t len) {
         return false;
     }
     s->desk = s->loading;
+    s->actions = actions;
     s->sound_count = 0;
     s->paused = s->unstarted = false;
     s->error[0] = 0;
@@ -266,7 +278,10 @@ static uint32_t sections(void *state, SimSection out[SIM_MAX_SECTIONS]) {
     out[n + 1].name = "script state";
     script_hash(s->script, &out[n].hash, &out[n + 1].hash);
     n += 2;
-    if (s->has_room) n += world_sections(&s->world, out + n);
+    if (s->has_room) {
+        out[n - 1].hash = hash_bytes(out[n - 1].hash, &s->actions, sizeof s->actions);     // what the script would be told next
+        n += world_sections(&s->world, out + n);
+    }
     return n;
 }
 

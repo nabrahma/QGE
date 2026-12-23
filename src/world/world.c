@@ -448,6 +448,22 @@ static uint32_t followed(const World *w) {
     return NO_THING;
 }
 
+uint32_t world_followed(const World *w) {
+    const uint32_t who = followed(w);
+    return who == NO_THING ? 0 : w->ids[who];
+}
+
+// Where the camera would be if it had no weight.
+static void camera_goal(const World *w, float goal[3]) {
+    const Scene *s = &w->scene;
+    const uint32_t who = followed(w);
+    for (int i = 0; i < 3; i++) {
+        goal[i] = s->camera_at[i] + (who == NO_THING ? 0 : w->bodies[who].at[i]);
+        goal[i] = goal[i] < s->camera_low[i] ? s->camera_low[i] : goal[i];
+        goal[i] = goal[i] > s->camera_high[i] ? s->camera_high[i] : goal[i];
+    }
+}
+
 void camera_begin(World *w) {
     Camera *c = &w->camera;
     memcpy(c->was, c->at, sizeof c->was);
@@ -460,13 +476,12 @@ void camera_begin(World *w) {
 void camera_tick(World *w) {
     Camera *c = &w->camera;
     const Scene *s = &w->scene;
-    uint32_t who = followed(w);
+    float to[3];
+    camera_goal(w, to);
     const float omega = s->camera_soft > TICK * 0.1f ? 2 / s->camera_soft : 0,   // shorter is glued: 2 / 1e-40 would be endless
                 x = omega * TICK, fade = 1 / (1 + x + 0.48f * x * x + 0.235f * x * x * x);
     for (int i = 0; i < 3; i++) {
-        float goal = s->camera_at[i] + (who == NO_THING ? 0 : w->bodies[who].at[i]);
-        goal = goal < s->camera_low[i] ? s->camera_low[i] : goal;
-        goal = goal > s->camera_high[i] ? s->camera_high[i] : goal;
+        const float goal = to[i];
         if (!c->placed || omega == 0) {
             c->at[i] = goal;
             c->speed[i] = 0;
@@ -541,7 +556,8 @@ WorldView world_view(const World *w, float alpha) {
     const Camera *c = &w->camera;
     const Scene *s = &w->scene;
     WorldView v = {.distance = s->camera_distance, .pitch = s->camera_pitch, .turn = s->camera_turn, .angle = s->camera_angle, .flat = s->camera_flat};
-    for (int i = 0; i < 3; i++) v.at[i] = c->placed ? mix(c->was[i], c->at[i], alpha) : s->camera_at[i];
+    if (!c->placed) camera_goal(w, v.at);                          // no step yet: where the first one will put it
+    for (int i = 0; i < 3 && c->placed; i++) v.at[i] = mix(c->was[i], c->at[i], alpha);
     float right[2], up[2];
     shake_at(c, c->shake_left + 1, &right[0], &up[0]);
     shake_at(c, c->shake_left, &right[1], &up[1]);

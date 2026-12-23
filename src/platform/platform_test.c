@@ -108,16 +108,16 @@ TEST(platform_null_needs_no_video_system) {
     plat_size(&w, &h);
     CHECK(w == 640 && h == 360);
 
-    InputFrame in = {.tick = 5, .cursor_x = 77, .cursor_y = -8, .buttons = input_buttons(BUTTON_LEFT, -4), .keys = KEY_LENS, .text = 'q'};
+    InputFrame in = {.tick = 5, .cursor_x = 77, .cursor_y = -8, .buttons = input_buttons(BUTTON_LEFT, -4), .keys = KEY_LENS, .move_x = 50, .aim_y = -60};
     plat_null_input(&in);
     PlatInput got = plat_poll();
     CHECK(!got.quit && !got.save && !got.load && !got.resized);
     CHECK_EQ(got.frame.tick, 0);
-    CHECK(got.frame.cursor_x == 77 && got.frame.cursor_y == -8 && got.frame.text == 'q');
+    CHECK(got.frame.cursor_x == 77 && got.frame.cursor_y == -8 && got.frame.move_x == 50 && got.frame.aim_y == -60);
     CHECK(got.frame.buttons == in.buttons && got.frame.keys == KEY_LENS);
     got = plat_poll();                                          // nothing new: the cursor and what is held stay
     CHECK(got.frame.cursor_x == 77 && got.frame.cursor_y == -8 && got.frame.keys == KEY_LENS);
-    CHECK(got.frame.buttons == BUTTON_LEFT && got.frame.text == 0);
+    CHECK(got.frame.buttons == BUTTON_LEFT && got.frame.move_x == 50 && got.frame.aim_y == -60);
     plat_shutdown();
     plat_shutdown();                                            // harmless
     CHECK(start_sdl(1280, 720));
@@ -366,6 +366,114 @@ TEST(platform_short_clicks_are_seen) {
     for (int i = 0; i < 3; i++) last = held();
     CHECK_EQ(last, BUTTON_LEFT);
     plat_shutdown();
+}
+
+TEST(platform_letters_and_arrows_move) {
+    CHECK(start_sdl(1920, 1080));
+    push_key(SDL_SCANCODE_D, true, false);
+    PlatInput in = plat_poll();
+    CHECK(in.frame.move_x == 127 && in.frame.move_y == 0 && in.frame.keys == 0);
+    push_key(SDL_SCANCODE_UP, true, false);                     // slantwise is not faster
+    in = plat_poll();
+    CHECK(in.frame.move_x == 90 && in.frame.move_y == -90);
+    push_key(SDL_SCANCODE_LEFT, true, false);                   // left and right at once is neither
+    in = plat_poll();
+    CHECK(in.frame.move_x == 0 && in.frame.move_y == -127);
+    push_key(SDL_SCANCODE_D, false, false);
+    push_key(SDL_SCANCODE_LEFT, false, false);
+    push_key(SDL_SCANCODE_UP, false, false);
+    in = plat_poll();
+    CHECK(in.frame.move_x == 0 && in.frame.move_y == 0);
+    push_key(SDL_SCANCODE_S, true, false);                      // a short tap is one frame long
+    push_key(SDL_SCANCODE_S, false, false);
+    push_key(SDL_SCANCODE_E, true, false);
+    push_key(SDL_SCANCODE_ESCAPE, true, false);
+    in = plat_poll();
+    CHECK(in.frame.move_x == 0 && in.frame.move_y == 127 && in.frame.keys == (KEY_USE | KEY_MENU));
+    in = plat_poll();
+    CHECK(in.frame.move_y == 0 && in.frame.keys == (KEY_USE | KEY_MENU));
+    push_key(SDL_SCANCODE_W, true, false);
+    CHECK_EQ(plat_poll().frame.move_y, -127);
+    push((SDL_Event){.window = {.type = SDL_EVENT_WINDOW_FOCUS_LOST}});
+    in = plat_poll();
+    CHECK(in.frame.move_y == 0 && in.frame.keys == 0);
+    plat_shutdown();
+}
+
+TEST(platform_stick_has_a_middle_and_an_end) {
+    static const struct { int x, y, out_x, out_y; } WANT[] = {
+        {0, 0, 0, 0}, {6000, 0, 0, 0}, {-4000, 4000, 0, 0},                               // at rest
+        {32767, 0, 127, 0}, {-32768, 0, -127, 0}, {0, 31500, 0, 127}, {0, -32768, 0, -127},
+        {32767, 32767, 90, 90}, {-32768, -32768, -90, -90}, {23170, -23170, 90, -90},     // the corners are not longer
+        {18900, 0, 64, 0},                                                                // half of the way between
+    };
+    for (size_t i = 0; i < sizeof WANT / sizeof *WANT; i++) {
+        int8_t x = 1, y = 1;
+        pad_stick(WANT[i].x, WANT[i].y, &x, &y);
+        if (x != WANT[i].out_x || y != WANT[i].out_y) printf("  %d %d gives %d %d\n", WANT[i].x, WANT[i].y, x, y);
+        CHECK(x == WANT[i].out_x && y == WANT[i].out_y);
+    }
+    for (int x = -32768; x <= 32767; x += 331)                  // never longer than all the way, and never against the push
+        for (int y = -32768; y <= 32767; y += 331) {
+            int8_t a, b;
+            pad_stick(x, y, &a, &b);
+            CHECK(a * a + b * b <= 128 * 128 && a * x >= 0 && b * y >= 0);
+        }
+}
+
+// SDL makes the pad up, and everything behind it is the real way: it is found, opened, read and unplugged.
+TEST(platform_gamepad) {
+    SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");   // the window of a test is hidden
+    CHECK(start_sdl(1920, 1080));
+    SDL_VirtualJoystickDesc desc;
+    SDL_INIT_INTERFACE(&desc);
+    desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;
+    desc.naxes = SDL_GAMEPAD_AXIS_COUNT;
+    desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
+    desc.name = "test pad";
+    const SDL_JoystickID id = SDL_AttachVirtualJoystick(&desc);
+    CHECK(id != 0);
+    PlatInput in = plat_poll();
+    CHECK(in.frame.keys == 0 && in.frame.move_x == 0);          // plugged in is not used
+    SDL_Joystick *pad = SDL_OpenJoystick(id);
+    CHECK(pad != NULL);
+    if (!pad) { plat_shutdown(); return; }
+
+    static const struct { SDL_GamepadButton button; uint16_t bit; } BUTTONS[] = {
+        {SDL_GAMEPAD_BUTTON_WEST, KEY_ATTACK}, {SDL_GAMEPAD_BUTTON_NORTH, KEY_SPECIAL}, {SDL_GAMEPAD_BUTTON_SOUTH, KEY_LENS}, {SDL_GAMEPAD_BUTTON_EAST, KEY_USE},
+        {SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, KEY_CONNECT}, {SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, KEY_REFUSE}, {SDL_GAMEPAD_BUTTON_START, KEY_MENU},
+    };
+    for (size_t i = 0; i < sizeof BUTTONS / sizeof *BUTTONS; i++) {
+        SDL_SetJoystickVirtualButton(pad, BUTTONS[i].button, true);
+        CHECK_EQ(plat_poll().frame.keys, BUTTONS[i].bit | KEY_PAD);
+        SDL_SetJoystickVirtualButton(pad, BUTTONS[i].button, false);
+        CHECK_EQ(plat_poll().frame.keys, KEY_PAD);
+    }
+    push_mouse(500, 500);
+    CHECK_EQ(plat_poll().frame.keys, 0);                        // the mouse has it back
+    SDL_SetJoystickVirtualAxis(pad, SDL_GAMEPAD_AXIS_LEFTX, 32767);
+    SDL_SetJoystickVirtualAxis(pad, SDL_GAMEPAD_AXIS_RIGHTY, -32768);
+    in = plat_poll();
+    CHECK(in.frame.move_x == 127 && in.frame.move_y == 0 && in.frame.aim_x == 0 && in.frame.aim_y == -127 && in.frame.keys == KEY_PAD);
+    SDL_SetJoystickVirtualAxis(pad, SDL_GAMEPAD_AXIS_LEFTX, 2000);
+    SDL_SetJoystickVirtualAxis(pad, SDL_GAMEPAD_AXIS_RIGHTY, 0);
+    push_mouse(503, 502);                                       // the table shook
+    in = plat_poll();
+    CHECK(in.frame.move_x == 0 && in.frame.aim_y == 0 && in.frame.keys == KEY_PAD);
+
+    SDL_SetJoystickVirtualAxis(pad, SDL_GAMEPAD_AXIS_LEFTX, 32767);
+    push((SDL_Event){.window = {.type = SDL_EVENT_WINDOW_FOCUS_LOST}});
+    CHECK_EQ(plat_poll().frame.move_x, 0);
+    push((SDL_Event){.window = {.type = SDL_EVENT_WINDOW_FOCUS_GAINED}});
+    CHECK_EQ(plat_poll().frame.move_x, 127);                    // still pushed, and nobody has to let go first
+    SDL_SetJoystickVirtualButton(pad, SDL_GAMEPAD_BUTTON_WEST, true);
+    CHECK_EQ(plat_poll().frame.keys, KEY_ATTACK | KEY_PAD);
+    SDL_CloseJoystick(pad);
+    SDL_DetachVirtualJoystick(id);                              // unplugged with a button down and a stick pushed
+    in = plat_poll();
+    CHECK(in.frame.keys == 0 && in.frame.move_x == 0);
+    plat_shutdown();
+    SDL_ResetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS);
 }
 
 TEST(platform_losing_focus_lets_go) {

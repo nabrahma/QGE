@@ -23,31 +23,48 @@ uint64_t sim_hash(const SimRules *rules) {
 }
 
 // ---- input ----
+// Buttons and keys in one row of bits, for they are treated alike.
+static uint32_t controls(const InputFrame *in) { return (uint32_t)in->keys << 8 | (in->buttons & 0xFF); }
+
 void input_add(InputQueue *q, const InputFrame *polled) {
-    uint16_t buttons = input_buttons(polled->buttons, 0);
+    const uint32_t now = controls(polled);
     q->cursor_x = polled->cursor_x;
     q->cursor_y = polled->cursor_y;
     if (!q->clicked) {
         q->next.cursor_x = polled->cursor_x;
         q->next.cursor_y = polled->cursor_y;
-        q->clicked = buttons != q->held_buttons;
+        q->clicked = ((now ^ q->held) & 0xFF) != 0;
     }
-    q->held_buttons = buttons;
-    q->held_keys = polled->keys;
-    q->next.buttons = input_buttons((uint32_t)q->next.buttons | polled->buttons, input_wheel(&q->next) + input_wheel(polled));
-    q->next.keys |= polled->keys;
-    if (!q->next.text) q->next.text = polled->text;
+    q->again |= now & ~q->held & q->down;                      // pressed, though the next tick already has it down
+    q->down |= now;
+    q->held = now;
+    q->next.buttons = input_buttons(0, input_wheel(&q->next) + input_wheel(polled));
+    const int8_t sticks[4] = {polled->move_x, polled->move_y, polled->aim_x, polled->aim_y};
+    int8_t *next[2] = {&q->next.move_x, &q->next.aim_x};
+    for (int i = 0; i < 2; i++) {
+        const bool away = sticks[2 * i] || sticks[2 * i + 1];
+        if (away || !q->pushed[i]) memcpy(next[i], sticks + 2 * i, 2);
+        q->pushed[i] |= away;
+    }
+    memcpy(q->sticks, sticks, sizeof sticks);
 }
 
 InputFrame input_take(InputQueue *q, uint32_t tick) {
     InputFrame out = q->next;
+    const uint32_t down = q->down & ~q->let_go, late = q->down & q->let_go;
     out.tick = tick;
+    out.buttons = input_buttons(down & 0xFF, input_wheel(&out));
+    out.keys = (uint16_t)(down >> 8);
+    q->let_go = down & (~q->held | q->again);                  // the rules see it go up before they see it go down once more
+    q->down = q->held | q->again | late;
+    q->again = 0;
     q->next.cursor_x = q->cursor_x;
     q->next.cursor_y = q->cursor_y;
     q->clicked = false;
-    q->next.buttons = q->held_buttons;
-    q->next.keys = q->held_keys;
-    q->next.text = 0;
+    q->next.buttons = 0;
+    memcpy(&q->next.move_x, q->sticks, 2);
+    memcpy(&q->next.aim_x, q->sticks + 2, 2);
+    q->pushed[0] = q->pushed[1] = false;
     return out;
 }
 
