@@ -3,6 +3,8 @@
 // - A mesh without a skeleton is written where it stands. One that hangs on a bone, or on anything that moves, follows it:
 //   whatever moves is a joint, also a door or a wheel that was animated without a skeleton.
 // - What stands still between two joints is added to the lower one, so it costs no joint.
+// - A joint has a place, a turn and one scale, which is 1 at rest. How large, stretched or mirrored its node is at rest is
+//   its shape. The shape lies in the inverse bind matrices and moves with the joint. See "what a joint can hold".
 // - Animations are sampled 30 times a second. All sums are + - * / and square roots, so every system gives the same bytes.
 //
 // cgltf reads the file. It checks sizes with sums that can run over, so check_ranges looks at them first.
@@ -30,25 +32,68 @@ namespace {
 struct Refused { std::string why; };
 [[noreturn]] void refuse(const std::string &why) { throw Refused{why}; }
 std::string number(size_t n) { return std::to_string(n); }
-std::string called(const char *name, const char *what, size_t index) { return name && *name ? std::string(name) : std::string(what) + " " + number(index + 1); }
+
+// A name as it stands in the text of the file: \u00e4 becomes a letter. What is no letter becomes a space or a question mark.
+std::string plain(const char *s) {
+    std::string out;
+    auto hex4 = [](const char *at) {                       // -1: these are not four hexadecimal digits
+        int32_t v = 0;
+        for (int i = 0; i < 4; i++) {
+            const char c = at[i], low = static_cast<char>(c | 32);
+            if (!((c >= '0' && c <= '9') || (low >= 'a' && low <= 'f'))) return -1;
+            v = v * 16 + (c <= '9' ? c - '0' : low - 'a' + 10);
+        }
+        return v;
+    };
+    while (*s) {
+        uint32_t letter = static_cast<uint8_t>(*s++);
+        if (letter == '\\' && *s) {
+            const char kind = *s++;
+            const int32_t first = kind == 'u' ? hex4(s) : -1;
+            letter = kind == 'u' ? '?' : kind == '"' || kind == '\\' || kind == '/' ? static_cast<uint32_t>(kind) : ' ';   // \n and its like
+            if (first >= 0) {
+                s += 4;
+                const int32_t second = first >= 0xD800 && first < 0xDC00 && s[0] == '\\' && s[1] == 'u' ? hex4(s + 2) : -1;
+                const bool pair = second >= 0xDC00 && second < 0xE000;   // letters that need more than four digits
+                if (pair) s += 6;
+                letter = pair ? 0x10000 + (static_cast<uint32_t>(first - 0xD800) << 10) + static_cast<uint32_t>(second - 0xDC00)
+                       : first >= 0xD800 && first < 0xE000 ? '?' : static_cast<uint32_t>(first);
+            }
+        } else if (letter >= 0x80) {                       // letters of two to four bytes, if they are whole
+            const int more = letter >= 0xF0 && letter < 0xF5 ? 3 : letter >= 0xE0 && letter < 0xF0 ? 2 : letter >= 0xC2 && letter < 0xE0 ? 1 : 0;
+            uint32_t value = more ? letter & (0x3Fu >> more) : 0;
+            int n = 0;
+            while (n < more && (s[n] & 0xC0) == 0x80) value = value << 6 | (s[n++] & 0x3Fu);
+            const uint32_t least[] = {0, 0x80, 0x800, 0x10000};
+            const bool whole = more && n == more && value >= least[more] && value < 0x110000 && !(value >= 0xD800 && value < 0xE000);
+            letter = whole ? value : '?';
+            if (whole) s += more;
+        }
+        if (letter < 32 || letter == 127) letter = ' ';
+        if (letter < 0x80) out += static_cast<char>(letter);
+        else {
+            const int more = letter < 0x800 ? 1 : letter < 0x10000 ? 2 : 3;
+            out += static_cast<char>((0xF0u << (3 - more) & 0xF0) | letter >> (6 * more));
+            for (int i = more; i-- > 0;) out += static_cast<char>(0x80 | (letter >> (6 * i) & 0x3F));
+        }
+    }
+    return out;
+}
+std::string called(const char *name, const char *what, size_t index) { return name && *name ? plain(name) : std::string(what) + " " + number(index + 1); }
 
 // ---- places in space ----
 struct V3 { double x, y, z; };
 struct Quat { double x, y, z, w; };
 struct Place { V3 at{0, 0, 0}; Quat turn{0, 0, 0, 1}; V3 scale{1, 1, 1}; };   // scaled first, then turned, then moved
 struct Matrix { double m[3][4]; };                                          // the last row would be 0 0 0 1
+const Matrix SAME = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}}};
 
 V3 operator+(V3 a, V3 b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
-V3 operator*(V3 a, V3 b) { return {a.x * b.x, a.y * b.y, a.z * b.z}; }
 V3 operator*(V3 a, double k) { return {a.x * k, a.y * k, a.z * k}; }
 V3 cross(V3 a, V3 b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
 V3 unit(V3 a, V3 otherwise) {
     const double n = std::sqrt(a.x * a.x + a.y * a.y + a.z * a.z);
     return n > 1e-30 ? a * (1 / n) : otherwise;
-}
-Quat operator*(Quat a, Quat b) {
-    return {a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y, a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
-            a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w, a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z};
 }
 Quat operator*(Quat q, double k) { return {q.x * k, q.y * k, q.z * k, q.w * k}; }
 Quat operator+(Quat a, Quat b) { return {a.x + b.x, a.y + b.y, a.z + b.z, a.w + b.w}; }
@@ -83,15 +128,25 @@ Matrix for_normals(const Matrix &a, double *side) {
     const double s = *side < 0 ? -1 : 1;
     return {{{u.x * s, v.x * s, w.x * s, 0}, {u.y * s, v.y * s, w.y * s, 0}, {u.z * s, v.z * s, w.z * s, 0}}};
 }
-bool invert(const Matrix &a, Matrix &out) {
-    double side;
+bool invert(const Matrix &a, Matrix &out) {            // false: a makes everything flat
+    double side, largest = 0;
     const Matrix n = for_normals(a, &side);
-    if (!(std::fabs(side) > 1e-18)) return false;
+    for (int r = 0; r < 3; r++)
+        for (int c = 0; c < 3; c++) largest = std::max(largest, std::fabs(a.m[r][c]));
+    if (!(std::fabs(side) > 1e-15 * largest * largest * largest)) return false;
     for (int r = 0; r < 3; r++)
         for (int c = 0; c < 3; c++) out.m[r][c] = n.m[c][r] / std::fabs(side);
     const V3 back = {a.m[0][3], a.m[1][3], a.m[2][3]};
     for (int r = 0; r < 3; r++) out.m[r][3] = -(out.m[r][0] * back.x + out.m[r][1] * back.y + out.m[r][2] * back.z);
     return true;
+}
+Quat quat_of(V3 x, V3 y, V3 z) {                       // the columns of a turn
+    // The largest of the four parts first, or it would be divided by something close to 0.
+    const double trace = x.x + y.y + z.z;
+    if (trace > 0) return unit(Quat{y.z - z.y, z.x - x.z, x.y - y.x, 1 + trace});
+    if (x.x > y.y && x.x > z.z) return unit(Quat{1 + x.x - y.y - z.z, y.x + x.y, z.x + x.z, y.z - z.y});
+    if (y.y > z.z) return unit(Quat{y.x + x.y, 1 + y.y - x.x - z.z, z.y + y.z, z.x - x.z});
+    return unit(Quat{z.x + x.z, z.y + y.z, 1 + z.z - x.x - y.y, x.y - y.x});
 }
 Place place_of(const Matrix &a) {                      // for a matrix that was made from one
     Place p;
@@ -102,19 +157,43 @@ Place place_of(const Matrix &a) {                      // for a matrix that was 
     p.scale = {std::sqrt(x.x * x.x + x.y * x.y + x.z * x.z), std::sqrt(y.x * y.x + y.y * y.y + y.z * y.z), std::sqrt(z.x * z.x + z.y * z.y + z.z * z.z)};
     if (side < 0) p.scale.x = -p.scale.x;
     x = p.scale.x ? x * (1 / p.scale.x) : V3{1, 0, 0}, y = unit(y, {0, 1, 0}), z = unit(z, {0, 0, 1});
-    // The largest of the four parts first, or it would be divided by something close to 0.
-    const double trace = x.x + y.y + z.z;
-    if (trace > 0) p.turn = {y.z - z.y, z.x - x.z, x.y - y.x, 1 + trace};
-    else if (x.x > y.y && x.x > z.z) p.turn = {1 + x.x - y.y - z.z, y.x + x.y, z.x + x.z, y.z - z.y};
-    else if (y.y > z.z) p.turn = {y.x + x.y, 1 + y.y - x.x - z.z, z.y + y.z, z.x - x.z};
-    else p.turn = {z.x + x.z, z.y + y.z, 1 + z.z - x.x - y.y, x.y - y.x};
-    p.turn = unit(p.turn);
+    p.turn = quat_of(x, y, z);
     return p;
 }
-bool even(V3 s) { return std::fabs(s.x - s.y) <= 0.01 * std::fabs(s.x) && std::fabs(s.x - s.z) <= 0.01 * std::fabs(s.x); }
-Place below(const Place &a, const Place &b, bool *skewed) {   // b stands in a. A scale that is not even cannot be carried through a turn
-    if (!even(a.scale) && std::fabs(b.turn.w) < 0.99999) *skewed = true;
-    return {matrix_of(a) * b.at, unit(a.turn * b.turn), a.scale * b.scale};
+Matrix turned(Quat q) { return matrix_of({{0, 0, 0}, q, {1, 1, 1}}); }
+Matrix scaled(V3 s) { return {{{s.x, 0, 0, 0}, {0, s.y, 0, 0}, {0, 0, s.z, 0}}}; }
+Quat turn_in(const Matrix &a) {                        // a turn that keeps where x points and the plane of x and y. Any other would do, too
+    const V3 x = unit(column(a, 0), {1, 0, 0}), n = cross(x, column(a, 1)), aside = std::fabs(x.x) < 0.6 ? V3{1, 0, 0} : V3{0, 1, 0};
+    const V3 z = unit(n, unit(cross(x, aside), {0, 0, 1}));
+    return quat_of(x, cross(z, x), z);
+}
+Quat nearest_turn(Matrix a, double *off) {             // *off: by how much the largest number is wrong
+    const Matrix wish = a;
+    for (int i = 0; i < 30; i++) {                     // the middle between a and its inverse, turned over, comes closer each time
+        double side, moved = 0;
+        const Matrix n = for_normals(a, &side);
+        if (!(std::fabs(side) > 1e-30)) break;
+        for (int r = 0; r < 3; r++)
+            for (int c = 0; c < 3; c++) {
+                const double next = (a.m[r][c] + n.m[r][c] / std::fabs(side)) / 2;
+                moved = std::max(moved, std::fabs(next - a.m[r][c]));
+                a.m[r][c] = next;
+            }
+        if (moved < 1e-14) break;
+    }
+    const Quat q = quat_of(column(a, 0), column(a, 1), column(a, 2));
+    const Matrix got = turned(q);
+    *off = 0;
+    for (int r = 0; r < 3; r++)
+        for (int c = 0; c < 3; c++) *off = std::max(*off, std::fabs(got.m[r][c] - wish.m[r][c]));
+    return q;
+}
+double largest_of(V3 s) { return std::max({std::fabs(s.x), std::fabs(s.y), std::fabs(s.z)}); }
+double smallest_of(V3 s) { return std::min({std::fabs(s.x), std::fabs(s.y), std::fabs(s.z)}); }
+V3 firm(V3 s) {                                        // what is flat gets a millionth of its size, so that one can divide by it
+    const double least = largest_of(s) * 1e-6;
+    for (double *v : {&s.x, &s.y, &s.z}) if (std::fabs(*v) < least) *v = least;
+    return s;
 }
 
 // ---- reading the file ----
@@ -177,11 +256,15 @@ enum : size_t { NOBODY = SIZE_MAX };
 
 struct Node {
     Place rest;
+    Matrix whole;                  // the same as one matrix
     size_t parent = NOBODY;
     bool shown = false;            // stands in the scene of the file
     bool moves = false;            // is a joint
     bool needed = false;           // something that is drawn, or a bone, stands on it
     int32_t joint = -1;
+    // Of a joint, see "what a joint can hold":
+    Matrix above, shape, left, right, stands;
+    V3 usual;
 };
 
 struct Maker {
@@ -199,18 +282,22 @@ struct Maker {
     std::vector<std::vector<ModelPose>> poses;
     std::vector<Bytes> pixels;
     std::vector<ModelImage> image_sizes;
+    std::map<std::string, std::string> taken;        // kind and name after cutting, and the name before
 
     void warn(const std::string &text) {
         if (std::find(warnings.begin(), warnings.end(), text) == warnings.end()) warnings.push_back(text);
     }
     size_t index_of(const cgltf_node *n) const { return static_cast<size_t>(n - file.nodes); }
 
-    void put_name(char (&to)[MODEL_NAME], const std::string &name) {
+    void put_name(char (&to)[MODEL_NAME], const std::string &name, const std::string &kind) {
         size_t n = std::min<size_t>(name.size(), MODEL_NAME - 1);
         while (n < name.size() && n > 0 && (name[n] & 0xC0) == 0x80) n--;   // never half a letter
         std::memset(to, 0, MODEL_NAME);
         std::memcpy(to, name.data(), n);
-        if (n < name.size()) warn("the name \"" + name + "\" is cut to \"" + name.substr(0, n) + "\", " + number(MODEL_NAME - 1) + " letters are the most");
+        const std::string left = name.substr(0, n);
+        if (n < name.size()) warn("the name \"" + name + "\" is cut to \"" + left + "\", " + number(MODEL_NAME - 1) + " bytes are the most");
+        const auto other = taken.insert({kind + "/" + left, name});
+        if (!other.second) warn("two " + kind + " are called \"" + left + (other.first->second == name ? "\"" : "\" after cutting") + ", only the first can be found by its name");
     }
 
     // ---- nodes and joints ----
@@ -227,10 +314,12 @@ struct Maker {
                 for (int r = 0; r < 3; r++)
                     for (int c = 0; c < 4; c++) m.m[r][c] = all[c * 4 + r];
                 node.rest = place_of(m);
+                node.whole = m;
             } else {
                 if (n.has_translation) node.rest.at = {n.translation[0], n.translation[1], n.translation[2]};
                 if (n.has_rotation) node.rest.turn = unit(Quat{n.rotation[0], n.rotation[1], n.rotation[2], n.rotation[3]});
                 if (n.has_scale) node.rest.scale = {n.scale[0], n.scale[1], n.scale[2]};
+                node.whole = matrix_of(node.rest);
             }
             const V3 a = node.rest.at, s = node.rest.scale;
             for (double v : {a.x, a.y, a.z, s.x, s.y, s.z, node.rest.turn.w})
@@ -283,6 +372,7 @@ struct Maker {
             nodes[i].joint = static_cast<int32_t>(joints.size());
             joints.push_back({i, joint_above(i), {}, -1});
             joints.back().inverse_bind.m[0][0] = NAN;  // not used by any corner yet
+            find_shape(i);
         }
     }
     int32_t joint_above(size_t node) const {           // not the node itself
@@ -291,17 +381,67 @@ struct Maker {
         return -1;
     }
 
-    // Where a joint is, relative to the joint above it, when its own node is at `own`.
-    Place local(size_t node, Place own) {
-        bool skewed = false;
-        for (size_t i = nodes[node].parent; i != NOBODY && !nodes[i].moves; i = nodes[i].parent) own = below(nodes[i].rest, own, &skewed);
-        if (skewed) warn("something above " + called(file.nodes[node].name, "object", node) + " is stretched in one direction, which cannot be kept exactly. Blender: Object > Apply > Scale");
-        return own;
+    // ---- what a joint can hold ----
+    // A joint has a place, a turn and one scale, but a node can also be stretched or mirrored. So the node is the joint times
+    // its shape: node = joint * shape, and the shape never changes. It is what the node is at rest without place and turn, so
+    // every joint has the scale 1 at rest, or 0 when it is hidden there. A corner goes through the shape first: it is part of
+    // the inverse bind matrix. For the pose of a joint, with what stands still above it and the shape of the joint above:
+    //   joint = shape above * still * own of the node * 1 / shape
+    // At rest that is exact for every node. While it moves it stays exact, also below a mirror, as long as nothing turns below
+    // something that is stretched in one direction, and as long as no animation stretches or mirrors. For those there is a warning.
+    void find_shape(size_t node) {
+        Node &n = nodes[node];
+        n.above = SAME;
+        size_t i = n.parent;
+        for (; i != NOBODY && !nodes[i].moves; i = nodes[i].parent) n.above = nodes[i].whole * n.above;
+        if (i != NOBODY) n.above = nodes[i].shape * n.above;
+        Matrix still = n.above;                        // without the place, and with its largest number near 1
+        double largest = 0;
+        for (int r = 0; r < 3; r++)
+            for (int c = 0; c < 3; c++) largest = std::max(largest, std::fabs(still.m[r][c]));
+        for (int r = 0; r < 3; r++)
+            for (int c = 0; c < 4; c++) still.m[r][c] = c == 3 ? 0 : largest > 0 ? still.m[r][c] / largest : r == c;
+
+        n.usual = firm(n.rest.scale);
+        Matrix own = n.whole;
+        for (int r = 0; r < 3; r++) own.m[r][3] = 0;
+        if (smallest_of(n.rest.scale) <= largest_of(n.rest.scale) * 1e-6) {   // it is flat or hidden at rest, so the animations know its shape
+            V3 best = {0, 0, 0};
+            for (size_t a = 0; a < file.animations_count; a++)
+                for (size_t c = 0; c < file.animations[a].channels_count; c++) {
+                    const cgltf_animation_channel &channel = file.animations[a].channels[c];
+                    if (channel.target_node != &file.nodes[node] || channel.target_path != cgltf_animation_path_type_scale) continue;
+                    const std::vector<float> all = floats(channel.sampler->output, 3);
+                    for (size_t k = 0; k + 2 < all.size(); k += 3) {
+                        const V3 key = {all[k], all[k + 1], all[k + 2]};
+                        if (smallest_of(key) > smallest_of(best)) best = key;
+                    }
+                }
+            if (smallest_of(best) > 0) n.usual = firm(best);
+            else if (!(largest_of(n.usual) > 0)) n.usual = {1, 1, 1};
+            own = turned(n.rest.turn) * scaled(n.usual);
+        }
+        const Quat turn = turn_in(still * turned(n.rest.turn)), back = {-turn.x, -turn.y, -turn.z, turn.w}, own_back = {-n.rest.turn.x, -n.rest.turn.y, -n.rest.turn.z, n.rest.turn.w};
+        n.shape = turned(back) * n.above * own;
+        for (int r = 0; r < 3; r++) n.shape.m[r][3] = 0;
+        n.left = still;
+        if (!invert(still, n.right)) n.left = n.right = SAME;   // everything here is flat, so nobody sees how it is turned
+        n.right = turned(own_back) * n.right * turned(turn);
+        n.stands = matrix_of(pose(n, n.rest, nullptr));
+        if (i != NOBODY) n.stands = nodes[i].stands * n.stands;
     }
-    Matrix rest_of(size_t node) const {                // in the model, exactly
-        Matrix m = matrix_of(nodes[node].rest);
-        for (size_t i = nodes[node].parent; i != NOBODY; i = nodes[i].parent) m = matrix_of(nodes[i].rest) * m;
-        return m;
+    struct Lost { double turn = 0, scale = 0; bool mirror = false; };   // what the pose could not hold, as parts of the size
+    static Place pose(const Node &n, const Place &own, Lost *lost) {
+        const V3 now = firm(own.scale), s = {now.x / n.usual.x, now.y / n.usual.y, now.z / n.usual.z};
+        const double size = (std::fabs(s.x) + std::fabs(s.y) + std::fabs(s.z)) / 3;
+        double off = 0;
+        const Quat turn = nearest_turn(n.left * turned(own.turn) * n.right, &off);
+        if (lost) {
+            lost->turn = std::max(lost->turn, off);
+            lost->scale = std::max(lost->scale, (std::max({std::fabs(s.x), std::fabs(s.y), std::fabs(s.z)}) - smallest_of(s)) / std::max(size, 1.0));
+            lost->mirror |= s.x < 0 || s.y < 0 || s.z < 0;
+        }
+        return {n.above * own.at, turn, {size, size, size}};
     }
 
     // The joint that moves with `node` and has this inverse bind matrix. The same bone can have several.
@@ -329,7 +469,7 @@ struct Maker {
         ModelPart part = {};
         part.image = -1;
         part.color[0] = part.color[1] = part.color[2] = part.color[3] = 1;
-        put_name(part.name, material ? called(material->name, "material", static_cast<size_t>(material - file.materials)) : "none");
+        put_name(part.name, material ? called(material->name, "material", static_cast<size_t>(material - file.materials)) : "none", "materials");
         if (material) {
             const cgltf_texture_view *picture = nullptr;
             if (material->has_pbr_metallic_roughness) {
@@ -396,7 +536,7 @@ struct Maker {
     void add_mesh(size_t node) {
         const cgltf_node &n = file.nodes[node];
         const std::string name = called(n.name, "object", node);
-        Matrix stand = rest_of(node);
+        Matrix stand = nodes[node].whole;
         std::vector<uint32_t> skin_joints;             // of the file to ours
         uint32_t rigid = 0;
         if (n.skin) {
@@ -404,24 +544,31 @@ struct Maker {
             if (n.skin->inverse_bind_matrices) all = floats(n.skin->inverse_bind_matrices, 16);
             if (!all.empty() && all.size() < n.skin->joints_count * 16) refuse("is damaged: bones are missing");
             for (size_t j = 0; j < n.skin->joints_count; j++) {
-                Matrix bind = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}}};
+                Matrix bind = SAME;
                 for (int r = 0; r < 3 && !all.empty(); r++)
                     for (int c = 0; c < 4; c++) bind.m[r][c] = static_cast<double>(all[j * 16 + static_cast<size_t>(c * 4 + r)]);
                 const size_t bone = index_of(n.skin->joints[j]);
-                skin_joints.push_back(joint_with(nodes[bone].joint, bone, bind));
+                skin_joints.push_back(joint_with(nodes[bone].joint, bone, nodes[bone].shape * bind));
             }
-            stand = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}}};   // the bones say where it is
-        } else if (!joints.empty()) {
+            stand = SAME;                              // the bones say where it is
+        } else {
             const int32_t carrier = nodes[node].moves ? nodes[node].joint : joint_above(node);
-            Matrix back = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}}};
-            size_t moving = carrier < 0 ? NOBODY : joints[static_cast<size_t>(carrier)].node;
-            if (carrier >= 0 && !invert(rest_of(moving), back)) {   // it is flat at rest, so say where the mesh is from there
-                Matrix m = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}}};
-                for (size_t i = node; i != moving; i = nodes[i].parent) m = matrix_of(nodes[i].rest) * m;
-                stand = m;
-                back = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}}};
+            const size_t moving = carrier < 0 ? NOBODY : joints[static_cast<size_t>(carrier)].node;
+            if (moving == node) stand = SAME;
+            for (size_t i = nodes[node].parent; moving != node && i != moving; i = nodes[i].parent) stand = nodes[i].whole * stand;
+            Matrix back = SAME;
+            if (carrier >= 0) {
+                stand = nodes[moving].shape * stand;
+                if (invert(nodes[moving].stands, back)) stand = nodes[moving].stands * stand;   // corners stand where they are at rest,
+                else back = SAME;                      // or in their joint, when it is hidden at rest
             }
-            rigid = joint_with(carrier, moving, back);
+            if (!joints.empty()) rigid = joint_with(carrier, moving, back);
+        }
+        std::vector<bool> mirrors(joints.size());      // joints with a mirror in their inverse bind matrix
+        for (size_t j = 0; j < joints.size(); j++) {
+            double turned_over;
+            for_normals(joints[j].inverse_bind, &turned_over);
+            mirrors[j] = turned_over < 0;
         }
         double side;
         const Matrix normal_matrix = for_normals(stand, &side);
@@ -516,9 +663,11 @@ struct Maker {
                 if (index >= count) refuse("is damaged: a triangle has a corner that is not there");
                 corners[i] = first + static_cast<uint32_t>(index);
             }
-            if (side < 0)                              // a mirror turns the front to the back
-                for (size_t i = 0; i < corners.size(); i += 3) std::swap(corners[i + 1], corners[i + 2]);
-            if (normals.empty()) make_flat(first, corners);
+            // A mirror turns the front to the back. When it lies in the bones, the corners here are not mirrored yet, nor are their normals.
+            if (n.skin && normals.empty()) make_flat(first, corners);
+            for (size_t i = 0; i < corners.size(); i += 3)
+                if (n.skin ? mirrors[vertices[corners[i]].joints[0]] : side < 0) std::swap(corners[i + 1], corners[i + 2]);
+            if (!n.skin && normals.empty()) make_flat(first, corners);
             std::vector<uint32_t> &all = part_indices[part];
             all.insert(all.end(), corners.begin(), corners.end());
         }
@@ -653,11 +802,12 @@ struct Maker {
         if (frames < 2 && end > start) frames = 2;
         if (frames > MODEL_MAX_FRAMES) refuse(name + ": is longer than " + number(MODEL_MAX_FRAMES / MODEL_CLIP_HZ) + " seconds");
         ModelClip clip = {};
-        put_name(clip.name, name);
+        put_name(clip.name, name, "clips");
         clip.frames = static_cast<uint32_t>(frames);
         std::vector<ModelPose> all(clip.frames * joints.size());
         std::vector<Quat> last(joints.size(), Quat{0, 0, 0, 0});
-        bool stretched = false;
+        std::string turned_below, stretched, mirrored; // the first joint of each kind, with how much is wrong
+        double most_turned = 0.001, most_stretched = 0.001;   // a millimetre in a metre is nothing to talk about
         for (uint32_t f = 0; f < clip.frames; f++) {
             const double time = clip.frames > 1 ? start + (end - start) * f / (clip.frames - 1) : start;
             for (size_t j = 0; j < joints.size(); j++) {
@@ -669,19 +819,26 @@ struct Maker {
                     if (t.at) sample(*t.at, time, 3, v), p.at = {v[0], v[1], v[2]};
                     if (t.scale) sample(*t.scale, time, 3, v), p.scale = {v[0], v[1], v[2]};
                     if (t.turn) sample(*t.turn, time, 4, v), p.turn = unit(Quat{v[0], v[1], v[2], v[3]});
-                    p = local(joints[j].node, p);
+                    Lost lost;
+                    p = pose(nodes[joints[j].node], p, &lost);
+                    auto bone = [&] { return called(file.nodes[joints[j].node].name, "joint", joints[j].node); };
+                    auto part = [](double off) { return ", up to " + number(static_cast<size_t>(std::ceil(std::min(off, 10.0) * 100))) + " % away from where it should be"; };
+                    if (lost.turn > most_turned) most_turned = lost.turn, turned_below = bone() + " turns below something that is stretched in one direction" + part(lost.turn);
+                    if (lost.scale > most_stretched) most_stretched = lost.scale, stretched = bone() + " in one direction" + part(lost.scale);
+                    if (lost.mirror && mirrored.empty()) mirrored = bone();
                 }
-                stretched |= !even(p.scale);
                 if (dot(last[j], p.turn) < 0) p.turn = p.turn * -1;   // so that whoever mixes two frames takes the short way
                 last[j] = p.turn;
                 ModelPose &pose = all[f * joints.size() + j];
                 pose.position[0] = static_cast<float>(p.at.x), pose.position[1] = static_cast<float>(p.at.y), pose.position[2] = static_cast<float>(p.at.z);
                 const double turn[4] = {p.turn.x, p.turn.y, p.turn.z, p.turn.w};
                 for (int i = 0; i < 4; i++) pose.rotation[i] = static_cast<int16_t>(std::floor(turn[i] * 32767 + 0.5));
-                pose.scale = static_cast<float>((p.scale.x + p.scale.y + p.scale.z) / 3);
+                pose.scale = static_cast<float>(p.scale.x);
             }
         }
-        if (stretched) warn(name + ": stretches a bone in one direction. While it plays, a bone has one scale for all directions");
+        if (!turned_below.empty()) warn(name + ": " + turned_below + ". Blender: Object > Apply > Scale");
+        if (!stretched.empty()) warn(name + ": stretches " + stretched + ". While it plays, a bone has one scale for all directions");
+        if (!mirrored.empty()) warn(name + ": mirrors " + mirrored + ", which is not shown. Only what is mirrored at rest, too, can be");
         clips.push_back(clip);
         poses.push_back(std::move(all));
     }
@@ -743,13 +900,13 @@ Bytes Maker::write() {
     for (const Joint &j : joints) {
         ModelJoint bone = {};
         Place p;
-        std::string name = "still";
-        if (j.node != NOBODY) name = called(file.nodes[j.node].name, "joint", j.node);
-        if (j.first < 0 && j.node != NOBODY) p = local(j.node, nodes[j.node].rest);
-        put_name(bone.name, name);
+        const std::string name = j.node == NOBODY ? "still" : called(file.nodes[j.node].name, "joint", j.node);
+        if (j.first < 0 && j.node != NOBODY) p = pose(nodes[j.node], nodes[j.node].rest, nullptr);
+        if (j.first < 0) put_name(bone.name, name, "bones");
+        else std::memcpy(bone.name, bones[static_cast<size_t>(j.first)].name, MODEL_NAME);   // the same bone once more
         bone.parent = j.parent;
         Matrix bind = j.inverse_bind;
-        if (std::isnan(bind.m[0][0])) bind = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}}};   // it moves no corner
+        if (std::isnan(bind.m[0][0])) bind = SAME;     // it moves no corner
         for (int r = 0; r < 3; r++)
             for (int c = 0; c < 4; c++) bone.inverse_bind[r * 4 + c] = static_cast<float>(bind.m[r][c]);
         const double at[3] = {p.at.x, p.at.y, p.at.z}, turn[4] = {p.turn.x, p.turn.y, p.turn.z, p.turn.w}, scale[3] = {p.scale.x, p.scale.y, p.scale.z};
@@ -805,7 +962,7 @@ Bytes Maker::write() {
 bool cook_model(const Source &source, Cooked &out, std::string &error) {
     try {
         const File file = read_glb(source.bytes);
-        Maker maker{*file, out.warnings, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}};
+        Maker maker{*file, out.warnings, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}};
         maker.read_nodes();
         maker.find_joints();
         for (size_t i : maker.order)

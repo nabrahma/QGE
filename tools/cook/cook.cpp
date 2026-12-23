@@ -30,7 +30,7 @@ struct Kind {
 static const Kind KINDS[] = {
     {"fonts", {".ttf"}, BLOB_FONT, 1, cook_font, "only .ttf files are used here"},
     {"images", {".png", ".jpg", ".jpeg"}, BLOB_IMAGE, 2, cook_image, "only .png and .jpg files are used here"},
-    {"models", {".glb"}, BLOB_MODEL, 1, cook_model, "only .glb files are used here. Blender: File > Export > glTF 2.0"},
+    {"models", {".glb"}, BLOB_MODEL, 2, cook_model, "only .glb files are used here. Blender: File > Export > glTF 2.0"},
     {"sounds", {".wav", ".ogg"}, BLOB_SOUND, 1, cook_sound, "only .wav and .ogg files are used here"},
 };
 static const char LIST[] = "cooked.txt";   // one line per blob: key, hash of the blob, name
@@ -131,6 +131,31 @@ static void take_sheet(Found &found) {
     found.name.resize(at);
 }
 
+// Windows and macOS take Hero and hero for the same file, so they are the same name here too, and on every system. The rules are
+// ours, for Latin, Greek and Cyrillic letters, because each system has its own.
+static std::string without_case(const std::string &name) {
+    std::string out;
+    for (size_t i = 0; i < name.size(); i++) {
+        const uint8_t a = static_cast<uint8_t>(name[i]), b = i + 1 < name.size() ? static_cast<uint8_t>(name[i + 1]) : 0;
+        if (a < 0xC3 || a > 0xD4 || (b & 0xC0) != 0x80) { out += a >= 'A' && a <= 'Z' ? static_cast<char>(a + 32) : name[i]; continue; }
+        uint32_t c = (a & 0x1Fu) << 6 | (b & 0x3Fu);     // a letter of two bytes
+        const bool odd = c % 2;
+        if ((c >= 0xC0 && c <= 0xDE && c != 0xD7) || (c >= 0x391 && c <= 0x3A9) || (c >= 0x410 && c <= 0x42F)) c += 32;
+        else if (c >= 0x400 && c <= 0x40F) c += 80;
+        else if (c == 0x178) c = 0xFF;
+        else if (c == 0x386) c = 0x3AC;
+        else if (c >= 0x388 && c <= 0x38A) c += 37;
+        else if (c == 0x38C) c = 0x3CC;
+        else if (c == 0x38E || c == 0x38F) c += 63;
+        else if ((c >= 0x139 && c <= 0x148) || (c >= 0x179 && c <= 0x17E)) c += odd;
+        else if ((c >= 0x100 && c <= 0x177 && c != 0x130 && c != 0x138) || (c >= 0x460 && c <= 0x481) || (c >= 0x48A && c <= 0x4BF) || (c >= 0x4D0 && c <= 0x52F)) c += !odd;
+        out += static_cast<char>(0xC0 | c >> 6);
+        out += static_cast<char>(0x80 | (c & 0x3F));
+        i++;
+    }
+    return out;
+}
+
 static bool worth_a_word(const std::string &file, const std::string &ending) {   // licences, notes and what systems leave behind are not
     return file[0] != '.' && ending != ".txt" && ending != ".md" && file != "Thumbs.db" && file != "desktop.ini" && ending != ".tmp";
 }
@@ -157,7 +182,7 @@ static std::vector<Found> look_into(const Kind &kind, const fs::path &folder, in
             continue;
         }
         if (kind.type == BLOB_IMAGE) take_sheet(found);
-        const auto same = std::find_if(all.begin(), all.end(), [&](const Found &other) { return other.name == found.name; });
+        const auto same = std::find_if(all.begin(), all.end(), [&](const Found &other) { return without_case(other.name) == without_case(found.name); });
         if (same != all.end()) {
             say("ERROR %s/%s: has the same name as %s, only that one is used", kind.folder, found.file.c_str(), same->file.c_str());
             failed++;

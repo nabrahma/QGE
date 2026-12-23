@@ -53,6 +53,18 @@ if(QGE_FUZZ)
   add_compile_options(-fsanitize=fuzzer-no-link)
 endif()
 
+# A file that goes away changes no time. So what is made of many files also depends on a list of them, which is written when it changes.
+function(keep_list file)
+  list(JOIN ARGN "\n" text)
+  set(before)
+  if(EXISTS ${file})
+    file(READ ${file} before)
+  endif()
+  if(NOT "${before}" STREQUAL "${text}\n")
+    file(WRITE ${file} "${text}\n")
+  endif()
+endfunction()
+
 # A module is a folder. Adding src/<name>/<name>.c or <name>_test.c needs no change here.
 file(GLOB engine_src CONFIGURE_DEPENDS src/*/*.c)
 set(test_src ${engine_src})
@@ -63,10 +75,6 @@ list(FILTER test_src INCLUDE REGEX "_test\\.c$")
 list(FILTER fuzz_src INCLUDE REGEX "_fuzz\\.c$")
 list(FILTER bench_src INCLUDE REGEX "_bench\\.c$")
 
-if(CMAKE_C_COMPILER_ID STREQUAL "GNU")   # two warnings that only gcc has. Whoever works on these files next should remove these lines
-  set_source_files_properties(src/editor/ed_files.c PROPERTIES COMPILE_OPTIONS -Wno-format-truncation)   # it cuts names on purpose
-  set_source_files_properties(src/text/text.c PROPERTIES COMPILE_OPTIONS -Wno-maybe-uninitialized)       # there is always a first font
-endif()
 add_library(qge_engine STATIC ${engine_src})
 target_include_directories(qge_engine PUBLIC src)
 if(NOT WIN32)
@@ -132,7 +140,6 @@ if(GLSLC)
     endforeach()
   endforeach()
   add_custom_target(shaders ALL DEPENDS ${shaders})
-  set(pack_shaders "shaders=${CMAKE_BINARY_DIR}/shaders*.spv")
 else()
   message(STATUS "no glslc: the program will have no shaders inside and cannot draw")
 endif()
@@ -182,7 +189,8 @@ endif()
 
 file(GLOB_RECURSE asset_src CONFIGURE_DEPENDS assets/*)
 set(cooked ${CMAKE_BINARY_DIR}/assets/cooked.txt)   # written only when a blob changed, and then ninja goes on with the pack
-add_custom_command(OUTPUT ${cooked} DEPENDS cook ${QGE_COOK} ${asset_src} VERBATIM
+keep_list(${CMAKE_BINARY_DIR}/assets.list ${asset_src})
+add_custom_command(OUTPUT ${cooked} DEPENDS cook ${QGE_COOK} ${asset_src} ${CMAKE_BINARY_DIR}/assets.list VERBATIM
   COMMAND cook ${CMAKE_SOURCE_DIR}/assets ${CMAKE_BINARY_DIR}/assets)
 add_custom_target(assets ALL DEPENDS ${cooked})
 add_dependencies(engine_tests assets)
@@ -206,12 +214,23 @@ if(WIN32)
   target_sources(cook PRIVATE tools/cook/qge.manifest)
 endif()
 file(GLOB_RECURSE packed_src CONFIGURE_DEPENDS templates/* game/* api/*)
+set(packed "assets=${CMAKE_BINARY_DIR}/assets*.blob")   # cook takes away the blobs that have no source any more
+foreach(file ${packed_src} ${shaders})   # <name in the pack>=<file>, and only what has a source today: old shaders stay in the build folder
+  file(RELATIVE_PATH name ${CMAKE_SOURCE_DIR} ${file})
+  string(REGEX REPLACE "^game/" "templates/desk/" name ${name})
+  if(file IN_LIST shaders)
+    file(RELATIVE_PATH name ${CMAKE_BINARY_DIR} ${file})
+  endif()
+  if(NOT name MATCHES "/(test_|\\.)[^/]*$")
+    list(APPEND packed "${name}=${file}")
+  endif()
+endforeach()
+keep_list(${CMAKE_BINARY_DIR}/pack.list ${packed})
 set(pack ${CMAKE_BINARY_DIR}/qge.pack)
 set(program ${CMAKE_BINARY_DIR}/qge${CMAKE_EXECUTABLE_SUFFIX})
 # Squeezing takes seconds, so it waits for a change of the files or of the code that packs, and not for every change of `cook`.
-add_custom_command(OUTPUT ${pack} DEPENDS src/platform/pack.c src/platform/pack.h tools/cook/pack.cpp ${shaders} ${cooked} ${packed_src} VERBATIM
-  COMMAND cook pack ${pack} ${pack_shaders} "assets=${CMAKE_BINARY_DIR}/assets*.blob"
-    "templates=${CMAKE_SOURCE_DIR}/templates*" "templates/desk=${CMAKE_SOURCE_DIR}/game*" "api/qge.lua=${CMAKE_SOURCE_DIR}/api/qge.lua")
+add_custom_command(OUTPUT ${pack} DEPENDS src/platform/pack.c src/platform/pack.h tools/cook/pack.cpp ${CMAKE_BINARY_DIR}/pack.list ${shaders} ${cooked} ${packed_src} VERBATIM
+  COMMAND cook pack ${pack} ${CMAKE_BINARY_DIR}/pack.list)
 set(bare $<TARGET_FILE:bare_qge>)
 if(NOT WIN32 AND NOT QGE_SANITIZE)     # Windows keeps what a debugger needs in qge.pdb, here it is most of the file; bare/qge keeps it
   set(strip COMMAND ${CMAKE_STRIP} --strip-debug -o ${CMAKE_BINARY_DIR}/bare/small ${bare})

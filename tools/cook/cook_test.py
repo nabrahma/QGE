@@ -116,6 +116,27 @@ def try_pictures(folder):
     assert parts((output / "images/hero.blob").read_bytes())[1] == struct.pack("<IIII", 24, 8, 3, 4)
     print("  sheets, JPEG and strange names, into a project folder")
 
+    # Windows writes Hero.blob and hero.blob into the same file, so they are one name everywhere.
+    source, output = folder / "case in", folder / "case out"
+    (source / "images").mkdir(parents=True)
+    red, green = png(1, 1, b"\xff\0\0\xff", 4), png(1, 1, b"\0\xff\0\xff", 4)
+    pairs = {"Hero.png": "hero@1x1.png", "\u00dcber.png": "\u00fcber@1x1.png", "\u0416\u0410.png": "\u0436\u0430@1x1.png", "\u0141.png": "\u0142@1x1.png", "same.png": "same@1x1.png"}
+    for one, other in pairs.items():
+        (source / "images" / one).write_bytes(red)
+        (source / "images" / other).write_bytes(green)
+    lines = cook(source, output, code=1).splitlines()
+    for one, other in pairs.items():
+        first, second = sorted((one, other), key=lambda name: name.encode())
+        assert f"ERROR images/{second}: has the same name as {first}, only that one is used" in lines, (one, lines)
+        used = parts((output / f"images/{first.split('.')[0].split('@')[0]}.blob").read_bytes())[2]
+        assert used == (b"\xff\0\0\xff" if first == one else b"\0\xff\0\xff"), first
+    for other in pairs.values():
+        (source / "images" / other).unlink()
+    (source / "images/Hero.png").rename(source / "images/hero.png")     # only the case changes
+    cook(source, output)
+    assert "hero.blob" in [path.name for path in (output / "images").iterdir()] and len(list((output / "images").iterdir())) == len(pairs)
+    print("  names that differ in upper and lower case only are the same name")
+
 
 def try_sounds(folder):
     source, output = folder / "ogg in", folder / "ogg out"
@@ -137,6 +158,95 @@ def try_sounds(folder):
         report = cook(source, output, code=1)
         assert "ERROR sounds/tone.ogg: " in report and why in report, (why, report)
     print(f"  Ogg Vorbis: a tone within {off / 327.68:.1f}% of its formula, and seven bad files with their reasons")
+
+
+def changed(glb, change):
+    """The same .glb after change(its description)."""
+    length, = struct.unpack_from("<I", glb, 12)
+    j = json.loads(glb[20:20 + length])
+    change(j)
+    raw = json.dumps(j).encode()
+    raw += b" " * (-len(raw) % 4)
+    rest = glb[20 + length:]
+    return struct.pack("<4sII", b"glTF", 2, 20 + len(raw) + len(rest)) + struct.pack("<I4s", len(raw), b"JSON") + raw + rest
+
+
+def try_shapes(folder):
+    """What stands mirrored, stretched, tiny or hidden in the scene has to look the same at rest and in every animation."""
+    source, output = folder / "shapes in", folder / "shapes out"
+    (source / "models").mkdir(parents=True)
+    glb = make_test_model.make()
+    figure, spine, arm, hand, holder, wheel = 0, 2, 3, 4, 8, 9
+
+    def scaled(node, *scale):
+        return lambda j: j["nodes"][node].update(scale=scale)
+
+    def grow_the_wheel(j):                                 # the hand grows in Strike, by keys without a mirror. Now the wheel does
+        j["nodes"][wheel].update(scale=(-1, 1, 1))
+        j["animations"][1]["channels"][1]["target"]["node"] = wheel
+
+    def show_the_wheel(j):
+        grow_the_wheel(j)
+        j["nodes"][wheel].update(scale=(0, 0, 0))
+
+    def stretch_the_wheel(j):                              # by the keys that moved the figure
+        j["animations"][1]["channels"][2]["target"] = {"node": wheel, "path": "scale"}
+
+    exact = {
+        "mirrored wheel": scaled(wheel, -0.5, 0.5, 0.5), "stretched wheel": scaled(wheel, 0.5, 0.2, -0.7), "wheel below a mirror": scaled(holder, 2, -2, 2),
+        "mirrored armature": scaled(figure, -0.5, 0.5, 0.5), "inside out": scaled(figure, -0.5, -0.5, -0.5), "tiny armature": scaled(figure, 0.005, 0.005, 0.005),
+        "mirrored bone": scaled(arm, 1, 1, -1), "stretched bone": scaled(arm, 1, 2, 1), "hidden hand": scaled(hand, 0, 0, 0),
+        "wheel that appears": show_the_wheel,
+    }
+    named = {
+        "Walk: arm.L turns below something that is stretched": scaled(spine, 1, 2, 1), "Strike: mirrors wheel": grow_the_wheel, "Strike: stretches wheel": stretch_the_wheel,
+    }
+    everything = {**exact, **{f"odd {i}": change for i, change in enumerate(named.values())}}
+    for name, change in everything.items():
+        (source / f"models/{name}.glb").write_bytes(changed(glb, change))
+    report = cook(source, output)
+    worst = 0
+    for name, change in exact.items():
+        assert f"models/{name}.glb" not in report, (name, report)
+        moments, far, bent = model_reference.check(changed(glb, change), (output / f"models/{name}.blob").read_bytes())
+        assert moments == 11 and far < 0.001 and bent < 0.01, (name, moments, far, bent)
+        worst = max(worst, far)
+    for i, why in enumerate(named):
+        assert f"WARNING models/odd {i}.glb: {why}" in report, (why, report)
+    for name in everything:
+        scales = {s for joint in model_reference.Blob((output / f"models/{name}.blob").read_bytes()).joints for s in joint["scale"]}
+        assert scales <= {0, 1}, (name, scales)
+    print(f"  {len(exact)} mirrored, stretched, tiny and hidden things: at most {worst * 1000:.2f} mm away, at rest and while they move. {len(named)} more with a warning")
+
+
+def try_names(folder):
+    """Names arrive as they stand in Blender, whatever the exporter made of them, and are cut between letters."""
+    source, output = folder / "names in", folder / "names out"
+    (source / "models").mkdir(parents=True)
+    glb = make_test_model.make()
+
+    def rename(j):
+        j["animations"][0]["name"], j["animations"][1]["name"] = "n" * 40 + "a", "n" * 40 + "b"
+        for node, name in enumerate(("L\u00e4ufer \u65e5\u672c \U0001f600", "a\"b\\\\c/d\n\te\0", "\u00e4" * 20, "x" + "\U0001f600" * 9, "\ud800 alone")):
+            j["nodes"][node]["name"] = name
+        for material, name in enumerate(("Haut", "Haut")):
+            j["materials"][material]["name"] = name
+
+    escaped = changed(glb, rename)                         # json.dumps writes \u00e4, as Blender does not but others do
+    (source / "models/escaped.glb").write_bytes(escaped)
+    raw = changed(glb, lambda j: j["nodes"][1].update(name="Kn@chel @@ @@@"))
+    (source / "models/raw.glb").write_bytes(raw.replace(b"Kn@chel @@ @@@", b"Kn\xffchel \xc3\xa4 \xed\xa0\x80"))   # one letter, and two that are none
+    lines = cook(source, output).splitlines()
+    blob = model_reference.Blob((output / "models/escaped.blob").read_bytes())
+    assert [c["name"] for c in blob.clips] == ["n" * 31] * 2
+    names = [j["name"] for j in blob.joints]
+    for name in ("L\u00e4ufer \u65e5\u672c \U0001f600", "a\"b\\\\c/d  e ", "\u00e4" * 15, "x" + "\U0001f600" * 7, "? alone"):
+        assert name in names, (name, names)
+    assert "Kn?chel \u00e4 ???" in [j["name"] for j in model_reference.Blob((output / "models/raw.blob").read_bytes()).joints]
+    for line in ("two clips are called \"" + "n" * 31 + "\" after cutting, only the first can be found by its name", "two materials are called \"Haut\", only the first can be found by its name",
+                 "the name \"" + "\u00e4" * 20 + "\" is cut to \"" + "\u00e4" * 15 + "\", 31 bytes are the most"):
+        assert "WARNING models/escaped.glb: " + line in lines, (line, lines)
+    print("  names with letters of every length, cut between letters, and a warning when two become one")
 
 
 def try_models(folder):
@@ -162,18 +272,9 @@ def try_models(folder):
     assert {v["color"] for v in blob.vertices} == {0xFFFFFFFF, 0xFF0080FF}
     lowest = [min(p[k] for t in blob.corners().values() for three, _ in t for p in three) for k in range(3)]
     assert all(abs(a - b) < 1e-4 for a, b in zip(lowest, blob.low)), (lowest, blob.low)
-    text = json.loads(glb[20:20 + struct.unpack_from("<I", glb, 12)[0]])
     print("  materials, pictures, colours, names, joints and the box around it")
 
     # What an artist can do about it stands in the line.
-    def changed(change):
-        j = json.loads(json.dumps(text))
-        change(j)
-        raw = json.dumps(j).encode()
-        raw += b" " * (-len(raw) % 4)
-        rest = glb[20 + struct.unpack_from("<I", glb, 12)[0]:]
-        return struct.pack("<4sII", b"glTF", 2, 20 + len(raw) + len(rest)) + struct.pack("<I4s", len(raw), b"JSON") + raw + rest
-
     def many_bones(j):
         first = len(j["nodes"])
         j["nodes"] += [{"name": f"extra {i}"} for i in range(70)]
@@ -183,13 +284,13 @@ def try_models(folder):
 
     refused = {
         "is not a .glb file": b"glxF" + glb[4:], "is cut off": glb[:-1], "is a glTF 1 file": glb[:4] + b"\1" + glb[5:], "is damaged": glb[:40] + b"}" + glb[41:],
-        "Switch Compression off": changed(lambda j: j.update(extensionsRequired=["KHR_draco_mesh_compression"])),
-        "needs XYZ_magic": changed(lambda j: j.update(extensionsRequired=["XYZ_magic"])),
-        "keeps its data in another file": changed(lambda j: j["buffers"][0].update(uri="robot.bin")),
-        "lies outside": changed(lambda j: j["bufferViews"][3].update(byteOffset=10 ** 9)),
-        "has no mesh": changed(lambda j: j["scenes"][0].update(nodes=[])),
-        "its picture checks lies in another file": changed(lambda j: j["images"][0].update(uri="checks.png") or j["images"][0].pop("bufferView")),
-        "33 materials": changed(lambda j: (j["materials"].extend({"name": str(i)} for i in range(29)),
+        "Switch Compression off": changed(glb, lambda j: j.update(extensionsRequired=["KHR_draco_mesh_compression"])),
+        "needs XYZ_magic": changed(glb, lambda j: j.update(extensionsRequired=["XYZ_magic"])),
+        "keeps its data in another file": changed(glb, lambda j: j["buffers"][0].update(uri="robot.bin")),
+        "lies outside": changed(glb, lambda j: j["bufferViews"][3].update(byteOffset=10 ** 9)),
+        "has no mesh": changed(glb, lambda j: j["scenes"][0].update(nodes=[])),
+        "its picture checks lies in another file": changed(glb, lambda j: j["images"][0].update(uri="checks.png") or j["images"][0].pop("bufferView")),
+        "33 materials": changed(glb, lambda j: (j["materials"].extend({"name": str(i)} for i in range(29)),
                                            j["meshes"][3].update(primitives=[dict(j["meshes"][3]["primitives"][0], material=4 + i) for i in range(29)]))),
     }
     warned = {
@@ -200,12 +301,11 @@ def try_models(folder):
         "loose points": lambda j: j["meshes"][3]["primitives"].append(dict(j["meshes"][3]["primitives"][0], mode=0)),
         "that move nothing are left out": many_bones,
         "is 500 m large": lambda j: j["nodes"][8].update(scale=[1000, 1000, 1000]),
-        "stretches a bone": lambda j: j["nodes"][3].update(scale=[1, 2, 1]),
     }
     for i, data in enumerate(refused.values()):
         (source / f"models/bad {i:02}.glb").write_bytes(data)
     for i, change in enumerate(warned.values()):
-        (source / f"models/odd {i:02}.glb").write_bytes(changed(change))
+        (source / f"models/odd {i:02}.glb").write_bytes(changed(glb, change))
     lines = cook(source, output, code=1).splitlines()
     for i, why in enumerate(refused):
         found = [line for line in lines if line.startswith(f"ERROR models/bad {i:02}.glb: ")]
@@ -316,6 +416,8 @@ def main():
         try_pictures(folder)
         try_sounds(folder)
         try_models(folder)
+        try_shapes(folder)
+        try_names(folder)
         try_damage(folder)
 
 

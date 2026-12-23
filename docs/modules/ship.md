@@ -6,6 +6,7 @@
 
 Behind the program stand the files it needs, and at the very end a trailer that says how many bytes that is (`src/platform/pack.h`). The build does it in two
 steps: `build/bare/qge` is what the linker made, `cook pack` writes `build/qge.pack`, and `cook join` puts them together.
+`cook unpack <program> <folder>` shows what is inside. `build/pack.list` says what goes in, one line per file. CMake writes it when a file comes, goes or gets another name.
 
 | In the pack | From |
 |---|---|
@@ -47,10 +48,13 @@ matches with everything before, then Huffman codes of at most 12 bits. The reade
 - Data behind a program is what Godot does too. A signature would have to be made with the pack in place, and it would then stand behind the trailer: order 012 has to look at that.
 - The clang variants and the sanitizer build of `./check` take `build/cook` instead of building it again (`QGE_COOK`), and have no program of their own. It would be the
   same one, and `selftest` on Linux makes all of them three times within a limit. gcc builds everything itself.
-- `qge.pack` is made again when a file in it or `pack.c` changes, not for every change of `cook`: squeezing takes about a second.
+- **A file that goes away changes no time**, so a build does not notice it. That is what `pack.list` and `assets.list` are for. A `.spv` whose shader is gone stays in `build/shaders`,
+  but only shaders with a source are in the list. `selftest` renames and deletes files in a copy and looks into the next program.
+- `qge.pack` is made again when `pack.list`, a file in it or `pack.c` changes, not for every change of `cook`: squeezing takes about a second.
 
 ## `./check portable`
 
 Lists the libraries that the program asks the system for, copies it alone into an empty folder, imports a sample project there, plays it for 120 ticks and
-its own template too, compares state and picture with the build folder, replaces the program while it runs, and builds it again to the same bytes.
+its own templates too, compares state and picture with the build folder, compares all templates and the help inside with the project (and shows that a program without one of
+them fails), replaces the program while it runs, and builds it again to the same bytes.
 `qge run <folder> --ticks <n>` is what it uses to play without a window: one line with the hash of the state and of the last picture.

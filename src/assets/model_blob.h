@@ -40,7 +40,7 @@ typedef struct { uint32_t width, height, pixels; } ModelImage;    // pixels: off
 typedef struct {
     int32_t parent;                       // -1 = root; always smaller than its own number
     float   inverse_bind[12];             // three rows of four
-    float   position[3], rotation[4], scale[3];   // at rest, relative to the parent; quaternion x y z w
+    float   position[3], rotation[4], scale[3];   // at rest, relative to the parent; quaternion x y z w. cook writes a scale of 1, or 0 for what is hidden
     char    name[MODEL_NAME];
 } ModelJoint;
 

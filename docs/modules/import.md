@@ -19,6 +19,7 @@ cooked 1, reused 12, removed 0, FAILED 1
 - A warning says what was left out or done differently. It comes once, when the file is cooked, not every time.
 - Licences and notes (`.txt`, `.md`) and files starting with a dot are passed over in silence. Everything else that does not belong gets a warning.
 - Files in folders inside `images`, `models` and `sounds` are not used. Two files that would have the same name: the first by name is used, the other is an error.
+  `Hero.png` and `hero.jpg` are the same name on every system, because Windows would write them into one file (Latin, Greek and Cyrillic letters).
 
 ## What goes in
 
@@ -37,13 +38,18 @@ Export from Blender with *File > Export > glTF 2.0*, format glTF Binary, compres
 - Everything in the scene of the file is one model. A part is everything with the same material: base colour, one picture, glow, cutout, two sides, unlit.
 - **Whatever moves is a joint.** The bones of all skeletons, and also a door or a wheel that was animated without one. What stands still above a joint
   (the Armature object, turned and scaled) is multiplied into it. A sword that hangs on a hand follows the hand.
+- **A joint has the scale 1 at rest**, or 0 when it is hidden there. How large, stretched or mirrored its object is at rest is its shape: `object = joint * shape`. The shape
+  never changes and lies in `inverse_bind`, so the same rule holds at rest and in clips, and what a game hangs on a hand keeps its own size, whatever the scale of the Armature.
+  An animated scale counts from there: twice as large as at rest is 2.
+- That is exact for every object at rest, and in motion also for mirrored, tiny and stretched ones. Two things cannot be held, and a warning names the clip, the bone and how far off
+  it gets: something that turns below something stretched in one direction (*Object > Apply > Scale* helps), and an animation that itself stretches or mirrors.
+- Names arrive as they stand in Blender, also `L\u00e4ufer`. 31 bytes are kept, never half a letter. When two clips, bones or materials have the same name after that, a warning says so.
 - The same bone can stand in the list twice, with another `inverse_bind`: once for the body, once for what it carries. The first one with a name is the bone itself.
 - Bones that move nothing stay, because games hang things on them (`handslot.r`). Only when there are more than 64 the idle ones go, with a warning.
 - Animations are sampled 30 times a second, from their first key to their last. The number of frames is whole, so a clip is up to half a frame
   longer or shorter than in Blender, and in exchange the last frame is exactly the end and loops do not jump.
 - Neighbouring frames have rotations on the same side, so whoever mixes them takes the short way.
-- Not used, with a warning: shape keys, loose edges, half see-through materials (they become cutouts), pictures of what glows, a scale that differs by direction in an
-  animation. Pictures larger than 2048 are halved until they fit. The cutoff of a cutout is always one half.
+- Not used, with a warning: shape keys, loose edges, half see-through materials (they become cutouts), pictures of what glows. Pictures larger than 2048 are halved until they fit. The cutoff of a cutout is always one half.
 
 ## Equal bytes everywhere
 
@@ -60,5 +66,5 @@ has checked their place, so `check_ranges` in `model.cpp` goes first. What comes
 
 - `tools/cook/cook_test.py`, run by `./check cook_twice`: small files against slow references, the reasons in the messages, 600 damaged files.
 - `tools/cook/check/make_test_model.py` makes a model that is awkward on purpose. `model_reference.py` places every corner straight from any `.glb`
-  and from its blob, without any code of the cook tool: `python model_reference.py x.glb x.blob`.
+  and from its blob, without any code of the cook tool: `python model_reference.py x.glb x.blob`. The tests also run it on ten changed copies: mirrored, stretched, tiny, hidden.
 - `src/assets/model_test.c` breaks every number in a model once. `assets_model_fuzz` does the rest. Its seed is the payload of the cooked test model, see the README there.

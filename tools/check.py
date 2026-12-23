@@ -551,6 +551,19 @@ def needed_libraries(program):
     return names
 
 
+def carried(program, folder, root=ROOT):
+    """Unpacks the program into the folder. Its templates and its help must be those of the project, byte for byte, and no others."""
+    run([root / "build" / ("cook" + EXE), "unpack", program, folder], "the program has no files inside")
+    wanted = {f"{to}/{path.relative_to(root / name).as_posix()}": path for name, to in (("templates", "templates"), ("game", "templates/desk"), ("api", "api"))
+              for path in (root / name).rglob("*") if path.is_file() and not path.name.startswith((".", "test_"))}
+    inside = {path.relative_to(folder).as_posix(): path for name in ("templates", "api") for path in (folder / name).rglob("*") if path.is_file()}
+    wrong = [f"{name} is missing" for name in wanted.keys() - inside.keys()] + [f"{name} has no source" for name in inside.keys() - wanted.keys()]
+    wrong += [f"{name} is not the one of the project" for name in wanted.keys() & inside.keys() if wanted[name].read_bytes() != inside[name].read_bytes()]
+    if wrong or not all(any(name.startswith(start) for name in inside) for start in ("api/qge.lua", "templates/empty/", "templates/desk/")):
+        raise Fail(f"in {Path(program).name}: {', '.join(sorted(wrong)) or 'a template or the help is missing'}")
+    return sorted(inside)
+
+
 def portable():
     """Copies the program alone into an empty folder. There it has to import a project and play, with nothing but the system.
     Then it is made again from nothing and has to be the same, and it is replaced while it runs."""
@@ -592,9 +605,26 @@ def portable():
         if packed != original:
             raise Fail(f"alone: {packed}. In the build folder: {original}")
         print(f"  it plays the project, and its own template as in the build folder: {packed}")
+        play(program, "pack:/templates/empty", alone)
         rest = sorted(path.name for path in alone.iterdir())
         if rest != sorted([program.name, project.name]):
             raise Fail(f"it left something behind: {rest}")
+        print(f"  it carries {', '.join(carried(program, Path(folder) / 'inside'))}")
+        for missing in ("api/qge.lua", "templates/empty/main.lua"):  # and would the lines above notice?
+            less = Path(folder) / ("without " + Path(missing).stem)
+            less.mkdir()
+            lines = (BUILD / "pack.list").read_text(encoding="utf-8").splitlines()
+            (less / "list").write_text("\n".join(line for line in lines if not line.startswith((missing + "=", "assets="))), encoding="utf-8")
+            run([BUILD / ("cook" + EXE), "pack", less / "pack", less / "list"], "packing failed")
+            run([BUILD / ("cook" + EXE), "join", PROGRAM, less / "pack", less / PROGRAM.name], "joining failed")
+            try:
+                carried(less / PROGRAM.name, less / "inside")
+            except Fail as fail:
+                if f"{missing} is missing" not in str(fail):
+                    raise
+            else:
+                raise Fail(f"nobody notices a program without {missing}")
+        print("  a program that was packed without the help, or without the empty template, does not pass")
 
         # A program that runs is replaced, goes on, and is gone after the next time.
         running = subprocess.Popen([program, "run", "pack:/templates/desk", "--ticks", "9999999"], env=env, cwd=alone, stdin=subprocess.DEVNULL,
@@ -743,8 +773,23 @@ def lint_cases():
     print(f"  ok       include linter, {len(LINT_CASES)} cases")
 
 
-def try_copy(command, planted=None, text=""):
-    """Runs one command in a temporary copy of the project, with a fault planted in it."""
+def try_moves(copy):
+    """In a copy that is built, a template gets another name, and a script, a shader and a sound are deleted. The next program must not carry the old ones."""
+    (copy / "templates/empty/main.lua").rename(copy / "templates/empty/start.lua")
+    script, shader, sound = (sorted(path for path in (copy / folder).glob(files) if not path.name.startswith("test_"))[-1]
+                             for folder, files in (("game", "*.lua"), ("shaders", "*.hlsl"), ("assets/sounds", "*.wav")))
+    for path in (script, shader, sound):
+        path.unlink()
+    run([need(["cmake"]), "--build", copy / "build", "--target", "one_file"], "building again failed")
+    names = carried(copy / "build" / PROGRAM.name, copy / "inside", copy)
+    left = [path.name for path in (copy / "inside").rglob("*") if path.name.split(".")[0] in (shader.stem, sound.stem)]
+    if left or "templates/empty/start.lua" not in names:
+        raise Fail(f"after deleting {shader.name} and {sound.name} the program carries {', '.join(left + names)}")
+    return f"the program follows a renamed template and a deleted {script.name}, {shader.name} and {sound.name}"
+
+
+def try_copy(command, planted=None, text="", then=None):
+    """Runs one command in a temporary copy of the project, with a fault planted in it. Then `then`, if it passed."""
     with tempfile.TemporaryDirectory(prefix="qge-selftest-", ignore_cleanup_errors=True) as folder:
         copy = Path(folder) / "qge"
         for name in ("src", "tests", "tools"):
@@ -759,6 +804,11 @@ def try_copy(command, planted=None, text=""):
                 shutil.copytree(ROOT / name, copy / name)
         done = subprocess.run([sys.executable, copy / "tools/check.py", command], env=dict(os.environ, QGE_DEPS=str(DEPS)), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                               stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", timeout=600)
+        if then and done.returncode == 0:
+            try:
+                return 0, then(copy)
+            except Fail as fail:
+                return 1, str(fail)
         return done.returncode, done.stdout.replace("\\", "/")  # clang on Windows prints backslashes
 
 
@@ -769,12 +819,14 @@ def selftest():
         sdl(sanitize)  # or the copies would all build it at once, in one folder
     with ThreadPoolExecutor(max_workers=3) as pool:
         # Without the faults the copy must pass. Otherwise "it failed" would prove nothing.
-        clean = {command: pool.submit(try_copy, command) for command in ("fast", "_sanitizers")}
+        clean = {command: pool.submit(try_copy, command, then=then) for command, then in (("fast", try_moves), ("_sanitizers", None))}
         faults = [(fault, pool.submit(try_copy, *fault[1:4])) for fault in FAULTS]
         problems = []
         for command, job in clean.items():
             code, output = job.result()
             print(f"  {'ok' if code == 0 else 'BROKEN':<9}no fault: {command.strip('_')} passes")
+            if code == 0 and command == "fast":
+                print("           " + output)
             if code != 0:
                 problems.append("a clean copy fails")
                 print(output)

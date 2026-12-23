@@ -13,6 +13,7 @@ extern "C" {
 #include <filesystem>
 #include <future>
 #include <map>
+#include <sstream>
 #include <system_error>
 
 namespace fs = std::filesystem;
@@ -43,10 +44,15 @@ static bool collect(const std::string &wish, std::map<std::string, Item> &items)
 }
 
 int pack_command(int argc, char **argv) {
-    if (argc < 3) return fail("pack", "which files?");
+    Bytes list;
+    if (argc != 3) return fail("pack", "needs a name for the pack and a list of files");
+    if (!read_file(argv[2], list)) return fail(argv[2], "cannot be read");
     std::map<std::string, Item> items;   // sorted by byte value, as the pack wants it
-    for (int i = 2; i < argc; i++)
-        if (!collect(argv[i], items)) return fail(argv[i], "cannot be read");
+    std::istringstream lines(std::string(list.begin(), list.end()));
+    for (std::string line; std::getline(lines, line);) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (!line.empty() && !collect(line, items)) return fail(line, "cannot be read");
+    }
     std::vector<std::future<void>> work;
     for (auto &[name, item] : items) {
         if (item.content.size() > INT_MAX) return fail(name, "is too large");
@@ -107,4 +113,22 @@ int join_command(int argc, char **argv) {
         if (error) fs::rename(parked, fs::u8path(target), ignored);
     }
     return error ? fail(target, "cannot be replaced") : 0;
+}
+
+int unpack_command(int argc, char **argv) {
+    if (argc != 3) return fail("unpack", "needs a program or a pack, and a folder");
+    Bytes all, content;
+    if (!read_file(argv[1], all)) return fail(argv[1], "cannot be read");
+    Pack pack;
+    if (const char *why = pack_open(&pack, all.data(), all.size())) return fail(argv[1], why);
+    for (uint32_t i = 0; i < pack.count; i++) {
+        const std::string name = pack_name(&pack, i), target = std::string(argv[2]) + "/" + name;
+        content.assign(pack_entry(&pack, i).bytes, 0);
+        if (!pack_read(&pack, i, content.data())) return fail(name, "is damaged");
+        std::error_code error;
+        fs::create_directories(fs::u8path(target).parent_path(), error);
+        if (!write_file(target, content.data(), content.size())) return fail(target, "cannot be written");
+    }
+    std::printf("unpacked %u files\n", pack.count);
+    return 0;
 }

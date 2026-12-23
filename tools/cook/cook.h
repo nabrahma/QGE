@@ -31,5 +31,6 @@ bool write_file(const std::string &path, const void *data, size_t bytes); // a f
 extern "C" int cook_main(int argc, char **argv);                          // cook <from> <to>, argv[0] is not looked at
 
 // ---- pack.cpp: what stands behind the program ----
-int pack_command(int argc, char **argv);                                  // pack <pack file> <name>=<file, or folder*ending>...
+int pack_command(int argc, char **argv);                                  // pack <pack file> <list>, a line each: <name>=<file, or folder*ending>
+int unpack_command(int argc, char **argv);                                // unpack <program or pack file> <folder>, for looking into it
 int join_command(int argc, char **argv);                                  // join <program> <pack file> <new program>

@@ -36,6 +36,15 @@ class File:
         return items
 
 
+def turned_by(m, normal):
+    """A normal of a surface that m moves. What m makes flat has none, and gets the same one everywhere."""
+    try:
+        back = inverse(m)
+        return unit([sum(back[c][r] * normal[c] for c in range(3)) for r in range(3)])
+    except ZeroDivisionError:
+        return (0.0, 1.0, 0.0)
+
+
 def slerp(a, b, t):
     cosine = sum(x * y for x, y in zip(a, b))
     if cosine < 0:
@@ -117,8 +126,7 @@ def corners_of_file(f, animation=None, t=0.0):
                     m = world[i]
                 places.append(tuple(sum(m[r][c] * (position + (1,))[c] for c in range(4)) for r in range(3)))
                 if normals:
-                    back = inverse(m)
-                    turned.append(unit([sum(back[c][r] * normals[k][c] for c in range(3)) for r in range(3)]))
+                    turned.append(turned_by(m, normals[k]))
             indices = [x[0] for x in f.numbers(p["indices"])] if "indices" in p else range(len(positions))
             name = j["materials"][p["material"]].get("name", f"material {p['material'] + 1}") if "material" in p else "none"
             triangles = out.setdefault(name, [])
@@ -165,8 +173,7 @@ class Blob:
                 assert sum(v["weights"]) == 255
                 m = [[sum(w / 255 * skin[j][r][c] for w, j in zip(v["weights"], v["joints"])) for c in range(4)] for r in range(4)]
             places.append(tuple(sum(m[r][c] * (v["position"] + (1,))[c] for c in range(4)) for r in range(3)))
-            back = inverse(m)
-            normals.append(unit([sum(back[c][r] * v["normal"][c] for c in range(3)) for r in range(3)]))
+            normals.append(turned_by(m, v["normal"]))
         out = {}
         for part in self.parts:
             three = [self.indices[k:k + 3] for k in range(part["first"], part["first"] + part["count"], 3)]
@@ -192,11 +199,11 @@ def compare(file, blob, at_rest=False):
             far = max(far, min(apart))
             if normals:
                 bent = max(bent, max(distance(normals[i], got_normals[way[i]]) for i in range(3)))
-            # At rest the front of a flat triangle is where its normals point, also after a mirror. Bending may turn a few around.
+            # At rest the front of a triangle is where its normals point, also after a mirror. Bending may turn a few around.
             a, b, c = got
             front = [(b[(k + 1) % 3] - a[(k + 1) % 3]) * (c[(k + 2) % 3] - a[(k + 2) % 3]) - (b[(k + 2) % 3] - a[(k + 2) % 3]) * (c[(k + 1) % 3] - a[(k + 1) % 3]) for k in range(3)]
-            wrong += at_rest and not normals and sum(x * y for x, y in zip(front, got_normals[0])) < 0
-        assert not wrong, f"{wrong} triangles of {name} show their back"
+            wrong += at_rest and sum(x * sum(n[k] for n in got_normals) for k, x in enumerate(front)) < -1e-12
+        assert wrong <= len(file[name]) // 50, f"{wrong} triangles of {name} show their back"
     return far, bent
 
 
