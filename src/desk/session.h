@@ -1,0 +1,31 @@
+// Private to src/desk: what session.c and view.c share.
+#ifndef QGE_DESK_SESSION_H
+#define QGE_DESK_SESSION_H
+#include "desk/desk.h"
+
+enum { SOUND_QUEUE = 16, DRAW_COMMANDS = 128, DRAW_TEXT_BYTES = 8192, SESSION_ERROR_BYTES = 512 };
+
+typedef struct {                        // one qge.draw_text or qge.draw_rect; text is an offset, -1 = a rectangle
+    int32_t  x, y, w, h, size, text;
+    uint32_t color;
+} DrawCommand;
+
+struct Session {
+    DeskState   desk;
+    DeskState   good;                   // before the running tick, for undo
+    DeskState   loading;
+    Paper       before[MAX_PAPERS];     // one tick ago, so drawing can go smoothly from there to now
+    uint32_t    before_count;
+    DocSet      docs;
+    Script     *script;
+    void      (*log)(const char *text);
+    const char *why;                    // why the desk refused the last call from a script
+    uint32_t    sounds[SOUND_QUEUE], sound_count;
+    DrawCommand commands[DRAW_COMMANDS];
+    char        command_text[DRAW_TEXT_BYTES];
+    uint32_t    command_count, command_bytes;
+    bool        has_scripts, paused;
+    char        error[SESSION_ERROR_BYTES];
+};
+void session_set_error(Session *s, const char *text);
+#endif

@@ -1,0 +1,227 @@
+// Turns a session into instances. Two lists: the whole desk, and what the lens shows of it, magnified.
+#include "desk/session.h"
+#include "text/text.h"
+#include <string.h>
+
+#define RGBA(r, g, b, a) ((uint32_t)(r) | (uint32_t)(g) << 8 | (uint32_t)(b) << 16 | (uint32_t)(a) << 24)
+static const uint32_t DESK = RGBA(38, 32, 29, 255), MAT = RGBA(49, 66, 60, 255), MAT_EDGE = RGBA(33, 45, 41, 255);
+static const uint32_t SHEET = RGBA(236, 227, 205, 255), SHEET_EDGE = RGBA(187, 174, 145, 255), RULE = RGBA(70, 60, 45, 46);
+static const uint32_t INK = RGBA(43, 38, 33, 255), TYPED = RGBA(34, 44, 74, 255);
+static const uint32_t GREEN = RGBA(34, 110, 66, 235), RED = RGBA(176, 38, 32, 235);
+static const uint32_t BRASS = RGBA(176, 141, 78, 255), PANEL = RGBA(24, 20, 18, 255), PALE = RGBA(226, 216, 194, 255);
+static const uint32_t SHADE = RGBA(8, 6, 5, 120);
+
+enum { STAMP_W = 176, STAMP_H = 52, STAMP_TEXT = 30 };
+enum { DEPTH_DESK, DEPTH_PAPERS, DEPTH_SCRIPT = DEPTH_PAPERS + MAX_PAPERS, DEPTH_LENS_SHADE, DEPTH_TOOL, DEPTH_ERROR };
+
+// Where one list draws: a view of the canvas, a circle of interest in pixels, and a clip that everything is inside of.
+typedef struct {
+    DrawList *list;
+    PlatView  view;
+    float     x, y, reach;              // pixels; anything farther from x, y than `reach` is left out
+    uint16_t  clip;
+    TextMode  mode;
+} Target;
+
+typedef struct { float x, y; uint16_t angle; } Place;      // canvas units
+
+static float to_px(float canvas, float scale, float offset) { return canvas * scale + offset; }
+
+static bool in_reach(const Target *t, float px, float py, float radius) {
+    float dx = px - t->x, dy = py - t->y, r = t->reach + radius;
+    return dx * dx + dy * dy <= r * r;
+}
+
+static float half_diagonal(float w, float h) { return (w + h) * 0.5f; }   // never too small, and no square root
+
+// Local paper coordinates to pixels, for leaving out what cannot be seen.
+static void local_to_px(const Target *t, const Place *at, const DocDef *doc, float x, float y, float *px, float *py) {
+    float s = (float)sin_q15(at->angle) / 32768, c = (float)cos_q15(at->angle) / 32768;
+    float dx = x - (float)doc->w * 0.5f, dy = y - (float)doc->h * 0.5f;
+    *px = to_px(at->x + dx * c - dy * s, t->view.scale, t->view.x);
+    *py = to_px(at->y + dx * s + dy * c, t->view.scale, t->view.y);
+}
+
+static void draw_line(const Target *t, uint16_t xform, uint16_t clip, const Place *at, const DocDef *doc, const char *text,
+                      const DocItem *it, uint32_t color) {
+    const TextRun *run = text_layout(text, (float)it->size, (float)it->w);
+    if (!run) return;
+    float px, py;
+    local_to_px(t, at, doc, (float)it->x + run->width * 0.5f, (float)it->y + run->height * 0.5f, &px, &py);
+    if (in_reach(t, px, py, half_diagonal(run->width, run->height) * t->view.scale))
+        text_draw(t->list, run, (float)it->x, (float)it->y, color, xform, clip, t->mode);
+}
+
+static void draw_stamp(const Target *t, uint16_t clip, const Place *at, const DocDef *doc, const StampRec *stamp) {
+    float px, py;
+    local_to_px(t, at, doc, (float)stamp->x / STAMP_ONE, (float)stamp->y / STAMP_ONE, &px, &py);
+    if (!in_reach(t, px, py, half_diagonal(STAMP_W, STAMP_H) * t->view.scale)) return;
+    bool connect = stamp->art_id == TOOL_CONNECT;
+    uint32_t color = connect ? GREEN : RED, first = t->list->inst_count;
+    float scale = t->view.scale * (float)stamp->scale_8_8 / 256;
+    uint16_t xform = draw_xform(t->list, px, py, (uint16_t)(at->angle + stamp->angle), scale, 0, 0);
+    draw_inst(t->list, K_STAMP, xform, clip, -STAMP_W * 0.5f, -STAMP_H * 0.5f, STAMP_W, STAMP_H, color);
+    const TextRun *run = text_layout(connect ? "CONNECT" : "REFUSE", STAMP_TEXT, 0);
+    // Three times, half a stroke apart: a stamp has heavy letters and there is no bold font. The holes in the ink stay where
+    // they are, because they belong to the place on the paper and not to the letter.
+    for (int i = -1; run && i <= 1; i++)
+        text_draw(t->list, run, -run->width * 0.5f + 0.9f * (float)i, -run->height * 0.5f, color, xform, clip, t->mode);
+    for (uint32_t i = first; i < t->list->inst_count; i++) {
+        Inst *q = &t->list->insts[i];
+        q->flags |= FLAG_INK;
+        q->extra[0] = (uint16_t)stamp->seed;
+        q->extra[1] = (uint16_t)(stamp->seed >> 16);
+        q->extra[2] = stamp->pressure;
+        q->extra[3] = stamp->art_id;
+    }
+}
+
+static void draw_paper(const Session *s, const Target *t, const Paper *p, const Place *at, bool lifted) {
+    const DocDef *doc = desk_doc(&s->docs, p->doc);
+    float w = (float)doc->w, h = (float)doc->h, scale = t->view.scale;
+    float px = to_px(at->x, scale, t->view.x), py = to_px(at->y, scale, t->view.y);
+    if (!in_reach(t, px, py, half_diagonal(w, h) * scale + 40 * scale)) return;
+
+    draw_depth(t->list, (uint32_t)DEPTH_PAPERS + p->z);
+    float drop = lifted ? 14 : 5, soft = lifted ? 22 : 9;
+    uint16_t shade = draw_xform(t->list, px + drop * 0.6f * scale, py + drop * scale, at->angle, scale, w * 0.5f, h * 0.5f);
+    draw_inst(t->list, K_SHADOW, shade, t->clip, 0, 0, w, h, SHADE)->param = soft;
+    uint16_t xform = draw_xform(t->list, px, py, at->angle, scale, w * 0.5f, h * 0.5f);
+    Inst *sheet = draw_inst(t->list, K_RECT, xform, t->clip, 0, 0, w, h, SHEET);
+    sheet->radius = 3;
+    sheet->param = 1.5f;
+    sheet->border = SHEET_EDGE;
+
+    uint16_t clip = draw_clip(t->list, xform, 0, 0, w, h, 3, t->clip);
+    for (uint32_t i = 0; i < doc->item_count; i++) {
+        const DocItem *it = &s->docs.items[doc->first_item + i];
+        if (it->kind == DOC_REGION) {                      // a thin rule under every row that takes a stamp
+            draw_inst(t->list, K_RECT, xform, clip, (float)it->x, (float)(it->y + it->h) + 1, (float)it->w, 1.5f, RULE);
+        } else if (it->kind == DOC_TEXT) {
+            draw_line(t, xform, clip, at, doc, it->text, it, INK);
+        } else {
+            uint16_t key = desk_field_key(it->text);
+            for (uint32_t k = 0; k < s->desk.field_count; k++)
+                if (s->desk.fields[k].paper_id == p->id && s->desk.fields[k].field == key)
+                    draw_line(t, xform, clip, at, doc, s->desk.fields[k].text, it, TYPED);
+        }
+    }
+    for (uint32_t i = 0; i < s->desk.stamp_count; i++)
+        if (s->desk.stamps[i].paper_id == p->id) draw_stamp(t, clip, at, doc, &s->desk.stamps[i]);
+}
+
+// The wood reaches as far as the target does, however far the lens is zoomed; the mat is part of the canvas.
+static void draw_desk(const Session *s, const Target *t, float half_w, float half_h) {
+    draw_depth(t->list, DEPTH_DESK);
+    draw_inst(t->list, K_RECT, 0, t->clip, t->x - half_w, t->y - half_h, 2 * half_w, 2 * half_h, DESK);
+    uint16_t xform = draw_xform(t->list, t->view.x, t->view.y, 0, t->view.scale, 0, 0);
+    Inst *mat = draw_inst(t->list, K_RECT, xform, t->clip, 36, 36, CANVAS_W - 72, CANVAS_H - 72, MAT);
+    mat->radius = 18;
+    mat->param = 4;
+    mat->border = MAT_EDGE;
+
+    draw_depth(t->list, DEPTH_SCRIPT);
+    for (uint32_t i = 0; i < s->command_count; i++) {
+        const DrawCommand *c = &s->commands[i];
+        if (c->text < 0) {
+            draw_inst(t->list, K_RECT, xform, t->clip, (float)c->x, (float)c->y, (float)c->w, (float)c->h, c->color);
+        } else {
+            const TextRun *run = text_layout(s->command_text + c->text, (float)c->size, 0);
+            if (run) text_draw(t->list, run, (float)c->x, (float)c->y, c->color, xform, t->clip, t->mode);
+        }
+    }
+}
+
+// The chosen stamp hangs at the lower right of the cursor, where it hides nothing the player points at.
+static void draw_tool(const Session *s, const Target *t, float px, float py) {
+    bool connect = s->desk.tool == TOOL_CONNECT;
+    draw_depth(t->list, DEPTH_TOOL);
+    uint16_t xform = draw_xform(t->list, px, py, 0, t->view.scale, 0, 0);
+    draw_inst(t->list, K_SHADOW, xform, 0, 22, 26, 132, 36, SHADE)->param = 7;
+    Inst *tag = draw_inst(t->list, K_RECT, xform, 0, 20, 22, 132, 36, connect ? GREEN : RED);
+    tag->radius = 6;
+    tag->param = 2;
+    tag->border = PALE;
+    const TextRun *run = text_layout(connect ? "CONNECT" : "REFUSE", 24, 0);
+    if (run) text_draw(t->list, run, 86 - run->width * 0.5f, 40 - run->height * 0.5f, PALE, xform, 0, TEXT_AUTO);
+}
+
+static void draw_error(const Session *s, const Target *t) {
+    draw_depth(t->list, DEPTH_ERROR);
+    uint16_t xform = draw_xform(t->list, t->view.x, t->view.y, 0, t->view.scale, 0, 0);
+    const TextRun *title = text_layout(s->paused ? "The game is paused. Fix the script and save it to go on."
+                                                 : "The new script was not loaded. The old one is still running.", 28, 1560);
+    const TextRun *text = text_layout(s->error, 24, 1560);
+    float h = 60 + (title ? title->height : 0) + (text ? text->height : 0);
+    Inst *panel = draw_inst(t->list, K_RECT, xform, 0, 140, 60, 1640, h, PANEL);
+    panel->radius = 10;
+    panel->param = 3;
+    panel->border = RED;
+    if (title) text_draw(t->list, title, 180, 80, PALE, xform, 0, TEXT_AUTO);
+    if (title && text) text_draw(t->list, text, 180, 96 + title->height, RGBA(240, 170, 150, 255), xform, 0, TEXT_AUTO);
+}
+
+static float between(int32_t a, int32_t b, float t) { return ((float)a + (float)(b - a) * t) / POS_ONE; }
+
+static Place place(const Session *s, uint32_t index, float alpha, int32_t cursor_x, int32_t cursor_y) {
+    const Paper *now = &s->desk.papers[index], *old = now;
+    if (s->desk.held == (int32_t)index && !s->paused) {      // the held paper follows the newest cursor, not the last tick
+        float x = (float)(cursor_x + s->desk.grab_x) / POS_ONE, y = (float)(cursor_y + s->desk.grab_y) / POS_ONE;
+        x = x < 0 ? 0 : x > CANVAS_W ? CANVAS_W : x;
+        y = y < 0 ? 0 : y > CANVAS_H ? CANVAS_H : y;
+        return (Place){x, y, now->angle};
+    }
+    for (uint32_t i = 0; i < s->before_count; i++)
+        if (s->before[i].id == now->id) old = &s->before[i];
+    int32_t turned = (int16_t)(now->angle - old->angle);
+    return (Place){between(old->x, now->x, alpha), between(old->y, now->y, alpha), (uint16_t)(old->angle + (int32_t)((float)turned * alpha))};
+}
+
+void session_draw(Session *s, float alpha, PlatView view, int width, int height, int16_t cursor_x, int16_t cursor_y,
+                  DrawList *desk, DrawList *lens) {
+    draw_list_clear(desk);
+    draw_list_clear(lens);
+    s->command_count = s->command_bytes = 0;
+    if (s->has_scripts && !s->paused && !script_draw(s->script)) {
+        session_set_error(s, script_error(s->script));
+        s->paused = true;
+    }
+
+    float cx = to_px((float)cursor_x / POS_ONE, view.scale, view.x), cy = to_px((float)cursor_y / POS_ONE, view.scale, view.y);
+    float w = (float)width, h = (float)height;
+    Target targets[2] = {{desk, view, w * 0.5f, h * 0.5f, half_diagonal(w, h), 0, TEXT_AUTO}};
+    uint32_t target_count = 1;
+    if (s->desk.lens_on) {
+        float zoom = (float)s->desk.lens_zoom_8_8 / 256, r = LENS_WIDTH * 0.5f * view.scale;
+        PlatView near = {view.scale * zoom, cx + (view.x - cx) * zoom, cy + (view.y - cy) * zoom};   // the cursor stays where it is
+        uint16_t circle = draw_clip(lens, 0, cx - r, cy - r, 2 * r, 2 * r, r, 0);
+        targets[target_count++] = (Target){lens, near, cx, cy, r, circle, TEXT_OUTLINE};
+        draw_depth(desk, DEPTH_LENS_SHADE);
+        Inst *shade = draw_inst(desk, K_SHADOW, 0, 0, cx - r, cy - r + 14 * view.scale, 2 * r, 2 * r, SHADE);
+        shade->radius = r;
+        shade->param = 26 * view.scale;
+    }
+
+    for (uint32_t k = 0; k < target_count; k++) {
+        const Target *t = &targets[k];
+        if (k == 0) draw_desk(s, t, w * 0.5f, h * 0.5f);
+        else draw_desk(s, t, t->reach, t->reach);
+        for (uint32_t i = 0; i < s->desk.paper_count; i++) {
+            Place at = place(s, i, alpha, cursor_x, cursor_y);
+            draw_paper(s, t, &s->desk.papers[i], &at, s->desk.held == (int32_t)i);
+        }
+    }
+
+    if (s->desk.lens_on) {
+        const Target *t = &targets[1];
+        draw_depth(lens, DEPTH_TOOL);
+        Inst *ring = draw_inst(lens, K_RECT, 0, 0, cx - t->reach, cy - t->reach, 2 * t->reach, 2 * t->reach, RGBA(255, 255, 255, 0));
+        ring->radius = t->reach;
+        ring->param = 9 * view.scale;
+        ring->border = BRASS;
+    }
+    if (s->desk.held < 0 && !s->desk.lens_on && !s->paused) draw_tool(s, &targets[0], cx, cy);
+    if (s->error[0]) draw_error(s, &targets[0]);
+    draw_list_finish(desk);
+    draw_list_finish(lens);
+}

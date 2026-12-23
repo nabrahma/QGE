@@ -52,10 +52,6 @@ list(FILTER test_src INCLUDE REGEX "_test\\.c$")
 list(FILTER fuzz_src INCLUDE REGEX "_fuzz\\.c$")
 list(FILTER bench_src INCLUDE REGEX "_bench\\.c$")
 
-if(NOT EXISTS ${CMAKE_SOURCE_DIR}/src/platform/platform.c)   # until M3 is merged; then delete the stand-in
-  list(APPEND engine_src tests/standin_platform.c)
-endif()
-
 add_library(qge_engine STATIC ${engine_src})
 target_include_directories(qge_engine PUBLIC src)
 if(NOT WIN32)
@@ -87,6 +83,9 @@ add_executable(engine_tests tests/main.c ${test_src} ${cross_test_src})
 target_link_libraries(engine_tests PRIVATE qge_engine)
 target_compile_definitions(engine_tests PRIVATE "QGE_BUILD=\"${CMAKE_BINARY_DIR}\"")   # where tests find shaders and leave images
 file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/images ${CMAKE_BINARY_DIR}/reload)
+
+add_executable(shots tests/shots.c)   # pictures of the game for people, ./check slice
+target_link_libraries(shots PRIVATE qge_engine)
 
 if(bench_src)
   add_executable(engine_bench tests/main.c ${bench_src})
@@ -120,7 +119,8 @@ if(GLSLC)
   add_custom_target(shaders ALL DEPENDS ${shaders})
 endif()
 
-# C++ is only for tools that run while building. They are always optimised and never sanitised, because every build cooks the font.
+# The cook tool, the only C++ (PRD section 2). Every build cooks assets/ into its own assets folder, so the tools are always
+# optimised and never sanitised.
 if(QGE_MSDFGEN)
   string(REGEX REPLACE "clang([^/]*)$" "clang++\\1" cxx "${CMAKE_C_COMPILER}")
   string(REGEX REPLACE "gcc([^/]*)$" "g++\\1" cxx "${cxx}")
@@ -136,20 +136,25 @@ if(QGE_MSDFGEN)
   target_compile_definitions(msdfgen PUBLIC MSDFGEN_PUBLIC=)
   target_compile_options(msdfgen PRIVATE -w -fno-sanitize=all)
 
-  add_executable(cook_font tools/cook/check/cook_font.cpp tools/cook/font.cpp src/base/base.c)
-  target_include_directories(cook_font PRIVATE src)
-  target_include_directories(cook_font SYSTEM PRIVATE third_party)
-  target_link_libraries(cook_font PRIVATE msdfgen)
-  target_compile_options(cook_font PRIVATE -fno-sanitize=all)
-  target_link_options(cook_font PRIVATE -fno-sanitize=all)
+  add_executable(cook tools/cook/main.cpp tools/cook/font.cpp tools/cook/image.cpp tools/cook/sound.cpp src/base/base.c src/assets/blob.c)
+  add_executable(cook_font EXCLUDE_FROM_ALL tools/cook/check/cook_font.cpp tools/cook/font.cpp src/base/base.c)   # makes tests/corpus/font_fuzz
+  foreach(tool cook cook_font)
+    target_include_directories(${tool} PRIVATE src)
+    target_include_directories(${tool} SYSTEM PRIVATE third_party)
+    target_link_libraries(${tool} PRIVATE msdfgen)
+    target_compile_options(${tool} PRIVATE -fno-sanitize=all)
+    target_link_options(${tool} PRIVATE -fno-sanitize=all)
+  endforeach()
 
-  set(font ${CMAKE_BINARY_DIR}/noto-sans.qgeb)
-  add_custom_command(OUTPUT ${font} DEPENDS cook_font assets/fonts/noto-sans.ttf VERBATIM
-    COMMAND cook_font ${CMAKE_SOURCE_DIR}/assets/fonts/noto-sans.ttf ${font})
-  add_custom_target(font ALL DEPENDS ${font})
-  add_dependencies(engine_tests font)
+  file(GLOB_RECURSE asset_src CONFIGURE_DEPENDS assets/*)
+  set(cooked ${CMAKE_BINARY_DIR}/assets/cooked.stamp)
+  add_custom_command(OUTPUT ${cooked} DEPENDS cook ${asset_src} VERBATIM
+    COMMAND cook ${CMAKE_SOURCE_DIR}/assets ${CMAKE_BINARY_DIR}/assets
+    COMMAND ${CMAKE_COMMAND} -E touch ${cooked})
+  add_custom_target(assets ALL DEPENDS ${cooked})
+  add_dependencies(engine_tests assets)
   target_include_directories(engine_tests SYSTEM PRIVATE third_party/stb)
-  target_compile_definitions(engine_tests PRIVATE "QGE_TEST_FONT=\"${font}\"" "QGE_SOURCE=\"${CMAKE_SOURCE_DIR}\"")
+  target_compile_definitions(engine_tests PRIVATE "QGE_TEST_FONT=\"${CMAKE_BINARY_DIR}/assets/fonts/noto-sans.blob\"" "QGE_SOURCE=\"${CMAKE_SOURCE_DIR}\"")
 
   if(NOT QGE_SANITIZE)   # ./check text
     add_executable(font_check tools/cook/check/font_check.cpp)
@@ -165,37 +170,4 @@ if(QGE_FUZZ)
     target_link_libraries(${name} PRIVATE qge_engine)
     target_link_options(${name} PRIVATE -fsanitize=fuzzer)
   endforeach()
-endif()
-
-# The cook tool, the only C++ (PRD section 2): ./check cook builds and runs it. It is not part of the engine.
-if(QGE_MSDFGEN)
-  if(NOT CMAKE_CXX_COMPILER)   # the C++ compiler that sits beside the C compiler
-    get_filename_component(cxx_folder ${CMAKE_C_COMPILER} DIRECTORY)
-    get_filename_component(cxx_name ${CMAKE_C_COMPILER} NAME)
-    string(REPLACE "clang" "clang++" cxx_name "${cxx_name}")
-    string(REPLACE "gcc" "g++" cxx_name "${cxx_name}")
-    if(EXISTS "${cxx_folder}/${cxx_name}")
-      set(CMAKE_CXX_COMPILER "${cxx_folder}/${cxx_name}")
-    endif()
-  endif()
-  include(CheckLanguage)
-  check_language(CXX)
-  if(CMAKE_CXX_COMPILER)
-    set(CMAKE_CXX_FLAGS_RELWITHDEBINFO "${QGE_OPTIMIZE} -g")
-    enable_language(CXX)
-    file(GLOB msdfgen_src ${QGE_MSDFGEN}/core/*.cpp)
-    add_library(msdfgen_core STATIC EXCLUDE_FROM_ALL ${msdfgen_src})
-    target_compile_definitions(msdfgen_core PUBLIC MSDFGEN_PUBLIC=)
-    target_compile_features(msdfgen_core PUBLIC cxx_std_17)
-    target_compile_options(msdfgen_core PRIVATE -w)
-    if(EXISTS ${CMAKE_SOURCE_DIR}/tools/cook/font.cpp)
-      set(cook_font tools/cook/font.cpp)
-    else()
-      set(cook_font tools/cook/font_stub.cpp)
-    endif()
-    add_executable(cook EXCLUDE_FROM_ALL tools/cook/main.cpp tools/cook/image.cpp tools/cook/sound.cpp ${cook_font} src/base/base.c src/assets/blob.c)
-    target_include_directories(cook PRIVATE src)
-    target_include_directories(cook SYSTEM PRIVATE third_party ${QGE_MSDFGEN})
-    target_link_libraries(cook PRIVATE msdfgen_core)
-  endif()
 endif()

@@ -17,6 +17,7 @@ static void draw_text(void *ctx, const char *text, int32_t x, int32_t y, int32_t
 static void draw_rect(void *ctx, int32_t x, int32_t y, int32_t w, int32_t h, uint32_t rgba) { (void)ctx; (void)x; (void)y; (void)w; (void)h; (void)rgba; }
 
 TEST(script_reload_after_saving_a_file) {
+    CHECK(plat_init(PLAT_NULL, "test", 1, 1, true));                 // the file thread
     bool full = test_option("script_full", 0) != 0;
     static char texts[SCRIPT_MAX_FILES][FILE_CAP], names[SCRIPT_MAX_FILES][SCRIPT_NAME_MAX + 1], paths[SCRIPT_MAX_FILES][160], changed_text[FILE_CAP + 256];
     static uint8_t arena_memory[1024 * 1024];
@@ -103,4 +104,5 @@ TEST(script_reload_after_saving_a_file) {
     free(memory);
     free(original);
     for (uint32_t i = 0; i < count; i++) remove(paths[i]);
+    plat_shutdown();
 }

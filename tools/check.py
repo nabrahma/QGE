@@ -210,7 +210,7 @@ def build(folder, compiler, *options):
         options += (f"-DQGE_LUA={dependency('lua').as_posix()}",)
     if (ROOT / "src/platform").exists():
         options += (f"-DQGE_SDL={sdl().as_posix()}",)
-    if folder == BUILD and (ROOT / "tools/cook").exists():  # the cook tool is built there and nowhere else
+    if (ROOT / "tools/cook").exists():
         options += (f"-DQGE_MSDFGEN={dependency('msdfgen').as_posix()}",)
     settings = json.dumps([str(ROOT), str(compiler), cmake, ninja, options])
     stamp = folder / "check-settings.json"
@@ -321,7 +321,7 @@ def sanitizers():
 def text():
     """Compares every glyph of the shipping font with its exact shape, from small print to the lens."""
     build(BUILD, need(CLANG_NAMES, 18))
-    print(run([BUILD / ("font_check" + EXE), ROOT / "assets/fonts/noto-sans.ttf", BUILD / "noto-sans.qgeb"],
+    print(run([BUILD / ("font_check" + EXE), ROOT / "assets/fonts/noto-sans.ttf", BUILD / "assets/fonts/noto-sans.blob"],
               "too many wrong edge pixels in the font").rstrip())
 
 
@@ -403,7 +403,6 @@ def script():
 
 def cook_tool():
     build(BUILD, need(CLANG_NAMES, 18))
-    run([need(["cmake"]), "--build", BUILD, "--target", "cook"], "building the cook tool failed: it needs the C++ compiler that belongs to clang")
     return BUILD / ("cook" + EXE)
 
 

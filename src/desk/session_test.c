@@ -1,0 +1,319 @@
+// The desk and the real game in game/ together, played by a small robot with a mouse.
+#include "base/test.h"
+#include "desk/desk.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+enum { FILES = 3, FILE_CAP = 32 * 1024, SAVE_BUFFER = 512 * 1024 };
+static const char *const NAMES[FILES] = {"docs.lua", "main.lua", "shift_data.lua"};
+static char text[FILES][FILE_CAP];
+static ScriptFile files[FILES];
+
+// session_create wants 16-byte alignment, which malloc gives on every system we build for.
+static void *aligned_block(size_t bytes) { return malloc(bytes); }
+static void free_block(void *p) { free(p); }
+
+static void read_game(void) {
+    for (int i = 0; i < FILES; i++) {
+        char path[100];
+        snprintf(path, sizeof path, "game/%s", NAMES[i]);
+        FILE *f = fopen(path, "rb");
+        CHECK(f != NULL);
+        files[i] = (ScriptFile){NAMES[i], text[i], f ? fread(text[i], 1, FILE_CAP, f) : 0};
+        if (f) fclose(f);
+    }
+}
+static Session *open_game(uint64_t seed) {
+    Session *s = session_create(aligned_block(session_bytes()), session_bytes(), 0, NULL);
+    CHECK(s && session_load_scripts(s, files, FILES));
+    CHECK(session_start(s, seed));
+    if (session_error(s)[0]) printf("  %s\n", session_error(s));
+    return s;
+}
+static void close_game(Session *s) {
+    session_destroy(s);
+    free_block(s);
+}
+static bool one_script(Session *s, const char *code) {
+    ScriptFile f = {"main.lua", code, strlen(code)};
+    return session_load_scripts(s, &f, 1);
+}
+
+// ---- the robot ----
+typedef struct {
+    Pcg32    r;
+    uint32_t tick;
+    int      x, y, to_x, to_y, ticks;       // whole canvas units
+    uint16_t keys;
+    uint32_t held, then, wait;              // buttons now, buttons on arrival, pause after that
+    int      wheel;
+} Robot;
+
+static void robot_go(Robot *b, int x, int y, int ticks, uint32_t then, int wait) {
+    b->to_x = x < 0 ? 0 : x > 1919 ? 1919 : x;
+    b->to_y = y < 0 ? 0 : y > 1079 ? 1079 : y;
+    b->ticks = ticks;
+    b->then = then;
+    b->wait = (uint32_t)wait;
+}
+
+static InputFrame robot_move(Robot *b) {
+    if (b->ticks > 0) {
+        b->x += (b->to_x - b->x) / b->ticks;
+        b->y += (b->to_y - b->y) / b->ticks;
+        if (--b->ticks == 0) b->held |= b->then;
+    } else if (b->wait > 0) {
+        b->wait--;
+        b->held &= ~(uint32_t)BUTTON_RIGHT;
+    }
+    InputFrame in = {.tick = b->tick++, .cursor_x = (int16_t)(b->x * 16 + b->tick % 16), .cursor_y = (int16_t)(b->y * 16),
+                     .buttons = input_buttons(b->held, b->wheel), .keys = b->keys};
+    b->wheel = 0;
+    return in;
+}
+static bool robot_idle(const Robot *b) { return b->ticks == 0 && b->wait == 0; }
+
+// A point of a document, in canvas units, wherever its paper lies now.
+static bool find_point(const Session *s, const char *doc, int x, int y, int w, int h, int *cx, int *cy) {
+    const DeskState *d = session_desk(s);
+    for (uint32_t i = 0; i < d->paper_count; i++) {
+        const Paper *p = &d->papers[i];
+        if (p->doc != hash_name(doc) || p->slide_ticks) continue;
+        int64_t dx = x - w / 2, dy = y - h / 2, sine = sin_q15(p->angle), cosine = cos_q15(p->angle);
+        *cx = p->x / 16 + (int)((dx * cosine - dy * sine) / 32768);
+        *cy = p->y / 16 + (int)((dx * sine + dy * cosine) / 32768);
+        return true;
+    }
+    return false;
+}
+
+static void robot_answer(Robot *b, const Session *s, int row) {   // 0 = refuse, as in shift_data.lua
+    int x, y;
+    b->held = 0;
+    b->keys = row ? KEY_CONNECT : KEY_REFUSE;
+    if (row ? find_point(s, "directory", 200, 60 + row * 70, 880, 980, &x, &y) : find_point(s, "slip", 310, 220, 620, 300, &x, &y))
+        robot_go(b, x, y, 20, BUTTON_RIGHT, 3);
+}
+
+// Something a player might do between two calls.
+static void robot_fidget(Robot *b, const Session *s) {
+    const DeskState *d = session_desk(s);
+    b->keys = 0;
+    b->held &= BUTTON_LEFT;
+    int x = 100 + (int)pcg32_below(&b->r, 1720), y = 100 + (int)pcg32_below(&b->r, 880), ticks = 10 + (int)pcg32_below(&b->r, 80);
+    switch (pcg32_below(&b->r, 8)) {
+    case 0: case 1:                                                // pick a paper up
+        if (d->paper_count && !b->held) {
+            const Paper *p = &d->papers[pcg32_below(&b->r, d->paper_count)];
+            robot_go(b, p->x / 16 + (int)pcg32_below(&b->r, 200) - 100, p->y / 16 + (int)pcg32_below(&b->r, 100) - 50, ticks, BUTTON_LEFT, 5);
+        }
+        break;
+    case 2: robot_go(b, x, y, ticks, 0, 5); break;                 // carry it somewhere, or just look around
+    case 3: b->held = 0; b->wait = 40; break;                      // let go and think
+    case 4: b->wheel = (int)pcg32_below(&b->r, 5) - 2; b->wait = 3; break;
+    case 5: b->keys = KEY_LENS; b->wheel = (int)pcg32_below(&b->r, 9) - 4; robot_go(b, x, y, ticks, 0, 60); break;
+    case 6: b->keys = pcg32_below(&b->r, 2) ? KEY_CONNECT : KEY_REFUSE; b->wait = 10; break;
+    default:                                                       // ink on the bare desk or on nothing that matters
+        if (!b->held && find_point(s, "directory", 440, 20, 880, 980, &x, &y)) robot_go(b, x, y, ticks, BUTTON_RIGHT, 10);
+    }
+}
+
+// The whole session: fidgeting, and an answer every `pace` ticks. Row 7 is always a wrong answer.
+static InputFrame robot_play(Robot *b, const Session *s, uint32_t pace) {
+    if (robot_idle(b)) {
+        b->held &= ~(uint32_t)BUTTON_RIGHT;
+        if (b->tick % pace > pace - 200) robot_answer(b, s, pcg32_below(&b->r, 3) ? (int)pcg32_below(&b->r, 13) : 7);
+        else robot_fidget(b, s);
+    }
+    return robot_move(b);
+}
+
+// ---- tests ----
+static const int RIGHT_ANSWERS[6] = {1, 4, 2, 12, 0, 3};           // `want` in game/shift_data.lua
+
+static uint64_t play_shift(Session *s, const int *answers, bool save_and_load) {
+    static uint8_t bytes[SAVE_BUFFER];
+    SimRules rules = session_rules(s);
+    Robot b = {.x = 900, .y = 500};
+    for (int call = 0; call < 6; call++) {
+        for (int i = 0; i < 40; i++) {                             // the slip slides in
+            InputFrame in = robot_move(&b);
+            CHECK(rules.step(s, &in));
+        }
+        CHECK_EQ(session_desk(s)->paper_count, 2);
+        robot_answer(&b, s, answers[call]);
+        uint32_t decided = 0;
+        while (!robot_idle(&b)) {
+            InputFrame in = robot_move(&b);
+            CHECK(rules.step(s, &in));
+            if (!decided && session_desk(s)->papers[1].slide_ticks > 0) decided = session_desk(s)->tick;
+        }
+        CHECK(decided > 0);                                        // the slip leaves at once, as the sign that it counted
+        robot_answer(&b, s, 5);                                    // a decision during the slide-away
+        for (int i = 0; i < 88; i++) {
+            InputFrame in = robot_move(&b);
+            CHECK(rules.step(s, &in));
+            // main.lua waits 90 ticks, the one of the stamp included. Then the next slip replaces this one, except after the last call.
+            CHECK_EQ(session_desk(s)->paper_count, call == 5 && session_desk(s)->tick - decided >= 89 ? 1 : 2);
+        }
+        CHECK_EQ(session_desk(s)->papers[session_desk(s)->paper_count - 1].id, call == 5 ? 1 : call + 3);   // it is a new slip
+        if (save_and_load) {
+            uint64_t before = sim_hash(&rules);
+            size_t n = rules.save(s, bytes, sizeof bytes);
+            CHECK(n && session_load_scripts(s, files, FILES) && rules.load(s, bytes, n));
+            CHECK(sim_hash(&rules) == before);
+        }
+    }
+    return sim_hash(&rules);
+}
+
+static DrawList desk_list, lens_list;
+static bool drawn(Session *s, const char *want) {                  // did the script's on_draw write this?
+    static bool ready;
+    static uint8_t memory[16 * 1024 * 1024];
+    static Arena arena;
+    if (!ready) {
+        arena = arena_make(memory, sizeof memory);
+        CHECK(draw_list_init(&desk_list, &arena, 16384, 1024, 256) && draw_list_init(&lens_list, &arena, 16384, 1024, 256));
+        ready = true;
+    }
+    session_draw(s, 1, plat_view(1920, 1080), 1920, 1080, 0, 0, &desk_list, &lens_list);
+    CHECK_EQ(session_error(s)[0], 0);
+    return session_drew_text(s, want);
+}
+
+TEST(desk_session_plays_a_whole_shift) {
+    read_game();
+    Session *s = open_game(1);
+    CHECK(!drawn(s, "END OF SHIFT"));
+    play_shift(s, RIGHT_ANSWERS, false);
+    CHECK(drawn(s, "END OF SHIFT") && drawn(s, "Call 6: Tom Reyes 270") && !drawn(s, "should be"));
+    uint32_t sounds[SIM_MAX_SECTIONS];
+    CHECK_EQ(session_take_sounds(s, sounds, 8), 6);
+    CHECK_EQ(sounds[0], hash_name("ring"));
+    close_game(s);
+
+    static const int wrong[6] = {1, 5, 2, 12, 7, 3};
+    s = open_game(1);
+    play_shift(s, wrong, false);
+    CHECK(drawn(s, "Call 2: Dr. H. Marr 332   should be Ilse Marr 331"));
+    CHECK(drawn(s, "Call 5: June Okafor 428   should be refused"));
+    CHECK(!drawn(s, "Call 1: Ada Finch 114   should be"));
+    close_game(s);
+}
+
+TEST(desk_session_save_reload_load_changes_nothing) {
+    read_game();
+    Session *a = open_game(5), *b = open_game(5);
+    CHECK(play_shift(a, RIGHT_ANSWERS, false) == play_shift(b, RIGHT_ANSWERS, true));
+    close_game(a);
+    close_game(b);
+}
+
+#define GAME(start, stamp, tick)                                                                                                    \
+    "local g = { docs = { page = { w = 400, h = 300, items = { { region = 'all', value = 7, x = 0, y = 0, w = 400, h = 300 } } } } } " \
+    "function g.new_state() return { n = 0 } end function g.on_start(state) " start " end function g.on_stamp(state, stamp) " stamp   \
+    " end function g.on_tick(state, input) " tick " end function g.on_draw(state) end return g"
+
+TEST(desk_session_undoes_a_failed_tick) {
+    Session *s = session_create(aligned_block(session_bytes()), session_bytes(), 0, NULL);
+    CHECK(one_script(s, GAME("qge.add_paper('page', 960, 540)", "",
+                             "state.n = state.n + 1 if state.n == 5 then qge.add_paper('page', 1, 1) qge.play('ring') qge.random(9) local x = nil; x.y = 1 end")));
+    CHECK(session_start(s, 1));
+    SimRules rules = session_rules(s);
+    InputFrame in = {.cursor_x = 960 * 16, .cursor_y = 540 * 16};
+    for (int i = 0; i < 4; i++) CHECK(rules.step(s, &in));
+    uint64_t before = sim_hash(&rules);
+    in.buttons = BUTTON_LEFT | BUTTON_RIGHT;
+    CHECK(!rules.step(s, &in));
+    CHECK(session_paused(s) && strstr(session_error(s), "main.lua:1:") && strstr(session_error(s), "nil"));
+    CHECK(sim_hash(&rules) == before);                             // no second paper, no stamp, nothing held, same random numbers
+    uint32_t sound;
+    CHECK_EQ(session_take_sounds(s, &sound, 1), 0);
+    CHECK(!rules.step(s, &in));                                    // it stays paused
+    CHECK(!one_script(s, "return 5") && session_paused(s));        // also after a bad fix
+    CHECK(one_script(s, GAME("", "state.hit = stamp.value", "state.n = state.n + 1")));
+    CHECK(!session_paused(s) && !session_error(s)[0]);
+    CHECK(sim_hash(&rules) == before);
+    CHECK(rules.step(s, &in));
+    CHECK_EQ(session_desk(s)->stamp_count, 1);
+    close_game(s);
+}
+
+TEST(desk_session_reports_what_the_desk_refused) {
+    Session *s = session_create(aligned_block(session_bytes()), session_bytes(), 0, NULL);
+    CHECK(one_script(s, GAME("qge.add_paper('letter', 1, 1)", "", "")));
+    CHECK(!session_start(s, 1));
+    CHECK(strstr(session_error(s), "main.lua:1:") && strstr(session_error(s), "no document with this name"));
+    close_game(s);
+}
+
+TEST(desk_session_load_is_all_or_nothing) {
+    static uint8_t a[SAVE_BUFFER], b[SAVE_BUFFER];
+    read_game();
+    Session *s = open_game(3);
+    SimRules rules = session_rules(s);
+    Robot bot = {.x = 500, .y = 500};
+    pcg32_seed(&bot.r, 1, 1);
+    for (int i = 0; i < 2000; i++) {
+        InputFrame in = robot_play(&bot, s, 700);
+        CHECK(rules.step(s, &in));
+    }
+    size_t n = rules.save(s, a, sizeof a);
+    uint64_t hash = sim_hash(&rules);
+    CHECK(n > 8);
+    for (size_t i = 0; i < n; i++) CHECK(!rules.load(s, a, i));
+    CHECK(sim_hash(&rules) == hash);
+    uint32_t accepted = 0;
+    for (int i = 0; i < 3000; i++) {
+        memcpy(b, a, n);
+        b[pcg32_below(&bot.r, (uint32_t)n)] ^= (uint8_t)(1u << pcg32_below(&bot.r, 8));
+        if (!rules.load(s, b, n)) continue;
+        accepted++;
+        InputFrame in = robot_play(&bot, s, 700);
+        if (!rules.step(s, &in)) CHECK(session_paused(s));         // a changed phase name may confuse the game, never the engine
+        CHECK(rules.load(s, a, n));
+    }
+    CHECK(accepted < 3000);
+    CHECK(sim_hash(&rules) == hash);
+    close_game(s);
+}
+
+// `engine_tests --filter=desk_session_recording --ticks=108000 --write=1` makes the 30-minute session for ./check slice.
+TEST(desk_session_recording_replays) {
+    uint32_t ticks = (uint32_t)test_option("ticks", 6000), pace = ticks / 7;
+    size_t cap = 64 + SAVE_BUFFER + (size_t)ticks * 32;
+    uint8_t *file = malloc(cap);
+    read_game();
+    Session *s = open_game(77), *again = open_game(1);
+    SimRules rules = session_rules(s), other = session_rules(again);
+    Robot bot = {.x = 500, .y = 500};
+    pcg32_seed(&bot.r, 7, 7);
+    ReplayWriter w;
+    replay_begin(&w, file, cap);
+    CHECK(replay_segment(&w, &rules, 77));
+    for (uint32_t i = 0; i < ticks; i++) {
+        InputFrame in = robot_play(&bot, s, pace);
+        CHECK(rules.step(s, &in));
+        CHECK(replay_tick(&w, &rules, &in));
+    }
+    size_t n = replay_end(&w, &rules);
+    CHECK(n > 0);
+    CHECK(session_desk(s)->stamp_count > 0);
+    ReplayResult r = replay_verify(file, n, &other);
+    CHECK(r.ok && r.ticks == ticks);
+    if (!r.ok) printf("  %s\n", r.message);
+    CHECK(drawn(s, "END OF SHIFT"));                               // six calls were answered on the way
+    test_digest("desk_session_recording", sim_hash(&rules));
+    if (test_option("write", 0)) {
+        FILE *f = fopen("build/recorded.replay", "wb");
+        CHECK(f && fwrite(file, 1, n, f) == n);
+        if (f) fclose(f);
+    }
+    CHECK(one_script(again, GAME("", "", "state.n = 1")));
+    CHECK(!replay_verify(file, n, &other).ok);                     // other rules do not give the same game
+    free(file);
+    close_game(s);
+    close_game(again);
+}

@@ -142,6 +142,7 @@ static int32_t sound_frames(Handle h) {
 }
 
 TEST(assets_swap_when_a_file_changes) {
+    CHECK(plat_init(PLAT_NULL, "test", 1, 1, true));                 // the file thread
     static uint8_t memory[1024 * 1024], blob[160 * 1024];
     Arena level = arena_make(memory, sizeof memory);
     char ring[64], ring_path[96];
@@ -209,10 +210,12 @@ TEST(assets_swap_when_a_file_changes) {
     static uint8_t little[1024];
     Arena small = arena_make(little, sizeof little);
     CHECK(!assets_init(&small, "build"));
+    plat_shutdown();
 }
 
 // Writes files in every way and order. After each round the watcher must know what a full rescan finds.
 TEST(assets_watcher_matches_rescan) {
+    CHECK(plat_init(PLAT_NULL, "test", 1, 1, true));                 // the file thread
     bool full = test_option("assets_full", 0) != 0;
     enum { FILES = 100, BYTES = 40 };
     uint32_t rounds = full ? 100 : 5, writes = full ? 100 : 50;
@@ -274,10 +277,12 @@ TEST(assets_watcher_matches_rescan) {
     CHECK(reports > rounds * 10);
     if (full) printf("  %u writes to %d files, %u changes reported, %u missed, %u false\n", rounds * writes, FILES, reports, wrong, false_reports);
     for (int i = 0; i < FILES; i++) remove(paths[i]);
+    plat_shutdown();
 }
 
 // Two writes of the same size within one step of the file system's clock leave the same size and time.
 TEST(assets_watcher_sees_a_quick_second_write) {
+    CHECK(plat_init(PLAT_NULL, "test", 1, 1, true));                 // the file thread
     static uint8_t memory[256 * 1024];
     Arena level = arena_make(memory, sizeof memory);
     Watcher *w = watcher_create(&level, 1);
@@ -306,6 +311,7 @@ TEST(assets_watcher_sees_a_quick_second_write) {
     }
     CHECK_EQ(missed, 0);
     remove(path);
+    plat_shutdown();
 }
 
 // ./check cook runs this on the real build/assets.

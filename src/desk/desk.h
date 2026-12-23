@@ -82,4 +82,8 @@ uint32_t     session_take_sounds(Session *s, uint32_t *names, uint32_t cap);   /
 // canvas units, so the held paper and the tool never lag behind the mouse.
 void         session_draw(Session *s, float alpha, PlatView view, int width, int height, int16_t cursor_x, int16_t cursor_y,
                           DrawList *desk, DrawList *lens);
+
+bool         session_drew_text(const Session *s, const char *part);          // tests: did on_draw write this in the last frame?
+
+int app_main(int argc, char **argv);        // the whole program, see app.h
 #endif
