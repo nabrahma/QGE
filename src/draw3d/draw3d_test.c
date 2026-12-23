@@ -169,9 +169,9 @@ TEST(draw3d_shadow_stands_still) {
 }
 
 // ---- models ----
-static size_t figure_blob(uint8_t **blob) {
+static size_t figure_blob(uint8_t **blob, const Outfit *o) {
     Maker *m = maker_new();
-    figure_make(m, &HERO_OUTFIT);
+    figure_make(m, o);
     const size_t bytes = maker_blob(m, blob);
     free(m);
     return bytes;
@@ -192,7 +192,7 @@ static size_t box_blob(uint8_t **blob, float size, uint32_t image_side) {       
 TEST(draw3d_refuses_damaged_models) {
     CHECK(open_with(GPU_NULL, &SMALL));
     uint8_t *good, *bad;
-    const size_t bytes = figure_blob(&good);
+    const size_t bytes = figure_blob(&good, &HERO_OUTFIT);
     bad = malloc(bytes);
     CHECK(model_check(good, bytes) == NULL);
     for (size_t cut = 0; cut < bytes; cut += 4 + cut / 16) CHECK(model_check(good, cut) != NULL);
@@ -1103,6 +1103,7 @@ TEST(draw3d_gpu_bad_numbers_stay_where_they_are) {
         const int changed = border_changes(empty, &darkest);
         if (changed || darkest < 60) printf("  case %d: %d border pixels changed, the darkest is %d\n", what, changed, darkest);
         CHECK(changed == 0 && darkest >= 60);
+        if (what == 0 || what == 2) CHECK(pixel(W / 2, H / 2)[1] > 100);      // the thing itself is lit as if it lay on the ground, and not black
         // Light ends at one brightness: more of it is the same picture, to the byte.
         if (what == 3 || what == 5 || what == 7) memcpy(most, pixels, PIXELS);
         if (what == 4 || what == 6 || what == 8) CHECK(memcmp(most, pixels, PIXELS) == 0);
@@ -1311,8 +1312,8 @@ TEST(draw3d_gpu_images_from_afar) {
 // A model that is replaced after it was added: the matrices in the list belong to the old one.
 TEST(draw3d_replaced_models_leave_the_list) {
     CHECK(open_with(GPU_NULL, &SMALL));
-    uint8_t *box, *figure;
-    const size_t box_bytes = box_blob(&box, 1, 0), figure_bytes = figure_blob(&figure);
+    uint8_t *other, *figure;                        // with as many joints, so that nothing but the check can notice
+    const size_t other_bytes = figure_blob(&other, &IMP_OUTFIT), figure_bytes = figure_blob(&figure, &HERO_OUTFIT);
     const Handle solid = draw3d_model(figure, figure_bytes), faded = draw3d_model(figure, figure_bytes);
     const Place3D here = place3d((const float[3]){0, 0, 0}, 0, NULL);
     Pose3D pose;
@@ -1321,7 +1322,7 @@ TEST(draw3d_replaced_models_leave_the_list) {
     for (int replaced = 0; replaced < 2; replaced++) {
         list3d_clear(&list);
         CHECK(add3d_model(&list, &(Model3D){.model = solid, .place = here, .pose = &pose}) && add3d_model(&list, &(Model3D){.model = faded, .place = here, .pose = &pose, .fade = 0.2f}));
-        if (replaced) CHECK(draw3d_model_replace(solid, box, box_bytes) && draw3d_model_replace(faded, box, box_bytes));
+        if (replaced) CHECK(draw3d_model_replace(solid, other, other_bytes) && draw3d_model_replace(faded, other, other_bytes));
         CHECK(list3d_hit(&list, (const float[3]){0, 0.8f, 5}, (const float[3]){0, 0, -1}, &hit) == !replaced);
         CHECK(gpu_begin(NULL, NULL));
         draw3d_upload(&(View3D){.list = &list, .target = target, .w = W, .h = H}, 1);
@@ -1329,6 +1330,6 @@ TEST(draw3d_replaced_models_leave_the_list) {
         gpu_end();
         CHECK((strstr(gpu_null_log(), "draw mesh") != NULL) == !replaced);
     }
-    free(box), free(figure);
+    free(other), free(figure);
     close_all();
 }
