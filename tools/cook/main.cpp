@@ -24,7 +24,7 @@ struct Kind {
     bool (*cook)(const Bytes &source, Cooked &out, std::string &error);
 };
 static const Kind KINDS[] = {
-    {"fonts", ".ttf", BLOB_FONT, 1, cook_font},
+    {"fonts", ".ttf", BLOB_FONT, 2, cook_font},
     {"images", ".png", BLOB_IMAGE, 1, cook_image},
     {"sounds", ".wav", BLOB_SOUND, 1, cook_sound},
 };

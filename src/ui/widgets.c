@@ -8,6 +8,7 @@
 // ---- buttons ----
 static bool button(Rect r, const char *label, uint32_t back, uint32_t hover, uint32_t text) {
     UiId id = ui_id(label);
+    ui_note(label, r);
     UiMouse m = ui_mouse(id, r);
     if (m.over) ui_set_cursor(UI_CURSOR_HAND);
     ui_fill(r, m.held && m.over ? ui_fade(hover, 0.7f) : m.over ? hover : back, 5);
@@ -17,7 +18,21 @@ static bool button(Rect r, const char *label, uint32_t back, uint32_t hover, uin
 bool ui_button(Rect r, const char *label) { return button(r, label, UI_RAISED, UI_HOVER, UI_TEXT); }
 bool ui_button_main(Rect r, const char *label) { return button(r, label, UI_ACCENT, UI_RGB(0xE9B758), UI_ON); }
 
+bool ui_button_icon(Rect r, const char *icon, const char *label, bool main) {
+    ui_note(label, r);
+    UiMouse m = ui_mouse(ui_id(label), r);
+    uint32_t back = main ? UI_ACCENT : UI_RAISED, hover = main ? UI_RGB(0xE9B758) : UI_HOVER, color = main ? UI_ON : UI_TEXT;
+    if (m.over) ui_set_cursor(UI_CURSOR_HAND);
+    ui_fill(r, m.held && m.over ? ui_fade(hover, 0.7f) : m.over ? hover : back, 5);
+    Rect inside = ui_middle(r, fminf(ui_width(FONT_TEXT, UI_SIZE, label) + 23, r.w - 8), r.h);
+    ui_icon(ui_cut_left(&inside, 16), icon, 15, color);
+    ui_cut_left(&inside, 6);
+    ui_text(inside, label, color, UI_LEFT);
+    return m.clicked;
+}
+
 bool ui_icon_button(Rect r, const char *icon, const char *tip, bool on) {
+    ui_note(tip, r);
     UiId id = ui_id(tip);
     UiMouse m = ui_mouse(id, r);
     if (on) ui_fill(r, UI_CHOSEN, 5);
@@ -28,6 +43,7 @@ bool ui_icon_button(Rect r, const char *icon, const char *tip, bool on) {
 }
 
 bool ui_tab(Rect r, const char *icon, const char *label, bool on) {
+    ui_note(label, r);
     UiMouse m = ui_mouse(ui_id(label), r);
     if (on) ui_fill(r, UI_RAISED, 6);
     else if (m.over) ui_fill(r, ui_fade(UI_HOVER, 0.5f), 6);
@@ -40,6 +56,7 @@ bool ui_tab(Rect r, const char *icon, const char *label, bool on) {
 }
 
 bool ui_check(Rect r, const char *label, bool *value) {
+    ui_note(label, r);
     UiMouse m = ui_mouse(ui_id(label), r);
     if (m.clicked) *value = !*value;
     Rect box = ui_middle(ui_cut_left(&r, 20), 15, 15);
@@ -137,6 +154,7 @@ static UiEdit field(Rect r, UiId id, char *text, uint32_t cap, const char *hint)
         return result;
     }
 
+    ui.focus_seen = true;
     uint32_t n = (uint32_t)strlen(text);
     if (ui.field.caret > n) ui.field.caret = n;
     if (ui.field.anchor > n) ui.field.anchor = n;
@@ -228,7 +246,10 @@ static UiEdit field(Rect r, UiId id, char *text, uint32_t cap, const char *hint)
     return changed ? UI_CHANGED : result;
 }
 
-UiEdit ui_field(Rect r, const char *name, char *text, uint32_t cap, const char *hint) { return field(r, ui_id(name), text, cap, hint); }
+UiEdit ui_field(Rect r, const char *name, char *text, uint32_t cap, const char *hint) {
+    ui_note(name, r);
+    return field(r, ui_id(name), text, cap, hint);
+}
 
 // ---- numbers ----
 static void write_number(char *out, size_t cap, float value) {
@@ -397,6 +418,7 @@ bool ui_colour(Rect r, const char *name, float rgb[3]) {
 UiRow ui_row(Rect r, const char *name, float indent, const char *icon, uint32_t icon_color, const char *label, bool chosen, int open) {
     UiId id = ui_id(name);
     UiRow row = {0};
+    ui_note(name, r);
     UiMouse m = ui_mouse(id, r);
     Rect inside = {r.x + 6 + indent, r.y, r.w - 10 - indent, r.h};
     if (chosen) ui_fill(r, UI_CHOSEN, 4);
@@ -478,6 +500,7 @@ bool ui_splitter(Rect bar, const char *name, bool upright, float *value, float s
 // ---- menus ----
 bool ui_item(Rect *r, const char *icon, const char *label, const char *keys, bool enabled) {
     Rect row = ui_cut_top(r, UI_ROW);
+    ui_note(label, row);
     UiMouse m = ui_mouse(ui_id(label), row);
     if (m.over && enabled) ui_fill(row, UI_HOVER, 4);
     Rect inside = {row.x + 6, row.y, row.w - 16, row.h};

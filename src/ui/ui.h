@@ -70,6 +70,7 @@ UiCursor ui_cursor(void);                                  // what the mouse sho
 bool     ui_wants_text(void);                              // a text field has the keyboard
 bool     ui_wants_keys(void);                              // the same, or a menu is open: shortcuts without Ctrl must wait
 bool     ui_busy(void);                                    // something is being dragged or is moving: draw the next frame soon
+float    ui_rest(void);                                    // for how many seconds nothing will change by itself: until the caret blinks, a tip appears
 // Takes a key if it was pressed and nobody else took it. mods must match exactly.
 bool     ui_key(uint16_t key, uint8_t mods);
 
@@ -113,6 +114,7 @@ void    ui_tip(UiId id, Rect r, const char *text);         // shown when the mou
 // ---- widgets ----
 bool ui_button(Rect r, const char *label);
 bool ui_button_main(Rect r, const char *label);            // the one most people want
+bool ui_button_icon(Rect r, const char *icon, const char *label, bool main);
 bool ui_icon_button(Rect r, const char *icon, const char *tip, bool on);
 bool ui_tab(Rect r, const char *icon, const char *label, bool on);
 bool ui_check(Rect r, const char *label, bool *value);     // these return true when they changed the value
@@ -125,6 +127,7 @@ UiEdit ui_field(Rect r, const char *name, char *text, uint32_t cap, const char *
 bool ui_number(Rect r, const char *name, const char *label, uint32_t label_color, float *value, float step, float low, float high, bool *steady);
 void ui_focus(const char *name);                           // gives a field the keyboard, with its text chosen
 bool ui_has_focus(const char *name);
+void ui_caret_to_end(void);                                // of the field that has just got the keyboard: nothing in it is chosen any more
 void ui_unfocus(void);
 void ui_header(Rect r, const char *label);                 // the title of a panel
 
@@ -136,6 +139,8 @@ Rect  ui_scroll(Rect view, const char *name, float content_h);
 void  ui_scroll_end(void);
 void  ui_scroll_to(const char *name, float y, float h);    // so that this part of the content can be seen
 bool  ui_splitter(Rect bar, const char *name, bool upright, float *value, float sign, float low, float high);   // drag to change *value
+
+bool  ui_find(const char *label, Rect *r);                 // where the widget with this label, tip or name was in this frame. For robots that test a program
 
 // ---- things on top: menus, lists of choices, dialogs ----
 void ui_open(const char *name, float x, float y);          // now; x, y is its top left corner, moved until it fits
@@ -165,7 +170,7 @@ typedef struct {
     uint32_t  version, saved_step;
     bool      never_saved, typing;                         // typing: letters that follow each other are one step
     float     scroll_x, scroll_y, wanted_column;
-    bool      show_caret;                                  // scroll there in the next frame
+    bool      show_caret, centre;                          // scroll there in the next frame; centre: so that it has room on both sides
 } TextDoc;
 bool     doc_init(TextDoc *d, Arena *a, uint32_t cap);
 bool     doc_set(TextDoc *d, const char *text, uint32_t length);                       // a file was loaded: no undo behind this
@@ -196,6 +201,6 @@ typedef struct {
     bool            lua;                                   // colours and completion
 } CodeStyle;
 bool code_view(Rect r, const char *name, TextDoc *d, const CodeStyle *style);          // true when the text changed
-bool code_jump(const char *name, TextDoc *d, uint32_t line);                           // to a line, and gives it the keyboard
+bool code_jump(const char *name, TextDoc *d, uint32_t line);                           // to a line, in the middle of the view, and gives it the keyboard
 void code_comment(TextDoc *d);                             // puts -- before the chosen lines, or takes it away
 #endif

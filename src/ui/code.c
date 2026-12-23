@@ -14,6 +14,12 @@ typedef struct { uint32_t from, to, color; } Token;
 
 static bool is_word(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || (c & 0x80); }
 static bool is_digit(char c) { return c >= '0' && c <= '9'; }
+static char small(char c) { return c >= 'A' && c <= 'Z' ? (char)(c + 32) : c; }
+static bool same_letters(const char *a, const char *b, uint32_t n) {     // capitals do not matter, as in doc_find
+    for (uint32_t i = 0; i < n; i++)
+        if (small(a[i]) != small(b[i])) return false;
+    return true;
+}
 
 static bool among(const char *list, const char *word, uint32_t n) {      // words with one space on each side
     for (const char *at = list; (at = strstr(at, " ")) != NULL && at[1]; at++)
@@ -299,7 +305,8 @@ static void typed(TextDoc *d, const char *text) {
 // ---- completion ----
 static struct {
     const TextDoc *doc;                                                  // NULL = closed
-    uint32_t from, version, chosen, count;
+    uint32_t from, version, chosen, count, first;                        // first: the line at the top
+    Rect rows;                                                           // where they are on the screen
     struct { const char *name, *detail, *help; uint32_t bytes; int score; } found[MAX_FOUND];
 } list;
 
@@ -393,12 +400,20 @@ static void take_offer(TextDoc *d) {
     uint32_t bytes = list.found[list.chosen].bytes;
     if (bytes > sizeof text - 3) return;
     memcpy(text, name, bytes);
-    bool call = detail && detail[0] == '(' && d->text[d->caret] != '(';
-    if (call) memcpy(text + bytes, "()", 2);
+    bool call = detail && detail[0] == '(' && d->text[d->caret] != '(', whole = false;
+    if (call) {
+        uint32_t start = list.from;                                      // after `function` the names of the arguments belong there too
+        while (start > 0 && (is_word(d->text[start - 1]) || d->text[start - 1] == '.' || d->text[start - 1] == ':')) start--;
+        const char *end = strchr(detail, ')');
+        uint32_t room = (uint32_t)sizeof text - bytes, n = end ? (uint32_t)(end + 1 - detail) : 0;
+        whole = start >= 9 && memcmp(d->text + start - 9, "function ", 9) == 0 && n && n < room;
+        memcpy(text + bytes, whole ? detail : "()", whole ? n : 2);
+        bytes += whole ? n : 2;
+    }
     doc_step(d);
     d->anchor = list.from;
-    put(d, text, bytes + (call ? 2 : 0));
-    if (call && detail[1] != ')') d->caret = d->anchor = d->caret - 1;
+    put(d, text, bytes);
+    if (call && !whole && detail[1] != ')') d->caret = d->anchor = d->caret - 1;
     doc_step(d);
     list.doc = NULL;
 }
@@ -614,10 +629,13 @@ static void draw_list(float x, float y, float line_h, const CodeStyle *style) {
     ClipEntry keep = ui.clips[ui.clip_count - 1];
     ui.clips[ui.clip_count - 1] = ui.clips[0];
     Rect r = {x, y + line_h + 2, w, h + help_h};
+    ui.next_cover = r;
     ui_shadow(r, 18);
     ui_fill(r, UI_PANEL, 6);
     ui_frame(r, UI_LINE, 6, 1);
     Rect inside = ui_inset(r, 4);
+    list.rows = inside;
+    list.first = first;
     for (uint32_t i = first; i < first + rows; i++) {
         Rect row = ui_cut_top(&inside, 24);
         if (i == list.chosen) ui_fill(row, UI_CHOSEN, 4);
@@ -714,7 +732,23 @@ bool code_view(Rect r, const char *name, TextDoc *d, const CodeStyle *style) {
         ui_blink();
     }
 
+    if (mine && list.doc == d && ui.mouse_layer < 0) {                   // the mouse is over the list of completions
+        uint32_t row = list.first + (uint32_t)fmaxf((ui_mouse_y() - list.rows.y) / 24, 0);
+        bool there = row < list.count && ui_mouse_y() < list.rows.y + (float)LIST_ROWS * 24;
+        float steps = 0;
+        for (uint32_t i = 0; i < ui.in.count; i++)
+            if (ui.in.events[i].kind == UI_WHEEL && ui_eat(&ui.in.events[i])) steps += ui.in.events[i].y;
+        if (steps > 0 && list.chosen > 0) list.chosen--;
+        if (steps < 0 && list.chosen + 1 < list.count) list.chosen++;
+        if (there && ui.pressed[1]) {
+            list.chosen = row;
+            take_offer(d);
+            ui.active = 0;
+        }
+    }
+
     // ---- the keyboard ----
+    if (mine) ui.focus_seen = true;
     if (mine) {
         for (uint32_t i = 0; i < ui.in.count; i++) {
             UiEvent *e = &ui.in.events[i];
@@ -747,7 +781,8 @@ bool code_view(Rect r, const char *name, TextDoc *d, const CodeStyle *style) {
         if (y + line_h > k->target + r.h - margin) k->target = y + line_h - r.h + margin;
         if (x < d->scroll_x) d->scroll_x = fmaxf(x - 40, 0);
         if (x > d->scroll_x + body.w - 40) d->scroll_x = x - body.w + 80;
-        d->show_caret = false;
+        if (d->centre && (y < k->now + margin || y + line_h > k->now + r.h - margin)) k->target = y - (r.h - line_h) * 0.4f;
+        d->show_caret = d->centre = false;
     }
     k->target = fminf(fmaxf(k->target, 0), most);
     if (fabsf(k->target - k->now) < 0.5f) k->now = k->target;
@@ -792,7 +827,7 @@ bool code_view(Rect r, const char *name, TextDoc *d, const CodeStyle *style) {
         if (same[0]) {
             uint32_t n = (uint32_t)strlen(same);
             for (uint32_t at = start; at + n <= end; at++)
-                if (memcmp(d->text + at, same, n) == 0)
+                if (style->find && *style->find ? same_letters(d->text + at, same, n) : memcmp(d->text + at, same, n) == 0)
                     ui_fill((Rect){x0 + (float)column_of(d, line, at) * advance, y + 2, (float)n * advance, line_h - 4}, UI_RGBA(0xD9, 0xA4, 0x41, 44), 3);
         }
         if (to > start && from <= end && from != to) {
@@ -849,7 +884,7 @@ bool code_jump(const char *name, TextDoc *d, uint32_t line) {
     if (line == 0) return false;
     if (line > d->line_count) line = d->line_count;
     d->caret = d->anchor = d->lines[line - 1] + indent_of(d, line - 1);
-    d->show_caret = true;
+    d->show_caret = d->centre = true;
     d->wanted_column = -1;
     doc_step(d);
     ui_focus(name);

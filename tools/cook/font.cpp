@@ -276,6 +276,17 @@ msdfgen::Shape to_msdfgen(const Glyph &glyph) {
     return shape;
 }
 
+// TrueType draws the outside of a letter clockwise. Lucide's icons go the other way round, and without this they come out as a
+// filled box with a hole in the shape of the icon.
+bool goes_the_wrong_way(const Glyph &glyph) {
+    double twice_area = 0, x = 0, y = 0;
+    for (const stbtt_vertex &v : glyph.shape) {
+        if (v.type != STBTT_vmove) twice_area += x * v.y - v.x * y;
+        x = v.x, y = v.y;
+    }
+    return twice_area > 0;
+}
+
 // The GPU samples between texels in straight lines, which cuts the corners of a curved edge: small dots came out up to half
 // a pixel too small at 512 pixels per em. Moving every texel by half of the largest such error leaves half of it.
 // The second difference measures it. Where that is large there is a corner or a middle line, not a curve: left alone.
@@ -314,6 +325,7 @@ bool cook_msdf(const std::vector<Glyph> &glyphs, int units_per_em, std::vector<F
         glyph.h = uint16_t(r.h);
         Shape shape = to_msdfgen(glyphs[size_t(r.id)]);
         shape.normalize();
+        if (goes_the_wrong_way(glyphs[size_t(r.id)])) shape.orientContours();
         edgeColoringSimple(shape, 3.0);
         Bitmap<float, 3> field(r.w, r.h);
         Vector2 origin(-glyph.left / scale, (r.h - glyph.top) / scale);

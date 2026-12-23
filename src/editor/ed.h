@@ -11,141 +11,215 @@
 #include "ui/ui.h"
 
 enum {
-    ED_PATH = 512, NAME_BYTES = 64, MAX_TABS = 16, TAB_CAP = 128 * 1024, MAX_ENTRIES = 2048, MAX_FOLDERS = 128, MAX_MESSAGES = 300, MESSAGE_BYTES = 300,
-    MAX_WORDS = 256, WORD_TEXT = 48 * 1024, MAX_MARKS = 8, FILE_BUFFER = 2 << 20, MAX_RECENT = 12, STATE_TEXT = 256 * 1024,
+    ED_PATH = 512, PATH_IN = 256, NAME_BYTES = 64, MAX_TABS = 16, TAB_CAP = 128 * 1024, MAX_ENTRIES = 2048, MAX_FOLDERS = 128,
+    MAX_MESSAGES = 300, MESSAGE_BYTES = 300, MAX_PROBLEMS = 64, MAX_WORDS = 512, WORD_TEXT = 96 * 1024, MAX_MARKS = 16,
+    FILE_BUFFER = 2 << 20, LISTING = 128 * 1024, MAX_RECENT = 12, STATE_TEXT = 256 * 1024, STATE_ROWS = 16 * 1024, SCRIPT_BYTES_MAX = 64 * 1024,
 };
 enum { DRAG_FILE = 1 };
+enum { GAP = 6, ROUND = 8, HEAD = 32 };                    // between panels, their corners, their titles
 
 typedef enum { SCREEN_SCENE, SCREEN_PAPER, SCREEN_CODE, SCREEN_GAME, SCREEN_COUNT } Screen;
 typedef enum { SAY_NOTE, SAY_GOOD, SAY_BAD, SAY_GAME } Say;
+typedef enum { FROM_CHECK, FROM_GAME } ProblemFrom;        // the compiler while typing; the running game
 
-typedef struct { char path[256]; uint8_t depth; bool folder, open; } Entry;      // path: from the project folder, no '/' at the end
+typedef struct { char path[PATH_IN]; uint8_t depth; bool folder, open; } Entry;      // path: from the project folder, no '/' at the end
 typedef struct {
-    char     path[256];                                    // "" = free
-    TextDoc  doc;
+    char     path[PATH_IN];
+    TextDoc  doc;                                          // line breaks are '\n' in here, whatever the file has
     uint64_t disk;                                         // hash of the file as we last saw it
     bool     conflict;                                     // it changed on disk while there were changes here
-    bool     gone;
-    CodeMark marks[MAX_MARKS];
-    char     mark_text[MAX_MARKS][MESSAGE_BYTES];
-    uint32_t mark_count, checked;                          // checked: the version that was looked at
-    float    check_in;                                     // seconds
+    uint32_t missing;                                      // looks in a row that did not find it; 2 = it is gone
+    uint32_t noticed;                                      // the version that will be looked for mistakes
+    float    check_in;                                     // seconds until then, 0 = nothing to do
+    uint32_t jump;                                         // go to this line when it is drawn, 0 = stay
+    uint32_t used;                                         // when it was last looked at, for making room
+    uint32_t kept;                                         // the version that is safe as a draft, 0 = there is no draft
+    float    keep_in;                                      // seconds
+    bool     found_draft;                                  // the last run ended without saving this one
 } Tab;
 
 typedef struct { char text[MESSAGE_BYTES]; Say kind; uint32_t times; } Message;
+typedef struct { char path[NAME_BYTES]; uint32_t line; ProblemFrom from; char text[MESSAGE_BYTES]; } Problem;   // line 0 = the whole file
 
 // ---- the running game ----
-enum { PLAY_TICKS = 60 * 60 * 20, PLAY_POINTS = 4096, PLAY_POINT_EVERY = 30, PLAY_POINT_BYTES = 48 << 20, STATE_BYTES = 512 * 1024 };
-typedef struct { uint32_t tick, offset, bytes; } Point;    // a saved state after so many ticks
+enum {
+    PLAY_TICKS = 60 * 60 * 20, PLAY_POINTS = 4096, PLAY_POINT_EVERY = 30, PLAY_MARKS = 64,
+    PLAY_SAVE_BYTES = SCRIPT_STATE_CAP + 64 * 1024,        // the largest state there can be
+    PLAY_POINT_BYTES = 80 << 20,                           // so even of those, two minutes fit
+};
+typedef struct { uint32_t tick, offset, bytes; } Point;    // the state after so many ticks
+typedef struct { uint32_t tick; bool error; } PlayMark;    // new code was loaded, or the game stopped here
 typedef struct {
-    bool        on, paused, focus;                         // focus: the game gets keys and buttons
+    bool        on, paused;
+    bool        has_code, started;                         // scripts were loaded; on_start worked
+    bool        broken;                                    // an error stopped it; it goes on after a good reload
+    bool        fresh;                                     // just started or went on: the time before this does not count
+    bool        over, captured;                            // the mouse is over the picture; a button went down in it and is still held
+    bool        quiet;                                     // old ticks run again: nothing is said or heard
     void       *memory;
     Session    *session;
     SimRules    rules;
     SimClock    clock;
     InputQueue  queue;
     uint64_t    seed;
-    uint32_t    tick, end;                                 // where we are, and how much is recorded
-    InputFrame *inputs;
-    Point      *points;
-    uint32_t    first_point, point_count;                  // a ring
-    uint8_t    *bytes;
-    float       speed, alpha;
+    uint32_t    tick, end, goal;                           // where we are, how much is recorded, where we are going
+    InputFrame *inputs;                                    // a ring
+    Point      *points;                                    // a ring, by rising tick
+    uint32_t    first_point, point_count;
+    uint8_t    *bytes, *save;                              // of the points, another ring; for one state
+    PlayMark    marks[PLAY_MARKS];
+    uint32_t    mark_count;
+    uint32_t    speed;                                     // index into ED_SPEEDS
+    float       alpha;
     int16_t     cursor_x, cursor_y;
-    PlatView    view;
+    bool        visible;                                   // it is drawn in this frame, at `shown`
+    PlatView    view;                                      // from the canvas to the picture
     Rect        shown;                                     // the picture in units
+    float       pixels_x, pixels_y;                        // and its corner in pixels
     int         width, height;                             // of the picture in pixels
     uint64_t    loaded;                                    // hash of the scripts it runs
     uint32_t    steps;                                     // asked for with the step button
-    bool        said_error;
+    char        error[MESSAGE_BYTES];                      // the first line of the last one, "" = none
 } Play;
+extern const float ED_SPEEDS[];
+enum { SPEED_COUNT = 5, SPEED_NORMAL = 2 };
+
+typedef struct { const char *name, *value; uint32_t path, children; uint8_t depth; bool shown; } StateRow;      // path: hash of its name and all above it
+typedef struct { uint32_t path, value; float changed; } Seen;                        // when a value changed last
+
+typedef enum {
+    DO_FILES, DO_COMMANDS, DO_GO_TO_LINE, DO_SAVE, DO_SAVE_ALL, DO_CLOSE_TAB, DO_NEXT_TAB, DO_LAST_TAB, DO_FIND, DO_REPLACE, DO_COMMENT, DO_LARGER, DO_SMALLER,
+    DO_USUAL_SIZE, DO_PLAY, DO_PAUSE, DO_STEP, DO_STOP, DO_RESTART, DO_SLOWER, DO_FASTER, DO_BIG_PICTURE, DO_SCENE, DO_PAPER, DO_CODE, DO_GAME,
+    DO_NEW_SCRIPT, DO_NEW_FOLDER, DO_RENAME, DO_DELETE, DO_SHOW_FILE, DO_BOTTOM, DO_NEW_PROJECT, DO_OPEN_PROJECT, DO_PROJECTS, DO_KEYS,
+    DO_QUIT, COMMAND_COUNT
+} Command;
 
 struct Editor {
     void       *block;
     Arena       permanent;
     DrawList    list, desk, lens;
     GpuTexture  view;                                      // the game's picture
-    uint32_t    view_w, view_h;
     UiInput     ui;
     UiEvent     events[PLAT_EVENTS];
-    float       zoom;                                      // what the person chose, times the system's scale
+    float       zoom, scale;                               // what the person chose; times the system's scale
     uint64_t    last_ns;
     float       seconds, clock;                            // of this frame; since the start
+    uint32_t    awake;                                     // frames to draw before resting
 
     // settings
     char        settings_folder[ED_PATH], recent[MAX_RECENT][ED_PATH], projects_folder[ED_PATH];
+    bool        recent_there[MAX_RECENT];                  // the folder still exists
     uint32_t    recent_count;
+    int         recent_at;                                 // chosen with the arrow keys
     float       left_w, right_w, bottom_h;
-    bool        bottom_open;
+    bool        bottom_open, wide;                         // wide: only the picture, not kept
+    int         window_w, window_h;                        // 0 = never closed yet
+    bool        maximised;
 
     // project
     bool        has_project;
     char        folder[ED_PATH];                           // ends with '/'
     char        name[NAME_BYTES];
-    Entry      *entries;
-    uint32_t    entry_count;
+    Entry      *entries, *all;                             // what the tree shows; every file, for the palette
+    uint32_t    entry_count, all_count;
     uint32_t    open_folders[MAX_FOLDERS], open_folder_count;   // hashes of paths
-    char        chosen_file[256];
+    char        chosen_file[PATH_IN];
     float       look_in;                                   // seconds until the folder is read again
-    uint64_t    scripts_seen;                              // hash of names, sizes and times of the .lua files
-    char       *buffer;                                    // FILE_BUFFER, for one file at a time
-    char       *listing;
+    uint64_t    scripts_seen;                              // hash of names and content of the .lua files
+    char       *buffer, *out, *listing;                    // for one file at a time; for writing one; for names
 
     Screen      screen;
     Tab        *tabs;
-    int         tab;                                       // -1 = none
+    int         tab, tab_count;                            // tab -1 = none
+    uint32_t    use_count;
     float       code_size;
-    bool        find_open, find_focus, replace_open;
+    bool        focus_code, focus_find;                    // to be done when they are drawn
+    char       *draft;                                     // being written by the file thread
+    int32_t     draft_request;                             // -1 = none
+    bool        find_open, replace_open;
     char        find[128], replace[128];
+    struct { uint32_t version, tab, text, count, at; } found;
     Script     *checker;                                   // looks for mistakes while typing, away from the running game
     CodeWord   *words;
     uint32_t    word_count;
     char       *word_text;
     char        help_filter[64];
-    int         help_word;
+    uint16_t   *help_order;                                // the words, the engine's own first
+    int         help_word;                                 // -1 = none
+    uint32_t    help_seen;                                 // the word the caret was on
 
     Message    *messages;
     uint32_t    message_count, message_first;
-    bool        show_problems;
+    bool        show_problems, messages_end;               // end: scroll down to the newest
+    Problem    *problems;
+    uint32_t    problem_count;
     char        status[MESSAGE_BYTES];
+    Say         status_kind;
     float       status_for;
 
     Play        play;
     char       *state_text;
+    StateRow   *rows;
+    uint32_t    row_count;
+    Seen       *seen;
     float       state_in;
+    uint32_t    state_tick;
     char        state_filter[64];
+    uint32_t    state_flipped[MAX_FOLDERS], state_flipped_count;   // opened or closed by hand
 
     // dialogs
-    enum { ASK_NOTHING, ASK_NEW, ASK_QUIT, ASK_RENAME, ASK_CREATE, ASK_DELETE, ASK_ABOUT } ask;
+    enum { ASK_NOTHING, ASK_NEW, ASK_UNSAVED, ASK_RENAME, ASK_CREATE, ASK_DELETE, ASK_KEYS } ask;
     char        ask_name[NAME_BYTES], ask_path[ED_PATH], ask_error[MESSAGE_BYTES];
     uint32_t    ask_kind;                                  // template, or what to create
+    bool        ask_focus;                                 // the dialog has just opened: its field gets the keyboard
     enum { FOLDER_NOBODY, FOLDER_OPEN, FOLDER_NEW } folder_for;
+    enum { THEN_NOTHING, THEN_QUIT, THEN_OPEN, THEN_LIST, THEN_CLOSE_TAB } then;    // after the question about unsaved work
+    char        then_path[ED_PATH];
     bool        palette, palette_new;
     char        palette_text[128];
     int         palette_at;
-    bool        quitting, quit;
+    bool        quit;
 };
 
 // ---- editor.c ----
 bool  ed_fail(const char *what, const char *why);
-void  ed_say(Editor *e, Say kind, const char *format, ...) __attribute__((format(printf, 3, 4)));
-void  ed_status(Editor *e, const char *text);
+void  ed_copy(char *dst, size_t cap, const char *src);     // cut to fit, at a whole character
+void  ed_say(Editor *e, Say kind, const char *format, ...) __attribute__((format(printf, 3, 4)));   // in the list below
+void  ed_status(Editor *e, Say kind, const char *text);    // for a few seconds, in the last line
 void  ed_screen(Editor *e, Screen screen);
+void  ed_do(Editor *e, Command command);
 Rect  ed_panel(Rect r, const char *title);                 // draws a panel and returns the inside below its title
+bool  ed_tool(Rect r, const char *icon, const char *tip, bool on, bool enabled);
+bool  ed_pressed(const Editor *e, uint16_t key);           // in this frame, also when a field has taken it
+void  ed_empty(Rect r, const char *icon, const char *title, const char *text);          // what a view shows when there is nothing
 void  ed_save_settings(Editor *e);
-void  ed_stop_all(Editor *e);                              // before another project
+void  ed_leave(Editor *e, int then, const char *path);     // asks first when something is not saved
+
+// ---- ed_start.c ----
+void  ed_start_screen(Editor *e, Rect r);
+void  ed_ask_new_project(Editor *e);
+void  ed_new_dialog(Editor *e);
 
 // ---- ed_files.c ----
 bool  ed_join(char *dst, size_t cap, const char *a, const char *b, const char *c);
+bool  ed_ends_with(const char *text, const char *end);
+const char *ed_file_name(const char *path);
 void  ed_full_path(const Editor *e, const char *path, char out[ED_PATH]);
 int64_t ed_read(Editor *e, const char *path);              // of the project, into e->buffer with a zero behind it; -1
 void  ed_look_at_folder(Editor *e);                        // reads the tree again
+void  ed_all_files(Editor *e);                             // fills e->all
 void  ed_files_frame(Editor *e);                           // now and then: what changed on disk
 void  ed_files_dock(Editor *e, Rect r);
+void  ed_look_of(const Entry *f, const char **icon, uint32_t *color);
 bool  ed_new_project(Editor *e, const char *parent, const char *name, uint32_t kind);
 bool  ed_open_project(Editor *e, const char *folder);
-uint32_t ed_scripts(Editor *e, ScriptFile out[SCRIPT_MAX_FILES], uint64_t *hash);      // all .lua files, read into e->buffer
+void  ed_close_project(Editor *e);
+void  ed_look_at_recent(Editor *e);                        // which of them still exist
+uint32_t ed_scripts(Editor *e, ScriptFile out[SCRIPT_MAX_FILES], uint64_t *hash, const char **why);      // all .lua files, read into e->buffer. 0: *why
+void  ed_scripts_changed(Editor *e);                       // looks for mistakes in all of them and gives them to the running game
 void  ed_ask_create(Editor *e, const char *folder, uint32_t kind);
+void  ed_ask_rename(Editor *e, const char *path);
+void  ed_ask_delete(Editor *e, const char *path);
 bool  ed_create(Editor *e);                                // what the dialog asked for
 bool  ed_rename(Editor *e);
 bool  ed_delete(Editor *e);
@@ -155,27 +229,43 @@ enum { TEMPLATE_COUNT = 2 };
 // ---- ed_code.c ----
 bool  ed_code_init(Editor *e);
 void  ed_code_screen(Editor *e, Rect r);
+void  ed_code_frame(Editor *e);                            // checks what was typed, and keeps drafts
 void  ed_help_dock(Editor *e, Rect r);
 int   ed_open_file(Editor *e, const char *path, uint32_t line);                        // line 0 = where it was; -1 on failure
+Tab  *ed_tab(Editor *e);                                   // the one on the screen, or NULL
 bool  ed_save_tab(Editor *e, Tab *t);
 bool  ed_save_all(Editor *e);
 bool  ed_unsaved(const Editor *e);
-void  ed_close_tab(Editor *e, int i);
+bool  ed_tab_changed(const Tab *t);
+void  ed_close_tab(Editor *e, int i);                      // without asking
+void  ed_close_tabs(Editor *e);
+void  ed_keep_tabs(Editor *e);                             // which files are open, in .qge/ of the project
+void  ed_remember_tabs(Editor *e);                         // opens them again
 void  ed_file_moved(Editor *e, const char *from, const char *to);                      // to NULL = deleted
 void  ed_files_changed(Editor *e);                         // on disk: load again what nobody changed here
-void  ed_mark_error(Editor *e, const char *error);         // "main.lua:12: text", from the running game. NULL takes the marks away
+void  ed_find(Editor *e, bool backwards);
+void  ed_open_find(Editor *e, bool replace);
+void  ed_check(Editor *e, const char *path, const char *text, size_t bytes);
+void  ed_problem(Editor *e, ProblemFrom from, const char *error);                      // "main.lua:12: text"
+void  ed_no_problems(Editor *e, ProblemFrom from, const char *path);                   // path NULL = all of them
+bool  ed_read_error(const char *error, char path[NAME_BYTES], uint32_t *line, char text[MESSAGE_BYTES]);
 bool  ed_go_to_error(Editor *e, const char *error);
-uint32_t ed_problem_count(const Editor *e);
+void  ed_drop_draft(Editor *e, const Tab *t);
 
 // ---- ed_play.c ----
-bool  ed_play_init(Editor *e);
+bool  ed_play_init(Editor *e);                             // the memory, when the first project is opened
+void  ed_play_close(Editor *e);
 void  ed_play(Editor *e);                                  // from the start, or on
+void  ed_restart(Editor *e);
 void  ed_pause(Editor *e, bool paused);
 void  ed_stop(Editor *e);
 void  ed_step(Editor *e);
-bool  ed_go_to_tick(Editor *e, uint32_t tick);
+void  ed_go_to_tick(Editor *e, uint32_t tick);             // at once when it is near, or over the next frames
+uint32_t ed_first_tick(const Play *p);                     // the oldest one that can be reached
 void  ed_play_frame(Editor *e, const EditorInput *in);
 void  ed_play_scripts(Editor *e);                          // they changed: give them to the running game
 void  ed_game_screen(Editor *e, Rect r);
+void  ed_game_preview(Editor *e, Rect r);                  // small, beside the code
 void  ed_state_dock(Editor *e, Rect r);
+void  ed_time_text(uint32_t tick, char *out, size_t cap);  // "1:02.5"
 #endif

@@ -44,6 +44,9 @@ uint32_t    plat_events(const PlatEvent **events);         // valid until the ne
 void        plat_mouse(float *x, float *y);                // now, in pixels
 float       plat_ui_scale(void);                           // how large the person wants things: 1, 1.25, 1.5, 2
 void        plat_set_title(const char *title);
+void        plat_place_window(int width, int height, bool maximised);             // when it opens again as it was closed; shows a hidden one. 0 = as it is
+bool        plat_window_place(int *width, int *height);                           // true: it is maximised, and the size is the one it goes back to
+void        plat_wait(uint32_t ms);                        // until something happens, but no longer: a program that has nothing to do sleeps here
 void        plat_text_input(bool on);                      // while a text field has the keyboard
 typedef enum { CURSOR_ARROW, CURSOR_TEXT, CURSOR_HAND, CURSOR_SIZE_X, CURSOR_SIZE_Y, CURSOR_MOVE, CURSOR_COUNT } PlatCursor;
 void        plat_cursor(PlatCursor cursor);
@@ -55,6 +58,8 @@ uint64_t    plat_now_ns(void);                             // monotonic
 void        plat_sleep_ns(uint64_t ns);
 void       *plat_allocate(size_t bytes);                   // zeroed, page-aligned, NULL when there is none; the one big block at the start
 void        plat_free(void *block);                        // NULL is fine
+void        plat_leave_console(void);                      // Windows opens one for a program that was started with a double click. Not when a person or another program uses it
+void        plat_stop_message(const char *title, const char *text);                   // plat_log, and a box when nobody would see that
 void        plat_log(const char *text);                    // one line to stderr; works before plat_init
 uint64_t    plat_random_seed(void);                        // from the system, never 0; only for the seed of a new game
 
@@ -70,6 +75,7 @@ int64_t     plat_file_size(const char *path);
 bool        plat_write_file(const char *path, const void *src, size_t bytes);         // temporary file, then rename
 const char *plat_exe_folder(void);                         // ends with '/'
 const char *plat_exe_path(void);                           // the program itself
+const char *plat_documents_folder(void);                   // where people keep their work, ends with '/'; "" when there is none
 // The user's own folder for saved games, created if missing, ends with '/'. plat_exe_folder under the null backend
 // and on systems that have none. Loading time.
 const char *plat_save_folder(void);
@@ -80,9 +86,11 @@ int64_t     plat_list_files(const char *folder, const char *suffix, char *dst, s
 // For the editor, when the person asks for it. Paths may use '/' everywhere. False: plat_error says why.
 bool        plat_make_folder(const char *path);            // with its parents; fine when it is there
 bool        plat_remove(const char *path);                 // a file, or a folder with everything in it. To the recycle bin where there is one
+bool        plat_delete(const char *path);                 // a file of our own, for good
 bool        plat_rename(const char *from, const char *to); // never replaces anything
 bool        plat_copy_file(const char *from, const char *to);
 bool        plat_is_folder(const char *path);
+bool        plat_full_path(const char *path, char *dst, size_t cap);                  // from the root, with '/' and without ".."; it need not exist
 int64_t     plat_list_folder(const char *folder, char *dst, size_t cap);              // as plat_list_files, everything in it; folders end with '/'
 void        plat_ask_folder(void);                         // the system's dialog. It does not block
 bool        plat_folder_answer(char *dst, size_t cap);     // true once, when a folder was chosen

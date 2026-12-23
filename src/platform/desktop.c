@@ -9,6 +9,7 @@
 #include <windows.h>
 #include <shellapi.h>
 #else
+#include <stdlib.h>
 #include <unistd.h>
 #endif
 
@@ -28,6 +29,7 @@ static struct {
     SDL_Mutex   *answer_lock;                         // the dialog may answer from another thread
     char         answer[PATH_BYTES];
     bool         answered;
+    int          width, height;                       // of the window when it is not maximised
 } D;
 
 // ---- events ----
@@ -120,6 +122,30 @@ void plat_set_title(const char *title) {
     if (plat_window()) SDL_SetWindowTitle(plat_window(), title);
 }
 
+void plat_place_window(int width, int height, bool maximised) {
+    SDL_Window *window = plat_window();
+    if (!window) return;
+    if (width > 0 && height > 0) {
+        SDL_SetWindowSize(window, width, height);
+        SDL_SetWindowPosition(window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
+        D.width = width, D.height = height;
+    }
+    if (maximised) SDL_MaximizeWindow(window);
+    SDL_ShowWindow(window);
+}
+
+bool plat_window_place(int *width, int *height) {
+    SDL_Window *window = plat_window();
+    bool maximised = window && (SDL_GetWindowFlags(window) & (SDL_WINDOW_MAXIMIZED | SDL_WINDOW_MINIMIZED));
+    if (window && !maximised) SDL_GetWindowSize(window, &D.width, &D.height);
+    *width = D.width, *height = D.height;
+    return maximised;
+}
+
+void plat_wait(uint32_t ms) {
+    if (plat_window()) SDL_WaitEventTimeout(NULL, (Sint32)ms);
+}
+
 void plat_text_input(bool on) {
     SDL_Window *window = plat_window();
     if (!window || SDL_TextInputActive(window) == on) return;
@@ -159,10 +185,44 @@ const char *plat_exe_path(void) {
     return path;
 }
 
+const char *plat_documents_folder(void) {
+    static char folder[PATH_BYTES];
+    const char *found = plat_is_null() ? NULL : SDL_GetUserFolder(SDL_FOLDER_DOCUMENTS);
+    if (!found) found = plat_is_null() ? NULL : SDL_GetUserFolder(SDL_FOLDER_HOME);
+    if (!found || (size_t)snprintf(folder, sizeof folder, "%s", found) >= sizeof folder) folder[0] = 0;
+    for (char *c = folder; *c; c++)
+        if (*c == '\\') *c = '/';
+    size_t n = strlen(folder);
+    if (n && n + 1 < sizeof folder && folder[n - 1] != '/') folder[n] = '/', folder[n + 1] = 0;
+    return folder;
+}
+
 void plat_show_in_folder(const char *path) {
     char url[PATH_BYTES + 16];
     snprintf(url, sizeof url, "file:///%s", path[0] == '/' ? path + 1 : path);
     SDL_OpenURL(url);
+}
+
+// ---- the console ----
+static bool own_console(void) {
+#ifdef _WIN32
+    DWORD ids[2];
+    return GetConsoleProcessList(ids, 2) < 2;         // 1: only this program is on it. 0: there is none
+#else
+    return false;
+#endif
+}
+
+void plat_leave_console(void) {
+#ifdef _WIN32
+    if (own_console()) FreeConsole();
+#endif
+}
+
+void plat_stop_message(const char *title, const char *text) {
+    plat_log(title);
+    plat_log(text);
+    if (own_console()) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, title, text, plat_window());
 }
 
 // ---- folders ----
@@ -171,6 +231,27 @@ bool plat_make_folder(const char *path) { return SDL_CreateDirectory(path) || pl
 bool plat_is_folder(const char *path) {
     SDL_PathInfo info;
     return SDL_GetPathInfo(path, &info) && info.type == SDL_PATHTYPE_DIRECTORY;
+}
+
+bool plat_full_path(const char *path, char *dst, size_t cap) {
+    char full[PATH_BYTES];
+#ifdef _WIN32
+    wchar_t wide[PATH_BYTES], whole[PATH_BYTES];
+    DWORD n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, wide, PATH_BYTES) > 0 ? GetFullPathNameW(wide, PATH_BYTES, whole, NULL) : 0;
+    if (n == 0 || n >= PATH_BYTES || !WideCharToMultiByte(CP_UTF8, 0, whole, -1, full, sizeof full, NULL, NULL)) return plat_fail(path, "this is not a path");
+    if (full[0] >= 'a' && full[0] <= 'z' && full[1] == ':') full[0] = (char)(full[0] - 32);
+    for (char *c = full; *c; c++)
+        if (*c == '\\') *c = '/';
+#else
+    char *real = realpath(path, NULL);
+    bool ok = snprintf(full, sizeof full, "%s", real ? real : path) < (int)sizeof full;
+    free(real);
+    if (!ok) return plat_fail(path, "the path is too long");
+#endif
+    size_t bytes = strlen(full);
+    if (bytes >= cap) return plat_fail(path, "the path is too long");
+    memcpy(dst, full, bytes + 1);
+    return true;
 }
 
 static bool exists(const char *path) {
@@ -205,6 +286,8 @@ static SDL_EnumerationResult SDLCALL remove_one(void *ctx, const char *folder, c
     return SDL_ENUM_CONTINUE;
 }
 #endif
+
+bool plat_delete(const char *path) { return SDL_RemovePath(path) || plat_fail(path, SDL_GetError()); }
 
 bool plat_rename(const char *from, const char *to) {
     if (exists(to)) return plat_fail(to, "there is already something with this name");

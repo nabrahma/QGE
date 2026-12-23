@@ -4,6 +4,8 @@
 #include <math.h>
 #include <string.h>
 
+static const float BLINK = 0.53f, TIP_AFTER = 0.45f;        // seconds
+
 Ui ui_state;
 #define ui ui_state
 
@@ -83,6 +85,7 @@ static void close_from(int i) {
 
 // Which layer the mouse is on: the topmost thing under it, and nothing below a dialog.
 static int layer_under(float x, float y) {
+    if (!ui.open_count && ui.cover.w > 0 && ui_inside(ui.cover, x, y)) return -1;   // nobody's but the code field's
     for (int i = ui.open_count; i-- > 0;)
         if (ui_inside(ui.open[i].r, x, y) || ui.open[i].dialog) return i + 1;
     return 0;
@@ -103,6 +106,10 @@ void ui_begin(DrawList *l, const UiInput *in) {
     ui.cursor = UI_CURSOR_ARROW;
     ui.busy = false;
     ui.blink += in->seconds;
+    ui.focus_seen = false;
+    ui.noted_count = 0;
+    ui.cover = ui.next_cover;
+    ui.next_cover = (Rect){0};
     ui.last_field = 0;
     ui.tab_forward = ui.tab_back = false;
     ui.tip.wanted = 0;
@@ -128,12 +135,12 @@ void ui_begin(DrawList *l, const UiInput *in) {
     if (ui.pressed[1] || ui.pressed[2] || ui.pressed[3]) {
         ui.closed_by_press = 0;
         int keep = ui.mouse_layer;                                   // a click beside a menu closes it
-        while (keep < ui.open_count && ui.open[keep].dialog) keep++;
-        if (keep < ui.open_count) {
+        while (keep >= 0 && keep < ui.open_count && ui.open[keep].dialog) keep++;
+        if (keep >= 0 && keep < ui.open_count) {
             if (ui.pressed[1]) ui.closed_by_press = ui.open[keep].id;
             close_from(keep);
         }
-        ui_set_focus(0);                                             // whatever was clicked may take it back
+        if (keep >= 0) ui_set_focus(0);                              // whatever was clicked may take it back
     }
 }
 
@@ -146,10 +153,7 @@ static void draw_tip(void) {
     if (ui.tip.id != ui.tip.wanted) ui.tip.rest = 0;
     ui.tip.id = ui.tip.wanted;
     ui.tip.rest += ui.in.seconds;
-    if (ui.tip.rest < 0.45f) {
-        ui.busy = true;
-        return;
-    }
+    if (ui.tip.rest < TIP_AFTER) return;
     const TextRun *run = text_layout(ui.tip.text, UI_SIZE - 1, 320);
     if (!run) return;
     draw_depth(ui.l, DEPTH_TIP);
@@ -184,7 +188,8 @@ void ui_end(void) {
     while (kept < ui.open_count && ui.open[kept].seen) kept++;
     close_from(kept);
     if (!(ui.held & 0xE)) ui.active = 0;
-    if (ui.active || ui.focus) ui.busy = true;
+    if (ui.focus && !ui.focus_seen) ui_set_focus(0);
+    if (ui.active || ui.focus_next || ui.lost) ui.busy = true;
     if (ui.lost && ++ui.lost_age > 1) ui.lost = 0;                   // it was drawn once since, or is gone
 }
 
@@ -192,6 +197,13 @@ UiCursor ui_cursor(void) { return ui.cursor; }
 bool ui_wants_text(void) { return ui.focus != 0; }
 bool ui_wants_keys(void) { return ui.focus != 0 || ui.open_count > 0; }
 bool ui_busy(void) { return ui.busy; }
+float ui_rest(void) {
+    if (ui.busy) return 0;
+    float rest = 1e6f;
+    if (ui.focus) rest = BLINK - fmodf(ui.blink, BLINK);
+    if (ui.tip.id && ui.tip.rest < TIP_AFTER) rest = fminf(rest, TIP_AFTER - ui.tip.rest);
+    return rest;
+}
 
 bool ui_eat(UiEvent *e) {
     if (e->used) return false;
@@ -262,6 +274,21 @@ void ui_tip(UiId id, Rect r, const char *text) {
     ui.tip.text[n] = 0;
 }
 
+void ui_note(const char *label, Rect r) {
+    if (ui.noted_count == MAX_NOTED) return;
+    ui.noted[ui.noted_count].label = hash_name(label);
+    ui.noted[ui.noted_count++].r = overlap(r, ui.clips[ui.clip_count - 1].r);
+}
+bool ui_find(const char *label, Rect *r) {
+    uint32_t wanted = hash_name(label);
+    for (uint32_t i = ui.noted_count; i-- > 0;) {                    // the last one lies on top
+        if (ui.noted[i].label != wanted || ui.noted[i].r.w <= 0 || ui.noted[i].r.h <= 0) continue;
+        *r = ui.noted[i].r;
+        return true;
+    }
+    return false;
+}
+
 // ---- the keyboard ----
 void ui_set_focus(UiId id) {
     if (ui.focus == id) return;
@@ -277,8 +304,9 @@ void ui_set_focus(UiId id) {
 void ui_focus(const char *name) { ui.focus_next = ui_id(name); }
 bool ui_has_focus(const char *name) { return ui.focus == ui_id(name); }
 void ui_unfocus(void) { ui_set_focus(0); }
+void ui_caret_to_end(void) { ui.field.anchor = ui.field.caret; }
 void ui_blink(void) { ui.blink = 0; }
-bool ui_caret_on(void) { return fmodf(ui.blink, 1.06f) < 0.53f; }
+bool ui_caret_on(void) { return fmodf(ui.blink, 2 * BLINK) < BLINK; }
 
 // ---- clips ----
 void ui_clip(Rect r) {
