@@ -1,0 +1,169 @@
+// What the files of src/agent share. Not for other modules.
+#ifndef QGE_AGENT_INNER_H
+#define QGE_AGENT_INNER_H
+#include "agent/agent.h"
+#include "desk/app.h"
+#include "desk/desk.h"
+
+enum { AGENT_PATH = 1024, AGENT_WORD = 64 };
+enum { TICKS_MAX = 1000000 };                              // more than four hours; a replay of so many still fits
+
+// ---- agent.c: the command line and one way to print ----
+typedef struct {
+    const char *command, *folder;                          // folder without a '/' at its end; "" when the command has none
+    const char *given[2];                                  // words that are no options: the folder, the name for `api`
+    uint32_t    given_count;
+    const char *input, *bot, *out, *path, *template;       // NULL = not given
+    uint32_t    at, diff, ticks;                           // NOT_GIVEN = not given
+    uint32_t    from, to, step;                            // --sheet; step NOT_GIVEN = as many pictures as fit
+    int32_t     crop[4];                                   // canvas units; width 0 = everything
+    uint32_t    width, height;                             // of a picture
+    uint64_t    seed;
+    bool        sheet, all, cpu;
+} Options;
+#define NOT_GIVEN UINT32_MAX
+
+#define PRINTS(at, first) __attribute__((format(printf, at, first)))
+void say(const char *format, ...) PRINTS(1, 2);            // one line that is good to know. After LINES_MAX of them they are only counted
+void mistake(const char *format, ...) PRINTS(1, 2);        // "ERROR ...": always printed, and the command cannot end with OK any more
+void warning(const char *format, ...) PRINTS(1, 2);        // "WARNING ..."
+uint32_t mistakes(void);                                   // so far
+int  end_ok(const char *format, ...) PRINTS(1, 2);         // the last line and the exit code 0. A programmer's mistake when there was a mistake before
+int  end_fail(const char *format, ...) PRINTS(1, 2);       // and 1
+int  wrong_use(const char *format, ...) PRINTS(1, 2);      // "ERROR ...", "FAIL ...", 2
+bool parse_whole(const char *text, size_t bytes, int64_t min, int64_t max, int64_t *out);           // digits only, all of them
+void agent_capture(char *dst, size_t cap);                 // tests: what is printed goes here; NULL = to stdout again
+
+// How many letters one has to change, add or take away to get from one word to the other. Longer words than AGENT_WORD are far away.
+uint32_t word_distance(const char *a, size_t a_bytes, const char *b, size_t b_bytes);
+typedef struct { const char *word; size_t bytes; char best[AGENT_WORD]; uint32_t distance; } Nearest;
+void nearest_start(Nearest *n, const char *word, size_t bytes);
+void nearest_try(Nearest *n, const char *candidate, size_t bytes);
+const char *nearest_found(const Nearest *n);               // NULL when nothing is close
+
+typedef struct { char text[AGENT_PATH]; } Path;
+Path path_join(const char *a, const char *b, const char *c);                              // "" when it does not fit
+const char *path_name(const char *path);                   // what stands after the last '/'
+bool folder_is_project(const Options *o);                  // or says what is wrong
+
+// ---- input.c: an input script, line by line, and the hand that follows it ----
+// "30 click 960 540": in tick 30, the thirtieth from the start. A bot says the same without the number.
+enum { INPUT_BYTES = 1024 * 1024, INPUT_LINES = 16384, WHY_BYTES = 256 };
+typedef enum { ACT_NONE, ACT_MOUSE, ACT_CLICK, ACT_DRAG, ACT_BUTTON, ACT_WHEEL, ACT_KEY, ACT_EXPECT, ACT_END } Act;
+typedef enum { HOW_TAP, HOW_DOWN, HOW_UP } How;            // tap: down for this one tick
+typedef enum { EXPECT_VALUE, EXPECT_COUNT, EXPECT_DRAWN, EXPECT_NOT_DRAWN } ExpectKind;
+typedef enum { OP_EQUAL, OP_NOT_EQUAL, OP_LESS, OP_LESS_EQUAL, OP_MORE, OP_MORE_EQUAL, OP_HAS } ExpectOp;
+typedef struct {
+    ExpectKind  kind;
+    ExpectOp    op;
+    const char *all, *path, *value;                        // all: the whole expectation, as it was written; value: with its quotes
+    uint32_t    all_bytes, path_bytes, value_bytes;
+} Expect;
+typedef struct {
+    uint32_t tick, line;                                   // line: in the file, from 1
+    Act      act;
+    How      how;
+    uint16_t button, key;                                  // one bit of InputFrame
+    int32_t  x, y, to_x, to_y, amount;                     // canvas units; ticks of a drag, or steps of the wheel
+    Expect   expect;                                       // points into the text
+} InputLine;
+typedef struct { const char *at, *end; uint32_t line, tick; } InputReader;                              // start: the text, 0, 0
+bool input_next(InputReader *r, InputLine *out, char why[WHY_BYTES]);                  // false at the end. A line that is wrong is ACT_NONE, and `why` says why
+bool input_words(const char *at, const char *end, InputLine *out, char why[WHY_BYTES]);   // the part after the tick: "click 960 540"
+uint32_t input_last_tick(const InputLine *l);              // when everything that this line starts is over
+
+typedef struct {
+    int32_t  x, y;                                         // 1/16 canvas units
+    uint16_t buttons, keys, tapped_buttons, tapped_keys;   // held; and down in this tick only
+    uint16_t buttons_before, keys_before;                  // what was down in the last tick
+    int32_t  wheel;
+    int32_t  drag_x, drag_y, drag_to_x, drag_to_y;
+    uint32_t drag_start, drag_ticks;                       // 0 ticks: no drag
+    bool     tapped_before;                                // in the last tick
+} Hand;
+void       hand_start(Hand *h);
+bool       hand_do(Hand *h, const InputLine *l, uint32_t tick, char why[WHY_BYTES]);   // false: this cannot be done now
+InputFrame hand_frame(Hand *h, uint32_t tick);             // after all lines of this tick, once per tick
+
+// ---- look.c: everything the game remembers, as lines of "path = value" ----
+enum { LOOK_LINES = 65536, LOOK_BYTES = 8 * 1024 * 1024 };
+typedef struct { uint32_t path, value, children; bool table; } LookLine;               // where they start in `text`. Tables have a line too
+typedef struct { char *text; LookLine *lines; uint32_t count; size_t used; bool cut; } Look;
+bool look_open(Look *l, Arena *a);
+void look_at(Look *l, Session *s, char *scratch, size_t scratch_bytes);                // state, and the desk with its papers
+bool look_expect(Look *l, Session *s, const Expect *e, char *got, size_t cap);         // is it true? If not, `got` says what is there instead
+
+// ---- walk.c: a game, tick by tick, in the hands of a script, a bot, a recording, or nobody ----
+enum { FRAMES_KEPT = 3600, BOT_LINES = 64 };
+typedef enum { HANDS_NOBODY, HANDS_SCRIPT, HANDS_BOT, HANDS_REPLAY } Hands;
+typedef enum { FOR_CHECK, FOR_PLAY, FOR_STATE, FOR_SHOT } WalkFor;                      // who looks at the game after each tick
+typedef struct {
+    const Options *o;
+    WalkFor       purpose;
+    App           app;
+    bool          loaded;                                  // only `check` goes on without it
+    void         *block;
+    Arena         arena;                                   // everything that a command needs besides the game; one `Look` is always there
+    Look          look, before;                            // before: only for `state --diff`
+    char         *scratch;                                 // SCRATCH_BYTES, for one moment
+
+    Hands         hands;
+    char          name[AGENT_PATH];                        // of the script, the bot or the replay, as the person can find it
+    InputLine    *lines;                                   // of the script, or what the bot said for this tick
+    uint32_t      line_count, first_line, next_line;       // those of the running tick are first_line to next_line
+    const uint8_t *replay;
+    size_t        replay_bytes;
+    Script       *bot;
+    Hand          hand;
+
+    uint32_t      tick, last;                              // ticks that are done, and how many there will be
+    uint64_t      seed;
+    bool          enough;                                  // whoever looks has seen what it wanted
+    bool          finished;                                // the bot said end
+    bool          running, quiet;                          // for qge.log: the game has started; nobody wants to read it
+    InputFrame    frame;                                   // of this tick
+    InputFrame   *frames;                                  // of the first FRAMES_KEPT ticks
+
+    ReplayWriter  writer;                                  // play only
+    uint32_t      expected, missed;                        // expectations looked at, and those that were wrong
+} Walk;
+enum { SCRATCH_BYTES = 4 * 1024 * 1024 };
+
+Walk *walk_open(const Options *o, WalkFor purpose);        // NULL: the game does not load, and it is said why
+bool  walk_graphics(Walk *w, bool draw);                   // draw false: everything but the pictures. Before anything is stepped
+bool  walk_hands(Walk *w, const char *input, const char *bot);                         // both NULL: nobody. False: it is said why
+bool  walk_to(Walk *w, uint32_t tick);                     // go no farther than this. False when the script is over by then. NOT_GIVEN: to its end, and without one 60 ticks
+bool  walk_run(Walk *w);                                   // from the start to `last`. False: a mistake was found, and it is said
+void  walk_close(Walk *w);
+void  say_game_error(const char *text);                    // as a mistake, with the repair when it is known
+bool  survives_reload(Walk *w, char why[WHY_BYTES]);       // plays the kept frames again, saved, reloaded and loaded now and then. The last thing one can do with a walk
+
+bool  bot_open(Walk *w, const char *file, const char *text, size_t bytes);             // bot.c
+bool  bot_ask(Walk *w, uint32_t tick);                     // fills w->lines
+
+bool  play_visit(Walk *w);                                 // after every tick, and once before the first. False ends the walk
+bool  state_visit(Walk *w);
+bool  shot_visit(Walk *w);
+
+// ---- png.c ----
+size_t png_room(uint32_t w, uint32_t h);                   // the most bytes that a picture can need
+size_t png_write(const uint8_t *rgba, uint32_t w, uint32_t h, uint8_t *out);           // without its alpha; the same bytes everywhere
+
+int play_command(const Options *o);                        // play.c
+int state_command(const Options *o);                       // look.c
+int check_command(const Options *o);                       // check.c
+int shot_command(const Options *o);                        // shot.c
+
+// ---- scan.c: mistakes in Lua files that only show when their line runs, or never ----
+typedef enum { SCAN_ALL, SCAN_LOCALS } ScanFor;            // SCAN_LOCALS: only variables that are changed outside of `state`
+bool scan_files(const ScriptFile *files, uint32_t count, const DocSet *docs, ScanFor what, Arena *a);  // says each as a mistake or a warning. docs NULL: not known. False: no memory
+void scan_assigned(const ScriptFile *files, uint32_t count, const char *field, char *out, size_t cap);
+bool api_load(void);                                       // help.c
+typedef enum { FIELD_THERE, FIELD_UNKNOWN, FIELD_NO_TABLE } FieldAnswer;
+FieldAnswer api_field(const char *table, const char *name, size_t bytes, char *fields, size_t cap);    // is it in this table of api/*.lua? `fields`: what is
+
+int help_command(const Options *o);                        // help.c
+int api_command(const Options *o);
+int new_command(const Options *o);                         // project.c
+const char *help_of(const char *command);                  // one line about it; NULL when there is no such command
+#endif

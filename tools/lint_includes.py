@@ -26,10 +26,11 @@ DEPENDS = {
     "ui": ["base", "draw2d", "text"],
     "assets": ["base", "sim", "platform", "gpu", "text"],  # platform: the watcher and the loader read files
     "desk": ["base", "sim", "platform", "script", "gpu", "draw2d", "text", "assets", "world", "draw3d"],
-    "editor": ["base", "sim", "platform", "script", "gpu", "draw2d", "text", "assets", "world", "draw3d", "desk", "ui"],
+    "editor": ["base", "sim", "platform", "script", "gpu", "draw2d", "text", "assets", "world", "draw3d", "desk", "ui", "agent"],
+    "agent": ["base", "sim", "platform", "script", "gpu", "draw2d", "text", "assets", "world", "draw3d", "desk"],
 }
 PUBLIC_HEADER = {"script": "qge_script.h"}  # every other module: <name>.h
-ALSO_PUBLIC = {"desk/app.h", "ui/icons.h"}  # the editor runs the same program parts as `qge run`
+ALSO_PUBLIC = {"desk/app.h", "ui/icons.h"}  # the editor and the commands run the same program parts as `qge run`
 FORMATS = {"assets/model_blob.h": {"draw3d"}}  # layouts of files, no code: whoever reads such a file may include them
 
 C_HEADERS = {

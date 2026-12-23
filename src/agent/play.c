@@ -1,0 +1,118 @@
+// `qge play`: runs input and looks at what must be true.
+#include "agent/inner.h"
+#include <stdio.h>
+#include <string.h>
+
+bool play_visit(Walk *w) {
+    bool looked = false;
+    char got[WHY_BYTES];
+    for (uint32_t i = w->first_line; i < w->next_line; i++) {
+        const InputLine *l = &w->lines[i];
+        if (l->act != ACT_EXPECT) continue;
+        if (!looked) look_at(&w->look, w->app.session, w->scratch, SCRATCH_BYTES);
+        looked = true;
+        w->expected++;
+        if (look_expect(&w->look, w->app.session, &l->expect, got, sizeof got)) continue;
+        w->missed++;
+        if (w->hands == HANDS_BOT) mistake("%s: tick %u: expect %.*s: %s", w->name, w->tick, (int)l->expect.all_bytes, l->expect.all, got);
+        else mistake("%s:%u: tick %u: expect %.*s: %s", w->name, l->line, w->tick, (int)l->expect.all_bytes, l->expect.all, got);
+    }
+    return true;                                           // one that is wrong does not stop the others from being looked at
+}
+
+// tests/start.play becomes start.
+static Path replay_path(const Walk *w) {
+    char name[128];
+    snprintf(name, sizeof name, "%.*s", 120, w->name[0] ? path_name(w->name) : "nobody");
+    char *dot = strrchr(name, '.');
+    if (dot && dot != name) *dot = 0;
+    return path_join(path_join(w->o->folder, "/.qge/replays/", name).text, ".replay", "");
+}
+
+static bool write_replay(Walk *w, char *shown, size_t cap) {
+    if (!w->writer.buf) { shown[0] = 0; return true; }     // it was one already
+    Path path = w->o->out ? path_join(w->o->out, "", "") : replay_path(w);
+    size_t n = replay_end(&w->writer, &w->app.rules);
+    if (!n && w->tick == 0) { shown[0] = 0; return true; } // the game did not start
+    if (!w->o->out) plat_make_folder(path_join(w->o->folder, "/.qge/replays", "").text);
+    if (!n || !path.text[0] || !plat_write_file(path.text, w->writer.buf, n)) {
+        mistake("no replay was written: %s", n ? plat_error() : "the game is too long for one");
+        shown[0] = 0;
+        return false;
+    }
+    snprintf(shown, cap, ", replay %s", path.text);
+    return true;
+}
+
+// One script, bot or replay. `line` says how it went.
+static bool play_one(Walk *w, const char *input, const char *bot, char *line, size_t cap) {
+    uint32_t before = mistakes();
+    char replay[AGENT_PATH + 16] = "", why[WHY_BYTES];
+    line[0] = 0;
+    if (!walk_hands(w, input, bot)) { snprintf(line, cap, "%s: nothing was played", w->name[0] ? w->name : input ? input : bot); return false; }
+    if (w->o->ticks != NOT_GIVEN) {
+        if (w->hands == HANDS_SCRIPT && w->o->ticks < w->last) {
+            mistake("--ticks %u ends before the script, which has something to do until tick %u", w->o->ticks, w->last);
+            snprintf(line, cap, "%s: nothing was played", w->name);
+            return false;
+        }
+        w->last = w->o->ticks;
+    }
+    static uint8_t *buffer;
+    if (w->hands != HANDS_REPLAY) {
+        if (!w->writer.buf) buffer = arena_push(&w->arena, REPLAY_BYTES, 16);
+        if (buffer) replay_begin(&w->writer, buffer, REPLAY_BYTES);
+    }
+    const char *name = w->name[0] ? w->name : "nobody at the desk";
+    bool ran = walk_run(w);
+    uint64_t hash = sim_hash(&w->app.rules);
+    write_replay(w, replay, sizeof replay);
+    if (!ran) {
+        snprintf(line, cap, "%s: the game stopped in tick %u%s", name, w->tick, replay);
+    } else if (w->missed) {
+        snprintf(line, cap, "%s: %u of %u expectations were wrong%s", name, w->missed, w->expected, replay);
+    } else if (w->hands == HANDS_BOT && !w->finished && w->o->ticks == NOT_GIVEN) {
+        mistake("%s: the bot did not say \"end\" within %u ticks, which are ten minutes", w->name, w->tick);
+        snprintf(line, cap, "%s: the game was not played to its end%s", name, replay);
+    } else if (!survives_reload(w, why)) {
+        mistake("the game is not the same after saving and loading: %s", why);
+        scan_files(w->app.scripts, w->app.script_count, NULL, SCAN_LOCALS, &w->arena);
+        snprintf(line, cap, "%s: played, but the game does not survive saving and loading", name);
+    } else {
+        snprintf(line, cap, "%s: %u ticks, %u expectations, hash %016llx%s", name, w->tick, w->expected, (unsigned long long)hash, replay);
+    }
+    return mistakes() == before;
+}
+
+int play_command(const Options *o) {
+    char names[16 * 1024], line[2 * AGENT_PATH];
+    bool all = !o->input && !o->bot && o->ticks == NOT_GIVEN;
+    if (o->input && o->bot) return wrong_use("either --input or --bot, not both");
+    if (all && plat_list_files(path_join(o->folder, "/tests", "").text, ".play", names, sizeof names) <= 0)
+        return wrong_use("%s/tests has no .play files. Say what to play: --input <file>, --bot <file.lua>, or --ticks <n> without touching anything", o->folder);
+    if (all && o->out) return wrong_use("--out needs --input, --bot or --ticks");
+    Walk *w = walk_open(o, FOR_PLAY);
+    if (!w) return end_fail("the game does not load");
+    if (!walk_graphics(w, false)) { walk_close(w); return end_fail("the game does not start"); }
+    gpu_seal();
+    if (!all) {
+        bool ok = play_one(w, o->input, o->bot, line, sizeof line);
+        walk_close(w);
+        return ok ? end_ok("%s", line) : end_fail("%s", line);
+    }
+    uint32_t count = 0, failed = 0;
+    size_t mark = w->arena.pos;
+    for (char *at = names, *end; (end = strchr(at, '\n')) != NULL; at = end + 1, count++) {
+        *end = 0;
+        arena_pop_to(&w->arena, mark);
+        w->writer.buf = NULL;
+        if (count) session_load_scripts(w->app.session, w->app.scripts, w->app.script_count);        // no test sees what another one left behind
+        w->running = false;
+        bool ok = play_one(w, path_join("tests/", at, "").text, NULL, line, sizeof line);
+        say("%s %s", ok ? "passed" : "FAILED", line);
+        failed += !ok;
+    }
+    walk_close(w);
+    if (failed) return end_fail("%u of %u script%s did not pass", failed, count, count == 1 ? "" : "s");
+    return end_ok("%u script%s", count, count == 1 ? "" : "s");
+}

@@ -1,0 +1,341 @@
+// `qge api`, read from api/*.lua so that it cannot go stale, and `qge help`.
+#include "agent/inner.h"
+#include <stdio.h>
+#include <string.h>
+
+// ---- api ----
+enum { API_BYTES = 256 * 1024, API_ENTRIES = 512, DOC_LINES = 64, NAME_WIDTH = 40 };
+typedef struct { const char *at; uint32_t bytes; } Text;
+typedef enum { API_FUNCTION, API_TABLE } ApiKind;
+typedef struct {
+    ApiKind  kind;
+    Text     name, rest;                                   // "qge.add_paper" and "(doc, x, y, angle)"; "Input" and nothing
+    Text     docs[DOC_LINES];                              // without the three lines at their start
+    uint32_t doc_count;
+} ApiEntry;
+static struct { char text[API_BYTES]; size_t used; ApiEntry entries[API_ENTRIES]; uint32_t count; Text intro[8]; uint32_t intro_count; const char *examples; } A;
+
+static bool starts(Text t, const char *with) { return t.bytes >= strlen(with) && memcmp(t.at, with, strlen(with)) == 0; }
+static bool same(Text t, const char *word) { return t.bytes == strlen(word) && memcmp(t.at, word, t.bytes) == 0; }
+static Text skip(Text t, size_t bytes) {
+    t.at += bytes;
+    t.bytes -= (uint32_t)bytes;
+    while (t.bytes && *t.at == ' ') t.at++, t.bytes--;
+    return t;
+}
+static bool in_name(char c) { return c == '_' || c == '.' || c == ':' || (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); }
+static Text take_name(Text t) {
+    uint32_t n = 0;
+    while (n < t.bytes && in_name(t.at[n])) n++;
+    return (Text){t.at, n};
+}
+// The type in "integer? the centre", also when it has spaces inside: fun(state: table): integer
+static Text take_type(Text t) {
+    int depth = 0;
+    uint32_t n = 0;
+    for (; n < t.bytes; n++) {
+        char c = t.at[n];
+        if (strchr("(<{", c)) depth++;
+        else if (strchr(")>}", c)) depth--;
+        else if (c == ' ' && depth <= 0 && (n == 0 || t.at[n - 1] != ':')) break;
+    }
+    return (Text){t.at, n};
+}
+
+static ApiEntry *add_entry(ApiKind kind, Text name, const Text *docs, uint32_t count) {
+    if (A.count == API_ENTRIES || !name.bytes) return NULL;
+    ApiEntry *e = &A.entries[A.count++];
+    *e = (ApiEntry){.kind = kind, .name = name, .doc_count = count};
+    memcpy(e->docs, docs, count * sizeof *docs);
+    return e;
+}
+
+static void read_api(const char *text, bool main_file) {
+    Text docs[DOC_LINES];
+    uint32_t count = 0;
+    ApiEntry *table = NULL;
+    for (const char *at = text, *end; *at; at = *end ? end + 1 : end) {
+        end = strchr(at, '\n');
+        if (!end) end = at + strlen(at);
+        Text line = {at, (uint32_t)(end - at)};
+        if (starts(line, "---@meta")) continue;
+        if (starts(line, "---@class ")) {
+            Text name = take_name(skip(line, sizeof "---@class " - 1));
+            table = same(name, "qge") ? NULL : add_entry(API_TABLE, name, docs, count);
+            count = 0;
+        } else if (starts(line, "---@field ") && table) {
+            if (table->doc_count < DOC_LINES) table->docs[table->doc_count++] = skip(line, 3);
+        } else if (starts(line, "---")) {
+            if (count < DOC_LINES) docs[count++] = skip(line, 3);
+        } else if (starts(line, "function ")) {
+            Text name = take_name(skip(line, 9));
+            ApiEntry *e = add_entry(API_FUNCTION, name, docs, count);
+            Text rest = {name.at + name.bytes, (uint32_t)(line.at + line.bytes - name.at - name.bytes)};
+            const char *close = memchr(rest.at, ')', rest.bytes);
+            if (e && close) e->rest = (Text){rest.at, (uint32_t)(close + 1 - rest.at)};
+            count = 0;
+        } else if (starts(line, "-- ") && main_file && !A.count) {
+            if (A.intro_count < 8) A.intro[A.intro_count++] = skip(line, 3);
+        } else {
+            count = 0;
+            table = NULL;
+        }
+    }
+}
+
+static const char *add_file(const char *name) {            // its text, with a zero at the end
+    char *to = A.text + A.used;
+    int64_t n = plat_read_file(path_join("pack:/api/", name, "").text, to, sizeof A.text - A.used - 1);
+    if (n < 0) return NULL;
+    size_t kept = 0;
+    for (int64_t i = 0; i < n; i++)                        // Git may have made \r\n of the line ends
+        if (to[i] != '\r' && to[i]) to[kept++] = to[i];
+    to[kept] = 0;
+    A.used += kept + 1;
+    return to;
+}
+bool api_load(void) {
+    char names[1024];
+    A.used = A.count = A.intro_count = 0;
+    A.examples = "";
+    if (plat_list_files("pack:/api", ".lua", names, sizeof names) < 0) return false;
+    const char *main_text = add_file("qge.lua");
+    if (!main_text) return false;
+    read_api(main_text, true);
+    for (char *at = names, *end; (end = strchr(at, '\n')) != NULL; at = end + 1) {
+        *end = 0;
+        if (strcmp(at, "qge.lua") == 0) continue;
+        const char *text = add_file(at);
+        if (!text) return false;
+        if (strcmp(at, "examples.lua") == 0) A.examples = text;
+        else read_api(text, false);
+    }
+    return true;
+}
+
+static Text last_part(Text name) {                         // "add_paper" of "qge.add_paper"
+    for (uint32_t i = name.bytes; i > 0; i--)
+        if (name.at[i - 1] == '.' || name.at[i - 1] == ':') return (Text){name.at + i, name.bytes - i};
+    return name;
+}
+
+FieldAnswer api_field(const char *table, const char *name, size_t bytes, char *fields, size_t cap) {
+    FieldAnswer answer = FIELD_NO_TABLE;
+    size_t used = 0, n = strlen(table);
+    if (cap) fields[0] = 0;
+    for (uint32_t i = 0; i < A.count; i++) {
+        const ApiEntry *e = &A.entries[i];
+        bool method = e->kind == API_FUNCTION && e->name.bytes > n && memcmp(e->name.at, table, n) == 0 && e->name.at[n] == ':';
+        if (!method && !(e->kind == API_TABLE && same(e->name, table))) continue;
+        if (answer == FIELD_NO_TABLE) answer = FIELD_UNKNOWN;
+        for (uint32_t k = 0; k < (method ? 1 : e->doc_count); k++) {
+            if (!method && !starts(e->docs[k], "@field ")) continue;
+            Text field = method ? last_part(e->name) : take_name(skip(e->docs[k], 7));
+            if (field.bytes == bytes && memcmp(field.at, name, bytes) == 0) return FIELD_THERE;
+            int more = snprintf(fields + used, cap - used, "%s%.*s", used ? ", " : "", (int)field.bytes, field.at);
+            if (more > 0 && (size_t)more < cap - used) used += (size_t)more;
+        }
+    }
+    return answer;
+}
+
+static const char *find_example(Text name, const char **end) {                         // the lines between "function examples.<name>(" and "end"
+    char start[AGENT_WORD * 2];
+    snprintf(start, sizeof start, "\nfunction examples.%.*s(", (int)name.bytes, name.at);
+    const char *at = strstr(A.examples, start);
+    at = at ? strchr(at + 1, '\n') : NULL;
+    *end = at ? strstr(at, "\nend") : NULL;
+    return *end ? at + 1 : NULL;
+}
+
+// "x: integer, centre" of "x integer centre"
+static void say_value(Text name, Text rest) {
+    bool optional = name.bytes < rest.bytes && name.at[name.bytes] == '?';
+    if (optional) rest = skip(rest, 1);
+    Text type = take_type(rest), about = skip(rest, type.bytes);
+    say("  %.*s: %.*s%s%s%.*s", (int)name.bytes, name.at, (int)type.bytes, type.at, optional ? ", may be left out" : "", about.bytes ? ", " : "", (int)about.bytes, about.at);
+}
+
+static void say_entry(const ApiEntry *e) {
+    say("%.*s%.*s", (int)e->name.bytes, e->name.at, (int)e->rest.bytes, e->rest.at ? e->rest.at : "");
+    for (uint32_t i = 0; i < e->doc_count; i++) {
+        Text d = e->docs[i];
+        if (starts(d, "@param ") || starts(d, "@field ")) {
+            Text name = take_name(skip(d, 7)), rest = {name.at + name.bytes, (uint32_t)(d.at + d.bytes - name.at - name.bytes)};
+            say_value(name, rest.bytes && *rest.at == '?' ? rest : skip(rest, 0));
+        } else if (starts(d, "@return ")) {
+            d = skip(d, 8);
+            Text type = take_type(d), about = skip(d, type.bytes);
+            say("  gives back: %.*s%s%.*s", (int)type.bytes, type.at, about.bytes ? ", " : "", (int)about.bytes, about.at);
+        } else {
+            say("  %.*s", (int)d.bytes, d.at);
+        }
+    }
+    if (same(e->name, "qge.play")) {
+        char names[4096], list[512] = "";
+        size_t used = 0;
+        if (plat_list_files("pack:/assets/sounds", ".blob", names, sizeof names) < 0) names[0] = 0;
+        for (char *at = names, *end; (end = strstr(at, ".blob\n")) != NULL && used < sizeof list - 80; at = end + 6)
+            used += (size_t)snprintf(list + used, sizeof list - used, "%s%.*s", used ? ", " : "", (int)(end - at < 64 ? end - at : 64), at);
+        say("  The sounds are: %s", list);
+    }
+    const char *end, *at = find_example(last_part(e->name), &end);
+    if (!at) return;
+    say("Example:");
+    for (const char *next; at < end; at = next + 1) {
+        next = memchr(at, '\n', (size_t)(end - at));
+        if (!next) next = end;
+        say("%.*s", (int)(next - at), at);
+    }
+}
+
+static void say_short(const ApiEntry *e) {                 // one line
+    char name[128];
+    snprintf(name, sizeof name, "%.*s%.*s", (int)e->name.bytes, e->name.at, (int)e->rest.bytes, e->rest.at ? e->rest.at : "");
+    if (e->kind == API_FUNCTION) {
+        Text about = {"", 0};
+        for (uint32_t i = 0; i < e->doc_count && !about.bytes; i++) about = starts(e->docs[i], "@") ? (Text){"", 0} : e->docs[i];
+        if (!about.bytes && e->doc_count && starts(e->docs[0], "@param ")) {    // "sound string the name of a file" says enough
+            Text rest = skip(e->docs[0], 7);
+            rest = skip(rest, take_name(rest).bytes);
+            about = skip(rest, take_type(rest).bytes);
+        }
+        const char *stop = about.bytes ? memchr(about.at, '.', about.bytes) : NULL;
+        while (stop && stop + 1 < about.at + about.bytes && stop[1] != ' ') stop = memchr(stop + 1, '.', (size_t)(about.at + about.bytes - stop - 1));
+        if (stop) about.bytes = (uint32_t)(stop - about.at);                    // the first sentence
+        say("%-*s %.*s", NAME_WIDTH, name, (int)about.bytes, about.at);
+        return;
+    }
+    char fields[256] = "";
+    size_t used = 0;
+    for (uint32_t i = 0; i < e->doc_count && used < sizeof fields - 1; i++) {
+        if (!starts(e->docs[i], "@field ")) continue;
+        Text field = take_name(skip(e->docs[i], 7));
+        used += (size_t)snprintf(fields + used, sizeof fields - used, "%s%.*s", used ? ", " : "", (int)field.bytes, field.at);
+    }
+    say("%-*s { %s }", NAME_WIDTH, name, fields);
+}
+
+int api_command(const Options *o) {
+    if (!api_load()) {
+        mistake("the help is missing from the program");
+        return end_fail("nothing to show");
+    }
+    const char *wanted = o->given_count ? o->given[0] : "";
+    if (!*wanted) {
+        for (uint32_t i = 1; i < A.intro_count; i++) say("%.*s", (int)A.intro[i].bytes, A.intro[i].at);
+        uint32_t functions = 0;
+        for (uint32_t i = 0; i < A.count; i++) functions += A.entries[i].kind == API_FUNCTION;
+        for (uint32_t i = 0; i < A.count; i++)
+            if (A.entries[i].kind == API_FUNCTION) say_short(&A.entries[i]);
+        for (uint32_t i = 0; i < A.count; i++)
+            if (A.entries[i].kind == API_TABLE) say_short(&A.entries[i]);
+        return end_ok("%u functions, %u tables. More about one, with an example: qge api add_paper", functions, A.count - functions);
+    }
+    uint32_t shown = 0;
+    Nearest near;
+    nearest_start(&near, wanted, strlen(wanted));
+    for (uint32_t i = 0; i < A.count; i++) {
+        const ApiEntry *e = &A.entries[i];
+        Text last = last_part(e->name);
+        nearest_try(&near, last.at, last.bytes);
+        nearest_try(&near, e->name.at, e->name.bytes);
+        if (!same(e->name, wanted) && !same(last, wanted)) continue;
+        say_entry(e);
+        shown++;
+    }
+    if (shown) return end_ok("%s", wanted);
+    const char *found = nearest_found(&near);
+    mistake("there is nothing called %s.%s%s%s", wanted, found ? " Did you mean " : "", found ? found : "", found ? "?" : " `qge api` lists everything");
+    return end_fail("nothing to show");
+}
+
+// ---- help ----
+static const struct { const char *command, *text; } PAGES[] = {
+    {"", "qge makes and plays games that are folders of text files. No window is needed.\n"
+         "  qge new <folder>     make a small game that already runs\n"
+         "  qge check [folder]   find the mistakes in all files, without playing far\n"
+         "  qge play [folder]    play written input and test what must be true: the scripts in tests/\n"
+         "  qge shot [folder]    a picture of one tick, or up to 12 ticks in one picture\n"
+         "  qge state [folder]   what the game remembers at one tick, or what changed since another\n"
+         "  qge api [name]       the Lua functions and tables, with examples\n"
+         "  qge help <command>   everything about one command\n"
+         "Without a folder it is the one you are in. 60 ticks are a second. The screen is 1920 x 1080, 0 0 is its upper left corner.\n"
+         "For people, with a window: qge edit [folder], qge run <folder>.\n"
+         "Every command ends with one line, OK or FAIL, and the exit code 0, 1 (a mistake in the game) or 2 (in the command).\n"
+         "To start: qge new my-game, then read my-game/AGENTS.md"},
+    {"new", "qge new <folder> [--template empty]\n"
+            "Makes a folder with a small game that runs, a test for it, and AGENTS.md, which says how to go on.\n"
+            "The folder may exist when it is empty. Nothing is ever written over.\n"
+            "The templates: empty (one card and a stamp), desk (a whole short game: a telephone exchange with calls, a directory and a report)."},
+    {"check", "qge check [folder]\n"
+              "Reads every file and says each mistake as \"ERROR file:line: what. The repair\", as far as it is known. It looks at\n"
+              "  the Lua files: do they load, is every qge function, sound and document there, does all that counts live in `state`\n"
+              "  the scripts in tests/: is every line right? They are not played, that is `qge play`\n"
+              "  the pictures and models in assets/\n"
+              "  one second of the game without input, and whether it is the same after saving and loading\n"
+              "A WARNING does not make it fail. Run it after every change: it is quick."},
+    {"play", "qge play [folder]                       every script in tests/, one after the other\n"
+             "qge play [folder] --input <file>        one script, or a recording (.replay)\n"
+             "qge play [folder] --bot <file.lua>      a program plays\n"
+             "qge play [folder] --ticks <n>           nobody plays\n"
+             "  --seed <n>  other random numbers      --out <file>  where the recording goes, .qge/replays/ otherwise\n"
+             "A script (tests/<name>.play) has one thing in each line, with the tick in front. 60 ticks are a second, the first tick is 1.\n"
+             "  30 click 960 540             press and let go. `right` at the end for the right button\n"
+             "  40 drag 960 540 300 700 20   take, move for 20 ticks, let go\n"
+             "  70 mouse 500 400             only move\n"
+             "  72 button left down          and later `button left up`\n"
+             "  80 wheel -1                  down. `wheel 1` is up\n"
+             "  90 key 1                     the stamp connect. key 2: the stamp refuse. key space: the lens. Also `key 1 down`, `key 1 up`\n"
+             "  95 expect state.score >= 3   must be true after tick 95: ==, ~=, <, <=, >, >=, or has \"part of a text\"\n"
+             "  95 expect count state.cards == 5\n"
+             "  95 expect drawn \"GAME OVER\"  on a paper or written by on_draw. Also `expect not drawn \"...\"`\n"
+             "  300 end                      play on until here\n"
+             "  # a remark\n"
+             "What the values are called: `qge state`. Where to click: `qge shot`, times two if the picture is 960 wide.\n"
+             "A bot is a file that ends with a function. It gets a copy of the state and says the same words, without the tick:\n"
+             "  return function(state, tick)\n"
+             "    if state.over then return \"end\" end\n"
+             "    if tick % 60 == 0 then return \"click 960 540\" end\n"
+             "  end\n"
+             "Several things in one tick: \"mouse 1 1; key 1\". While a drag goes on it is not asked. It must say end within 36000 ticks."},
+    {"shot", "qge shot [folder]                       a picture of tick 60, 960 x 540\n"
+             "  --at <tick>                another tick\n"
+             "  --input <file>             played with this script or recording until then. Without --at: to its end\n"
+             "  --sheet 0:600:50           one picture of many: from tick 0 up to 600, one every 50 ticks, at most 12\n"
+             "  --crop 400,300,480,270     only this part: x, y, width, height on the screen of 1920 x 1080. Drawn new, so small text is sharp\n"
+             "  --size 1920x1080           larger or smaller. A larger picture costs more to look at: width x height / 750 tokens\n"
+             "  --out <file.png>           where it goes, .qge/shots/ otherwise\n"
+             "  --cpu                      draw without the graphics card. It looks the same\n"
+             "  --seed <n>                 other random numbers\n"
+             "It prints the name of the picture. Look at it with the tool that shows you pictures."},
+    {"state", "qge state [folder]                      what the game remembers after tick 60: state, and desk with the papers on it\n"
+              "  --at <tick>                another tick\n"
+              "  --input <file>             played with this script or recording until then. Without --at: to its end\n"
+              "  --path state.letters       only this, and what is in it\n"
+              "  --diff <tick>              only what changed since this earlier tick\n"
+              "  --seed <n>                 other random numbers\n"
+              "  --all                      every line, also when there are more than 40\n"
+              "The names it prints are those that `expect` takes in a script."},
+    {"api", "qge api [name]\n"
+            "Without a name: every function and table in one line each. With a name: all about it, and an example.\n"
+            "  qge api add_paper      qge api Input      qge api Doc"},
+    {"export", "qge export does not exist yet: it comes with a later version."},
+};
+
+const char *help_of(const char *command) {
+    for (size_t i = 0; i < sizeof PAGES / sizeof *PAGES; i++)
+        if (strcmp(PAGES[i].command, command) == 0) return PAGES[i].text;
+    return NULL;
+}
+
+int help_command(const Options *o) {
+    const char *command = o->given_count ? o->given[0] : "", *text = help_of(command);
+    if (!text) return wrong_use("there is no help about %s. `qge help` lists the commands", command);
+    for (const char *at = text, *end; *at; at = *end ? end + 1 : end) {
+        end = strchr(at, '\n');
+        if (!end) end = at + strlen(at);
+        say("%.*s", (int)(end - at), at);
+    }
+    return end_ok("%s", *command ? command : "help");
+}
