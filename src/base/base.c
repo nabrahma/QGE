@@ -207,7 +207,8 @@ bool text_line(const char **at, const char *end, TextLine *line) {
     return false;
 }
 
-bool text_is(const char *text, uint32_t bytes, const char *word) { return strlen(word) == bytes && memcmp(text, word, bytes) == 0; }
+// An empty text may be NULL, and memcmp does not take that.
+bool text_is(const char *text, uint32_t bytes, const char *word) { return strlen(word) == bytes && (!bytes || memcmp(text, word, bytes) == 0); }
 
 // Digits as one whole number, times or divided by one power of ten: two exact steps and one rounding, so every system agrees.
 bool text_number(const char **at, const char *end, float *out) {

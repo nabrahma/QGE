@@ -413,11 +413,16 @@ def fuzz_parsers():
         found = BUILD / "sanitize/corpus" / name  # new inputs go here and never into tests/
         found.mkdir(parents=True, exist_ok=True)
         seeds = ROOT / "tests/corpus" / name
-        run([BUILD / "sanitize" / name, found, *([seeds] if seeds.is_dir() else []), f"-max_total_time={FUZZ_S}",
-             f"-artifact_prefix={BUILD}/{name}-"], f"{name} found a bad input", FUZZ_S + 60, env)
+        try:
+            run([BUILD / "sanitize" / name, found, *([seeds] if seeds.is_dir() else []), f"-max_total_time={FUZZ_S}",
+                 f"-artifact_prefix={BUILD}/{name}-"], "", FUZZ_S + 60, env)
+        except Fail as failure:
+            return f"{name}{failure}"
 
     with ThreadPoolExecutor(max_workers=max(1, (os.cpu_count() or 2) // 2)) as pool:
-        list(pool.map(one, parsers))
+        bad = [failure for failure in pool.map(one, parsers) if failure]
+    if bad:  # all of them: every round on GitHub takes a quarter of an hour
+        raise Fail("found a bad input: " + ", ".join(bad))
     print("  fuzzing clean")
 
 
@@ -869,8 +874,29 @@ echo looked at everything
 """
 
 
-def gcc():
-    """Compiles every C file with gcc, without linking. On Windows through WSL: what Linux refuses is known before GitHub says it."""
+# Every src/*/*_fuzz.c with tests/fuzz_gcc.c, side by side. SDL is not there on Linux: what is missing is an address of 0, and no parser calls it.
+GCC_FUZZ_SCRIPT = r"""
+OUT=$(mktemp -d /tmp/qge-fuzz.XXXXXX); export OUT; trap 'rm -r "$OUT"' EXIT; mkdir -p build/fuzz
+one() {
+  gcc -std=c17 -c -o "$OUT/$(echo "$1" | tr '/ ' __).o" -O1 -g -ffp-contract=off -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer $2 -w -Isrc \
+    -isystem "$DEPS/SDL/include" -isystem "$DEPS/lua" -isystem third_party -isystem third_party/kb -isystem third_party/miniaudio -isystem third_party/stb "$1" 2>&1
+}
+try() {
+  gcc -fsanitize=address,undefined -o "$OUT/$1" "$OUT/$2.o" "$OUT/tests_fuzz_gcc.c.o" "$OUT/engine.a" -lm -Wl,--unresolved-symbols=ignore-all 2>&1 | grep -E "error|multiple" && return
+  ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=print_stacktrace=1 "$OUT/$1" "$SECONDS_EACH" "build/fuzz/$1.input" "tests/corpus/$1" > "build/fuzz/$1.log" 2>&1
+  if grep -q "^clean" "build/fuzz/$1.log"; then echo "$1 $(tail -1 "build/fuzz/$1.log")"; else echo "$1 FOUND $(grep -m1 -E "runtime error|ERROR: Addr|Assertion" "build/fuzz/$1.log"), see build/fuzz/$1.log"; fi
+}
+export -f one try
+{ ls src/*/*.c | grep -vE "_(test|bench)\.c|miniaudio_impl" | sed "s/$/ '-fsanitize-coverage=trace-pc'/"; echo "tests/fuzz_gcc.c ''"; echo "$DEPS/lua/onelua.c '-DMAKE_LIB -include src/script/lua_config.h -fsanitize-coverage=trace-pc'" | sed 's/^\(.*onelua.c\)/"\1"/'; } \
+  | xargs -P $(nproc) -d '\n' -I{} bash -c "one {}"
+(cd "$OUT" && ar rcs engine.a $(ls | grep -vE "_fuzz\.c\.o|tests_fuzz_gcc"))
+for f in src/*/*_fuzz.c; do m=$(basename "$(dirname "$f")"); echo "${m}_$(basename "$f" .c) $(echo "$f" | tr / _)"; done | xargs -P $(nproc) -L1 bash -c 'try $0 $1'
+echo looked at everything
+"""
+
+
+def in_linux(name, text, **variables):
+    """Runs a bash script in this folder, on Windows through WSL, and returns what it printed."""
     def seen(path):   # as WSL sees it
         path = path.as_posix()
         return f"/mnt/{path[0].lower()}{path[2:]}" if WINDOWS else path
@@ -878,23 +904,38 @@ def gcc():
     if WINDOWS and not shutil.which("wsl"):
         raise Fail("this needs WSL with gcc")
     BUILD.mkdir(exist_ok=True)
-    script = BUILD / "gcc.sh"   # a file, because WSL changes $ and quotes on a command line
-    script.write_text(f'cd "{seen(ROOT)}"\nexport DEPS="{seen(DEPS)}"\n{GCC_SCRIPT}', encoding="utf-8", newline="\n")
+    script = BUILD / name   # a file, because WSL changes $ and quotes on a command line
+    given = "".join(f'export {key}="{value}"\n' for key, value in dict(variables, DEPS=seen(DEPS)).items())
+    script.write_text(f'cd "{seen(ROOT)}"\n{given}{text}', encoding="utf-8", newline="\n")
     found = subprocess.run([*(["wsl", "--"] if WINDOWS else []), "bash", seen(script)], capture_output=True, text=True, errors="replace", timeout=TEST_TIMEOUT_S).stdout
     if "looked at everything" not in found:
         raise Fail("gcc did not run")
-    errors = [line for line in found.splitlines() if "error" in line]
+    return found
+
+
+def gcc():
+    """Compiles every C file with gcc, without linking. On Windows through WSL: what Linux refuses is known before GitHub says it."""
+    errors = [line for line in in_linux("gcc.sh", GCC_SCRIPT).splitlines() if "error" in line]
     if errors:
         print("\n".join("  " + line[:240] for line in errors[:20]))
         raise Fail(f"gcc refuses {len(errors)} lines")
     print("  gcc accepts every file")
 
 
+def gcc_fuzz():
+    """Fuzzes every parser with gcc's sanitizers: they know what glibc forbids, such as memcmp(NULL, x, 0), and clang on Windows does not."""
+    lines = in_linux("fuzz.sh", GCC_FUZZ_SCRIPT, SECONDS_EACH=FUZZ_S // 2).splitlines()[:-1]
+    print("\n".join("  " + line[:240] for line in lines))
+    parsers = len(list((ROOT / "src").glob("*/*_fuzz.c")))
+    if len(lines) != parsers or not all(" clean: " in line for line in lines):
+        raise Fail("a parser found a bad input, or did not build")
+
+
 COMMANDS = {
     "setup": setup, "fast": fast, "full": full, "selftest": selftest, "rules": rules, "script": script, "text": text,
     "cook": cook, "cook_twice": cook_twice, "portable": portable, "bless": bless, "bench": bench, "slice": slice,
 }
-STEPS = {"_gcc": gcc, "_sanitizers": sanitizers, "_images": lambda: (fast(), image_tests()), "_fuzz": lambda: (sanitizers(), fuzz_parsers())}  # single steps
+STEPS = {"_gcc": gcc, "_sanitizers": sanitizers, "_images": lambda: (fast(), image_tests()), "_fuzz": gcc_fuzz if WINDOWS else lambda: (sanitizers(), fuzz_parsers())}  # single steps
 
 
 def main():
