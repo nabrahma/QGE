@@ -1,7 +1,7 @@
 #include "base/test.h"
 #include "text/text.h"
 #include "text/font_blob.h"
-#include "text/font_fuzz.c"      // the fuzz target itself, so its steps also run where there is no libFuzzer
+#include "text/font_use.h"       // the steps of the fuzz target, so they also run where there is no libFuzzer
 #include <math.h>
 #define STBTT_STATIC
 #define STB_TRUETYPE_IMPLEMENTATION
