@@ -208,7 +208,7 @@ def lint():
     print("  includes ok")
 
 
-def build(folder, compiler, *options):
+def build(folder, compiler, *options, target="all"):
     """Configures if needed, then builds. Returns False when everything was already up to date."""
     cmake = need(["cmake"])
     ninja = need(["ninja"])
@@ -230,7 +230,7 @@ def build(folder, compiler, *options):
         stamp.write_text(settings, encoding="utf-8")
     if (ROOT / "shaders").exists() and not find(["glslc"])[0]:
         print("  glslc not found: shaders are not built and GPU tests skip themselves")
-    output = run([cmake, "--build", folder], "build failed")
+    output = run([cmake, "--build", folder, "--target", target], "build failed")
     return "no work to do" not in output
 
 
@@ -297,15 +297,23 @@ def fast():
         raise Fail(f"took {took:.1f} s with nothing to compile, the limit is {FAST_LIMIT_S} s")
 
 
+def cook_program():
+    """The option that lets another clang build use the cook tool of build/, which would be the same program there."""
+    build(BUILD, need(CLANG_NAMES, 18), target="cook")
+    return f"-DQGE_COOK={(BUILD / ('cook' + EXE)).as_posix()}"
+
+
 def compilers():
     """gcc and clang, slow and fast code: every digest must be the same number (PRD R1)."""
     clang, gcc = need(CLANG_NAMES, 18), need(GCC_NAMES, 13)
     variants = [("clang-O0", clang, "-O0"), ("clang-O3", clang, "-O3 -mavx2 -mfma"),
                 ("gcc-O0", gcc, "-O0"), ("gcc-O3", gcc, "-O3 -mavx2 -mfma")]
 
+    ready = cook_program()
+
     def one(variant):
         name, compiler, flags = variant
-        build(BUILD / name, compiler, f"-DQGE_OPTIMIZE={flags}")
+        build(BUILD / name, compiler, f"-DQGE_OPTIMIZE={flags}", *([ready] if compiler == clang else []))
         return unit_tests(BUILD / name)
 
     with ThreadPoolExecutor(max_workers=2) as pool:
@@ -331,7 +339,7 @@ def sanitizer_env(clang):
 def sanitizers():
     clang = need(CLANG_NAMES, 18)
     fuzz = [] if WINDOWS else ["-DQGE_FUZZ=ON"]
-    build(BUILD / "sanitize", clang, "-DQGE_SANITIZE=ON", *fuzz)
+    build(BUILD / "sanitize", clang, "-DQGE_SANITIZE=ON", cook_program(), *fuzz)
     print("  sanitizer build ok")
     unit_tests(BUILD / "sanitize", sanitizer_env(clang))
 

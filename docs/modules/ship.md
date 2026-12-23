@@ -45,6 +45,8 @@ matches with everything before, then Huffman codes of at most 12 bits. The reade
 - The manifest (`tools/cook/qge.manifest`) makes UTF-8 the code page of the program. Without it, a project in a folder called `日本` could not be opened from the command line.
 - Two builds of the same code are equal byte for byte. `/Brepro` keeps the time out of the file. `./check portable` tests it.
 - Data behind a program is what Godot does too. A signature would have to be made with the pack in place, and it would then stand behind the trailer: order 012 has to look at that.
+- The clang variants and the sanitizer build of `./check` take `build/cook` instead of building it again (`QGE_COOK`), and have no program of their own. It would be the
+  same one, and `selftest` on Linux makes all of them three times within a limit. gcc builds everything itself.
 - `qge.pack` is made again when a file in it or `pack.c` changes, not for every change of `cook`: squeezing takes about a second.
 
 ## `./check portable`

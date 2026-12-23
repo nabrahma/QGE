@@ -134,7 +134,12 @@ else()
 endif()
 
 # The cook tool, the only C++ (PRD section 2). It is part of the program, as `qge cook`. The build uses it by itself, as `cook`,
-# so a change of the engine cooks nothing again. It is always optimised and never sanitised.
+# so a change of the engine cooks nothing again. It is always optimised and never sanitised, so the builds that ./check makes only
+# to run the tests once more pass the one that is there already in QGE_COOK. They have no program of their own.
+if(QGE_COOK)
+  add_executable(cook IMPORTED)
+  set_target_properties(cook PROPERTIES IMPORTED_LOCATION ${QGE_COOK})
+else()
 if(NOT QGE_MSDFGEN)
   message(FATAL_ERROR "Run ./check fast instead of cmake: it downloads what QGE needs and says where it is")
 endif()
@@ -169,16 +174,18 @@ foreach(tool cook cook_font)
   target_compile_options(${tool} PRIVATE -fno-sanitize=all)
   target_link_options(${tool} PRIVATE -fno-sanitize=all)
 endforeach()
+endif()
 
 file(GLOB_RECURSE asset_src CONFIGURE_DEPENDS assets/*)
 set(cooked ${CMAKE_BINARY_DIR}/assets/cooked.txt)   # written only when a blob changed, and then ninja goes on with the pack
-add_custom_command(OUTPUT ${cooked} DEPENDS cook ${asset_src} VERBATIM
+add_custom_command(OUTPUT ${cooked} DEPENDS cook ${QGE_COOK} ${asset_src} VERBATIM
   COMMAND cook ${CMAKE_SOURCE_DIR}/assets ${CMAKE_BINARY_DIR}/assets)
 add_custom_target(assets ALL DEPENDS ${cooked})
 add_dependencies(engine_tests assets)
 target_include_directories(engine_tests SYSTEM PRIVATE third_party/stb)
 target_compile_definitions(engine_tests PRIVATE "QGE_TEST_FONT=\"${CMAKE_BINARY_DIR}/assets/fonts/noto-sans.blob\"" "QGE_SOURCE=\"${CMAKE_SOURCE_DIR}\"")
 
+if(NOT QGE_COOK)
 if(NOT QGE_SANITIZE)   # ./check text
   add_executable(font_check tools/cook/check/font_check.cpp)
   target_include_directories(font_check SYSTEM PRIVATE third_party)
@@ -208,6 +215,7 @@ if(NOT WIN32 AND NOT QGE_SANITIZE)     # Windows keeps what a debugger needs in 
 endif()
 add_custom_command(OUTPUT ${program} DEPENDS cook bare_qge ${pack} VERBATIM ${strip} COMMAND cook join ${bare} ${pack} ${program})
 add_custom_target(one_file ALL DEPENDS ${program})
+endif()
 
 if(QGE_FUZZ)
   foreach(source ${fuzz_src})
