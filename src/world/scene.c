@@ -1,0 +1,278 @@
+// Scene files: PRD section 13. Everything is read into the spare world first, so a mistake changes nothing.
+#include "world/inner.h"
+#include <string.h>
+
+enum { FORMAT = 1 };
+
+typedef struct {
+    World      *w;
+    SceneError *error;
+    uint32_t    line;
+    int32_t     index;                    // of the thing whose block this is; IN_... otherwise
+    uint64_t    seen;                     // properties in this block
+    bool        scene_seen, has_id[MAX_THINGS];
+    uint32_t    parent_line[MAX_THINGS];
+} Reading;
+enum { IN_NOTHING = -1, IN_SCENE = -2, IN_UNKNOWN = -3 };
+
+static bool wrong(Reading *r, uint32_t line, const char *what) {
+    if (r->error) {
+        r->error->line = line;
+        refuse(r->error->message, what, NULL);
+    }
+    return false;
+}
+
+// While reading, own fields belong to the index of their thing plus 1, because ids may come later or not at all.
+static uint32_t owner_now(const Reading *r) { return r->index >= 0 ? (uint32_t)r->index + 1 : r->index == IN_SCENE ? 0 : NO_THING; }
+
+static bool keep(Reading *r, uint8_t what, const char *name, uint32_t name_bytes, const char *value, uint32_t value_bytes, uint32_t line) {
+    if (value_bytes >= OWN_VALUE) return wrong(r, line, "this line is too long: at most 255 bytes after the name");
+    if (!line_ok(value, value_bytes)) return wrong(r, line, "this line has characters that no text may have");
+    const uint32_t owner = owner_now(r);
+    if (!own_insert(r->w, owner == NO_THING ? r->w->own_count : own_first(r->w, owner + 1), owner, what, name, name_bytes, value, value_bytes))
+        return wrong(r, line, "too many own fields and remarks in one scene");
+    return true;
+}
+
+static bool read_header(Reading *r, const TextLine *line) {
+    r->seen = 0;
+    if (text_is(line->key, line->key_bytes, "scene")) {
+        if (r->scene_seen) return wrong(r, line->number, "there is a second [scene]");
+        r->scene_seen = true;
+        r->index = IN_SCENE;
+        return true;
+    }
+    if (text_is(line->key, line->key_bytes, "thing")) {
+        if (r->w->count == MAX_THINGS) return wrong(r, line->number, "too many things: at most 1024 in one scene");
+        r->index = (int32_t)r->w->count++;
+        r->w->things[r->index] = *thing_default();
+        return true;
+    }
+    r->index = IN_UNKNOWN;                // of a newer QGE
+    return name_ok(line->key, line->key_bytes) || wrong(r, line->number, "a block begins with [scene] or [thing]");
+}
+
+static bool read_property(Reading *r, const TextLine *line) {
+    if (r->index == IN_NOTHING) return wrong(r, line->number, "a property needs a [scene] or a [thing] above it");
+    if (!name_ok(line->key, line->key_bytes)) return wrong(r, line->number, "the name of a property has only letters, digits and _, at most 31");
+    if (r->index == IN_UNKNOWN) return keep(r, OWN_FIELD, line->key, line->key_bytes, line->value, line->value_bytes, line->number);
+
+    const PropTable *table = r->index == IN_SCENE ? &SCENE_TABLE : &THING_TABLE;
+    const int32_t n = prop_find(table, line->key, line->key_bytes);
+    if (n < 0) {
+        const uint32_t owner = owner_now(r);
+        for (uint32_t i = own_first(r->w, owner); i < r->w->own_count && r->w->own[i].owner == owner; i++)
+            if (r->w->own[i].what == OWN_FIELD && text_is(line->key, line->key_bytes, r->w->own_text + r->w->own[i].text))
+                return wrong(r, line->number, "this property was already set in this block");
+        return keep(r, OWN_FIELD, line->key, line->key_bytes, line->value, line->value_bytes, line->number);
+    }
+    if (r->seen >> n & 1) return wrong(r, line->number, "this property was already set in this block");
+    r->seen |= 1ull << n;
+    const Prop *p = &table->props[n];
+    PropValue v;
+    char why[WORLD_WHY];
+    if (!prop_from_text(p, line->value, line->value_bytes, &v, why)) return wrong(r, line->number, why);
+    if (r->index == IN_SCENE) {
+        prop_store(p, &r->w->scene, &v);
+        r->w->scene.given |= 1ull << n;
+        return true;
+    }
+    Thing *t = &r->w->things[r->index];
+    if (p->at == offsetof(Thing, id)) {
+        const uint32_t id = (uint32_t)v.n[0];
+        for (uint32_t i = 0; i < r->w->count; i++)
+            if (r->has_id[i] && r->w->things[i].id == id) return wrong(r, line->number, "another thing has this id already");
+        r->has_id[r->index] = true;
+        t->id = id;
+        return true;
+    }
+    if (p->at == offsetof(Thing, parent)) r->parent_line[r->index] = line->number;
+    prop_store(p, t, &v);
+    t->given |= 1ull << n;
+    return true;
+}
+
+// Things without an id get the next free ones, then everything is put in order.
+static bool finish(Reading *r) {
+    World *w = r->w;
+    const uint32_t most = (uint32_t)THING_TABLE.props[0].high;
+    uint32_t highest = 0;
+    for (uint32_t i = 0; i < w->count; i++)
+        if (r->has_id[i] && w->things[i].id > highest) highest = w->things[i].id;
+    if (highest > most - MAX_THINGS) return wrong(r, r->line, "an id in this scene is too high");
+    for (uint32_t i = 0; i < w->count; i++)
+        if (!r->has_id[i]) w->things[i].id = ++highest;
+    w->next_id = highest + 1;
+
+    for (uint32_t i = 0; i < w->own_count; i++)
+        if (w->own[i].owner && w->own[i].owner != NO_THING) w->own[i].owner = w->things[w->own[i].owner - 1].id;
+    for (uint32_t i = 1; i < w->count; i++) {                      // files that QGE wrote are in order already
+        if (w->things[i].id > w->things[i - 1].id) continue;
+        const Thing one = w->things[i];
+        const uint32_t line = r->parent_line[i];
+        uint32_t to = i;
+        for (; to > 0 && w->things[to - 1].id > one.id; to--) w->things[to] = w->things[to - 1], r->parent_line[to] = r->parent_line[to - 1];
+        w->things[to] = one;
+        r->parent_line[to] = line;
+    }
+    for (uint32_t i = 0; i < w->count; i++) w->ids[i] = w->things[i].id;
+    for (uint32_t i = 0; i < w->count; i++) {
+        const char *why = parents_wrong(w, i);
+        if (why) return wrong(r, r->parent_line[i] ? r->parent_line[i] : r->line, why);
+    }
+    return true;
+}
+
+// Own fields came in the order of the file, for things in the order of the file. Now they go to the order of the ids, and
+// for each thing remarks come first, as they will be written.
+static uint64_t own_order(const World *w, uint32_t i) {
+    const uint32_t owner = w->own[i].owner;
+    return (uint64_t)owner << 8 | (owner == NO_THING ? 0 : w->own[i].what);
+}
+
+static void hand_over(World *from, World *to) {
+    for (uint32_t i = 1; i < from->own_count; i++) {
+        const uint64_t order = own_order(from, i);
+        const uint32_t owner = from->own[i].owner, text = from->own[i].text;
+        const uint8_t what = from->own[i].what;
+        uint32_t at = i;
+        for (; at > 0 && own_order(from, at - 1) > order; at--) from->own[at] = from->own[at - 1];
+        from->own[at].owner = owner;
+        from->own[at].text = text;
+        from->own[at].what = what;
+    }
+    *to = *from;
+    to->own_bytes = 0;
+    for (uint32_t i = 0; i < from->own_count; i++) {
+        const char *name = from->own_text + from->own[i].text, *value = name + strlen(name) + 1;
+        const uint32_t bytes = (uint32_t)(value - name) + (uint32_t)strlen(value) + 1;
+        memcpy(to->own_text + to->own_bytes, name, bytes);
+        to->own[i].text = to->own_bytes;
+        to->own_bytes += bytes;
+    }
+}
+
+static bool blank(char c) { return c == ' ' || c == '\t' || c == '\r'; }
+
+// The first line. It is neither a [section] nor a name and a value, so text_line only says that it is there.
+static bool head_ok(const char *at, const char *end) {
+    static const char HEAD[] = "qge scene ";
+    float version = 0;
+    while (at < end && blank(*at)) at++;
+    if ((size_t)(end - at) < sizeof HEAD - 1 || memcmp(at, HEAD, sizeof HEAD - 1) != 0) return false;
+    at += sizeof HEAD - 1;
+    if (!text_number(&at, end, &version) || version != FORMAT) return false;
+    while (at < end && blank(*at)) at++;
+    return at == end || *at == '\n';
+}
+
+bool scene_read(World *w, WorldWork *k, const char *text, size_t bytes, SceneError *error) {
+    if (error) *error = (SceneError){0};
+    Reading r = {.w = &k->spare, .error = error, .index = IN_NOTHING};
+    world_init(r.w);
+    const char *at = text, *end = text + bytes;
+    if (bytes >= 3 && memcmp(text, "\xEF\xBB\xBF", 3) == 0) at += 3;   // the mark that Notepad puts before UTF-8
+    TextLine line = {0};
+    bool head = false;
+    struct { const char *text; uint32_t bytes, line; } above[256];   // remarks that wait for what stands below them
+    uint32_t waiting = 0;
+    for (bool more = true; more;) {
+        // text_line skips remarks, but they must not get lost. So blank lines and remarks are taken off here.
+        while (at < end) {
+            const char *from = at, *stop = memchr(at, '\n', (size_t)(end - at)), *to = stop ? stop : end;
+            while (from < to && blank(*from)) from++;
+            while (to > from && blank(to[-1])) to--;
+            if (from < to && *from != '#') break;
+            at = stop ? stop + 1 : end;
+            line.number++;
+            if (from == to) continue;
+            if (waiting == sizeof above / sizeof *above) return wrong(&r, line.number, "too many remarks in one place: at most 256 lines");
+            if (to - from >= OWN_VALUE) return wrong(&r, line.number, "this line is too long: at most 255 bytes");
+            above[waiting].text = from;
+            above[waiting].bytes = (uint32_t)(to - from);
+            above[waiting++].line = line.number;
+        }
+        const char *raw = at;
+        more = text_line(&at, end, &line);
+        r.line = line.number ? line.number : 1;
+        if (!head) {
+            if (!more || line.key || !head_ok(raw, end)) return wrong(&r, r.line, "a scene of this version begins with the line: qge scene 1");
+            head = true;
+            continue;
+        }
+        if (more && !line.key) return wrong(&r, line.number, "expected a name, = and a value");
+        const bool header = more && line.section;
+        if (header && !read_header(&r, &line)) return false;
+        if (!more) r.index = IN_UNKNOWN;                           // remarks at the end stay at the end
+        for (uint32_t i = 0; i < waiting; i++)
+            if (!keep(&r, header ? OWN_REMARK_ABOVE : OWN_REMARK, "", 0, above[i].text, above[i].bytes, above[i].line)) return false;
+        waiting = 0;
+        if (header && r.index == IN_UNKNOWN && !keep(&r, OWN_SECTION, "", 0, line.key, line.key_bytes, line.number)) return false;
+        if (more && !header && !read_property(&r, &line)) return false;
+    }
+    if (!finish(&r)) return false;
+    refresh_all(r.w);
+    hand_over(r.w, w);
+    return true;
+}
+
+// ---- writing ----
+typedef struct { char *to; size_t at, cap; } Page;                 // counts on when it is full
+
+static void put(Page *p, const char *text, size_t bytes) {
+    if (p->at <= p->cap && p->cap - p->at >= bytes) memcpy(p->to + p->at, text, bytes);
+    p->at += bytes;
+}
+
+static void put_line(Page *p, const char *name, const char *value) {
+    put(p, name, strlen(name));
+    if (value) {
+        put(p, value[0] ? " = " : " =", value[0] ? 3 : 2);
+        put(p, value, strlen(value));
+    }
+    put(p, "\n", 1);
+}
+
+static void put_own(Page *p, const World *w, uint32_t owner, uint8_t what) {
+    for (uint32_t i = own_first(w, owner); i < w->own_count && w->own[i].owner == owner; i++) {
+        const char *name = w->own_text + w->own[i].text, *value = name + strlen(name) + 1;
+        if (w->own[i].what != what) continue;
+        if (what == OWN_FIELD) put_line(p, name, value);
+        else put_line(p, value, NULL);
+    }
+}
+
+static void put_block(Page *p, const World *w, uint32_t id, const PropTable *table, const void *owner, uint64_t given) {
+    put(p, "\n", 1);
+    put_own(p, w, id, OWN_REMARK_ABOVE);
+    put_line(p, id ? "[thing]" : "[scene]", NULL);
+    put_own(p, w, id, OWN_REMARK);
+    for (uint32_t i = 0; i < table->count; i++) {
+        const bool is_id = id && table->props[i].at == offsetof(Thing, id);
+        if (!is_id && !(given >> i & 1)) continue;
+        char text[ASSET_NAME];
+        const PropValue v = prop_load(&table->props[i], owner);
+        prop_to_text(&table->props[i], &v, text, sizeof text);
+        put_line(p, table->props[i].name, text);
+    }
+    put_own(p, w, id, OWN_FIELD);
+}
+
+size_t scene_write(const World *w, char *out, size_t cap) {
+    Page p = {out, 0, cap};
+    put_line(&p, "qge scene 1", NULL);
+    if (w->scene.given || (w->own_count && w->own[0].owner == 0)) put_block(&p, w, 0, &SCENE_TABLE, &w->scene, w->scene.given);
+    for (uint32_t i = 0; i < w->count; i++) put_block(&p, w, w->ids[i], &THING_TABLE, &w->things[i], w->things[i].given);
+    for (uint32_t i = own_first(w, NO_THING), blank_line = i; i < w->own_count; i++) {     // sections of a newer QGE, as they came
+        const char *name = w->own_text + w->own[i].text, *value = name + strlen(name) + 1;
+        if (w->own[i].what == OWN_SECTION || i == blank_line) put(&p, "\n", 1);
+        if (w->own[i].what != OWN_SECTION) put_line(&p, w->own[i].what == OWN_FIELD ? name : value, w->own[i].what == OWN_FIELD ? value : NULL);
+        else {
+            put(&p, "[", 1);
+            put(&p, value, strlen(value));
+            put_line(&p, "]", NULL);
+        }
+    }
+    return p.at <= cap ? p.at : 0;
+}

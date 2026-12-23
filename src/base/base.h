@@ -77,9 +77,12 @@ void text_put_number(char *out, uint32_t cap, float value);              // the 
 // For game state: a 16-bit angle, 65536 = one turn, 1024 steps. Q15: 32768 = 1.0, so quarter turns are exact.
 int32_t sin_q15(uint16_t angle);
 int32_t cos_q15(uint16_t angle);
-// For drawing only: radians, the same bits from every compiler. Outside +-1e6, and for NaN, the angle counts as 0.
+// For drawing, and for the floats of src/world (PRD R10): radians, the same bits from every compiler. Outside +-1e6, and for NaN, the angle counts as 0.
 float eng_sinf(float radians);
 float eng_cosf(float radians);
+// The angle of the direction (x, y) in radians, -pi to pi, the same bits from every compiler, so game state may use it.
+// 0 when both are 0, and when one of them is NaN or infinite.
+float eng_atan2f(float y, float x);
 
 // ---- parallel_for: chunk borders depend on count and grain only ----
 typedef void RangeFn(void *ctx, uint32_t begin, uint32_t end);

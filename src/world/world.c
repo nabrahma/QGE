@@ -1,0 +1,569 @@
+// Things: adding, removing, their properties, their parents, the camera, and what drawing asks for.
+#include "world/inner.h"
+#include <assert.h>
+#include <string.h>
+
+_Static_assert(sizeof(World) < 1500000, "undo and the timeline of the editor copy it often");
+
+void world_init(World *w) {
+    memset(w, 0, sizeof *w);
+    w->next_id = 1;
+    w->scene = *scene_default();
+}
+
+// ---- finding ----
+uint32_t world_index(const World *w, uint32_t id) {
+    uint32_t low = 0, high = w->count;
+    while (low < high) {
+        uint32_t middle = (low + high) / 2;
+        if (w->ids[middle] < id) low = middle + 1;
+        else high = middle;
+    }
+    return low < w->count && w->ids[low] == id ? low : NO_THING;
+}
+
+const Thing *world_thing(const World *w, uint32_t id) {
+    uint32_t i = world_index(w, id);
+    return i == NO_THING ? NULL : &w->things[i];
+}
+
+uint32_t world_next(const World *w, uint32_t id) {
+    uint32_t low = 0, high = w->count;
+    while (low < high) {
+        uint32_t middle = (low + high) / 2;
+        if (w->ids[middle] <= id) low = middle + 1;
+        else high = middle;
+    }
+    return low < w->count ? w->ids[low] : 0;
+}
+
+// ---- bodies ----
+float world_turn_to(float dx, float dz) { return eng_atan2f(dx, dz) * 57.29577951f; }
+
+// Quarter turns are exact, so that a wall at 90 degrees is as straight as one at 0.
+void world_direction(float turn, float *dx, float *dz) {
+    if (!(turn > -1e6f && turn < 1e6f)) turn = 0;
+    int32_t quarters = (int32_t)(turn / 90 + (turn >= 0 ? 0.5f : -0.5f));
+    float rest = (turn - (float)quarters * 90) * 0.01745329252f, s = eng_sinf(rest), c = eng_cosf(rest);
+    switch (quarters & 3) {
+    case 0: *dx = s; *dz = c; break;
+    case 1: *dx = c; *dz = -s; break;
+    case 2: *dx = -s; *dz = -c; break;
+    default: *dx = -c; *dz = s; break;
+    }
+}
+
+const char *parents_wrong(const World *w, uint32_t index) {
+    uint32_t at = index;
+    for (int depth = 0; w->things[at].parent; depth++) {
+        if (depth == MAX_DEPTH) {
+            // A circle never ends. A long chain does.
+            for (int more = 0; more < MAX_THINGS && w->things[at].parent; more++)
+                if ((at = world_index(w, w->things[at].parent)) == NO_THING) return "its parent is not in this room";
+            return w->things[at].parent ? "things hang on each other in a circle" : "too many things hang on each other, at most 16";
+        }
+        if ((at = world_index(w, w->things[at].parent)) == NO_THING) return "its parent is not in this room";
+        if (at == index) return "things hang on each other in a circle";
+    }
+    return NULL;
+}
+
+// Scales multiply and places add up over 16 parents, so both are kept where floats still count in millimetres.
+static void place_of(const World *w, uint32_t index, Body *b) {
+    const Thing *t = &w->things[index];
+    uint32_t up = t->parent ? world_index(w, t->parent) : NO_THING;
+    if (up == NO_THING) {
+        memcpy(b->at, t->at, sizeof b->at);
+        memcpy(b->scale, t->scale, sizeof b->scale);
+        b->turn = t->turn;
+        b->root = t->id;
+        b->flags = (b->flags & BODY_NEW) | (t->fixed ? BODY_ROOTED : 0) | (t->hidden ? BODY_HIDDEN : 0);
+        return;
+    }
+    place_of(w, up, b);                                            // 16 deep at most, see parents_wrong
+    float x = t->at[0] * b->scale[0], z = t->at[2] * b->scale[2], s, c;
+    world_direction(b->turn, &s, &c);
+    b->at[0] = clampf(b->at[0] + x * c + z * s, -4 * WORLD_FAR, 4 * WORLD_FAR);
+    b->at[1] = clampf(b->at[1] + t->at[1] * b->scale[1], -4 * WORLD_FAR, 4 * WORLD_FAR);
+    b->at[2] = clampf(b->at[2] + z * c - x * s, -4 * WORLD_FAR, 4 * WORLD_FAR);
+    b->turn += t->turn;
+    for (int i = 0; i < 3; i++) b->scale[i] = clampf(b->scale[i] * t->scale[i], 0.0001f, 1000);
+    b->flags |= BODY_STILL | (t->hidden ? BODY_HIDDEN : 0);
+}
+
+static uint64_t wall_hash(uint32_t id, const Body *b) {
+    const float numbers[] = {b->at[0], b->at[2], b->sine, b->cosine, b->half_x, b->half_z, b->radius};
+    const uint32_t more[] = {id, b->flags & BODY_LOW};
+    return hash_bytes(hash_bytes(HASH_START, numbers, sizeof numbers), more, sizeof more) | 1;   // 0 means: no wall
+}
+
+static void put_spot(World *w, uint32_t n) {
+    const Body *b = &w->bodies[w->walls[n]];
+    w->wall_spots[n].x = b->at[0];
+    w->wall_spots[n].z = b->at[2];
+    w->wall_spots[n].reach = b->reach;
+}
+
+static void list_walls(World *w) {
+    w->wall_count = 0;
+    for (uint32_t i = 0; i < w->count; i++) {
+        if (!w->bodies[i].wall) continue;
+        w->walls[w->wall_count] = (uint16_t)i;
+        put_spot(w, w->wall_count++);
+    }
+}
+
+// The sum of all hashes does not depend on the order in which walls came.
+static void wall_changed(World *w, uint32_t index) {
+    Body *b = &w->bodies[index];
+    uint64_t before = b->wall;
+    b->wall = b->flags & BODY_WALL ? wall_hash(w->ids[index], b) : 0;
+    w->walls_hash += b->wall - before;
+    if ((before != 0) != (b->wall != 0)) list_walls(w);
+    if (before == b->wall || !b->wall) return;
+    uint32_t low = 0, high = w->wall_count;
+    while (low + 1 < high) {
+        const uint32_t middle = (low + high) / 2;
+        if (w->walls[middle] <= index) low = middle;
+        else high = middle;
+    }
+    put_spot(w, low);
+}
+
+static void stand_still(Body *b) {                               // it came here without a way
+    memcpy(b->was, b->at, sizeof b->was);
+    b->was_turn = b->turn;
+}
+
+static void refresh_one(World *w, uint32_t index) {
+    const Thing *t = &w->things[index];
+    Body *b = &w->bodies[index];
+    place_of(w, index, b);
+    const bool solid = t->solid && t->shape != SHAPE_NONE;
+    if (t->shape != SHAPE_NONE) b->flags |= BODY_SHAPE;
+    if (solid) b->flags |= BODY_SOLID;
+    else if (t->sensor && t->shape != SHAPE_NONE) b->flags |= BODY_SENSOR;
+    if (t->fixed) b->flags |= BODY_STILL;
+    if (solid && b->flags & BODY_ROOTED) b->flags |= BODY_WALL | (t->low ? BODY_LOW : 0);
+    if (t->flies) b->flags |= BODY_FLIES;
+    if (t->ghost) b->flags |= BODY_GHOST;
+    b->kind = hash_name(t->kind);
+    b->team = t->team;
+    world_direction(b->turn, &b->sine, &b->cosine);
+    b->half_x = t->shape == SHAPE_BOX ? t->size[0] * b->scale[0] * 0.5f : 0;
+    b->half_z = t->shape == SHAPE_BOX ? t->size[2] * b->scale[2] * 0.5f : 0;
+    b->radius = t->shape == SHAPE_CIRCLE ? t->radius * (b->scale[0] > b->scale[2] ? b->scale[0] : b->scale[2]) : 0;
+    b->reach = b->radius + absf(b->half_x) + absf(b->half_z);      // a little more than the corner is away, and no root
+    b->clear_of = 0;
+    if (b->flags & BODY_NEW) stand_still(b);
+    wall_changed(w, index);
+}
+
+void refresh_children(World *w) {
+    if (!w->child_count) return;
+    for (uint32_t i = 0; i < w->count; i++)
+        if (w->things[i].parent) refresh_one(w, i);
+}
+
+void refresh(World *w, uint32_t index) {
+    uint32_t root = w->bodies[index].root;
+    refresh_one(w, index);
+    if (!w->child_count) return;
+    for (uint32_t i = 0; i < w->count; i++)
+        if (w->things[i].parent && w->bodies[i].root == root && i != index) refresh_one(w, i);
+}
+
+void refresh_all(World *w) {
+    memset(w->bodies, 0, w->count * sizeof *w->bodies);
+    w->walls_hash = 0;
+    w->child_count = 0;
+    for (uint32_t i = 0; i < w->count; i++) w->ids[i] = w->things[i].id, w->child_count += w->things[i].parent != 0;
+    for (uint32_t i = 0; i < w->count; i++) {
+        refresh_one(w, i);
+        stand_still(&w->bodies[i]);
+    }
+    list_walls(w);
+}
+
+void body_moved(World *w, uint32_t index) {
+    memcpy(w->bodies[index].at, w->things[index].at, sizeof w->bodies[index].at);
+    if (w->bodies[index].wall) wall_changed(w, index);
+}
+
+// ---- adding and removing ----
+uint32_t world_add(World *w) {
+    if (w->count == MAX_THINGS || w->next_id > (uint32_t)THING_TABLE.props[0].high) {
+        w->refused++;
+        return 0;
+    }
+    uint32_t i = w->count++;
+    w->things[i] = *thing_default();
+    w->things[i].id = w->ids[i] = w->next_id++;
+    memset(&w->bodies[i], 0, sizeof w->bodies[i]);
+    w->bodies[i].flags = BODY_NEW;
+    refresh_one(w, i);
+    return w->ids[i];
+}
+
+static bool hangs_on(const World *w, uint32_t at, uint32_t index) {   // or is it
+    while (at != index)
+        if (!w->things[at].parent || (at = world_index(w, w->things[at].parent)) == NO_THING) return false;
+    return true;
+}
+
+static void own_remove(World *w, uint32_t at);
+
+bool world_remove(World *w, uint32_t id) {
+    uint32_t index = world_index(w, id);
+    if (index == NO_THING) return false;
+    bool gone[MAX_THINGS];
+    for (uint32_t i = 0; i < w->count; i++) gone[i] = hangs_on(w, i, index);
+    uint32_t kept = 0;
+    w->walls_hash = 0;
+    w->child_count = 0;
+    for (uint32_t i = 0; i < w->count; i++) {
+        if (gone[i]) {
+            for (uint32_t k = own_first(w, w->ids[i]); k < w->own_count && w->own[k].owner == w->ids[i];) own_remove(w, k);
+            continue;
+        }
+        if (kept != i) {
+            w->things[kept] = w->things[i];
+            w->bodies[kept] = w->bodies[i];
+            w->ids[kept] = w->ids[i];
+        }
+        w->walls_hash += w->bodies[kept].wall;
+        w->child_count += w->things[kept].parent != 0;
+        kept++;
+    }
+    w->count = kept;
+    list_walls(w);
+    return true;
+}
+
+// ---- properties ----
+static uint64_t *owner_of(World *w, uint32_t id, const PropTable **table, void **owner, uint32_t *index) {
+    if (id == 0) {
+        *table = &SCENE_TABLE;
+        *owner = &w->scene;
+        return &w->scene.given;
+    }
+    *index = world_index(w, id);
+    if (*index == NO_THING) return NULL;
+    *table = &THING_TABLE;
+    *owner = &w->things[*index];
+    return &w->things[*index].given;
+}
+
+PropValue world_get(const World *w, uint32_t id, uint32_t prop) {
+    const PropTable *table;
+    void *owner;
+    uint32_t index;
+    if (!owner_of((World *)w, id, &table, &owner, &index) || prop >= table->count) return (PropValue){0};
+    return prop_load(&table->props[prop], owner);
+}
+
+bool world_given(const World *w, uint32_t id, uint32_t prop) {
+    const PropTable *table;
+    void *owner;
+    uint32_t index;
+    const uint64_t *given = owner_of((World *)w, id, &table, &owner, &index);
+    return given && prop < table->count && (*given >> prop & 1);
+}
+
+// The one place where a property changes, and what else that means.
+static bool set(World *w, uint32_t id, uint32_t prop, const PropValue *value, bool from_kind, char why[WORLD_WHY]) {
+    const PropTable *table;
+    void *owner;
+    uint32_t index = 0;
+    uint64_t *given = owner_of(w, id, &table, &owner, &index);
+    if (!given) return refuse(why, "this thing is not in the room", NULL);
+    if (prop >= table->count) return refuse(why, "there is no such property", NULL);
+    const Prop *p = &table->props[prop];
+    if (from_kind && (*given >> prop & 1)) return true;
+    PropValue v = *value;
+    if (!prop_check(p, &v, why)) return false;
+    if (id == 0) {
+        prop_store(p, owner, &v);
+        *given |= (uint64_t)!from_kind << prop;
+        return true;
+    }
+    Thing *t = owner;
+    if (p->at == offsetof(Thing, id)) return refuse(why, "the id of a thing never changes", NULL);
+    if (p->at == offsetof(Thing, parent)) {
+        const uint32_t before = t->parent, now = (uint32_t)v.n[0];
+        t->parent = now;
+        const char *wrong = parents_wrong(w, index);
+        for (uint32_t i = 0; i < w->count && !wrong && now; i++)   // what hangs on this thing is now deeper too
+            if (w->things[i].parent && w->bodies[i].root == w->bodies[index].root) wrong = parents_wrong(w, i);
+        if (wrong) {
+            t->parent = before;
+            return refuse(why, "parent: ", wrong, NULL);
+        }
+        w->child_count += (now != 0) - (uint32_t)(before != 0);
+    }
+    if (p->at == offsetof(Thing, clip) && !text_is(v.text, v.bytes, t->clip)) {
+        memcpy(t->clip_was, t->clip, sizeof t->clip_was);
+        t->clip_was_time = t->clip_time;
+        t->clip_left = t->clip[0] ? t->clip_blend : 0;
+        t->clip_time = 0;
+        if (t->clip_left == 0) memset(t->clip_was, 0, sizeof t->clip_was), t->clip_was_time = 0;
+    }
+    prop_store(p, t, &v);
+    *given |= (uint64_t)!from_kind << prop;
+
+    // Only what the body is made of. A tint or a clip changes often and touches nothing on the ground.
+    static const uint16_t BODY_PROPS[] = {offsetof(Thing, kind), offsetof(Thing, parent), offsetof(Thing, at), offsetof(Thing, turn),
+        offsetof(Thing, scale), offsetof(Thing, hidden), offsetof(Thing, shape), offsetof(Thing, radius), offsetof(Thing, size), offsetof(Thing, solid),
+        offsetof(Thing, sensor), offsetof(Thing, fixed), offsetof(Thing, low), offsetof(Thing, flies), offsetof(Thing, ghost), offsetof(Thing, team)};
+    for (uint32_t i = 0; i < sizeof BODY_PROPS / sizeof *BODY_PROPS; i++)
+        if (BODY_PROPS[i] == p->at) { refresh(w, index); break; }
+    if (p->at != offsetof(Thing, at) && p->at != offsetof(Thing, parent)) return true;
+    const Body *b = &w->bodies[index];
+    const float dx = b->at[0] - b->was[0], dy = b->at[1] - b->was[1], dz = b->at[2] - b->was[2];
+    if (dx * dx + dy * dy + dz * dz <= 1) return true;
+    for (uint32_t i = 0; i < w->count; i++)                        // a jump, not a step: nobody was on the way, for the whole family
+        if (i == index || (w->things[i].parent && hangs_on(w, i, index))) stand_still(&w->bodies[i]);
+    return true;
+}
+
+bool world_set(World *w, uint32_t id, uint32_t prop, const PropValue *value, char why[WORLD_WHY]) { return set(w, id, prop, value, false, why); }
+bool world_set_from_kind(World *w, uint32_t id, uint32_t prop, const PropValue *value, char why[WORLD_WHY]) { return set(w, id, prop, value, true, why); }
+
+bool world_reset(World *w, uint32_t id, uint32_t prop) {
+    const PropTable *table;
+    void *owner;
+    uint32_t index;
+    uint64_t *given = owner_of(w, id, &table, &owner, &index);
+    if (!given || prop >= table->count) return false;
+    const PropValue v = prop_load(&table->props[prop], id ? (const void *)thing_default() : scene_default());
+    *given &= ~((uint64_t)1 << prop);
+    return set(w, id, prop, &v, true, NULL);
+}
+
+bool world_set_text(World *w, uint32_t id, const char *name, const char *text, char why[WORLD_WHY]) {
+    const PropTable *table = id ? &THING_TABLE : &SCENE_TABLE;
+    int32_t prop = prop_find(table, name, (uint32_t)strlen(name));
+    PropValue v;
+    if (prop < 0) return refuse(why, "there is no property called ", name, NULL);
+    return prop_from_text(&table->props[prop], text, (uint32_t)strlen(text), &v, why) && world_set(w, id, (uint32_t)prop, &v, why);
+}
+
+// ---- own fields ----
+// The list is sorted by owner, and the texts lie in the order of the list: name, zero, value, zero.
+uint32_t own_first(const World *w, uint32_t owner) {
+    uint32_t low = 0, high = w->own_count;
+    while (low < high) {
+        uint32_t middle = (low + high) / 2;
+        if (w->own[middle].owner < owner) low = middle + 1;
+        else high = middle;
+    }
+    return low;
+}
+
+static uint32_t own_end(const World *w, uint32_t at) { return at + 1 < w->own_count ? w->own[at + 1].text : w->own_bytes; }
+
+static void own_remove(World *w, uint32_t at) {
+    uint32_t from = w->own[at].text, end = own_end(w, at), bytes = end - from;
+    memmove(w->own_text + from, w->own_text + end, w->own_bytes - end);
+    memset(w->own_text + w->own_bytes - bytes, 0, bytes);
+    w->own_bytes -= bytes;
+    w->own_count--;
+    memmove(&w->own[at], &w->own[at + 1], (w->own_count - at) * sizeof *w->own);
+    memset(&w->own[w->own_count], 0, sizeof *w->own);
+    for (uint32_t i = at; i < w->own_count; i++) w->own[i].text -= bytes;
+}
+
+bool own_insert(World *w, uint32_t before, uint32_t owner, uint8_t what, const char *name, uint32_t name_bytes, const char *value, uint32_t value_bytes) {
+    uint32_t bytes = name_bytes + value_bytes + 2;
+    if (w->own_count == MAX_OWN || OWN_TEXT - w->own_bytes < bytes) return false;
+    uint32_t text = before < w->own_count ? w->own[before].text : w->own_bytes;
+    memmove(w->own_text + text + bytes, w->own_text + text, w->own_bytes - text);
+    memmove(&w->own[before + 1], &w->own[before], (w->own_count - before) * sizeof *w->own);
+    char *to = w->own_text + text;
+    memcpy(to, name, name_bytes);
+    to[name_bytes] = 0;
+    memcpy(to + name_bytes + 1, value, value_bytes);
+    to[bytes - 1] = 0;
+    w->own_bytes += bytes;
+    w->own_count++;
+    memset(&w->own[before], 0, sizeof *w->own);
+    w->own[before].owner = owner;
+    w->own[before].text = text;
+    w->own[before].what = what;
+    for (uint32_t i = before + 1; i < w->own_count; i++) w->own[i].text += bytes;
+    return true;
+}
+
+bool world_own(const World *w, uint32_t id, uint32_t nth, OwnField *out) {
+    for (uint32_t i = own_first(w, id); i < w->own_count && w->own[i].owner == id; i++) {
+        if (w->own[i].what != OWN_FIELD || nth-- > 0) continue;
+        out->name = w->own_text + w->own[i].text;
+        out->value = out->name + strlen(out->name) + 1;
+        return true;
+    }
+    return false;
+}
+
+bool world_set_own(World *w, uint32_t id, const char *name, const char *value, char why[WORLD_WHY]) {
+    if (id == NO_THING || (id && world_index(w, id) == NO_THING)) return refuse(why, "this thing is not in the room", NULL);
+    const uint32_t name_bytes = (uint32_t)strlen(name);
+    if (!name_ok(name, name_bytes)) return refuse(why, "a field needs a name of letters, digits and _, at most 31", NULL);
+    if (prop_find(id ? &THING_TABLE : &SCENE_TABLE, name, name_bytes) >= 0) return refuse(why, name, " is a property, not a field of its own", NULL);
+    uint32_t value_bytes = value ? (uint32_t)strlen(value) : 0;
+    while (value_bytes && (value[0] == ' ' || value[0] == '\t')) value++, value_bytes--;
+    while (value_bytes && (value[value_bytes - 1] == ' ' || value[value_bytes - 1] == '\t')) value_bytes--;
+    if (value_bytes >= OWN_VALUE) return refuse(why, name, " is too long: at most 255 bytes", NULL);
+    if (value && !line_ok(value, value_bytes)) return refuse(why, name, " has characters that no text may have", NULL);
+
+    uint32_t at = own_first(w, id);
+    while (at < w->own_count && w->own[at].owner == id && !(w->own[at].what == OWN_FIELD && strcmp(w->own_text + w->own[at].text, name) == 0)) at++;
+    const bool there = at < w->own_count && w->own[at].owner == id;
+    if (!value) {
+        if (there) own_remove(w, at);
+        return true;
+    }
+    const uint32_t old = there ? own_end(w, at) - w->own[at].text : 0;
+    if ((!there && w->own_count == MAX_OWN) || OWN_TEXT - w->own_bytes + old < name_bytes + value_bytes + 2) {
+        w->refused++;
+        return refuse(why, "the room is full: no more fields fit", NULL);
+    }
+    char kept[OWN_VALUE];                                          // the value may be a text of this very list
+    if (value_bytes) memcpy(kept, value, value_bytes);
+    char kept_name[OWN_NAME];
+    memcpy(kept_name, name, name_bytes);
+    if (there) own_remove(w, at);
+    return own_insert(w, at, id, OWN_FIELD, kept_name, name_bytes, kept, value_bytes);
+}
+
+// ---- the camera ----
+static uint32_t followed(const World *w) {
+    if (w->camera.follow) return world_index(w, w->camera.follow);
+    const char *who = w->scene.camera_follow;
+    if (!who[0]) return NO_THING;
+    for (uint32_t i = 0; i < w->count; i++)
+        if (strcmp(w->things[i].name, who) == 0) return i;
+    const uint32_t kind = hash_name(who);
+    for (uint32_t i = 0; i < w->count; i++)
+        if (w->bodies[i].kind == kind && strcmp(w->things[i].kind, who) == 0) return i;
+    return NO_THING;
+}
+
+void camera_begin(World *w) {
+    Camera *c = &w->camera;
+    memcpy(c->was, c->at, sizeof c->was);
+    if (c->shake_left > 0 && --c->shake_left == 0) c->shake = 0, c->shake_ticks = 0;
+    if (c->flash_left > 0 && --c->flash_left == 0) c->flash = 0, c->flash_ticks = 0;
+}
+
+// A spring without swing: it starts gently because it has a speed, and never shoots past. The fraction stands for e^-x
+// (Game Programming Gems 4, 1.10), so plain arithmetic is enough.
+void camera_tick(World *w) {
+    Camera *c = &w->camera;
+    const Scene *s = &w->scene;
+    uint32_t who = followed(w);
+    const float omega = s->camera_soft > TICK * 0.1f ? 2 / s->camera_soft : 0,   // shorter is glued: 2 / 1e-40 would be endless
+                x = omega * TICK, fade = 1 / (1 + x + 0.48f * x * x + 0.235f * x * x * x);
+    for (int i = 0; i < 3; i++) {
+        float goal = s->camera_at[i] + (who == NO_THING ? 0 : w->bodies[who].at[i]);
+        goal = goal < s->camera_low[i] ? s->camera_low[i] : goal;
+        goal = goal > s->camera_high[i] ? s->camera_high[i] : goal;
+        if (!c->placed || omega == 0) {
+            c->at[i] = goal;
+            c->speed[i] = 0;
+            if (!c->placed) c->was[i] = goal;
+            continue;
+        }
+        float away = c->at[i] - goal, step = (c->speed[i] + omega * away) * TICK;
+        c->speed[i] = clampf((c->speed[i] - omega * step) * fade, -1e6f, 1e6f);
+        c->at[i] = clampf(goal + (away + step) * fade, -8 * WORLD_FAR, 8 * WORLD_FAR);
+    }
+    c->placed = true;
+}
+
+void world_follow(World *w, uint32_t id) { w->camera.follow = id; }
+
+enum { FEEL_TICKS = 3600 };                                        // nothing of this lasts longer than a minute
+static int32_t ticks_ok(int32_t ticks) { return ticks < 0 ? 0 : ticks > FEEL_TICKS ? FEEL_TICKS : ticks; }
+
+static float shake_now(const Camera *c, int32_t left) {
+    if (left <= 0) return 0;
+    float part = (float)left / (float)c->shake_ticks;
+    return c->shake * part * part;
+}
+
+void world_shake(World *w, float metres, int32_t ticks) {
+    Camera *c = &w->camera;
+    ticks = ticks_ok(ticks);
+    if (!(metres > 0) || ticks == 0 || metres <= shake_now(c, c->shake_left)) return;
+    c->shake = metres > 100 ? 100 : metres;
+    c->shake_left = c->shake_ticks = ticks;
+}
+
+void world_freeze(World *w, int32_t ticks) {
+    ticks = ticks_ok(ticks);
+    if (ticks > w->camera.freeze) w->camera.freeze = ticks;
+}
+
+void world_flash(World *w, uint32_t color, int32_t ticks) {
+    Camera *c = &w->camera;
+    ticks = ticks_ok(ticks);
+    c->flash = ticks ? color : 0;
+    c->flash_left = c->flash_ticks = ticks;
+}
+
+// ---- for drawing ----
+static float mix(float a, float b, float alpha) { return alpha >= 1 ? b : a + (b - a) * alpha; }
+
+Place world_place(const World *w, uint32_t index, float alpha) {
+    const Thing *t = &w->things[index];
+    const Body *b = &w->bodies[index];
+    float by = b->turn - b->was_turn;
+    by -= 360 * (float)(int32_t)(by / 360);                        // the short way round
+    by = by > 180 ? by - 360 : by < -180 ? by + 360 : by;
+    Place p = {.turn = alpha >= 1 ? b->turn : b->was_turn + by * alpha, .pitch = t->pitch, .roll = t->roll, .hidden = b->flags & BODY_HIDDEN};
+    for (int i = 0; i < 3; i++) {
+        p.at[i] = mix(b->was[i], b->at[i], alpha);
+        p.scale[i] = b->scale[i];
+    }
+    return p;
+}
+
+// Where the shake is after `left` more steps: another direction every step, the same one every time.
+static void shake_at(const Camera *c, int32_t left, float *right, float *up) {
+    const int32_t mixed[2] = {left, c->shake_ticks};
+    const uint16_t angle = (uint16_t)(hash_bytes(HASH_START, mixed, sizeof mixed) >> 24);
+    const float strength = shake_now(c, left) / 32768;
+    *right = strength * (float)cos_q15(angle);
+    *up = strength * (float)sin_q15(angle);
+}
+
+WorldView world_view(const World *w, float alpha) {
+    const Camera *c = &w->camera;
+    const Scene *s = &w->scene;
+    WorldView v = {.distance = s->camera_distance, .pitch = s->camera_pitch, .turn = s->camera_turn, .angle = s->camera_angle, .flat = s->camera_flat};
+    for (int i = 0; i < 3; i++) v.at[i] = c->placed ? mix(c->was[i], c->at[i], alpha) : s->camera_at[i];
+    float right[2], up[2];
+    shake_at(c, c->shake_left + 1, &right[0], &up[0]);
+    shake_at(c, c->shake_left, &right[1], &up[1]);
+    if (c->shake_left == c->shake_ticks) right[0] = up[0] = 0;     // it begins now
+    v.right = mix(right[0], right[1], alpha);
+    v.up = mix(up[0], up[1], alpha);
+    if (c->flash_left > 0) v.flash = (c->flash & 0xFFFFFF00u) | (uint32_t)((float)(c->flash & 255) * (float)c->flash_left / (float)c->flash_ticks);
+    return v;
+}
+
+int32_t thing_frame(const Thing *t, float turn, float camera_turn) {
+    int32_t frame = t->frame;
+    if (t->frames > 1) {
+        float at = t->clip_time * t->frame_rate;
+        int32_t n = at < 1e9f ? (int32_t)at : 0;
+        frame += t->clip_loop ? n % t->frames : n < t->frames ? n : t->frames - 1;
+    }
+    if (t->directions > 1) {
+        float away = turn - camera_turn;                           // 0: it looks into the camera
+        away -= 360 * (float)(int32_t)(away / 360);
+        if (away < 0) away += 360;
+        frame += (int32_t)(away * (float)t->directions / 360 + 0.5f) % t->directions * t->frames;
+    }
+    return frame % (t->columns * t->rows);
+}

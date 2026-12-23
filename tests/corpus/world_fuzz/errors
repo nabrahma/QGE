@@ -1,0 +1,5 @@
+qge scene 1
+[thing]
+id = 3
+parent = 3
+shape = ball
