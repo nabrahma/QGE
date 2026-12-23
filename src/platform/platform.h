@@ -62,6 +62,8 @@ void        plat_free(void *block);                        // NULL is fine
 void        plat_leave_console(void);                      // Windows opens one for a program that was started with a double click. Not when a person or another program uses it
 void        plat_stop_message(const char *title, const char *text);                   // plat_log, and a box when nobody would see that
 void        plat_log(const char *text);                    // one line to stderr; works before plat_init
+void        plat_log_into(void (*reader)(const char *text));                          // who gets those lines instead, for commands that print them in their own way. NULL = stderr again
+void        plat_print(const char *text, size_t bytes);    // to stdout at once, byte for byte: a pipe gets UTF-8 and no \r, a Windows console its letters
 void        plat_time_text(char out[20]);                  // the time of day here: "2026-12-23 13.05.22"
 uint64_t    plat_random_seed(void);                        // from the system, never 0; only for the seed of a new game
 

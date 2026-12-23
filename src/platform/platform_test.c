@@ -138,6 +138,9 @@ TEST(platform_clock_and_sleep) {
     plat_shutdown();
 }
 
+static char heard[64];
+static void hear(const char *text) { snprintf(heard, sizeof heard, "%s", text); }
+
 TEST(platform_memory_log_and_seed) {                            // all of it before plat_init
     enum { BLOCK = 3 * 1024 * 1024 + 5 };
     uint8_t *block = plat_allocate(BLOCK);
@@ -150,6 +153,10 @@ TEST(platform_memory_log_and_seed) {                            // all of it bef
     plat_free(NULL);
     CHECK(plat_allocate(SIZE_MAX - 100) == NULL);
     plat_log("a line from plat_log");
+    plat_log_into(hear);
+    plat_log("a line for somebody else");
+    plat_log_into(NULL);
+    CHECK(strcmp(heard, "a line for somebody else") == 0);
     uint64_t a = plat_random_seed(), b = plat_random_seed();
     CHECK(a != 0 && b != 0 && a != b);
 }

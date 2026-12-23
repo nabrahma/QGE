@@ -223,7 +223,16 @@ void *plat_allocate(size_t bytes) {
 }
 void plat_free(void *block) { SDL_aligned_free(block); }
 
-void plat_log(const char *text) { fprintf(stderr, "%s\n", text); }
+static void (*log_reader)(const char *text);
+void plat_log(const char *text) {
+    if (log_reader) log_reader(text);
+    else fprintf(stderr, "%s\n", text);
+}
+static void drop_line(void *user, int category, SDL_LogPriority priority, const char *text) { (void)user; (void)category; (void)priority; (void)text; }
+void plat_log_into(void (*reader)(const char *text)) {
+    log_reader = reader;
+    SDL_SetLogOutputFunction(reader ? drop_line : SDL_GetDefaultLogOutputFunction(), NULL);          // remarks of SDL about the driver would stand between the lines of a command
+}
 
 uint64_t plat_random_seed(void) {
     uint64_t seed = 0;
