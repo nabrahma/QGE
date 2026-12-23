@@ -29,6 +29,7 @@ static void drag(App *a, int x, int y, int to_x, int to_y, int wheel) {
 
 static void prepare(App *a, const Scene *scene) {
     session_start(a->session, 1);
+    session_notice(a->session, strcmp(scene->name, "stamps") == 0 ? "Saved" : NULL);   // as after F5
     hold(a, scene->x, scene->y, 0, 0, 0, 40);
     if (strcmp(scene->name, "lens") == 0) {
         hold(a, scene->x, scene->y, 0, 0, KEY_LENS, 2);
@@ -95,6 +96,5 @@ int main(int argc, char **argv) {
     }
     free(pixels);
     app_close(&a);
-    plat_shutdown();
     return 0;
 }

@@ -1,6 +1,7 @@
 // The desk and the real game in game/ together, played by a small robot with a mouse.
 #include "base/test.h"
 #include "desk/desk.h"
+#include "text/text.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -134,28 +135,41 @@ static InputFrame robot_play(Robot *b, const Session *s, uint32_t pace) {
 // ---- tests ----
 static const int RIGHT_ANSWERS[6] = {1, 4, 2, 12, 0, 3};           // `want` in game/shift_data.lua
 
+static struct { uint32_t paper, stamp, ring; } heard;
+static bool step_and_listen(const SimRules *rules, const InputFrame *in) {
+    uint32_t names[16];
+    bool ok = rules->step(rules->state, in);
+    for (uint32_t i = session_take_sounds(rules->state, names, 16); i-- > 0;) {
+        heard.paper += names[i] == hash_name("paper");
+        heard.stamp += names[i] == hash_name("stamp");
+        heard.ring += names[i] == hash_name("ring");
+    }
+    return ok;
+}
+
 static uint64_t play_shift(Session *s, const int *answers, bool save_and_load) {
     static uint8_t bytes[SAVE_BUFFER];
     SimRules rules = session_rules(s);
     Robot b = {.x = 900, .y = 500};
+    memset(&heard, 0, sizeof heard);
     for (int call = 0; call < 6; call++) {
         for (int i = 0; i < 40; i++) {                             // the slip slides in
             InputFrame in = robot_move(&b);
-            CHECK(rules.step(s, &in));
+            CHECK(step_and_listen(&rules, &in));
         }
         CHECK_EQ(session_desk(s)->paper_count, 2);
         robot_answer(&b, s, answers[call]);
         uint32_t decided = 0;
         while (!robot_idle(&b)) {
             InputFrame in = robot_move(&b);
-            CHECK(rules.step(s, &in));
+            CHECK(step_and_listen(&rules, &in));
             if (!decided && session_desk(s)->papers[1].slide_ticks > 0) decided = session_desk(s)->tick;
         }
         CHECK(decided > 0);                                        // the slip leaves at once, as the sign that it counted
         robot_answer(&b, s, 5);                                    // a decision during the slide-away
         for (int i = 0; i < 88; i++) {
             InputFrame in = robot_move(&b);
-            CHECK(rules.step(s, &in));
+            CHECK(step_and_listen(&rules, &in));
             // main.lua waits 90 ticks, the one of the stamp included. Then the next slip replaces this one, except after the last call.
             CHECK_EQ(session_desk(s)->paper_count, call == 5 && session_desk(s)->tick - decided >= 89 ? 1 : 2);
         }
@@ -191,9 +205,9 @@ TEST(desk_session_plays_a_whole_shift) {
     CHECK(!drawn(s, "END OF SHIFT"));
     play_shift(s, RIGHT_ANSWERS, false);
     CHECK(drawn(s, "END OF SHIFT") && drawn(s, "Call 6: Tom Reyes 270") && !drawn(s, "should be"));
-    uint32_t sounds[SIM_MAX_SECTIONS];
-    CHECK_EQ(session_take_sounds(s, sounds, 8), 6);
-    CHECK_EQ(sounds[0], hash_name("ring"));
+    CHECK_EQ(heard.ring, 6);
+    CHECK_EQ(heard.stamp, 12);                                     // one that counts and one that comes too late, per call
+    CHECK_EQ(heard.paper, 0);                                      // this player only stamps
     close_game(s);
 
     static const int wrong[6] = {1, 5, 2, 12, 7, 3};
@@ -213,10 +227,11 @@ TEST(desk_session_save_reload_load_changes_nothing) {
     close_game(b);
 }
 
-#define GAME(start, stamp, tick)                                                                                                    \
+#define DRAWN_GAME(start, stamp, tick, draw)                                                                                        \
     "local g = { docs = { page = { w = 400, h = 300, items = { { region = 'all', value = 7, x = 0, y = 0, w = 400, h = 300 } } } } } " \
     "function g.new_state() return { n = 0 } end function g.on_start(state) " start " end function g.on_stamp(state, stamp) " stamp   \
-    " end function g.on_tick(state, input) " tick " end function g.on_draw(state) end return g"
+    " end function g.on_tick(state, input) " tick " end function g.on_draw(state) " draw " end return g"
+#define GAME(start, stamp, tick) DRAWN_GAME(start, stamp, tick, "")
 
 TEST(desk_session_undoes_a_failed_tick) {
     Session *s = session_create(aligned_block(session_bytes()), session_bytes(), 0, NULL);
@@ -243,11 +258,120 @@ TEST(desk_session_undoes_a_failed_tick) {
     close_game(s);
 }
 
+TEST(desk_session_repairs_a_failed_start) {
+    static const char *const broken[] = {
+        GAME("qge.add_paper('page', 960, 540) qge.play('ring') local x = nil; x.y = 1", "", ""),
+        GAME("state.n = 0.5", "", ""),                             // runs, but such a state cannot be saved
+        GAME("qge.add_paper('letter', 1, 1)", "", ""),
+    };
+    const char *good = GAME("state.n = qge.random(1000) qge.add_paper('page', 960, 540)", "", "state.n = state.n + 1");
+    static uint8_t bytes[SAVE_BUFFER];
+    Session *right = session_create(aligned_block(session_bytes()), session_bytes(), 0, NULL);
+    CHECK(one_script(right, good) && session_start(right, 9));
+    SimRules want = session_rules(right);
+    for (size_t i = 0; i < sizeof broken / sizeof *broken; i++) {
+        Session *s = session_create(aligned_block(session_bytes()), session_bytes(), 0, NULL);
+        SimRules rules = session_rules(s);
+        CHECK(one_script(s, broken[i]) && !session_start(s, 9));
+        CHECK(session_paused(s) && session_error(s)[0]);
+        CHECK_EQ(session_desk(s)->paper_count, 0);
+        CHECK_EQ(rules.save(s, bytes, sizeof bytes), 0);           // half a start is not a game that can be saved
+        CHECK(!one_script(s, broken[i]) && session_paused(s) && session_error(s)[0]);   // saving the file unchanged does not help
+        CHECK(one_script(s, good));
+        CHECK(!session_paused(s) && !session_error(s)[0]);
+        CHECK(sim_hash(&rules) == sim_hash(&want));                // the same game as if the mistake had never been there
+        CHECK(rules.step(s, &(InputFrame){0}));
+        close_game(s);
+    }
+    size_t n = want.save(right, bytes, sizeof bytes);              // loading a game is another way out
+    Session *s = session_create(aligned_block(session_bytes()), session_bytes(), 0, NULL);
+    SimRules rules = session_rules(s);
+    CHECK(one_script(s, broken[0]) && !session_start(s, 9));
+    CHECK(n && rules.load(s, bytes, n) && !session_paused(s));
+    CHECK(rules.step(s, &(InputFrame){0}));
+    close_game(s);
+    close_game(right);
+}
+
+TEST(desk_session_sounds_of_the_hand) {
+    Session *s = session_create(aligned_block(session_bytes()), session_bytes(), 0, NULL);
+    CHECK(one_script(s, GAME("qge.add_paper('page', 960, 540)", "", "")) && session_start(s, 1));
+    SimRules rules = session_rules(s);
+    memset(&heard, 0, sizeof heard);
+    InputFrame in = {.cursor_x = 960 * 16, .cursor_y = 540 * 16, .buttons = BUTTON_LEFT};
+    for (int i = 0; i < 10; i++) CHECK(step_and_listen(&rules, &in));   // picked up once, then held
+    CHECK(heard.paper == 1 && heard.stamp == 0);
+    in.buttons = BUTTON_RIGHT;
+    for (int i = 0; i < 10; i++) CHECK(step_and_listen(&rules, &in));
+    CHECK(heard.paper == 1 && heard.stamp == 1);
+    in = (InputFrame){.cursor_x = 16, .cursor_y = 16, .buttons = BUTTON_LEFT | BUTTON_RIGHT};
+    CHECK(step_and_listen(&rules, &in));                           // on the bare desk
+    CHECK(heard.paper == 1 && heard.stamp == 1);
+    close_game(s);
+}
+
 TEST(desk_session_reports_what_the_desk_refused) {
     Session *s = session_create(aligned_block(session_bytes()), session_bytes(), 0, NULL);
     CHECK(one_script(s, GAME("qge.add_paper('letter', 1, 1)", "", "")));
     CHECK(!session_start(s, 1));
     CHECK(strstr(session_error(s), "main.lua:1:") && strstr(session_error(s), "no document with this name"));
+    close_game(s);
+}
+
+static int log_lines;
+static void count_log(const char *line) { (void)line; log_lines++; }
+
+TEST(desk_session_draws_new_texts_for_hours) {
+    enum { FONT_CAP = 32 * 1024 * 1024 };
+    static _Alignas(16) uint8_t memory[TEXT_ARENA_BYTES];
+    void *font = malloc(FONT_CAP);
+    Arena arena = arena_make(memory, sizeof memory);
+    FILE *f = fopen(QGE_TEST_FONT, "rb");
+    size_t bytes = f ? fread(font, 1, FONT_CAP, f) : 0;
+    if (f) fclose(f);
+    CHECK(bytes && text_init(&arena, font, bytes));
+    Session *s = session_create(aligned_block(session_bytes()), session_bytes(), 0, count_log);
+    CHECK(one_script(s, DRAWN_GAME("state.n = 100000", "", "state.n = state.n + 1", "qge.draw_text('Clock ' .. state.n, 100, 100, 30)")));
+    CHECK(session_start(s, 1));
+    SimRules rules = session_rules(s);
+    drawn(s, "Clock");
+    uint32_t glyphs = desk_list.inst_count, empty = 0;
+    for (int i = 0; i < 3 * TEXT_MAX_RUNS; i++) {                  // every frame has a text that was never there before
+        CHECK(rules.step(s, &(InputFrame){0}));
+        CHECK(drawn(s, "Clock"));
+        if (desk_list.inst_count != glyphs) empty++;
+    }
+    CHECK_EQ(empty, 0);
+    CHECK_EQ(text_stats().refused, 0);
+
+    log_lines = 0;                                                 // more than fits is said once, not every frame
+    CHECK(one_script(s, DRAWN_GAME("", "", "", "for i = 1, 200 do qge.draw_rect(i, i, 10, 10, 0xFF0000FF) end")));
+    for (int i = 0; i < 3; i++) drawn(s, "");
+    CHECK_EQ(log_lines, 1);
+    CHECK(one_script(s, DRAWN_GAME("", "", "", "qge.draw_text(string.rep('a ', 400), 0, 0, 30) for i = 1, 20 do qge.draw_text(string.rep('b ', 400), 0, 0, 30) end")));
+    for (int i = 0; i < 3; i++) drawn(s, "a a");
+    CHECK_EQ(log_lines, 2);
+    close_game(s);
+    free(font);                                                    // text_init copied what it needs
+}
+
+// What a paused game shows stays where it is, whatever the time between two ticks does.
+TEST(desk_session_paused_picture_stands_still) {
+    Session *s = session_create(aligned_block(session_bytes()), session_bytes(), 0, NULL);
+    CHECK(one_script(s, GAME("state.id = qge.add_paper('page', 200, 200) qge.slide_paper(state.id, 1600, 800, 60)", "",
+                             "state.n = state.n + 1 if state.n == 10 then error('stop') end")));
+    CHECK(session_start(s, 1));
+    SimRules rules = session_rules(s);
+    drawn(s, "");
+    for (int i = 0; i < 9; i++) CHECK(rules.step(s, &(InputFrame){0}));
+    CHECK(!rules.step(s, &(InputFrame){0}) && session_paused(s));
+    static Xform first[64];
+    for (int i = 0; i <= 8; i++) {
+        session_draw(s, (float)i / 8, plat_view(1920, 1080), 1920, 1080, 0, 0, &desk_list, &lens_list);
+        CHECK(desk_list.xform_count > 1 && desk_list.xform_count <= 64);
+        if (i == 0) memcpy(first, desk_list.xforms, desk_list.xform_count * sizeof *first);
+        CHECK(memcmp(first, desk_list.xforms, desk_list.xform_count * sizeof *first) == 0);
+    }
     close_game(s);
 }
 

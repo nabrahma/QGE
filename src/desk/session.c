@@ -29,17 +29,21 @@ static bool host_set_text(void *ctx, int32_t id, const char *field, const char *
     Session *s = ctx;
     return desk_set_text(&s->desk, &s->docs, id, field, text, &s->why);
 }
-static void host_play(void *ctx, const char *sound) {
-    Session *s = ctx;
+static void play(Session *s, const char *sound) {
     if (s->sound_count < SOUND_QUEUE) s->sounds[s->sound_count++] = hash_name(sound);
 }
+static void host_play(void *ctx, const char *sound) { play(ctx, sound); }
 static void host_log(void *ctx, const char *text) {
     Session *s = ctx;
     if (s->log) s->log(text);
 }
-static DrawCommand *command(Session *s, int32_t x, int32_t y, uint32_t rgba) {
-    static _Thread_local DrawCommand spare;
-    DrawCommand *c = s->command_count < DRAW_COMMANDS ? &s->commands[s->command_count++] : &spare;
+static DrawCommand *command(Session *s, int32_t x, int32_t y, uint32_t rgba, uint32_t text_bytes) {   // NULL when it does not fit
+    if (s->command_count == DRAW_COMMANDS || text_bytes > DRAW_TEXT_BYTES - s->command_bytes) {
+        if (!s->said_too_much && s->log) s->log("qge: on_draw drew more than 128 things or 8 KiB of text, and the rest is missing");
+        s->said_too_much = true;
+        return NULL;
+    }
+    DrawCommand *c = &s->commands[s->command_count++];
     // Scripts write 0xRRGGBBAA, instances keep red in the low byte.
     uint32_t color = rgba >> 24 | (rgba >> 8 & 0xFF00) | (rgba << 8 & 0xFF0000) | rgba << 24;
     *c = (DrawCommand){.x = x, .y = y, .text = -1, .color = color};
@@ -48,15 +52,16 @@ static DrawCommand *command(Session *s, int32_t x, int32_t y, uint32_t rgba) {
 static void host_draw_text(void *ctx, const char *text, int32_t x, int32_t y, int32_t size, uint32_t rgba) {
     Session *s = ctx;
     uint32_t bytes = (uint32_t)strlen(text) + 1;
-    if (bytes > DRAW_TEXT_BYTES - s->command_bytes) return;
-    DrawCommand *c = command(s, x, y, rgba);
+    DrawCommand *c = command(s, x, y, rgba, bytes);
+    if (!c) return;
     c->size = size;
     c->text = (int32_t)s->command_bytes;
     memcpy(s->command_text + s->command_bytes, text, bytes);
     s->command_bytes += bytes;
 }
 static void host_draw_rect(void *ctx, int32_t x, int32_t y, int32_t w, int32_t h, uint32_t rgba) {
-    DrawCommand *c = command(ctx, x, y, rgba);
+    DrawCommand *c = command(ctx, x, y, rgba, 0);
+    if (!c) return;
     c->w = w;
     c->h = h;
 }
@@ -96,6 +101,8 @@ bool session_load_scripts(Session *s, const ScriptFile *files, uint32_t count) {
         return false;
     }
     s->has_scripts = true;
+    s->said_too_much = false;
+    if (s->unstarted) return session_start(s, s->seed);
     s->paused = false;
     s->error[0] = 0;
     return true;
@@ -105,11 +112,18 @@ bool session_start(Session *s, uint64_t seed) {
     assert(s->has_scripts);
     desk_reset(&s->desk);
     s->sound_count = 0;
+    s->seed = seed;
     script_seed(s->script, seed);
     bool ok = script_start(s->script);
-    if (!ok) session_set_error(s, script_error(s->script));
-    else s->error[0] = 0;
-    s->paused = !ok;
+    if (ok) {
+        s->error[0] = 0;
+    } else {                              // half a start is no game: nothing of it stays, so the fixed script can be loaded
+        session_set_error(s, script_error(s->script));
+        script_rollback(s->script);
+        desk_reset(&s->desk);
+        s->sound_count = 0;
+    }
+    s->paused = s->unstarted = !ok;
     settle(s);
     return ok;
 }
@@ -123,7 +137,10 @@ static bool step(void *state, const InputFrame *in) {
 
     s->desk.tick++;
     ScriptStamp stamp;
-    bool ok = !desk_input(&s->desk, &s->docs, in, &stamp) || script_stamp(s->script, &stamp);
+    bool stamped = desk_input(&s->desk, &s->docs, in, &stamp);
+    if (s->desk.held >= 0 && s->good.held < 0) play(s, "paper");
+    if (stamped) play(s, "stamp");
+    bool ok = !stamped || script_stamp(s->script, &stamp);
     if (ok) {
         desk_slides(&s->desk);
         ScriptInput mouse = {in->cursor_x >> 4, in->cursor_y >> 4, (in->buttons & ~s->good.buttons_before & BUTTON_LEFT) != 0};
@@ -148,7 +165,7 @@ static void init(void *state, uint64_t seed) { session_start(state, seed); }
 static size_t save(void *state, void *dst, size_t cap) {
     Session *s = state;
     uint8_t *out = dst;
-    if (cap < 8) return 0;
+    if (cap < 8 || s->unstarted) return 0;
     size_t desk = desk_save(&s->desk, out + 8, cap - 8);
     if (!desk) return 0;
     uint32_t head[2] = {SAVE_MAGIC, (uint32_t)desk};
@@ -169,7 +186,7 @@ static bool load(void *state, const void *src, size_t len) {
     if (!script_restore(s->script, in + 8 + head[1], len - 8 - head[1])) return false;
     s->desk = s->loading;
     s->sound_count = 0;
-    s->paused = false;
+    s->paused = s->unstarted = false;
     s->error[0] = 0;
     settle(s);
     return true;
@@ -189,6 +206,7 @@ SimRules session_rules(Session *s) {
 }
 
 const char *session_error(const Session *s) { return s->error; }
+void session_notice(Session *s, const char *text) { s->notice = text; }
 bool session_paused(const Session *s) { return s->paused; }
 const DeskState *session_desk(const Session *s) { return &s->desk; }
 

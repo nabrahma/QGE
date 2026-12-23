@@ -11,8 +11,8 @@ static const uint32_t GREEN = RGBA(34, 110, 66, 235), RED = RGBA(176, 38, 32, 23
 static const uint32_t BRASS = RGBA(176, 141, 78, 255), PANEL = RGBA(24, 20, 18, 255), PALE = RGBA(226, 216, 194, 255);
 static const uint32_t SHADE = RGBA(8, 6, 5, 120);
 
-enum { STAMP_W = 176, STAMP_H = 52, STAMP_TEXT = 30 };
-enum { DEPTH_DESK, DEPTH_PAPERS, DEPTH_SCRIPT = DEPTH_PAPERS + MAX_PAPERS, DEPTH_LENS_SHADE, DEPTH_TOOL, DEPTH_ERROR };
+enum { STAMP_W = 176, STAMP_H = 52, STAMP_TEXT = 30, LENS_RING = 9 };
+enum { DEPTH_DESK, DEPTH_PAPERS, DEPTH_SCRIPT = DEPTH_PAPERS + MAX_PAPERS, DEPTH_LENS_SHADE, DEPTH_TOOL, DEPTH_MESSAGE };
 
 // Where one list draws: a view of the canvas, a circle of interest in pixels, and a clip that everything is inside of.
 typedef struct {
@@ -132,22 +132,36 @@ static void draw_desk(const Session *s, const Target *t, float half_w, float hal
     }
 }
 
-// The chosen stamp hangs at the lower right of the cursor, where it hides nothing the player points at.
-static void draw_tool(const Session *s, const Target *t, float px, float py) {
+// The chosen stamp hangs at the lower right of the cursor, where it hides nothing the player points at. With the lens
+// that is the lower right of its ring.
+static void draw_tool(const Session *s, DrawList *l, float scale, float px, float py) {
     bool connect = s->desk.tool == TOOL_CONNECT;
-    draw_depth(t->list, DEPTH_TOOL);
-    uint16_t xform = draw_xform(t->list, px, py, 0, t->view.scale, 0, 0);
-    draw_inst(t->list, K_SHADOW, xform, 0, 22, 26, 132, 36, SHADE)->param = 7;
-    Inst *tag = draw_inst(t->list, K_RECT, xform, 0, 20, 22, 132, 36, connect ? GREEN : RED);
+    draw_depth(l, DEPTH_TOOL);
+    uint16_t xform = draw_xform(l, px, py, 0, scale, 0, 0);
+    draw_inst(l, K_SHADOW, xform, 0, 22, 26, 132, 36, SHADE)->param = 7;
+    Inst *tag = draw_inst(l, K_RECT, xform, 0, 20, 22, 132, 36, (connect ? GREEN : RED) | 0xFF000000u);
     tag->radius = 6;
     tag->param = 2;
     tag->border = PALE;
     const TextRun *run = text_layout(connect ? "CONNECT" : "REFUSE", 24, 0);
-    if (run) text_draw(t->list, run, 86 - run->width * 0.5f, 40 - run->height * 0.5f, PALE, xform, 0, TEXT_AUTO);
+    if (run) text_draw(l, run, 86 - run->width * 0.5f, 40 - run->height * 0.5f, PALE, xform, 0, TEXT_AUTO);
+}
+
+static void draw_notice(DrawList *l, PlatView view, const char *text) {
+    const TextRun *run = text_layout(text, 28, 1560);
+    if (!run) return;
+    draw_depth(l, DEPTH_MESSAGE);
+    uint16_t xform = draw_xform(l, view.x, view.y, 0, view.scale, 0, 0);
+    float w = run->width + 56, h = run->height + 24, x = (CANVAS_W - w) * 0.5f, y = CANVAS_H - 56 - h;
+    Inst *panel = draw_inst(l, K_RECT, xform, 0, x, y, w, h, PANEL);
+    panel->radius = 10;
+    panel->param = 2;
+    panel->border = BRASS;
+    text_draw(l, run, x + 28, y + 12, PALE, xform, 0, TEXT_AUTO);
 }
 
 static void draw_error(const Session *s, const Target *t) {
-    draw_depth(t->list, DEPTH_ERROR);
+    draw_depth(t->list, DEPTH_MESSAGE);
     uint16_t xform = draw_xform(t->list, t->view.x, t->view.y, 0, t->view.scale, 0, 0);
     const TextRun *title = text_layout(s->paused ? "The game is paused. Fix the script and save it to go on."
                                                  : "The new script was not loaded. The old one is still running.", 28, 1560);
@@ -181,11 +195,13 @@ void session_draw(Session *s, float alpha, PlatView view, int width, int height,
                   DrawList *desk, DrawList *lens) {
     draw_list_clear(desk);
     draw_list_clear(lens);
+    text_make_room();
     s->command_count = s->command_bytes = 0;
     if (s->has_scripts && !s->paused && !script_draw(s->script)) {
         session_set_error(s, script_error(s->script));
         s->paused = true;
     }
+    if (s->paused) alpha = 1;                                // no tick is coming, so nothing is on its way to one
 
     float cx = to_px((float)cursor_x / POS_ONE, view.scale, view.x), cy = to_px((float)cursor_y / POS_ONE, view.scale, view.y);
     float w = (float)width, h = (float)height;
@@ -194,7 +210,9 @@ void session_draw(Session *s, float alpha, PlatView view, int width, int height,
     if (s->desk.lens_on) {
         float zoom = (float)s->desk.lens_zoom_8_8 / 256, r = LENS_WIDTH * 0.5f * view.scale;
         PlatView near = {view.scale * zoom, cx + (view.x - cx) * zoom, cy + (view.y - cy) * zoom};   // the cursor stays where it is
-        uint16_t circle = draw_clip(lens, 0, cx - r, cy - r, 2 * r, 2 * r, r, 0);
+        // The picture ends under the middle of the ring. At its soft edge every layer lets the ones below shine through.
+        float inside = r - LENS_RING * 0.5f * view.scale;
+        uint16_t circle = draw_clip(lens, 0, cx - inside, cy - inside, 2 * inside, 2 * inside, inside, 0);
         targets[target_count++] = (Target){lens, near, cx, cy, r, circle, TEXT_OUTLINE};
         draw_depth(desk, DEPTH_LENS_SHADE);
         Inst *shade = draw_inst(desk, K_SHADOW, 0, 0, cx - r, cy - r + 14 * view.scale, 2 * r, 2 * r, SHADE);
@@ -217,11 +235,14 @@ void session_draw(Session *s, float alpha, PlatView view, int width, int height,
         draw_depth(lens, DEPTH_TOOL);
         Inst *ring = draw_inst(lens, K_RECT, 0, 0, cx - t->reach, cy - t->reach, 2 * t->reach, 2 * t->reach, RGBA(255, 255, 255, 0));
         ring->radius = t->reach;
-        ring->param = 9 * view.scale;
+        ring->param = LENS_RING * view.scale;
         ring->border = BRASS;
+        if (!s->paused) draw_tool(s, lens, view.scale, cx + 0.72f * t->reach, cy + 0.72f * t->reach);
+    } else if (!s->paused) {
+        draw_tool(s, desk, view.scale, cx, cy);
     }
-    if (s->desk.held < 0 && !s->desk.lens_on && !s->paused) draw_tool(s, &targets[0], cx, cy);
     if (s->error[0]) draw_error(s, &targets[0]);
+    if (s->notice) draw_notice(desk, view, s->notice);
     draw_list_finish(desk);
     draw_list_finish(lens);
 }

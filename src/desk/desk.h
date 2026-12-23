@@ -73,7 +73,9 @@ bool         session_load_scripts(Session *s, const ScriptFile *files, uint32_t 
 bool         session_start(Session *s, uint64_t seed);                      // a fresh desk, new_state, on_start
 SimRules     session_rules(Session *s);
 const char  *session_error(const Session *s);                               // "" = none
-bool         session_paused(const Session *s);                              // a tick failed; it runs again after a good reload
+void         session_set_error(Session *s, const char *text);               // from outside: why there are no new scripts. The next good reload clears it
+void         session_notice(Session *s, const char *text);                  // a short line at the bottom until the next call, like "Saved"; NULL = none. Not copied
+bool         session_paused(const Session *s);                              // a tick or on_start failed; it runs again after a good reload
 const DeskState *session_desk(const Session *s);
 uint32_t     session_take_sounds(Session *s, uint32_t *names, uint32_t cap);   // since the last call
 

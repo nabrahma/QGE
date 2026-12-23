@@ -25,7 +25,10 @@ struct Session {
     char        command_text[DRAW_TEXT_BYTES];
     uint32_t    command_count, command_bytes;
     bool        has_scripts, paused;
+    bool        unstarted;              // on_start failed: the next good reload starts again, with the same seed
+    bool        said_too_much;          // on_draw drew more than fits, and the log says so once per reload
+    uint64_t    seed;
+    const char *notice;                 // NULL = none
     char        error[SESSION_ERROR_BYTES];
 };
-void session_set_error(Session *s, const char *text);
 #endif

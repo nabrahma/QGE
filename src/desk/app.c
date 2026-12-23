@@ -1,13 +1,13 @@
 #include "desk/app.h"
 #include "text/text.h"
-#include <assert.h>
 #include <string.h>
 
 // This is the one file of the module that is not part of the simulation. It may see the clock and files,
 // but only through platform.h, and nothing it learns there reaches a Session except as an InputFrame.
 
 enum { MAX_INSTS = 32768, MAX_XFORMS = 2048, MAX_CLIPS = 256 };
-static const char *const SOUNDS[] = {"paper", "stamp", "ring"};
+enum { READ_TRIES = 5 };
+static const uint64_t LIST_EVERY_NS = 500000000, READ_AGAIN_NS = 100000000, NOTICE_NS = 2000000000;
 
 static const char *error_text = "";
 const char *app_error(void) { return error_text; }
@@ -29,6 +29,7 @@ static bool join(char *dst, size_t cap, const char *a, const char *b, const char
 // ---- scripts ----
 // Cuts `names` into lines and points every ScriptFile at its name and its buffer.
 static bool take_names(App *a) {
+    memcpy(a->loaded_names, a->names, sizeof a->names);
     a->script_count = 0;
     for (char *at = a->names; *at;) {
         char *end = strchr(at, '\n');
@@ -42,13 +43,13 @@ static bool take_names(App *a) {
     return a->script_count > 0 || fail("there are no .lua files in the game folder");
 }
 
-static void watch_scripts(App *a) {
+static void watch_scripts(App *a) {                          // after reading them
     for (uint32_t i = 0; i < a->script_count; i++) {
         const char *name = a->scripts[i].name;
         char path[APP_PATH];
         bool known = strlen(name) >= sizeof a->watched[0] || !join(path, sizeof path, a->folder, name, "");
         for (uint32_t k = 0; k < a->watched_count; k++) known |= strcmp(a->watched[k], name) == 0;
-        if (known || a->watched_count == SCRIPT_MAX_FILES || watcher_add(a->watcher, path) < 0) continue;
+        if (known || a->watched_count == SCRIPT_MAX_FILES || watcher_add_loaded(a->watcher, path, a->scripts[i].text, a->scripts[i].len) < 0) continue;
         memcpy(a->watched[a->watched_count++], name, strlen(name) + 1);
     }
 }
@@ -68,15 +69,39 @@ static bool load_scripts_now(App *a) {
 }
 
 static void new_segment(App *a, uint64_t seed) {
-    if (a->record_path) replay_segment(&a->replay, &a->rules, seed);
+    if (a->record_path && !session_paused(a->session)) replay_segment(&a->replay, &a->rules, seed);
+}
+
+static void no_new_scripts(App *a, const char *why) {
+    fail(why);
+    session_set_error(a->session, app_error());
+}
+
+// The watcher looks into the files it knows. A new file is seen here.
+static void look_for_new_files(App *a, uint64_t now) {
+    if (a->list_request >= 0) {
+        FileResult r = plat_file_poll(a->list_request);
+        if (r.state == FILE_PENDING) return;
+        a->list_request = -1;
+        if (r.state == FILE_DONE && strcmp(a->listed_names, a->loaded_names) != 0) a->scripts_changed = true;
+    } else if (a->scripts_state == SCRIPTS_IDLE && !a->scripts_changed && now - a->listed_ns >= LIST_EVERY_NS) {
+        a->list_request = plat_file_list(a->folder, ".lua", a->listed_names, sizeof a->listed_names);
+        a->listed_ns = now;
+    }
 }
 
 // A changed file reloads all of them, through the file thread, so a half-updated set never runs.
 static void reload_scripts(App *a) {
-    int32_t changed[SCRIPT_MAX_FILES];
-    if (watcher_poll(a->watcher, plat_now_ns(), changed, SCRIPT_MAX_FILES)) a->scripts_changed = true;
+    uint64_t now = plat_now_ns();
+    int32_t changed;
+    if (watcher_poll(a->watcher, now, &changed, 1)) {
+        a->scripts_changed = true;
+        a->read_failures = 0;
+        a->read_again_ns = 0;
+    }
+    look_for_new_files(a, now);
 
-    if (a->scripts_state == SCRIPTS_IDLE && a->scripts_changed) {
+    if (a->scripts_state == SCRIPTS_IDLE && a->scripts_changed && now >= a->read_again_ns) {
         a->requests[0] = plat_file_list(a->folder, ".lua", a->names, sizeof a->names);
         if (a->requests[0] < 0) return;                      // the queue is full, try again next frame
         a->scripts_changed = false;
@@ -85,14 +110,16 @@ static void reload_scripts(App *a) {
         FileResult r = plat_file_poll(a->requests[0]);
         if (r.state == FILE_PENDING) return;
         a->scripts_state = SCRIPTS_IDLE;
-        if (r.state != FILE_DONE || !take_names(a)) return;
+        if (r.state != FILE_DONE) { no_new_scripts(a, "cannot read the game folder"); return; }
+        if (!take_names(a)) { no_new_scripts(a, app_error()); return; }
         for (uint32_t i = 0; i < a->script_count; i++) {
             char path[APP_PATH];
             a->requests[i] = join(path, sizeof path, a->folder, a->scripts[i].name, "") ? plat_file_read(path, a->text[i], SCRIPT_BYTES) : -1;
+            if (a->requests[i] < 0) a->scripts[i].text = NULL;
         }
         a->scripts_state = SCRIPTS_READING;
     } else if (a->scripts_state == SCRIPTS_READING) {
-        bool good = true;
+        const char *missing = NULL;
         for (uint32_t i = 0; i < a->script_count; i++) {
             if (a->requests[i] < 0) continue;
             FileResult r = plat_file_poll(a->requests[i]);
@@ -101,12 +128,21 @@ static void reload_scripts(App *a) {
             if (r.state == FILE_DONE) a->scripts[i].len = (size_t)r.bytes;
             else a->scripts[i].text = NULL;
         }
-        for (uint32_t i = 0; i < a->script_count; i++) good &= a->scripts[i].text != NULL;
+        for (uint32_t i = 0; i < a->script_count; i++)
+            if (!a->scripts[i].text) missing = a->scripts[i].name;
         a->scripts_state = SCRIPTS_IDLE;
-        if (!good) {                                         // an editor may be in the middle of replacing a file
-            a->scripts_changed = true;
+        if (missing) {                                       // an editor may be in the middle of replacing a file
+            if (++a->read_failures < READ_TRIES) {
+                a->scripts_changed = true;
+                a->read_again_ns = now + READ_AGAIN_NS;
+                return;
+            }
+            char text[256];
+            if (!join(text, sizeof text, missing, ": cannot read this file, or it is larger than 64 KiB", "")) memcpy(text, "cannot read a script", 21);
+            session_set_error(a->session, text);
             return;
         }
+        a->read_failures = 0;
         watch_scripts(a);
         if (session_load_scripts(a->session, a->scripts, a->script_count)) new_segment(a, 0);
     }
@@ -115,7 +151,7 @@ static void reload_scripts(App *a) {
 // ---- opening and closing ----
 bool app_open(App *a, const char *folder) {
     memset(a, 0, sizeof *a);
-    a->save_request = a->load_request = -1;
+    a->save_request = a->load_request = a->list_request = -1;
     size_t n = strlen(folder);
     bool slash = n && (folder[n - 1] == '/' || folder[n - 1] == '\\');
     if (!join(a->folder, sizeof a->folder, folder, slash ? "" : "/", "")) return fail("the path of the game folder is too long");
@@ -135,6 +171,34 @@ bool app_open(App *a, const char *folder) {
     return load_scripts_now(a);
 }
 
+static const int16_t *sound_samples(Handle h, uint32_t *frames) {
+    size_t bytes;
+    const BlobHeader *blob = asset_get(h, &bytes);
+    *frames = 0;
+    if (!blob) return NULL;
+    *frames = ((const SoundBlob *)(blob + 1))->frames;
+    return (const int16_t *)((const uint8_t *)blob + blob->gpu_offset);
+}
+
+// Everything in assets/sounds, so a script can play a new file by its name.
+static void load_sounds(App *a) {
+    char folder[APP_PATH], path[APP_PATH], names[4096];
+    if (!join(folder, sizeof folder, plat_exe_folder(), "assets/sounds", "") || plat_list_files(folder, ".blob", names, sizeof names) < 0) return;
+    for (char *at = names, *end; (end = strstr(at, ".blob\n")) != NULL; at = end + sizeof ".blob\n" - 1) {
+        *end = 0;
+        uint32_t frames;
+        Handle blob = join(path, sizeof path, "sounds/", at, "") ? asset_load(path, BLOB_SOUND) : 0;
+        const int16_t *samples = sound_samples(blob, &frames);
+        if (!samples || a->sound_count == MAX_SOUNDS || !audio_add_sound(hash_name(at), samples, frames)) {
+            plat_log("qge: a sound was left out:");
+            plat_log(at);
+            continue;
+        }
+        a->sounds[a->sound_count].blob = blob;
+        a->sounds[a->sound_count++].name = hash_name(at);
+    }
+}
+
 bool app_open_graphics(App *a, GpuBackend backend, void *window, bool sound) {
     Arena *p = &a->memory.permanent;
     char path[APP_PATH];
@@ -150,15 +214,7 @@ bool app_open_graphics(App *a, GpuBackend backend, void *window, bool sound) {
     if (!draw2d_init(2 * MAX_INSTS, 2 * MAX_XFORMS, 2 * MAX_CLIPS, &sources)) return fail(gpu_error());
     if (!draw_list_init(&a->desk, p, MAX_INSTS, MAX_XFORMS, MAX_CLIPS) || !draw_list_init(&a->lens, p, MAX_INSTS, MAX_XFORMS, MAX_CLIPS))
         return fail("not enough memory to draw");
-    if (sound && audio_init(true)) {                         // a missing sound or a missing sound card is no reason to stop
-        for (size_t i = 0; i < sizeof SOUNDS / sizeof *SOUNDS; i++) {
-            if (!join(path, sizeof path, "sounds/", SOUNDS[i], "")) continue;
-            const BlobHeader *blob = asset_get(asset_load(path, BLOB_SOUND), &bytes);
-            if (!blob) continue;
-            const SoundBlob *info = (const SoundBlob *)(blob + 1);
-            audio_add_sound(hash_name(SOUNDS[i]), (const int16_t *)((const uint8_t *)blob + blob->gpu_offset), info->frames);
-        }
-    }
+    if (sound && audio_init(true)) load_sounds(a);           // a missing sound or a missing sound card is no reason to stop
     return true;
 }
 
@@ -166,6 +222,7 @@ void app_close(App *a) {
     audio_shutdown();
     gpu_shutdown();
     if (a->session) session_destroy(a->session);
+    plat_shutdown();                                         // ends the file thread first: it writes into this block
     plat_free(a->block);
     a->block = NULL;
 }
@@ -181,19 +238,61 @@ void app_draw(App *a, float alpha, PlatView view, int width, int height, int16_t
     gpu_pass_end();
 }
 
+static void notice(App *a, const char *text) {
+    session_notice(a->session, text);
+    a->notice_ns = plat_now_ns();
+}
+
 static void save_and_load(App *a, const PlatInput *in) {
-    if (a->save_request >= 0 && plat_file_poll(a->save_request).state != FILE_PENDING) a->save_request = -1;
+    if (a->save_request >= 0) {
+        FileState state = plat_file_poll(a->save_request).state;
+        if (state != FILE_PENDING) {
+            a->save_request = -1;
+            notice(a, state == FILE_DONE ? "Saved" : "The game could not be saved");
+        }
+    }
     if (a->load_request >= 0) {
         FileResult r = plat_file_poll(a->load_request);
-        if (r.state != FILE_PENDING) a->load_request = -1;
-        if (r.state == FILE_DONE && a->rules.load(a->session, a->save_buffer, (size_t)r.bytes)) new_segment(a, 0);
+        if (r.state != FILE_PENDING) {
+            a->load_request = -1;
+            if (r.state != FILE_DONE) {
+                notice(a, "There is no saved game");
+            } else if (!a->rules.load(a->session, a->save_buffer, (size_t)r.bytes)) {
+                notice(a, "The saved game is damaged");
+            } else {
+                notice(a, "Loaded");
+                new_segment(a, 0);
+            }
+        }
     }
-    if (a->save_request >= 0 || a->load_request >= 0) return;   // both use one buffer
-    if (in->save) {
+    if (!a->wanted) a->wanted = in->save ? WANT_SAVE : in->load ? WANT_LOAD : WANT_NOTHING;
+    if (a->save_request >= 0 || a->load_request >= 0) return;   // both use one buffer; the key is not forgotten
+    if (a->wanted == WANT_SAVE) {
         size_t n = a->rules.save(a->session, a->save_buffer, SAVE_BYTES);
         if (n) a->save_request = plat_file_write(a->save_path, a->save_buffer, n);
-    } else if (in->load) {
+        if (a->save_request < 0) notice(a, "The game could not be saved");
+    } else if (a->wanted == WANT_LOAD) {
         a->load_request = plat_file_read(a->save_path, a->save_buffer, SAVE_BYTES);
+        if (a->load_request < 0) notice(a, "The game could not be loaded");
+    }
+    a->wanted = WANT_NOTHING;
+}
+
+bool app_saving(const App *a) { return a->save_request >= 0 || a->wanted == WANT_SAVE; }
+
+void app_update(App *a, const PlatInput *in) {
+    if (a->notice_ns && plat_now_ns() - a->notice_ns >= NOTICE_NS) {
+        session_notice(a->session, NULL);
+        a->notice_ns = 0;
+    }
+    save_and_load(a, in);
+    reload_scripts(a);
+    if (assets_update() == 0) return;
+    for (uint32_t i = 0; i < a->sound_count; i++) {
+        uint32_t frames;
+        if (!asset_changed(a->sounds[i].blob)) continue;
+        const int16_t *samples = sound_samples(a->sounds[i].blob, &frames);
+        audio_change_sound(a->sounds[i].name, samples, frames);
     }
 }
 
@@ -204,14 +303,15 @@ static void play(App *a) {
     uint32_t tick = 0;
     for (;;) {
         PlatInput in = plat_poll();
-        if (in.quit) return;
+        if (in.quit) {
+            for (in.save = in.load = false; app_saving(a); plat_sleep_ns(1000000)) app_update(a, &in);
+            return;
+        }
         uint64_t now = plat_now_ns();
         float alpha;
         uint32_t steps = sim_clock_advance(&clock, now - last, &alpha);
         last = now;
-        save_and_load(a, &in);
-        reload_scripts(a);
-        assets_update();
+        app_update(a, &in);
 
         input_add(&input, &in.frame);
         for (uint32_t i = 0; i < steps; i++) {
@@ -270,7 +370,6 @@ static int run_game(const char *folder, const char *record) {
         }
     }
     app_close(&a);
-    plat_shutdown();
     return code;
 }
 
@@ -288,7 +387,6 @@ static int check_replay(const char *folder, const char *file) {
     plat_log(r.ok ? "the replay gives the same game" : "the replay gives a DIFFERENT game");
     if (!r.ok) plat_log(r.message);
     app_close(&a);
-    plat_shutdown();
     return r.ok ? 0 : 1;
 }
 

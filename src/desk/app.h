@@ -12,6 +12,7 @@ enum { SCRIPT_BYTES = 64 * 1024, SCRIPT_NAMES_BYTES = 4096, APP_PATH = 1024 };
 enum { SAVE_BYTES = SCRIPT_STATE_CAP + 64 * 1024, REPLAY_BYTES = 16 * 1024 * 1024 };
 
 typedef enum { SCRIPTS_IDLE, SCRIPTS_LISTING, SCRIPTS_READING } ScriptsState;
+typedef enum { WANT_NOTHING, WANT_SAVE, WANT_LOAD } Wanted;
 typedef struct {
     Memory       memory;
     void        *block;                                    // the one allocation of the whole program
@@ -27,6 +28,12 @@ typedef struct {
     uint32_t     script_count;
     ScriptsState scripts_state;
     bool         scripts_changed;
+    uint32_t     read_failures;                            // in a row
+    uint64_t     read_again_ns;                            // not before
+    char         loaded_names[SCRIPT_NAMES_BYTES];         // the list of the last load: a new file is a change too
+    char         listed_names[SCRIPT_NAMES_BYTES];
+    int32_t      list_request;                             // -1 = none
+    uint64_t     listed_ns;
     Watcher     *watcher;
     char         watched[SCRIPT_MAX_FILES][64];
     uint32_t     watched_count;
@@ -34,6 +41,11 @@ typedef struct {
     char         save_path[APP_PATH];
     uint8_t     *save_buffer;
     int32_t      save_request, load_request;               // -1 = none
+    Wanted       wanted;                                   // F5 or F9, until the last one is finished
+    uint64_t     notice_ns;                                // when the line at the bottom came up
+
+    struct { Handle blob; uint32_t name; } sounds[MAX_SOUNDS];
+    uint32_t     sound_count;
 
     const char  *record_path;                              // NULL = not recording
     uint8_t     *replay_buffer;
@@ -43,7 +55,9 @@ typedef struct {
 const char *app_error(void);
 bool app_open(App *a, const char *folder);                 // memory, session, scripts; nothing is started yet
 bool app_open_graphics(App *a, GpuBackend backend, void *window, bool sound);   // the caller ends loading with gpu_seal
-void app_close(App *a);
+void app_close(App *a);                                    // also the platform, whose file thread may still be writing into this memory
+void app_update(App *a, const PlatInput *in);              // once per frame: saving, loading, changed scripts and assets
+bool app_saving(const App *a);                             // quitting waits for this
 void app_draw(App *a, float alpha, PlatView view, int width, int height, int16_t cursor_x, int16_t cursor_y, GpuTexture target);
 int  app_main(int argc, char **argv);
 #endif
