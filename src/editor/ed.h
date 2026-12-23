@@ -53,8 +53,10 @@ enum {
     PLAY_TICKS = 60 * 60 * 20, PLAY_POINTS = 4096, PLAY_POINT_EVERY = 30, PLAY_MARKS = 64,
     PLAY_SAVE_BYTES = SCRIPT_STATE_CAP + 64 * 1024,        // the largest state there can be
     PLAY_POINT_BYTES = 80 << 20,                           // so even of those, two minutes fit
+    PLAY_EPOCHS = 64, PLAY_CODE_BYTES = 8 << 20,
 };
 typedef struct { uint32_t tick, offset, bytes; } Point;    // the state after so many ticks
+typedef struct { uint32_t tick, offset, bytes; } Epoch;    // from this tick on another code made the world. offset: its scripts, in `codes`
 typedef struct { uint32_t tick; bool error; } PlayMark;    // new code was loaded, or the game stopped here
 typedef struct {
     bool        on, paused;
@@ -74,6 +76,9 @@ typedef struct {
     Point      *points;                                    // a ring, by rising tick
     uint32_t    first_point, point_count;
     uint8_t    *bytes, *save;                              // of the points, another ring; for one state
+    Epoch       epochs[PLAY_EPOCHS];                       // by rising tick. The last one is the newest code, wherever we are
+    uint32_t    epoch_count, code;                         // code: the epoch whose scripts the session has now
+    char       *codes;                                     // their scripts, one after the other
     PlayMark    marks[PLAY_MARKS];
     uint32_t    mark_count;
     uint32_t    speed;                                     // index into ED_SPEEDS

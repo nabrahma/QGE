@@ -1,6 +1,7 @@
 // The Game screen: the running game, its past, and its state. The game is a Session, stepped as `qge run` does it: SimClock
-// says how many ticks, InputQueue gives each tick its input. Every tick's input is kept, and every half second the whole state.
-// So any moment is one state and at most 29 ticks away.
+// says how many ticks, InputQueue gives each tick its input. Every tick's input is kept, every half second the whole state, and
+// the scripts of every reload. So any moment is one state and at most 29 ticks away, and it is always the same moment: the ticks
+// before a reload are made again by the code that made them.
 #include "editor/ed.h"
 #include <math.h>
 #include <stdio.h>
@@ -23,7 +24,7 @@ void ed_time_text(uint32_t tick, char *out, size_t cap) {
 bool ed_play_init(Editor *e) {
     Play *p = &e->play;
     if (p->memory) return true;
-    const size_t bytes = session_bytes() + PLAY_TICKS * sizeof *p->inputs + PLAY_POINTS * sizeof *p->points + PLAY_SAVE_BYTES + PLAY_POINT_BYTES + 1024;
+    const size_t bytes = session_bytes() + PLAY_TICKS * sizeof *p->inputs + PLAY_POINTS * sizeof *p->points + PLAY_SAVE_BYTES + PLAY_POINT_BYTES + PLAY_CODE_BYTES + 1024;
     p->memory = plat_allocate(bytes);
     if (!p->memory) return false;
     Arena a = arena_make((uint8_t *)p->memory + session_bytes(), bytes - session_bytes());
@@ -31,7 +32,8 @@ bool ed_play_init(Editor *e) {
     p->points = arena_push(&a, PLAY_POINTS * sizeof *p->points, 64);
     p->save = arena_push(&a, PLAY_SAVE_BYTES, 64);
     p->bytes = arena_push(&a, PLAY_POINT_BYTES, 64);
-    return p->inputs && p->points && p->save && p->bytes;
+    p->codes = arena_push(&a, PLAY_CODE_BYTES, 64);
+    return p->inputs && p->points && p->save && p->bytes && p->codes;
 }
 
 void ed_play_close(Editor *e) {
@@ -72,6 +74,82 @@ static void add_point(Play *p) {
     *point(p, p->point_count - 1) = (Point){p->tick, at, bytes};
 }
 
+// ---- the code of then ----
+// One epoch is its files: name, zero, length, text. Copied with memcpy, because nothing is aligned here.
+static size_t pack_code(const ScriptFile *files, uint32_t count, char *out, size_t cap) {            // 0: no room
+    size_t used = 0;
+    for (uint32_t i = 0; i < count; i++) {
+        size_t name = strlen(files[i].name) + 1;
+        uint32_t bytes = (uint32_t)files[i].len;
+        if (used + name + sizeof bytes + bytes > cap) return 0;
+        memcpy(out + used, files[i].name, name);
+        memcpy(out + used + name, &bytes, sizeof bytes);
+        memcpy(out + used + name + sizeof bytes, files[i].text, bytes);
+        used += name + sizeof bytes + bytes;
+    }
+    return used;
+}
+static uint32_t unpack_code(const char *at, size_t bytes, ScriptFile out[SCRIPT_MAX_FILES]) {
+    uint32_t count = 0, length;
+    for (const char *end = at + bytes; at < end && count < SCRIPT_MAX_FILES; at += length) {
+        const char *name = at;
+        at += strlen(at) + 1;
+        memcpy(&length, at, sizeof length);
+        at += sizeof length;
+        out[count++] = (ScriptFile){name, at, length};
+    }
+    return count;
+}
+
+static uint32_t epoch_at(const Play *p, uint32_t tick) {
+    uint32_t i = p->epoch_count;
+    while (i > 1 && p->epochs[i - 1].tick > tick) i--;
+    return i - 1;
+}
+
+static void drop_epoch(Play *p) {                          // the oldest one, and the time it made: nobody could show it any more
+    const uint32_t bytes = p->epochs[0].bytes, used = p->epochs[p->epoch_count - 1].offset + p->epochs[p->epoch_count - 1].bytes;
+    memmove(p->codes, p->codes + bytes, used - bytes);
+    memmove(p->epochs, p->epochs + 1, --p->epoch_count * sizeof *p->epochs);
+    for (uint32_t i = 0; i < p->epoch_count; i++) p->epochs[i].offset -= bytes;
+    if (p->code) p->code--;
+    while (p->epoch_count && p->point_count && point(p, 0)->tick < p->epochs[0].tick) drop_oldest(p);
+}
+
+// From this tick on the world is made by these scripts, which the session has already. What was known of later is over: other
+// code made it. The inputs stay, so going forward plays them again with the new code.
+static void new_epoch(Play *p, const ScriptFile *files, uint32_t count) {
+    while (p->epoch_count && p->epochs[p->epoch_count - 1].tick >= p->tick) p->epoch_count--;
+    while (p->point_count && point(p, p->point_count - 1)->tick >= p->tick) p->point_count--;
+    for (;;) {
+        uint32_t end = p->epoch_count ? p->epochs[p->epoch_count - 1].offset + p->epochs[p->epoch_count - 1].bytes : 0;
+        size_t bytes = p->epoch_count < PLAY_EPOCHS ? pack_code(files, count, p->codes + end, PLAY_CODE_BYTES - end) : 0;
+        if (bytes) {
+            p->code = p->epoch_count;
+            p->epochs[p->epoch_count++] = (Epoch){p->tick, end, (uint32_t)bytes};
+            break;
+        }
+        drop_epoch(p);
+    }
+    add_point(p);
+}
+
+static bool use_epoch(Play *p, uint32_t i) {               // the scripts of then
+    ScriptFile files[SCRIPT_MAX_FILES];
+    if (p->code == i) return true;
+    if (!session_load_scripts(p->session, files, unpack_code(p->codes + p->epochs[i].offset, p->epochs[i].bytes, files))) return false;
+    p->code = i;
+    return true;
+}
+
+static bool load_point(Play *p, const Point *o) {          // with the code that made it
+    if (!use_epoch(p, epoch_at(p, o->tick)) || !p->rules.load(p->session, p->bytes + o->offset, o->bytes)) return false;
+    p->tick = o->tick;
+    p->broken = false;
+    p->error[0] = 0;
+    return true;
+}
+
 static void add_mark(Play *p, bool error) {
     if (p->mark_count && p->marks[p->mark_count - 1].tick == p->tick && p->marks[p->mark_count - 1].error == error) return;
     if (p->mark_count == PLAY_MARKS) memmove(p->marks, p->marks + 1, --p->mark_count * sizeof *p->marks);
@@ -88,8 +166,20 @@ static bool run_tick(Play *p, InputFrame in) {
     return true;
 }
 
-static void cut_future(Play *p) {                          // the person plays on from here
+static void cut_future(Editor *e) {                        // the person plays on from here, always with the newest code
+    Play *p = &e->play;
     if (p->tick == p->end) return;
+    if (p->code + 1 < p->epoch_count) {                    // as if it had been saved at this moment
+        const Epoch newest = p->epochs[p->epoch_count - 1];
+        memcpy(e->buffer, p->codes + newest.offset, newest.bytes);                // its place is about to be used again
+        ScriptFile files[SCRIPT_MAX_FILES];
+        uint32_t count = unpack_code(e->buffer, newest.bytes, files);
+        if (session_load_scripts(p->session, files, count)) {
+            new_epoch(p, files, count);
+            add_mark(p, false);
+        }
+    }
+    while (p->epoch_count > 1 && p->epochs[p->epoch_count - 1].tick > p->tick) p->epoch_count--;
     forget_after(p, p->tick);
     p->end = p->tick;
     uint32_t kept = 0;
@@ -98,15 +188,15 @@ static void cut_future(Play *p) {                          // the person plays o
     p->mark_count = kept;
 }
 
-static void begin(Play *p) {                               // on_start has just worked
+static void begin(Play *p, const ScriptFile *files, uint32_t count) {            // on_start has just worked
     p->started = p->fresh = true;
     p->broken = false;
     p->tick = p->end = p->goal = p->steps = 0;
-    p->first_point = p->point_count = p->mark_count = 0;
+    p->first_point = p->point_count = p->mark_count = p->epoch_count = p->code = 0;
     p->clock = (SimClock){0};
     p->queue = (InputQueue){0};
     p->alpha = 1;
-    add_point(p);
+    new_epoch(p, files, count);
 }
 
 // ---- errors ----
@@ -147,9 +237,9 @@ static void load(Editor *e) {
         p->has_code = true;
         ok = session_start(p->session, p->seed);
     }
-    if (ok && !p->started) begin(p);
-    else if (ok) {                                         // what comes after this moment was made by the old code. The inputs are still good
-        forget_after(p, p->tick);
+    if (ok && !p->started) begin(p, files, n);
+    else if (ok) {
+        new_epoch(p, files, n);
         add_mark(p, false);
         p->fresh = true;
         ed_status(e, SAY_GOOD, was_broken ? "The game goes on" : "The new code is running");
@@ -235,6 +325,12 @@ void ed_step(Editor *e) {
     else p->steps++;
 }
 
+static void enter_next_epoch(Play *p) {                    // here new code was loaded: the state it had right after that
+    for (uint32_t i = p->point_count; i-- > 0;)
+        if (point(p, i)->tick == p->tick && load_point(p, point(p, i))) return;
+    use_epoch(p, p->code + 1);
+}
+
 static void catch_up(Editor *e) {                          // from here to the goal, with the inputs of then
     Play *p = &e->play;
     uint64_t begun = plat_now_ns();
@@ -242,7 +338,8 @@ static void catch_up(Editor *e) {                          // from here to the g
     p->quiet = true;
     while (p->tick < p->goal) {
         if (!run_tick(p, p->inputs[p->tick % PLAY_TICKS])) p->goal = p->tick;
-        else if (p->tick % 8 == 0 && plat_now_ns() - begun > CATCH_UP_NS) break;                    // the rest in the next frame
+        else if (p->code + 1 < p->epoch_count && p->epochs[p->code + 1].tick == p->tick) enter_next_epoch(p);
+        if (p->tick % 8 == 0 && plat_now_ns() - begun > CATCH_UP_NS) break;                    // the rest in the next frame
     }
     session_take_sounds(p->session, names, 16);
     p->quiet = false;
@@ -266,15 +363,12 @@ void ed_go_to_tick(Editor *e, uint32_t tick) {
         const Point *o = point(p, i);
         if (o->tick > tick) continue;
         if (there && o->tick <= p->tick) break;            // and no saved state is nearer
-        if (!p->rules.load(p->session, p->bytes + o->offset, o->bytes)) continue;                   // made by older code: the one before it
-        p->tick = o->tick;
-        p->broken = false;
-        p->error[0] = 0;
+        if (!load_point(p, o)) continue;
         there = true;
         break;
     }
     if (!there) {
-        ed_status(e, SAY_BAD, "This moment was saved by older code, and the new one cannot read it");
+        ed_status(e, SAY_BAD, "This moment cannot be opened any more");
         p->goal = p->tick;
         return;
     }
@@ -308,7 +402,7 @@ void ed_play_frame(Editor *e, const EditorInput *in) {
         uint32_t steps = p->paused ? 1 : sim_clock_advance(&p->clock, elapsed, &p->alpha), names[16];
         if (p->paused) p->steps--, p->alpha = 1;
         input_add(&p->queue, &now);
-        if (steps) cut_future(p);
+        if (steps) cut_future(e);
         for (uint32_t i = 0; i < steps && run_tick(p, input_take(&p->queue, p->tick)); i++) p->goal = p->tick;
         uint32_t sounds = session_take_sounds(p->session, names, 16);
         for (uint32_t i = 0; i < sounds; i++) audio_play(names[i]);

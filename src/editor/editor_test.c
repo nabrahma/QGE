@@ -1102,3 +1102,85 @@ TEST(editor_nothing_disappears) {
     }
     free(file_room);
 }
+
+// ---- one tick, one world ----
+static void play_live(uint32_t until, uint64_t *hashes) {  // with input that is never the same, one tick per frame
+    Play *p = &r->e->play;
+    while (p->tick < until && !p->broken) {
+        mouse_dance((int)p->tick * 7);
+        robot_frame(r);
+        if (p->tick <= until) hashes[p->tick] = world();
+    }
+}
+static void check_past(const uint64_t *hashes, uint32_t end, const char *when) {                       // every tick, from three sides
+    Editor *e = r->e;
+    Play *p = &e->play;
+    uint32_t wrong = 0;
+    Pcg32 random;
+    pcg32_seed(&random, 3, 3);
+    for (uint32_t round = 0; round < 3; round++)
+        for (uint32_t i = 0; i <= end; i++) {
+            uint32_t t = round == 0 ? i : round == 1 ? end - i : pcg32_below(&random, end + 1);
+            ed_go_to_tick(e, t);
+            while (p->goal != p->tick) robot_frame(r);
+            if (p->tick != t || (hashes[t] && world() != hashes[t])) {
+                if (!wrong++) printf("%s: tick %u of %u is another world, we are at %u\n", when, t, end, p->tick);
+            }
+        }
+    CHECK_EQ(wrong, 0);
+    ed_go_to_tick(e, end);
+    while (p->goal != p->tick) robot_frame(r);
+}
+
+TEST(editor_e09_every_tick_has_one_world) {
+    if (!begin("e09d") || !make_project("worlds")) return;
+    Editor *e = r->e;
+    Play *p = &e->play;
+    static uint64_t hashes[2000];
+    memset(hashes, 0, sizeof hashes);
+    robot_key(r, UK_F1 + 4, 0);
+    play_live(200, hashes);
+    robot_key(r, UK_F1 + 5, 0);
+    char text[4096];                                       // new code twice, with another speed and a new field in the state
+    snprintf(text, sizeof text, "%s", GAME);
+    memcpy(strstr(text, "ticks + 1"), "ticks + 5", 9);
+    write_file("main.lua", text);
+    robot_wait(r, 1.2f);
+    CHECK(p->tick == 200 && p->epoch_count == 2);
+    check_past(hashes, 199, "after new code");
+    hashes[200] = world();
+    robot_key(r, UK_F1 + 5, 0);
+    play_live(335, hashes);
+    robot_key(r, UK_F1 + 5, 0);
+    snprintf(text, sizeof text, "local game = { docs = {} }\nfunction game.new_state() return { ticks = 0, x = 0, score = 7, deep = {} } end\nfunction game.on_start(state) end\n"
+                                "function game.on_stamp(state, stamp) end\nfunction game.on_draw(state) end\n"
+                                "function game.on_tick(state, input)\n  state.ticks = state.ticks - 1\n  state.score = state.score + 1\nend\nreturn game\n");
+    write_file("main.lua", text);
+    robot_wait(r, 1.2f);
+    CHECK(p->tick == 335 && p->epoch_count == 3);
+    hashes[335] = world();
+    check_past(hashes, 335, "after new code twice");
+    robot_key(r, UK_F1 + 5, 0);
+    play_live(400, hashes);
+    check_past(hashes, 400, "after playing on");
+
+    ed_go_to_tick(e, 95);                                  // playing on from the oldest code: the newest one takes over, with its new field
+    robot_key(r, UK_F1 + 5, 0);
+    memset(hashes + 95, 0, sizeof hashes - 95 * sizeof *hashes);
+    play_live(170, hashes);
+    CHECK(!p->broken && p->end == p->tick && p->epoch_count == 2 && p->epochs[1].tick == 95);
+    robot_wait(r, 0.2f);
+    CHECK(atoi(state_value("score")) > 7);
+    check_past(hashes, p->end, "a new past");
+    robot_key(r, UK_F1 + 5, 0);                            // many reloads: the oldest time goes away, and what is left is right
+    for (int i = 0; i < PLAY_EPOCHS + 6; i++) {
+        snprintf(text + strlen(text), sizeof text - strlen(text), "-- %d\n", i);
+        write_file("main.lua", text);
+        ed_scripts_changed(e);
+        robot_frames(r, 3);
+    }
+    CHECK(p->epoch_count == PLAY_EPOCHS && ed_first_tick(p) == p->epochs[0].tick);
+    ed_go_to_tick(e, 0);
+    CHECK(p->tick == ed_first_tick(p) && p->code == 0);
+    end();
+}
