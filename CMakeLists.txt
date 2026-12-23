@@ -29,7 +29,7 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY MultiThreadedDLL)   # the only Windows runtime Ad
 
 add_compile_options(
   -ffp-contract=off                          # PRD R1: the same floats from every compiler
-  -Wall -Wextra -Wshadow -Wstrict-prototypes -Wvla -Werror
+  -Wall -Wextra -Wshadow $<$<COMPILE_LANGUAGE:C>:-Wstrict-prototypes> -Wvla -Werror
   "-fmacro-prefix-map=${CMAKE_SOURCE_DIR}/=")   # tests print src/base/x_test.c:12
 if(WIN32)
   add_compile_definitions(_CRT_SECURE_NO_WARNINGS)
@@ -72,7 +72,7 @@ if(QGE_SDL)
   target_link_libraries(qge_engine PUBLIC SDL3::SDL3)
 endif()
 if(EXISTS ${CMAKE_SOURCE_DIR}/third_party)
-  target_include_directories(qge_engine SYSTEM PRIVATE third_party third_party/miniaudio)
+  target_include_directories(qge_engine SYSTEM PRIVATE third_party third_party/kb third_party/miniaudio)
 endif()
 
 add_executable(qge src/main.c)
@@ -112,6 +112,44 @@ if(GLSLC)
     endforeach()
   endforeach()
   add_custom_target(shaders ALL DEPENDS ${shaders})
+endif()
+
+# C++ is only for tools that run while building. They are always optimised and never sanitised, because every build cooks the font.
+if(QGE_MSDFGEN)
+  string(REGEX REPLACE "clang(-[0-9]+)?(\\.[A-Za-z]+)?$" "clang++\\1\\2" cxx "${CMAKE_C_COMPILER}")
+  string(REGEX REPLACE "gcc(-[0-9]+)?(\\.[A-Za-z]+)?$" "g++\\1\\2" cxx "${cxx}")
+  set(CMAKE_CXX_COMPILER "${cxx}")
+  enable_language(CXX)
+  set(CMAKE_CXX_FLAGS_RELWITHDEBINFO "-O2 -g")
+  set(CMAKE_CXX_STANDARD 17)
+  set(CMAKE_CXX_EXTENSIONS OFF)
+
+  file(GLOB msdfgen_src ${QGE_MSDFGEN}/core/*.cpp)
+  add_library(msdfgen STATIC ${msdfgen_src})
+  target_include_directories(msdfgen SYSTEM PUBLIC ${QGE_MSDFGEN})
+  target_compile_definitions(msdfgen PUBLIC MSDFGEN_PUBLIC=)
+  target_compile_options(msdfgen PRIVATE -w -fno-sanitize=all)
+
+  add_executable(cook_font tools/cook/check/cook_font.cpp tools/cook/font.cpp src/base/base.c)
+  target_include_directories(cook_font PRIVATE src)
+  target_include_directories(cook_font SYSTEM PRIVATE third_party)
+  target_link_libraries(cook_font PRIVATE msdfgen)
+  target_compile_options(cook_font PRIVATE -fno-sanitize=all)
+  target_link_options(cook_font PRIVATE -fno-sanitize=all)
+
+  set(font ${CMAKE_BINARY_DIR}/noto-sans.qgeb)
+  add_custom_command(OUTPUT ${font} DEPENDS cook_font assets/fonts/noto-sans.ttf VERBATIM
+    COMMAND cook_font ${CMAKE_SOURCE_DIR}/assets/fonts/noto-sans.ttf ${font})
+  add_custom_target(font ALL DEPENDS ${font})
+  add_dependencies(engine_tests font)
+  target_include_directories(engine_tests SYSTEM PRIVATE third_party/stb)
+  target_compile_definitions(engine_tests PRIVATE "QGE_TEST_FONT=\"${font}\"" "QGE_SOURCE=\"${CMAKE_SOURCE_DIR}\"")
+
+  if(NOT QGE_SANITIZE)   # ./check text
+    add_executable(font_check tools/cook/check/font_check.cpp)
+    target_include_directories(font_check SYSTEM PRIVATE third_party)
+    target_link_libraries(font_check PRIVATE qge_engine)
+  endif()
 endif()
 
 if(QGE_FUZZ)

@@ -312,6 +312,13 @@ def sanitizers():
     unit_tests(BUILD / "sanitize", sanitizer_env(clang))
 
 
+def text():
+    """Compares every glyph of the shipping font with its exact shape, from small print to the lens."""
+    build(BUILD, need(CLANG_NAMES, 18))
+    print(run([BUILD / ("font_check" + EXE), ROOT / "assets/fonts/noto-sans.ttf", BUILD / "noto-sans.qgeb"],
+              "too many wrong edge pixels in the font").rstrip())
+
+
 def image_tests():
     """Runs every test with "gpu" in its name under Vulkan's validation. On Linux the driver is lavapipe, so no GPU is needed."""
     env = dict(os.environ, VK_INSTANCE_LAYERS="VK_LAYER_KHRONOS_validation", VK_KHRONOS_VALIDATION_VALIDATE_SYNC="1",
@@ -366,6 +373,7 @@ def full():
     fast()
     compilers()
     sanitizers()
+    text()
     image_tests()
     fuzz_parsers()
 
@@ -493,7 +501,7 @@ def try_copy(command, planted=None, text=""):
             for parser in (copy / "src").glob("*/*_fuzz.c"):  # only the planted one, the real ones take a minute
                 parser.unlink()
             (copy / planted).write_text(text, encoding="utf-8")
-        for name in ("shaders", "third_party", "game", "api"):
+        for name in ("shaders", "third_party", "assets", "game", "api"):
             if (ROOT / name).is_dir():
                 shutil.copytree(ROOT / name, copy / name)
         done = subprocess.run([sys.executable, copy / "tools/check.py", command], env=dict(os.environ, QGE_DEPS=str(DEPS)), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
@@ -538,7 +546,7 @@ def later(module):
 
 
 COMMANDS = {
-    "setup": setup, "fast": fast, "full": full, "selftest": selftest, "rules": rules,
+    "setup": setup, "fast": fast, "full": full, "selftest": selftest, "rules": rules, "text": text,
     "script": later("M4"), "bless": bless, "bench": bench,
     "cook": later("M8"), "cook_twice": later("M8"), "slice": later("M9"),
 }

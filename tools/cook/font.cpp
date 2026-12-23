@@ -78,6 +78,14 @@ uint32_t append_gpu(Bytes &out, const void *data, size_t bytes) {
     return at;
 }
 
+// 2048 texels for a whole font, less for the few characters of a test font.
+int atlas_width(const std::vector<stbrp_rect> &rects) {
+    int64_t area = 0, width = 128;
+    for (const stbrp_rect &r : rects) area += int64_t(r.w) * r.h;
+    while (width < 2048 && width * width < area) width *= 2;
+    return int(width);
+}
+
 // Places rectangles in an image of this width and returns its height, or 0 if they do not fit.
 int pack(std::vector<stbrp_rect> &rects, int width) {
     const int limit = 16384;
@@ -231,7 +239,7 @@ bool cook_bitmaps(const std::vector<Glyph> &glyphs, int units_per_em, int x_heig
             rects.push_back({int(i), (x1 - x0) * FONT_BITMAP_PHASES, y1 - y0, 0, 0, 0});
         }
     }
-    atlas.w = 2048;
+    atlas.w = atlas_width(rects);
     atlas.h = pack(rects, atlas.w);
     if (!atlas.h) return false;
     atlas.pixels.assign(size_t(atlas.w) * size_t(atlas.h), 0);
@@ -293,7 +301,7 @@ bool cook_msdf(const std::vector<Glyph> &glyphs, int units_per_em, std::vector<F
         table[g].top = int16_t(y1);
         rects.push_back({int(g), x1 - x0, y1 - y0, 0, 0, 0});
     }
-    atlas.w = 2048;
+    atlas.w = atlas_width(rects);
     atlas.h = pack(rects, atlas.w);
     if (!atlas.h) return false;
     atlas.pixels.assign(size_t(atlas.w) * size_t(atlas.h) * 4, 0);

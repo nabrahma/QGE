@@ -6,7 +6,7 @@
 
 #define KB_TEXT_SHAPE_NO_CRT              // no malloc and no files: kb can only use the memory it is given
 #define KB_TEXT_SHAPE_IMPLEMENTATION
-#include "kb/kb_text_shape.h"
+#include "kb_text_shape.h"
 
 enum { RUN_MEMORY = 512 * 1024, SCRATCH_MEMORY = 256 * 1024 };   // for TEXT_MAX_BYTES characters; font_fuzz and a test check it
 

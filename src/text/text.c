@@ -353,7 +353,7 @@ void text_draw(DrawList *l, const TextRun *run, float x, float y, uint32_t color
             int phase = 0;
             if (snap) {
                 float quarters = floorf((form->m[0] * pen_x + form->m[2]) * FONT_BITMAP_PHASES + 0.5f), whole = floorf(quarters / FONT_BITMAP_PHASES);
-                phase = (int)(quarters - whole * FONT_BITMAP_PHASES);
+                phase = quarters - whole * FONT_BITMAP_PHASES > 0 ? (int)(quarters - whole * FONT_BITMAP_PHASES) : 0;   // 0 for NaN too
                 pen_x = (whole - form->m[2]) / form->m[0];
                 pen_y = whole_pixel(form, pen_y);
             }
