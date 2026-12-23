@@ -153,8 +153,11 @@ const char *plat_exe_path(void) {
     for (char *c = path; *c; c++)
         if (*c == '\\') *c = '/';
 #else
+    static const char GONE[] = " (deleted)";          // the kernel's remark when the build has replaced this program
     ssize_t n = readlink("/proc/self/exe", path, sizeof path - 1);
     path[n > 0 ? n : 0] = 0;
+    size_t length = strlen(path), gone = sizeof GONE - 1;
+    if (length > gone && strcmp(path + length - gone, GONE) == 0) path[length - gone] = 0;
 #endif
     return path;
 }
@@ -168,9 +171,15 @@ void plat_show_in_folder(const char *path) {
 // ---- folders ----
 bool plat_make_folder(const char *path) { return SDL_CreateDirectory(path) || plat_fail(path, SDL_GetError()); }
 
-bool plat_is_folder(const char *path) {
+static bool is_disk_folder(const char *path) {
     SDL_PathInfo info;
     return SDL_GetPathInfo(path, &info) && info.type == SDL_PATHTYPE_DIRECTORY;
+}
+bool plat_is_folder(const char *path) {
+    char disk[PATH_BYTES], name[256];
+    uint32_t at = 0;
+    bool is_folder;
+    return (files_on_disk(path, disk) && is_disk_folder(disk)) || files_packed_child(path, &at, name, &is_folder);
 }
 
 static bool exists(const char *path) {
@@ -195,7 +204,7 @@ bool plat_remove(const char *path) {
 static SDL_EnumerationResult SDLCALL remove_one(void *ctx, const char *folder, const char *name);
 bool plat_remove(const char *path) {
     if (!exists(path)) return plat_fail(path, "it is not there");
-    if (plat_is_folder(path)) SDL_EnumerateDirectory(path, remove_one, NULL);
+    if (is_disk_folder(path)) SDL_EnumerateDirectory(path, remove_one, NULL);
     return SDL_RemovePath(path) || plat_fail(path, SDL_GetError());
 }
 static SDL_EnumerationResult SDLCALL remove_one(void *ctx, const char *folder, const char *name) {
@@ -211,21 +220,33 @@ bool plat_rename(const char *from, const char *to) {
     return SDL_RenamePath(from, to) || plat_fail(from, SDL_GetError());
 }
 
-bool plat_copy_file(const char *from, const char *to) { return SDL_CopyFile(from, to) || plat_fail(to, SDL_GetError()); }
+bool plat_copy_file(const char *from, const char *to) {
+    char disk[PATH_BYTES];
+    if (!files_on_disk(from, disk) || !exists(disk)) {    // then it may be packed into the program
+        int64_t bytes = plat_file_size(from);
+        void *content = bytes < 0 ? NULL : SDL_malloc((size_t)bytes + 1);
+        bool ok = content && plat_read_file(from, content, (size_t)bytes) == bytes && plat_write_file(to, content, (size_t)bytes);
+        SDL_free(content);
+        return ok;
+    }
+    return SDL_CopyFile(disk, to) || plat_fail(to, SDL_GetError());
+}
 
 typedef struct { char *dst; size_t cap, used; bool full; } Listing;
 
-static SDL_EnumerationResult SDLCALL list_one(void *ctx, const char *folder, const char *name) {
-    Listing *l = ctx;
-    char path[PATH_BYTES];
-    if ((size_t)snprintf(path, sizeof path, "%s%s", folder, name) >= sizeof path) return SDL_ENUM_CONTINUE;
-    bool is_folder = plat_is_folder(path);
+// Folders first, then by name without looking at capitals.
+static void list_name(Listing *l, const char *name, bool is_folder, bool may_be_there) {
     size_t n = strlen(name);
     if (l->cap - l->used < n + 3) {
         l->full = true;
-        return SDL_ENUM_SUCCESS;
+        return;
     }
-    // Folders first, then by name without looking at capitals.
+    if (may_be_there) {
+        for (const char *line = l->dst, *end; line < l->dst + l->used; line = end + 1) {
+            end = strchr(line, '\n');
+            if ((size_t)(end - line) == n + is_folder && memcmp(line, name, n) == 0) return;
+        }
+    }
     size_t at = 0;
     while (at < l->used) {
         const char *other = l->dst + at, *end = strchr(other, '\n');
@@ -242,17 +263,27 @@ static SDL_EnumerationResult SDLCALL list_one(void *ctx, const char *folder, con
     if (is_folder) l->dst[at + n] = '/';
     l->dst[at + room - 1] = '\n';
     l->used += room;
-    return SDL_ENUM_CONTINUE;
+    l->dst[l->used] = 0;
+}
+
+static SDL_EnumerationResult SDLCALL list_one(void *ctx, const char *folder, const char *name) {
+    Listing *l = ctx;
+    char path[PATH_BYTES];
+    if ((size_t)snprintf(path, sizeof path, "%s%s", folder, name) < sizeof path) list_name(l, name, is_disk_folder(path), false);
+    return l->full ? SDL_ENUM_SUCCESS : SDL_ENUM_CONTINUE;
 }
 
 int64_t plat_list_folder(const char *folder, char *dst, size_t cap) {
     Listing l = {dst, cap, 0, false};
     if (!cap) return -1;
-    if (!SDL_EnumerateDirectory(folder, list_one, &l) || l.full) {
+    dst[0] = 0;
+    char disk[PATH_BYTES], name[256];
+    bool found = files_on_disk(folder, disk) && SDL_EnumerateDirectory(disk, list_one, &l), is_folder;
+    for (uint32_t at = 0; !l.full && files_packed_child(folder, &at, name, &is_folder); found = true) list_name(&l, name, is_folder, true);
+    if (!found || l.full) {
         plat_fail(folder, l.full ? "there is too much in it" : SDL_GetError());
         return -1;
     }
-    dst[l.used] = 0;
     return (int64_t)l.used;
 }
 

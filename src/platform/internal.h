@@ -13,6 +13,10 @@ void desktop_stop(void);
 
 bool files_start(void);                              // the file thread
 void files_stop(void);                               // finishes what was asked for first, so no save is lost
+bool files_on_disk(const char *path, char disk[1024]);   // where a path leads on the disk: pack:/name is next to the program
+// What is packed into the program below this folder, one after the other: *at starts with 0. A folder may come many times.
+bool files_packed_child(const char *folder, uint32_t *at, char name[256], bool *is_folder);
+bool files_use_pack(const void *bytes, size_t size); // for tests: instead of the files packed into this program; NULL = those again
 
 // The device that calls audio_mix. silent: miniaudio's own null device, a real thread without a sound card.
 bool     speakers_open(bool silent);

@@ -3,6 +3,7 @@
 // "The window" (color.id 0) is always an RGBA8 texture of our own. gpu_end copies it to the swapchain, which SDL keeps in a
 // linear format. So a screenshot is what the player saw, and frames are the same with and without a window.
 #include "gpu/gpu_backend.h"
+#include "platform/platform.h"
 #include <SDL3/SDL.h>
 #include <string.h>
 
@@ -143,8 +144,13 @@ typedef struct { void *code; size_t bytes; char path[600]; } ShaderFile;
 
 static bool load_shader(ShaderFile *file, const char *name, const char *extension, uint32_t stage, const char *entry) {
     SDL_snprintf(file->path, sizeof file->path, "%s/%s.%s.spv", s.folder, name, extension);
-    file->code = SDL_LoadFile(file->path, &file->bytes);
-    if (!file->code) return failed("shader");
+    int64_t bytes = plat_file_size(file->path);              // next to the program, or packed into it
+    file->bytes = bytes > 0 ? (size_t)bytes : 0;
+    file->code = SDL_malloc(file->bytes + 1);
+    if (!file->code || bytes < 0 || plat_read_file(file->path, file->code, file->bytes) != bytes) {
+        gpu_fail("shader: %s", plat_error());
+        return false;
+    }
     if (spirv_complete(file->code, file->bytes, stage, entry)) return true;
     gpu_fail("%s is not a complete SPIR-V shader with the entry point %s", file->path, entry);
     return false;

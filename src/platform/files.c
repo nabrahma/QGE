@@ -4,6 +4,7 @@
 #define _GNU_SOURCE   // syscall, st_mtim
 #endif
 #include "platform/internal.h"
+#include "platform/pack.h"
 #include <SDL3/SDL.h>
 #include <assert.h>
 #include <stdatomic.h>
@@ -12,8 +13,10 @@
 
 enum { PATH_CAP = 1024, SUFFIX_CAP = 32, IO_MAX = 1 << 30 };
 typedef struct { int64_t bytes; uint64_t mtime_ns; } FileInfo;
+enum { NOT_THERE = -1, NO_ROOM = -2, DAMAGED = -3 };       // what the functions below return instead of a size
 
-// Adds one name to the sorted, '\n' separated list in dst. *used counts its bytes. False when it does not fit.
+// Adds one name to the sorted, '\n' separated list in dst, unless it is there already. *used counts its bytes. False when
+// it does not fit.
 static bool add_name(char *dst, size_t cap, size_t *used, const char *name) {
     size_t length = strlen(name);
     if (strchr(name, '\n') || cap - *used < length + 2) return false;   // with '\n' and the final zero
@@ -21,6 +24,7 @@ static bool add_name(char *dst, size_t cap, size_t *used, const char *name) {
     while (at < *used) {
         size_t other = (size_t)((char *)memchr(dst + at, '\n', *used - at) - (dst + at));
         int order = memcmp(name, dst + at, length < other ? length : other);
+        if (order == 0 && length == other) return true;
         if (order < 0 || (order == 0 && length < other)) break;
         at += other + 1;
     }
@@ -124,13 +128,30 @@ static int64_t list_files(const char *folder, const char *suffix, char *dst, siz
     } while (ok && FindNextFileW(search, &found));
     ok = ok && GetLastError() == ERROR_NO_MORE_FILES;
     FindClose(search);
-    if (!ok) return -1;
+    if (!ok) return NO_ROOM;
     dst[used] = 0;
     return (int64_t)used;
+}
+
+// The whole program as it lies on the disk, until it ends.
+static const void *map_program(size_t *bytes) {
+    wchar_t name[PATH_CAP];
+    DWORD n = GetModuleFileNameW(NULL, name, PATH_CAP);
+    if (n == 0 || n >= PATH_CAP) return NULL;
+    HANDLE f = CreateFileW(name, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, 0, NULL);
+    if (f == INVALID_HANDLE_VALUE) return NULL;
+    LARGE_INTEGER size;
+    HANDLE mapping = GetFileSizeEx(f, &size) ? CreateFileMappingW(f, NULL, PAGE_READONLY, 0, 0, NULL) : NULL;
+    const void *view = mapping ? MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, 0) : NULL;
+    if (mapping) CloseHandle(mapping);                     // the view keeps what it needs
+    CloseHandle(f);
+    *bytes = view ? (size_t)size.QuadPart : 0;
+    return view;
 }
 #else
 #include <errno.h>
 #include <fcntl.h>
+#include <sys/mman.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <unistd.h>
@@ -197,11 +218,150 @@ static int64_t list_files(const char *folder, const char *suffix, char *dst, siz
         }
     }
     close(f);
-    if (!ok || got < 0) return -1;
+    if (!ok || got < 0) return NO_ROOM;
     dst[used] = 0;
     return (int64_t)used;
 }
+
+// The whole program as it lies on the disk, until it ends. The link also leads to a program that was replaced since.
+static const void *map_program(size_t *bytes) {
+    int f = open("/proc/self/exe", O_RDONLY | O_CLOEXEC);
+    if (f < 0) return NULL;
+    struct stat s;
+    void *view = fstat(f, &s) == 0 ? mmap(NULL, (size_t)s.st_size, PROT_READ, MAP_PRIVATE, f, 0) : MAP_FAILED;
+    close(f);
+    if (view == MAP_FAILED) return NULL;
+    *bytes = (size_t)s.st_size;
+    return view;
+}
 #endif
+
+// ---- the files behind the program ----
+// A path below the program's own folder leads to the disk, or if nothing is there into the pack at the end of the program
+// (pack.h). pack:/name is short for the same place. The pack never changes while the program runs, so the watcher for
+// live reload sees a file that nobody touches, until somebody puts one next to the program.
+static struct {
+    SDL_InitState once;
+    Pack   pack, first;                                    // first: the program's own, while a test uses another one
+    char   folder[PATH_CAP];
+    size_t folder_bytes;
+} own;
+
+static void find_own_files(void) {                         // from whichever thread comes first
+    if (!SDL_ShouldInit(&own.once)) return;
+    size_t bytes = 0;
+    const void *program = map_program(&bytes);
+    const char *why = program ? pack_open(&own.pack, program, bytes) : NULL;
+    if (why) {
+        char line[PATH_CAP];
+        snprintf(line, sizeof line, "ERROR %s: %s. Get a new copy of this program", plat_exe_path(), why);
+        plat_log(line);
+    }
+    own.first = own.pack;
+    snprintf(own.folder, sizeof own.folder, "%s", plat_exe_folder());
+    own.folder_bytes = strlen(own.folder);
+    SDL_SetInitialized(&own.once, true);
+}
+
+bool files_use_pack(const void *bytes, size_t size) {
+    find_own_files();
+    own.pack = own.first;
+    return !bytes || !pack_open(&own.pack, bytes, size);
+}
+
+typedef struct {
+    char        text[PATH_CAP], name[PACK_NAME];
+    const char *disk;                                      // where it is on the disk, if it is there
+    const char *packed;                                    // its name in the pack; NULL = this can only be on the disk
+} Place;
+
+static bool locate(const char *path, Place *p) {
+    find_own_files();
+    const char *rest = strncmp(path, own.folder, own.folder_bytes) == 0 ? path + own.folder_bytes : NULL;
+    p->disk = path;
+    p->packed = NULL;
+    if (strncmp(path, "pack:/", 6) == 0) {
+        rest = path + 6;
+        p->disk = p->text;
+        if ((size_t)snprintf(p->text, sizeof p->text, "%s%s", own.folder, rest) >= sizeof p->text) return false;
+    }
+    if (!rest || own.pack.count == 0) return true;
+    size_t used = 0;
+    while (*rest) {                                        // "shaders//desk.vert.spv" is fine, a way out of the folder is not
+        size_t n = strcspn(rest, "/\\");
+        if (n == 2 && memcmp(rest, "..", 2) == 0) return true;
+        if (n > 0 && !(n == 1 && *rest == '.')) {
+            if (used + n + 2 > sizeof p->name) return true;
+            if (used) p->name[used++] = '/';
+            memcpy(p->name + used, rest, n);
+            used += n;
+        }
+        rest += n + (rest[n] != 0);
+    }
+    p->name[used] = 0;
+    p->packed = p->name;
+    return true;
+}
+static int32_t only_packed(const Place *p) {               // its number in the pack, or -1 when the disk has it or nobody
+    FileInfo info;
+    return p->packed && !file_info(p->disk, &info) ? pack_find(&own.pack, p->packed) : -1;
+}
+
+static bool find_info(const char *path, FileInfo *info) {
+    Place p;
+    if (!locate(path, &p)) return false;
+    if (file_info(p.disk, info)) return true;
+    int32_t i = p.packed ? pack_find(&own.pack, p.packed) : -1;
+    if (i < 0) return false;
+    *info = (FileInfo){.bytes = pack_entry(&own.pack, (uint32_t)i).bytes};
+    return true;
+}
+
+static int64_t find_and_read(const char *path, void *dst, size_t cap) {
+    Place p;
+    if (!locate(path, &p)) return NOT_THERE;
+    int32_t i = only_packed(&p);
+    if (i < 0) return read_file(p.disk, dst, cap);
+    PackEntry e = pack_entry(&own.pack, (uint32_t)i);
+    if (e.bytes > cap) return NO_ROOM;
+    return pack_read(&own.pack, (uint32_t)i, dst) ? (int64_t)e.bytes : DAMAGED;
+}
+
+bool files_packed_child(const char *folder, uint32_t *at, char name[PACK_NAME], bool *is_folder) {
+    Place p;
+    if (!locate(folder, &p) || !p.packed) return false;
+    size_t n = strlen(p.name);
+    if (n && n + 2 <= sizeof p.name) memcpy(p.name + n++, "/", 2);
+    uint32_t i = pack_first(&own.pack, p.name) + *at;
+    if (i >= own.pack.count || strncmp(pack_name(&own.pack, i), p.name, n) != 0) return false;
+    const char *rest = pack_name(&own.pack, i) + n;
+    size_t length = strcspn(rest, "/");
+    memcpy(name, rest, length);
+    name[length] = 0;
+    *is_folder = rest[length] == '/';
+    ++*at;
+    return true;
+}
+bool files_on_disk(const char *path, char disk[PATH_CAP]) {
+    Place p;
+    return locate(path, &p) && (size_t)snprintf(disk, PATH_CAP, "%s", p.disk) < PATH_CAP;
+}
+
+static int64_t find_and_list(const char *folder, const char *suffix, char *dst, size_t cap) {
+    Place p;
+    if (cap == 0 || !locate(folder, &p)) return NOT_THERE;
+    int64_t bytes = list_files(p.disk, suffix, dst, cap);
+    if (!p.packed || bytes == NO_ROOM) return bytes;
+    size_t used = bytes < 0 ? 0 : (size_t)bytes;
+    char name[PACK_NAME];
+    bool is_folder;
+    uint32_t at = 0;
+    while (files_packed_child(folder, &at, name, &is_folder))
+        if (!is_folder && has_suffix(name, suffix) && !add_name(dst, cap, &used, name)) return NO_ROOM;
+    if (bytes < 0 && at == 0) return NOT_THERE;
+    dst[used] = 0;
+    return (int64_t)used;
+}
 
 // The old file stays whole until the new one is complete on the disk.
 static bool write_file(const char *path, const void *src, size_t bytes) {
@@ -215,13 +375,14 @@ static bool write_file(const char *path, const void *src, size_t bytes) {
 
 // ---- loading time ----
 int64_t plat_read_file(const char *path, void *dst, size_t cap) {
-    int64_t bytes = read_file(path, dst, cap);
-    if (bytes < 0) plat_fail("cannot read, or too big for its buffer", path);
-    return bytes;
+    int64_t bytes = find_and_read(path, dst, cap);
+    if (bytes >= 0) return bytes;
+    plat_fail(bytes == DAMAGED ? "damaged inside this program, get a new copy of it" : "cannot read, or too big for its buffer", path);
+    return -1;
 }
 int64_t plat_file_size(const char *path) {
     FileInfo info;
-    if (file_info(path, &info)) return info.bytes;
+    if (find_info(path, &info)) return info.bytes;
     plat_fail("no such file", path);
     return -1;
 }
@@ -229,9 +390,10 @@ bool plat_write_file(const char *path, const void *src, size_t bytes) {
     return write_file(path, src, bytes) || plat_fail("cannot write", path);
 }
 int64_t plat_list_files(const char *folder, const char *suffix, char *dst, size_t cap) {
-    int64_t bytes = list_files(folder, suffix, dst, cap);
-    if (bytes < 0) plat_fail("cannot list, or too many names", folder);
-    return bytes;
+    int64_t bytes = find_and_list(folder, suffix, dst, cap);
+    if (bytes >= 0) return bytes;
+    plat_fail("cannot list, or too many names", folder);
+    return -1;
 }
 
 static bool copy_folder(char out[PATH_CAP], const char *from) {   // with '/' on every system, also at the end
@@ -289,12 +451,12 @@ static struct {
 static bool do_request(FileRequest *r) {
     FileInfo info = {0};
     switch (r->job) {
-    case DO_READ: r->result.bytes = read_file(r->path, r->dst, r->size); return r->result.bytes >= 0;
-    case DO_LIST: r->result.bytes = list_files(r->path, r->suffix, r->dst, r->size); return r->result.bytes >= 0;
+    case DO_READ: r->result.bytes = find_and_read(r->path, r->dst, r->size); return r->result.bytes >= 0;
+    case DO_LIST: r->result.bytes = find_and_list(r->path, r->suffix, r->dst, r->size); return r->result.bytes >= 0;
     case DO_WRITE: r->result.bytes = (int64_t)r->size; return write_file(r->path, r->src, r->size);
     case DO_STAT: break;
     }
-    if (!file_info(r->path, &info)) return false;
+    if (!find_info(r->path, &info)) return false;
     r->result.bytes = info.bytes;
     r->result.mtime_ns = info.mtime_ns;
     return true;
@@ -315,6 +477,7 @@ static int SDLCALL file_thread(void *unused) {
 
 bool files_start(void) {
     memset(&files, 0, sizeof files);
+    find_own_files();                                      // while loading, not when the first file is read
     files.work = SDL_CreateSemaphore(0);
     files.thread = files.work ? SDL_CreateThread(file_thread, "qge files", NULL) : NULL;
     return files.thread || plat_fail("no file thread", SDL_GetError());
