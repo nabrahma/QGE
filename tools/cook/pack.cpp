@@ -50,9 +50,9 @@ int pack_command(int argc, char **argv) {
     std::vector<std::future<void>> work;
     for (auto &[name, item] : items) {
         if (item.content.size() > INT_MAX) return fail(name, "is too large");
-        work.push_back(std::async(std::launch::async, [&item = item] {
-            item.squeezed.resize(item.content.size());
-            item.squeezed.resize(pack_squeeze(item.content.data(), item.content.size(), item.squeezed.data()));
+        work.push_back(std::async(std::launch::async, [one = &item] {
+            one->squeezed.resize(one->content.size());
+            one->squeezed.resize(pack_squeeze(one->content.data(), one->content.size(), one->squeezed.data()));
         }));
     }
     for (std::future<void> &one : work) one.get();

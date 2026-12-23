@@ -1,5 +1,8 @@
 // What a program with buttons needs from the system: keys and letters, the clipboard, cursors, folders, dialogs and other
 // programs. Only the editor uses it, so unlike files.c it may allocate and wait.
+#ifndef _WIN32
+#define _GNU_SOURCE   // readlink
+#endif
 #include "platform/internal.h"
 #include <SDL3/SDL.h>
 #include <stdio.h>
