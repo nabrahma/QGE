@@ -7,7 +7,7 @@
 //
 // A test that must give the same result on every compiler calls test_digest; ./check full compares them.
 //
-// engine_tests [--filter=<part of a name>] [--list] [--<option>=<number>]
+// engine_tests [--filter=<part of a name>] [--list] [--shards=<n> --shard=<0 to n-1>] [--<option>=<number>]
 #ifndef QGE_TEST_H
 #define QGE_TEST_H
 #include <stdbool.h>
@@ -84,9 +84,11 @@ int main(int argc, char **argv) {
         else if (strncmp(argv[i], "--", 2) != 0 || !strchr(argv[i], '=')) { printf("unknown argument %s\n", argv[i]); return 2; }
     }
     setvbuf(stdout, NULL, _IONBF, 0);   // the name of a test that crashes must reach the log
+    long long shards = test_option("shards", 1), shard = test_option("shard", 0), number = 0;   // n programs side by side, every test in one of them
+    if (shards < 1 || shard < 0 || shard >= shards) { printf("--shard goes from 0 to --shards minus 1\n"); return 2; }
     int ran = 0, failed = 0;
     for (TestCase *t = test_first; t; t = t->next) {
-        if (!strstr(t->name, filter)) continue;
+        if (!strstr(t->name, filter) || number++ % shards != shard) continue;
         ran++;
         if (list) { printf("%s\n", t->name); continue; }
         printf("%s\n", t->name);

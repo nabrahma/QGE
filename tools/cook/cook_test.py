@@ -116,6 +116,22 @@ def main():
         assert {p.relative_to(output): p.read_bytes() for p in output.rglob("*") if p.is_file()} == {p.relative_to(fresh): p.read_bytes() for p in fresh.rglob("*") if p.is_file()}
         print("  changes, damage and deletions end in the same bytes as a clean cook")
 
+        game = Path(folder) / "game"
+        game.mkdir()
+        (game / "main.lua").write_bytes(b"return 1\r\n")
+        (game / "old.lua").write_bytes(b"return 2")
+        (game / "notes.txt").write_bytes(b"not a script")
+
+        def scripts():
+            subprocess.run([COOK, source, output, game], check=True, stdout=subprocess.DEVNULL)
+            return {p.name: p.read_bytes() for p in (output / "game").iterdir()}
+
+        assert scripts() == {"main.lua": b"return 1\r\n", "old.lua": b"return 2"}
+        (game / "old.lua").unlink()
+        (game / "main.lua").write_bytes(b"return 3")
+        assert scripts() == {"main.lua": b"return 3"}
+        print("  scripts are copied byte for byte, and removed with their source")
+
         good, old = (source / "sounds/same.wav").read_bytes(), (output / "sounds/same.blob").read_bytes()
         bad = {"cut off": good[:-1], "not a WAV file": b"RIFF", "has no samples": good[:12], "16-bit PCM": good.replace(struct.pack("<HH", 2, 16), struct.pack("<HH", 1, 8), 1)}
         for why, data in bad.items():

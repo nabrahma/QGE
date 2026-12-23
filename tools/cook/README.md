@@ -8,6 +8,9 @@ Turns the files in `assets/` into blobs that the engine loads without parsing. R
 | `assets/images/x.png` | `images/x` | `images/x.blob`: RGBA8, not premultiplied |
 | `assets/fonts/x.ttf` | `fonts/x` | `fonts/x.blob`: see `font.cpp` |
 
+The `*.lua` files of `game/` are copied to `game/` in the output, byte for byte. `qge` without arguments runs those; `qge run game` runs
+the originals and follows every change.
+
 A blob is the `BlobHeader` from `src/assets/assets.h`, the part the CPU reads, zeros up to a multiple of 16, and the part that goes to the
 GPU or the speakers. Offsets inside it are relative to their own address, so it works wherever it is loaded.
 

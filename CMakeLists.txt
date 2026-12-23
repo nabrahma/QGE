@@ -146,10 +146,10 @@ if(QGE_MSDFGEN)
     target_link_options(${tool} PRIVATE -fno-sanitize=all)
   endforeach()
 
-  file(GLOB_RECURSE asset_src CONFIGURE_DEPENDS assets/*)
+  file(GLOB_RECURSE asset_src CONFIGURE_DEPENDS assets/* game/*.lua)
   set(cooked ${CMAKE_BINARY_DIR}/assets/cooked.stamp)
   add_custom_command(OUTPUT ${cooked} DEPENDS cook ${asset_src} VERBATIM
-    COMMAND cook ${CMAKE_SOURCE_DIR}/assets ${CMAKE_BINARY_DIR}/assets
+    COMMAND cook ${CMAKE_SOURCE_DIR}/assets ${CMAKE_BINARY_DIR}/assets ${CMAKE_SOURCE_DIR}/game
     COMMAND ${CMAKE_COMMAND} -E touch ${cooked})
   add_custom_target(assets ALL DEPENDS ${cooked})
   add_dependencies(engine_tests assets)

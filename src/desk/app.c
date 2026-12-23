@@ -293,9 +293,11 @@ static int check_replay(const char *folder, const char *file) {
 }
 
 int app_main(int argc, char **argv) {
+    char packed[APP_PATH];                                   // what a player starts: the scripts that cook put next to the program
+    if (argc == 1) return join(packed, sizeof packed, plat_exe_folder(), "assets/game", "") ? run_game(packed, NULL) : 1;
     if (argc == 3 && strcmp(argv[1], "run") == 0) return run_game(argv[2], NULL);
     if (argc == 5 && strcmp(argv[1], "run") == 0 && strcmp(argv[3], "--record") == 0) return run_game(argv[2], argv[4]);
     if (argc == 4 && strcmp(argv[1], "replay") == 0) return check_replay(argv[2], argv[3]);
-    plat_log("usage: qge run <folder> [--record <file>]\n       qge replay <folder> <file>");
+    plat_log("usage: qge\n       qge run <folder> [--record <file>]\n       qge replay <folder> <file>");
     return 2;
 }

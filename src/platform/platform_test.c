@@ -417,9 +417,9 @@ TEST(platform_wheel_keys_and_window_events) {
 
 // ---- files ----
 // Next to the test program, with a space and letters outside ASCII.
-static const char *test_folder(void) {
+static const char *test_folder(void) {                        // ./check runs several of these programs at once
     static char folder[900];
-    snprintf(folder, sizeof folder, "%splatform test \xC3\xA9\xE6\x97\xA5/", plat_exe_folder());
+    snprintf(folder, sizeof folder, "%splatform test \xC3\xA9\xE6\x97\xA5 %lld/", plat_exe_folder(), test_option("shard", 0));
     return folder;
 }
 static const char *in_folder(const char *name) {

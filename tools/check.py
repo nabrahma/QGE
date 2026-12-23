@@ -12,9 +12,11 @@ import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import tempfile
 import time
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -233,10 +235,20 @@ def tests(what, *arguments):
 
 
 def unit_tests(folder, env=None):
-    """Runs every test and returns the digests they printed, as {name: digest}."""
-    output = run([folder / ("engine_tests" + EXE)], f"unit tests failed in {folder.relative_to(ROOT).as_posix()}", TEST_TIMEOUT_S, env)
-    print(f"  {folder.relative_to(ROOT).as_posix()}: {output.strip().splitlines()[-1]}")
-    return dict(re.findall(r"^digest (\S+) (\w+)$", output, re.M))
+    """Runs every test once, spread over several processes, and returns the digests they printed, as {name: digest}."""
+    where = folder.relative_to(ROOT).as_posix()
+    shards = min(8, max(2, (os.cpu_count() or 2) // 2))
+
+    def one(shard):
+        return run([folder / ("engine_tests" + EXE), f"--shards={shards}", f"--shard={shard}"], f"unit tests failed in {where}", TEST_TIMEOUT_S, env)
+
+    with ThreadPoolExecutor(shards) as pool:
+        outputs = list(pool.map(one, range(shards)))
+    passed = [re.search(r"^(\d+) tests passed$", output.strip().splitlines()[-1]) for output in outputs]
+    if not all(passed):
+        raise Fail(f"unit tests in {where} ended without a verdict")
+    print(f"  {where}: {sum(int(match[1]) for match in passed)} tests passed")
+    return dict(re.findall(r"^digest (\S+) (\w+)$", "\n".join(outputs), re.M))
 
 
 def goldens():
@@ -325,17 +337,24 @@ def text():
               "too many wrong edge pixels in the font").rstrip())
 
 
-def image_tests():
-    """Runs every test with "gpu" in its name under Vulkan's validation. On Linux the driver is lavapipe, so no GPU is needed."""
+COMPLAINT = re.compile(r"VUID|SYNC-HAZARD|Validation Error")  # validation writes to the program's output, not to SDL's log
+
+
+def validation_env():
     env = dict(os.environ, VK_INSTANCE_LAYERS="VK_LAYER_KHRONOS_validation", VK_KHRONOS_VALIDATION_VALIDATE_SYNC="1",
                VK_VALIDATION_VALIDATE_SYNC="1", SDL_ASSERT="abort")
     if not WINDOWS:
         env.setdefault("VK_DRIVER_FILES", "/usr/share/vulkan/icd.d/lvp_icd.json")
+    return env
+
+
+def image_tests():
+    """Runs every test with "gpu" in its name under Vulkan's validation. On Linux the driver is lavapipe, so no GPU is needed."""
+    env = validation_env()
     tests = BUILD / ("engine_tests" + EXE)
-    complaint = re.compile(r"VUID|SYNC-HAZARD|Validation Error")  # validation writes to the program's output, not to SDL's log
 
     output = run([tests, "--filter=gpu", "--gpu=1", "--swap_ms=20000"], "image tests failed", TEST_TIMEOUT_S, env)
-    if complaint.search(output):
+    if COMPLAINT.search(output):
         print(output.rstrip())
         raise Fail("Vulkan validation complained during the image tests")
     skipped = [line.strip() for line in output.splitlines() if line.startswith("  skipped")]
@@ -348,7 +367,7 @@ def image_tests():
     # A planted binding bug proves that validation is on and that the search above finds it. The driver may crash on it.
     planted = subprocess.run([tests, "--filter=gpu_planted_binding_bug", "--gpu=1", "--plant=1"], cwd=ROOT, env=env, timeout=TEST_TIMEOUT_S,
                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace").stdout
-    if not complaint.search(planted):
+    if not COMPLAINT.search(planted):
         print(planted.rstrip())
         raise Fail("Vulkan validation missed a planted binding bug, so the image tests prove nothing")
     print(f"  image tests: {output.strip().splitlines()[-1]}, validation silent, planted binding bug reported")
@@ -384,6 +403,7 @@ def full():
     cook_twice()
     text()
     image_tests()
+    slice()
     fuzz_parsers()
 
 
@@ -391,6 +411,51 @@ def bench():
     """Runs every src/*/*_bench.c. They print medians and p99, and fail above a limit of their own."""
     build(BUILD, need(CLANG_NAMES, 18))
     print(run([BUILD / ("engine_bench" + EXE)], "a benchmark is over its limit").rstrip())
+
+
+# ---- the game ---------------------------------------------------------------------------------------
+
+def png(ppm):
+    """Turns a picture of tests/shots.c into a PNG file next to it, for people."""
+    header, size, _, pixels = ppm.read_bytes().split(b"\n", 3)
+    if header != b"P6":
+        raise Fail(f"{ppm} is not a picture")
+    width, height = map(int, size.split())
+    rows = b"".join(b"\0" + pixels[y * width * 3:(y + 1) * width * 3] for y in range(height))
+
+    def chunk(name, data):
+        return struct.pack(">I", len(data)) + name + data + struct.pack(">I", zlib.crc32(name + data))
+
+    ppm.with_suffix(".png").write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+                                        + chunk(b"IDAT", zlib.compress(rows, 1)) + chunk(b"IEND", b""))
+    ppm.unlink()
+
+
+def slice():
+    """Plays 30 minutes and replays them in another process, replays what people recorded, and draws the game at every size."""
+    build(BUILD, need(CLANG_NAMES, 18))
+    qge = BUILD / ("qge" + EXE)
+    session = BUILD / "recorded.replay"
+    session.unlink(missing_ok=True)
+    tests("recording a session", "--filter=desk_session_recording", f"--ticks={30 * 60 * 60}", "--write=1")
+    run([qge, "replay", ROOT / "game", session], "the 30-minute session does not replay", TEST_TIMEOUT_S)
+    print(f"  30 minutes, recorded by a robot in one process, replay the same in another: {session.stat().st_size} bytes")
+    recordings = sorted((ROOT / "tests/replays").glob("*/*.replay"))
+    for recording in recordings:  # each next to the scripts it was made with
+        run([qge, "replay", recording.parent, recording], f"{recording} does not replay", TEST_TIMEOUT_S)
+    print(f"  recordings of people: {len(recordings)} replay the same" if recordings else "  recordings of people: none yet, see tests/replays/README.md")
+
+    pictures = BUILD / "pictures"
+    if pictures.is_dir():
+        shutil.rmtree(pictures)
+    pictures.mkdir()
+    output = run([BUILD / ("shots" + EXE), ROOT / "game", pictures], "drawing the game failed", TEST_TIMEOUT_S, validation_env())
+    if COMPLAINT.search(output):
+        print(output.rstrip())
+        raise Fail("Vulkan validation complained while the game was drawn")
+    with ThreadPoolExecutor() as pool:
+        drawn = len(list(pool.map(png, sorted(pictures.glob("*.ppm")))))
+    print(f"  {drawn} pictures for people in {pictures}, validation silent")
 
 
 # ---- scripts and assets ---------------------------------------------------------------------------
@@ -408,7 +473,7 @@ def cook_tool():
 
 def cook():
     """Turns assets/ into build/assets/ and loads the result."""
-    print(run([cook_tool(), ROOT / "assets", BUILD / "assets"], "cooking failed").rstrip())
+    print(run([cook_tool(), ROOT / "assets", BUILD / "assets", ROOT / "game"], "cooking failed").rstrip())
     tests("loading what was cooked", "--filter=assets_cooked", "--cooked=1")
 
 
@@ -422,7 +487,7 @@ def cook_twice():
     with tempfile.TemporaryDirectory(prefix="qge-cook-") as folder:
         first, second = Path(folder) / "first", Path(folder) / "a longer name"
         for output in (first, second):
-            run([program, ROOT / "assets", output], "cooking failed")
+            run([program, ROOT / "assets", output, ROOT / "game"], "cooking failed")
         a, b = tree(first), tree(second)
         different = sorted(name for name in a.keys() | b.keys() if a.get(name) != b.get(name))
         if different or not a:
@@ -586,15 +651,9 @@ def selftest():
 
 # ---- commands -------------------------------------------------------------------------------------
 
-def later(module):
-    def command():
-        raise Fail(f"not built yet, {module} adds it")
-    return command
-
-
 COMMANDS = {
     "setup": setup, "fast": fast, "full": full, "selftest": selftest, "rules": rules, "script": script, "text": text,
-    "cook": cook, "cook_twice": cook_twice, "bless": bless, "bench": bench, "slice": later("M9"),
+    "cook": cook, "cook_twice": cook_twice, "bless": bless, "bench": bench, "slice": slice,
 }
 STEPS = {"_sanitizers": sanitizers, "_images": lambda: (fast(), image_tests()), "_fuzz": lambda: (sanitizers(), fuzz_parsers())}  # single steps
 

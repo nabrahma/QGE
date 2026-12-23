@@ -1,4 +1,5 @@
-// cook <source folder> <output folder>: turns fonts/*.ttf, images/*.png and sounds/*.wav into blobs.
+// cook <source folder> <output folder> [<game folder>]: turns fonts/*.ttf, images/*.png and sounds/*.wav into blobs and
+// copies the game's *.lua files as they are, so the output folder and the program are all a player needs.
 // The output depends on the source files alone: names are sorted, and no time or path is stored.
 #define _Static_assert static_assert   // the engine's headers are C
 extern "C" {
@@ -91,14 +92,35 @@ static std::map<std::string, Entry> read_list(const fs::path &path) {
     return list;
 }
 
+// Returns how many files the game has, or -1. Only files that differ are written, and files the game no longer has are removed.
+static int copy_scripts(const fs::path &game, const fs::path &folder) {
+    std::error_code error;
+    if (!fs::is_directory(game, error)) return -1;
+    fs::create_directories(folder, error);
+    std::vector<fs::path> names;
+    for (const fs::directory_entry &file : fs::directory_iterator(game, error))
+        if (file.is_regular_file() && file.path().extension() == ".lua") names.push_back(file.path().filename());
+    std::vector<fs::path> stale;
+    for (const fs::directory_entry &file : fs::directory_iterator(folder, error))
+        if (std::find(names.begin(), names.end(), file.path().filename()) == names.end()) stale.push_back(file.path());
+    for (const fs::path &path : stale) fs::remove(path, error);
+    for (const fs::path &name : names) {
+        Bytes wanted, there;
+        if (!read_file(game / name, wanted)) return -1;
+        if (read_file(folder / name, there) && there == wanted) continue;
+        if (!write_file(folder / name, wanted.data(), wanted.size())) return -1;
+    }
+    return static_cast<int>(names.size());
+}
+
 static int fail(const std::string &what) {
     std::printf("cook: %s\n", what.c_str());
     return 1;
 }
 
 int main(int argc, char **argv) {
-    if (argc != 3) {
-        std::printf("usage: cook <source folder> <output folder>\n");
+    if (argc != 3 && argc != 4) {
+        std::printf("usage: cook <source folder> <output folder> [<game folder>]\n");
         return 2;
     }
     const fs::path source = argv[1], output = argv[2];
@@ -162,6 +184,11 @@ int main(int argc, char **argv) {
     fs::create_directories(output, error);
     Bytes same;
     if ((!read_file(output / LIST, same) || std::string(same.begin(), same.end()) != list) && !write_file(output / LIST, list.data(), list.size())) return fail("cannot write the list of blobs");
+    if (argc == 4) {
+        const int scripts = copy_scripts(argv[3], output / "game");
+        if (scripts < 0) return fail(std::string("cannot copy the scripts in ") + argv[3]);
+        std::printf("  %d scripts\n", scripts);
+    }
     std::printf("cooked %d, reused %d, removed %d%s\n", cooked, reused, removed, failed ? (", FAILED " + std::to_string(failed)).c_str() : "");
     return failed ? 1 : 0;
 }
