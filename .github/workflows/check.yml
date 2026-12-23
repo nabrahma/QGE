@@ -30,4 +30,5 @@ jobs:
           key: ${{ runner.os }}-${{ hashFiles('tools/check.py') }}
       - run: .\check.cmd fast
       - run: .\check.cmd cook_twice
+      - run: .\check.cmd portable
       - run: .\check.cmd selftest   # with the sanitizer build, which has its own ways to fail on Windows
