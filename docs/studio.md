@@ -30,13 +30,15 @@ Only builders get extra high effort. Two builders never work on the same files a
 2. **Order.** The technical director writes `docs/work/NNN-name.md`: goal, what is in and what is out, interfaces, the gate, traps. If two builders depend on each other, the header file between them comes first.
 3. **Build.** One builder in a worktree of their own, from `origin/main`. Small commits. A question about the goal goes back to the technical director; everything else the builder decides and writes down.
 4. **Prove.** The builder runs the gate, looks at pictures where there are any, fills in the report of the work order, updates `docs/modules/`, and sets `passes` in `features.json` with the proof.
-5. **Second pair of eyes.** `reviewer` for logic, `ui-designer` for anything one can see, `qa-tester` for anything one can use. The builder fixes what holds up.
+5. **Second pair of eyes.** `reviewer` for logic, `ui-designer` for anything one can see, `qa-tester` for anything one can use. What they find goes into `docs/work/NNN-review.md`. When several faults have one cause, the technical director orders the cause to be repaired, not the cases. The builder fixes what holds up, and each fault gets a test that failed before.
 6. **Merge.** The technical director reads the diff, merges, runs `./check fast` and what else the change touches, updates `STATUS.md`, pushes. `main` is always green, and the director's folder always follows `main`.
 
 What we do better than people: no meetings, no waiting for each other, a full review every time, and every fact written down once. What we do worse: we forget everything between sessions, and we like to say "done" too early. Steps 4 and 6 are there for that.
 
 ## Rules that save tokens
 
+- The plan has a limit for every five hours. Four builders at extra high effort reached it in about two hours (2026-12-23). So: at most three builders at once, first those that are close to the end, and nobody starts a large piece shortly before the limit.
+- After an interruption: look at each worktree, look through unreviewed changes for anything strange, then wake the same agent with SendMessage and tell it exactly where it stopped.
 - A report to the technical director has at most 400 words: what works, what does not, numbers, files. Everything longer goes into the work order.
 - Long output goes to a file. Print the last lines, or the lines with `ERROR`.
 - Read the part of a file you need. Never read `blueprint.md` or a whole module "to be safe".
