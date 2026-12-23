@@ -255,7 +255,7 @@ TEST(draw3d_pools_refuse_and_reuse) {
     CHECK(empty.models == 0 && empty.vertices > 500 && empty.vertices < 3000);
     uint8_t *blobs[3];
     size_t sizes[3];
-    Handle all[MODELS_3D + 1], images[IMAGES_3D + 1];
+    Handle all[MODELS_3D + 1] = {0}, images[IMAGES_3D + 1] = {0};
     for (int i = 0; i < 3; i++) sizes[i] = box_blob(&blobs[i], 1 + (float)i, i == 2 ? 64 : 0);
     int n = 0;
     while (n <= MODELS_3D && (all[n] = draw3d_model(blobs[0], sizes[0]))) n++;

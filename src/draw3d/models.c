@@ -231,7 +231,7 @@ static bool model_place(uint32_t slot, const ModelBlob *b) {
     const ModelImage *image = (const ModelImage *)(at + b->images);
     size_t image_need = 0, image_room;
     uint32_t image_slots = 0;
-    int32_t placed[MODEL_MAX_IMAGES];
+    int32_t placed[MODEL_MAX_IMAGES] = {0};
     bool wanted[MODEL_MAX_IMAGES] = {0}, cutout[MODEL_MAX_IMAGES] = {0};
     const ModelPart *part = (const ModelPart *)(at + b->parts);
     for (uint32_t i = 0; i < b->part_count; i++) if (part[i].image >= 0) wanted[part[i].image] = true, cutout[part[i].image] |= (part[i].flags & MODEL_CUTOUT) != 0;
