@@ -52,9 +52,19 @@ static bool room_for_tab(Editor *e) {
     return oldest >= 0 && ed_close_tab(e, oldest);
 }
 
-static int refuse_file(Editor *e, const char *path, const char *why) {            // the reason first: a path may be longer than the line
+static const char *short_name(const char *path) {          // the reason behind it must still be seen
+    static char out[80];
+    const char *name = ed_file_name(path), *tail = name + strlen(name);
+    if (tail - name <= 60) return name;
+    for (tail -= 24; (*tail & 0xC0) == 0x80;) tail++;
+    ed_copy(out, 32, name);
+    ed_text(out + strlen(out), 40, "\xE2\x80\xA6%s", tail);
+    return out;
+}
+
+static int refuse_file(Editor *e, const char *path, const char *why) {
     char text[MESSAGE_BYTES];
-    ed_text(text, sizeof text, "%s %s", ed_file_name(path), why);
+    ed_text(text, sizeof text, "%s %s", short_name(path), why);
     ed_status(e, SAY_BAD, text);
     ed_say(e, SAY_BAD, "%s", text);
     return -1;
@@ -214,7 +224,7 @@ bool ed_save_tab(Editor *e, Tab *t) {
     }
     ed_copy(path, sizeof path, t->path);
     if (!write_tab(e, t)) return false;
-    ed_text(text, sizeof text, "Saved %s", ed_file_name(path));
+    ed_text(text, sizeof text, "Saved %s", short_name(path));
     ed_status(e, SAY_GOOD, text);
     ed_scripts_changed(e);
     return true;
@@ -268,7 +278,7 @@ static void say_trouble(Editor *e, const Tab *t) {
         [TROUBLE_CHANGED] = "was changed by another program, and you have changed it here too", [TROUBLE_LARGE] = "was made into something this editor cannot open by another program",
         [TROUBLE_LOCKED] = "cannot be read now. Does another program use it?", [TROUBLE_GONE] = "is not on the disk any more. Its text is still open here",
     };
-    if (t->trouble != TROUBLE_NO_FOLDER) ed_say(e, SAY_BAD, "%s %s", ed_file_name(t->path), WHAT[t->trouble]);
+    if (t->trouble != TROUBLE_NO_FOLDER) ed_say(e, SAY_BAD, "%s %s", short_name(t->path), WHAT[t->trouble]);
     else if (t == e->tabs) ed_say(e, SAY_BAD, "The project's folder is not there any more. Its open files are still here");
 }
 

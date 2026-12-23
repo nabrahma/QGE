@@ -6,7 +6,7 @@
 #include <string.h>
 
 enum { MAX_INSTS = 48 * 1024, MAX_XFORMS = 64, MAX_CLIPS = 4096, GAME_INSTS = 32 * 1024, GAME_XFORMS = 2048, GAME_CLIPS = 256 };   // the last three as in desk/app.c
-enum { FONT_ROOM = 24 << 20 };
+enum { FONT_ROOM = 24 << 20, SMALLEST_W = 800, SMALLEST_H = 460 };                   // the smallest window in units: 1280x720 at 150% still fits
 
 static char error_text[400];
 const char *editor_error(void) { return error_text; }
@@ -698,10 +698,12 @@ static void keys_dialog(Editor *e) {
         {"WRITING", {{"Complete a word", "Ctrl+Space"}, {"Undo, redo", "Ctrl+Z, Ctrl+Y"}, {"Double a line", "Ctrl+D"}, {"Move lines", "Alt+Up, Alt+Down"}, {"Indent, and back", "Tab, Shift+Tab"}, {NULL}},
          {DO_FIND, DO_REPLACE, DO_GO_TO_LINE, DO_COMMENT, COMMAND_COUNT}},
     };
-    enum { ROW = 22, TITLE = 24, BREAK = 2 };              // the second column starts with group 2
+    enum { ROW = 22, TITLE = 24, BREAK = 2, HIGH = 2 * (TITLE + 10) + 20 * ROW };         // the second column starts with group 2
     Rect r, columns[2];
-    if (!ui_dialog("Keys", 780, 636, &r)) return;
+    if (!ui_dialog("Keys", 780, HIGH + 130, &r)) return;
     Rect buttons = ui_cut_bottom(&r, 30);
+    ui_cut_bottom(&r, 12);
+    r = ui_scroll(r, "keys", HIGH);                         // a small window shows a part
     columns[0] = ui_cut_left(&r, (r.w - 40) * 0.5f);
     ui_cut_left(&r, 40);
     columns[1] = r;
@@ -720,6 +722,7 @@ static void keys_dialog(Editor *e) {
         }
         ui_cut_top(column, 10);
     }
+    ui_scroll_end();
     if (ui_button_main(ui_cut_right(&buttons, 92), "Close") || ui_key(UK_ESCAPE, 0) || ui_key(UK_ENTER, 0) || ui_key(UK_F12, 0)) end_dialog(e);
     ui_popup_end();
 }
@@ -1054,10 +1057,12 @@ int editor_main(const char *folder) {
     gpu_seal();
     plat_place_window(e->window_w, e->window_h, e->maximised);
     if (folder && !editor_project(e, folder)) ed_status(e, SAY_BAD, e->ask_error);
+    float scale = 0;
     for (;;) {
         EditorInput in = {.in = plat_poll(), .now_ns = plat_now_ns(), .scale = plat_ui_scale()};
         in.event_count = plat_events(&in.events);
         plat_mouse(&in.mouse_x, &in.mouse_y);
+        if (in.scale != scale) plat_smallest_window((int)(SMALLEST_W * in.scale), (int)(SMALLEST_H * in.scale)), scale = in.scale;
         plat_size(&in.width, &in.height);
         if (in.width < 1 || in.height < 1) in.width = in.height = 1;
         if (!editor_frame(e, &in)) break;

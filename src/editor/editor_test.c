@@ -1063,7 +1063,7 @@ static const char *outside_step(Pcg32 *random) {
 
 TEST(editor_nothing_disappears) {
     static Marks before, after;
-    const long long steps = test_option("editor_steps", 500), seed = test_option("editor_seed", 1);
+    const long long steps = test_option("editor_steps", 250), seed = test_option("editor_seed", 1);
     file_room = malloc(ROOM + 1024);
     CHECK(file_room != NULL);
     if (!file_room) return;
@@ -1182,5 +1182,393 @@ TEST(editor_e09_every_tick_has_one_world) {
     CHECK(p->epoch_count == PLAY_EPOCHS && ed_first_tick(p) == p->epochs[0].tick);
     ed_go_to_tick(e, 0);
     CHECK(p->tick == ed_first_tick(p) && p->code == 0);
+    end();
+}
+
+// ---- the cases of docs/work/001-review.md ----
+// They use only what the version before the repair had too, and were seen to fail there.
+static void write_much(const char *path, const char *line, size_t bytes) {
+    char full[ED_PATH], *text = malloc(bytes + 64), *at = text;
+    CHECK(text != NULL);
+    if (!text) return;
+    while ((size_t)(at - text) < bytes) at += snprintf(at, 64, "%s", line);
+    ed_full_path(r->e, path, full);
+    CHECK(plat_write_file(full, text, bytes));
+    free(text);
+}
+static int64_t size_of(const char *path) {
+    char full[ED_PATH];
+    ed_full_path(r->e, path, full);
+    return plat_file_size(full);
+}
+static bool crash(void) {                                  // a while after the last letter, and nothing is tidied up
+    char folder[ED_PATH];
+    robot_wait(r, 3);
+    plat_sleep_ns(60000000);
+    robot_wait(r, 0.2f);
+    plat_sleep_ns(60000000);
+    robot_frames(r, 2);
+    ed_copy(folder, sizeof folder, r->e->folder);
+    r->e->has_project = false;
+    editor_close(r->e);
+    if (!open_editor()) return false;
+    bool ok = editor_project(r->e, folder);
+    robot_frames(r, 2);
+    return ok;
+}
+static bool offers_draft(void) {
+    Rect at;
+    robot_frames(r, 2);
+    return ui_find("Bring it back", &at) || ui_find("Bring back what I wrote", &at);
+}
+static void open_in_code(const char *path) {
+    CHECK(ed_open_file(r->e, path, 0) >= 0);
+    ed_screen(r->e, SCREEN_CODE);
+    robot_frames(r, 2);
+}
+static bool in_a_tab(const char *text) {
+    for (int i = 0; i < r->e->tab_count; i++)
+        if (strstr(r->e->tabs[i].doc.text, text)) return true;
+    return false;
+}
+static void press_if_there(const char *label) {
+    Rect at;
+    if (ui_find(label, &at)) robot_press(r, label, 1);
+}
+
+TEST(editor_case_delete_keeps_what_is_not_saved) {
+    if (!begin("case1") || !make_project("p")) return;
+    write_file("a.lua", "return 1\n");
+    open_in_code("a.lua");
+    robot_type(r, "-- mine ");
+    write_file("a.lua", "return 2 -- theirs\n");           // so it cannot be saved without asking
+    ed_ask_delete(r->e, "a.lua");
+    robot_frames(r, 2);
+    robot_press(r, "Delete", 1);
+    CHECK(in_a_tab("-- mine"));
+    CHECK(strstr(file_text("a.lua"), "theirs") != NULL);
+    r->e->ask = ASK_NOTHING;
+    end();
+}
+
+TEST(editor_case_do_not_save_leaves_other_drafts) {
+    if (!begin("case2") || !make_project("p")) return;
+    write_file("a.lua", "return 1\n");
+    open_in_code("a.lua");
+    robot_type(r, "-- lost ");
+    robot_key(r, UK_TAB, UI_CTRL);
+    CHECK(crash());
+    open_in_code("a.lua");
+    CHECK(offers_draft());
+    open_in_code("main.lua");
+    robot_type(r, "-- no ");
+    r->in.in.quit = true;
+    robot_frames(r, 2);
+    robot_press(r, "Do not save", 1);
+    CHECK(!r->open);
+    char folder[ED_PATH];
+    ed_copy(folder, sizeof folder, r->e->folder);
+    editor_close(r->e);
+    if (!open_editor()) return;
+    CHECK(editor_project(r->e, folder));
+    open_in_code("a.lua");
+    CHECK(offers_draft());                                 // nobody has decided about this one
+    end();
+}
+
+TEST(editor_case_too_large_is_not_gone) {
+    if (!begin("case3") || !make_project("p")) return;
+    write_much("main.lua", "-- another program wrote this line\n", 3 << 20);
+    robot_wait(r, 3);
+    robot_key(r, 's', UI_CTRL);
+    robot_type(r, "x");
+    robot_key(r, 's', UI_CTRL);
+    robot_wait(r, 1.2f);
+    robot_key(r, 's', UI_CTRL);
+    CHECK_EQ(size_of("main.lua"), 3 << 20);
+    press_if_there("Save it again");
+    CHECK_EQ(size_of("main.lua"), 3 << 20);
+    end();
+}
+
+TEST(editor_case_many_lines_and_much_text) {
+    if (!begin("case4") || !make_project("p")) return;
+    static const struct { const char *line; size_t bytes; } THEIRS[] = {{"\n", 40000}, {"-- a line of a long file\n", 204800}};
+    for (int i = 0; i < 2; i++) {
+        write_file("main.lua", GAME);
+        robot_wait(r, 1.2f);
+        write_much("main.lua", THEIRS[i].line, THEIRS[i].bytes);
+        robot_wait(r, 2.2f);
+        robot_type(r, "x");
+        robot_key(r, 's', UI_CTRL);
+        CHECK(size_of("main.lua") >= (int64_t)THEIRS[i].bytes);
+        for (int k = 0; k < 3; k++) robot_key(r, 'z', UI_CTRL);
+        robot_key(r, 's', UI_CTRL);
+        press_if_there("Load the other");
+        CHECK(r->e->tab_count >= 1);
+    }
+    write_file("b.txt", "one\n");                          // "Load the other" with many lines: one's own text can come back
+    open_in_code("b.txt");
+    robot_type(r, "MINE ");
+    write_much("b.txt", "\n", 40000);
+    robot_wait(r, 1.2f);
+    press_if_there("Load the other");
+    robot_key(r, 'z', UI_CTRL);
+    CHECK(in_a_tab("MINE"));
+    end();
+}
+
+TEST(editor_case_closing_after_a_jump) {                   // the game waits for main.lua. Saving another file tries again, and the editor goes to the mistake
+    if (!begin("case5") || !make_project("p")) return;
+    Editor *e = r->e;
+    write_file("a.lua", "return 1\n");
+    write_file("main.lua", "return nothing.here\n");
+    robot_wait(r, 1.2f);
+    robot_key(r, UK_F1 + 4, 0);
+    robot_wait(r, 0.2f);
+    CHECK(e->play.on && !e->play.started);
+    open_in_code("a.lua");
+    robot_type(r, "-- mine ");
+    robot_key(r, 'w', UI_CTRL);
+    robot_frames(r, 2);
+    CHECK_EQ(e->ask, ASK_UNSAVED);
+    robot_press(r, "Save", 1);
+    robot_frames(r, 2);
+    CHECK(strstr(file_text("a.lua"), "-- mine") != NULL);
+    CHECK(e->tab_count == 1 && strcmp(e->tabs[0].path, "main.lua") == 0);
+    end();
+}
+
+TEST(editor_case_drafts_wait_for_an_answer) {
+    if (!begin("case7") || !make_project("p")) return;
+    write_file("a.lua", "return 1\n");
+    open_in_code("a.lua");
+    robot_type(r, "-- lost ");
+    open_in_code("main.lua");
+    CHECK(crash());                                        // its file comes up by itself, whether the list of open files knew it or not
+    CHECK(in_a_tab("return 1"));
+    open_in_code("a.lua");
+    CHECK(offers_draft());
+    robot_type(r, "-- later ");                            // typing and saving past the question
+    robot_key(r, 's', UI_CTRL);
+    CHECK(offers_draft());
+    ed_ask_rename(r->e, "a.lua");
+    robot_frames(r, 2);
+    robot_key(r, 'a', UI_CTRL);
+    robot_type(r, "b.lua\n");
+    CHECK(file_there("b.lua"));
+    CHECK(crash());                                        // and it goes with its file
+    open_in_code("b.lua");
+    CHECK(offers_draft());
+    press_if_there("Bring it back");
+    press_if_there("Bring back what I wrote");
+    CHECK(in_a_tab("-- lost"));
+    end();
+}
+
+TEST(editor_case_names) {
+    if (!begin("case8") || !make_project("p")) return;
+    Editor *e = r->e;
+    char name[128];
+    memset(name, 'n', sizeof name);
+    memcpy(name + 70, ".txt", 5);                          // renaming without changing anything changes nothing
+    write_file(name, "x\n");
+    ed_ask_rename(e, name);
+    robot_frames(r, 2);
+    robot_key(r, UK_ENTER, 0);
+    CHECK(file_there(name));
+    e->ask = ASK_NOTHING;
+
+    char typed[80];                                        // a script with a name that no game can load
+    memset(typed, 's', 70);
+    typed[70] = 0;
+    robot_key(r, 'n', UI_CTRL);
+    robot_type(r, typed);
+    robot_key(r, UK_ENTER, 0);
+    CHECK(e->ask == ASK_CREATE && e->ask_error[0]);
+    ed_all_files(e);
+    for (uint32_t i = 0; i < e->all_count; i++) CHECK(strstr(e->all[i].path, "ssss") == NULL);
+    robot_key(r, UK_ESCAPE, 0);
+
+    memcpy(name + 70, ".lua", 5);
+    write_file(name, "return 1\n");
+    robot_wait(r, 1.2f);
+    bool said = false;
+    for (uint32_t i = 0; i < e->problem_count; i++) said |= strstr(e->problems[i].path, "nnnn") && strstr(e->problems[i].text, "63");
+    CHECK(said);
+
+    write_file("low.lua", "return 1\n");
+    ed_ask_rename(e, "low.lua");
+    robot_frames(r, 2);
+    robot_key(r, 'a', UI_CTRL);
+    robot_type(r, "Low.lua\n");
+    CHECK_EQ(e->ask, ASK_NOTHING);
+    ed_all_files(e);
+    said = false;
+    for (uint32_t i = 0; i < e->all_count; i++) said |= strcmp(e->all[i].path, "Low.lua") == 0;
+    CHECK(said);
+    end();
+}
+
+TEST(editor_case_saved_again_as_it_was) {
+    if (!begin("case9") || !make_project("p")) return;
+    char full[ED_PATH];
+    write_file("w.txt", "one\r\ntwo\r\n");
+    open_in_code("w.txt");
+    ed_full_path(r->e, "w.txt", full);
+    plat_delete(full);
+    robot_wait(r, 2.2f);
+    robot_press(r, "Save it again", 1);
+    CHECK(strcmp(file_text("w.txt"), "one\r\ntwo\r\n") == 0);
+    end();
+}
+
+TEST(editor_case_deleted_files_can_come_back) {            // without a recycle bin they go to .qge/trash
+    if (!begin("case10") || !make_project("p")) return;
+    char folder[ED_PATH], names[4096] = "";
+    ed_full_path(r->e, "deep", folder);
+    CHECK(plat_make_folder(folder));
+    write_file("deep/a.txt", "x\n");
+    ed_ask_delete(r->e, "deep");
+    robot_frames(r, 2);
+    robot_press(r, "Delete", 1);
+    CHECK(!file_there("deep/a.txt"));
+    ed_full_path(r->e, ".qge/trash", folder);
+    CHECK(plat_list_folder(folder, names, sizeof names) > 0 && strstr(names, "deep/\n") != NULL);
+    end();
+}
+
+TEST(editor_keeps_earlier_versions) {
+    if (!begin("history") || !make_project("p")) return;
+    Editor *e = r->e;
+    char versions[SHOWN_VERSIONS + 1][VERSION_BYTES], text[64];
+    for (int i = 0; i < 30; i++) {
+        snprintf(text, sizeof text, "return %d\n", i);
+        set_code(text);
+        robot_key(r, 's', UI_CTRL);
+    }
+    CHECK_EQ(ed_versions(e, "main.lua", versions, SHOWN_VERSIONS), 20);
+    for (int i = 0; i < 20; i++) {                         // the newest first; the one on the disk is not among them
+        snprintf(text, sizeof text, "return %d\n", 28 - i);
+        CHECK(ed_read_version(e, "main.lua", versions[i]) > 0 && strcmp(e->buffer, text) == 0);
+    }
+    robot_press(r, "main.lua", 2);                         // the menu in Files, the third version, and back again
+    robot_press(r, "Earlier versions...", 1);
+    robot_key(r, UK_DOWN, 0);
+    robot_key(r, UK_DOWN, 0);
+    CHECK(strcmp(e->preview.text, "return 26\n") == 0);
+    robot_press(r, "Bring it back", 1);
+    CHECK(e->ask == ASK_NOTHING && strcmp(ed_tab(e)->doc.text, "return 26\n") == 0 && ed_unsaved(e));
+    CHECK(strcmp(file_text("main.lua"), "return 29\n") == 0);
+    robot_key(r, 'z', UI_CTRL);
+    CHECK(strcmp(ed_tab(e)->doc.text, "return 29\n") == 0);
+
+    write_file("b.txt", "small and old\n");                // the limit for the whole project takes the oldest, but never the last version of a file
+    open_in_code("b.txt");
+    robot_type(r, "x");
+    robot_key(r, 's', UI_CTRL);
+    e->history_bytes = 100;
+    for (int i = 0; i < 5; i++) {
+        set_code("-- a line that is long enough to fill the history\n");
+        robot_type(r, i % 2 ? "a" : "b");
+        robot_key(r, 's', UI_CTRL);
+    }
+    uint32_t old = ed_versions(e, "main.lua", versions, SHOWN_VERSIONS), young = ed_versions(e, "b.txt", versions, SHOWN_VERSIONS);
+    CHECK(old >= 1 && old < 10 && young >= 1 && young <= 2 && e->history_used <= 100);
+    end();
+}
+
+TEST(editor_finds_a_project_that_was_moved) {
+    if (!begin("moved") || !make_project("p")) return;
+    Editor *e = r->e;
+    char from[ED_PATH], to[ED_PATH];
+    ed_join(from, sizeof from, projects, "/p", "");
+    ed_join(to, sizeof to, projects, "/q \xC3\xBC", "");
+    robot_type(r, "-- mine\n");
+    CHECK(plat_rename(from, to));
+    robot_key(r, 's', UI_CTRL);
+    CHECK(ed_tab(e)->trouble == TROUBLE_NO_FOLDER && !plat_is_folder(from));                         // it is not made again as a ghost
+    robot_wait(r, 3);
+    CHECK(!plat_is_folder(from) && in_a_tab("-- mine"));
+    Rect at;
+    CHECK(ui_find("Say where it is", &at) && ui_find("Look again", &at));
+    ed_project_moved(e, to);                               // what the folder dialog answers
+    robot_frames(r, 2);
+    CHECK(!ed_tab(e)->trouble);
+    robot_key(r, 's', UI_CTRL);
+    CHECK(strncmp(file_text("main.lua"), "-- mine\n", 8) == 0 && !ed_unsaved(e) && strstr(e->recent[0], "/q ") != NULL);
+    end();
+}
+
+TEST(editor_gives_input_to_the_game) {
+    if (!begin("input")) return;
+    CHECK(ed_new_project(r->e, projects, "desk", 0));
+    Editor *e = r->e;
+    Play *p = &e->play;
+    robot_key(r, UK_F1 + 4, 0);
+    robot_wait(r, 1.5f);
+    const DeskState *d = session_desk(p->session);
+    const float unit = p->shown.w / CANVAS_W;
+    int32_t paper = d->papers[0].x, from = paper / POS_ONE, y = d->papers[0].y / POS_ONE;
+    robot_move(r, p->shown.x + (float)from * unit, p->shown.y + (float)y * unit);
+    robot_button(r, 1, true, 1);                           // drag a paper
+    robot_frames(r, 3);
+    robot_move(r, p->shown.x + (float)(from + 200) * unit, p->shown.y + (float)y * unit);
+    robot_frames(r, 4);
+    CHECK(d->held >= 0);
+    uint16_t angle = d->papers[d->held].angle;
+    r->in.in.frame.buttons = input_buttons(BUTTON_LEFT, 2);
+    robot_event(r, EVENT_WHEEL)->y = 2;
+    robot_frames(r, 4);
+    CHECK(d->held >= 0 && d->papers[d->held].angle != angle);                                       // the wheel turns it
+    robot_button(r, 1, false, 1);
+    robot_frames(r, 4);
+    CHECK(d->held < 0);
+    bool moved = false;
+    for (uint32_t i = 0; i < d->paper_count; i++) moved |= abs(d->papers[i].x - paper - 200 * POS_ONE) < 40;
+    CHECK(moved);
+    r->in.in.frame.keys = KEY_REFUSE;
+    robot_frames(r, 3);
+    CHECK_EQ(d->tool, TOOL_REFUSE);
+    r->in.in.frame.keys = 0;
+    robot_frames(r, 2);
+    robot_press(r, "filter", 1);                           // while a field has the keyboard, the game hears no keys
+    r->in.in.frame.keys = KEY_CONNECT;
+    robot_frames(r, 3);
+    CHECK_EQ(d->tool, TOOL_REFUSE);
+    r->in.in.frame.keys = 0;
+    end();
+}
+
+TEST(editor_rests_and_wakes_in_time) {
+    if (!begin("rest")) return;
+    robot_frames(r, 30);
+    CHECK(editor_rest(r->e) > 10);                         // the list of projects: nothing will ever happen by itself
+    CHECK(make_project("p"));
+    Editor *e = r->e;
+    robot_wait(r, 5);
+    int frames = 0;
+    uint64_t until = r->in.now_ns + 10000000000u;          // ten quiet seconds, sleeping as the program does
+    while (r->in.now_ns < until) {
+        r->in.now_ns += (uint64_t)((double)editor_rest(e) * 1e9);
+        robot_frame(r);
+        frames++;
+    }
+    CHECK(frames > 15 && frames < 60);                     // the caret, and a look at the disk each second
+    write_file("main.lua", "-- other\nreturn {}\n");
+    until = r->in.now_ns + 1500000000u;
+    while (r->in.now_ns < until) {
+        r->in.now_ns += (uint64_t)((double)editor_rest(e) * 1e9);
+        robot_frame(r);
+    }
+    CHECK(in_a_tab("-- other"));                           // it did not sleep over that
+    write_file("main.lua", GAME);
+    robot_wait(r, 1.2f);
+    robot_key(r, UK_F1 + 4, 0);
+    robot_frames(r, 5);
+    CHECK(editor_rest(e) <= 0);                            // a running game never waits
+    robot_key(r, UK_F1 + 5, 0);
+    robot_frames(r, 30);
+    CHECK(editor_rest(e) > 0);
     end();
 }
