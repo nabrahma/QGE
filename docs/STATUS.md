@@ -32,6 +32,10 @@
 
 ## Decisions made while building
 
+**Project**
+
+- QGE is closed source, so the repository has no licence file. A release still carries the notices listed in `THIRD_PARTY.md`.
+
 **M0**
 
 - Headers of ours are included from `src/`: `#include "base/base.h"`. The linter reads the module from the folder name.
