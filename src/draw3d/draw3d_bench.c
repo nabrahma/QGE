@@ -72,8 +72,8 @@ TEST(draw3d_bench_crowd) {
     qsort(cpu, ROUNDS, sizeof *cpu, by_time);
     qsort(whole, ROUNDS, sizeof *whole, by_time);
     printf("  on %s: %d figures of %u triangles and %u joints, %d lamps, %d sparks, %u draws, 1920x1080\n", gpu_device_name(), FIGURES, info.triangles, info.joints, LAMPS_3D, SPARKS_3D, gpu_draw_count());
-    printf("  CPU: median %.2f ms, p99 %.2f ms. Whole frame, waiting for the GPU: median %.2f ms, p99 %.2f ms\n", (double)cpu[ROUNDS / 2], (double)cpu[ROUNDS * 99 / 100],
-           (double)whole[ROUNDS / 2], (double)whole[ROUNDS * 99 / 100]);
+    printf("  CPU: median %.2f ms, p99 %.2f ms. Whole frame, waiting for the GPU: best %.2f ms, median %.2f ms, p99 %.2f ms\n", (double)cpu[ROUNDS / 2], (double)cpu[ROUNDS * 99 / 100],
+           (double)whole[0], (double)whole[ROUNDS / 2], (double)whole[ROUNDS * 99 / 100]);      // the best one is what counts when the PC is busy with other things
     printf("  memory: %.0f MB on the GPU, %.0f MB in the arena\n", (double)sizes3d_gpu(&sizes) / 1e6, (double)sizes3d_arena(&sizes) / 1e6);
     CHECK(whole[ROUNDS / 2] < 12);
     gpu_shutdown();

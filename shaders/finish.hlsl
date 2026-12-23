@@ -19,7 +19,7 @@ float3 tone(float3 color) {
 
 static float3 glow_here;
 static float  bright_here;
-float3 shown(float2 uv) { return saturate(tone(max(lerp(read(uv), glow_here, k.b) * bright_here, 0))); }
+float3 shown(float2 uv) { return saturate(tone(max(lerp(min(read(uv), MOST_LIGHT), glow_here, k.b) * bright_here, 0))); }
 float luma(float3 color) { return sqrt(dot(color, float3(0.3, 0.59, 0.11))); }         // about as the eye sees it
 float luma_at(float2 uv) { return luma(shown(uv)); }
 

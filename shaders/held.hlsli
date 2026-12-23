@@ -1,6 +1,6 @@
-// The one guard of the picture of light. Glow spreads whatever is in it over the whole screen, so every shader that writes there
-// ends with `held`, and the passes after it read through it. MOST_LIGHT is MOST_LIGHT_3D in src/draw3d/inside.h: a thousand sparks
-// of it on one pixel still fit into 16 bits.
+// The one guard of the picture of light. Glow spreads whatever is in it over the whole screen, so every shader that writes there, or
+// into the glow, ends with `held`. MOST_LIGHT is MOST_LIGHT_3D in src/draw3d/inside.h: a thousand sparks of it on one pixel still
+// fit into 16 bits.
 static const float MOST_LIGHT = 64;
 
 // Not a number becomes `instead`. Looked at as bits: a compiler may believe that `x != x` is never true.

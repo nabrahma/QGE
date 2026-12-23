@@ -12,5 +12,5 @@ struct Constants {
 
 float4 vs_main(uint corner : SV_VertexID) : SV_Position { return float4(float2(corner & 1, corner >> 1) * 2 - 1, 0, 1); }
 
-// Nothing but numbers is ever written, so what is none here was too much light on one pixel.
-float3 read(float2 uv) { return held(source.SampleLevel(source_sampler, float3(clamp(uv, k.texel * 0.5, k.limit), 0), 0).rgb, MOST_LIGHT); }
+// Not held: that costs half a millisecond on a built-in GPU. Whoever writes holds the result, once.
+float3 read(float2 uv) { return source.SampleLevel(source_sampler, float3(clamp(uv, k.texel * 0.5, k.limit), 0), 0).rgb; }
