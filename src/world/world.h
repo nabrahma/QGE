@@ -1,0 +1,248 @@
+// The world: one room full of things. A thing has a place, a look, a shape on the flat ground, perhaps a lamp, and
+// properties that are all described in one table. The scene file, the inspector, Lua and the help read that table and
+// nothing else, so a new property is one line in the struct and one line in props.c.
+//
+// x is right, y is up, z is towards the camera. One unit is a metre, a turn is in degrees: 0 looks along +z, 90 along +x.
+// Everything on the ground happens in x and z; y is only a height for the picture.
+//
+// Who changes what: read `things` and `bodies` directly, but change them only through the functions below. They keep the
+// bodies, the list of walls and the children right. World holds no pointer, so `*copy = *world` is a complete undo.
+//
+// One step of a game, 60 per second, looks like this:
+//
+//   if (world_begin(w)) {                                              // false: frozen for a moment (hit stop)
+//       for (uint32_t id = 0; (id = world_next(w, id)) != 0;) ...      // on_tick of its kind; it may add and remove things
+//       world_tick(w, work);
+//       for (uint32_t i = 0; i < w->touch_count; i++) ...              // on_touch
+//   }
+#ifndef QGE_WORLD_H
+#define QGE_WORLD_H
+#include "base/base.h"
+#include "sim/sim.h"
+
+enum {
+    MAX_THINGS = 1024, MAX_PAIRS = 2048, MAX_TOUCHES = 2 * MAX_PAIRS, MAX_WAYS = 8, MAX_DEPTH = 16,
+    MAX_OWN = 4096, OWN_TEXT = 96 * 1024, OWN_NAME = 32, OWN_VALUE = 256,
+    THING_NAME = 32, ASSET_NAME = 64, WORLD_WHY = 160, WORLD_SAVE_BYTES = 1 << 20,
+};
+#define WORLD_FAR 1000.0f                 // metres from the middle; nothing gets further
+#define NO_THING UINT32_MAX               // as an index. As an id, 0 is nobody
+
+// ---- a thing ----
+enum { SPRITE_STANDS, SPRITE_LIES };                  // Thing.sprite_way
+enum { SHAPE_NONE, SHAPE_CIRCLE, SHAPE_BOX };         // Thing.shape
+
+typedef struct {
+    // what it is
+    uint32_t id, parent;                  // ids rise and are never used twice; parent 0 = none
+    char     name[THING_NAME], kind[THING_NAME];
+    // where it is: measured from the parent, if it has one
+    float    at[3], turn, pitch, roll, scale[3];
+    // how it looks
+    char     model[ASSET_NAME], sprite[ASSET_NAME];
+    float    sprite_height, frame_rate, glow;
+    int32_t  columns, rows, frame, frames, directions, flash_ticks;
+    uint32_t tint, flash;                 // 0xRRGGBBAA
+    // how it is animated
+    char     clip[THING_NAME], joint[THING_NAME];
+    float    clip_time, clip_speed, clip_length, clip_blend;
+    // its body on the ground
+    float    radius, size[3], weight, velocity[3], drag, bounce;
+    int32_t  team;
+    // its lamp
+    uint32_t lamp;
+    float    lamp_range, lamp_power, lamp_height, lamp_flicker;
+    // yes or no
+    bool     hidden, flip, shadow, clip_loop, solid, sensor, fixed, low, flies, ghost;
+    uint8_t  sprite_way, shape;
+
+    // Kept by the world, not in the table. While clip_left > 0 the picture is a mix of `clip_was`, which stands still at
+    // clip_was_time, and `clip`: the share of the old one is clip_left / clip_blend.
+    char     clip_was[THING_NAME];
+    float    clip_was_time, clip_left;
+    uint64_t given;                       // bit n: property n was set for this thing, and does not come from its kind
+} Thing;
+
+// ---- the settings of the room: a second table of the same kind ----
+typedef struct {
+    float    sun[3], sun_turn, sun_height, sun_shadow, sky[3], ground[3];
+    uint32_t background, fog;
+    float    fog_start, fog_end, light_edge, rim, exposure, bloom, vignette;
+    float    camera_at[3], camera_distance, camera_pitch, camera_turn, camera_angle, camera_soft, camera_low[3], camera_high[3];
+    char     camera_follow[THING_NAME];
+    bool     camera_flat;
+    uint64_t given;
+} Scene;
+
+// ---- the tables ----
+typedef enum { PROP_NUMBER, PROP_THREE, PROP_WHOLE, PROP_YES_NO, PROP_TEXT, PROP_COLOR, PROP_CHOICE, PROP_ASSET } PropKind;
+typedef struct {
+    const char *name;
+    PropKind    kind;
+    uint16_t    at, bytes;                // place in Thing or Scene
+    float       low, high, step;          // of every number in it, both ends allowed; step: one notch of the mouse
+    double      def[3];                   // what it is when nobody said anything. Texts are empty
+    const char *from;                     // PROP_CHOICE: "none|circle|box". PROP_ASSET: "models", "images", "kinds", "clips" or
+                                          // "joints". "things" where a number or a text means another thing. Otherwise NULL
+    const char *group, *help;             // one heading and one sentence, for the inspector and the help
+} Prop;
+typedef struct { const Prop *props; uint32_t count; } PropTable;
+extern const PropTable THING_TABLE, SCENE_TABLE;
+
+// One value of any kind. n[0] is the number, the whole number, 0 or 1, the colour as 0xRRGGBBAA or the number of the choice;
+// PROP_THREE uses all of n. Texts, assets and choices have `text`, `bytes` long. Reading gives a text that ends with a zero
+// and stays good until the thing changes. For setting a choice, text = NULL means that n[0] counts.
+typedef struct { double n[3]; const char *text; uint32_t bytes; } PropValue;
+
+int32_t  prop_find(const PropTable *table, const char *name, uint32_t bytes);     // its number in the table, or -1
+// The same words as in a scene file: "0.5", "0 0 2", "yes", "#ff8800", "circle". prop_to_text returns the length; 64 bytes always do.
+uint32_t prop_to_text(const Prop *prop, const PropValue *value, char *out, uint32_t cap);
+bool     prop_from_text(const Prop *prop, const char *text, uint32_t bytes, PropValue *out, char why[WORLD_WHY]);
+
+// ---- where a thing really is ----
+// Made from the thing and its parents. For drawing, use world_place. The shape is a box of 2 half_x by 2 half_z with corners
+// that are `radius` round, turned by `turn`; for a circle both halves are 0.
+enum {
+    BODY_SHAPE = 1, BODY_SOLID = 2, BODY_SENSOR = 4,
+    BODY_STILL = 8,                       // nothing pushes it: it is fixed, or it hangs on another thing
+    BODY_WALL = 16,                       // solid and rooted: things stop and slide there
+    BODY_LOW = 32, BODY_FLIES = 64, BODY_GHOST = 128, BODY_HIDDEN = 256,
+    BODY_ROOTED = 512,                    // it or its topmost parent is fixed
+    BODY_NEW = 1024,                      // added in this step: it did not come from anywhere
+};
+typedef struct {
+    float    at[3], turn, scale[3], was[3], was_turn;    // was: at the start of this step
+    float    sine, cosine, half_x, half_z, radius, reach;   // reach: of a circle around all of the shape
+    uint32_t root, kind, flags;           // root: id of the topmost parent; kind: hash_name
+    int32_t  team;
+    uint64_t wall;                        // hash of the shape while it is a wall, or 0
+} Body;
+
+typedef struct { uint32_t a, b; float nx, nz; bool began; } Touch;    // ids, a < b; (nx, nz) points from b to a; began false = ended
+typedef struct {
+    float    at[3], speed[3], was[3];     // the point it looks at
+    uint32_t follow;                      // a thing's id; 0 = scene.camera_follow says who
+    float    shake;                       // metres
+    int32_t  shake_left, shake_ticks, freeze, flash_left, flash_ticks;
+    uint32_t flash;
+    bool     placed;                      // false: it jumps to its place instead of gliding
+} Camera;
+
+typedef struct {
+    uint32_t tick, next_id, count;        // frozen steps do not count as ticks
+    uint32_t refused;                     // things, touches and ways that did not fit, for a message
+    uint32_t touch_count, pair_count, wall_count, child_count, way_count, own_count, own_bytes;
+    uint64_t walls_hash;                  // changes whenever a wall changes
+    Scene    scene;
+    Camera   camera;
+    Thing    things[MAX_THINGS];          // by rising id
+    Body     bodies[MAX_THINGS];          // of the thing with the same index
+    uint32_t ids[MAX_THINGS];
+    uint16_t walls[MAX_THINGS];           // indices of walls, rising
+    Touch    touches[MAX_TOUCHES];        // what began and ended in the last tick, by rising a, then b
+    struct { uint32_t a, b; } pairs[MAX_PAIRS];               // who touches whom
+    struct { uint32_t cell; uint16_t size; bool flies; } ways[MAX_WAYS];   // goals asked for in this step
+    struct { uint32_t owner, text; uint8_t what; } own[MAX_OWN];           // see world_own
+    char     own_text[OWN_TEXT];
+} World;
+
+// Memory for looking things up faster. Nothing in it is part of the game: a new one gives the same results, only later.
+// One can serve several worlds, one after the other. The memory must be aligned to 16 bytes.
+typedef struct WorldWork WorldWork;
+size_t     world_work_bytes(void);
+WorldWork *world_work_init(void *memory, size_t bytes);         // NULL when it is too small
+
+// ---- things ----
+void         world_init(World *w);                               // an empty room
+uint32_t     world_add(World *w);                                // the id of a new thing with defaults, or 0 when the room is full
+bool         world_remove(World *w, uint32_t id);                // with everything that hangs on it
+uint32_t     world_next(const World *w, uint32_t id);            // the next higher id in the room, 0 = no more
+uint32_t     world_index(const World *w, uint32_t id);           // its place in `things` and `bodies`, or NO_THING. Good until add, remove or load
+const Thing *world_thing(const World *w, uint32_t id);           // or NULL. Good for as long as the index
+
+// ---- properties. Thing 0 is the room itself: its properties are in SCENE_TABLE ----
+// Setting refuses what the table does not allow, changes nothing then, and says why; `why` may be NULL.
+// world_set also marks the property as given. Order for a new thing of a kind: world_add, world_set for what the caller
+// wants, then world_set_from_kind for everything in the kind's Lua table. It only fills in what was not given, so after a
+// change of the script it can be called again for every thing. Scene files hold exactly what was given.
+// Setting another `clip` starts it at 0 and blends from the old one. Setting `at` moves without looking at walls.
+PropValue world_get(const World *w, uint32_t id, uint32_t prop);
+bool      world_set(World *w, uint32_t id, uint32_t prop, const PropValue *value, char why[WORLD_WHY]);
+bool      world_set_from_kind(World *w, uint32_t id, uint32_t prop, const PropValue *value, char why[WORLD_WHY]);
+bool      world_reset(World *w, uint32_t id, uint32_t prop);     // back to the default, and no longer given
+bool      world_given(const World *w, uint32_t id, uint32_t prop);
+bool      world_set_text(World *w, uint32_t id, const char *name, const char *text, char why[WORLD_WHY]);   // both as in a scene file
+
+// ---- a thing's own fields: everything in a scene file that is not in the table, like `hp = 30` ----
+// The world keeps them, saves them and writes them back, and does nothing else with them. The start values of a thing's
+// Lua fields come from here. nth counts from 0. Names are letters, digits and _.
+typedef struct { const char *name, *value; } OwnField;
+bool world_own(const World *w, uint32_t id, uint32_t nth, OwnField *out);
+bool world_set_own(World *w, uint32_t id, const char *name, const char *value, char why[WORLD_WHY]);        // value NULL takes it away
+
+// ---- scene files, PRD section 13 ----
+// Remarks (#) stay with the thing they stand above or in, and sections of a newer QGE are kept at the end.
+// A [thing] without an id gets the next free one.
+typedef struct { uint32_t line; char message[WORLD_WHY]; } SceneError;
+bool   scene_read(World *w, WorldWork *work, const char *text, size_t bytes, SceneError *error);   // a new room; false changes nothing
+size_t scene_write(const World *w, char *out, size_t cap);                                         // bytes, no zero at the end; 0 = it does not fit
+
+// ---- a step ----
+bool world_begin(World *w);
+// Speeds, sliding along walls, pushing apart, touches, clip clocks, the camera. A solid thing that is not fixed moves as a
+// circle; a box as the largest circle inside it. Fixed things follow their velocity through everything and push the others.
+// A sensor notices solid things of other teams (team 0: of all), also those it flew past within the tick.
+void world_tick(World *w, WorldWork *work);
+bool world_move(World *w, uint32_t id, float dx, float dz);      // now, sliding along walls. False when a wall changed the way, or the thing hangs on another
+
+// ---- questions. Results are ids by rising id; at most `cap` of them ----
+enum { ASK_ALL, ASK_SOLID, ASK_TALL, ASK_WALLS, ASK_SIGHT };      // TALL: solid, but no low walls. SIGHT: walls that are not low
+typedef struct {
+    const char *kind;                     // NULL = any
+    uint32_t    except;                   // not this thing and its family; 0 = nobody
+    int32_t     not_team;                 // nobody of this team; 0 = any
+    uint32_t    only;                     // ASK_...
+} Ask;                                    // NULL instead of an Ask = everything
+typedef struct { uint32_t id; float x, z, nx, nz, distance; } RayHit;   // (nx, nz) points away from what was hit
+
+uint32_t world_all(const World *w, const Ask *ask, uint32_t *out, uint32_t cap);
+uint32_t world_nearest(const World *w, float x, float z, float within, const Ask *ask);      // by the middle of things; 0 = nobody
+uint32_t world_circle(const World *w, float x, float z, float radius, const Ask *ask, uint32_t *out, uint32_t cap);   // whose shape touches it
+// A slice of that circle, `width` degrees wide, around the direction `turn`: the swing of a sword.
+uint32_t world_arc(const World *w, float x, float z, float radius, float turn, float width, const Ask *ask, uint32_t *out, uint32_t cap);
+bool     world_ray(const World *w, float x, float z, float to_x, float to_z, float radius, const Ask *ask, RayHit *hit);   // the first on the way; radius 0 = a line
+bool     world_sees(const World *w, float x, float z, float to_x, float to_z);               // no wall in between, low ones do not count
+
+// The way for `id` to `to` around walls, for its size. dx, dz: the direction to walk now, one long. Straight on when nothing
+// is in between. No way: found is false, dx and dz are 0. Ways around walls exist up to 64 m from the middle of the room,
+// and in one step for MAX_WAYS different goals (a goal is a target's half metre, a size and whether it flies).
+typedef struct { bool found; float dx, dz, distance; } Way;
+Way world_way(World *w, WorldWork *work, uint32_t id, uint32_t to);
+
+float world_turn_to(float dx, float dz);                         // the turn that looks in this direction, -180 to 180
+void  world_direction(float turn, float *dx, float *dz);         // one long; exact for quarter turns
+
+// ---- feeling ----
+void world_follow(World *w, uint32_t id);                        // 0 = whom the scene names
+void world_shake(World *w, float metres, int32_t ticks);         // dies out; a weaker one does not end a stronger one
+void world_freeze(World *w, int32_t ticks);                      // hit stop: the next steps are frozen. Keep the player's presses for later
+void world_flash(World *w, uint32_t color, int32_t ticks);       // over the whole picture, dies out
+
+// ---- for drawing ----
+// alpha: the way from the last step to the next one, 0 to 1. 1 is exactly where things are, for the editor.
+typedef struct { float at[3], turn, pitch, roll, scale[3]; bool hidden; } Place;
+typedef struct {
+    float    at[3], right, up;            // look at this point, then move the picture by right and up metres (shake)
+    float    distance, pitch, turn, angle;   // angle: height of the picture in degrees. pitch: 90 looks straight down
+    bool     flat;                        // no perspective: the picture is as high as `angle` shows at `distance`
+    uint32_t flash;                       // 0xRRGGBBAA over everything
+} WorldView;
+Place     world_place(const World *w, uint32_t index, float alpha);
+WorldView world_view(const World *w, float alpha);
+int32_t   thing_frame(const Thing *t, float turn, float camera_turn);   // the picture in its sheet, from 0, left to right, then down; turn: from its Place
+
+// ---- saving: for SimRules, between two steps ----
+size_t   world_save(const World *w, void *dst, size_t cap);      // 0 when it does not fit; WORLD_SAVE_BYTES always do
+bool     world_load(World *w, WorldWork *work, const void *src, size_t len);   // any bytes are safe input; false changes nothing
+uint32_t world_sections(const World *w, SimSection out[2]);
+#endif
