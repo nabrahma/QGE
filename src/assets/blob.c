@@ -1,5 +1,6 @@
 // Apart from the loader, so that the cook tool can check what it wrote with the same code.
 #include "assets/assets.h"
+#include "assets/model_blob.h"
 #include <string.h>
 
 enum { IMAGE_SIDE_MAX = 16384, SOUND_HZ = 48000 };
@@ -22,6 +23,7 @@ bool blob_valid(const void *blob, size_t bytes, BlobType type) {
         if (h.cpu_size != sizeof image) return false;
         memcpy(&image, payload, sizeof image);
         if (image.width == 0 || image.width > IMAGE_SIDE_MAX || image.height == 0 || image.height > IMAGE_SIDE_MAX) return false;
+        if (image.columns == 0 || image.rows == 0 || image.width % image.columns != 0 || image.height % image.rows != 0) return false;
         if (h.gpu_size != (uint64_t)image.width * image.height * 4) return false;
         break;
     }
@@ -32,7 +34,11 @@ bool blob_valid(const void *blob, size_t bytes, BlobType type) {
         if (sound.hz != SOUND_HZ || sound.frames == 0 || h.gpu_size != (uint64_t)sound.frames * sizeof(int16_t)) return false;
         break;
     }
+    case BLOB_MODEL:
+        if (h.gpu_size != 0 || (uintptr_t)blob % 8 != 0) return false;   // its numbers are read where they lie
+        break;
     default: return false;
     }
-    return hash_bytes(HASH_START, payload, bytes - sizeof h) == h.content_hash;   // last: it reads everything
+    if (hash_bytes(HASH_START, payload, bytes - sizeof h) != h.content_hash) return false;   // late: it reads everything
+    return type != BLOB_MODEL || model_valid(payload, h.cpu_size);
 }

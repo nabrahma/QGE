@@ -1,8 +1,14 @@
 // A cooked model: tools/cook writes it from a .glb, draw3d reads it after checking every number in it.
 // One file is one model: any number of parts, at most one skeleton, any number of clips.
 // Offsets are bytes from the start of ModelBlob. y is up, one unit is a metre, the model looks along +z.
+//
+// tools/cook/model.cpp: a part is everything with one material. What was animated without a skeleton has joints all the same.
+// To place a corner: sum of weight / 255 * place of joint * inverse_bind * position, where the place of a joint is its parent's
+// place * its own position, rotation and scale, from ModelJoint at rest or from ModelPose in a clip.
 #ifndef QGE_MODEL_BLOB_H
 #define QGE_MODEL_BLOB_H
+#include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 enum {
@@ -34,7 +40,7 @@ typedef struct { uint32_t width, height, pixels; } ModelImage;    // pixels: off
 typedef struct {
     int32_t parent;                       // -1 = root; always smaller than its own number
     float   inverse_bind[12];             // three rows of four
-    float   position[3], rotation[4], scale[3];   // at rest, relative to the parent; quaternion x y z w
+    float   position[3], rotation[4], scale[3];   // at rest, relative to the parent; quaternion x y z w. cook writes a scale of 1, or 0 for what is hidden
     char    name[MODEL_NAME];
 } ModelJoint;
 
@@ -55,6 +61,8 @@ typedef struct {
     uint32_t vertices, indices, parts, images, joints, clips;     // offsets; indices are uint32_t
     float    low[3], high[3];             // the box around the model at rest
 } ModelBlob;
+
+bool model_valid(const void *model, size_t bytes);   // `bytes` from the start of ModelBlob. Any bytes are safe input at an address that is a multiple of 4
 
 _Static_assert(sizeof(ModelVertex) == 36, "ModelVertex");
 _Static_assert(sizeof(ModelPart) == 76, "ModelPart");

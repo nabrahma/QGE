@@ -29,6 +29,7 @@ GOLDENS = ROOT / "tests/goldens"
 DEPS = Path(os.environ.get("QGE_DEPS") or ROOT / ".deps")  # QGE_DEPS: several checkouts can share one download
 WINDOWS = os.name == "nt"
 EXE = ".exe" if WINDOWS else ""
+PROGRAM = BUILD / ("qge" + EXE)
 
 FAST_LIMIT_S = 10       # PRD section 5, when there is nothing to compile
 RULES_LIMIT_S = 5       # PRD section 5, for playing the shift
@@ -176,19 +177,21 @@ def dependency(name):
     return folder
 
 
-def sdl():
-    """Builds SDL once per system and returns its install folder. Every compiler and sanitizer build links the same one."""
+def sdl(sanitize):
+    """Builds SDL once and returns its install folder. Every compiler links the same one. On Windows there are two, because
+    a program has one C runtime: the linked-in one, or the DLL that AddressSanitizer insists on."""
     source = dependency("SDL")
-    folder = DEPS / f"SDL-{DEPENDENCIES['SDL'][1][:12]}-{sys.platform}"
+    runtime = "MultiThreaded" + "DLL" * sanitize
+    folder = DEPS / f"SDL-{DEPENDENCIES['SDL'][1][:12]}-{sys.platform}{'-static' * (WINDOWS and not sanitize)}"
     if not (folder / "done").is_file():
-        print("  building SDL, once")
+        print(f"  building SDL, once: {folder.name}")
         options = []
         if not WINDOWS and subprocess.run(["pkg-config", "--exists", "x11", "xext", "wayland-client", "xkbcommon"]).returncode != 0:
             print("  no X11 or Wayland headers: this SDL cannot open windows, tests do not need any")
             options = ["-DSDL_UNIX_CONSOLE_BUILD=ON", "-DSDL_X11=OFF", "-DSDL_WAYLAND=OFF"]
         cmake, ninja = need(["cmake"]), need(["ninja"])
         run([cmake, "-S", source, "-B", folder / "build", "-G", "Ninja", f"-DCMAKE_MAKE_PROGRAM={ninja}", "-DCMAKE_BUILD_TYPE=Release",
-             f"-DCMAKE_C_COMPILER={need(CLANG_NAMES, 18)}", "-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL", "-DSDL_SHARED=OFF", "-DSDL_STATIC=ON",
+             f"-DCMAKE_C_COMPILER={need(CLANG_NAMES, 18)}", f"-DCMAKE_MSVC_RUNTIME_LIBRARY={runtime}", "-DSDL_SHARED=OFF", "-DSDL_STATIC=ON",
              "-DSDL_TEST_LIBRARY=OFF", "-DCMAKE_INSTALL_LIBDIR=lib", f"-DCMAKE_INSTALL_PREFIX={folder}", *options], "SDL configure failed")
         run([cmake, "--build", folder / "build", "--target", "install"], "SDL build failed", 1800)
         shutil.rmtree(folder / "build")
@@ -210,14 +213,14 @@ def lint():
         raise Fail("the order of random numbers is open")
 
 
-def build(folder, compiler, *options):
+def build(folder, compiler, *options, target="all"):
     """Configures if needed, then builds. Returns False when everything was already up to date."""
     cmake = need(["cmake"])
     ninja = need(["ninja"])
     if (ROOT / "src/script").exists():
         options += (f"-DQGE_LUA={dependency('lua').as_posix()}",)
     if (ROOT / "src/platform").exists():
-        options += (f"-DQGE_SDL={sdl().as_posix()}",)
+        options += (f"-DQGE_SDL={sdl('-DQGE_SANITIZE=ON' in options).as_posix()}",)
     if (ROOT / "tools/cook").exists():
         options += (f"-DQGE_MSDFGEN={dependency('msdfgen').as_posix()}",)
     options += ("-DCMAKE_BUILD_TYPE=RelWithDebInfo",)   # said outright, or a folder that was made as Debug stays Debug
@@ -226,12 +229,13 @@ def build(folder, compiler, *options):
     if not stamp.is_file() or stamp.read_text(encoding="utf-8") != settings:
         if (folder / "CMakeCache.txt").is_file():  # made by another compiler, or by WSL in the same folder
             shutil.rmtree(folder)
+            Path(tempfile.gettempdir()).mkdir(parents=True, exist_ok=True)  # it was in there
         run([cmake, "-S", ROOT, "-B", folder, "-G", "Ninja", f"-DCMAKE_MAKE_PROGRAM={ninja}",
              f"-DCMAKE_C_COMPILER={compiler}", *options], "cmake configure failed")
         stamp.write_text(settings, encoding="utf-8")
     if (ROOT / "shaders").exists() and not find(["glslc"])[0]:
         print("  glslc not found: shaders are not built and GPU tests skip themselves")
-    output = run([cmake, "--build", folder], "build failed")
+    output = run([cmake, "--build", folder, "--target", target], "build failed")
     return "no work to do" not in output
 
 
@@ -309,15 +313,23 @@ def fast():
         raise Fail(f"took {took:.1f} s with nothing to compile, the limit is {FAST_LIMIT_S} s")
 
 
+def cook_program():
+    """The option that lets another clang build use the cook tool of build/, which would be the same program there."""
+    build(BUILD, need(CLANG_NAMES, 18), target="cook")
+    return f"-DQGE_COOK={(BUILD / ('cook' + EXE)).as_posix()}"
+
+
 def compilers():
     """gcc and clang, slow and fast code: every digest must be the same number (PRD R1)."""
     clang, gcc = need(CLANG_NAMES, 18), need(GCC_NAMES, 13)
     variants = [("clang-O0", clang, "-O0"), ("clang-O3", clang, "-O3 -mavx2 -mfma"),
                 ("gcc-O0", gcc, "-O0"), ("gcc-O3", gcc, "-O3 -mavx2 -mfma")]
 
+    ready = cook_program()
+
     def one(variant):
         name, compiler, flags = variant
-        build(BUILD / name, compiler, f"-DQGE_OPTIMIZE={flags}")
+        build(BUILD / name, compiler, f"-DQGE_OPTIMIZE={flags}", *([ready] if compiler == clang else []))
         return unit_tests(BUILD / name)
 
     with ThreadPoolExecutor(max_workers=2) as pool:
@@ -343,7 +355,7 @@ def sanitizer_env(clang):
 def sanitizers():
     clang = need(CLANG_NAMES, 18)
     fuzz = [] if WINDOWS else ["-DQGE_FUZZ=ON"]
-    build(BUILD / "sanitize", clang, "-DQGE_SANITIZE=ON", *fuzz)
+    build(BUILD / "sanitize", clang, "-DQGE_SANITIZE=ON", cook_program(), *fuzz)
     print("  sanitizer build ok")
     unit_tests(BUILD / "sanitize", sanitizer_env(clang))
 
@@ -392,8 +404,8 @@ def image_tests():
 
 
 def fuzz_parsers():
-    """Runs every src/*/*_fuzz.c for 60 s, side by side. Seeds live in tests/corpus/<name>/."""
-    parsers = sorted(path.stem for path in (ROOT / "src").glob("*/*_fuzz.c"))
+    """Runs every src/<module>/<name>_fuzz.c for 60 s, side by side, as <module>_<name>_fuzz. Seeds live in tests/corpus/ under the same name."""
+    parsers = sorted(f"{path.parent.name}_{path.stem}" for path in (ROOT / "src").glob("*/*_fuzz.c"))
     env = sanitizer_env(need(CLANG_NAMES, 18))
     print(f"  fuzzing {', '.join(parsers)} for {FUZZ_S} s")
 
@@ -419,6 +431,7 @@ def full():
     script()
     cook()
     cook_twice()
+    portable()
     text()
     image_tests()
     slice()
@@ -452,15 +465,14 @@ def png(ppm):
 def slice():
     """Plays 30 minutes and replays them in another process, replays what people recorded, and draws the game at every size."""
     build(BUILD, need(CLANG_NAMES, 18))
-    qge = BUILD / ("qge" + EXE)
     session = BUILD / "recorded.replay"
     session.unlink(missing_ok=True)
     tests("recording a session", "--filter=desk_session_recording", f"--ticks={30 * 60 * 60}", "--write=1")
-    run([qge, "replay", ROOT / "game", session], "the 30-minute session does not replay", TEST_TIMEOUT_S)
+    run([PROGRAM, "replay", ROOT / "game", session], "the 30-minute session does not replay", TEST_TIMEOUT_S)
     print(f"  30 minutes, recorded by a robot in one process, replay the same in another: {session.stat().st_size} bytes")
     recordings = sorted((ROOT / "tests/replays").glob("*/*.replay"))
     for recording in recordings:  # each next to the scripts it was made with
-        run([qge, "replay", recording.parent, recording], f"{recording} does not replay", TEST_TIMEOUT_S)
+        run([PROGRAM, "replay", recording.parent, recording], f"{recording} does not replay", TEST_TIMEOUT_S)
     print(f"  recordings of people: {len(recordings)} replay the same" if recordings else "  recordings of people: none yet, see tests/replays/README.md")
 
     pictures = BUILD / "pictures"
@@ -485,20 +497,16 @@ def script():
     tests("the script host", "--filter=script", "--script_full=1")
 
 
-def cook_tool():
-    build(BUILD, need(CLANG_NAMES, 18))
-    return BUILD / ("cook" + EXE)
-
-
 def cook():
     """Turns assets/ into build/assets/ and loads the result."""
-    print(run([cook_tool(), ROOT / "assets", BUILD / "assets", ROOT / "game"], "cooking failed").rstrip())
+    build(BUILD, need(CLANG_NAMES, 18))
+    print(run([PROGRAM, "cook", ROOT / "assets", BUILD / "assets"], "cooking failed").rstrip())
     tests("loading what was cooked", "--filter=assets_cooked", "--cooked=1")
 
 
 def cook_twice():
     """Two clean cooks must agree in every byte. Then the cook tool's own tests, with small made-up files."""
-    program = cook_tool()
+    build(BUILD, need(CLANG_NAMES, 18))
 
     def tree(folder):
         return {path.relative_to(folder).as_posix(): path.read_bytes() for path in sorted(folder.rglob("*")) if path.is_file()}
@@ -506,13 +514,160 @@ def cook_twice():
     with tempfile.TemporaryDirectory(prefix="qge-cook-") as folder:
         first, second = Path(folder) / "first", Path(folder) / "a longer name"
         for output in (first, second):
-            run([program, ROOT / "assets", output, ROOT / "game"], "cooking failed")
+            run([PROGRAM, "cook", ROOT / "assets", output], "cooking failed")
         a, b = tree(first), tree(second)
         different = sorted(name for name in a.keys() | b.keys() if a.get(name) != b.get(name))
         if different or not a:
             raise Fail(f"two cooks differ in {', '.join(different) or 'nothing, because there are no files'}")
         print(f"  two clean cooks are equal: {len(a)} files, {sum(map(len, a.values()))} bytes")
-    print(run([sys.executable, ROOT / "tools/cook/cook_test.py", program], "the cook tests failed").rstrip())
+    print(run([sys.executable, ROOT / "tools/cook/cook_test.py", PROGRAM, "cook"], "the cook tests failed").rstrip())
+
+
+# ---- the program in one file ------------------------------------------------------------------------
+
+# What every PC has. The C and C++ runtimes are not on this list: they have to be inside.
+SYSTEM_LIBRARIES = {
+    "advapi32.dll", "bcrypt.dll", "cfgmgr32.dll", "comdlg32.dll", "gdi32.dll", "imm32.dll", "kernel32.dll", "ntdll.dll", "ole32.dll", "oleaut32.dll",
+    "setupapi.dll", "shell32.dll", "user32.dll", "version.dll", "winmm.dll",
+    "ld-linux-x86-64.so.2", "libc.so.6", "libdl.so.2", "libm.so.6", "libpthread.so.0", "librt.so.1",
+}
+
+
+def needed_libraries(program):
+    """The names of the libraries that the system loads together with this program."""
+    if not WINDOWS:
+        return re.findall(r"\(NEEDED\).*\[(.+)\]", run([need(["readelf"]), "-d", program], "readelf failed"))
+    data = program.read_bytes()
+    pe, = struct.unpack_from("<I", data, 0x3C)
+    sections, optional = struct.unpack_from("<H", data, pe + 6)[0], struct.unpack_from("<H", data, pe + 20)[0]
+
+    def place(address):  # from an address in memory to one in the file
+        for i in range(sections):
+            size, start, raw_size, raw = struct.unpack_from("<4I", data, pe + 24 + optional + i * 40 + 8)
+            if start <= address < start + max(size, raw_size):
+                return address - start + raw
+        raise Fail(f"{program} has an import table that cannot be read")
+
+    def text(address):
+        at = place(address)
+        return data[at:data.index(b"\0", at)].decode()
+
+    names = []
+    for entry, size, name_at in ((1, 20, 12), (13, 32, 4)):  # imports, and those that wait until they are used
+        table, = struct.unpack_from("<I", data, pe + 24 + 112 + entry * 8)
+        at = place(table) if table else 0
+        while table and struct.unpack_from("<I", data, at + name_at)[0]:
+            names.append(text(struct.unpack_from("<I", data, at + name_at)[0]))
+            at += size
+    return names
+
+
+def carried(program, folder, root=ROOT):
+    """Unpacks the program into the folder. Its templates and its help must be those of the project, byte for byte, and no others."""
+    run([root / "build" / ("cook" + EXE), "unpack", program, folder], "the program has no files inside")
+    wanted = {f"{to}/{path.relative_to(root / name).as_posix()}": path for name, to in (("templates", "templates"), ("game", "templates/desk"), ("api", "api"))
+              for path in (root / name).rglob("*") if path.is_file() and not path.name.startswith((".", "test_"))}
+    inside = {path.relative_to(folder).as_posix(): path for name in ("templates", "api") for path in (folder / name).rglob("*") if path.is_file()}
+    wrong = [f"{name} is missing" for name in wanted.keys() - inside.keys()] + [f"{name} has no source" for name in inside.keys() - wanted.keys()]
+    wrong += [f"{name} is not the one of the project" for name in wanted.keys() & inside.keys() if wanted[name].read_bytes() != inside[name].read_bytes()]
+    if wrong or not all(any(name.startswith(start) for name in inside) for start in ("api/qge.lua", "templates/empty/", "templates/desk/")):
+        raise Fail(f"in {Path(program).name}: {', '.join(sorted(wrong)) or 'a template or the help is missing'}")
+    return sorted(inside)
+
+
+def portable():
+    """Copies the program alone into an empty folder. There it has to import a project and play, with nothing but the system.
+    Then it is made again from nothing and has to be the same, and it is replaced while it runs."""
+    build(BUILD, need(CLANG_NAMES, 18))
+    libraries = needed_libraries(PROGRAM)
+    foreign = [name for name in libraries if name.lower() not in SYSTEM_LIBRARIES]
+    if foreign or not libraries:
+        raise Fail(f"the program needs {', '.join(foreign) or 'nothing, which cannot be'}")
+    print(f"  needs only the system: {', '.join(sorted(libraries, key=str.lower))}")
+
+    env = dict(os.environ) if WINDOWS else validation_env()
+    env.pop("VK_INSTANCE_LAYERS", None)
+    if WINDOWS:  # no compiler, no SDK
+        env["PATH"] = os.pathsep.join([os.environ["SystemRoot"] + "/System32", os.environ["SystemRoot"]])
+    with tempfile.TemporaryDirectory(prefix="qge-portable-", ignore_cleanup_errors=True) as folder:
+        alone = Path(folder) / "only the program \u00fc\u65e5"
+        project = alone / "my game"
+        for name in ("images", "models", "sounds"):
+            (project / "assets" / name).mkdir(parents=True)
+        program = alone / PROGRAM.name
+        shutil.copy2(PROGRAM, program)
+        run([sys.executable, ROOT / "tools/cook/check/make_test_model.py", project / "assets/models/robot.glb"], "no test model")
+        shutil.copy(ROOT / "tests/corpus/cook/slope.jpg", project / "assets/images/slope@3x2.jpg")
+        shutil.copy(ROOT / "tests/corpus/cook/tone.ogg", project / "assets/sounds")
+        shutil.copy(ROOT / "templates/empty/main.lua", project)
+        run([program, "cook", project / "assets", project / ".qge/cooked"], "importing without the build folder failed", env=env, cwd=alone)
+        blobs = sorted(path.relative_to(project / ".qge/cooked").as_posix() for path in project.rglob("*.blob"))
+        if blobs != ["images/slope.blob", "models/robot.blob", "sounds/tone.blob"]:
+            raise Fail(f"importing gave {blobs}")
+        print(f"  alone in an empty folder it imports {', '.join(blobs)}")
+
+        def play(which, game, where):  # the last line says where the game is and what its picture is
+            return run([which, "run", game, "--ticks", 120], f"{game} does not run", TEST_TIMEOUT_S, env, where).strip().splitlines()[-1]
+
+        play(program, project, alone)
+        if find(["glslc"])[0] and not WINDOWS and "no graphics card" in play(program, project, alone):
+            raise Fail("Linux has lavapipe, so the program has to draw there")
+        packed, original = play(program, "pack:/templates/desk", alone), play(PROGRAM, ROOT / "game", ROOT)
+        if packed != original:
+            raise Fail(f"alone: {packed}. In the build folder: {original}")
+        print(f"  it plays the project, and its own template as in the build folder: {packed}")
+        play(program, "pack:/templates/empty", alone)
+        rest = sorted(path.name for path in alone.iterdir())
+        if rest != sorted([program.name, project.name]):
+            raise Fail(f"it left something behind: {rest}")
+        print(f"  it carries {', '.join(carried(program, Path(folder) / 'inside'))}")
+        for missing in ("api/qge.lua", "templates/empty/main.lua"):  # and would the lines above notice?
+            less = Path(folder) / ("without " + Path(missing).stem)
+            less.mkdir()
+            lines = (BUILD / "pack.list").read_text(encoding="utf-8").splitlines()
+            (less / "list").write_text("\n".join(line for line in lines if not line.startswith((missing + "=", "assets="))), encoding="utf-8")
+            run([BUILD / ("cook" + EXE), "pack", less / "pack", less / "list"], "packing failed")
+            run([BUILD / ("cook" + EXE), "join", PROGRAM, less / "pack", less / PROGRAM.name], "joining failed")
+            try:
+                carried(less / PROGRAM.name, less / "inside")
+            except Fail as fail:
+                if f"{missing} is missing" not in str(fail):
+                    raise
+            else:
+                raise Fail(f"nobody notices a program without {missing}")
+        print("  a program that was packed without the help, or without the empty template, does not pass")
+
+        # A program that runs is replaced, goes on, and is gone after the next time.
+        running = subprocess.Popen([program, "run", "pack:/templates/desk", "--ticks", "9999999"], env=env, cwd=alone, stdin=subprocess.DEVNULL,
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            time.sleep(1)
+            join = [BUILD / ("cook" + EXE), "join", PROGRAM, BUILD / "qge.pack", program]
+            run(join, "a running program cannot be replaced")
+            if running.poll() is not None:
+                raise Fail("the program ended when it was replaced")
+            play(program, project, alone)
+        finally:
+            running.kill()
+            running.wait()
+        for _ in range(50):  # the system lets go of a file a moment after its program
+            run(join, "the program cannot be replaced")
+            rest = sorted(path.name for path in alone.iterdir())
+            if rest == sorted([program.name, project.name]):
+                break
+            time.sleep(0.1)
+        else:
+            raise Fail(f"replacing it left something behind: {rest}")
+        print("  it is replaced while it runs, and goes on")
+
+    before = PROGRAM.read_bytes()
+    for path in (PROGRAM, BUILD / "bare" / PROGRAM.name, BUILD / "qge.pack"):
+        path.unlink()
+    build(BUILD, need(CLANG_NAMES, 18))
+    if PROGRAM.read_bytes() != before:
+        raise Fail("the same code and files made a different program")
+    pack = (BUILD / "qge.pack").stat().st_size
+    print(f"  made again it is the same, byte for byte: {len(before) - pack} bytes of program, {pack} bytes of files")
 
 
 # ---- game rules -----------------------------------------------------------------------------------
@@ -629,8 +784,23 @@ def lint_cases():
     print(f"  ok       include linter, {len(LINT_CASES)} cases")
 
 
-def try_copy(command, planted=None, text=""):
-    """Runs one command in a temporary copy of the project, with a fault planted in it."""
+def try_moves(copy):
+    """In a copy that is built, a template gets another name, and a script, a shader and a sound are deleted. The next program must not carry the old ones."""
+    (copy / "templates/empty/main.lua").rename(copy / "templates/empty/start.lua")
+    script, shader, sound = (sorted(path for path in (copy / folder).glob(files) if not path.name.startswith("test_"))[-1]
+                             for folder, files in (("game", "*.lua"), ("shaders", "*.hlsl"), ("assets/sounds", "*.wav")))
+    for path in (script, shader, sound):
+        path.unlink()
+    run([need(["cmake"]), "--build", copy / "build", "--target", "one_file"], "building again failed")
+    names = carried(copy / "build" / PROGRAM.name, copy / "inside", copy)
+    left = [path.name for path in (copy / "inside").rglob("*") if path.name.split(".")[0] in (shader.stem, sound.stem)]
+    if left or "templates/empty/start.lua" not in names:
+        raise Fail(f"after deleting {shader.name} and {sound.name} the program carries {', '.join(left + names)}")
+    return f"the program follows a renamed template and a deleted {script.name}, {shader.name} and {sound.name}"
+
+
+def try_copy(command, planted=None, text="", then=None):
+    """Runs one command in a temporary copy of the project, with a fault planted in it. Then `then`, if it passed."""
     with tempfile.TemporaryDirectory(prefix="qge-selftest-", ignore_cleanup_errors=True) as folder:
         copy = Path(folder) / "qge"
         for name in ("src", "tests", "tools"):
@@ -640,25 +810,34 @@ def try_copy(command, planted=None, text=""):
             for parser in (copy / "src").glob("*/*_fuzz.c"):  # only the planted one, the real ones take a minute
                 parser.unlink()
             (copy / planted).write_text(text, encoding="utf-8")
-        for name in ("shaders", "third_party", "assets", "game", "api"):
+        for name in ("shaders", "third_party", "assets", "game", "api", "templates"):
             if (ROOT / name).is_dir():
                 shutil.copytree(ROOT / name, copy / name)
         done = subprocess.run([sys.executable, copy / "tools/check.py", command], env=dict(os.environ, QGE_DEPS=str(DEPS)), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                               stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", timeout=600)
+        if then and done.returncode == 0:
+            try:
+                return 0, then(copy)
+            except Fail as fail:
+                return 1, str(fail)
         return done.returncode, done.stdout.replace("\\", "/")  # clang on Windows prints backslashes
 
 
 def selftest():
     """Plants known faults in temporary copies and proves that each one is caught."""
     lint_cases()
+    for sanitize in (False, True):
+        sdl(sanitize)  # or the copies would all build it at once, in one folder
     with ThreadPoolExecutor(max_workers=3) as pool:
         # Without the faults the copy must pass. Otherwise "it failed" would prove nothing.
-        clean = {command: pool.submit(try_copy, command) for command in ("fast", "_sanitizers")}
+        clean = {command: pool.submit(try_copy, command, then=then) for command, then in (("fast", try_moves), ("_sanitizers", None))}
         faults = [(fault, pool.submit(try_copy, *fault[1:4])) for fault in FAULTS]
         problems = []
         for command, job in clean.items():
             code, output = job.result()
             print(f"  {'ok' if code == 0 else 'BROKEN':<9}no fault: {command.strip('_')} passes")
+            if code == 0 and command == "fast":
+                print("           " + output)
             if code != 0:
                 problems.append("a clean copy fails")
                 print(output)
@@ -713,7 +892,7 @@ def gcc():
 
 COMMANDS = {
     "setup": setup, "fast": fast, "full": full, "selftest": selftest, "rules": rules, "script": script, "text": text,
-    "cook": cook, "cook_twice": cook_twice, "bless": bless, "bench": bench, "slice": slice,
+    "cook": cook, "cook_twice": cook_twice, "portable": portable, "bless": bless, "bench": bench, "slice": slice,
 }
 STEPS = {"_gcc": gcc, "_sanitizers": sanitizers, "_images": lambda: (fast(), image_tests()), "_fuzz": lambda: (sanitizers(), fuzz_parsers())}  # single steps
 
@@ -729,6 +908,9 @@ def main():
         ctypes.windll.kernel32.SetErrorMode(0x0001 | 0x0002)
         add_windows_tools_to_path()
     sys.stdout.reconfigure(line_buffering=True, errors="replace")
+    temporary = BUILD / "tmp"  # large copies do not belong on the system's disk
+    temporary.mkdir(parents=True, exist_ok=True)
+    tempfile.tempdir = os.environ["TMPDIR"] = os.environ["TEMP"] = os.environ["TMP"] = str(temporary)
     start = time.monotonic()
     try:
         command()

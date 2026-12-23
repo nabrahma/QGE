@@ -85,7 +85,7 @@ TEST(text_font_loads_into_its_arena) {
 }
 
 TEST(text_bad_fonts_are_refused) {
-    File good = read_file(QGE_SOURCE "/tests/corpus/font_fuzz/small.qgeb");
+    File good = read_file(QGE_SOURCE "/tests/corpus/text_font_fuzz/small.qgeb");
     CHECK(good.size && use_font(good.data, good.size));
     if (!good.size) return;
     enum { HEADERS = 40 + sizeof(FontBlob) };

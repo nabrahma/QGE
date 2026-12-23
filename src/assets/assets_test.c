@@ -6,7 +6,7 @@
 
 static size_t round_up(size_t n) { return (n + BLOB_ALIGN - 1) / BLOB_ALIGN * BLOB_ALIGN; }
 
-// What tools/cook/main.cpp does, written a second time.
+// What tools/cook/cook.cpp does, written a second time.
 static size_t make_blob(uint8_t *out, BlobType type, const void *cpu, size_t cpu_bytes, const void *gpu, size_t gpu_bytes) {
     size_t gpu_at = round_up(sizeof(BlobHeader) + cpu_bytes);
     memset(out, 0, gpu_at);
@@ -26,7 +26,7 @@ static size_t make_sound(uint8_t *out, uint32_t frames, int16_t first) {
 static size_t make_image(uint8_t *out, uint32_t w, uint32_t h) {
     static uint8_t pixels[64 * 64 * 4];
     for (size_t i = 0; i < sizeof pixels; i++) pixels[i] = (uint8_t)(i * 7);
-    return make_blob(out, BLOB_IMAGE, &(ImageBlob){w, h}, sizeof(ImageBlob), pixels, (size_t)w * h * 4);
+    return make_blob(out, BLOB_IMAGE, &(ImageBlob){w, h, 1, 1}, sizeof(ImageBlob), pixels, (size_t)w * h * 4);
 }
 typedef struct { uint32_t count; Rel names; Rel none; } FontLike;   // offsets inside a blob, as fonts use them
 static size_t make_font_like(uint8_t *out) {
@@ -77,10 +77,11 @@ TEST(assets_blob_damage_is_found) {
     CHECK(blob_valid(blob, bytes, BLOB_IMAGE));
 
     // Sizes that do not belong together, with a correct hash.
-    static const ImageBlob images[] = {{0, 5}, {9, 0}, {9, 6}, {45, 1}, {0x40000009u, 5}, {UINT32_MAX, UINT32_MAX}, {16385, 1}};
+    static const ImageBlob images[] = {{0, 5, 1, 1}, {9, 0, 1, 1}, {9, 6, 1, 1}, {45, 1, 1, 1}, {0x40000009u, 5, 1, 1}, {UINT32_MAX, UINT32_MAX, 1, 1}, {16385, 1, 1, 1},
+                                       {9, 5, 3, 5}, {9, 5, 0, 1}, {9, 5, 1, 0}, {9, 5, 2, 1}, {9, 5, 1, 2}, {9, 5, 18, 1}, {9, 5, UINT32_MAX, 1}};
     for (size_t i = 0; i < sizeof images / sizeof *images; i++) {
         bytes = make_blob(copy, BLOB_IMAGE, &images[i], sizeof(ImageBlob), blob, 9 * 5 * 4);
-        CHECK_EQ(blob_valid(copy, bytes, BLOB_IMAGE), i == 3);   // 45 x 1 has as many pixels
+        CHECK_EQ(blob_valid(copy, bytes, BLOB_IMAGE), i == 3 || i == 7);   // 45 x 1 has as many pixels, and 3 by 5 pictures fit
     }
     static const SoundBlob sounds[] = {{0, 48000}, {10, 44100}, {9, 48000}, {0x80000005u, 48000}, {10, 48000}};
     for (size_t i = 0; i < sizeof sounds / sizeof *sounds; i++) {

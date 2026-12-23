@@ -1,7 +1,9 @@
 """Tests the cook tool with small made-up files. ./check cook_twice runs it.
 
-usage: python cook_test.py <cook program>
+usage: python cook_test.py <program> [<its first arguments>...]
 """
+import json
+import math
 import random
 import struct
 import subprocess
@@ -12,11 +14,16 @@ from fractions import Fraction
 from math import floor
 from pathlib import Path
 
-COOK = sys.argv[1]
+sys.path.insert(0, str(Path(__file__).parent / "check"))
+import make_test_model  # noqa: E402
+import model_reference  # noqa: E402
+
+COOK = sys.argv[1:]
+CORPUS = Path(__file__).resolve().parent.parent.parent / "tests/corpus/cook"
 
 
 def cook(source, output, code=0):
-    done = subprocess.run([COOK, str(source), str(output)], capture_output=True, text=True, errors="replace")
+    done = subprocess.run([*COOK, str(source), str(output)], capture_output=True, text=True, encoding="utf-8")
     assert done.returncode == code, f"exit code {done.returncode}, expected {code}:\n{done.stdout}{done.stderr}"
     return done.stdout
 
@@ -61,14 +68,291 @@ def resample(rate, channels, frames):
 def parts(blob):
     """Header fields, CPU part, GPU part."""
     magic, kind, version, total, _, cpu, gpu_at, gpu, pad = struct.unpack_from("<IIIIQIIII", blob)
-    assert (magic, version, total, pad) == (0x42454751, 1, len(blob), 0) and gpu_at == (40 + cpu + 15) // 16 * 16 and gpu_at + gpu == total
+    assert (magic, version, total, pad) == (0x42454751, 2, len(blob), 0) and gpu_at == (40 + cpu + 15) // 16 * 16 and gpu_at + gpu == total
     return kind, blob[40:40 + cpu], blob[gpu_at:]
+
+
+def ogg_page(packet, flags=0, serial=1):
+    """One page of an Ogg file with one packet and a right checksum."""
+    table = bytes([255] * (len(packet) // 255) + [len(packet) % 255])
+    page = b"OggS" + struct.pack("<BBqIII", 0, flags, 0, serial, 0, 0) + bytes([len(table)]) + table + packet
+    crc = 0
+    for byte in page:
+        crc ^= byte << 24
+        for _ in range(8):
+            crc = (crc << 1 ^ (0x04C11DB7 if crc >> 31 else 0)) & 0xFFFFFFFF
+    return page[:22] + struct.pack("<I", crc) + page[26:]
+
+
+def try_pictures(folder):
+    """Sheets, JPEG, endings in capitals, and what does not belong into the folder."""
+    source, output = folder / "pictures in", folder / "a project/.qge/cooked"   # made with everything above it
+    (source / "images/old").mkdir(parents=True)
+    pixels = random.Random(2).randbytes(24 * 8 * 4)
+    images = {"hero@6x2.png": ("hero", 6, 2), "plain.PNG": ("plain", 1, 1), "at@home.png": ("at@home", 1, 1), "\u00fcber \u65e5@24x8.png": ("\u00fcber \u65e5", 24, 8)}
+    for file in images:
+        (source / "images" / file).write_bytes(png(24, 8, pixels, 4))
+    (source / "images/slope.JPeG").write_bytes((CORPUS / "slope.jpg").read_bytes())
+    for file, data in {"odd@5x1.png": png(24, 8, pixels, 4), "hero@9x9.jpg": b"any", "hero.psd": b"any", "notes.txt": b"any", ".hidden": b"any"}.items():
+        (source / "images" / file).write_bytes(data)
+    report = cook(source, output, code=1)
+    for name, columns, rows in images.values():
+        kind, cpu, gpu = parts((output / f"images/{name}.blob").read_bytes())
+        assert kind == 2 and cpu == struct.pack("<IIII", 24, 8, columns, rows) and gpu == pixels, name
+    _, cpu, gpu = parts((output / "images/slope.blob").read_bytes())
+    assert cpu == struct.pack("<IIII", 24, 16, 1, 1)
+    worst = max(abs(gpu[(y * 24 + x) * 4 + c] - (x * 10, y * 15, 128)[c]) for y in range(16) for x in range(24) for c in range(3))
+    assert worst < 24, worst                               # JPEG is close, not equal
+    lines = report.splitlines()
+    assert "ERROR images/odd@5x1.png: is 24 by 8 pixels, which cannot be cut into 5 by 1 pictures of the same size" in lines, report
+    assert "ERROR images/hero@9x9.jpg: has the same name as hero@6x2.png, only that one is used" in lines, report
+    assert any(line.startswith("WARNING images/hero.psd: is not used") for line in lines) and any(line.startswith("WARNING images/old/:") for line in lines), report
+    assert "notes" not in report and "hidden" not in report, report
+    # Another grid, the same file: the name alone changes what comes out.
+    (source / "images/hero@6x2.png").rename(source / "images/hero@3x4.png")
+    (source / "images/odd@5x1.png").unlink()
+    (source / "images/hero@9x9.jpg").unlink()
+    assert "cooked 1, reused 4" in cook(source, output)
+    assert parts((output / "images/hero.blob").read_bytes())[1] == struct.pack("<IIII", 24, 8, 3, 4)
+    print("  sheets, JPEG and strange names, into a project folder")
+
+    # Windows writes Hero.blob and hero.blob into the same file, so they are one name everywhere.
+    source, output = folder / "case in", folder / "case out"
+    (source / "images").mkdir(parents=True)
+    red, green = png(1, 1, b"\xff\0\0\xff", 4), png(1, 1, b"\0\xff\0\xff", 4)
+    pairs = {"Hero.png": "hero@1x1.png", "\u00dcber.png": "\u00fcber@1x1.png", "\u0416\u0410.png": "\u0436\u0430@1x1.png", "\u0141.png": "\u0142@1x1.png", "same.png": "same@1x1.png"}
+    for one, other in pairs.items():
+        (source / "images" / one).write_bytes(red)
+        (source / "images" / other).write_bytes(green)
+    lines = cook(source, output, code=1).splitlines()
+    for one, other in pairs.items():
+        first, second = sorted((one, other), key=lambda name: name.encode())
+        assert f"ERROR images/{second}: has the same name as {first}, only that one is used" in lines, (one, lines)
+        used = parts((output / f"images/{first.split('.')[0].split('@')[0]}.blob").read_bytes())[2]
+        assert used == (b"\xff\0\0\xff" if first == one else b"\0\xff\0\xff"), first
+    for other in pairs.values():
+        (source / "images" / other).unlink()
+    (source / "images/Hero.png").rename(source / "images/hero.png")     # only the case changes
+    cook(source, output)
+    assert "hero.blob" in [path.name for path in (output / "images").iterdir()] and len(list((output / "images").iterdir())) == len(pairs)
+    print("  names that differ in upper and lower case only are the same name")
+
+
+def try_sounds(folder):
+    source, output = folder / "ogg in", folder / "ogg out"
+    (source / "sounds").mkdir(parents=True)
+    tone = (CORPUS / "tone.ogg").read_bytes()
+    (source / "sounds/tone.ogg").write_bytes(tone)
+    cook(source, output)
+    kind, cpu, gpu = parts((output / "sounds/tone.blob").read_bytes())
+    frames, hz = struct.unpack("<II", cpu)
+    assert kind == 3 and hz == 48000 and abs(frames - 12000) <= 1, frames      # a quarter of a second
+    samples = struct.unpack(f"<{frames}h", gpu)
+    # 440 Hz, half as loud as possible on the left and a quarter on the right, so 0.375 together.
+    off = max(abs(samples[i] - 32768 * 0.375 * math.sin(2 * math.pi * 440 * i / 48000)) for i in range(480, frames - 480))
+    assert off < 32768 * 0.02, off
+    bad = {"is an Opus sound": (CORPUS / "opus.ogg").read_bytes(), "is not an Ogg file": b"RIFF and more", "is cut off": tone[:-1], "is damaged": tone[:3000] + b"?" + tone[3001:],
+           "more than one stream": tone + ogg_page(b"\x01vorbis", 2, 7), "is not an Ogg Vorbis sound": ogg_page(b"\x80theora", 2), "kind of Vorbis": ogg_page(b"\x01vorbis and nothing else", 6)}
+    for why, data in bad.items():
+        (source / "sounds/tone.ogg").write_bytes(data)
+        report = cook(source, output, code=1)
+        assert "ERROR sounds/tone.ogg: " in report and why in report, (why, report)
+    print(f"  Ogg Vorbis: a tone within {off / 327.68:.1f}% of its formula, and seven bad files with their reasons")
+
+
+def changed(glb, change):
+    """The same .glb after change(its description)."""
+    length, = struct.unpack_from("<I", glb, 12)
+    j = json.loads(glb[20:20 + length])
+    change(j)
+    raw = json.dumps(j).encode()
+    raw += b" " * (-len(raw) % 4)
+    rest = glb[20 + length:]
+    return struct.pack("<4sII", b"glTF", 2, 20 + len(raw) + len(rest)) + struct.pack("<I4s", len(raw), b"JSON") + raw + rest
+
+
+def try_shapes(folder):
+    """What stands mirrored, stretched, tiny or hidden in the scene has to look the same at rest and in every animation."""
+    source, output = folder / "shapes in", folder / "shapes out"
+    (source / "models").mkdir(parents=True)
+    glb = make_test_model.make()
+    figure, spine, arm, hand, holder, wheel = 0, 2, 3, 4, 8, 9
+
+    def scaled(node, *scale):
+        return lambda j: j["nodes"][node].update(scale=scale)
+
+    def grow_the_wheel(j):                                 # the hand grows in Strike, by keys without a mirror. Now the wheel does
+        j["nodes"][wheel].update(scale=(-1, 1, 1))
+        j["animations"][1]["channels"][1]["target"]["node"] = wheel
+
+    def show_the_wheel(j):
+        grow_the_wheel(j)
+        j["nodes"][wheel].update(scale=(0, 0, 0))
+
+    def stretch_the_wheel(j):                              # by the keys that moved the figure
+        j["animations"][1]["channels"][2]["target"] = {"node": wheel, "path": "scale"}
+
+    exact = {
+        "mirrored wheel": scaled(wheel, -0.5, 0.5, 0.5), "stretched wheel": scaled(wheel, 0.5, 0.2, -0.7), "wheel below a mirror": scaled(holder, 2, -2, 2),
+        "mirrored armature": scaled(figure, -0.5, 0.5, 0.5), "inside out": scaled(figure, -0.5, -0.5, -0.5), "tiny armature": scaled(figure, 0.005, 0.005, 0.005),
+        "mirrored bone": scaled(arm, 1, 1, -1), "stretched bone": scaled(arm, 1, 2, 1), "hidden hand": scaled(hand, 0, 0, 0),
+        "wheel that appears": show_the_wheel,
+    }
+    named = {
+        "Walk: arm.L turns below something that is stretched": scaled(spine, 1, 2, 1), "Strike: mirrors wheel": grow_the_wheel, "Strike: stretches wheel": stretch_the_wheel,
+    }
+    everything = {**exact, **{f"odd {i}": change for i, change in enumerate(named.values())}}
+    for name, change in everything.items():
+        (source / f"models/{name}.glb").write_bytes(changed(glb, change))
+    report = cook(source, output)
+    worst = 0
+    for name, change in exact.items():
+        assert f"models/{name}.glb" not in report, (name, report)
+        moments, far, bent = model_reference.check(changed(glb, change), (output / f"models/{name}.blob").read_bytes())
+        assert moments == 11 and far < 0.001 and bent < 0.01, (name, moments, far, bent)
+        worst = max(worst, far)
+    for i, why in enumerate(named):
+        assert f"WARNING models/odd {i}.glb: {why}" in report, (why, report)
+    for name in everything:
+        scales = {s for joint in model_reference.Blob((output / f"models/{name}.blob").read_bytes()).joints for s in joint["scale"]}
+        assert scales <= {0, 1}, (name, scales)
+    print(f"  {len(exact)} mirrored, stretched, tiny and hidden things: at most {worst * 1000:.2f} mm away, at rest and while they move. {len(named)} more with a warning")
+
+
+def try_names(folder):
+    """Names arrive as they stand in Blender, whatever the exporter made of them, and are cut between letters."""
+    source, output = folder / "names in", folder / "names out"
+    (source / "models").mkdir(parents=True)
+    glb = make_test_model.make()
+
+    def rename(j):
+        j["animations"][0]["name"], j["animations"][1]["name"] = "n" * 40 + "a", "n" * 40 + "b"
+        for node, name in enumerate(("L\u00e4ufer \u65e5\u672c \U0001f600", "a\"b\\\\c/d\n\te\0", "\u00e4" * 20, "x" + "\U0001f600" * 9, "\ud800 alone")):
+            j["nodes"][node]["name"] = name
+        for material, name in enumerate(("Haut", "Haut")):
+            j["materials"][material]["name"] = name
+
+    escaped = changed(glb, rename)                         # json.dumps writes \u00e4, as Blender does not but others do
+    (source / "models/escaped.glb").write_bytes(escaped)
+    raw = changed(glb, lambda j: j["nodes"][1].update(name="Kn@chel @@ @@@"))
+    (source / "models/raw.glb").write_bytes(raw.replace(b"Kn@chel @@ @@@", b"Kn\xffchel \xc3\xa4 \xed\xa0\x80"))   # one letter, and two that are none
+    lines = cook(source, output).splitlines()
+    blob = model_reference.Blob((output / "models/escaped.blob").read_bytes())
+    assert [c["name"] for c in blob.clips] == ["n" * 31] * 2
+    names = [j["name"] for j in blob.joints]
+    for name in ("L\u00e4ufer \u65e5\u672c \U0001f600", "a\"b\\\\c/d  e ", "\u00e4" * 15, "x" + "\U0001f600" * 7, "? alone"):
+        assert name in names, (name, names)
+    assert "Kn?chel \u00e4 ???" in [j["name"] for j in model_reference.Blob((output / "models/raw.blob").read_bytes()).joints]
+    for line in ("two clips are called \"" + "n" * 31 + "\" after cutting, only the first can be found by its name", "two materials are called \"Haut\", only the first can be found by its name",
+                 "the name \"" + "\u00e4" * 20 + "\" is cut to \"" + "\u00e4" * 15 + "\", 31 bytes are the most"):
+        assert "WARNING models/escaped.glb: " + line in lines, (line, lines)
+    print("  names with letters of every length, cut between letters, and a warning when two become one")
+
+
+def try_models(folder):
+    source, output = folder / "models in", folder / "models out"
+    (source / "models").mkdir(parents=True)
+    glb = make_test_model.make()
+    assert glb == make_test_model.make()
+    (source / "models/robot.glb").write_bytes(glb)
+    report = cook(source, output)
+    assert "WARNING" not in report, report
+    data = (output / "models/robot.blob").read_bytes()
+    moments, far, bent = model_reference.check(glb, data)
+    assert moments == 11 and far < 0.001 and bent < 0.01, (moments, far, bent)
+    print(f"  a model at rest and at 5 times of 2 animations: corners within {far * 1000:.2f} mm of the ones worked out from the .glb")
+
+    blob = model_reference.Blob(data)
+    assert [(p["name"], p["flags"], p["image"]) for p in blob.parts] == [("steel", 3, -1), ("skin", 0, 0), ("ember", 0, -1), ("light", 4, -1)], blob.parts
+    assert blob.parts[2]["glow"] == (4, 2, 1) and all(abs(a - b) < 1e-6 for a, b in zip(blob.parts[1]["color"], (1, 0.8, 0.6, 1)))
+    assert [(w, h) for w, h, _ in blob.images] == [(4, 4)] and blob.images[0][2][:8] == bytes((40, 0, 0, 255, 255, 60, 0, 255))
+    assert [(c["name"], c["frames"]) for c in blob.clips] == [("Walk", 31), ("Strike", 16)], blob.clips
+    assert [j["name"] for j in blob.joints if j["parent"] == -1] == ["Armature", "wheel", "still"], blob.joints
+    assert all(j["parent"] < i for i, j in enumerate(blob.joints))
+    assert {v["color"] for v in blob.vertices} == {0xFFFFFFFF, 0xFF0080FF}
+    lowest = [min(p[k] for t in blob.corners().values() for three, _ in t for p in three) for k in range(3)]
+    assert all(abs(a - b) < 1e-4 for a, b in zip(lowest, blob.low)), (lowest, blob.low)
+    print("  materials, pictures, colours, names, joints and the box around it")
+
+    # What an artist can do about it stands in the line.
+    def many_bones(j):
+        first = len(j["nodes"])
+        j["nodes"] += [{"name": f"extra {i}"} for i in range(70)]
+        j["nodes"][1]["children"] += range(first, first + 70)
+        j["skins"][0]["joints"] += range(first, first + 70)
+        del j["skins"][0]["inverseBindMatrices"]
+
+    refused = {
+        "is not a .glb file": b"glxF" + glb[4:], "is cut off": glb[:-1], "is a glTF 1 file": glb[:4] + b"\1" + glb[5:], "is damaged": glb[:40] + b"}" + glb[41:],
+        "Switch Compression off": changed(glb, lambda j: j.update(extensionsRequired=["KHR_draco_mesh_compression"])),
+        "needs XYZ_magic": changed(glb, lambda j: j.update(extensionsRequired=["XYZ_magic"])),
+        "keeps its data in another file": changed(glb, lambda j: j["buffers"][0].update(uri="robot.bin")),
+        "lies outside": changed(glb, lambda j: j["bufferViews"][3].update(byteOffset=10 ** 9)),
+        "has no mesh": changed(glb, lambda j: j["scenes"][0].update(nodes=[])),
+        "its picture checks lies in another file": changed(glb, lambda j: j["images"][0].update(uri="checks.png") or j["images"][0].pop("bufferView")),
+        "33 materials": changed(glb, lambda j: (j["materials"].extend({"name": str(i)} for i in range(29)),
+                                           j["meshes"][3].update(primitives=[dict(j["meshes"][3]["primitives"][0], material=4 + i) for i in range(29)]))),
+    }
+    warned = {
+        "shape keys": lambda j: j["meshes"][3]["primitives"][0].update(targets=[{"POSITION": j["meshes"][3]["primitives"][0]["attributes"]["POSITION"]}]),
+        "is cut to \"" + "n" * 31 + "\"": lambda j: j["animations"][0].update(name="n" * 40),
+        "has 66 animations, only the first 64 are used, not \"64\"": lambda j: j.update(animations=[dict(j["animations"][0], name=str(i)) for i in range(66)]),
+        "is see-through": lambda j: j["materials"][0].update(alphaMode="BLEND"),
+        "loose points": lambda j: j["meshes"][3]["primitives"].append(dict(j["meshes"][3]["primitives"][0], mode=0)),
+        "that move nothing are left out": many_bones,
+        "is 500 m large": lambda j: j["nodes"][8].update(scale=[1000, 1000, 1000]),
+    }
+    for i, data in enumerate(refused.values()):
+        (source / f"models/bad {i:02}.glb").write_bytes(data)
+    for i, change in enumerate(warned.values()):
+        (source / f"models/odd {i:02}.glb").write_bytes(changed(glb, change))
+    lines = cook(source, output, code=1).splitlines()
+    for i, why in enumerate(refused):
+        found = [line for line in lines if line.startswith(f"ERROR models/bad {i:02}.glb: ")]
+        assert len(found) == 1 and why in found[0], (why, found)
+    for i, why in enumerate(warned):
+        found = [line for line in lines if line.startswith(f"WARNING models/odd {i:02}.glb: ")]
+        assert any(why in line for line in found) and (output / f"models/odd {i:02}.blob").is_file(), (why, found, lines)
+    print(f"  {len(refused)} models refused and {len(warned)} taken with a warning, each with its reason")
+
+
+def try_damage(folder):
+    """Hundreds of damaged files: the cook tool always comes to its last line, and names what it refused."""
+    source, output = folder / "damaged in", folder / "damaged out"
+    r = random.Random(3)
+    good = {"models/{}.glb": make_test_model.make(), "images/{}.png": png(9, 7, r.randbytes(9 * 7 * 4), 4), "images/{}.jpg": (CORPUS / "slope.jpg").read_bytes(),
+            "sounds/{}.ogg": (CORPUS / "tone.ogg").read_bytes(), "sounds/{}.wav": wav(22050, 2, [(i, -i) for i in range(400)])}
+    names = []
+    for name, data in good.items():
+        (source / name).parent.mkdir(parents=True, exist_ok=True)
+        for i in range(120):
+            bad = bytearray(data)
+            if i % 4 == 0:
+                bad = bad[:r.randrange(len(bad))]
+            for _ in range(0 if i % 4 == 0 else r.choice((1, 2, 8))):
+                at = r.randrange(len(bad))
+                if name.startswith("models") and i % 4 == 1:   # its text is short, but everything hangs on it
+                    at = r.choice([k for k in range(20, 9000) if 48 <= bad[k] < 58])
+                    bad[at] = r.randrange(48, 58)
+                else:
+                    bad[at] = (bad[at] + r.randrange(1, 256)) % 256
+            names.append(name.format(f"{name[-3:]}{i}"))
+            (source / names[-1]).write_bytes(bad)
+    lines = cook(source, output, code=1).splitlines()
+    refused = {line.split(": ")[0][6:] for line in lines if line.startswith("ERROR ")}
+    cooked = {line.split(",")[0][7:] for line in lines if line.startswith("cooked ") and "/" in line}
+    for name in names:
+        assert (name in refused) != (name[:-4] in cooked), name
+        assert name in refused or name[-3:] not in ("png", "ogg"), name        # these have checksums
+    assert lines[-1].startswith(f"cooked {len(cooked)}, reused 0, removed 0, FAILED {len(refused)}"), lines[-1]
+    print(f"  {len(names)} damaged files: {len(refused)} refused by name, {len(cooked)} still usable")
 
 
 def main():
     r = random.Random(1)
     with tempfile.TemporaryDirectory(prefix="qge-cook-test-") as folder:
-        source, output = Path(folder) / "in", Path(folder) / "out"
+        folder = Path(folder)
+        source, output = folder / "in", folder / "out"
         for name in ("images", "sounds", "fonts"):
             (source / name).mkdir(parents=True)
         (source / "fonts/OFL.txt").write_text("a licence is no font")
@@ -86,7 +370,7 @@ def main():
             kind, cpu, gpu = parts((output / f"images/{name}.blob").read_bytes())
             data = pixels[name]
             expected = data if c == 4 else b"".join(data[i:i + 3] + b"\xff" for i in range(0, len(data), 3))
-            assert kind == 2 and cpu == struct.pack("<II", w, h) and gpu == expected, name
+            assert kind == 2 and cpu == struct.pack("<IIII", w, h, 1, 1) and gpu == expected, name
         for name, (rate, channels, _) in sounds.items():
             kind, cpu, gpu = parts((output / f"sounds/{name}.blob").read_bytes())
             expected = resample(rate, channels, frames[name])
@@ -111,39 +395,30 @@ def main():
         assert not (output / "sounds/one.blob").exists() and (output / "images/mine.txt").exists()
         assert parts((output / "images/dot.blob").read_bytes())[2] == b"\1\2\3\4"
         (output / "images/mine.txt").unlink()
-        fresh = Path(folder) / "fresh"
+        fresh = folder / "fresh"
         cook(source, fresh)
         assert {p.relative_to(output): p.read_bytes() for p in output.rglob("*") if p.is_file()} == {p.relative_to(fresh): p.read_bytes() for p in fresh.rglob("*") if p.is_file()}
         print("  changes, damage and deletions end in the same bytes as a clean cook")
-
-        game = Path(folder) / "game"
-        game.mkdir()
-        (game / "main.lua").write_bytes(b"return 1\r\n")
-        (game / "old.lua").write_bytes(b"return 2")
-        (game / "notes.txt").write_bytes(b"not a script")
-
-        def scripts():
-            subprocess.run([COOK, source, output, game], check=True, stdout=subprocess.DEVNULL)
-            return {p.name: p.read_bytes() for p in (output / "game").iterdir()}
-
-        assert scripts() == {"main.lua": b"return 1\r\n", "old.lua": b"return 2"}
-        (game / "old.lua").unlink()
-        (game / "main.lua").write_bytes(b"return 3")
-        assert scripts() == {"main.lua": b"return 3"}
-        print("  scripts are copied byte for byte, and removed with their source")
 
         good, old = (source / "sounds/same.wav").read_bytes(), (output / "sounds/same.blob").read_bytes()
         bad = {"cut off": good[:-1], "not a WAV file": b"RIFF", "has no samples": good[:12], "16-bit PCM": good.replace(struct.pack("<HH", 2, 16), struct.pack("<HH", 1, 8), 1)}
         for why, data in bad.items():
             (source / "sounds/same.wav").write_bytes(data)
             report = cook(source, output, code=1)
-            assert "FAILED sounds/same.wav" in report and why in report, report
+            assert "ERROR sounds/same.wav: " in report and why in report, report
             assert (output / "sounds/same.blob").read_bytes() == old
         (source / "sounds/same.wav").write_bytes(good)
         (source / "images/rgb.png").write_bytes(b"\x89PNG\r\n\x1a\n and no more")
-        assert "FAILED images/rgb.png: is not a PNG image" in cook(source, output, code=1)
-        cook(Path(folder) / "nowhere", output, code=1)
+        assert "ERROR images/rgb.png: is cut off" in cook(source, output, code=1)
+        assert "there is no such folder" in cook(folder / "nowhere", output, code=1)
         print("  a broken file is reported and its last good blob stays")
+
+        try_pictures(folder)
+        try_sounds(folder)
+        try_models(folder)
+        try_shapes(folder)
+        try_names(folder)
+        try_damage(folder)
 
 
 if __name__ == "__main__":
