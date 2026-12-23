@@ -82,11 +82,11 @@ static uint8_t *rug(int w, int h) {
     for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
         const float px = (float)x + 0.5f - (float)w / 2, py = (float)y + 0.5f - (float)h / 2, worn = brush((float)x / (float)w, (float)y / (float)h);
         const float d = box_distance(px, py, (float)w / 2 - 6, (float)h / 2 - 6, 10) + (worn - 0.5f) * 5;
-        float c[3] = {0.40f, 0.10f, 0.14f};
+        float c[3] = {0.10f, 0.24f, 0.30f};         // cool and dark: the hero and the warnings are red
         const float diamond = fabsf(fmodf(fabsf(px) + 40, 80) - 40) + fabsf(fmodf(fabsf(py) + 40, 80) - 40);
         if (d < -44 && diamond < 15) c[0] = 0.72f, c[1] = 0.50f, c[2] = 0.27f;
         if (d > -36 && d < -26) c[0] = 0.74f, c[1] = 0.52f, c[2] = 0.29f;
-        if (d > -14) c[0] = 0.24f, c[1] = 0.08f, c[2] = 0.17f;
+        if (d > -14) c[0] = 0.07f, c[1] = 0.11f, c[2] = 0.20f;
         for (int k = 0; k < 3; k++) c[k] *= 0.72f + 0.5f * worn;
         put(&image[(y * w + x) * 4], c[0], c[1], c[2], clamp3f(0.5f - d, 0, 1));
     }

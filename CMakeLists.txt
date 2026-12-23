@@ -92,6 +92,7 @@ target_compile_definitions(room_shots PRIVATE "QGE_BUILD=\"${CMAKE_BINARY_DIR}\"
 if(bench_src)
   add_executable(engine_bench tests/main.c ${bench_src})
   target_link_libraries(engine_bench PRIVATE qge_engine)
+  target_compile_definitions(engine_bench PRIVATE "QGE_BUILD=\"${CMAKE_BINARY_DIR}\"")   # where they find shaders
 endif()
 
 # shaders/<name>.hlsl becomes shaders/<name>.vert.spv and .frag.spv in the build folder. A bad shader never replaces a good one.
