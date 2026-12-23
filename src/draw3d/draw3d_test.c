@@ -1,0 +1,1335 @@
+// Formulas worked out by hand against what the GPU draws. The tests that need Vulkan have "gpu" in their name and run with --gpu=1.
+#include "draw3d/test_model.h"
+#include "base/test.h"
+
+#define SHADERS QGE_BUILD "/shaders"
+static Arena memory;
+static List3D list, second;
+static GpuTexture target, target2;
+static uint8_t *pixels;
+enum { W = 640, H = 512, PIXELS = W * H * 4 };       // of the target. The textures behind it are larger, as in the editor
+static const Sizes3D SMALL = {.vertices = 1 << 16, .indices = 1 << 18, .clip_bytes = 1 << 20, .image_bytes = 16 << 20, .w = 2 * W + 6, .h = 2 * H + 3};
+
+static bool open_with(GpuBackend backend, const Sizes3D *sizes) {
+    if (!gpu_init(backend, NULL, SHADERS)) return false;
+    const size_t bytes = sizes3d_arena(sizes) + (6u << 20);
+    memory = arena_make(malloc(bytes), bytes);
+    pixels = malloc(PIXELS);
+    const bool ok = pixels && draw3d_init(&memory, sizes) && list3d_init(&list, &memory) && list3d_init(&second, &memory);
+    target = gpu_texture(W, H, 1, GPU_RGBA8, true, "target");
+    target2 = gpu_texture(W, H, 1, GPU_RGBA8, true, "target 2");
+    CHECK(ok && target.id && target2.id);
+    CHECK_EQ(memory.pos <= bytes, 1);
+    return ok && target.id && target2.id;
+}
+
+static void close_all(void) {
+    gpu_shutdown();
+    free(memory.base);
+    free(pixels);
+}
+
+static bool on_gpu(void) {
+    if (!test_option("gpu", 0)) {
+        printf("  skipped, needs --gpu=1\n");
+        return false;
+    }
+    if (open_with(GPU_OFFSCREEN, &SMALL)) return true;
+    printf("  skipped: %s %s\n", gpu_error(), draw3d_error());
+    return false;
+}
+
+// Nothing that would change a colour, so that one number can be compared.
+static void plain_look(List3D *l) {
+    list3d_clear(l);
+    l->look = (Look3D){.sun_way = {0, -1, 0}, .exposure = 1};
+    l->camera = (Camera3D){.distance = 5, .tilt = 1.57079633f, .angle = 0.6f};
+}
+
+static const uint8_t *shoot(const List3D *l, float scale, bool stairs) {
+    CHECK(gpu_begin(NULL, NULL));
+    draw3d_upload(&(View3D){.list = l, .target = target, .w = W, .h = H, .scale = scale, .stairs = stairs}, 1);
+    draw3d_draw(0);
+    gpu_end();
+    CHECK(gpu_readback(target, pixels, PIXELS));
+    return pixels;
+}
+static const uint8_t *pixel(uint32_t x, uint32_t y) { return pixels + ((size_t)y * W + x) * 4; }
+
+// ---- the formulas of shaders/world.hlsli and finish.hlsl, written again ----
+static float saturate(float v) { return clamp3f(v, 0, 1); }
+static float smooth(float a, float b, float v) {
+    const float t = saturate((v - a) / (b - a));
+    return t * t * (3 - 2 * t);
+}
+static void warm(float t, float out[3]) { out[0] = t + 0.45f * t * (1 - t), out[1] = t + 0.05f * t * (1 - t), out[2] = t - 0.25f * t * (1 - t); }
+
+static void light_reference(const Look3D *k, const Lamp3D *lamps, uint32_t lamp_count, const float p[3], const float n[3], float sun, float out[3]) {
+    const float width = 1 - 0.85f * k->edge;
+    float to_sun[3] = {-k->sun_way[0], -k->sun_way[1], -k->sun_way[2]}, w[3];
+    unit3(to_sun);
+    warm(smooth(0, width, dot3(n, to_sun)) * sun, w);
+    for (int i = 0; i < 3; i++) out[i] = k->ground[i] + (k->sky[i] - k->ground[i]) * (0.5f + 0.5f * n[1]) + k->sun[i] * w[i];
+    for (uint32_t l = 0; l < lamp_count; l++) {
+        float d[3] = {lamps[l].at[0] - p[0], lamps[l].at[1] - p[1], lamps[l].at[2] - p[2]};
+        const float far = unit3(d), part = far / lamps[l].reach;
+        if (part >= 1) continue;
+        const float end = 1 - part * part * part * part, strength = end * end / (1 + far * far);
+        warm(smooth(-0.3f, width, dot3(n, d)), w);
+        for (int i = 0; i < 3; i++) out[i] += lamps[l].light[i] * w[i] * strength;
+    }
+}
+
+// Light to the bytes of the screen, before the noise: Khronos PBR Neutral, then sRGB.
+static void screen_reference(const float light[3], float exposure, float out[3]) {
+    float c[3] = {light[0] * exposure, light[1] * exposure, light[2] * exposure};
+    const float low = min3f(c[0], min3f(c[1], c[2])), away = low < 0.08f ? low - 6.25f * low * low : 0.04f;
+    for (int i = 0; i < 3; i++) c[i] -= away;
+    const float peak = max3f(c[0], max3f(c[1], c[2])), start = 0.76f;
+    if (peak >= start) {
+        const float d = 1 - start, pressed = 1 - d * d / (peak + d - start), g = 1 - 1 / (0.15f * (peak - pressed) + 1);
+        for (int i = 0; i < 3; i++) c[i] = c[i] * pressed / peak * (1 - g) + pressed * g;
+    }
+    for (int i = 0; i < 3; i++) out[i] = 255 * (c[i] <= 0.0031308f ? 12.92f * c[i] : 1.055f * powf(c[i], 1 / 2.4f) - 0.055f);
+}
+
+static float worst_channel(const uint8_t *got, const float want[3]) {
+    float worst = 0;
+    for (int i = 0; i < 3; i++) worst = max3f(worst, fabsf((float)got[i] - want[i]));
+    return worst;
+}
+
+static float random_part(Pcg32 *r) { return (float)pcg32_below(r, 100001) / 100000; }
+static float random_from(Pcg32 *r, float low, float high) { return low + (high - low) * random_part(r); }
+
+// ---- places and the camera ----
+TEST(draw3d_places_and_camera) {
+    const float at[3] = {3, 1, -2}, size[3] = {2, 3, 4};
+    float out[3];
+    Place3D p = place3d(at, 1.57079633f, size);
+    place3d_point(&p, (const float[3]){0, 1, 1}, out);              // forward is +z, a quarter turn makes it +x
+    CHECK(fabsf(out[0] - 7) < 1e-5f && fabsf(out[1] - 4) < 1e-5f && fabsf(out[2] + 2) < 1e-5f);
+    const Place3D q = place3d((const float[3]){0, 5, 0}, 0, NULL), both = place3d_mul(&q, &p);
+    place3d_point(&both, (const float[3]){0, 1, 1}, out);
+    CHECK(fabsf(out[1] - 9) < 1e-5f);
+
+    Camera3D c = {.at = {1, 2, 3}, .distance = 10, .turn = 1.57079633f, .angle = 0.7f};      // the eye went to +x
+    float from[3], way[3], px, py;
+    camera3d_ray(&c, 400, 300, 800, 600, from, way);
+    CHECK(fabsf(from[0] - 11) < 1e-4f && fabsf(from[2] - 3) < 1e-4f && fabsf(way[0] + 1) < 1e-5f);
+    c.turn = 0, c.tilt = 1.57079633f;                               // straight down: the top of the picture is -z
+    camera3d_ray(&c, 400, 0, 800, 600, from, way);
+    CHECK(way[1] < -0.9f && way[2] < -0.1f);
+    CHECK(!camera3d_pixel(&c, (const float[3]){1, 13, 3}, 800, 600, &px, &py));                // behind the eye
+
+    Pcg32 r;
+    pcg32_seed(&r, 1, 3);
+    float worst = 0;
+    for (int i = 0; i < 2000; i++) {
+        c = (Camera3D){.at = {random_from(&r, -9, 9), random_from(&r, -9, 9), random_from(&r, -9, 9)}, .distance = random_from(&r, 0, 30), .turn = random_from(&r, -7, 7),
+                       .tilt = random_from(&r, -1.6f, 1.6f), .angle = i % 2 ? random_from(&r, 0.1f, 2) : 0, .height = random_from(&r, 1, 40)};
+        const float x = random_from(&r, 0, 1280), y = random_from(&r, 0, 720), far = random_from(&r, 0.5f, 60);
+        camera3d_ray(&c, x, y, 1280, 720, from, way);
+        for (int k = 0; k < 3; k++) from[k] += way[k] * far;
+        CHECK(camera3d_pixel(&c, from, 1280, 720, &px, &py));
+        worst = max3f(worst, max3f(fabsf(px - x), fabsf(py - y)));
+    }
+    CHECK(worst < 0.05f);
+}
+
+// The shadow map moves in whole texels and keeps its size: a corner of the world stays on the same place inside its texel.
+TEST(draw3d_shadow_stands_still) {
+    Pcg32 r;
+    pcg32_seed(&r, 2, 3);
+    Look3D look = look3d_default();
+    float texel_before = 0, worst = 0, phase[2] = {0, 0};
+    for (int i = 0; i < 500; i++) {
+        const Camera3D c = {.at = {random_from(&r, -20, 20), 0, random_from(&r, -20, 20)}, .distance = 17, .turn = 0.4f, .tilt = 0.82f, .angle = 0.52f};
+        float rows[3][4], texel;
+        sun_numbers(&c, 16.0f / 9, &look, rows, &texel);
+        const float point[4] = {1.234f, 0, 5.678f, 1};
+        for (int k = 0; k < 2; k++) {
+            const float t = (rows[k][0] * point[0] + rows[k][1] * point[1] + rows[k][2] * point[2] + rows[k][3]) * 2048, f = t - floorf(t);
+            if (i > 0) worst = max3f(worst, min3f(fabsf(f - phase[k]), 1 - fabsf(f - phase[k])));
+            else phase[k] = f;
+        }
+        CHECK(i == 0 || texel == texel_before);
+        texel_before = texel;
+        // Everything the camera sees of the ground is inside, with room for the filter.
+        for (int k = 0; k < 4; k++) {
+            float from[3], way[3];
+            camera3d_ray(&c, k & 1 ? 1280.0f : 0, k & 2 ? 720.0f : 0, 1280, 720, from, way);
+            const float far = -from[1] / way[1], q[3] = {from[0] + way[0] * far, 0, from[2] + way[2] * far};
+            const float u = dot3(rows[0], q) + rows[0][3], v = dot3(rows[1], q) + rows[1][3], z = dot3(rows[2], q) + rows[2][3];
+            CHECK(u > 0.02f && u < 0.98f && v > 0.02f && v < 0.98f && z > 0 && z < 1);
+        }
+    }
+    printf("  a texel is %.1f mm, the largest move inside it %.3f texels\n", (double)texel_before * 1000, (double)worst);
+    CHECK(worst < 0.02f);
+}
+
+// ---- models ----
+static size_t figure_blob(uint8_t **blob, const Outfit *o) {
+    Maker *m = maker_new();
+    figure_make(m, o);
+    const size_t bytes = maker_blob(m, blob);
+    free(m);
+    return bytes;
+}
+
+static size_t box_blob(uint8_t **blob, float size, uint32_t image_side) {        // image_side 0 = no image
+    Maker *m = maker_new();
+    uint8_t *texels = calloc(1, (size_t)image_side * image_side * 4 + 4);
+    memset(texels, 200, (size_t)image_side * image_side * 4);
+    maker_part(m, "box", image_side ? maker_image(m, texels, image_side, image_side) : -1, 0, 0, 0, 0);
+    maker_box(m, 0, 0, 0, size, size, size, 0);
+    const size_t bytes = maker_blob(m, blob);
+    free(texels);
+    free(m);
+    return bytes;
+}
+
+TEST(draw3d_refuses_damaged_models) {
+    CHECK(open_with(GPU_NULL, &SMALL));
+    uint8_t *good, *bad;
+    const size_t bytes = figure_blob(&good, &HERO_OUTFIT);
+    bad = malloc(bytes);
+    CHECK(model_check(good, bytes) == NULL);
+    for (size_t cut = 0; cut < bytes; cut += 4 + cut / 16) CHECK(model_check(good, cut) != NULL);
+#define BREAK(what) do { memcpy(bad, good, bytes); ModelBlob *b = (ModelBlob *)bad; what; const char *why = model_check(bad, bytes); CHECK(why != NULL); if (!why) printf("  accepted: %s\n", #what); } while (0)
+    BREAK(b->version = 2);
+    BREAK(b->vertex_count = 0);
+    BREAK(b->part_count = MODEL_MAX_PARTS + 1);
+    BREAK(b->vertices = 0);
+    BREAK(b->vertices += 2);
+    BREAK(b->indices = (uint32_t)bytes - 4);
+    BREAK(b->joints = 0xFFFFFFFC);
+    BREAK(b->low[1] = NAN);
+    BREAK(((ModelVertex *)(bad + b->vertices))[7].position[0] = INFINITY);
+    BREAK(((ModelVertex *)(bad + b->vertices))[7].joints[1] = 15);
+    BREAK(((ModelVertex *)(bad + b->vertices))[7].weights[2] += 1);
+    BREAK(((uint32_t *)(bad + b->indices))[5] = b->vertex_count);
+    BREAK(((ModelPart *)(bad + b->parts))[1].first_index = b->index_count);
+    BREAK(((ModelPart *)(bad + b->parts))[2].image = 0);
+    BREAK(((ModelPart *)(bad + b->parts))[0].flags = 8);
+    BREAK(memset(((ModelPart *)(bad + b->parts))[0].name, 'x', MODEL_NAME));
+    BREAK(((ModelJoint *)(bad + b->joints))[3].parent = 3);
+    BREAK(((ModelClip *)(bad + b->clips))[0].frames = 0);
+    BREAK(((ModelClip *)(bad + b->clips))[2].poses += 4096);
+    BREAK(((ModelPose *)(bad + ((ModelClip *)(bad + b->clips))[0].poses))[9].scale = NAN);
+#undef BREAK
+    // Random damage. What is still accepted must load and move without touching anything it should not (the sanitizers watch).
+    Pcg32 r;
+    pcg32_seed(&r, 3, 3);
+    int accepted = 0;
+    for (int i = 0; i < 3000; i++) {
+        memcpy(bad, good, bytes);
+        for (uint32_t k = pcg32_below(&r, 3) + 1; k > 0; k--) {
+            const uint32_t at = pcg32_below(&r, 2) ? pcg32_below(&r, sizeof(ModelBlob) / 4) * 4 : pcg32_below(&r, (uint32_t)bytes / 4) * 4;
+            uint32_t v = pcg32_below(&r, 3) ? pcg32_next(&r) : pcg32_below(&r, 64);
+            memcpy(bad + at, &v, 4);
+        }
+        const Handle h = draw3d_model(bad, bytes);
+        CHECK(h != 0 || draw3d_error()[0] != 0);
+        if (!h) continue;
+        accepted++;
+        Pose3D pose;
+        list3d_clear(&list);
+        pose3d_sample(h, 1, 0.3f, true, &pose);
+        CHECK(add3d_model(&list, &(Model3D){.model = h, .place = place3d((const float[3]){0, 0, 0}, 0, NULL), .pose = &pose}));
+        Hit3D hit;
+        list3d_hit(&list, (const float[3]){0, 1, 5}, (const float[3]){0, 0, -1}, &hit);
+        draw3d_forget();
+    }
+    printf("  %d of 3000 damaged models were harmless\n", accepted);
+    CHECK(accepted > 0);
+    free(good), free(bad);
+    close_all();
+}
+
+TEST(draw3d_pools_refuse_and_reuse) {
+    Sizes3D tiny = SMALL;
+    tiny.vertices = 4096, tiny.image_bytes = 1 << 20;
+    CHECK(open_with(GPU_NULL, &tiny));
+    const Use3D empty = draw3d_use();
+    CHECK(empty.models == 0 && empty.vertices > 500 && empty.vertices < 3000);
+    uint8_t *blobs[3];
+    size_t sizes[3];
+    Handle all[MODELS_3D + 1] = {0}, images[IMAGES_3D + 1] = {0};
+    for (int i = 0; i < 3; i++) sizes[i] = box_blob(&blobs[i], 1 + (float)i, i == 2 ? 64 : 0);
+    int n = 0;
+    while (n <= MODELS_3D && (all[n] = draw3d_model(blobs[0], sizes[0]))) n++;
+    printf("  %d boxes, then: %s\n", n, draw3d_error());
+    CHECK_EQ(n, (4096 - empty.vertices) / 24);
+    CHECK_EQ(draw3d_use().refused, 1);
+    CHECK(!draw3d_model_replace(MODEL_BOX, blobs[0], sizes[0]));                       // the shapes are not for replacing
+    CHECK(draw3d_model_replace(all[1], blobs[2], sizes[2]));                           // in its own place, although nothing else is free
+    Model3DInfo info;
+    CHECK(draw3d_model_info(all[1], &info) && info.high[1] == 3 && info.triangles == 12);
+    CHECK(draw3d_model_info(all[2], &info) && info.high[1] == 1);
+    CHECK_EQ(draw3d_use().images, 1);
+    CHECK(!draw3d_model_replace(all[1], blobs[2], sizes[2] - 4) && draw3d_model_info(all[1], &info) && info.high[1] == 3);
+    draw3d_forget();
+    CHECK(!draw3d_model_info(all[1], &info) && draw3d_use().models == 0 && draw3d_use().image_bytes == 0 && draw3d_use().vertices == empty.vertices);
+    CHECK(!add3d_model(&list, &(Model3D){.model = all[1]}) && list.refused == 1);
+
+    uint8_t *texels = calloc(1, 256 * 256 * 4);
+    n = 0;
+    while (n <= IMAGES_3D && (images[n] = draw3d_image(texels, 256, 256, 0))) n++;
+    CHECK_EQ(n, 3);                                 // 1 MiB, 341 KiB each with the smaller levels
+    CHECK(draw3d_image_replace(images[2], texels, 128, 64, 0));
+    uint32_t w, h;
+    CHECK(draw3d_image_size(images[2], &w, &h) && w == 128 && h == 64);
+    CHECK(!draw3d_image_replace(images[2], texels, 1024, 1024, 0) && draw3d_image_size(images[2], &w, &h) && w == 128);
+    CHECK(!draw3d_image(texels, 0, 5, 0) && !draw3d_image(texels, IMAGE_SIDE_3D + 1, 1, 0));
+    draw3d_forget();
+    CHECK(!draw3d_image_size(images[0], &w, &h));
+
+    // A thousand random steps. Every model must still be the box that was put there, whatever came and went around it.
+    Pcg32 r;
+    pcg32_seed(&r, 4, 3);
+    Handle live[24] = {0};
+    int kind[24] = {0};
+    for (int step = 0; step < 1000; step++) {
+        const uint32_t i = pcg32_below(&r, 24);
+        const int k = (int)pcg32_below(&r, 3);
+        if (!live[i]) live[i] = draw3d_model(blobs[k], sizes[k]);
+        else CHECK(draw3d_model_replace(live[i], blobs[k], sizes[k]));
+        kind[i] = k;
+        if (step % 50) continue;
+        for (int j = 0; j < 24; j++) {
+            if (!live[j]) continue;
+            const Model *m = model_find(live[j]);
+            const ModelBlob *b = (const ModelBlob *)blobs[kind[j]];
+            CHECK(m && memcmp(model_vertex_data(m), blobs[kind[j]] + b->vertices, b->vertex_count * sizeof(ModelVertex)) == 0);
+            CHECK(m && memcmp(model_index_data(m), blobs[kind[j]] + b->indices, b->index_count * 4) == 0);
+        }
+    }
+    for (int i = 0; i < 3; i++) free(blobs[i]);
+    free(texels);
+    close_all();
+}
+
+TEST(draw3d_lists_refuse_and_count) {
+    CHECK(open_with(GPU_NULL, &SMALL));
+    const Handle hero = figure_load(&HERO_OUTFIT);
+    Pose3D pose;
+    CHECK(pose3d_sample(hero, 0, 0, true, &pose));
+    const Place3D here = place3d((const float[3]){0, 0, 0}, 0, NULL);
+    const Model3D box = {.model = MODEL_BOX, .place = here}, figure = {.model = hero, .place = here, .pose = &pose};
+    for (int i = 0; i < ITEMS_3D; i++) CHECK(add3d_model(&list, &box));
+    CHECK(!add3d_model(&list, &box) && !add3d_sprite(&list, &(Sprite3D){0}));
+    for (int i = 0; i < LAMPS_3D; i++) CHECK(add3d_lamp(&list, &(Lamp3D){.reach = 1}));
+    CHECK(!add3d_lamp(&list, &(Lamp3D){.reach = 1}));
+    for (int i = 0; i < SPARKS_3D; i++) CHECK(add3d_spark(&list, &(Spark3D){0}));
+    CHECK(!add3d_spark(&list, &(Spark3D){0}));
+    for (int i = 0; i < MARKS_3D; i++) CHECK(add3d_mark(&list, &(Mark3D){0}));
+    CHECK(!add3d_mark(&list, &(Mark3D){0}));
+    const float zero[3] = {0, 0, 0};
+    for (int i = 0; i < LINES_3D; i++) CHECK(add3d_line(&list, zero, zero, 0, 1, false));
+    CHECK(!add3d_line(&list, zero, zero, 0, 1, false));
+    CHECK_EQ(list.refused, 6);
+    CHECK_EQ(list.item_count, ITEMS_3D);
+
+    // The largest list draws, and everything in it is drawn: 1,024 boxes are one draw.
+    CHECK(gpu_begin(NULL, NULL));
+    draw3d_upload(&(View3D){.list = &list, .target = target, .w = W, .h = H}, 1);
+    draw3d_draw(0);
+    gpu_end();
+    CHECK(strstr(gpu_null_log(), "instances 0 to 1024") && strstr(gpu_null_log(), "instances 0 to 4096") && strstr(gpu_null_log(), "instances 0 to 8192"));
+
+    list3d_clear(&list);
+    uint32_t figures = 0;
+    while (add3d_model(&list, &figure)) figures++;
+    CHECK_EQ(figures, ITEMS_3D);                    // 15 joints each: the things run out first
+    list3d_clear(&list);
+    pose.count = 3;                                 // the pose of another model
+    CHECK(!add3d_model(&list, &figure));
+    CHECK(add3d_model(&list, &(Model3D){.model = hero, .place = here, .fade = 1}) && list.item_count == 0);      // gone, and nothing went wrong
+    close_all();
+}
+
+// The order of passes and draws, without a GPU.
+TEST(draw3d_null_frame) {
+    CHECK(open_with(GPU_NULL, &SMALL));
+    list.look.sun[0] = list.look.sun[1] = list.look.sun[2] = 0;
+    list.look.bloom = 0;
+    add3d_model(&list, &(Model3D){.model = MODEL_BOX, .place = place3d((const float[3]){0, 0, 0}, 0, NULL)});
+    CHECK(gpu_begin(NULL, NULL));
+    draw3d_upload(&(View3D){.list = &list, .target = target, .w = 320, .h = 256}, 1);
+    draw3d_draw(0);
+    gpu_end();
+    const char *log = gpu_null_log();
+    CHECK(!strstr(log, "shadow map,") && strstr(log, "pass light and depth, 320x256 of it"));
+    CHECK_EQ(gpu_draw_count(), 2);                  // the box and the finish
+
+    list.look = look3d_default();
+    add3d_model(&list, &(Model3D){.model = MODEL_SPHERE, .place = place3d((const float[3]){0, 0, 0}, 0, NULL), .fade = 0.5f});
+    add3d_mark(&list, &(Mark3D){.radius = 1});
+    add3d_spark(&list, &(Spark3D){.at = {0, 0, -5}});
+    add3d_spark(&list, &(Spark3D){.at = {0, 0, 5}});
+    add3d_line(&list, (const float[3]){0, 0, 0}, (const float[3]){1, 0, 0}, 0, 1, true);
+    CHECK(gpu_begin(NULL, NULL));
+    draw3d_upload(&(View3D){.list = &list, .target = target, .w = W, .h = H}, 1);
+    draw3d_draw(0);
+    gpu_end();
+    static const char *const ORDER[] = {"pass nothing and shadow map", "draw mesh_shadow", "draw mesh_shadow", "pass light and depth", "draw mesh,", "draw mark", "draw spark", "draw mesh_depth",
+                                        "draw mesh_fade", "draw spark", "pass glow", "draw bloom_down", "draw bloom_up", "pass target", "draw finish", "draw line", "end\n"};
+    for (size_t i = 0; i < sizeof ORDER / sizeof *ORDER; i++) {
+        const char *next = strstr(log, ORDER[i]);
+        CHECK(next != NULL);
+        if (!next) { printf("  missing: %s\n", ORDER[i]); break; }
+        log = next + 1;
+    }
+    close_all();
+}
+
+// ---- poses ----
+TEST(draw3d_poses) {
+    CHECK(open_with(GPU_NULL, &SMALL));
+    const Handle hero = figure_load(&HERO_OUTFIT);
+    const int32_t walk = draw3d_clip(hero, "walk"), hand = draw3d_joint(hero, "hand.R");
+    CHECK(walk == 1 && hand == HAND_R && draw3d_clip(hero, "fly") == -1 && draw3d_clip_name(hero, 3) == NULL);
+    CHECK(fabsf(draw3d_clip_seconds(hero, walk) - 0.7f) < 1e-6f);
+    Pose3D a, b, c;
+    Place3D skin[JOINTS_3D], place;
+
+    // At rest every corner stays where it was modelled.
+    CHECK(!pose3d_sample(hero, -1, 0, true, &a) && a.count == FIGURE_JOINTS);
+    pose_skin(model_find(hero), &a, skin);
+    const Place3D one = place3d((const float[3]){0, 0, 0}, 0, NULL);
+    for (int j = 0; j < FIGURE_JOINTS; j++) for (int i = 0; i < 12; i++) CHECK(fabsf(skin[j].m[i] - one.m[i]) < 1e-5f);
+
+    // A clip repeats, holds its last frame, and lies between its frames.
+    CHECK(pose3d_sample(hero, walk, 0.1f, true, &a) && pose3d_sample(hero, walk, 0.1f + 0.7f * 3, true, &b) && pose3d_sample(hero, walk, -0.6f, true, &c));
+    for (int j = 0; j < FIGURE_JOINTS; j++) for (int i = 0; i < 4; i++) {
+        CHECK(fabsf(a.joints[j].rotation[i] - b.joints[j].rotation[i]) < 1e-3f);
+        CHECK(fabsf(a.joints[j].rotation[i] - c.joints[j].rotation[i]) < 1e-3f);
+    }
+    pose3d_sample(hero, walk, 99, false, &a), pose3d_sample(hero, walk, 0.7f, false, &b);
+    CHECK(memcmp(&a.joints[LEG_L], &b.joints[LEG_L], sizeof a.joints[0]) == 0);
+    pose3d_sample(hero, walk, 3.0f / 30, true, &a), pose3d_sample(hero, walk, 4.0f / 30, true, &b), pose3d_sample(hero, walk, 3.5f / 30, true, &c);
+    const float middle = (a.joints[LEG_L].rotation[0] + b.joints[LEG_L].rotation[0]) / 2;
+    CHECK(fabsf(c.joints[LEG_L].rotation[0] - middle) < 1e-3f);
+
+    // Blending: both ends, and q and -q are the same turn.
+    c = a;
+    pose3d_blend(&c, &b, 0);
+    CHECK(fabsf(c.joints[LEG_L].rotation[0] - a.joints[LEG_L].rotation[0]) < 1e-6f);
+    pose3d_blend(&c, &b, 1);
+    CHECK(fabsf(c.joints[LEG_L].rotation[0] - b.joints[LEG_L].rotation[0]) < 1e-6f);
+    for (int i = 0; i < 4; i++) b.joints[LEG_L].rotation[i] = -a.joints[LEG_L].rotation[i];
+    c = a;
+    pose3d_blend(&c, &b, 0.5f);
+    for (int i = 0; i < 4; i++) CHECK(fabsf(c.joints[LEG_L].rotation[i] - a.joints[LEG_L].rotation[i]) < 1e-6f);
+
+    // The place of a hand by hand: shoulder a quarter turn forward, elbow straight.
+    pose3d_sample(hero, -1, 0, true, &a);
+    a.joints[ARM_R].rotation[0] = -0.70710678f, a.joints[ARM_R].rotation[3] = 0.70710678f;       // y towards -z, so the arm points to +z
+    CHECK(pose3d_joint(hero, &a, hand, &place) && !pose3d_joint(hero, &a, 99, &place) && pose3d_joint(hero, &a, hand, &place));
+    float at[3];
+    place3d_point(&place, (const float[3]){0, 0, 0}, at);
+    printf("  the hand is at %.3f %.3f %.3f\n", (double)at[0], (double)at[1], (double)at[2]);
+    CHECK(fabsf(at[0] + 0.39f) < 1e-3f && fabsf(at[1] - (1.38f + 0.03f)) < 1e-3f && fabsf(at[2] - (1.38f - 0.89f)) < 1e-3f);
+    close_all();
+}
+
+// ---- rays ----
+static void random_room(List3D *l, Pcg32 *r, Handle figure, Handle image, uint32_t things) {
+    list3d_clear(l);
+    for (uint32_t i = 0; i < things; i++) {
+        const float at[3] = {random_from(r, -4, 4), 0, random_from(r, -4, 4)}, turn = random_from(r, -4, 4), size[3] = {random_from(r, 0.5f, 1.4f), random_from(r, 0.5f, 1.4f), random_from(r, 0.5f, 1.4f)};
+        // Colours that the tone curve leaves far apart: 5 steps each of red, green and blue.
+        const uint32_t id = i + 1, color = 0xFF000000u | (40 + 45 * (id % 5)) | (40 + 45 * (id / 5 % 5)) << 8 | (40 + 45 * (id / 25 % 5)) << 16;
+        if (i % 4 == 3) {
+            add3d_sprite(l, &(Sprite3D){.image = image, .at = {at[0], 0.01f, at[2]}, .width = size[0], .height = size[1] * 1.5f, .turn = random_from(r, -0.5f, 0.5f), .tint = color, .flags = UNLIT_3D, .id = id});
+            continue;
+        }
+        Pose3D pose;
+        pose3d_sample(figure, (int32_t)pcg32_below(r, 3), random_part(r) * 2, true, &pose);
+        const bool person = i % 4 == 0;
+        add3d_model(l, &(Model3D){.model = person ? figure : MODEL_BOX + pcg32_below(r, MODEL_SHAPES), .place = place3d(at, turn, size), .pose = person ? &pose : NULL, .flash = color, .flags = UNLIT_3D, .id = id});
+    }
+}
+
+TEST(draw3d_rays_against_every_triangle) {
+    CHECK(open_with(GPU_NULL, &SMALL));
+    const Handle hero = figure_load(&HERO_OUTFIT);
+    Pcg32 r;
+    pcg32_seed(&r, 5, 3);
+    int hits = 0;
+    for (int round = 0; round < 12; round++) {
+        random_room(&list, &r, hero, 0, 36);
+        list.refused = 0;
+        for (int i = 0; i < 60; i++) {
+            float from[3] = {random_from(&r, -8, 8), random_from(&r, 0.2f, 8), random_from(&r, -8, 8)}, way[3] = {random_from(&r, -4, 4) - from[0], random_from(&r, 0, 1.5f) - from[1], random_from(&r, -4, 4) - from[2]};
+            unit3(way);
+            Hit3D hit;
+            const bool any = list3d_hit(&list, from, way, &hit);
+            float nearest = 1e9f, normal[3];
+            for (uint32_t k = 0; k < list.item_count; k++) if (!list.items[k].sprite) model_hit(&list, &list.items[k], from, way, false, &nearest, normal);     // the slow reference
+            CHECK(any == (nearest < 1e9f) && (!any || hit.distance == nearest));
+            hits += any;
+            CHECK(!any || (dot3(hit.normal, way) <= 0 && fabsf(sqrtf(dot3(hit.normal, hit.normal)) - 1) < 1e-4f));
+        }
+    }
+    printf("  %d of 720 rays hit something\n", hits);
+    CHECK(hits > 200 && hits < 700);
+
+    list3d_clear(&list);                            // by hand: a box of 2 m, 3 m to the left
+    add3d_model(&list, &(Model3D){.model = MODEL_BOX, .place = place3d((const float[3]){-3, 0, 0}, 0, (const float[3]){2, 2, 2}), .id = 77});
+    Hit3D hit;
+    CHECK(list3d_hit(&list, (const float[3]){5, 1, 0}, (const float[3]){-1, 0, 0}, &hit) && hit.id == 77 && !hit.sprite);
+    CHECK(fabsf(hit.distance - 7) < 1e-4f && fabsf(hit.at[0] + 2) < 1e-4f && fabsf(hit.normal[0] - 1) < 1e-4f);
+    CHECK(!list3d_hit(&list, (const float[3]){5, 2.1f, 0}, (const float[3]){-1, 0, 0}, &hit));
+    CHECK(!list3d_hit(&list, (const float[3]){-3, 1, 0}, (const float[3]){-1, 0, 0}, &hit));        // from inside one sees out
+    close_all();
+}
+
+static uint32_t id_at(int x, int y) {                // what a ray through the middle of a pixel of `list` hits
+    float from[3], way[3];
+    Hit3D hit;
+    camera3d_ray(&list.camera, (float)x + 0.5f, (float)y + 0.5f, W, H, from, way);
+    return list3d_hit(&list, from, way, &hit) ? hit.id : 0;
+}
+
+// The strongest test: a pixel must show the thing that a ray through it hits first. So the camera, the order of depth, sprites
+// between models, back faces and skinning on the GPU all agree with the CPU.
+TEST(draw3d_gpu_shows_what_rays_hit) {
+    if (!on_gpu()) return;
+    const Handle hero = figure_load(&HERO_OUTFIT);
+    const uint8_t white[4] = {255, 255, 255, 255};
+    const Handle image = draw3d_image(white, 1, 1, IMAGE_NEAREST);
+    Pcg32 r;
+    pcg32_seed(&r, 6, 3);
+    for (int round = 0; round < 4; round++) {
+        plain_look(&list);
+        list.camera = (Camera3D){.at = {0, 0.5f, 0}, .distance = 14, .turn = random_from(&r, -3, 3), .tilt = random_from(&r, 0.2f, 1.2f), .angle = round < 3 ? 0.6f : 0, .height = 9};
+        random_room(&list, &r, hero, image, 60);
+        CHECK_EQ(list.refused, 0);
+        uint32_t colors[61][3] = {{0}};
+        shoot(&list, 1, true);
+        for (uint32_t i = 1; i <= 60; i++) {
+            float light[3], out[3];
+            light3d(0xFF000000u | (40 + 45 * (i % 5)) | (40 + 45 * (i / 5 % 5)) << 8 | (40 + 45 * (i / 25 % 5)) << 16, 1, light);
+            screen_reference(light, 1, out);
+            for (int k = 0; k < 3; k++) colors[i][k] = (uint32_t)(out[k] + 0.5f);
+        }
+        int wrong = 0, inside = 0, hit = 0;
+        for (int y = 2; y < H; y += 4) for (int x = 2; x < W; x += 4) {      // a ray for each of these pixels; half a million would take minutes
+            const uint32_t id = id_at(x, y);
+            const uint8_t *p = pixel((uint32_t)x, (uint32_t)y);
+            hit += id > 0;
+            bool same = true, alone = true;
+            for (int k = 0; k < 3; k++) same &= abs((int)p[k] - (int)colors[id][k]) <= 2;
+            if (same) continue;
+            wrong++;
+            for (int k = 0; k < 9; k++) alone &= id_at(x + k % 3 - 1, y + k / 3 - 1) == id;
+            inside += alone;                        // wrong although no edge is near
+        }
+        printf("  round %d: %d pixels show a thing, %d differ at an edge, %d elsewhere\n", round, hit, wrong - inside, inside);
+        CHECK(hit > 3000 && wrong < hit / 200 && inside == 0);
+    }
+    close_all();
+}
+
+// ---- light ----
+// A ground of 40 m that fills the picture, and the light that one pixel must have.
+static void ground(List3D *l, uint32_t tint, uint32_t flags) {
+    add3d_model(l, &(Model3D){.model = MODEL_PLANE, .place = place3d((const float[3]){0, 0, 0}, 0, (const float[3]){40, 1, 40}), .tint = tint, .flags = flags | NO_SHADOW_3D});
+}
+
+TEST(draw3d_gpu_light_at_known_angles) {
+    if (!on_gpu()) return;
+    float worst = 0;
+    const float up[3] = {0, 1, 0}, zero[3] = {0, 0, 0};
+    for (int angle = 0; angle <= 100; angle += 10) for (int edge = 0; edge <= 2; edge++) {
+        plain_look(&list);
+        const float a = (float)angle * 0.0174532925f;
+        list.look = (Look3D){.sun_way = {eng_sinf(a) * 3, -eng_cosf(a) * 3, 0}, .sun = {0.9f, 0.7f, 0.5f}, .sky = {0.10f, 0.15f, 0.25f}, .ground = {0.2f, 0, 0}, .edge = (float)edge / 2, .exposure = 1};
+        ground(&list, 0xFFC0D0E0, 0);
+        shoot(&list, 1, false);
+        float color[3], light[3], want[3];
+        light_reference(&list.look, NULL, 0, zero, up, 1, light);
+        light3d(0xFFC0D0E0, 1, color);
+        for (int i = 0; i < 3; i++) light[i] *= color[i];
+        screen_reference(light, 1, want);
+        const float d = worst_channel(pixel(W / 2, H / 2), want);
+        worst = max3f(worst, d);
+        if (d > 1.6f) printf("  %d degrees, edge %d: %d %d %d, not %.1f %.1f %.1f\n", angle, edge, pixel(320, 256)[0], pixel(320, 256)[1], pixel(320, 256)[2], (double)want[0], (double)want[1], (double)want[2]);
+    }
+    printf("  the largest difference to the formula is %.2f of 255\n", (double)worst);
+    CHECK(worst <= 1.6f);                           // half a step of noise, half of rounding, and the texture of light has 11 bits
+    close_all();
+}
+
+TEST(draw3d_gpu_lamps_at_known_distances) {
+    if (!on_gpu()) return;
+    plain_look(&list);
+    list.camera.distance = 12;
+    list.look.sky[2] = 0.02f;
+    list.look.edge = 0.4f;
+    ground(&list, 0xFFFFFFFF, 0);
+    add3d_lamp(&list, &(Lamp3D){.at = {-1.5f, 1.2f, 0}, .reach = 4, .light = {2, 1, 0.4f}});
+    add3d_lamp(&list, &(Lamp3D){.at = {2, 0.4f, 1}, .reach = 2, .light = {0.2f, 0.6f, 1.5f}});
+    shoot(&list, 1, false);
+    float worst = 0;
+    int dark = 0;
+    for (uint32_t y = 8; y < H; y += 16) for (uint32_t x = 8; x < W; x += 16) {
+        float from[3], way[3], light[3], want[3];
+        camera3d_ray(&list.camera, (float)x + 0.5f, (float)y + 0.5f, (float)W, (float)H, from, way);
+        const float far = -from[1] / way[1], p[3] = {from[0] + way[0] * far, 0, from[2] + way[2] * far};
+        light_reference(&list.look, list.lamps, list.lamp_count, p, (const float[3]){0, 1, 0}, 1, light);
+        screen_reference(light, 1, want);
+        worst = max3f(worst, worst_channel(pixel(x, y), want));
+        dark += light[0] < 1e-4f;                   // beyond the reach of both nothing at all arrives
+    }
+    printf("  the largest difference to the formula is %.2f of 255, %d points are out of reach\n", (double)worst, dark);
+    CHECK(worst <= 1.8f && dark > 20);
+
+    // 32 lamps, each over its own spot: every one is used.
+    plain_look(&list);
+    list.camera.distance = 20;
+    ground(&list, 0xFFFFFFFF, 0);
+    for (int i = 0; i < 32; i++) add3d_lamp(&list, &(Lamp3D){.at = {(float)(i % 8) * 1.5f - 5.25f, 0.3f, (float)(i / 8) * 1.5f - 2.25f}, .reach = 0.7f, .light = {0.5f, 0.5f, 0.5f}});
+    shoot(&list, 1, false);
+    for (int i = 0; i < 32; i++) {
+        float px, py;
+        camera3d_pixel(&list.camera, (const float[3]){list.lamps[i].at[0], 0, list.lamps[i].at[2]}, (float)W, (float)H, &px, &py);
+        CHECK(pixel((uint32_t)px, (uint32_t)py)[1] > 100);
+    }
+    close_all();
+}
+
+TEST(draw3d_gpu_tone_curve) {
+    if (!on_gpu()) return;
+    static const uint32_t COLORS[] = {0xFFFFFFFF, 0xFF808080, 0xFF2040F0, 0xFFF0A010, 0xFF101010, 0xFF00C000};
+    float worst = 0;
+    for (int c = 0; c < 6; c++) for (float exposure = 0.05f; exposure < 40; exposure *= 2.1f) {
+        plain_look(&list);
+        list.look.exposure = exposure;
+        ground(&list, COLORS[c], UNLIT_3D);
+        shoot(&list, 1, false);
+        float light[3], want[3];
+        light3d(COLORS[c], 1, light);
+        screen_reference(light, exposure, want);
+        worst = max3f(worst, worst_channel(pixel(100, 300), want));
+    }
+    printf("  the largest difference to the formula is %.2f of 255\n", (double)worst);
+    CHECK(worst <= 1.6f);
+
+    // Glow only moves light around: a picture of one colour stays that colour. And the corners get darker as they should.
+    plain_look(&list);
+    list.look.bloom = 0.5f;
+    ground(&list, 0xFF6090C0, UNLIT_3D);
+    shoot(&list, 1, false);
+    float light[3], want[3];
+    light3d(0xFF6090C0, 1, light);
+    screen_reference(light, 1, want);
+    for (uint32_t y = 0; y < H; y += 73) for (uint32_t x = 0; x < W; x += 71) CHECK(worst_channel(pixel(x, y), want) <= 2);
+    CHECK(worst_channel(pixel(0, 0), want) <= 2 && worst_channel(pixel(W - 1, H - 1), want) <= 2);
+    list.look.bloom = 0, list.look.vignette = 0.5f;
+    shoot(&list, 1, false);
+    CHECK(worst_channel(pixel(W / 2, H / 2), want) <= 1.6f);
+    screen_reference(light, 0.5f * 1.002f, want);
+    CHECK(worst_channel(pixel(0, 0), want) <= 2);
+    close_all();
+}
+
+TEST(draw3d_gpu_fog_by_distance) {
+    if (!on_gpu()) return;
+    float worst = 0;
+    for (int flat = 0; flat < 2; flat++) for (int d = 1; d <= 13; d += 2) {
+        plain_look(&list);
+        list.look.fog[0] = 0.1f, list.look.fog[1] = 0.2f, list.look.fog[2] = 0.4f, list.look.fog_from = 3, list.look.fog_to = 11;
+        list.camera.distance = (float)d;
+        if (flat) list.camera.angle = 0, list.camera.height = 5;
+        ground(&list, 0xFF4080FF, UNLIT_3D);
+        shoot(&list, 1, false);
+        for (uint32_t x = 20; x < W; x += 150) {
+            float from[3], way[3], light[3], want[3], px, py;
+            camera3d_ray(&list.camera, (float)x + 0.5f, 256.5f, (float)W, (float)H, from, way);
+            camera3d_pixel(&list.camera, from, 1, 1, &px, &py);
+            const float t = smooth(3, 11, flat ? (float)d : -from[1] / way[1]);       // a flat camera measures straight ahead
+            light3d(0xFF4080FF, 1, light);
+            for (int i = 0; i < 3; i++) light[i] += (list.look.fog[i] - light[i]) * t;
+            screen_reference(light, 1, want);
+            worst = max3f(worst, worst_channel(pixel(x, 256), want));
+        }
+    }
+    printf("  the largest difference to the formula is %.2f of 255\n", (double)worst);
+    CHECK(worst <= 1.8f);
+    list3d_clear(&list);                            // nothing there: the colour of the fog
+    shoot(&list, 1, false);
+    float want[3];
+    screen_reference(list.look.fog, 1, want);
+    CHECK(worst_channel(pixel(5, 5), want) <= 1.6f);
+    close_all();
+}
+
+// The sun straight above, a plate in the air: across the edge of its shadow light grows as the 5x5 tent says.
+TEST(draw3d_gpu_shadow_edge) {
+    if (!on_gpu()) return;
+    plain_look(&list);
+    const float sun[3] = {0.6f, 0.6f, 0.6f};
+    memcpy(list.look.sun, sun, sizeof sun);
+    list.camera = (Camera3D){.at = {1, 0, 0}, .distance = 1.2f, .tilt = 1.57079633f, .angle = 0.4f};
+    ground(&list, 0xFFFFFFFF, 0);
+    add3d_model(&list, &(Model3D){.model = MODEL_BOX, .place = place3d((const float[3]){-1, 2, 0}, 0, (const float[3]){4, 0.1f, 6})});       // ends at x = 1, above the eye
+    shoot(&list, 1, true);
+    float rows[3][4], texel, worst = 0, left = 0, right = 0;
+    sun_numbers(&list.camera, (float)W / (float)H, &list.look, rows, &texel);
+    for (uint32_t x = 0; x < W; x++) {
+        float from[3], way[3], light[3], want[3], sum = 0;
+        camera3d_ray(&list.camera, (float)x + 0.5f, 200.5f, (float)W, (float)H, from, way);
+        const float p[3] = {from[0] - way[0] * from[1] / way[1], 0, from[2] - way[2] * from[1] / way[1]};
+        // Texels whose middle is under the plate are dark. Weights 1 2 3 2 1 slide with the point.
+        const float t = (rows[0][0] * p[0] + rows[0][3]) * 2048 - 0.5f, first = floorf(t), s = t - first;
+        const float weight[6] = {1 - s, 2 - s, 3 - s, 2 + s, 1 + s, s};
+        for (int k = 0; k < 6; k++) {
+            const float middle = ((first + (float)k - 2 + 0.5f) / 2048 - rows[0][3]) / rows[0][0];
+            sum += middle > 1 ? weight[k] / 9 : 0;
+        }
+        light_reference(&list.look, NULL, 0, p, (const float[3]){0, 1, 0}, sum, light);
+        screen_reference(light, 1, want);
+        worst = max3f(worst, worst_channel(pixel(x, 200), want));
+        if (sum == 0) left = p[0];
+        if (sum < 0.999f) right = p[0];
+    }
+    printf("  a texel is %.1f mm, the soft edge goes from %.3f m to %.3f m, the largest difference is %.2f of 255\n", (double)texel * 1000, (double)left, (double)right, (double)worst);
+    CHECK(worst <= 4);                              // the sampler mixes with 8 bits
+    CHECK(left < 1 && right > 1 && right - left < 7 * texel);
+    CHECK(pixel(0, 200)[0] < 10);
+    close_all();
+}
+
+// Boxes of a posed figure and stretched shapes, lit: each pixel has the light of the normal that the ray finds.
+TEST(draw3d_gpu_normals_follow_the_pose) {
+    if (!on_gpu()) return;
+    Maker *m = maker_new();
+    maker_part(m, "boxes", -1, 0, 0, 0, 0);
+    maker_joint(m, "low", -1, 0, 0, 0), maker_joint(m, "middle", 0, 0, 1, 0), maker_joint(m, "top", 1, 0, 2, 0);
+    for (int j = 0; j < 3; j++) m->joint = m->next_joint = (uint8_t)j, maker_box(m, 0, (float)j, 0, 0.9f - 0.2f * (float)j, 0.9f, 0.7f, 0);
+    m->clip_count = 1, m->clips[0].frames = 1;
+    for (int j = 0; j < 3; j++) {
+        ModelPose *p = &m->clips[0].poses[0][j];
+        *p = (ModelPose){.position = {0, j ? 1 : 0, 0}, .scale = j == 1 ? 0.8f : 1};
+        maker_turn(p, 0.35f, 0.5f, 0.3f);
+    }
+    const Handle tower = maker_load(m);
+    plain_look(&list);
+    list.camera = (Camera3D){.at = {0, 1.2f, 0}, .distance = 7, .turn = 0.5f, .tilt = 0.5f, .angle = 0.7f};
+    list.look = (Look3D){.sun_way = {-0.5f, -0.8f, -0.4f}, .sun = {0.7f, 0.6f, 0.5f}, .sky = {0.1f, 0.15f, 0.25f}, .ground = {0.12f, 0.05f, 0.02f}, .edge = 0.3f, .exposure = 1};
+    Pose3D pose;
+    CHECK(pose3d_sample(tower, 0, 0, true, &pose));
+    for (int i = 0; i < 3; i++) add3d_model(&list, &(Model3D){.model = tower, .place = place3d((const float[3]){(float)i * 2 - 2, 0, 0}, (float)i, (const float[3]){1, i == 1 ? 0.5f : 1, i == 2 ? 1.6f : 1}), .pose = &pose, .flags = NO_SHADOW_3D, .id = 1});
+    shoot(&list, 1, true);
+    int wrong = 0, seen = 0;
+    float worst = 0;
+    for (uint32_t y = 2; y < H - 2; y += 3) for (uint32_t x = 2; x < W - 2; x += 3) {
+        float from[3], way[3], light[3], want[3];
+        Hit3D hit, around[4];
+        camera3d_ray(&list.camera, (float)x + 0.5f, (float)y + 0.5f, (float)W, (float)H, from, way);
+        if (!list3d_hit(&list, from, way, &hit)) continue;
+        bool edge = false;
+        for (int k = 0; k < 4; k++) {
+            camera3d_ray(&list.camera, (float)x + (k & 1 ? 1.5f : -0.5f), (float)y + (k & 2 ? 1.5f : -0.5f), (float)W, (float)H, from, way);
+            edge |= !list3d_hit(&list, from, way, &around[k]) || dot3(around[k].normal, hit.normal) < 0.999f;
+        }
+        if (edge) continue;
+        light_reference(&list.look, NULL, 0, hit.at, hit.normal, 1, light);
+        screen_reference(light, 1, want);
+        const float d = worst_channel(pixel(x, y), want);
+        worst = max3f(worst, d);
+        seen++, wrong += d > 3;
+    }
+    printf("  %d pixels, the largest difference to the formula is %.2f of 255\n", seen, (double)worst);
+    CHECK(seen > 2000 && wrong == 0);               // normals have 8 bits per part
+    close_all();
+}
+
+// ---- sprites, order, marks, lines ----
+TEST(draw3d_gpu_sprite_rectangle) {
+    if (!on_gpu()) return;
+    const uint8_t two[2 * 2 * 4] = {255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255};
+    const Handle image = draw3d_image(two, 2, 2, IMAGE_NEAREST);
+    for (int round = 0; round < 6; round++) {
+        plain_look(&list);
+        list.camera = (Camera3D){.at = {0, 0, 0}, .distance = 8, .turn = (float)round, .tilt = 0.25f * (float)round, .angle = round == 5 ? 0 : 0.6f, .height = 9};
+        const Axes3D a = camera_axes(&list.camera);
+        const Sprite3D s = {.image = image, .at = {0.7f, 0, -0.4f}, .width = 1.3f, .height = 2.1f, .flags = UNLIT_3D};
+        add3d_sprite(&list, &s);
+        shoot(&list, 1, true);
+        // It is parallel to the screen: its foot gives the place, its distance the size, and nothing else matters.
+        const float d[3] = {s.at[0] - a.eye[0], s.at[1] - a.eye[1], s.at[2] - a.eye[2]};
+        const float per_metre = (float)H / 2 / (a.tan_half > 0 ? dot3(d, a.forward) * a.tan_half : list.camera.height / 2);
+        const float middle = (float)W / 2 + dot3(d, a.right) * per_metre, low = (float)H / 2 - dot3(d, a.up) * per_metre;
+        const float want[4] = {middle - 0.65f * per_metre, low - 2.1f * per_metre, middle + 0.65f * per_metre, low};
+        uint32_t box[4] = {W, H, 0, 0};
+        for (uint32_t y = 0; y < H; y++) for (uint32_t x = 0; x < W; x++) {
+            const uint8_t *p = pixel(x, y);
+            if (p[0] + p[1] + p[2] < 60) continue;
+            box[0] = x < box[0] ? x : box[0], box[1] = y < box[1] ? y : box[1], box[2] = x + 1 > box[2] ? x + 1 : box[2], box[3] = y + 1 > box[3] ? y + 1 : box[3];
+        }
+        for (int i = 0; i < 4; i++) {
+            CHECK(fabsf((float)box[i] - want[i]) <= 1);
+            if (fabsf((float)box[i] - want[i]) > 1) printf("  round %d, side %d: %u, not %.1f\n", round, i, box[i], (double)want[i]);
+        }
+        const uint32_t x0 = (uint32_t)(want[0] + 4), x1 = (uint32_t)(want[2] - 4), y0 = (uint32_t)(want[1] + 4), y1 = (uint32_t)(want[3] - 4);
+        CHECK(pixel(x0, y0)[0] > 200 && pixel(x0, y0)[1] < 60 && pixel(x1, y0)[1] > 200 && pixel(x0, y1)[2] > 200 && pixel(x1, y1)[0] > 200);
+    }
+    // Lying, with the top towards -z, seen from above. Mirrored, left and right change places.
+    plain_look(&list);
+    add3d_sprite(&list, &(Sprite3D){.image = image, .width = 2, .height = 2, .flags = UNLIT_3D | LYING_3D});
+    shoot(&list, 1, true);
+    CHECK(pixel(300, 200)[0] > 200 && pixel(300, 200)[1] < 60 && pixel(340, 200)[1] > 200 && pixel(300, 300)[2] > 200);
+    plain_look(&list);
+    add3d_sprite(&list, &(Sprite3D){.image = image, .width = 2, .height = 2, .flags = UNLIT_3D | LYING_3D | MIRROR_3D});
+    shoot(&list, 1, true);
+    CHECK(pixel(300, 200)[1] > 200 && pixel(340, 200)[0] > 200 && pixel(340, 200)[1] < 60);
+    close_all();
+}
+
+static void over(float under[3], uint32_t color, float alpha) {
+    float light[3];
+    light3d(color, 1, light);
+    for (int i = 0; i < 3; i++) under[i] += (light[i] - under[i]) * alpha;
+}
+
+TEST(draw3d_gpu_blends_from_far_to_near) {
+    if (!on_gpu()) return;
+    const uint8_t half[4] = {255, 255, 255, 128};
+    const Handle image = draw3d_image(half, 1, 1, 0);
+    for (int swap = 0; swap < 2; swap++) {
+        plain_look(&list);
+        list.camera = (Camera3D){.at = {0, 0.5f, 0}, .distance = 6, .angle = 0.3f};
+        for (int k = 0; k < 4; k++) switch (swap ? 3 - k : k) {        // whatever the order of adding
+        case 0: add3d_model(&list, &(Model3D){.model = MODEL_BOX, .place = place3d((const float[3]){0, -5, -4}, 0, (const float[3]){20, 20, 1}), .tint = 0xFF804020, .flags = UNLIT_3D}); break;
+        case 1: add3d_model(&list, &(Model3D){.model = MODEL_BOX, .place = place3d((const float[3]){0, -1, -2}, 0, (const float[3]){3, 3, 1}), .tint = 0xFF2080F0, .fade = 0.6f, .flags = UNLIT_3D}); break;
+        case 2: add3d_sprite(&list, &(Sprite3D){.image = image, .at = {0, -1, 0}, .width = 3, .height = 3, .tint = 0xFF40F040, .flags = UNLIT_3D}); break;
+        default: add3d_spark(&list, &(Spark3D){.at = {0, 0.5f, 2}, .size = 1, .color = 0x80FFFFFF, .cover = 1}); break;
+        }
+        shoot(&list, 1, true);
+        float light[3], want[3];
+        light3d(0xFF804020, 1, light);
+        over(light, 0xFF2080F0, 0.4f);              // only the front of the box: its back does not show through
+        over(light, 0xFF40F040, 128.0f / 255);
+        screen_reference(light, 1, want);
+        CHECK(worst_channel(pixel(W / 2 + 250, H / 2), want) <= 2);
+        over(light, 0xFFFFFFFF, 128.0f / 255);      // the middle of the spark
+        screen_reference(light, 1, want);
+        CHECK(worst_channel(pixel(W / 2, H / 2), want) <= 2.5f);
+    }
+    plain_look(&list);                              // light is added, and a flash covers
+    ground(&list, 0xFF404040, UNLIT_3D);
+    add3d_spark(&list, &(Spark3D){.at = {0, 0.5f, 0}, .size = 1, .color = 0xFF2040A0, .glow = 0.5f});
+    add3d_model(&list, &(Model3D){.model = MODEL_BOX, .place = place3d((const float[3]){1.2f, 0, 0}, 0, (const float[3]){0.6f, 0.6f, 0.6f}), .tint = 0xFF000001, .flash = 0x80FFFFFF, .flags = UNLIT_3D});
+    shoot(&list, 1, true);
+    float light[3], more[3], want[3], px, py;
+    light3d(0xFF404040, 1, light), light3d(0xFF2040A0, 0.5f, more);
+    for (int i = 0; i < 3; i++) light[i] += more[i];
+    screen_reference(light, 1, want);
+    CHECK(worst_channel(pixel(W / 2, H / 2), want) <= 2);
+    camera3d_pixel(&list.camera, (const float[3]){1.2f, 0.6f, 0}, (float)W, (float)H, &px, &py);
+    for (int i = 0; i < 3; i++) light[i] = 128.0f / 255;
+    screen_reference(light, 1, want);
+    CHECK(worst_channel(pixel((uint32_t)px, (uint32_t)py), want) <= 2);
+    close_all();
+}
+
+TEST(draw3d_gpu_marks_and_lines) {
+    if (!on_gpu()) return;
+    plain_look(&list);
+    const Mark3D ring = {.kind = MARK_RING, .radius = 1, .width = 0.2f, .color = 0xFFFFFFFF}, arc = {.kind = MARK_ARC, .at = {0, 0, 0}, .radius = 0.7f, .width = 0.02f, .turn = 1.57079633f, .open = 1, .fill = 0.5f, .color = 0xFF0000FF};
+    add3d_mark(&list, &ring), add3d_mark(&list, &arc);
+    shoot(&list, 1, true);
+    const float per_metre = (float)H / 2 / (5 * eng_sinf(0.3f) / eng_cosf(0.3f)), cx = (float)W / 2, cy = (float)H / 2;
+#define SEEN(x, z) pixel((uint32_t)(cx + (x) * per_metre), (uint32_t)(cy + (z) * per_metre))       /* metres on the ground, seen from above */
+    CHECK(SEEN(0.9f, 0)[1] > 200 && SEEN(0, -0.9f)[1] > 200 && SEEN(0.75f, 0)[1] < 5 && SEEN(1.05f, 0)[1] < 5);
+    CHECK(SEEN(0.2f, 0)[0] > SEEN(0.5f, 0)[0] + 20 && SEEN(0.5f, 0)[0] > 40);                       // filled to a half
+    CHECK(SEEN(-0.3f, 0)[0] < 5 && SEEN(0, 0.4f)[0] < 5);                                          // it opens to +x only
+    CHECK(SEEN(0.4f * eng_cosf(0.45f), 0.4f * eng_sinf(0.45f))[0] > 40 && SEEN(0.4f * eng_cosf(0.55f), 0.4f * eng_sinf(0.55f))[0] < 5);    // half of 1 to each side
+
+    // Lines keep their colour under fog, exposure and glow, are as wide as they say, and hide behind things unless they are on top.
+    plain_look(&list);
+    list.look = look3d_default();
+    list.look.exposure = 3, list.look.fog_from = 0, list.look.fog_to = 2;
+    list.camera = (Camera3D){.at = {0, 0.5f, 0}, .distance = 6, .angle = 0.3f};
+    add3d_model(&list, &(Model3D){.model = MODEL_BOX, .place = place3d((const float[3]){0, 0, 0}, 0, NULL)});
+    add3d_line(&list, (const float[3]){-1, 0.7f, -1}, (const float[3]){1, 0.7f, -1}, 0xFF20C040, 3, false);
+    add3d_line(&list, (const float[3]){-1, 0.3f, -1}, (const float[3]){1, 0.3f, -1}, 0xFFC04020, 5, true);
+    add3d_line(&list, (const float[3]){0, 0.5f, 0.6f}, (const float[3]){0, 0.5f, 40}, 0xFFFFFFFF, 3, true);       // through the eye and behind it
+    for (int scale = 1; scale <= 2; scale++) {
+        shoot(&list, (float)scale / 2, false);
+        int wide = 0, hidden = 0, top = 0;
+        float px, py;
+        camera3d_pixel(&list.camera, (const float[3]){0.8f, 0.7f, -1}, (float)W, (float)H, &px, &py);
+        for (int y = -8; y <= 8; y++) wide += memcmp(pixel((uint32_t)px, (uint32_t)((int)py + y)), (const uint8_t[3]){0x40, 0xC0, 0x20}, 3) == 0;
+        for (int y = -8; y <= 8; y++) hidden += memcmp(pixel(W / 2 + 30, (uint32_t)((int)py + y)), (const uint8_t[3]){0x40, 0xC0, 0x20}, 3) == 0;
+        camera3d_pixel(&list.camera, (const float[3]){0, 0.3f, -1}, (float)W, (float)H, &px, &py);
+        for (int y = -8; y <= 8; y++) top += memcmp(pixel(W / 2 + 30, (uint32_t)((int)py + y)), (const uint8_t[3]){0x20, 0x40, 0xC0}, 3) == 0;
+        CHECK(wide >= 2 && wide <= 3 && hidden == 0 && top >= 4 && top <= 5);
+    }
+    close_all();
+}
+
+// ---- pictures of any size ----
+TEST(draw3d_gpu_views_do_not_disturb_each_other) {
+    if (!on_gpu()) return;
+    const Handle hero = figure_load(&HERO_OUTFIT);
+    Pcg32 r;
+    pcg32_seed(&r, 9, 3);
+    const uint8_t white[4] = {255, 255, 255, 255};
+    const Handle image = draw3d_image(white, 1, 1, 0);
+    for (int k = 0; k < 2; k++) {
+        List3D *l = k ? &second : &list;
+        random_room(l, &r, hero, image, 40);
+        for (uint32_t i = 0; i < l->item_count; i++) l->items[i].gpu.flags = 0;
+        add3d_lamp(l, &(Lamp3D){.at = {0, 2, 0}, .reach = 6, .light = {4, 2, 1}});
+        add3d_spark(l, &(Spark3D){.at = {0, 1, 3}, .size = 1, .color = 0xFF40A0FF, .glow = 4});
+        add3d_mark(l, &(Mark3D){.kind = MARK_DISC, .at = {2, 0, 2}, .radius = 1, .color = 0xFF40A0FF});
+        add3d_line(l, (const float[3]){-3, 0, 0}, (const float[3]){3, 1, 0}, 0xFFFFFFFF, 2, true);
+    }
+    // The second list alone, then as the second picture of a frame, smaller than the first.
+    const uint32_t w = 200, h = 151;
+    uint8_t *alone = malloc(PIXELS);
+    CHECK(gpu_begin(NULL, NULL));
+    draw3d_upload(&(View3D){.list = &second, .target = target2, .w = w, .h = h}, 1);
+    draw3d_draw(0);
+    gpu_end();
+    CHECK(gpu_readback(target2, alone, PIXELS));
+    const View3D both[2] = {{.list = &list, .target = target, .w = W, .h = H}, {.list = &second, .target = target2, .w = w, .h = h}};
+    CHECK(gpu_begin(NULL, NULL));
+    draw3d_upload(both, 2);
+    draw3d_draw(0);
+    draw3d_draw(1);
+    gpu_end();
+    CHECK(gpu_readback(target2, pixels, PIXELS));
+    int different = 0, drawn = 0;
+    for (size_t i = 0; i < PIXELS; i++) different += pixels[i] != alone[i];
+    for (uint32_t y = 0; y < H; y++) for (uint32_t x = 0; x < W; x++) {
+        if (x < w && y < h) drawn += pixel(x, y)[0] > 60;
+        else if (pixel(x, y)[0] || pixel(x, y)[1] || pixel(x, y)[2]) different++;         // the rest of the target is black
+    }
+    CHECK_EQ(different, 0);
+    CHECK(drawn > 1000);
+
+    // Other scales show the same picture, only coarser or finer. One that does not fit becomes coarser, not cut off.
+    shoot(&list, 1, false);
+    memcpy(alone, pixels, PIXELS);
+    static const float SCALES[] = {0.5f, 0.77f, 2};
+    for (int s = 0; s < 3; s++) {
+        shoot(&list, SCALES[s], false);
+        double sum = 0;
+        for (size_t i = 0; i < PIXELS; i++) sum += fabs((double)pixels[i] - alone[i]);
+        const double mean = sum / (double)PIXELS;
+        printf("  scale %.2f: %.2f of 255 away from scale 1 on average\n", (double)SCALES[s], mean);
+        CHECK(mean < 3.5);
+    }
+    // After draw3d_resize a picture that is smaller than the textures is still the same.
+    draw3d_resize(1300, 700);
+    shoot(&list, 1, false);
+    int far = 0;
+    for (size_t i = 0; i < PIXELS; i++) far += abs((int)pixels[i] - (int)alone[i]) > 2;
+    CHECK(far < 400);                               // glow and smoothing read between texels at other places in the texture
+    free(alone);
+    close_all();
+}
+
+// Smoothing must bring edges closer to what 64 rays per pixel see, and leave everything else alone.
+TEST(draw3d_gpu_smooths_edges) {
+    if (!on_gpu()) return;
+    plain_look(&list);
+    list.camera = (Camera3D){.at = {0, 0.5f, 0}, .distance = 6, .angle = 0.4f};
+    const float s = eng_sinf(0.15f), c = eng_cosf(0.15f);       // leaning by 9 degrees: each step of the stairs is 6 or 7 pixels long
+    add3d_model(&list, &(Model3D){.model = MODEL_BOX, .place = {{c, -s, 0, 0, s, c, 0, 0, 0, 0, 1, 0}}, .flags = UNLIT_3D});
+    float *cover = calloc(W * H, sizeof *cover), error[2] = {0, 0};
+    for (int y = 100; y < 420; y++) for (int x = 100; x < 540; x++) {
+        float from[3], way[3];
+        Hit3D hit;
+        int inside = 0;
+        for (int k = 0; k < 4; k++) {               // the corners first: most pixels are all in or all out
+            camera3d_ray(&list.camera, (float)x + (float)(k & 1), (float)y + (float)(k >> 1), W, H, from, way);
+            inside += list3d_hit(&list, from, way, &hit);
+        }
+        if (inside > 0 && inside < 4) {
+            inside = 0;
+            for (int k = 0; k < 64; k++) {
+                camera3d_ray(&list.camera, (float)x + ((float)(k % 8) + 0.5f) / 8, (float)y + ((float)(k / 8) + 0.5f) / 8, W, H, from, way);
+                inside += list3d_hit(&list, from, way, &hit);
+            }
+            cover[y * W + x] = (float)inside / 64;
+        } else {
+            cover[y * W + x] = inside ? 1 : 0;
+        }
+    }
+    float want[3];                                  // white, after the tone curve
+    screen_reference((const float[3]){1, 1, 1}, 1, want);
+    const float white = powf((want[1] / 255 + 0.055f) / 1.055f, 2.4f);
+    int changed = 0;
+    for (int smoothed = 0; smoothed < 2; smoothed++) {
+        shoot(&list, 1, !smoothed);
+        for (int y = 101; y < 419; y++) for (int x = 101; x < 539; x++) {
+            const float got = (float)pixel((uint32_t)x, (uint32_t)y)[1] / 255, light = got <= 0.04045f ? got / 12.92f : powf((got + 0.055f) / 1.055f, 2.4f);
+            float low = 1, high = 0;
+            for (int k = 0; k < 9; k++) low = min3f(low, cover[(y + k / 3 - 1) * W + x + k % 3 - 1]), high = max3f(high, cover[(y + k / 3 - 1) * W + x + k % 3 - 1]);
+            if (low < high) error[smoothed] += fabsf(light / white - cover[y * W + x]);
+            else changed += smoothed && fabsf(light / white - low) > 0.02f;
+        }
+    }
+    printf("  the sum of errors along the edges falls from %.0f to %.0f, %d pixels elsewhere changed\n", (double)error[0], (double)error[1], changed);
+    CHECK(error[1] < error[0] * 0.5f && changed == 0);
+    free(cover);
+    close_all();
+}
+
+TEST(draw3d_gpu_images_on_models) {
+    if (!on_gpu()) return;
+    uint8_t texels[4 * 4 * 4];
+    for (int i = 0; i < 16; i++) texels[i * 4] = (uint8_t)(i * 16), texels[i * 4 + 1] = (uint8_t)(255 - i * 16), texels[i * 4 + 2] = 90, texels[i * 4 + 3] = i % 5 == 0 ? 0 : 255;
+    for (int cutout = 0; cutout < 2; cutout++) {
+        Maker *m = maker_new();
+        maker_part(m, "sheet", maker_image(m, texels, 4, 4), (cutout ? MODEL_CUTOUT : 0) | MODEL_UNLIT, 0, 0, 0);
+        maker_face(m, (const float[3]){-1, 0, 1}, (const float[3]){1, 0, 1}, (const float[3]){1, 0, -1}, (const float[3]){-1, 0, -1});
+        const Handle sheet = maker_load(m);
+        plain_look(&list);
+        ground(&list, 0xFFFFFFFF, UNLIT_3D);
+        add3d_model(&list, &(Model3D){.model = sheet, .place = place3d((const float[3]){0, 0.01f, 0}, 0, NULL)});
+        shoot(&list, 1, true);
+        float worst = 0;
+        for (int i = 0; i < 16; i++) {              // the middle of each texel, where the filter changes nothing
+            float px, py, light[3], want[3];
+            camera3d_pixel(&list.camera, (const float[3]){(float)(i % 4) * 0.5f - 0.75f, 0.01f, (float)(i / 4) * 0.5f - 0.75f}, (float)W, (float)H, &px, &py);
+            const bool hole = cutout && texels[i * 4 + 3] == 0;
+            light3d(hole ? 0xFFFFFFFF : 0xFF000000u | texels[i * 4] | (uint32_t)texels[i * 4 + 1] << 8 | (uint32_t)texels[i * 4 + 2] << 16, 1, light);
+            screen_reference(light, 1, want);
+            worst = max3f(worst, worst_channel(pixel((uint32_t)px, (uint32_t)py), want));
+        }
+        printf("  %s: the largest difference is %.2f of 255\n", cutout ? "cut out" : "solid", (double)worst);
+        CHECK(worst <= 4);                          // a pixel is not exactly on the middle
+    }
+    close_all();
+}
+
+// ---- numbers that are none, and too much light ----
+TEST(draw3d_lists_refuse_what_is_no_number) {
+    CHECK(open_with(GPU_NULL, &SMALL));
+    const uint8_t white[4] = {255, 255, 255, 255};
+    const Handle hero = figure_load(&HERO_OUTFIT), image = draw3d_image(white, 1, 1, 0);
+    const Place3D here = place3d((const float[3]){0, 0, 0}, 0, NULL);
+    static const float BAD[3] = {NAN, INFINITY, -2e6f};
+    uint32_t tried = 0;
+    for (int b = 0; b < 3; b++) {
+        const float bad = BAD[b];
+        Model3D m = {.model = MODEL_BOX, .place = here};
+        m.place.m[6] = bad, CHECK(!add3d_model(&list, &m)), tried++;
+        m = (Model3D){.model = MODEL_BOX, .place = here, .fade = bad}, CHECK(!add3d_model(&list, &m)), tried++;
+        Pose3D pose;
+        pose3d_sample(hero, 0, 0, true, &pose);
+        pose.joints[FIGURE_JOINTS - 1].scale = bad;
+        m = (Model3D){.model = hero, .place = here, .pose = &pose}, CHECK(!add3d_model(&list, &m)), tried++;
+        for (int k = 0; k < 11; k++) {
+            float v[11] = {0, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0};
+            v[k] = bad;
+            CHECK(!add3d_sprite(&list, &(Sprite3D){.image = image, .at = {v[0], v[1], v[2]}, .width = v[3], .height = v[4], .part = {v[5], v[6], v[7], v[8]}, .turn = v[9], .fade = v[10]})), tried++;
+            CHECK(k > 8 || !add3d_spark(&list, &(Spark3D){.at = {v[0], v[1], v[2]}, .size = v[3], .tail = {v[4], v[5], v[6]}, .glow = v[7], .cover = v[8]})), tried += k <= 8;
+            CHECK(k > 6 || !add3d_lamp(&list, &(Lamp3D){.at = {v[0], v[1], v[2]}, .reach = v[3], .light = {v[4], v[5], v[6]}})), tried += k <= 6;
+            CHECK(k > 6 || !add3d_line(&list, (const float[3]){v[0], v[1], v[2]}, (const float[3]){v[3], v[4], v[5]}, 0, v[6], false)), tried += k <= 6;
+        }
+        for (int k = 0; k < 12; k++) {
+            float v[12] = {0};
+            v[k] = bad;
+            CHECK(!add3d_mark(&list, &(Mark3D){.at = {v[0], v[1], v[2]}, .to = {v[3], v[4], v[5]}, .radius = v[6], .width = v[7], .turn = v[8], .open = v[9], .fill = v[10], .glow = v[11]})), tried++;
+        }
+    }
+    CHECK(!add3d_model(&list, &(Model3D){.model = MODEL_BOX})), tried++;               // a place that was forgotten
+    CHECK_EQ(list.refused, tried);
+    CHECK_EQ(list.item_count + list.spark_count + list.lamp_count + list.line_count + list.mark_count, 0);
+    close_all();
+}
+
+// A lit scene with glow, and one thing more in its middle. Returns the darkest green in the outer third, and how many pixels there differ from `before`.
+static int border_changes(const uint8_t *before, int *darkest) {
+    int changed = 0;
+    *darkest = 255;
+    for (uint32_t y = 0; y < H; y += 3) for (uint32_t x = 0; x < W; x += 3) {
+        if (x > W / 6 && x < W * 5 / 6 && y > H / 6 && y < H * 5 / 6) continue;
+        const int now = pixel(x, y)[1];
+        *darkest = now < *darkest ? now : *darkest;
+        changed += abs(now - (int)before[(y * W + x) * 4 + 1]) > 6;
+    }
+    return changed;
+}
+
+TEST(draw3d_gpu_bad_numbers_stay_where_they_are) {
+    if (!on_gpu()) return;
+    Maker *m = maker_new();                         // corners whose normal is 0 0 0
+    maker_part(m, "none", -1, 0, 0, 0, 0);
+    maker_box(m, 0, 0, 0, 1, 1, 1, 0);
+    for (uint32_t i = 0; i < m->vn; i++) memset(m->v[i].normal, 0, 4);
+    const Handle no_normals = maker_load(m), hero = figure_load(&HERO_OUTFIT);
+    Handle glowing[2];
+    for (int i = 0; i < 2; i++) {
+        m = maker_new();
+        const float glow = i ? 900000.0f : MOST_LIGHT_3D;
+        maker_part(m, "glow", -1, 0, glow, glow, glow);
+        maker_box(m, 0, 0, 0, 0.3f, 0.3f, 0.3f, 0);
+        glowing[i] = maker_load(m);
+    }
+    uint8_t *empty = malloc(PIXELS), *most = malloc(PIXELS);
+    for (int what = -1; what < 10; what++) {
+        plain_look(&list);
+        list.look = look3d_default();
+        list.look.fog_to = 0, list.look.vignette = 0;
+        ground(&list, 0xFF8090A0, 0);
+        const Place3D here = place3d((const float[3]){0, 0, 0}, 0, NULL), flat = place3d((const float[3]){0, 0.5f, 0}, 0, (const float[3]){1, 0, 1});
+        Pose3D pose;
+        pose3d_sample(hero, 0, 0, true, &pose);
+        pose.joints[HEAD].scale = 0;                // the usual way to hide a part
+        switch (what) {
+        case 0: add3d_model(&list, &(Model3D){.model = no_normals, .place = here, .flags = FIGURE_3D}); break;
+        case 1: add3d_model(&list, &(Model3D){.model = hero, .place = here, .pose = &pose, .flags = FIGURE_3D}); break;
+        case 2: add3d_model(&list, &(Model3D){.model = MODEL_SPHERE, .place = flat, .flags = FIGURE_3D}); break;
+        case 3: case 4: add3d_model(&list, &(Model3D){.model = glowing[what - 3], .place = here}); break;
+        case 5: case 6: add3d_spark(&list, &(Spark3D){.at = {0, 0.5f, 0}, .size = 0.4f, .color = 0xFFFFFFFF, .glow = what == 5 ? MOST_LIGHT_3D : 900000}); break;
+        case 7: case 8: add3d_mark(&list, &(Mark3D){.radius = 0.2f, .width = 0.1f, .color = 0xFFFFFFFF, .glow = what == 7 ? MOST_LIGHT_3D : 900000}); break;
+        case 9: list.look.sun[1] = NAN, list.look.fog[0] = INFINITY, list.look.exposure = NAN; break;
+        default: break;
+        }
+        CHECK_EQ(list.refused, 0);
+        shoot(&list, 1, false);
+        if (what < 0) memcpy(empty, pixels, PIXELS);
+        int darkest;
+        const int changed = border_changes(empty, &darkest);
+        if (changed || darkest < 60) printf("  case %d: %d border pixels changed, the darkest is %d\n", what, changed, darkest);
+        CHECK(changed == 0 && darkest >= 60);
+        if (what == 0 || what == 2) CHECK(pixel(W / 2, H / 2)[1] > 100);      // the thing itself is lit as if it lay on the ground, and not black
+        // Light ends at one brightness: more of it is the same picture, to the byte.
+        if (what == 3 || what == 5 || what == 7) memcpy(most, pixels, PIXELS);
+        if (what == 4 || what == 6 || what == 8) CHECK(memcmp(most, pixels, PIXELS) == 0);
+    }
+    // All sparks at once on one spot are more than 16 bits hold. That is a white spot, not a black picture.
+    plain_look(&list);
+    list.look = look3d_default();
+    list.look.fog_to = 0, list.look.vignette = 0;
+    ground(&list, 0xFF8090A0, 0);
+    for (int i = 0; i < SPARKS_3D; i++) add3d_spark(&list, &(Spark3D){.at = {0, 0.5f, 0}, .size = 0.4f, .color = 0xFFFFFFFF, .glow = 900000});
+    shoot(&list, 1, false);
+    int darkest;
+    border_changes(empty, &darkest);
+    CHECK(darkest >= 60 && pixel(W / 2, H / 2)[0] > 240 && pixel(W / 2, H / 2)[2] > 240);
+    free(empty), free(most);
+    close_all();
+}
+
+// ---- memory that runs out ----
+TEST(draw3d_gpu_keeps_the_old_without_memory) {
+    if (!on_gpu()) return;
+    uint8_t *red = malloc(64 * 64 * 4), *large = calloc(1, 512 * 512 * 4);
+    for (int i = 0; i < 64 * 64; i++) memcpy(red + i * 4, (const uint8_t[4]){255, 0, 0, 255}, 4);
+    Handle model = 0;
+    uint8_t *big = NULL;
+    size_t big_bytes = 0;
+    for (int k = 0; k < 2; k++) {                   // the second has an image that fits and one that does not
+        Maker *m = maker_new();
+        maker_part(m, "sheet", maker_image(m, red, 64, 64), MODEL_UNLIT, 0, 0, 0);
+        maker_face(m, (const float[3]){-1, 0, 1}, (const float[3]){1, 0, 1}, (const float[3]){1, 0, -1}, (const float[3]){-1, 0, -1});
+        if (k) {
+            maker_part(m, "large", maker_image(m, large, 512, 512), MODEL_UNLIT, 0, 0, 0);
+            maker_face(m, (const float[3]){-1, 1, 1}, (const float[3]){1, 1, 1}, (const float[3]){1, 1, -1}, (const float[3]){-1, 1, -1});
+            big_bytes = maker_blob(m, &big);
+            free(m);
+        } else {
+            model = maker_load(m);
+        }
+    }
+    const Handle image = draw3d_image(red, 64, 64, 0);
+    CHECK(model && image && big);
+    const Use3D before = draw3d_use();
+    gpu_memory_limit(1);                            // full: whatever is larger than before is refused
+    CHECK(!draw3d_model_replace(model, big, big_bytes) && strstr(draw3d_error(), "memory"));
+    CHECK(!draw3d_model(big, big_bytes) && !draw3d_image(large, 512, 512, 0) && !draw3d_image_replace(image, large, 512, 512, 0));
+    CHECK(!draw3d_resize(SMALL.w * 2, SMALL.h * 2));
+    const Use3D after = draw3d_use();
+    CHECK(after.images == before.images && after.image_bytes == before.image_bytes && after.models == before.models && after.vertices == before.vertices);
+    CHECK_EQ(after.refused, before.refused + 4);
+    for (int k = 0; k < 2; k++) {                   // both are what they were, and the picture is whole
+        plain_look(&list);
+        if (k) add3d_sprite(&list, &(Sprite3D){.image = image, .width = 2, .height = 2, .flags = UNLIT_3D | LYING_3D});
+        else add3d_model(&list, &(Model3D){.model = model, .place = place3d((const float[3]){0, 0, 0}, 0, NULL)});
+        shoot(&list, 1, true);
+        CHECK(pixel(W / 2, H / 2)[0] > 200 && pixel(W / 2, H / 2)[1] < 60);
+    }
+    gpu_memory_limit(0);
+    CHECK(draw3d_model_replace(model, big, big_bytes) && draw3d_resize(SMALL.w + 10, SMALL.h));
+    CHECK_EQ(draw3d_use().images, 3);
+    free(red), free(large), free(big);
+    close_all();
+}
+
+// ---- what stayed green without the feature ----
+TEST(draw3d_gpu_rim_and_glow) {
+    if (!on_gpu()) return;
+    Maker *m = maker_new();
+    maker_part(m, "glow", -1, 0, 0.30f, 0.12f, 0.05f);
+    maker_paint(m, 0xFF406080);
+    maker_face(m, (const float[3]){-9, 0, 9}, (const float[3]){9, 0, 9}, (const float[3]){9, 0, -9}, (const float[3]){-9, 0, -9});
+    const uint32_t paint = m->v[0].color;
+    const Handle sheet = maker_load(m);
+    float worst = 0, least = 1;
+    for (int figure = 0; figure < 2; figure++) {
+        plain_look(&list);
+        list.look = (Look3D){.sun_way = {0.2f, -1, 0.1f}, .sun = {0.3f, 0.25f, 0.2f}, .sky = {0.10f, 0.15f, 0.25f}, .edge = 0.3f, .rim = 0.8f, .exposure = 1};
+        list.camera = (Camera3D){.distance = 6, .tilt = 0.3f, .angle = 0.4f};       // so low that the edge of a figure would be as slanted
+        add3d_model(&list, &(Model3D){.model = sheet, .place = place3d((const float[3]){0, 0, 0}, 0, NULL), .flags = NO_SHADOW_3D | (figure ? FIGURE_3D : 0)});
+        shoot(&list, 1, true);
+        for (uint32_t y = H / 2; y < H; y += 30) for (uint32_t x = 20; x < W; x += 100) {
+            float from[3], way[3], light[3], color[3], want[3];
+            camera3d_ray(&list.camera, (float)x + 0.5f, (float)y + 0.5f, W, H, from, way);
+            const float rim = figure ? 0.8f * smooth(0.35f, 1, 1 + way[1]) : 0;      // the normal is up: n.v is -way.y
+            light_reference(&list.look, NULL, 0, from, (const float[3]){0, 1, 0}, 1, light);
+            for (int i = 0; i < 3; i++) {
+                color[i] = (float)(paint >> (8 * i) & 255) / 255;
+                light[i] = light[i] * color[i] + rim * (list.look.sky[i] + list.look.sun[i] * 0.5f) + (const float[3]){0.30f, 0.12f, 0.05f}[i];
+            }
+            screen_reference(light, 1, want);
+            worst = max3f(worst, worst_channel(pixel(x, y), want));
+            if (figure) least = min3f(least, rim);
+        }
+    }
+    printf("  the largest difference to the formula is %.2f of 255, the weakest rim is %.2f\n", (double)worst, (double)least);
+    CHECK(worst <= 1.8f && least > 0.1f);
+    close_all();
+}
+
+TEST(draw3d_gpu_sprites_in_light_and_shadow) {
+    if (!on_gpu()) return;
+    uint8_t texels[8 * 8 * 4];                      // white, with a hole in the upper half
+    for (int i = 0; i < 64; i++) memset(&texels[i * 4], i / 8 < 4 && i % 8 >= 2 && i % 8 < 6 ? 0 : 255, 4);
+    const Handle image = draw3d_image(texels, 8, 8, IMAGE_NEAREST);
+    float worst = 0;
+    int seen = 0;
+    for (int turn = 0; turn < 3; turn++) {
+        plain_look(&list);
+        list.look = (Look3D){.sun_way = {-0.7f, -0.8f, -0.5f}, .sun = {0.5f, 0.45f, 0.4f}, .sky = {0.1f, 0.12f, 0.2f}, .ground = {0.08f, 0.04f, 0.02f}, .edge = 0.4f, .exposure = 1};
+        list.camera = (Camera3D){.at = {0, 0.6f, 0}, .distance = 7, .turn = (float)turn - 1, .tilt = 0.5f, .angle = 0.6f};
+        add3d_lamp(&list, &(Lamp3D){.at = {-1.5f, 1, 1}, .reach = 5, .light = {0.4f, 0.5f, 0.9f}});
+        ground(&list, 0xFFFFFFFF, 0);
+        add3d_sprite(&list, &(Sprite3D){.image = image, .width = 2, .height = 2});
+        shoot(&list, 1, true);
+        const Axes3D a = camera_axes(&list.camera);
+        for (int k = 0; k < 40; k++) {              // on the sprite: an upright, slightly round thing, and its own shadow does not touch it
+            const float across = -0.9f + 0.2f * (float)(k % 10), up = 0.12f + 0.2f * (float)(k / 10);
+            if (up > 0.45f && fabsf(across) < 0.6f) continue;
+            float at[3], p[3], n[3], light[3], want[3], px, py;
+            for (int i = 0; i < 3; i++) at[i] = a.right[i] * across + a.up[i] * up * 2, p[i] = a.right[i] * across + (i == 1 ? up * 2 : 0);
+            camera3d_pixel(&list.camera, at, W, H, &px, &py);
+            float ahead[3] = {-a.forward[0], 0, -a.forward[2]};
+            unit3(ahead);
+            for (int i = 0; i < 3; i++) n[i] = a.right[i] * across * 0.6f + ahead[i] * 0.7f + (i == 1 ? 0.5f : 0);
+            unit3(n);
+            light_reference(&list.look, list.lamps, 1, p, n, 1, light);
+            screen_reference(light, 1, want);
+            worst = max3f(worst, worst_channel(pixel((uint32_t)px, (uint32_t)py), want));
+        }
+        // On the ground: a point is dark where the way to the sun goes through the image, turned to the sun, and not through its hole.
+        float to_sun[3] = {0.7f, 0.8f, 0.5f};
+        const float side = sqrtf(to_sun[0] * to_sun[0] + to_sun[2] * to_sun[2]), s[2] = {to_sun[0] / side, to_sun[2] / side};
+        for (int k = 0; k < 400; k++) {
+            const float far = 0.1f + 0.1f * (float)(k / 20), across = -1.4f + 0.147f * (float)(k % 20), height = far * to_sun[1] / side, u = fabsf(across);
+            const float p[3] = {-s[0] * far + s[1] * across, 0, -s[1] * far - s[0] * across};
+            const float borders[5] = {fabsf(u - 1), height < 2.1f && height > 0.9f ? fabsf(u - 0.5f) : 1, fabsf(height - 2), u < 0.6f ? fabsf(height - 1) : 1, height};
+            bool near = false;
+            for (int i = 0; i < 5; i++) near |= borders[i] < 0.09f;      // the soft edge
+            float px, py, light[3], want[3], from[3], way[3];
+            Hit3D hit;
+            if (near || !camera3d_pixel(&list.camera, p, W, H, &px, &py) || px < 1 || py < 1 || px > W - 2 || py > H - 2) continue;
+            camera3d_ray(&list.camera, floorf(px) + 0.5f, floorf(py) + 0.5f, W, H, from, way);
+            if (list3d_hit(&list, from, way, &hit) && hit.sprite) continue;
+            const bool dark = u < 1 && height < 2 && !(u < 0.5f && height > 1);
+            light_reference(&list.look, list.lamps, 1, p, (const float[3]){0, 1, 0}, dark ? 0 : 1, light);
+            screen_reference(light, 1, want);
+            const float d = worst_channel(pixel((uint32_t)px, (uint32_t)py), want);
+            CHECK(d <= 4);
+            if (d > 4) printf("  turn %d, across %.2f, height %.2f, %s: %.1f away\n", turn, (double)across, (double)height, dark ? "dark" : "bright", (double)d);
+            seen += dark ? 1 : 1000;
+        }
+    }
+    printf("  on the sprite the largest difference is %.2f of 255; on the ground %d dark and %d bright points are right\n", (double)worst, seen % 1000, seen / 1000);
+    CHECK(worst <= 3 && seen % 1000 > 60 && seen / 1000 > 60);
+    close_all();
+}
+
+TEST(draw3d_gpu_holes_let_the_sun_through) {
+    if (!on_gpu()) return;
+    uint8_t texels[4 * 4 * 4];
+    for (int i = 0; i < 16; i++) memset(&texels[i * 4], i % 4 < 2 ? 0 : 255, 4);             // the left half is a hole
+    Maker *m = maker_new();
+    maker_part(m, "sheet", maker_image(m, texels, 4, 4), MODEL_CUTOUT | MODEL_TWO_SIDED, 0, 0, 0);
+    maker_face(m, (const float[3]){-1, 0, 1}, (const float[3]){1, 0, 1}, (const float[3]){1, 0, -1}, (const float[3]){-1, 0, -1});
+    const Handle sheet = maker_load(m);
+    plain_look(&list);
+    list.look.sun[0] = list.look.sun[1] = list.look.sun[2] = 0.6f;
+    list.camera = (Camera3D){.distance = 3, .tilt = 1.57079633f, .angle = 0.8f};
+    ground(&list, 0xFFFFFFFF, 0);
+    add3d_model(&list, &(Model3D){.model = sheet, .place = place3d((const float[3]){0, 4, 0}, 0, NULL)});      // above the eye: only its shadow is seen
+    shoot(&list, 1, true);
+    float px, py;
+    camera3d_pixel(&list.camera, (const float[3]){-0.5f, 0, 0}, W, H, &px, &py);
+    CHECK(pixel((uint32_t)px, (uint32_t)py)[1] > 150);
+    camera3d_pixel(&list.camera, (const float[3]){0.6f, 0, 0}, W, H, &px, &py);
+    CHECK(pixel((uint32_t)px, (uint32_t)py)[1] < 5);
+    close_all();
+}
+
+// A chessboard with far more squares than pixels is grey from afar. Without smaller levels it would be a random pattern.
+TEST(draw3d_gpu_images_from_afar) {
+    if (!on_gpu()) return;
+    enum { SIDE = 1024 };
+    uint8_t *board = malloc(SIDE * SIDE * 4);
+    for (int i = 0; i < SIDE * SIDE; i++) memset(board + i * 4, (i ^ i / SIDE) & 1 ? 255 : 0, 3), board[i * 4 + 3] = 255;
+    Maker *m = maker_new();
+    maker_part(m, "board", maker_image(m, board, SIDE, SIDE), MODEL_UNLIT, 0, 0, 0);
+    maker_face(m, (const float[3]){-1, 0, 1}, (const float[3]){1, 0, 1}, (const float[3]){1, 0, -1}, (const float[3]){-1, 0, -1});
+    const Handle sheet = maker_load(m), image = draw3d_image(board, SIDE, SIDE, 0);
+    float want[3];
+    screen_reference((const float[3]){0.5f, 0.5f, 0.5f}, 1, want);
+    for (int k = 0; k < 2; k++) {
+        plain_look(&list);
+        list.camera.distance = 13.37f;
+        if (k) add3d_sprite(&list, &(Sprite3D){.image = image, .width = 2, .height = 2, .flags = UNLIT_3D | LYING_3D});
+        else add3d_model(&list, &(Model3D){.model = sheet, .place = place3d((const float[3]){0, 0, 0}, 0.3f, NULL)});
+        shoot(&list, 1, true);
+        float worst = 0;
+        for (uint32_t y = H / 2 - 25; y < H / 2 + 25; y++) for (uint32_t x = W / 2 - 25; x < W / 2 + 25; x++) worst = max3f(worst, worst_channel(pixel(x, y), want));
+        printf("  %s: at most %.1f of 255 from grey\n", k ? "sprite" : "model", (double)worst);
+        CHECK(worst < 6);
+    }
+    free(board);
+    close_all();
+}
+
+// A model that is replaced after it was added: the matrices in the list belong to the old one.
+TEST(draw3d_replaced_models_leave_the_list) {
+    CHECK(open_with(GPU_NULL, &SMALL));
+    uint8_t *other, *figure;                        // with as many joints, so that nothing but the check can notice
+    const size_t other_bytes = figure_blob(&other, &IMP_OUTFIT), figure_bytes = figure_blob(&figure, &HERO_OUTFIT);
+    const Handle solid = draw3d_model(figure, figure_bytes), faded = draw3d_model(figure, figure_bytes);
+    const Place3D here = place3d((const float[3]){0, 0, 0}, 0, NULL);
+    Pose3D pose;
+    Hit3D hit;
+    pose3d_sample(solid, 0, 0, true, &pose);
+    for (int replaced = 0; replaced < 2; replaced++) {
+        list3d_clear(&list);
+        CHECK(add3d_model(&list, &(Model3D){.model = solid, .place = here, .pose = &pose}) && add3d_model(&list, &(Model3D){.model = faded, .place = here, .pose = &pose, .fade = 0.2f}));
+        if (replaced) CHECK(draw3d_model_replace(solid, other, other_bytes) && draw3d_model_replace(faded, other, other_bytes));
+        CHECK(list3d_hit(&list, (const float[3]){0, 0.8f, 5}, (const float[3]){0, 0, -1}, &hit) == !replaced);
+        CHECK(gpu_begin(NULL, NULL));
+        draw3d_upload(&(View3D){.list = &list, .target = target, .w = W, .h = H}, 1);
+        draw3d_draw(0);
+        gpu_end();
+        CHECK((strstr(gpu_null_log(), "draw mesh") != NULL) == !replaced);
+    }
+    free(other), free(figure);
+    close_all();
+}

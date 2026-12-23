@@ -452,6 +452,7 @@ def slice():
         shutil.rmtree(pictures)
     pictures.mkdir()
     output = run([BUILD / ("shots" + EXE), ROOT / "game", pictures], "drawing the game failed", TEST_TIMEOUT_S, validation_env())
+    output += run([BUILD / ("room_shots" + EXE), pictures], "drawing the test room failed", TEST_TIMEOUT_S, validation_env())
     if COMPLAINT.search(output):
         print(output.rstrip())
         raise Fail("Vulkan validation complained while the game was drawn")
