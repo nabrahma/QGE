@@ -210,7 +210,7 @@ def build(folder, compiler, *options):
         options += (f"-DQGE_LUA={dependency('lua').as_posix()}",)
     if (ROOT / "src/platform").exists():
         options += (f"-DQGE_SDL={sdl().as_posix()}",)
-    if (ROOT / "tools/cook").exists():
+    if folder == BUILD and (ROOT / "tools/cook").exists():  # the cook tool is built there and nowhere else
         options += (f"-DQGE_MSDFGEN={dependency('msdfgen').as_posix()}",)
     settings = json.dumps([str(ROOT), str(compiler), cmake, ninja, options])
     stamp = folder / "check-settings.json"
@@ -224,6 +224,12 @@ def build(folder, compiler, *options):
         print("  glslc not found: shaders are not built and GPU tests skip themselves")
     output = run([cmake, "--build", folder], "build failed")
     return "no work to do" not in output
+
+
+def tests(what, *arguments):
+    """Runs some of the tests in build/ and shows what they print."""
+    output = run([BUILD / ("engine_tests" + EXE), *arguments], f"{what} failed", TEST_TIMEOUT_S)
+    print("\n".join("  " + line.strip() for line in output.splitlines() if line.startswith("  ") or " passed" in line))
 
 
 def unit_tests(folder, env=None):
@@ -371,6 +377,9 @@ def full():
     if WINDOWS:
         raise Fail("full needs Linux. Run it in WSL2 or let CI run it")
     fast()
+    script()
+    cook()
+    cook_twice()
     compilers()
     sanitizers()
     text()
@@ -382,6 +391,45 @@ def bench():
     """Runs every src/*/*_bench.c. They print medians and p99, and fail above a limit of their own."""
     build(BUILD, need(CLANG_NAMES, 18))
     print(run([BUILD / ("engine_bench" + EXE)], "a benchmark is over its limit").rstrip())
+
+
+# ---- scripts and assets ---------------------------------------------------------------------------
+
+def script():
+    """The long versions of the script tests, the hidden-state test on game/, and G5: saving a file to its first tick."""
+    build(BUILD, need(CLANG_NAMES, 18))
+    tests("the script host", "--filter=script", "--script_full=1")
+
+
+def cook_tool():
+    build(BUILD, need(CLANG_NAMES, 18))
+    run([need(["cmake"]), "--build", BUILD, "--target", "cook"], "building the cook tool failed: it needs the C++ compiler that belongs to clang")
+    return BUILD / ("cook" + EXE)
+
+
+def cook():
+    """Turns assets/ into build/assets/ and loads the result."""
+    print(run([cook_tool(), ROOT / "assets", BUILD / "assets"], "cooking failed").rstrip())
+    tests("loading what was cooked", "--filter=assets_cooked", "--cooked=1")
+
+
+def cook_twice():
+    """Two clean cooks must agree in every byte. Then the cook tool's own tests, with small made-up files."""
+    program = cook_tool()
+
+    def tree(folder):
+        return {path.relative_to(folder).as_posix(): path.read_bytes() for path in sorted(folder.rglob("*")) if path.is_file()}
+
+    with tempfile.TemporaryDirectory(prefix="qge-cook-") as folder:
+        first, second = Path(folder) / "first", Path(folder) / "a longer name"
+        for output in (first, second):
+            run([program, ROOT / "assets", output], "cooking failed")
+        a, b = tree(first), tree(second)
+        different = sorted(name for name in a.keys() | b.keys() if a.get(name) != b.get(name))
+        if different or not a:
+            raise Fail(f"two cooks differ in {', '.join(different) or 'nothing, because there are no files'}")
+        print(f"  two clean cooks are equal: {len(a)} files, {sum(map(len, a.values()))} bytes")
+    print(run([sys.executable, ROOT / "tools/cook/cook_test.py", program], "the cook tests failed").rstrip())
 
 
 # ---- game rules -----------------------------------------------------------------------------------
@@ -546,9 +594,8 @@ def later(module):
 
 
 COMMANDS = {
-    "setup": setup, "fast": fast, "full": full, "selftest": selftest, "rules": rules, "text": text,
-    "script": later("M4"), "bless": bless, "bench": bench,
-    "cook": later("M8"), "cook_twice": later("M8"), "slice": later("M9"),
+    "setup": setup, "fast": fast, "full": full, "selftest": selftest, "rules": rules, "script": script, "text": text,
+    "cook": cook, "cook_twice": cook_twice, "bless": bless, "bench": bench, "slice": later("M9"),
 }
 STEPS = {"_sanitizers": sanitizers, "_images": lambda: (fast(), image_tests()), "_fuzz": lambda: (sanitizers(), fuzz_parsers())}  # single steps
 
