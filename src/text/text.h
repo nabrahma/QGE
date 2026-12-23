@@ -10,24 +10,29 @@
 
 // Pixels per em decide how a glyph is drawn: baked bitmaps below 16, MSDF to 512, curves under the lens.
 enum { TEXT_BITMAP_BELOW = 16, TEXT_MSDF_UP_TO = 512, TEXT_MAX_BYTES = 1024 };
-enum { TEXT_MAX_RUNS = 512, TEXT_MAX_GLYPHS = 32768, TEXT_CACHE_BYTES = 64 * 1024 };  // the cache: texts, their glyphs, their letters
-enum { TEXT_ARENA_BYTES = 4 << 20 };                                                  // what text_init may take
+enum { TEXT_MAX_RUNS = 4096, TEXT_MAX_GLYPHS = 131072, TEXT_CACHE_BYTES = 512 * 1024 };  // the cache: texts, their glyphs, their letters
+enum { TEXT_ARENA_BYTES = 4 << 20, TEXT_ARENA_BYTES_FONTS = 8 << 20 };                                 // what text_init may take
 typedef enum { TEXT_AUTO, TEXT_OUTLINE } TextMode;
+enum { FONT_TEXT, FONT_BOLD, FONT_CODE, FONT_ICONS, TEXT_MAX_FONTS };                  // the order in which text_init_fonts gets them; a game needs only the first
 
 typedef struct { uint16_t glyph, line; float x, y; } TextGlyph;            // pen position in document units; y is the baseline; spaces are left out
 typedef struct {
     const TextGlyph *glyphs;
     uint32_t         glyph_count, line_count;
+    uint32_t         font;
     float            size, width, height;                                  // widest line; line_count * line height
 } TextRun;
 
 // A cooked font with its BlobHeader; false if malformed, whatever the bytes. Layout and drawing never look at the blob again,
 // only the pointers from text_sources do. The blob is aligned to 4 bytes or better. Needs TEXT_ARENA_BYTES at most.
 bool           text_init(Arena *permanent, const void *font_blob, size_t bytes);
+typedef struct { const void *blob; size_t bytes; } TextFont;
+bool           text_init_fonts(Arena *permanent, const TextFont *fonts, uint32_t count);   // needs TEXT_ARENA_BYTES_FONTS
 bool           text_font_valid(const void *font_blob, size_t bytes);                  // the check alone, for the asset loader
 void           text_sources(DrawSources *out);                                        // the atlases and curves for draw2d_init; leaves the sprites alone
 // Cached by string, size and width. The top of the first line is y = 0. NULL when the text is too long or the cache is full.
 const TextRun *text_layout(const char *utf8, float size, float wrap_width);           // wrap_width 0 = one line per \n
+const TextRun *text_layout_font(uint32_t font, const char *utf8, float size, float wrap_width);   // NULL also for a font that is not there
 // (x, y) is the top left corner. A NULL run draws nothing, so the result of text_layout can be passed on unchecked.
 void           text_draw(DrawList *l, const TextRun *run, float x, float y, uint32_t color, uint16_t xform, uint16_t clip, TextMode mode);
 void           text_forget(void);                                                     // empties the cache, between frames
@@ -42,7 +47,7 @@ TextStats      text_stats(void);
 // K_BITMAP_GLYPH and K_MSDF: the instance's rectangle shows exactly the texels in `uv`, with empty texels inside the edge.
 //
 // K_OUTLINE: the rectangle is the glyph's box with a margin of 1/32 em, `param` is the size of one em in local units, and
-// uv[0] | uv[1] << 16 is the word in `bands` where the glyph's record starts; uv[2] and uv[3] are 0. A point p of the
+// uv[0] | uv[1] << 16 is the word in `bands` where the glyph's record starts, uv[2] | uv[3] << 16 the first curve of its font. A point p of the
 // rectangle has the coverage text_outline_coverage(src, uv, (p.x - x) / param, (p.y - y) / param, px_per_unit * param).
 //   curves  6 floats per quadratic curve: x1 y1 x2 y2 x3 y3, in ems from the rectangle's top left corner, y down.
 //           A straight line repeats its last point.

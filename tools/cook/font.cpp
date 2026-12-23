@@ -44,6 +44,7 @@ const CharRange RANGES[] = {
     {0x400, 0x482}, {0x48A, 0x4FF},                   // Cyrillic without its combining marks
     {0x2010, 0x2027}, {0x2030, 0x203A},               // dashes, quotes, bullet, ellipsis, primes
     {0x20AC, 0x20AC}, {0x20BD, 0x20BD}, {0x2116, 0x2116}, {0x2122, 0x2122}, {0x2212, 0x2212},   // euro, rouble, numero, trade mark, minus
+    {0xE000, 0xE07F},                                 // the icons of lucide.ttf, see make_icons.py
 };
 
 bool is_cyrillic(uint32_t c) { return c >= 0x400 && c <= 0x52F; }
@@ -138,7 +139,7 @@ void unload(PairShaper &s) {
 
 // Fills `row` with the kerning between `left` and every other glyph.
 bool shape_pairs(PairShaper &s, const std::vector<Glyph> &glyphs, size_t left, int advance, std::vector<int> &row) {
-    const int nobody = 0xE000;                        // private use: no glyph, so no rule applies
+    const int nobody = 0xF8FF;                        // private use: no glyph, so no rule applies
     const uint32_t a = glyphs[left].codepoint;
     for (int script = 0; script < 2; script++) {
         std::vector<size_t> asked;

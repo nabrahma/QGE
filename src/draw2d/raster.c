@@ -112,6 +112,11 @@ static Vec2 atlas_position(const Inst *i, Vec2 p, Vec2 h) {
     return (Vec2){fminf(fmaxf(x, fminf(x0, x1) + 0.5f), fmaxf(x0, x1) - 0.5f), fminf(fmaxf(y, fminf(y0, y1) + 0.5f), fmaxf(y0, y1) - 0.5f)};
 }
 
+static GlyphAtlas glyph_atlas(const DrawSources *src, uint32_t font) {
+    if (font && font <= src->more_count) return src->more_glyphs[font - 1];
+    return (GlyphAtlas){src->glyph_bitmaps, src->glyph_msdf, src->bitmap_w, src->bitmap_h, src->msdf_w, src->msdf_h};
+}
+
 static float median(float r, float g, float b) { return fmaxf(fminf(r, g), fminf(fmaxf(r, g), b)); }
 
 // x, y: the pixel's position in the instance's own units, from the top left corner of its rectangle, before its rotation.
@@ -191,12 +196,14 @@ static Color shade(const DrawList *l, const DrawSources *src, const Inst *i, con
         break;
     }
     case K_BITMAP_GLYPH: {
-        Image t = {src->glyph_bitmaps, src->bitmap_w, src->bitmap_h, 1, false};
+        GlyphAtlas a = glyph_atlas(src, i->tex);
+        Image t = {a.bitmaps, a.bitmap_w, a.bitmap_h, 1, false};
         coverage *= t.texels ? sample(&t, atlas_position(i, unit, o->half), 0) * box_coverage(p, h, 0) : 0;
         break;
     }
     case K_MSDF: {
-        Image t = {src->glyph_msdf, src->msdf_w, src->msdf_h, 4, false};
+        GlyphAtlas a = glyph_atlas(src, i->tex);
+        Image t = {a.msdf, a.msdf_w, a.msdf_h, 4, false};
         Vec2 at = atlas_position(i, unit, o->half);
         if (!t.texels) return (Color){0};
         float m = median(sample(&t, at, 0), sample(&t, at, 1), sample(&t, at, 2)) - 0.5f;

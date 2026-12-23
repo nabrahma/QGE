@@ -367,8 +367,10 @@ One game may use both, for example a desk with a room behind it.
 | G11 | The sample action game has moving, dashing, attacking, three kinds of enemy and a room that locks until it is cleared. A robot plays it for ten minutes, and the replay is identical | `./check slice` |
 | G12 | A paper is laid out with the mouse and used by the desk game | Editor tests, then a person |
 | G13 | The last two minutes of play can be dragged back and continued from any point | Editor tests |
-| G14 | Export makes a folder that runs on a PC without QGE | `./check export` runs it from another folder |
+| G14 | Export makes one program file that runs on a PC without QGE | `./check export` runs it from another folder |
 | G15 | 100 moving models, 32 lights and 4,000 sparks at 1920x1080: p99 under 12 ms on a Steam Deck | A person measures. Until then only our own PC is known |
+
+| G16 | QGE is one file. No installer, no registry, no Visual C++ package, no SDK. Copied alone into an empty folder, `qge` opens the editor, imports assets, plays and exports | `./check portable` copies it, looks at what it links to, and does all four |
 
 ### Not in v0.2
 
@@ -386,8 +388,11 @@ Visual scripting, plugins, an asset store, rigid-body physics, slopes and jumpin
 | Movement | Circles against circles and boxes, on flat ground. x is right, z is towards the camera, y is up. One unit is a metre | Enough for both kinds of game, and testable to the last digit |
 | Characters | Skinned glTF models, or sprite sheets that stand on the ground and face the camera | The first Hades did the one, the second does the other |
 | Light | One sun with a shadow, up to 32 lamps, a warped diffuse curve and a rim | See `docs/research.md` |
+| One file | Everything is linked in, the C and C++ runtimes too. Fonts, shaders, sounds, templates and help are packed onto the end of the program. A file of the same name next to the program wins, which is how live reload works while developing QGE | As Godot does it. Deleting the file removes QGE |
+| Exported games | The same program with the game's pack at its end instead. It starts the game, not the editor | One thing to build, and the player gets one file |
+| Settings and saves | `%APPDATA%/Quietide Games/QGE` on Windows, `~/.local/share` on Linux. With a file named `qge_portable` next to the program: next to the program | Nothing else is ever written outside a project |
 | Project files | `project.qge`, `*.lua`, `scenes/`, `documents/`, `assets/images`, `assets/models`, `assets/sounds` | Fixed places, so nothing has to be configured |
-| Importing | The editor runs `cook` by itself when a file in `assets/` changes. The engine still reads only checked blobs | A damaged picture can stop `cook`, never the editor |
+| Importing | The cook tool becomes part of the program. The editor starts `qge cook` as its own process when a file in `assets/` changes. The engine still reads only checked blobs | A damaged picture can stop `cook`, never the editor |
 | Undo | Compare the scene before and after each action and keep what changed | One piece of code for every action there will ever be |
 
 New dependencies, each only where it is named: [cgltf](https://github.com/jkuhlmann/cgltf) (MIT, `tools/cook` only), [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) (OFL 1.1, the code font), [Lucide](https://github.com/lucide-icons/lucide) (ISC, the icons of the editor).
@@ -488,7 +493,7 @@ Keys: Ctrl+S saves, Ctrl+Z and Ctrl+Y undo and redo, F5 plays, F6 pauses, F8 sto
 | M19 `import` | cook | `.glb` models with skeletons and animations, sheets of images, sounds, all from a project folder | Two cooks equal. Skinned corners equal the ones computed from the file |
 | M20 Scene screen | editor, world, draw3d | Picking, handles, inspector, undo | A robot builds a room, undoes everything, and the file is byte for byte the first one |
 | M21 Document screen | editor, desk | Papers laid out with the mouse | As M20, and the desk game plays with the result |
-| M22 `ship` | all | Two sample games, templates, `qge export` | G8, G11 and G14 |
+| M22 `ship` | all | One file, two sample games, templates, `qge export` | G8, G11, G14 and G16 |
 
 Each step ends with something a person can open and use. M12 `jobs` and M13 `cull` keep their numbers and stay parked.
 

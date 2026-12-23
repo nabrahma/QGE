@@ -50,11 +50,11 @@ uint band_index(float position, float bands_per_em, uint count) {
 
 // One ray and the curves of its band. x: the winding as seen from the right end, y: how close the nearest edge is.
 // The loop has one way out on purpose: with `break` and `continue` in it, Mesa's software renderer (lavapipe) never leaves it.
-float2 cast(StructuredBuffer<float> curves, StructuredBuffer<uint> bands, uint record, uint list, float2 at, float px_per_em, bool vertical) {
+float2 cast(StructuredBuffer<float> curves, StructuredBuffer<uint> bands, uint record, uint first_curve, uint list, float2 at, float px_per_em, bool vertical) {
     float coverage = 0, weight = 0;
     uint first = record + (list >> 16), count = list & 0xFFFF;
     for (uint i = 0; i < count; i++) {
-        uint c = bands[first + i] * 6;
+        uint c = (first_curve + bands[first + i]) * 6;
         float2 p = float2(curves[c], curves[c + 1]) - at, q = float2(curves[c + 2], curves[c + 3]) - at, r = float2(curves[c + 4], curves[c + 5]) - at;
         if (vertical) { p = p.yx; q = q.yx; r = r.yx; }
         if (largest(p.x, q.x, r.x) * px_per_em < -0.5) {
@@ -76,10 +76,10 @@ float2 cast(StructuredBuffer<float> curves, StructuredBuffer<uint> bands, uint r
 }
 
 // record: uv[0] | uv[1] << 16 of the instance. at: ems from the top left corner of its rectangle, y down.
-float slug_coverage(StructuredBuffer<float> curves, StructuredBuffer<uint> bands, uint record, float2 at, float px_per_em) {
+float slug_coverage(StructuredBuffer<float> curves, StructuredBuffer<uint> bands, uint record, uint first_curve, float2 at, float px_per_em) {
     uint rows = bands[record] & 0xFFFF, columns = bands[record] >> 16;
     uint row = band_index(at.y, asfloat(bands[record + 1]), rows), column = band_index(at.x, asfloat(bands[record + 2]), columns);
-    float2 h = cast(curves, bands, record, bands[record + 3 + row], at, px_per_em, false);
-    float2 v = cast(curves, bands, record, bands[record + 3 + rows + column], at, px_per_em, true);
+    float2 h = cast(curves, bands, record, first_curve, bands[record + 3 + row], at, px_per_em, false);
+    float2 v = cast(curves, bands, record, first_curve, bands[record + 3 + rows + column], at, px_per_em, true);
     return saturate(max(abs(h.x * h.y - v.x * v.y) / max(h.y + v.y, 1.0 / 65536), min(abs(h.x), abs(v.x))));
 }

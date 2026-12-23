@@ -132,6 +132,27 @@ static GpuTexture source_texture(const uint8_t *data, uint32_t w, uint32_t h, ui
     return t;
 }
 
+// One layer per font. All layers have the size of the largest one; positions are texels, so nothing else changes.
+static GpuTexture glyph_texture(const DrawSources *src, GpuFormat format, float size[2], const char *name) {
+    const bool bitmap = format == GPU_R8;
+    uint32_t w = bitmap ? src->bitmap_w : src->msdf_w, h = bitmap ? src->bitmap_h : src->msdf_h;
+    if (!src->more_count) return source_texture(bitmap ? src->glyph_bitmaps : src->glyph_msdf, w, h, 1, format, size, name);
+    for (uint32_t i = 0; i < src->more_count; i++) {
+        const GlyphAtlas *a = &src->more_glyphs[i];
+        uint32_t aw = bitmap ? a->bitmap_w : a->msdf_w, ah = bitmap ? a->bitmap_h : a->msdf_h;
+        w = w > aw ? w : aw, h = h > ah ? h : ah;
+    }
+    size[0] = (float)w, size[1] = (float)h;
+    GpuTexture t = gpu_texture(w, h, src->more_count + 1, format, false, name);
+    if (!t.id) return t;
+    gpu_upload_texture(t, 0, 0, 0, bitmap ? src->bitmap_w : src->msdf_w, bitmap ? src->bitmap_h : src->msdf_h, bitmap ? src->glyph_bitmaps : src->glyph_msdf);
+    for (uint32_t i = 0; i < src->more_count; i++) {
+        const GlyphAtlas *a = &src->more_glyphs[i];
+        gpu_upload_texture(t, i + 1, 0, 0, bitmap ? a->bitmap_w : a->msdf_w, bitmap ? a->bitmap_h : a->msdf_h, bitmap ? a->bitmaps : a->msdf);
+    }
+    return t;
+}
+
 bool draw2d_init(uint32_t max_insts, uint32_t max_xforms, uint32_t max_clips, const DrawSources *src) {
     memset(&d, 0, sizeof d);
     d.max_insts = max_insts, d.max_xforms = max_xforms, d.max_clips = max_clips;
@@ -141,8 +162,8 @@ bool draw2d_init(uint32_t max_insts, uint32_t max_xforms, uint32_t max_clips, co
     d.clips = gpu_buffer(sizeof(Clip) * max_clips, "clips");
     d.curves = source_buffer(src->curves, src->curve_floats, "curves");
     d.bands = source_buffer(src->bands, src->band_words, "bands");
-    d.bitmaps = source_texture(src->glyph_bitmaps, src->bitmap_w, src->bitmap_h, 1, GPU_R8, d.frame.bitmap_size, "glyph bitmaps");
-    d.msdf = source_texture(src->glyph_msdf, src->msdf_w, src->msdf_h, 1, GPU_RGBA8, d.frame.msdf_size, "glyph fields");
+    d.bitmaps = glyph_texture(src, GPU_R8, d.frame.bitmap_size, "glyph bitmaps");
+    d.msdf = glyph_texture(src, GPU_RGBA8, d.frame.msdf_size, "glyph fields");
 
     // The sampler blends neighbouring texels, which is only right when they are premultiplied.
     size_t bytes = (size_t)src->sprite_w * src->sprite_h * src->sprite_layers * 4;

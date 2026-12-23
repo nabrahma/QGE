@@ -1,6 +1,6 @@
 """Fails on any #include that the module table does not allow.
 
-The table is PRD section 8, "Depends on". A module may include its own files, the public
+The table is PRD sections 8 and 16, "Depends on". A module may include its own files, the public
 header of base, and the public headers of the modules in its row. The row is not transitive:
 draw2d depends on gpu and gpu depends on platform, but draw2d may not include platform.h.
 Outside headers are a list too: the C standard library everywhere, each third-party library
@@ -17,14 +17,19 @@ DEPENDS = {
     "base": [],
     "sim": ["base"],
     "platform": ["base", "sim"],
-    "script": ["base", "sim", "platform"],
+    "world": ["base", "sim"],
+    "script": ["base", "sim", "platform", "world"],
     "gpu": ["base", "platform"],
     "draw2d": ["base", "gpu"],
     "text": ["base", "draw2d"],
+    "draw3d": ["base", "gpu"],
+    "ui": ["base", "draw2d", "text"],
     "assets": ["base", "sim", "platform", "gpu", "text"],  # platform: the watcher and the loader read files
-    "desk": ["base", "sim", "platform", "script", "gpu", "draw2d", "text", "assets"],
+    "desk": ["base", "sim", "platform", "script", "gpu", "draw2d", "text", "assets", "world", "draw3d"],
+    "editor": ["base", "sim", "platform", "script", "gpu", "draw2d", "text", "assets", "world", "draw3d", "desk", "ui"],
 }
 PUBLIC_HEADER = {"script": "qge_script.h"}  # every other module: <name>.h
+ALSO_PUBLIC = {"desk/app.h", "ui/icons.h"}  # the editor runs the same program parts as `qge run`
 
 C_HEADERS = {
     "assert.h", "errno.h", "float.h", "inttypes.h", "limits.h", "math.h", "stdalign.h", "stdarg.h",
@@ -32,7 +37,7 @@ C_HEADERS = {
     "string.h", "threads.h", "time.h",
 }
 # PRD R1: these modules may not reach a clock, a file, a thread or global random state.
-DETERMINISTIC = {"sim", "desk"}
+DETERMINISTIC = {"sim", "desk", "world"}
 NOT_DETERMINISTIC = {"stdio.h", "stdlib.h", "threads.h", "time.h"}
 
 LIBRARIES = [
@@ -94,7 +99,7 @@ def problem(src, path, header, quoted):
     if module and owner not in DEPENDS[module]:
         return f"{module} may not include {owner}. Allowed: {', '.join(DEPENDS[module]) or 'nothing'} (PRD section 8)"
     public = PUBLIC_HEADER.get(owner, owner + ".h")
-    if name != public:
+    if name != public and f"{owner}/{name}" not in ALSO_PUBLIC:
         return f"{owner}/{name} is private to {owner}. Include {owner}/{public}"
     return None
 
@@ -113,7 +118,7 @@ def lint(src):
         elif len(rel.parts) > 2:
             errors.append(f"{shown}:1: files must sit directly in src/<module>/, or they are never built")
         elif len(rel.parts) == 2 and rel.parts[0] not in DEPENDS:
-            errors.append(f"{shown}:1: {rel.parts[0]} is not a v0.1 module (PRD section 8)")
+            errors.append(f"{shown}:1: {rel.parts[0]} is not a module (PRD sections 8 and 16)")
         else:
             for line, header, quoted in includes(path.read_text(encoding="utf-8")):
                 message = problem(src, path, header, quoted) if header else "write the header's name in the #include itself"

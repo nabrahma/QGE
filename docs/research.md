@@ -13,6 +13,12 @@ What we read before planning the editor and the 3D world, what it says, and what
 | [Gap buffers against ropes](https://coredumped.dev/2023/08/09/text-showdown-gap-buffers-vs-ropes/) (search) | A gap buffer is as fast as anything else in nearly every test. Undo is what it does not give for free | A gap buffer, with a journal of edits for undo. A script is at most 64 KiB |
 | [SpaceTime Programming](https://arxiv.org/abs/2603.18735) and [Glitch](https://microsoft.com/en-us/research/wp-content/uploads/2016/02/onward14-1.pdf) (search) | Going back in time in a running program helps, and it only works when the program can be repeated exactly | QGE repeats every tick exactly since v0.1. So the Game screen gets a timeline: drag it back, change the code, and go on from there |
 
+## One file
+
+| Source | What it says | What QGE does |
+|---|---|---|
+| Godot, as the owner described it | One program with everything inside: no installer, no registry, settings in the user's folder, and the editor is made with the engine itself | The same. See "One file" in PRD section 12 |
+
 ## The picture
 
 | Source | What it says | What QGE does |

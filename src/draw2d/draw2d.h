@@ -59,9 +59,11 @@ uint16_t draw_clip(DrawList *l, uint16_t xform, float x, float y, float w, float
 Inst    *draw_inst(DrawList *l, uint8_t kind, uint16_t xform, uint16_t clip, float x, float y, float w, float h, uint32_t color);   // never NULL; a dummy when full
 void     draw_list_finish(DrawList *l);                     // stable sort by depth into `sorted`
 
+typedef struct { const uint8_t *bitmaps, *msdf; uint32_t bitmap_w, bitmap_h, msdf_w, msdf_h; } GlyphAtlas;
 typedef struct DrawSources {                                // what the kinds sample; NULL parts are simply not drawn
     const uint8_t *glyph_bitmaps;  uint32_t bitmap_w, bitmap_h;                  // R8
     const uint8_t *glyph_msdf;     uint32_t msdf_w, msdf_h;                      // RGBA8
+    const GlyphAtlas *more_glyphs; uint32_t more_count;                          // of further fonts: Inst.tex 1, 2, ... The ones above are 0
     const uint8_t *sprites;        uint32_t sprite_w, sprite_h, sprite_layers;   // RGBA8, not premultiplied
     const float   *curves;         uint32_t curve_floats;                        // text.h describes the layout
     const uint32_t *bands;         uint32_t band_words;

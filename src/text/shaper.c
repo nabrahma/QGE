@@ -11,8 +11,8 @@
 enum { RUN_MEMORY = 512 * 1024, SCRATCH_MEMORY = 256 * 1024 };   // for TEXT_MAX_BYTES characters; font_fuzz and a test check it
 
 static struct {
-    kbts_font          font;
-    kbts_shape_config *config;
+    kbts_font          fonts[SHAPER_FONTS];
+    kbts_shape_config *configs[SHAPER_FONTS];
     uint8_t           *run_memory, *scratch_memory;
 } S;
 
@@ -106,37 +106,43 @@ static void write_sfnt(uint8_t *out, size_t bytes, const ShaperFont *f) {
     }
 }
 
-bool shaper_init(Arena *permanent, const ShaperFont *f) {
-    memset(&S, 0, sizeof S);
-    S.run_memory = arena_push(permanent, RUN_MEMORY, 16);
-    S.scratch_memory = arena_push(permanent, SCRATCH_MEMORY, 16);
-    if (!S.run_memory || !S.scratch_memory) return false;
-
+static bool add_font(Arena *permanent, const ShaperFont *f, uint32_t index) {
+    kbts_font *font = &S.fonts[index];
     // kb copies what it needs into a block of its own, so the tables may sit in the memory that shaping uses later.
     kbts_load_font_state state = {0};
     int work_bytes = 0, font_bytes = 0;
     size_t bytes = sfnt_size(f);
     if (bytes > RUN_MEMORY) return false;
     write_sfnt(S.run_memory, bytes, f);
-    if (kbts_LoadFont(&S.font, &state, S.run_memory, (int)bytes, 0, &work_bytes, &font_bytes) != KBTS_LOAD_FONT_ERROR_NEED_TO_CREATE_BLOB) return false;
+    if (kbts_LoadFont(font, &state, S.run_memory, (int)bytes, 0, &work_bytes, &font_bytes) != KBTS_LOAD_FONT_ERROR_NEED_TO_CREATE_BLOB) return false;
     void *kept = arena_push(permanent, (size_t)font_bytes, 16);
     if (!kept || work_bytes > SCRATCH_MEMORY) return false;
-    kbts_PlaceBlob(&S.font, &state, S.scratch_memory, kept);
-    if (!kbts_FontIsValid(&S.font)) return false;
+    kbts_PlaceBlob(font, &state, S.scratch_memory, kept);
+    if (!kbts_FontIsValid(font)) return false;
 
-    int config_bytes = kbts_SizeOfShapeConfig(&S.font, KBTS_SCRIPT_LATIN, KBTS_LANGUAGE_DONT_KNOW);
+    int config_bytes = kbts_SizeOfShapeConfig(font, KBTS_SCRIPT_LATIN, KBTS_LANGUAGE_DONT_KNOW);
     void *config = arena_push(permanent, (size_t)config_bytes, 16);
     if (!config) return false;
-    S.config = kbts_PlaceShapeConfig(&S.font, KBTS_SCRIPT_LATIN, KBTS_LANGUAGE_DONT_KNOW, config);   // Cyrillic shapes the same way
-    return S.config != NULL;
+    S.configs[index] = kbts_PlaceShapeConfig(font, KBTS_SCRIPT_LATIN, KBTS_LANGUAGE_DONT_KNOW, config);   // Cyrillic shapes the same way
+    return S.configs[index] != NULL;
 }
 
-uint32_t shaper_run(const uint32_t *characters, uint32_t count, ShapedGlyph *out, uint32_t cap) {
+bool shaper_init(Arena *permanent, const ShaperFont *fonts, uint32_t count) {
+    memset(&S, 0, sizeof S);
+    S.run_memory = arena_push(permanent, RUN_MEMORY, 16);
+    S.scratch_memory = arena_push(permanent, SCRATCH_MEMORY, 16);
+    if (!S.run_memory || !S.scratch_memory) return false;
+    for (uint32_t i = 0; i < count; i++)
+        if (!add_font(permanent, &fonts[i], i)) return false;
+    return true;
+}
+
+uint32_t shaper_run(uint32_t font, const uint32_t *characters, uint32_t count, ShapedGlyph *out, uint32_t cap) {
     kbts_glyph_storage storage;
     kbts_InitializeGlyphStorageFixedMemory(&storage, S.run_memory, RUN_MEMORY);
-    kbts_shape_scratchpad *scratchpad = kbts_PlaceShapeScratchpadFixedMemory(S.config, S.scratch_memory, SCRATCH_MEMORY);
+    kbts_shape_scratchpad *scratchpad = kbts_PlaceShapeScratchpadFixedMemory(S.configs[font], S.scratch_memory, SCRATCH_MEMORY);
     for (uint32_t i = 0; i < count; i++)
-        if (!kbts_PushGlyph(&storage, &S.font, (int)characters[i], NULL, (int)i)) return UINT32_MAX;
+        if (!kbts_PushGlyph(&storage, &S.fonts[font], (int)characters[i], NULL, (int)i)) return UINT32_MAX;
     kbts_glyph_iterator it;
     if (!scratchpad || kbts_ShapeDirect(scratchpad, &storage, KBTS_DIRECTION_LTR, &it) != KBTS_SHAPE_ERROR_NONE) return UINT32_MAX;
     uint32_t made = 0;

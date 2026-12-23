@@ -186,7 +186,7 @@ float median(float3 s) { return max(min(s.r, s.g), min(max(s.r, s.g), s.b)); }
 
 // at: the pixel's position in the instance's own units, from the top left corner of its rectangle, before its rotation.
 float outline_coverage(Inst i, float2 at, float px_per_unit) {
-    return slug_coverage(curves, bands, i.uv.x, at / i.param, px_per_unit * i.param);
+    return slug_coverage(curves, bands, i.uv.x, i.uv.y, at / i.param, px_per_unit * i.param);
 }
 
 // ---- fragment stage ----
@@ -228,10 +228,10 @@ float4 fs_main(Varying v) : SV_Target0 {
         break;
     }
     case K_BITMAP_GLYPH:
-        coverage *= bitmap_texture.SampleLevel(bitmap_sampler, float3(atlas_position(i, unit, half_size) / frame.bitmap_size, 0), 0).r * box_coverage(p, h, 0);
+        coverage *= bitmap_texture.SampleLevel(bitmap_sampler, float3(atlas_position(i, unit, half_size) / frame.bitmap_size, i.tex_kind_flags & 0xFFFF), 0).r * box_coverage(p, h, 0);
         break;
     case K_MSDF: {
-        float m = median(msdf_texture.SampleLevel(msdf_sampler, float3(atlas_position(i, unit, half_size) / frame.msdf_size, 0), 0).rgb) - 0.5;
+        float m = median(msdf_texture.SampleLevel(msdf_sampler, float3(atlas_position(i, unit, half_size) / frame.msdf_size, i.tex_kind_flags & 0xFFFF), 0).rgb) - 0.5;
         coverage *= saturate(max(i.param * s, 1) * m + 0.5) * box_coverage(p, h, 0);
         depth = m * i.param;
         break;

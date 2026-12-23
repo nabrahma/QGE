@@ -3,6 +3,7 @@
 // commit e8c5f6dfdf04c7d855cd4a6d00325a96e72e701d. MIT License, Copyright (c) 2017 Eric Lengyel. The licence text is in
 // shaders/slug.hlsli, which does the same on the GPU. Keep the two alike, line by line.
 #include "text/text.h"
+#include "text/font_blob.h"
 #include <math.h>
 #include <string.h>
 
@@ -65,11 +66,12 @@ static float cast(const float *curves, const uint32_t *record, uint32_t list, fl
 
 float text_outline_coverage(const DrawSources *src, const uint16_t uv[4], float em_x, float em_y, float px_per_em) {
     const uint32_t *record = src->bands + ((uint32_t)uv[0] | (uint32_t)uv[1] << 16);
+    const float *curves = src->curves + FONT_CURVE_FLOATS * ((size_t)uv[2] | (size_t)uv[3] << 16);
     uint32_t rows = record[0] & 0xFFFF, columns = record[0] >> 16;
     uint32_t row = band_index(em_y, as_float(record[1]), rows), column = band_index(em_x, as_float(record[2]), columns);
     float x_weight, y_weight;
-    float x_coverage = cast(src->curves, record, record[3 + row], em_x, em_y, px_per_em, false, &x_weight);
-    float y_coverage = -cast(src->curves, record, record[3 + rows + column], em_x, em_y, px_per_em, true, &y_weight);
+    float x_coverage = cast(curves, record, record[3 + row], em_x, em_y, px_per_em, false, &x_weight);
+    float y_coverage = -cast(curves, record, record[3 + rows + column], em_x, em_y, px_per_em, true, &y_weight);
     return clamp01(fmaxf(fabsf(x_coverage * x_weight + y_coverage * y_weight) / fmaxf(x_weight + y_weight, 1.0f / 65536),
                          fminf(fabsf(x_coverage), fabsf(y_coverage))));
 }
