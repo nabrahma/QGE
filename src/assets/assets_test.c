@@ -118,6 +118,12 @@ static bool write_in_place(const char *path, const void *data, size_t bytes) {  
     return fclose(f) == 0 && ok;
 }
 
+static bool save_file(bool in_place, const char *path, const void *data, size_t bytes) {   // on Windows a virus scanner may hold a fresh file
+    for (int tries = 0; tries < 100; tries++, plat_sleep_ns(5000000))
+        if (in_place ? write_in_place(path, data, bytes) : plat_write_file(path, data, bytes)) return true;
+    return false;
+}
+
 static uint32_t update_for(uint32_t ms) {   // frames of the running game
     uint32_t changed = 0;
     for (uint64_t end = plat_now_ns() + ms * 1000000ull; plat_now_ns() < end; plat_sleep_ns(1000000)) changed += assets_update();
@@ -144,14 +150,14 @@ TEST(assets_swap_when_a_file_changes) {
     CHECK(assets_init(&level, "build/"));   // the slash at the end does not matter
     CHECK_EQ(asset_load(ring, BLOB_SOUND), 0);
     CHECK(strstr(assets_error(), "there is no such file") != NULL);
-    CHECK(write_in_place(ring_path, "QGEB but not really", 19));
+    CHECK(save_file(true, ring_path, "QGEB but not really", 19));
     size_t empty = level.pos;
     CHECK_EQ(asset_load(ring, BLOB_SOUND), 0);
     CHECK(strstr(assets_error(), "damaged") != NULL);
     CHECK_EQ(level.pos, empty);
 
     size_t bytes = make_sound(blob, 100, 0), loaded;
-    CHECK(plat_write_file(ring_path, blob, bytes));
+    CHECK(save_file(false, ring_path, blob, bytes));
     CHECK_EQ(asset_load(ring, BLOB_IMAGE), 0);
     Handle h = asset_load(ring, BLOB_SOUND);
     CHECK(h != 0 && assets_error()[0] == 0);
@@ -164,10 +170,10 @@ TEST(assets_swap_when_a_file_changes) {
     CHECK_EQ(asset_get(0, NULL) == NULL, true);
 
     CHECK_EQ(update_for(200), 0);                                   // nothing happened
-    CHECK(plat_write_file(ring_path, blob, bytes));                 // the time changes, the content does not
+    CHECK(save_file(false, ring_path, blob, bytes));                 // the time changes, the content does not
     CHECK_EQ(update_for(200), 0);
     make_sound(blob, 100, 1);                                       // the same size
-    CHECK(plat_write_file(ring_path, blob, bytes));
+    CHECK(save_file(false, ring_path, blob, bytes));
     CHECK_EQ(update_until_change(), 1);
     CHECK(asset_changed(h));
     CHECK(asset_get(h, NULL) != old && memcmp(asset_get(h, NULL), blob, bytes) == 0);
@@ -175,21 +181,21 @@ TEST(assets_swap_when_a_file_changes) {
     CHECK_EQ(update_for(20), 0);
     CHECK(!asset_changed(h));
 
-    CHECK(write_in_place(ring_path, blob, bytes - 1));              // damaged: the last good version stays
+    CHECK(save_file(true, ring_path, blob, bytes - 1));              // damaged: the last good version stays
     CHECK_EQ(update_for(200), 0);
     CHECK(strstr(assets_error(), "the old one stays") != NULL);
     CHECK_EQ(sound_frames(h), 100);
     CHECK_EQ(remove(ring_path), 0);
     CHECK_EQ(update_for(200), 0);
     bytes = make_sound(blob, 50000, 5);                             // larger than the block, and than the watcher's buffer
-    CHECK(write_in_place(ring_path, blob, bytes));
+    CHECK(save_file(true, ring_path, blob, bytes));
     CHECK_EQ(update_until_change(), 1);
     CHECK_EQ(sound_frames(h), 50000);
     CHECK(assets_error()[0] == 0);
     size_t room = level.pos;
     for (int i = 0; i < 4; i++) {                                   // from now on both blocks are large enough
         bytes = make_sound(blob, 40000, (int16_t)i);
-        CHECK(write_in_place(ring_path, blob, bytes));
+        CHECK(save_file(true, ring_path, blob, bytes));
         CHECK_EQ(update_until_change(), 1);
         if (i == 0) room = level.pos;
     }
@@ -240,7 +246,7 @@ TEST(assets_watcher_matches_rescan) {
                 size_t bytes = pcg32_below(&r, 4) == 0 ? 1 + pcg32_below(&r, BYTES) : BYTES;
                 uint32_t how = pcg32_below(&r, 10);
                 if (how == 0) remove(path);
-                else CHECK(how < 5 ? plat_write_file(path, data, bytes) : write_in_place(path, data, bytes));
+                else CHECK(save_file(how >= 5, path, data, bytes));
             } else {
                 now += 100000000;                                   // three quiet sweeps
             }
