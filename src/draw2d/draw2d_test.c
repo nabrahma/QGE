@@ -421,6 +421,44 @@ TEST(draw2d_order_changes_the_image) {
     CHECK(hashes[0] == hashes[2]);
 }
 
+// ---- a paper that is dragged ----
+static double moving(uint8_t *out, float x, float y, bool ink) {      // returns the sum of all coverage
+    DrawList l = new_list(0, 4, 2, 2);
+    uint16_t paper = draw_xform(&l, x, y, 1500, 0.8f, 15, 15), sheet = draw_clip(&l, paper, 0, 0, 30, 30, 3, 0);
+    draw_inst(&l, K_RECT, paper, 0, 0, 0, 30, 30, 0xFFFFFFFF)->radius = 3;
+    draw_inst(&l, K_RECT, paper, sheet, 4, 8, 40, 0.4f, 0xFF000000);
+    Inst *i = draw_inst(&l, K_RECT, paper, sheet, 4, 14, 20, 10, 0xFF000000);
+    if (ink) i->flags = FLAG_INK, i->extra[0] = 3, i->extra[2] = 200;
+    draw_list_finish(&l);
+    memset(out, 0, SIDE * SIDE * 4);
+    draw2d_raster(&l, &no_sources, out, SIDE, SIDE);
+    double sum = 0;
+    for (int n = 0; n < SIDE * SIDE; n++) sum += out[n * 4];
+    return sum;
+}
+
+TEST(draw2d_moving_does_not_flicker) {
+    static uint8_t a[SIDE * SIDE * 4], b[SIDE * SIDE * 4];
+    int worst = 0;
+    moving(a, 25.3f, 28.6f, true);                  // by whole pixels: the same picture somewhere else
+    moving(b, 36.3f, 33.6f, true);
+    for (int y = 0; y < SIDE - 5; y++) for (int x = 0; x < SIDE - 11; x++) {
+        int d = abs(a[(y * SIDE + x) * 4] - b[((y + 5) * SIDE + x + 11) * 4]);
+        worst = d > worst ? d : worst;
+    }
+    CHECK(worst <= 1);
+    double first = moving(a, 30, 30, false), low = first, high = first;
+    worst = 0;
+    for (int step = 1; step <= 32; step++) {        // by 1/16 pixel: no pixel jumps, the brightness stays
+        double sum = moving(step % 2 ? b : a, 30 + (float)step / 16, 30 + (float)step / 32, false);
+        low = fmin(low, sum), high = fmax(high, sum);
+        for (int n = 0; n < SIDE * SIDE * 4; n++) worst = abs(a[n] - b[n]) > worst ? abs(a[n] - b[n]) : worst;
+    }
+    printf("  1/16 pixel changes a pixel by %d of 255 at most, the sum by %.2f%%\n", worst, 100 * (high - low) / first);
+    CHECK(worst <= 32);
+    CHECK((high - low) / first < 0.01);
+}
+
 // ---- ink ----
 static double ink_left(uint32_t seed, uint16_t pressure, float zoom, uint8_t *out) {      // of a solid 60x60 patch, as a share of its area
     enum { S = 240 };
