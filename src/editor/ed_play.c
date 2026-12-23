@@ -505,21 +505,24 @@ static void time_panel(Editor *e, Rect r) {
     ui_cut_left(&row, 8);
     ed_time_text(p->tick, now, sizeof now);
     ed_time_text(p->end, end, sizeof end);
+    const bool narrow = row.w < 58 + 5 * 38 + 44;           // the smallest window: only the speed it has, and a click takes the next one
+    const uint32_t shown = narrow ? 1 : SPEED_COUNT;
+    const float speeds = (float)shown * 38 + 34;
     ui_text_font(ui_cut_left(&row, 58), FONT_CODE, 13, now, p->tick < p->end ? UI_ACCENT : UI_TEXT, UI_LEFT);
-    if (p->tick < p->end) {
+    if (p->tick < p->end && row.w >= 72 + speeds + 10) {
         ed_text(text, sizeof text, "of %s", end);
         ui_text_font(ui_cut_left(&row, 72), FONT_CODE, 12, text, UI_FAINT, UI_LEFT);
     }
-    Rect speed = {row.x + row.w - 5 * 38 - 34, row.y, 5 * 38 + 34, row.h};
+    Rect speed = {row.x + row.w - speeds, row.y, speeds, row.h};
     if (ed_tool(ui_cut_right(&speed, 30), ICON_MAXIMIZE_2, "Only the picture (F11)", e->wide, true)) ed_do(e, DO_BIG_PICTURE);
     ui_cut_right(&speed, 4);
     ui_fill(speed, UI_FIELD, 6);
-    for (uint32_t i = 0; i < SPEED_COUNT; i++) {
+    for (uint32_t i = narrow ? p->speed : 0, n = 0; n < shown; i++, n++) {
         Rect one = ui_cut_left(&speed, 38);
-        if (ui_tab(ui_inset(one, 2), NULL, SPEED_NAMES[i], p->speed == i)) p->speed = i;
         ui_tip(ui_id(SPEED_NAMES[i]), one, "How fast time goes (F9 slower, F10 faster)");
+        if (ui_tab(ui_inset(one, 2), NULL, SPEED_NAMES[i], p->speed == i)) p->speed = narrow ? (i + 1) % SPEED_COUNT : i;
     }
-    ui_cut_right(&row, 5 * 38 + 44);
+    ui_cut_right(&row, speeds + 10);
     const char *hint = p->broken ? "" : p->goal != p->tick ? "Going there..." :
                        p->paused && p->tick < p->end ? "F5 plays on from here, and replaces what came after" : p->paused ? "Paused. Drag the line to go back in time" : "";
     if (ui_width(FONT_TEXT, 12, hint) > row.w) hint = p->tick < p->end ? "F5 plays on from here" : "Paused";

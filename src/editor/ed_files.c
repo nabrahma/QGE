@@ -226,7 +226,8 @@ void ed_files_dock(Editor *e, Rect r) {
     }
     ui_scroll_end();
     if (changed) ed_look_at_folder(e);
-    if (!e->entry_count) ui_paragraph(ui_inset(inside, 12), "This folder is empty. Right click here to make a script.", UI_FAINT);
+    const bool gone = !e->entry_count && e->tab_count && e->tabs[0].trouble == TROUBLE_NO_FOLDER;                 // the look at the open files has found out
+    if (!e->entry_count) ui_paragraph(ui_inset(inside, 12), gone ? "This folder is not there any more. The bar over the code can find it again." : "This folder is empty. Right click here to make a script.", UI_FAINT);
     if (ui_mouse(ui_id("files empty"), inside).right && !on_row) {
         e->chosen_file[0] = 0;
         ui_open("file menu", ui_mouse_x(), ui_mouse_y());
