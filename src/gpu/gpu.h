@@ -31,7 +31,7 @@ GpuPipeline gpu_pipeline(const char *name);                // <name>.vert.spv an
 void        gpu_seal(void);                                // loading is over
 uint32_t    gpu_reload_shaders(void);                      // development: new pipelines whose .spv changed, swapped now; a bad one keeps the old
 
-bool        gpu_begin(uint32_t *w, uint32_t *h);           // false: nothing to draw to right now (minimised window)
+bool        gpu_begin(uint32_t *w, uint32_t *h);           // size of color.id 0; NULL if not wanted. false: nothing to draw to right now (minimised window)
 // Uploads: between gpu_begin and the first pass, and while loading also outside a frame. The rest of the target keeps its content.
 void        gpu_upload(GpuBuffer dst, size_t offset, const void *src, size_t bytes);  // whole multiples of 4
 void        gpu_upload_texture(GpuTexture dst, uint32_t layer, uint32_t x, uint32_t y, uint32_t w, uint32_t h, const void *pixels);

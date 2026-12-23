@@ -221,6 +221,31 @@ TEST(gpu_uploads_arrive_whole) {      // more than the staging buffer holds, in 
     gpu_shutdown();
 }
 
+TEST(gpu_draws_into_its_own_textures) {      // how tests/shots.c takes pictures: no window, larger than the default frame
+    enum { BIG_W = 3840, BIG_H = 2160 };
+    if (!start(SHADERS)) return;
+    GpuTexture target = gpu_texture(BIG_W, BIG_H, 1, GPU_RGBA8, true, "shot");
+    CHECK(gpu_begin(NULL, NULL));
+    gpu_pass_begin(&(GpuPass){.clear = {0, 0, 1, 1}});
+    gpu_pass_end();
+    gpu_end();
+    GpuTexture later = gpu_texture(16, 16, 1, GPU_RGBA8, true, "between frames, before gpu_seal");
+    gpu_seal();
+    Quad q = {BIG_W - 2, BIG_H - 2, 2, 2, 0xFF00FF00, {0}};
+    uint8_t *got = malloc(BIG_W * BIG_H * 4);
+    CHECK(later.id && got && gpu_begin(NULL, NULL));
+    gpu_upload(quad_buffer, 0, &q, sizeof q);
+    gpu_pass_begin(&(GpuPass){.color = target, .clear = {1, 0, 0, 1}});
+    gpu_draw(&(GpuDraw){.pipe = quad_pipe, .buffers = {quad_buffer}, .vertex_count = 4, .instance_count = 1}, (float[4]){2.0f / BIG_W, 2.0f / BIG_H}, 16);
+    gpu_pass_end();
+    gpu_end();
+    CHECK(gpu_readback(target, got, BIG_W * BIG_H * 4));
+    const uint8_t *last = got + (BIG_W * BIG_H - 1) * 4;
+    CHECK(got[0] == 255 && got[1] == 0 && got[2] == 0 && last[0] == 0 && last[1] == 255);
+    free(got);
+    gpu_shutdown();
+}
+
 // ---- shader reload ----
 static size_t read_file(const char *path, void *out, size_t cap) {
     FILE *f = fopen(path, "rb");

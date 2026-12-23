@@ -154,8 +154,10 @@ bool gpu_begin(uint32_t *w, uint32_t *h) {
     assert(g.open && !g.in_frame);
     uint32_t width = g.wanted_w, height = g.wanted_h;
     if (g.backend != GPU_NULL && !sdl_begin(&width, &height)) return false;
-    *w = g.frame_w = width;
-    *h = g.frame_h = height;
+    g.frame_w = width;
+    g.frame_h = height;
+    if (w) *w = width;
+    if (h) *h = height;
     g.in_frame = true;
     g.had_pass = false;
     g.draws = 0;
