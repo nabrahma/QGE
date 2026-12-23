@@ -412,10 +412,10 @@ static void state_error(lua_State *L, const Out *out, const Path *at, const char
 
 static void put(lua_State *L, Out *out, const Path *at, const void *data, size_t bytes) {
     if (out->cap - out->count < bytes) {
-        char what[64];
-        if (out->compare) snprintf(what, sizeof what, "was changed by on_draw: change it in on_tick");
-        else snprintf(what, sizeof what, "does not fit any more: the state is larger than %zu KiB", out->cap / 1024);
-        state_error(L, out, at, what);
+        _Static_assert(SCRIPT_STATE_CAP == 256 * 1024, "the message below names it");
+        state_error(L, out, at, out->compare ? "was changed by on_draw: change it in on_tick" :
+                                out->cap < SCRIPT_STATE_CAP ? "does not fit into the buffer for the save" :
+                                "does not fit any more: the state is larger than 256 KiB");
     }
     if (!out->compare) memcpy(out->bytes + out->count, data, bytes);
     else if (memcmp(out->bytes + out->count, data, bytes) != 0) state_error(L, out, at, "was changed by on_draw: change it in on_tick");

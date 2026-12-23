@@ -702,7 +702,7 @@ static void api_parse(ApiFile *api, char *text) {
 
 // Calls the function where it is allowed. `wrong` is the argument to replace with `value`, -1 = none; `count` arguments are passed.
 static bool api_try(Host *h, const ApiEntry *f, bool in_draw, int count, int wrong, const char *value) {
-    char call[256], text[1024];
+    char call[256], text[2048];
     int n = sprintf(call, "qge.%s(", f->name);
     for (int i = 0; i < count; i++)
         n += sprintf(call + n, "%s%s", i ? ", " : "", i == wrong ? value : i >= f->count ? "1" : f->arguments[i].is_text ? "'ink'" : "30");
