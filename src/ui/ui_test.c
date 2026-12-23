@@ -474,3 +474,19 @@ TEST(ui_code_changes_lines) {
     frame(page_code);
     CHECK_EQ(doc_line_of(&doc, doc.caret), 3);
 }
+
+TEST(ui_code_list_with_the_mouse) {
+    if (!start_code("")) return;
+    type(page_code, "qge.");                                              // everything of qge, below the first line
+    CHECK(ui_rest() > 0 && ui_rest() < 1);                                // the caret blinks, nothing else moves
+    move(page_code, 34 + 100, 24 + 4 + 24 + 12);                          // the second line of the list
+    down(page_code, 1, 1);
+    up(page_code, 1);
+    CHECK(is("qge.random()"));
+    doc_set(&doc, "", 0);
+    UiEvent *e = event(UI_TYPED);                                         // AltGr is Ctrl and Alt, and writes
+    e->text = "@", e->mods = UI_CTRL | UI_ALT;
+    frame(page_code);
+    press(page_code, 'a', UI_CTRL | UI_ALT);                              // not "choose everything"
+    CHECK(strcmp(doc.text, "@") == 0 && doc.caret == doc.anchor);
+}

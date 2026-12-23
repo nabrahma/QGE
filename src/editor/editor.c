@@ -1,0 +1,1106 @@
+// The window: what is where, the bars, the messages, the dialogs, the palette, and the loop of the program.
+#include "editor/ed.h"
+#include <math.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
+
+enum { MAX_INSTS = 48 * 1024, MAX_XFORMS = 64, MAX_CLIPS = 4096, GAME_INSTS = 32 * 1024, GAME_XFORMS = 2048, GAME_CLIPS = 256 };   // the last three as in desk/app.c
+enum { FONT_ROOM = 24 << 20, SMALLEST_W = 800, SMALLEST_H = 460 };                   // the smallest window in units: 1280x720 at 150% still fits
+
+static char error_text[400];
+const char *editor_error(void) { return error_text; }
+bool ed_fail(const char *what, const char *why) {
+    ed_text(error_text, sizeof error_text, "%s%s%s", what, why && *why ? ": " : "", why ? why : "");
+    return false;
+}
+
+void ed_text(char *dst, size_t cap, const char *format, ...) {
+    va_list list;
+    va_start(list, format);
+    vsnprintf(dst, cap, format, list);
+    va_end(list);
+}
+
+void ed_copy(char *dst, size_t cap, const char *src) {
+    size_t n = strlen(src);
+    if (n >= cap) {
+        n = cap - 1;
+        while (n > 0 && (src[n] & 0xC0) == 0x80) n--;
+    }
+    memmove(dst, src, n);
+    dst[n] = 0;
+}
+
+// ---- commands: one table is the shortcuts, the palette and the page of keys ----
+static const struct { const char *name, *keys, *icon; uint16_t key; uint8_t mods; bool project; } COMMANDS[COMMAND_COUNT] = {
+    [DO_FILES] = {"Open a file", "Ctrl+P", ICON_SEARCH, 'p', UI_CTRL, true},
+    [DO_COMMANDS] = {"All commands", "Ctrl+Shift+P", ICON_COMMAND, 'p', UI_CTRL | UI_SHIFT, true},
+    [DO_GO_TO_LINE] = {"Go to line", "Ctrl+G", ICON_ARROW_RIGHT, 'g', UI_CTRL, true},
+    [DO_SAVE] = {"Save", "Ctrl+S", ICON_SAVE, 's', UI_CTRL, true},
+    [DO_SAVE_ALL] = {"Save everything", "Ctrl+Shift+S", ICON_SAVE, 's', UI_CTRL | UI_SHIFT, true},
+    [DO_CLOSE_TAB] = {"Close the file", "Ctrl+W", ICON_X, 'w', UI_CTRL, true},
+    [DO_NEXT_TAB] = {"Next file", "Ctrl+Tab", ICON_CHEVRON_RIGHT, UK_TAB, UI_CTRL, true},
+    [DO_LAST_TAB] = {"File before", "Ctrl+Shift+Tab", ICON_CHEVRON_LEFT, UK_TAB, UI_CTRL | UI_SHIFT, true},
+    [DO_FIND] = {"Find", "Ctrl+F", ICON_SEARCH, 'f', UI_CTRL, true},
+    [DO_REPLACE] = {"Find and replace", "Ctrl+H", ICON_REPLACE, 'h', UI_CTRL, true},
+    [DO_COMMENT] = {"Turn lines into remarks, or back", "Ctrl+/", ICON_CODE, 0, 0, true},      // the code field takes the key
+    [DO_LARGER] = {"Larger letters", "Ctrl+Plus", ICON_ZOOM_IN, '=', UI_CTRL, true},
+    [DO_SMALLER] = {"Smaller letters", "Ctrl+Minus", ICON_MINUS, '-', UI_CTRL, true},
+    [DO_USUAL_SIZE] = {"Letters of the usual size", "Ctrl+0", ICON_TYPE, '0', UI_CTRL, true},
+    [DO_PLAY] = {"Play", "F5", ICON_PLAY, UK_F1 + 4, 0, true},
+    [DO_PAUSE] = {"Pause, or go on", "F6", ICON_PAUSE, UK_F1 + 5, 0, true},
+    [DO_STEP] = {"One tick", "F7", ICON_STEP_FORWARD, UK_F1 + 6, 0, true},
+    [DO_STOP] = {"Stop", "F8", ICON_SQUARE, UK_F1 + 7, 0, true},
+    [DO_RESTART] = {"Play from the start", "Ctrl+F5", ICON_ROTATE_CW, UK_F1 + 4, UI_CTRL, true},
+    [DO_SLOWER] = {"Slower", "F9", ICON_REWIND, UK_F1 + 8, 0, true},
+    [DO_FASTER] = {"Faster", "F10", ICON_CLOCK, UK_F1 + 9, 0, true},
+    [DO_BIG_PICTURE] = {"Only the picture of the game", "F11", ICON_MAXIMIZE_2, UK_F1 + 10, 0, true},
+    [DO_SCENE] = {"Show Scene", "F1", ICON_CLAPPERBOARD, UK_F1, 0, true},
+    [DO_PAPER] = {"Show Document", "F2", ICON_STAMP, UK_F1 + 1, 0, true},
+    [DO_CODE] = {"Show Code", "F3", ICON_CODE, UK_F1 + 2, 0, true},
+    [DO_GAME] = {"Show Game", "F4", ICON_GAMEPAD_2, UK_F1 + 3, 0, true},
+    [DO_NEW_SCRIPT] = {"New script", "Ctrl+N", ICON_FILE_PLUS, 'n', UI_CTRL, true},
+    [DO_NEW_FOLDER] = {"New folder", "", ICON_FOLDER_PLUS, 0, 0, true},
+    [DO_RENAME] = {"Rename the file", "", ICON_PENCIL, 0, 0, true},
+    [DO_DELETE] = {"Delete the file", "", ICON_TRASH_2, 0, 0, true},
+    [DO_HISTORY] = {"Earlier versions of the file", "", ICON_HISTORY, 0, 0, true},
+    [DO_SHOW_FILE] = {"Show the project's folder", "", ICON_EXTERNAL_LINK, 0, 0, true},
+    [DO_BOTTOM] = {"Show or hide messages", "Ctrl+J", ICON_TERMINAL, 'j', UI_CTRL, true},
+    [DO_NEW_PROJECT] = {"New project", "Ctrl+Shift+N", ICON_PLUS, 'n', UI_CTRL | UI_SHIFT, false},
+    [DO_OPEN_PROJECT] = {"Open a project", "Ctrl+O", ICON_FOLDER_OPEN, 'o', UI_CTRL, false},
+    [DO_PROJECTS] = {"All projects", "", ICON_HOUSE, 0, 0, true},
+    [DO_KEYS] = {"Keys", "F12", ICON_KEYBOARD, UK_F12, 0, false},
+    [DO_QUIT] = {"Quit", "Ctrl+Q", ICON_DOOR_OPEN, 'q', UI_CTRL, false},
+};
+
+static void open_palette(Editor *e, const char *text) {
+    ui_unfocus();                                          // what follows is not for the text below
+    e->palette = e->palette_new = true;
+    e->palette_at = 0;
+    ed_copy(e->palette_text, sizeof e->palette_text, text);
+    ed_all_files(e);
+}
+
+static const char *file_in_hand(const Editor *e) {         // for renaming and deleting: chosen in the tree, or on the screen
+    return e->screen == SCREEN_CODE && e->tab >= 0 ? e->tabs[e->tab].path : e->chosen_file;
+}
+
+static void change_speed(Editor *e, int by) {
+    int speed = (int)e->play.speed + by;
+    if (speed >= 0 && speed < SPEED_COUNT) e->play.speed = (uint32_t)speed;
+}
+
+void ed_do(Editor *e, Command command) {
+    if (COMMANDS[command].project && !e->has_project) return;
+    switch (command) {
+    case DO_FILES: open_palette(e, ""); break;
+    case DO_COMMANDS: open_palette(e, ">"); break;
+    case DO_GO_TO_LINE: if (ed_tab(e)) open_palette(e, ":"); break;
+    case DO_SAVE: if (ed_tab(e)) ed_save_tab(e, ed_tab(e)); break;
+    case DO_SAVE_ALL: ed_save_all(e); break;
+    case DO_CLOSE_TAB:
+        if (e->screen == SCREEN_CODE && ed_tab(e)) ed_leave(e, THEN_CLOSE_TAB, ed_tab(e)->path);
+        break;
+    case DO_NEXT_TAB:
+    case DO_LAST_TAB:
+        if (e->tab_count) e->tab = (e->tab + (command == DO_NEXT_TAB ? 1 : e->tab_count - 1)) % e->tab_count;
+        e->tabs_moved = true;
+        ed_screen(e, SCREEN_CODE);
+        break;
+    case DO_FIND: ed_open_find(e, false); break;
+    case DO_REPLACE: ed_open_find(e, true); break;
+    case DO_COMMENT: if (ed_tab(e)) code_comment(&ed_tab(e)->doc); break;
+    case DO_LARGER: e->code_size = fminf(e->code_size + 1, 32); break;
+    case DO_SMALLER: e->code_size = fmaxf(e->code_size - 1, 9); break;
+    case DO_USUAL_SIZE: e->code_size = 13; break;
+    case DO_PLAY: ed_play(e); break;
+    case DO_PAUSE: ed_pause(e, !e->play.paused); break;
+    case DO_STEP: ed_step(e); break;
+    case DO_STOP: ed_stop(e); break;
+    case DO_RESTART: ed_restart(e); break;
+    case DO_SLOWER: change_speed(e, -1); break;
+    case DO_FASTER: change_speed(e, 1); break;
+    case DO_BIG_PICTURE:
+        e->wide = e->screen != SCREEN_GAME || !e->wide;
+        ed_screen(e, SCREEN_GAME);
+        break;
+    case DO_SCENE: ed_screen(e, SCREEN_SCENE); break;
+    case DO_PAPER: ed_screen(e, SCREEN_PAPER); break;
+    case DO_CODE: ed_screen(e, SCREEN_CODE); break;
+    case DO_GAME: ed_screen(e, SCREEN_GAME); break;
+    case DO_NEW_SCRIPT: ed_ask_create(e, "", 0); break;
+    case DO_NEW_FOLDER: ed_ask_create(e, "", 1); break;
+    case DO_RENAME: if (*file_in_hand(e)) ed_ask_rename(e, file_in_hand(e)); break;
+    case DO_DELETE: if (*file_in_hand(e)) ed_ask_delete(e, file_in_hand(e)); break;
+    case DO_HISTORY: if (*file_in_hand(e)) ed_ask_history(e, file_in_hand(e)); break;
+    case DO_SHOW_FILE: plat_show_in_folder(e->folder); break;
+    case DO_BOTTOM: e->bottom_open = !e->bottom_open; break;
+    case DO_NEW_PROJECT: ed_ask_new_project(e); break;
+    case DO_OPEN_PROJECT: e->folder_for = FOLDER_OPEN; plat_ask_folder(); break;
+    case DO_PROJECTS: ed_leave(e, THEN_LIST, ""); break;
+    case DO_KEYS: e->ask = ASK_KEYS; break;
+    case DO_QUIT: ed_leave(e, THEN_QUIT, ""); break;
+    case COMMAND_COUNT: break;
+    }
+}
+
+static void shortcuts(Editor *e) {
+    if (e->ask || e->palette) return;
+    if (ui_key('+', UI_CTRL) || ui_key('=', UI_CTRL | UI_SHIFT) || ui_key('+', UI_CTRL | UI_SHIFT)) ed_do(e, DO_LARGER);   // where + is depends on the keyboard
+    for (int i = 0; i < COMMAND_COUNT; i++)
+        if (COMMANDS[i].key && (e->has_project || !COMMANDS[i].project) && ui_key(COMMANDS[i].key, COMMANDS[i].mods)) ed_do(e, (Command)i);
+}
+
+bool ed_pressed(const Editor *e, uint16_t key) {
+    for (uint32_t i = 0; i < e->ui.count; i++)
+        if (e->events[i].kind == UI_KEY && e->events[i].key == key && !e->events[i].mods && !e->events[i].repeat) return true;
+    return false;
+}
+
+// ---- saying things ----
+void ed_say(Editor *e, Say kind, const char *format, ...) {
+    char text[MESSAGE_BYTES * 2], short_text[MESSAGE_BYTES];
+    va_list list;
+    va_start(list, format);
+    vsnprintf(text, sizeof text, format, list);
+    va_end(list);
+    for (char *c = text; *c; c++)
+        if ((uint8_t)*c < 32) *c = ' ';
+    ed_copy(short_text, sizeof short_text, text);
+    e->messages_end = true;
+    if (e->message_count) {                                // the same again is one line with a number
+        Message *last = &e->messages[(e->message_first + e->message_count - 1) % MAX_MESSAGES];
+        if (last->kind == kind && strcmp(last->text, short_text) == 0) {
+            last->times++;
+            return;
+        }
+    }
+    if (e->message_count == MAX_MESSAGES) e->message_first = (e->message_first + 1) % MAX_MESSAGES, e->message_count--;
+    Message *m = &e->messages[(e->message_first + e->message_count++) % MAX_MESSAGES];
+    memcpy(m->text, short_text, sizeof m->text);
+    m->tip[0] = 0;
+    m->kind = kind;
+    m->times = 1;
+}
+
+void ed_say_tip(Editor *e, const char *tip) {
+    if (e->message_count) ed_copy(e->messages[(e->message_first + e->message_count - 1) % MAX_MESSAGES].tip, ED_PATH, tip);
+}
+
+void ed_status(Editor *e, Say kind, const char *text) {
+    ed_copy(e->status, sizeof e->status, text);
+    e->status_kind = kind;
+    e->status_for = 4;
+}
+
+void ed_screen(Editor *e, Screen screen) {
+    if (e->screen != screen) ui_unfocus();
+    e->screen = screen;
+    if (screen == SCREEN_CODE) e->focus_code = true;
+    if (screen != SCREEN_GAME) e->wide = false;
+}
+
+// ---- pieces ----
+Rect ed_panel(Rect r, const char *title) {
+    ui_fill(r, UI_PANEL, ROUND);
+    if (!title) return r;
+    ui_header((Rect){r.x + 2, r.y, r.w - 2, HEAD}, title);
+    ui_cut_top(&r, HEAD);
+    ui_cut_bottom(&r, 4);
+    return r;
+}
+
+bool ed_tool(Rect r, const char *icon, const char *tip, bool on, bool enabled) {
+    if (enabled) return ui_icon_button(r, icon, tip, on);
+    ui_icon(r, icon, 16, UI_RGB(0x44474D));
+    return false;
+}
+
+static float centred(Rect r, float y, uint32_t font, float size, const char *text, uint32_t color) {      // every line; returns the y below them. Colour 0 only measures
+    const float widest = fminf(r.w - 24, 420), high = roundf(size * 1.4f);
+    char line[MESSAGE_BYTES];
+    while (*text) {
+        size_t n = 0, end = 0;                             // as many whole words as fit
+        for (;;) {
+            size_t next = end + strspn(text + end, " ");
+            next += strcspn(text + next, " ");
+            if (next == end || next >= sizeof line) break;
+            memcpy(line, text, next);
+            line[next] = 0;
+            if (n && ui_width(font, size, line) > widest) break;
+            n = end = next;
+        }
+        if (!n) break;
+        memcpy(line, text, n);
+        line[n] = 0;
+        if (color && y + high <= r.y + r.h) ui_text_font((Rect){r.x + 8, y, r.w - 16, high}, font, size, line, color, UI_CENTRE);
+        y += high;
+        text += n;
+        text += strspn(text, " ");
+    }
+    return y;
+}
+
+float ed_empty(Rect r, const char *icon, const char *title, const char *text, float below) {
+    float high = centred(r, centred(r, 0, FONT_BOLD, 16, title, 0), FONT_TEXT, UI_SIZE, text, 0) + 34 + 12 + 4;
+    float y = r.y + fmaxf((r.h - high - below) * 0.5f, 4);
+    ui_icon((Rect){r.x, y, r.w, 34}, icon, 34, UI_OFF);
+    y = centred(r, y + 46, FONT_BOLD, 16, title, UI_TEXT);
+    return centred(r, y + 4, FONT_TEXT, UI_SIZE, text, UI_DIM);
+}
+
+// ---- the bar at the top ----
+static void ring(float x, float y, float size) {           // the lens of the desk game is our mark
+    ui_frame((Rect){x, y, size, size}, UI_ACCENT, size * 0.5f, size * 0.16f);
+    ui_line(x + size * 0.82f, y + size * 0.82f, x + size * 1.06f, y + size * 1.06f, size * 0.17f, UI_ACCENT);
+}
+
+static void project_menu(Editor *e) {
+    Rect menu;
+    uint32_t others = 0;
+    for (uint32_t i = 1; i < e->recent_count; i++) others += e->recent_there[i];
+    if (others > 5) others = 5;
+    if (!ui_popup("project menu", 260, 10 + 7 * UI_ROW + 2 * 9 + (others ? (float)others * UI_ROW + 9 : 0), &menu)) return;
+    static const Command FIRST[] = {DO_NEW_PROJECT, DO_OPEN_PROJECT, DO_PROJECTS}, LAST[] = {DO_COMMANDS, DO_SHOW_FILE, DO_KEYS};
+    for (int i = 0; i < 3; i++)
+        if (ui_item(&menu, COMMANDS[FIRST[i]].icon, COMMANDS[FIRST[i]].name, COMMANDS[FIRST[i]].keys, true)) ed_do(e, FIRST[i]);
+    ui_item_line(&menu);
+    int wanted = -1;
+    for (uint32_t i = 1, shown = 0; i < e->recent_count && shown < others; i++) {
+        if (!e->recent_there[i]) continue;
+        char name[ED_PATH];
+        ed_copy(name, sizeof name, e->recent[i]);
+        name[strlen(name) - 1] = 0;
+        ui_push_number(i);
+        if (ui_item(&menu, ICON_FOLDER, ed_file_name(name), "", true)) wanted = (int)i;
+        ui_pop();
+        shown++;
+    }
+    if (others) ui_item_line(&menu);
+    for (int i = 0; i < 3; i++)
+        if (ui_item(&menu, COMMANDS[LAST[i]].icon, COMMANDS[LAST[i]].name, COMMANDS[LAST[i]].keys, true)) ed_do(e, LAST[i]);
+    if (ui_item(&menu, COMMANDS[DO_QUIT].icon, "Quit", "Ctrl+Q", true)) ed_do(e, DO_QUIT);
+    ui_popup_end();
+    if (wanted >= 0) ed_leave(e, THEN_OPEN, e->recent[wanted]);
+}
+
+static void top_bar(Editor *e, Rect r) {
+    static const char *const NAMES[SCREEN_COUNT] = {"Scene", "Document", "Code", "Game"};
+    static const char *const ICONS[SCREEN_COUNT] = {ICON_CLAPPERBOARD, ICON_STAMP, ICON_CODE, ICON_GAMEPAD_2};
+    const Play *p = &e->play;
+    const bool narrow = r.w < 1000;                        // then the words alone
+    const float tab_w = narrow ? 76 : 108, tabs_w = tab_w * SCREEN_COUNT + 6;
+
+    float name_w = fminf(ui_width(FONT_BOLD, 14, e->name), fmaxf((r.w - tabs_w) * 0.5f - 110, 40));
+    Rect home = {r.x + GAP, r.y + 7, name_w + 66, 30};
+    UiMouse m = ui_mouse(ui_id("project"), home);
+    if (m.pressed) ui_open("project menu", home.x, home.y + home.h + 4);
+    if (m.over || ui_is_open("project menu")) ui_fill(home, UI_RAISED, 4);
+    ring(home.x + 10, home.y + 7, 14);
+    ui_text_font((Rect){home.x + 36, home.y, name_w + 2, home.h}, FONT_BOLD, 14, e->name, UI_TEXT, UI_LEFT);
+    ui_icon((Rect){home.x + 40 + name_w, home.y, 18, home.h}, ICON_CHEVRON_DOWN, 14, UI_DIM);
+    project_menu(e);
+
+    Rect box = {roundf(r.x + (r.w - tabs_w) * 0.5f), r.y + 6, tabs_w, 32};
+    ui_fill(box, UI_PANEL, ROUND);
+    box = ui_inset(box, 3);
+    for (int i = 0; i < SCREEN_COUNT; i++) {
+        Rect one = ui_cut_left(&box, tab_w);
+        bool ready = i == SCREEN_CODE || i == SCREEN_GAME;
+        if (ui_tab_color(one, narrow ? NULL : ICONS[i], NAMES[i], (int)e->screen == i, ready ? 0 : UI_OFF)) ed_screen(e, (Screen)i);
+        ui_tip(ui_id(NAMES[i]), one, ready ? COMMANDS[DO_SCENE + i].keys : "Not ready yet");
+    }
+
+    Rect tools = {r.x, r.y + 7, r.w - GAP, 30};
+    if (ed_tool(ui_cut_right(&tools, 32), ICON_CIRCLE_HELP, "All keys (F12)", false, true)) ed_do(e, DO_KEYS);
+    ui_cut_right(&tools, 8);
+    if (ed_tool(ui_cut_right(&tools, 32), ICON_SQUARE, "Stop (F8)", false, p->on)) ed_do(e, DO_STOP);
+    if (ed_tool(ui_cut_right(&tools, 32), ICON_STEP_FORWARD, "One tick (F7)", false, p->started && !p->broken)) ed_do(e, DO_STEP);
+    if (ed_tool(ui_cut_right(&tools, 32), ICON_PAUSE, p->paused ? "Go on (F6)" : "Pause (F6)", p->paused, p->started && !p->broken)) ed_do(e, DO_PAUSE);
+    ui_cut_right(&tools, 6);
+    Rect play = ui_cut_right(&tools, 92);
+    if (!p->on) {
+        if (ui_button_icon(play, ICON_PLAY, "Play", true)) ed_do(e, DO_PLAY);
+        ui_tip(ui_id("Play"), play, "Saves everything and starts the game (F5)");
+    } else if (p->broken || !p->started) {
+        static const UiLook RED = {UI_RGB(0x40262A), UI_RGB(0x55323A), UI_RED, UI_TEXT, NULL, false};
+        if (ui_button_look(play, ICON_CIRCLE_ALERT, "Stopped", &RED)) ed_go_to_error(e, p->error);
+        ui_tip(ui_id("Stopped"), play, "A mistake stopped the game. Click to see its line");
+    } else if (p->paused) {
+        if (ui_button_icon(play, ICON_PLAY, "Go on", true)) ed_do(e, DO_PLAY);
+        ui_tip(ui_id("Go on"), play, "Plays on from this moment (F5)");
+    } else {
+        static const UiLook ALIVE = {UI_RAISED, UI_HOVER, UI_GREEN, UI_TEXT, NULL, true};
+        if (ui_button_look(play, NULL, "Playing", &ALIVE)) ed_screen(e, SCREEN_GAME);
+        ui_tip(ui_id("Playing"), play, "Shows the game (F4)");
+    }
+}
+
+// ---- the line at the bottom ----
+static void status_bar(Editor *e, Rect r) {
+    ui_cut_left(&r, GAP + 2);
+    ui_cut_right(&r, GAP + 6);
+    char text[96];
+    uint32_t n = e->problem_count;
+    ed_text(text, sizeof text, n == 0 ? "No problems" : n == 1 ? "1 problem" : "%u problems", n);
+    Rect count = ui_cut_left(&r, ui_width(FONT_TEXT, 12, text) + 32);
+    UiMouse m = ui_mouse(ui_id("problem count"), count);
+    if (m.over) ui_fill(count, UI_RAISED, 4);
+    if (m.clicked) {
+        e->bottom_open = !e->bottom_open || !e->show_problems;
+        e->show_problems = true;
+    }
+    ui_icon(ui_cut_left(&count, 24), n ? ICON_CIRCLE_ALERT : ICON_CHECK, 13, n ? UI_RED : UI_FAINT);
+    ui_text_font(count, FONT_TEXT, 12, text, n ? UI_RED : UI_FAINT, UI_LEFT);
+    ui_cut_left(&r, 14);
+
+    const Tab *t = ed_tab(e);
+    if (e->screen == SCREEN_CODE && t) {
+        const TextDoc *d = &t->doc;
+        uint32_t chosen = d->caret > d->anchor ? d->caret - d->anchor : d->anchor - d->caret;
+        int used = snprintf(text, sizeof text, "Line %u, column %u", doc_line_of(d, d->caret) + 1, doc_column_of(d, d->caret) + 1);
+        if (chosen) ed_text(text + used, sizeof text - (size_t)used, "  (%u chosen)", chosen);
+        ui_text_font(ui_cut_right(&r, 200), FONT_TEXT, 12, text, UI_DIM, UI_RIGHT);
+        if (e->code_size != 13) {
+            ed_text(text, sizeof text, "%.0f%%", (double)(e->code_size / 13 * 100));
+            ui_text_font(ui_cut_right(&r, 50), FONT_TEXT, 12, text, UI_DIM, UI_RIGHT);
+        }
+    } else if (e->screen == SCREEN_GAME && e->play.started) {
+        ed_text(text, sizeof text, "%d x %d   Tick %u", e->play.width, e->play.height, e->play.tick);
+        ui_text_font(ui_cut_right(&r, 200), FONT_TEXT, 12, text, UI_DIM, UI_RIGHT);
+    }
+    if (e->status_for > 0)
+        ui_text_font(r, FONT_TEXT, 12, e->status, ui_fade(e->status_kind == SAY_BAD ? UI_RED : e->status_kind == SAY_GOOD ? UI_GREEN : UI_TEXT, fminf(e->status_for * 2, 1)), UI_LEFT);
+}
+
+// ---- messages and problems ----
+static void message_rows(Editor *e, Rect r) {
+    const float row_h = LINE;
+    if (!e->message_count) ui_text((Rect){r.x + EDGE, r.y, r.w - 20, row_h}, "What the editor does, and what qge.log writes, appears here.", UI_FAINT, UI_LEFT);
+    if (e->messages_end) ui_scroll_to("messages", (float)e->message_count * row_h - row_h, row_h);
+    e->messages_end = false;
+    Rect rows = ui_scroll(r, "messages", (float)e->message_count * row_h), seen = ui_visible();
+    for (uint32_t i = 0; i < e->message_count; i++) {
+        Rect row = {rows.x + 4, rows.y + (float)i * row_h, rows.w - 8, row_h};
+        if (row.y + row_h < seen.y || row.y > seen.y + seen.h) continue;
+        const Message *m = &e->messages[(e->message_first + i) % MAX_MESSAGES];
+        char path[PATH_IN], rest[MESSAGE_BYTES];
+        uint32_t line;
+        bool leads = ed_read_error(m->text, path, &line, rest) && line;
+        ui_push_number(i);
+        UiMouse mouse = ui_mouse(ui_id("message"), row);
+        ui_pop();
+        if (mouse.over && leads) ui_fill(row, ui_fade(UI_HOVER, 0.6f), 4), ui_set_cursor(UI_CURSOR_HAND);
+        if (mouse.clicked && leads) ed_go_to_error(e, m->text);
+        const char *icon = m->kind == SAY_BAD ? ICON_CIRCLE_ALERT : m->kind == SAY_GOOD ? ICON_CHECK : m->kind == SAY_GAME ? ICON_GAMEPAD_2 : ICON_INFO;
+        uint32_t color = m->kind == SAY_BAD ? UI_RED : m->kind == SAY_GOOD ? UI_GREEN : m->kind == SAY_GAME ? UI_BLUE : UI_FAINT;
+        if (m->tip[0]) ui_push_number(i), ui_tip(ui_id("message"), row, m->tip), ui_pop();
+        ui_cut_left(&row, 8);
+        ui_icon((Rect){row.x, row.y, 16, row.h}, icon, 14, color), ui_cut_left(&row, 24);
+        if (m->times > 1) {
+            char times[16];
+            ed_text(times, sizeof times, "%u times", m->times);
+            ui_text_font(ui_cut_right(&row, 70), FONT_TEXT, 12, times, UI_FAINT, UI_RIGHT);
+        }
+        ui_text(row, m->text, m->kind == SAY_BAD ? UI_RGB(0xF0A39F) : m->kind == SAY_NOTE ? UI_DIM : UI_TEXT, UI_LEFT);
+    }
+    ui_scroll_end();
+}
+
+static void problem_rows(Editor *e, Rect r) {
+    const float row_h = 24;
+    if (!e->problem_count) ui_text((Rect){r.x + EDGE, r.y, r.w - 20, row_h}, "No mistakes found. The scripts are checked while you type.", UI_FAINT, UI_LEFT);
+    Rect rows = ui_scroll(r, "problems", (float)e->problem_count * row_h);
+    for (uint32_t i = 0; i < e->problem_count; i++) {
+        const Problem *p = &e->problems[i];
+        Rect row = {rows.x + 4, rows.y + (float)i * row_h, rows.w - 8, row_h};
+        ui_push_number(i);
+        UiMouse m = ui_mouse(ui_id("problem"), row);
+        ui_pop();
+        if (m.over) ui_fill(row, ui_fade(UI_HOVER, 0.6f), 4), ui_set_cursor(UI_CURSOR_HAND);
+        char where[PATH_IN + 16];
+        if (p->line) ed_text(where, sizeof where, "%s, line %u", p->path, p->line);
+        else ed_text(where, sizeof where, "%s", p->path);
+        ui_cut_left(&row, 8);
+        ui_icon((Rect){row.x, row.y, 16, row.h}, p->from == FROM_GAME ? ICON_GAMEPAD_2 : ICON_CIRCLE_ALERT, 14, UI_RED), ui_cut_left(&row, 24);
+        ui_text(ui_cut_left(&row, fminf(170, row.w * 0.4f)), where, UI_DIM, UI_LEFT);
+        ui_text(row, p->text, UI_TEXT, UI_LEFT);
+        ui_push_number(i);
+        ui_tip(ui_id("problem"), row, p->text);
+        ui_pop();
+        if (m.clicked) {
+            ed_open_file(e, p->path, p->line ? p->line : 1);
+            ed_screen(e, SCREEN_CODE);
+        }
+    }
+    ui_scroll_end();
+}
+
+static void bottom_dock(Editor *e, Rect r) {
+    Rect inside = ed_panel(r, NULL), head = ui_cut_top(&inside, HEAD);
+    char problems[32];
+    ui_cut_bottom(&inside, 6);
+    ui_push("bottom", 6);
+    if (ed_tool(ui_inset(ui_cut_right(&head, HEAD), 3), ICON_CHEVRON_DOWN, "Hide (Ctrl+J)", false, true)) e->bottom_open = false;
+    if (!e->show_problems && ed_tool(ui_inset(ui_cut_right(&head, HEAD), 3), ICON_TRASH_2, "Empty this list", false, e->message_count > 0)) e->message_count = 0;
+    ui_cut_left(&head, 4);
+    head.y += 4, head.h -= 6;
+    if (ui_tab(ui_cut_left(&head, 104), ICON_TERMINAL, "Messages", !e->show_problems)) e->show_problems = false;
+    ed_text(problems, sizeof problems, e->problem_count ? "Problems (%u)" : "Problems", e->problem_count);
+    ui_cut_left(&head, 2);
+    if (ui_tab_color(ui_cut_left(&head, 124), ICON_CIRCLE_ALERT, problems, e->show_problems, e->problem_count ? UI_RED : 0)) e->show_problems = true;
+    ui_pop();
+    if (e->show_problems) problem_rows(e, inside);
+    else message_rows(e, inside);
+}
+
+// ---- the palette: any file, any command, any line ----
+static char lower(char c) { return c >= 'A' && c <= 'Z' ? (char)(c + 32) : c; }
+
+static int letters_in(const char *text, const char *typed) {              // in this order; more points when they stand together or start a word
+    int points = 0;
+    const char *at = text;
+    for (const char *t = typed; *t; t++) {
+        const char *from = at;
+        if (*t == ' ') continue;
+        while (*at && lower(*at) != lower(*t)) at++;
+        if (!*at) return 0;
+        bool starts = at == text || strchr("/_-. ", at[-1]);
+        points += at == from ? 8 : starts ? 6 : 1;
+        at++;
+    }
+    return points + 1;
+}
+static int file_points(const char *path, const char *typed) {
+    int in_name = letters_in(ed_file_name(path), typed), in_path = letters_in(path, typed);
+    if (!in_name && !in_path) return 0;
+    int points = in_name ? in_name * 4 : in_path;
+    return points * 256 / (int)(strlen(path) + 32) + 1;                   // of two that fit, the shorter one
+}
+
+enum { PALETTE_ROWS = 10 };
+typedef struct { int index, points; } Hit;
+
+static uint32_t palette_hits(Editor *e, Hit hits[PALETTE_ROWS]) {
+    bool commands = e->palette_text[0] == '>';
+    const char *typed = e->palette_text + commands;
+    uint32_t count = 0;
+    int total = commands ? COMMAND_COUNT : (int)e->all_count;
+    if (e->palette_text[0] == ':') return 0;
+    for (int i = 0; i < total; i++) {
+        int points = commands ? letters_in(COMMANDS[i].name, typed) : e->all[i].folder ? 0 : file_points(e->all[i].path, typed);
+        for (int t = 0; !commands && points && t < e->tab_count; t++)     // files that are open first
+            if (t != e->tab && strcmp(e->tabs[t].path, e->all[i].path) == 0) points += *typed ? 2 : 20 + (int)(e->tabs[t].used % 1000);
+        if (!points) continue;
+        uint32_t at = count;
+        while (at > 0 && hits[at - 1].points < points) at--;
+        if (at == PALETTE_ROWS) continue;
+        if (count < PALETTE_ROWS) count++;
+        memmove(&hits[at + 1], &hits[at], (count - 1 - at) * sizeof *hits);
+        hits[at] = (Hit){i, points};
+    }
+    return count;
+}
+
+static void close_palette(Editor *e) {
+    e->palette = false;
+    if (e->screen == SCREEN_CODE) e->focus_code = true;
+}
+
+static void palette(Editor *e) {
+    if (!e->palette) return;
+    if (e->palette_new) ui_open("palette", roundf((e->ui.w - 580) * 0.5f), 56);
+    if (!ui_is_open("palette")) {                          // a click beside it
+        close_palette(e);
+        return;
+    }
+    Hit hits[PALETTE_ROWS];
+    uint32_t count = palette_hits(e, hits);
+    bool line = e->palette_text[0] == ':', commands = e->palette_text[0] == '>';
+    Rect r;
+    if (!ui_popup("palette", 580, 10 + 38 + (count && !line ? (float)count * LINE + 4 : 30), &r)) return;
+    if (ed_pressed(e, UK_ESCAPE)) {                        // ui_popup has closed it
+        ui_popup_end();
+        close_palette(e);
+        return;
+    }
+    if (ui_key(UK_DOWN, 0) && count) e->palette_at = (e->palette_at + 1) % (int)count;
+    if (ui_key(UK_UP, 0) && count) e->palette_at = (e->palette_at + (int)count - 1) % (int)count;
+    if (e->palette_new) ui_focus("what");
+    bool first = e->palette_new;
+    e->palette_new = false;
+    UiEdit edit = ui_field(ui_inset(ui_cut_top(&r, 34), 1), "what", e->palette_text, sizeof e->palette_text, "Letters of a file name.  > commands   : a line");
+    if (first && (line || commands)) ui_caret_to_end();                   // the sign stays when one types on
+    if (edit == UI_CHANGED) {
+        e->palette_at = 0;
+        count = palette_hits(e, hits);
+        line = e->palette_text[0] == ':', commands = e->palette_text[0] == '>';
+    }
+    if (e->palette_at >= (int)count) e->palette_at = 0;
+    ui_cut_top(&r, 4);
+    int wanted = ed_pressed(e, UK_ENTER) && count ? e->palette_at : -1;
+    if (line) {
+        char text[80];
+        const Tab *t = ed_tab(e);
+        uint32_t number = 0;
+        if (sscanf(e->palette_text + 1, "%u", &number) == 1 && t) ed_text(text, sizeof text, "Enter goes to line %u", number > t->doc.line_count ? t->doc.line_count : number);
+        else ed_text(text, sizeof text, "Type a line from 1 to %u", t ? t->doc.line_count : 1);
+        ui_text((Rect){r.x + 10, r.y, r.w - 10, 26}, text, UI_DIM, UI_LEFT);
+        if (ed_pressed(e, UK_ENTER)) {
+            if (number && t) ed_open_file(e, t->path, number), ed_screen(e, SCREEN_CODE);
+            ui_close();
+            close_palette(e);
+        }
+    } else if (!count) {
+        ui_text((Rect){r.x + 10, r.y, r.w - 10, 26}, "Nothing has these letters", UI_FAINT, UI_LEFT);
+    }
+    for (uint32_t i = 0; i < count; i++) {
+        Rect row = ui_cut_top(&r, LINE);
+        ui_push_number(i);
+        UiMouse m = ui_mouse(ui_id("hit"), row);
+        ui_pop();
+        if ((int)i == e->palette_at) ui_fill(row, UI_CHOSEN, 4);
+        else if (m.over) ui_fill(row, ui_fade(UI_HOVER, 0.6f), 4);
+        if (m.clicked) wanted = (int)i;
+        ui_cut_left(&row, 6), ui_cut_right(&row, 8);
+        if (commands) {
+            ui_icon(ui_cut_left(&row, 26), COMMANDS[hits[i].index].icon, 15, UI_DIM);
+            ui_text(ui_cut_right(&row, 110), COMMANDS[hits[i].index].keys, UI_FAINT, UI_RIGHT);
+            ui_text(row, COMMANDS[hits[i].index].name, UI_TEXT, UI_LEFT);
+        } else {
+            const Entry *f = &e->all[hits[i].index];
+            const char *icon, *name = ed_file_name(f->path);
+            uint32_t color;
+            ed_look_of(f, &icon, &color);
+            ui_icon(ui_cut_left(&row, 26), icon, 15, color);
+            ui_text(row, name, UI_TEXT, UI_LEFT);
+            if (name != f->path) {
+                char in[PATH_IN];
+                ed_text(in, sizeof in, "%.*s", (int)(name - f->path - 1), f->path);
+                ui_cut_left(&row, ui_width(FONT_TEXT, UI_SIZE, name) + 12);
+                ui_text(row, in, UI_FAINT, UI_LEFT);
+            }
+        }
+    }
+    if (wanted >= 0) ui_close();
+    ui_popup_end();
+    if (wanted < 0) return;
+    close_palette(e);
+    if (commands) ed_do(e, (Command)hits[wanted].index);
+    else if (ed_open_file(e, e->all[hits[wanted].index].path, 0) >= 0) ed_screen(e, SCREEN_CODE);
+}
+
+// ---- dialogs ----
+static void then(Editor *e) {                              // nothing is in the way any more
+    int what = e->then;
+    e->then = THEN_NOTHING;
+    switch (what) {
+    case THEN_QUIT: e->quit = true; break;
+    case THEN_LIST: ed_close_project(e); break;
+    case THEN_CLOSE_TAB:                                   // the one that was asked about. Saving may have brought another one to the front
+        for (int i = 0; i < e->tab_count; i++)
+            if (strcmp(e->tabs[i].path, e->then_path) == 0) {
+                ed_close_tab(e, i);
+                break;
+            }
+        break;
+    case THEN_OPEN: {
+        char folder[ED_PATH];
+        ed_copy(folder, sizeof folder, e->then_path);
+        if (!ed_open_project(e, folder)) ed_status(e, SAY_BAD, e->ask_error), ed_say(e, SAY_BAD, "%s: %s", folder, e->ask_error);
+        break;
+    }
+    default: break;
+    }
+}
+
+static bool asked_about(const Editor *e, const Tab *t) { return ed_tab_changed(t) && (e->then != THEN_CLOSE_TAB || strcmp(t->path, e->then_path) == 0); }
+
+void ed_leave(Editor *e, int what, const char *path) {
+    e->then = what;
+    ed_copy(e->then_path, sizeof e->then_path, path);
+    bool unsaved = false;
+    for (int i = 0; i < e->tab_count; i++) unsaved |= asked_about(e, &e->tabs[i]);
+    e->ask = unsaved ? ASK_UNSAVED : ASK_NOTHING;
+    e->ask_error[0] = 0;
+    if (!unsaved) then(e);
+}
+
+static void end_dialog(Editor *e) {
+    e->ask = ASK_NOTHING;
+    if (e->screen == SCREEN_CODE) e->focus_code = true;
+}
+
+static void unsaved_dialog(Editor *e) {
+    Rect r;
+    uint32_t count = 0;
+    for (int i = 0; i < e->tab_count; i++) count += asked_about(e, &e->tabs[i]);
+    if (!ui_dialog("Save your work?", 460, 178 + (float)(count < 6 ? count : 6) * 22, &r)) return;
+    Rect buttons = ui_cut_bottom(&r, 30);
+    ui_text(ui_cut_top(&r, 22), count == 1 ? "This file has changes that are not saved:" : "These files have changes that are not saved:", UI_DIM, UI_LEFT);
+    ui_cut_top(&r, 4);
+    for (int i = 0, shown = 0; i < e->tab_count && shown < 6; i++) {
+        if (!asked_about(e, &e->tabs[i])) continue;
+        Rect row = ui_cut_top(&r, 22);
+        ui_icon(ui_cut_left(&row, 24), ICON_FILE_CODE, 14, UI_BLUE);
+        ui_text(row, e->tabs[i].path, UI_TEXT, UI_LEFT);
+        shown++;
+    }
+    if (e->ask_error[0]) ui_text(ui_cut_top(&r, 22), e->ask_error, UI_RED, UI_LEFT);
+    bool save = ui_button_main(ui_cut_right(&buttons, 92), "Save") || ui_key(UK_ENTER, 0);
+    ui_cut_right(&buttons, 8);
+    bool stay = ui_button(ui_cut_right(&buttons, 92), "Cancel") || ui_key(UK_ESCAPE, 0);
+    bool drop = ui_button(ui_cut_left(&buttons, 110), "Do not save") || ui_key('d', 0);
+    ui_tip(ui_id("Do not save"), (Rect){buttons.x - 110, buttons.y, 110, 30}, "Loses these changes (D)");
+    if (save) {
+        bool ok = true;
+        for (int i = 0; i < e->tab_count; i++)
+            if (asked_about(e, &e->tabs[i])) ok &= ed_save_tab(e, &e->tabs[i]);
+        if (ok) end_dialog(e), then(e);
+        else ed_text(e->ask_error, sizeof e->ask_error, "Not everything could be saved. The files say why.");
+    } else if (drop) {
+        end_dialog(e);                                     // closing a tab puts its text among the earlier versions, in case this was a mistake
+        then(e);
+    } else if (stay) {
+        e->then = THEN_NOTHING;
+        end_dialog(e);
+    }
+    ui_popup_end();
+}
+
+static void name_dialog(Editor *e, const char *title, const char *what, const char *action, bool (*act)(Editor *)) {
+    Rect r;
+    if (!ui_dialog(title, 440, 192, &r)) return;
+    Rect buttons = ui_cut_bottom(&r, 30);
+    ui_text(ui_cut_top(&r, 22), what, UI_DIM, UI_LEFT);
+    ui_cut_top(&r, 2);
+    if (e->ask_focus) ui_focus("name");
+    e->ask_focus = false;
+    ui_field(ui_cut_top(&r, 30), "name", e->ask_name, sizeof e->ask_name, "Name");
+    ui_cut_top(&r, 4);
+    if (e->ask_error[0]) ui_text_font(ui_cut_top(&r, 20), FONT_TEXT, 12, e->ask_error, UI_RED, UI_LEFT);
+    bool yes = ui_button_main(ui_cut_right(&buttons, 100), action) || ed_pressed(e, UK_ENTER);
+    ui_cut_right(&buttons, 8);
+    bool no = ui_button(ui_cut_right(&buttons, 92), "Cancel") || ed_pressed(e, UK_ESCAPE);
+    if (no) end_dialog(e);
+    else if (yes && act(e)) end_dialog(e);
+    else if (yes) e->ask_focus = true;
+    ui_popup_end();
+}
+
+static void delete_dialog(Editor *e) {
+    Rect r;
+    char text[PATH_IN + 80];
+    if (!ui_dialog("Delete this?", 440, 172, &r)) return;
+    Rect buttons = ui_cut_bottom(&r, 30);
+    ed_text(text, sizeof text, plat_has_recycle_bin() ? "%s goes to the recycle bin, where you can get it back." : "%s goes to the folder .qge/trash of the project, where you can get it back.", ed_file_name(e->ask_path));
+    ui_paragraph(ui_cut_top(&r, 44), text, UI_DIM);
+    if (e->ask_error[0]) ui_text_font(r, FONT_TEXT, 12, e->ask_error, UI_RED, UI_LEFT);
+    bool yes = ui_button_main(ui_cut_right(&buttons, 92), "Delete") || ui_key(UK_ENTER, 0);
+    ui_cut_right(&buttons, 8);
+    bool no = ui_button(ui_cut_right(&buttons, 92), "Cancel") || ui_key(UK_ESCAPE, 0);
+    if (no || (yes && ed_delete(e))) end_dialog(e);
+    ui_popup_end();
+}
+
+static void keys_dialog(Editor *e) {
+    typedef struct { const char *title, *extra[7][2]; Command commands[13]; } Group;                // COMMAND_COUNT ends a list
+    static const Group GROUPS[] = {
+        {"FILES", {{NULL}}, {DO_FILES, DO_SAVE, DO_SAVE_ALL, DO_CLOSE_TAB, DO_NEXT_TAB, DO_LAST_TAB, DO_NEW_SCRIPT, DO_NEW_PROJECT, DO_OPEN_PROJECT, COMMAND_COUNT}},
+        {"WINDOW", {{NULL}}, {DO_SCENE, DO_PAPER, DO_CODE, DO_GAME, DO_BOTTOM, DO_LARGER, DO_SMALLER, DO_USUAL_SIZE, DO_COMMANDS, DO_KEYS, DO_QUIT, COMMAND_COUNT}},
+        {"PLAYING", {{"Paused: one tick back, or on", "Left, Right"}, {"Paused: a second", "Shift+Left, Right"}, {NULL}},
+         {DO_PLAY, DO_PAUSE, DO_STEP, DO_STOP, DO_RESTART, DO_SLOWER, DO_FASTER, DO_BIG_PICTURE, COMMAND_COUNT}},
+        {"WRITING", {{"Complete a word", "Ctrl+Space"}, {"Undo, redo", "Ctrl+Z, Ctrl+Y"}, {"Double a line", "Ctrl+D"}, {"Move lines", "Alt+Up, Alt+Down"}, {"Indent, and back", "Tab, Shift+Tab"}, {NULL}},
+         {DO_FIND, DO_REPLACE, DO_GO_TO_LINE, DO_COMMENT, COMMAND_COUNT}},
+    };
+    enum { ROW = 22, TITLE = 24, BREAK = 2, HIGH = 2 * (TITLE + 10) + 20 * ROW };         // the second column starts with group 2
+    Rect r, columns[2];
+    if (!ui_dialog("Keys", 780, HIGH + 130, &r)) return;
+    Rect buttons = ui_cut_bottom(&r, 30);
+    ui_cut_bottom(&r, 12);
+    r = ui_scroll(r, "keys", HIGH);                         // a small window shows a part
+    columns[0] = ui_cut_left(&r, (r.w - 40) * 0.5f);
+    ui_cut_left(&r, 40);
+    columns[1] = r;
+    for (int g = 0; g < 4; g++) {
+        Rect *column = &columns[g >= BREAK], title = ui_cut_top(column, TITLE);
+        ui_text_font(title, FONT_BOLD, 12, GROUPS[g].title, UI_FAINT, UI_LEFT);
+        for (int i = 0; GROUPS[g].commands[i] != COMMAND_COUNT; i++) {
+            Rect row = ui_cut_top(column, ROW);
+            ui_text(row, COMMANDS[GROUPS[g].commands[i]].keys, UI_DIM, UI_RIGHT);
+            ui_text(row, COMMANDS[GROUPS[g].commands[i]].name, UI_TEXT, UI_LEFT);
+        }
+        for (int i = 0; GROUPS[g].extra[i][0]; i++) {
+            Rect row = ui_cut_top(column, ROW);
+            ui_text(row, GROUPS[g].extra[i][1], UI_DIM, UI_RIGHT);
+            ui_text(row, GROUPS[g].extra[i][0], UI_TEXT, UI_LEFT);
+        }
+        ui_cut_top(column, 10);
+    }
+    ui_scroll_end();
+    if (ui_button(ui_cut_right(&buttons, 92), "Close") || ui_key(UK_ESCAPE, 0) || ui_key(UK_ENTER, 0) || ui_key(UK_F12, 0)) end_dialog(e);
+    ui_popup_end();
+}
+
+static void dialogs(Editor *e) {
+    char text[PATH_IN + 32];
+    switch (e->ask) {
+    case ASK_NOTHING: break;
+    case ASK_NEW: ed_new_dialog(e); break;
+    case ASK_UNSAVED: unsaved_dialog(e); break;
+    case ASK_KEYS: keys_dialog(e); break;
+    case ASK_HISTORY: ed_history_dialog(e); break;
+    case ASK_DELETE: delete_dialog(e); break;
+    case ASK_CREATE:
+        if (e->ask_path[0]) ed_text(text, sizeof text, "In the folder %s", e->ask_path);
+        else ed_text(text, sizeof text, e->ask_kind ? "In the project's folder" : "Other scripts load it with require \"name\"");
+        name_dialog(e, e->ask_kind ? "New folder" : "New script", text, "Create", ed_create);
+        break;
+    case ASK_RENAME:
+        ed_text(text, sizeof text, "New name for %s", ed_file_name(e->ask_path));
+        name_dialog(e, "Rename", text, "Rename", ed_rename);
+        break;
+    }
+}
+
+// ---- a frame ----
+static float soon(Rect r, const char *icon, const char *title, const char *text, float below) { return ed_empty(ed_panel(r, NULL), icon, title, text, below); }
+
+static void layout(Editor *e) {
+    Rect all = {0, 0, e->ui.w, e->ui.h};
+    e->play.visible = false;
+    if (!e->has_project) {
+        ed_start_screen(e, all);
+        return;
+    }
+    top_bar(e, ui_cut_top(&all, 44));
+    status_bar(e, ui_cut_bottom(&all, 26));
+    all.x += GAP, all.w -= 2 * GAP;
+    const bool wide = e->wide && e->screen == SCREEN_GAME, right = !wide && (e->screen == SCREEN_CODE || e->screen == SCREEN_GAME);
+    const float most = fmaxf(all.w * 0.4f, 170);
+    // What nobody has chosen follows the window: more room for the middle in a small one, whole signatures in a large one.
+    float left_w = e->left_w > 0 ? e->left_w : e->ui.w < 1400 ? 184 : 220, right_w = e->right_w > 0 ? e->right_w : e->ui.w < 1000 ? 248 : e->ui.w < 1900 ? 290 : 320;
+    float bottom_h = e->bottom_h > 0 ? e->bottom_h : e->ui.w < 1400 ? 104 : 150;
+    if (!wide) {
+        left_w = fminf(left_w, most);
+        Rect dock = ui_cut_left(&all, left_w);
+        if (ui_splitter(ui_cut_left(&all, GAP), "left", true, &left_w, 1, 150, most)) e->left_w = left_w;
+        ed_files_dock(e, dock);
+    }
+    if (right) {
+        right_w = fminf(right_w, most);
+        Rect dock = ui_cut_right(&all, right_w);
+        if (ui_splitter(ui_cut_right(&all, GAP), "right", true, &right_w, -1, 190, most)) e->right_w = right_w;
+        if (e->screen == SCREEN_GAME) ed_state_dock(e, dock);
+        else if (e->play.on) {
+            ed_game_preview(e, ui_cut_top(&dock, roundf(dock.w * 9 / 16) + 30));
+            ui_cut_top(&dock, GAP);
+            ed_help_dock(e, dock);
+        } else ed_help_dock(e, dock);
+    }
+    if (!wide && e->bottom_open) {
+        const float high = fmaxf(all.h * 0.6f, 80);
+        bottom_h = fminf(bottom_h, high);
+        Rect dock = ui_cut_bottom(&all, bottom_h);
+        if (ui_splitter(ui_cut_bottom(&all, GAP), "bottom", false, &bottom_h, -1, 80, high)) e->bottom_h = bottom_h;
+        bottom_dock(e, dock);
+    }
+    switch (e->screen) {
+    case SCREEN_SCENE: soon(all, ICON_CLAPPERBOARD, "The Scene screen is coming", "Here you will build rooms with the mouse: place, move, turn and light things, and play what you see.", 0); break;
+    case SCREEN_PAPER: {
+        bool docs = false;                                 // until then papers are written in a script
+        for (uint32_t i = 0; i < e->entry_count; i++) docs |= strcmp(e->entries[i].path, "docs.lua") == 0;
+        float y = soon(all, ICON_STAMP, "The Document screen is coming", "Here you will lay out papers with the mouse: texts, fields and places for stamps, with a look through the lens.", docs ? 48 : 0);
+        if (docs && ui_button_icon((Rect){roundf(all.x + all.w * 0.5f - 72), y + 16, 144, 32}, ICON_FILE_CODE, "Open docs.lua", false) && ed_open_file(e, "docs.lua", 0) >= 0) ed_screen(e, SCREEN_CODE);
+        break;
+    }
+    case SCREEN_CODE: ed_code_screen(e, all); break;
+    case SCREEN_GAME: ed_game_screen(e, all); break;
+    case SCREEN_COUNT: break;
+    }
+}
+
+static void take_input(Editor *e, const EditorInput *in) {
+    e->scale = in->scale * e->zoom;
+    e->seconds = e->last_ns ? fminf((float)((double)(in->now_ns - e->last_ns) * 1e-9), 2) : 0;
+    e->last_ns = in->now_ns;
+    e->clock += e->seconds;
+    const float unit = 1 / e->scale;
+    uint32_t n = in->event_count < PLAT_EVENTS ? in->event_count : PLAT_EVENTS;
+    bool moved = e->ui.x != in->mouse_x * unit || e->ui.y != in->mouse_y * unit || e->ui.w != (float)in->width * unit || e->ui.h != (float)in->height * unit;
+    for (uint32_t i = 0; i < n; i++) {
+        const PlatEvent *p = &in->events[i];
+        bool wheel = p->kind == EVENT_WHEEL;
+        e->events[i] = (UiEvent){.kind = p->kind, .button = p->button, .clicks = p->clicks, .mods = p->mods, .key = p->key, .repeat = p->repeat,
+                                 .x = wheel ? p->x : p->x * unit, .y = wheel ? p->y : p->y * unit, .text = p->text};
+    }
+    e->ui = (UiInput){.events = e->events, .count = n, .x = in->mouse_x * unit, .y = in->mouse_y * unit,
+                      .w = (float)in->width * unit, .h = (float)in->height * unit, .scale = e->scale, .seconds = e->seconds};
+    if (n || moved || in->in.resized) e->awake = 3;        // a widget may answer one frame later
+    else if (e->awake) e->awake--;
+}
+
+static void outside(Editor *e, const EditorInput *in) {    // what comes from the system
+    char folder[ED_PATH];
+    if (e->folder_for && plat_folder_answer(folder, sizeof folder)) {
+        if (e->folder_for == FOLDER_OPEN) ed_leave(e, THEN_OPEN, folder);
+        else if (e->folder_for == FOLDER_MOVED) ed_project_moved(e, folder);
+        else ed_copy(e->ask_path, sizeof e->ask_path, folder);
+        e->folder_for = FOLDER_NOBODY;
+        e->awake = 3;
+    }
+    for (uint32_t i = 0; i < e->ui.count; i++)             // a folder was dropped on the window
+        if (e->events[i].kind == UI_FILE && e->events[i].text && plat_is_folder(e->events[i].text) && !e->ask) ed_leave(e, THEN_OPEN, e->events[i].text);
+    if (in->in.quit && e->ask != ASK_UNSAVED) ed_leave(e, THEN_QUIT, "");
+}
+
+bool editor_frame(Editor *e, const EditorInput *in) {
+    take_input(e, in);
+    if (e->status_for > 0) e->status_for -= e->seconds;
+    draw_list_clear(&e->list);
+    text_make_room();                                      // before the first text_layout of the frame, and session_draw comes after the last
+    ui_begin(&e->list, &e->ui);
+    outside(e, in);
+    shortcuts(e);
+    ed_files_frame(e);
+    ed_code_frame(e);
+    layout(e);
+    palette(e);
+    dialogs(e);
+    ui_end();
+    draw_list_finish(&e->list);
+    ed_play_frame(e, in);
+    if (e->play.visible) gpu_resize(e->view, (uint32_t)e->play.width, (uint32_t)e->play.height);
+    if (ui_busy()) e->awake = e->awake ? e->awake : 1;
+    return !e->quit;
+}
+
+float editor_rest(const Editor *e) {
+    const Play *p = &e->play;
+    if (e->awake || p->goal != p->tick || (p->started && !p->paused && !p->broken)) return 0;
+    float rest = ui_rest();
+    if (e->has_project) rest = fminf(rest, e->look_in);
+    if (e->status_for > 0) rest = fminf(rest, e->status_for < 0.6f ? 0 : e->status_for - 0.5f);
+    if (e->folder_for) rest = fminf(rest, 0.1f);           // the answer comes from another thread, without an event
+    for (int i = 0; i < e->tab_count; i++) {
+        if (e->tabs[i].check_in > 0) rest = fminf(rest, e->tabs[i].check_in);
+        if (e->tabs[i].keep_in > 0) rest = fminf(rest, e->tabs[i].keep_in);
+    }
+    return fmaxf(rest, 0);
+}
+
+void editor_draw(Editor *e, GpuTexture target, int width, int height) {
+    Play *p = &e->play;
+    const DrawList *lists[3] = {&e->list, &e->desk, &e->lens};
+    uint32_t count = 1;
+    if (p->visible) {
+        session_draw(p->session, p->alpha, p->view, p->width, p->height, p->cursor_x, p->cursor_y, &e->desk, &e->lens);
+        count = e->lens.inst_count ? 3 : 2;
+    }
+    draw2d_upload(lists, count);
+    if (p->visible) {
+        gpu_pass_begin(&(GpuPass){.color = e->view, .clear = {0, 0, 0, 1}});
+        for (uint32_t i = 1; i < count; i++) draw2d_draw(i, (uint32_t)p->width, (uint32_t)p->height);
+        gpu_pass_end();
+    }
+    // The picture first and the interface on top, with a hole where the picture is: so menus and tips can lie over it.
+    static const uint32_t back = UI_BACK;
+    gpu_pass_begin(&(GpuPass){.color = target, .clear = {(float)(back & 255) / 255, (float)(back >> 8 & 255) / 255, (float)(back >> 16 & 255) / 255, 1}});
+    if (p->visible) draw2d_picture(e->view, p->pixels_x, p->pixels_y, (float)p->width, (float)p->height, 0, 0, 1, 1, (uint32_t)width, (uint32_t)height);
+    draw2d_draw(0, (uint32_t)width, (uint32_t)height);
+    gpu_pass_end();
+}
+
+// ---- settings ----
+static void usual_settings(Editor *e) {
+    e->zoom = 1;
+    e->code_size = 13;
+    e->bottom_open = true;
+    e->maximised = true;
+    // Who keeps the program on another drive than the documents does so because the first one is full.
+    const char *documents = plat_documents_folder(), *here = plat_exe_folder();
+    char drive[4] = {here[0], ':', '/', 0};
+    if (here[0] && here[1] == ':' && documents[0] && documents[1] == ':' && here[0] != documents[0]) ed_join(e->projects_folder, sizeof e->projects_folder, drive, "QGE projects", "");
+    else if (*documents) ed_join(e->projects_folder, sizeof e->projects_folder, documents, "QGE projects", "");
+}
+
+static void load_settings(Editor *e) {
+    char path[ED_PATH];
+    usual_settings(e);
+    int64_t bytes = ed_join(path, sizeof path, e->settings_folder, "editor.txt", "") ? plat_read_file(path, e->buffer, FILE_BUFFER - 1) : -1;
+    if (bytes < 0) return;
+    e->buffer[bytes] = 0;
+    const char *at = e->buffer, *end = e->buffer + bytes;
+    const struct { const char *key; float *value, low, high; } NUMBERS[] = {
+        {"zoom", &e->zoom, 0.6f, 3}, {"code", &e->code_size, 9, 32}, {"left", &e->left_w, 0, 800}, {"right", &e->right_w, 0, 800}, {"bottom", &e->bottom_h, 0, 900},
+    };
+    for (TextLine l = {0}; text_line(&at, end, &l);) {
+        char value[ED_PATH];
+        if (!l.key || l.value_bytes >= sizeof value) continue;
+        memcpy(value, l.value, l.value_bytes);
+        value[l.value_bytes] = 0;
+        float number = 0;
+        const char *digits = l.value;
+        bool is_number = text_number(&digits, l.value + l.value_bytes, &number);
+        for (size_t i = 0; i < sizeof NUMBERS / sizeof *NUMBERS; i++)
+            if (is_number && text_is(l.key, l.key_bytes, NUMBERS[i].key)) *NUMBERS[i].value = fminf(fmaxf(number, NUMBERS[i].low), NUMBERS[i].high);
+        if (text_is(l.key, l.key_bytes, "messages")) e->bottom_open = strcmp(value, "shown") == 0;
+        if (text_is(l.key, l.key_bytes, "maximised")) e->maximised = strcmp(value, "yes") == 0;
+        if (text_is(l.key, l.key_bytes, "window")) {
+            float w = 0, h = 0;
+            digits = l.value;
+            if (text_number(&digits, l.value + l.value_bytes, &w) && text_number(&digits, l.value + l.value_bytes, &h) && w >= 400 && h >= 300 && w < 20000 && h < 20000)
+                e->window_w = (int)w, e->window_h = (int)h;
+        }
+        if (text_is(l.key, l.key_bytes, "projects") && value[0]) ed_copy(e->projects_folder, sizeof e->projects_folder, value);
+        if (text_is(l.key, l.key_bytes, "recent") && value[0] && e->recent_count < MAX_RECENT) ed_copy(e->recent[e->recent_count++], ED_PATH, value);
+    }
+}
+
+void ed_save_settings(Editor *e) {
+    char text[(MAX_RECENT + 2) * (ED_PATH + 16) + 512], path[ED_PATH];
+    size_t n = (size_t)snprintf(text, sizeof text,
+                                "# What the QGE editor remembers. It may be deleted.\nzoom = %g\ncode = %g\nleft = %.0f\nright = %.0f\nbottom = %.0f\n"
+                                "messages = %s\nmaximised = %s\nwindow = %d %d\nprojects = %s\n",
+                                (double)e->zoom, (double)e->code_size, (double)e->left_w, (double)e->right_w, (double)e->bottom_h, e->bottom_open ? "shown" : "hidden",
+                                e->maximised ? "yes" : "no", e->window_w, e->window_h, e->projects_folder);
+    for (uint32_t i = 0; i < e->recent_count; i++) n += (size_t)snprintf(text + n, sizeof text - n, "recent = %s\n", e->recent[i]);
+    if (ed_join(path, sizeof path, e->settings_folder, "editor.txt", "") && !plat_write_file(path, text, n)) ed_say(e, SAY_BAD, "The settings could not be saved: %s", plat_error());
+}
+
+// ---- opening and closing ----
+static bool load_fonts(Editor *e, Arena *a) {
+    static const char *const NAMES[TEXT_MAX_FONTS] = {"noto-sans", "noto-sans-semibold", "jetbrains-mono", "lucide"};
+    TextFont fonts[TEXT_MAX_FONTS];
+    for (int i = 0; i < TEXT_MAX_FONTS; i++) {
+        char path[ED_PATH];
+        int64_t bytes = -1;
+        void *blob = NULL;
+        if (ed_join(path, sizeof path, plat_exe_folder(), "assets/fonts/", NAMES[i]) && ed_join(path, sizeof path, path, ".blob", "")) bytes = plat_file_size(path);
+        if (bytes > 0) blob = arena_push(a, (size_t)bytes, 64);
+        if (!blob || plat_read_file(path, blob, (size_t)bytes) != bytes) return ed_fail("a font is missing next to the program", path);
+        fonts[i] = (TextFont){blob, (size_t)bytes};
+    }
+    return text_init_fonts(&e->permanent, fonts, TEXT_MAX_FONTS) || ed_fail("a font is damaged", "run ./check fast");
+}
+
+static void copy_text(const char *text) { plat_copy_text(text); }
+
+static bool open_all(Editor *e, GpuBackend backend, void *window) {
+    Arena *p = &e->permanent;
+    char path[ED_PATH];
+    if (!ed_join(path, sizeof path, plat_exe_folder(), "shaders/", "") || !gpu_init(backend, window, path)) return ed_fail("the graphics do not start", gpu_error());
+    if (!load_fonts(e, p)) return false;
+    DrawSources sources = {0};
+    text_sources(&sources);
+    if (!draw2d_init(MAX_INSTS + 2 * GAME_INSTS, MAX_XFORMS + 2 * GAME_XFORMS, MAX_CLIPS + 2 * GAME_CLIPS, &sources) || !draw2d_picture_init())
+        return ed_fail("the graphics do not start", gpu_error());
+    e->view = gpu_texture(1280, 720, 1, GPU_RGBA8, true, "game");
+    if (!e->view.id) return ed_fail("the graphics do not start", gpu_error());
+    bool ok = draw_list_init(&e->list, p, MAX_INSTS, MAX_XFORMS, MAX_CLIPS) && draw_list_init(&e->desk, p, GAME_INSTS, GAME_XFORMS, GAME_CLIPS) &&
+              draw_list_init(&e->lens, p, GAME_INSTS, GAME_XFORMS, GAME_CLIPS);
+    e->entries = PUSH_ARRAY(p, Entry, MAX_ENTRIES);
+    e->all = PUSH_ARRAY(p, Entry, MAX_ENTRIES);
+    e->buffer = arena_push_zero(p, FILE_BUFFER, 64);
+    e->out = arena_push_zero(p, 2 * TAB_CAP + 16, 64);
+    e->listing = arena_push_zero(p, LISTING, 64);
+    e->messages = PUSH_ARRAY(p, Message, MAX_MESSAGES);
+    e->problems = PUSH_ARRAY(p, Problem, MAX_PROBLEMS);
+    e->state_text = arena_push_zero(p, STATE_TEXT, 64);
+    e->rows = PUSH_ARRAY(p, StateRow, STATE_ROWS);
+    e->seen = PUSH_ARRAY(p, Seen, STATE_ROWS);
+    ok &= e->entries && e->all && e->buffer && e->out && e->listing && e->messages && e->problems && e->state_text && e->rows && e->seen;
+    if (!ok) return ed_fail("not enough memory", "");
+    ui_start(copy_text, plat_paste_text);
+    load_settings(e);
+    ed_look_at_recent(e);
+    return ed_code_init(e);
+}
+
+Editor *editor_open(GpuBackend backend, void *window, const char *settings_folder) {
+    const size_t room = FONT_ROOM + TEXT_ARENA_BYTES_FONTS + (size_t)(MAX_INSTS + 2 * GAME_INSTS) * 150 + (size_t)(MAX_TABS + 1) * (TAB_CAP * 11 + 256 * 1024) + SCRIPT_MEMORY + (16u << 20);
+    Editor *e = plat_allocate(sizeof(Editor) + room);
+    if (!e) {
+        ed_fail("not enough memory", plat_error());
+        return NULL;
+    }
+    e->permanent = arena_make((uint8_t *)e + sizeof(Editor) + 64, room - 64);
+    e->tab = e->help_word = e->recent_at = -1;
+    e->screen = SCREEN_CODE;
+    e->play.speed = SPEED_NORMAL;
+    ed_copy(e->settings_folder, sizeof e->settings_folder, settings_folder);
+    if (open_all(e, backend, window)) return e;
+    editor_close(e);
+    return NULL;
+}
+
+bool editor_project(Editor *e, const char *folder) { return ed_open_project(e, folder) || ed_fail(folder, e->ask_error); }
+
+void editor_close(Editor *e) {
+    if (!e) return;
+    if (e->checker) ed_wait_for_draft(e);                  // the file thread reads from this memory
+    if (e->has_project) ed_close_project(e);
+    if (e->checker) ed_save_settings(e);                   // only when everything was opened
+    ed_play_close(e);
+    gpu_shutdown();
+    if (e->checker) script_destroy(e->checker);
+    plat_free(e);
+}
+
+// ---- the program ----
+static int stop(void) {
+    plat_stop_message("The QGE editor does not start", error_text);
+    return 1;
+}
+
+static void load_sounds(Editor *e) {                       // of the engine; those of a project come with work order 004
+    char folder[ED_PATH], path[ED_PATH];
+    if (!audio_init(true) || !ed_join(folder, sizeof folder, plat_exe_folder(), "assets/sounds", "") || plat_list_files(folder, ".blob", e->listing, LISTING) < 0) return;
+    for (char *at = e->listing, *end; (end = strstr(at, ".blob\n")) != NULL; at = end + sizeof ".blob\n" - 1) {
+        end[sizeof ".blob" - 1] = 0;
+        int64_t bytes = ed_join(path, sizeof path, folder, "/", at) ? plat_file_size(path) : -1;
+        BlobHeader *blob = bytes > 0 ? arena_push(&e->permanent, (size_t)bytes, BLOB_ALIGN) : NULL;
+        if (!blob || plat_read_file(path, blob, (size_t)bytes) != bytes || !blob_valid(blob, (size_t)bytes, BLOB_SOUND)) continue;
+        *end = 0;
+        audio_add_sound(hash_name(at), (const int16_t *)(const void *)((const uint8_t *)blob + blob->gpu_offset), ((const SoundBlob *)(blob + 1))->frames);
+    }
+}
+
+int editor_main(const char *folder) {
+    if (!plat_init(PLAT_SDL3, "QGE", 1440, 900, true)) {   // hidden until it knows its size
+        ed_fail("no window", plat_error());
+        return stop();
+    }
+    Editor *e = editor_open(GPU_SDL3, plat_window(), plat_save_folder());
+    if (!e) return stop();
+    plat_leave_console();
+    load_sounds(e);
+    gpu_seal();
+    plat_place_window(e->window_w, e->window_h, e->maximised);
+    if (folder && !editor_project(e, folder)) ed_status(e, SAY_BAD, e->ask_error);
+    float scale = 0;
+    for (;;) {
+        EditorInput in = {.in = plat_poll(), .now_ns = plat_now_ns(), .scale = plat_ui_scale()};
+        in.event_count = plat_events(&in.events);
+        plat_mouse(&in.mouse_x, &in.mouse_y);
+        if (in.scale != scale) plat_smallest_window((int)(SMALLEST_W * in.scale), (int)(SMALLEST_H * in.scale)), scale = in.scale;
+        plat_size(&in.width, &in.height);
+        if (in.width < 1 || in.height < 1) in.width = in.height = 1;
+        if (!editor_frame(e, &in)) break;
+        uint32_t w, h;
+        if (gpu_begin(&w, &h)) {
+            editor_draw(e, (GpuTexture){0}, (int)w, (int)h);
+            gpu_end();
+        } else plat_sleep_ns(10000000);                    // minimised
+        plat_cursor((PlatCursor)ui_cursor());
+        plat_text_input(ui_wants_text());
+        float rest = editor_rest(e);
+        if (rest > 0) plat_wait((uint32_t)(fminf(rest, 10) * 1000) + 1);
+    }
+    e->maximised = plat_window_place(&e->window_w, &e->window_h);
+    audio_shutdown();
+    editor_close(e);
+    plat_shutdown();
+    return 0;
+}

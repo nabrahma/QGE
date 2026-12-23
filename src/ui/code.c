@@ -7,13 +7,19 @@
 #define ui ui_state
 
 enum { INDENT = 2, TAB_STOP = 4, MAX_TOKENS = 512, MAX_FOUND = 48, LIST_ROWS = 9 };
-static const uint32_t C_PLAIN = 0xFFDAE0E2u, C_KEYWORD = 0xFF58A4E0u, C_VALUE = 0xFFE09AC9u, C_STRING = 0xFF8FC98Cu, C_NUMBER = 0xFFF0B47Fu,
+static const uint32_t C_PLAIN = 0xFFDAE0E2u, C_KEYWORD = 0xFFE09AC9u, C_VALUE = 0xFFBEC47Fu, C_STRING = 0xFF8FC98Cu, C_NUMBER = 0xFFF0B47Fu,
                       C_COMMENT = 0xFF7B7168u, C_CALL = 0xFFE8C79Cu, C_ENGINE = 0xFF7F9CE8u, C_SIGN = 0xFF9A9692u;
 
 typedef struct { uint32_t from, to, color; } Token;
 
 static bool is_word(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || (c & 0x80); }
 static bool is_digit(char c) { return c >= '0' && c <= '9'; }
+static char small(char c) { return c >= 'A' && c <= 'Z' ? (char)(c + 32) : c; }
+static bool same_letters(const char *a, const char *b, uint32_t n) {     // capitals do not matter, as in doc_find
+    for (uint32_t i = 0; i < n; i++)
+        if (small(a[i]) != small(b[i])) return false;
+    return true;
+}
 
 static bool among(const char *list, const char *word, uint32_t n) {      // words with one space on each side
     for (const char *at = list; (at = strstr(at, " ")) != NULL && at[1]; at++)
@@ -299,7 +305,8 @@ static void typed(TextDoc *d, const char *text) {
 // ---- completion ----
 static struct {
     const TextDoc *doc;                                                  // NULL = closed
-    uint32_t from, version, chosen, count;
+    uint32_t from, version, chosen, count, first;                        // first: the line at the top
+    Rect rows;                                                           // where they are on the screen
     struct { const char *name, *detail, *help; uint32_t bytes; int score; } found[MAX_FOUND];
 } list;
 
@@ -393,12 +400,20 @@ static void take_offer(TextDoc *d) {
     uint32_t bytes = list.found[list.chosen].bytes;
     if (bytes > sizeof text - 3) return;
     memcpy(text, name, bytes);
-    bool call = detail && detail[0] == '(' && d->text[d->caret] != '(';
-    if (call) memcpy(text + bytes, "()", 2);
+    bool call = detail && detail[0] == '(' && d->text[d->caret] != '(', whole = false;
+    if (call) {
+        uint32_t start = list.from;                                      // after `function` the names of the arguments belong there too
+        while (start > 0 && (is_word(d->text[start - 1]) || d->text[start - 1] == '.' || d->text[start - 1] == ':')) start--;
+        const char *end = strchr(detail, ')');
+        uint32_t room = (uint32_t)sizeof text - bytes, n = end ? (uint32_t)(end + 1 - detail) : 0;
+        whole = start >= 9 && memcmp(d->text + start - 9, "function ", 9) == 0 && n && n < room;
+        memcpy(text + bytes, whole ? detail : "()", whole ? n : 2);
+        bytes += whole ? n : 2;
+    }
     doc_step(d);
     d->anchor = list.from;
-    put(d, text, bytes + (call ? 2 : 0));
-    if (call && detail[1] != ')') d->caret = d->anchor = d->caret - 1;
+    put(d, text, bytes);
+    if (call && !whole && detail[1] != ')') d->caret = d->anchor = d->caret - 1;
     doc_step(d);
     list.doc = NULL;
 }
@@ -449,7 +464,7 @@ static void go_lines(TextDoc *d, int by, bool shift) {
 }
 
 static bool key(TextDoc *d, const CodeStyle *style, const UiEvent *e, int page) {   // false: not for the text
-    bool shift = (e->mods & UI_SHIFT) != 0, ctrl = (e->mods & UI_CTRL) != 0, alt = (e->mods & UI_ALT) != 0, chosen = d->caret != d->anchor;
+    bool shift = (e->mods & UI_SHIFT) != 0, alt = (e->mods & UI_ALT) != 0, ctrl = (e->mods & UI_CTRL) != 0 && !alt, chosen = d->caret != d->anchor;
     uint32_t line = doc_line_of(d, d->caret);
     float column = d->wanted_column;
     d->wanted_column = -1;
@@ -614,10 +629,13 @@ static void draw_list(float x, float y, float line_h, const CodeStyle *style) {
     ClipEntry keep = ui.clips[ui.clip_count - 1];
     ui.clips[ui.clip_count - 1] = ui.clips[0];
     Rect r = {x, y + line_h + 2, w, h + help_h};
+    ui.next_cover = r;
     ui_shadow(r, 18);
-    ui_fill(r, UI_PANEL, 6);
-    ui_frame(r, UI_LINE, 6, 1);
+    ui_fill(r, UI_PANEL, 8);
+    ui_frame(r, UI_LINE, 8, 1);
     Rect inside = ui_inset(r, 4);
+    list.rows = inside;
+    list.first = first;
     for (uint32_t i = first; i < first + rows; i++) {
         Rect row = ui_cut_top(&inside, 24);
         if (i == list.chosen) ui_fill(row, UI_CHOSEN, 4);
@@ -639,16 +657,16 @@ static void draw_list(float x, float y, float line_h, const CodeStyle *style) {
     draw_depth(ui.l, (uint32_t)(ui.layer * DEPTH_STEP));
 }
 
-static void draw_call(float x, float y, float line_h, const CodeWord *w, uint32_t argument) {
+static void draw_call(float x, float y, float line_h, const CodeWord *w, uint32_t argument, bool below) {       // below: a mistake is written above
     char text[512];
     snprintf(text, sizeof text, "%s%s", w->name, w->detail);
     float size = UI_SIZE, width = ui_width(FONT_CODE, size, text) + 20, advance = ui_width(FONT_CODE, size, "MM") * 0.5f;
-    y = y - line_h * 0.5f - 22 < ui.clips[ui.clip_count - 1].r.y ? y + line_h + 4 : y - 30;
+    y = below || y - line_h * 0.5f - 22 < ui.clips[ui.clip_count - 1].r.y ? y + line_h + 4 : y - 30;
     Rect r = {fminf(x, fmaxf(ui.in.w - width - 8, 0)), y, width, 26};
     draw_depth(ui.l, DEPTH_STEP - 2);
     ui_shadow(r, 12);
-    ui_fill(r, UI_RAISED, 5);
-    ui_frame(r, UI_LINE, 5, 1);
+    ui_fill(r, UI_RAISED, 4);
+    ui_frame(r, UI_LINE, 4, 1);
     // The argument at the caret is bright.
     const char *open = strchr(text, '('), *from = open ? open + 1 : text;
     for (uint32_t i = 0; i < argument && from; i++) from = strchr(from, ',') ? strchr(from, ',') + 1 : NULL;
@@ -714,12 +732,28 @@ bool code_view(Rect r, const char *name, TextDoc *d, const CodeStyle *style) {
         ui_blink();
     }
 
+    if (mine && list.doc == d && ui.mouse_layer < 0) {                   // the mouse is over the list of completions
+        uint32_t row = list.first + (uint32_t)fmaxf((ui_mouse_y() - list.rows.y) / 24, 0);
+        bool there = row < list.count && ui_mouse_y() < list.rows.y + (float)LIST_ROWS * 24;
+        float steps = 0;
+        for (uint32_t i = 0; i < ui.in.count; i++)
+            if (ui.in.events[i].kind == UI_WHEEL && ui_eat(&ui.in.events[i])) steps += ui.in.events[i].y;
+        if (steps > 0 && list.chosen > 0) list.chosen--;
+        if (steps < 0 && list.chosen + 1 < list.count) list.chosen++;
+        if (there && ui.pressed[1]) {
+            list.chosen = row;
+            take_offer(d);
+            ui.active = 0;
+        }
+    }
+
     // ---- the keyboard ----
+    if (mine) ui.focus_seen = true;
     if (mine) {
         for (uint32_t i = 0; i < ui.in.count; i++) {
             UiEvent *e = &ui.in.events[i];
             if (e->used) continue;
-            if (e->kind == UI_TYPED && !(e->mods & UI_CTRL)) {
+            if (e->kind == UI_TYPED && (!(e->mods & UI_CTRL) || (e->mods & UI_ALT))) {   // both together are AltGr, which writes { and @ on many keyboards
                 typed(d, e->text);
                 e->used = true;
                 d->wanted_column = -1;
@@ -747,7 +781,8 @@ bool code_view(Rect r, const char *name, TextDoc *d, const CodeStyle *style) {
         if (y + line_h > k->target + r.h - margin) k->target = y + line_h - r.h + margin;
         if (x < d->scroll_x) d->scroll_x = fmaxf(x - 40, 0);
         if (x > d->scroll_x + body.w - 40) d->scroll_x = x - body.w + 80;
-        d->show_caret = false;
+        if (d->centre && (y < k->now + margin || y + line_h > k->now + r.h - margin)) k->target = y - (r.h - line_h) * 0.4f;
+        d->show_caret = d->centre = false;
     }
     k->target = fminf(fmaxf(k->target, 0), most);
     if (fabsf(k->target - k->now) < 0.5f) k->now = k->target;
@@ -777,7 +812,7 @@ bool code_view(Rect r, const char *name, TextDoc *d, const CodeStyle *style) {
         char number[16];
         snprintf(number, sizeof number, "%u", line + 1);
         float y = r.y + (float)line * line_h - k->now;
-        ui_text_font((Rect){r.x, y, gutter - 18, line_h}, FONT_CODE, size - 1, number, line == caret_line ? UI_DIM : UI_RGB(0x4A4D53), UI_RIGHT);
+        ui_text_font((Rect){r.x, y, gutter - 18, line_h}, FONT_CODE, size - 1, number, line == caret_line ? UI_TEXT : UI_OFF, UI_RIGHT);
     }
     ui_clip(body);
     for (uint32_t line = first; line < last; line++) {
@@ -792,7 +827,7 @@ bool code_view(Rect r, const char *name, TextDoc *d, const CodeStyle *style) {
         if (same[0]) {
             uint32_t n = (uint32_t)strlen(same);
             for (uint32_t at = start; at + n <= end; at++)
-                if (memcmp(d->text + at, same, n) == 0)
+                if (style->find && *style->find ? same_letters(d->text + at, same, n) : memcmp(d->text + at, same, n) == 0)
                     ui_fill((Rect){x0 + (float)column_of(d, line, at) * advance, y + 2, (float)n * advance, line_h - 4}, UI_RGBA(0xD9, 0xA4, 0x41, 44), 3);
         }
         if (to > start && from <= end && from != to) {
@@ -840,7 +875,9 @@ bool code_view(Rect r, const char *name, TextDoc *d, const CodeStyle *style) {
     else if (mine && style->lua) {
         uint32_t argument;
         const CodeWord *w = call_around(d, style, &argument);
-        if (w && w->detail && w->detail[0] == '(') draw_call(caret_x, caret_y, line_h, w, argument);
+        bool below = false;
+        for (uint32_t i = 0; i < style->mark_count; i++) below |= style->marks[i].line == caret_line;                  // lines of marks count from 1: the one above
+        if (w && w->detail && w->detail[0] == '(') draw_call(caret_x, caret_y, line_h, w, argument, below);
     }
     return d->version != version;
 }
@@ -849,7 +886,7 @@ bool code_jump(const char *name, TextDoc *d, uint32_t line) {
     if (line == 0) return false;
     if (line > d->line_count) line = d->line_count;
     d->caret = d->anchor = d->lines[line - 1] + indent_of(d, line - 1);
-    d->show_caret = true;
+    d->show_caret = d->centre = true;
     d->wanted_column = -1;
     doc_step(d);
     ui_focus(name);

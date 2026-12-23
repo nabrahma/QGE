@@ -4,7 +4,7 @@
 #include "ui/icons.h"
 #include "ui/ui.h"
 
-enum { MAX_CLIP_STACK = 32, MAX_ID_STACK = 32, MAX_KEPT = 1024, MAX_OPEN = 8, MAX_SCROLLS = 8, FIELD_BYTES = 1024, DRAG_BYTES = 256 };
+enum { MAX_CLIP_STACK = 32, MAX_ID_STACK = 32, MAX_KEPT = 1024, MAX_OPEN = 8, MAX_SCROLLS = 8, FIELD_BYTES = 1024, DRAG_BYTES = 256, MAX_NOTED = 512 };
 enum { DEPTH_STEP = 16, DEPTH_DRAG = 4000, DEPTH_TIP = 4001 };
 
 typedef struct { Rect r; uint16_t index; } ClipEntry;
@@ -25,6 +25,7 @@ typedef struct {
     Kept        kept[MAX_KEPT];
 
     UiId        active, focus, focus_next;                    // pressed; has the keyboard; gets it when it is drawn
+    bool        focus_seen;                                   // a widget that is not drawn any more loses the keyboard
     uint8_t     held;                                         // bit per button
     bool        pressed[4], released[4];                      // in this frame, index 1 to 3
     uint8_t     clicks;                                       // of the press
@@ -36,6 +37,7 @@ typedef struct {
     Open        open[MAX_OPEN];
     int         open_count, layer, mouse_layer;               // layer: being drawn. mouse_layer: the one under the mouse
     UiId        closed_by_press;
+    Rect        cover, next_cover;                            // where the code field's list lies on top of everything, in the last frame and in this one
     Scroll      scrolls[MAX_SCROLLS];
     int         scroll_count;
     struct { UiId id; float y, h; } scroll_to;
@@ -58,6 +60,8 @@ typedef struct {
     float       number_start, number_moved;
 
     struct { UiId id, wanted; float rest; char text[200]; Rect r; } tip;
+    struct { uint32_t label; Rect r; } noted[MAX_NOTED];      // for ui_find
+    uint32_t    noted_count;
     struct { uint32_t kind; char what[DRAG_BYTES], label[64]; const char *icon; bool live; } drag;
     float       hsv[3];                                       // of the open colour field
     UiId        hsv_id;

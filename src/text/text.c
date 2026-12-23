@@ -194,8 +194,8 @@ bool text_init_fonts(Arena *permanent, const TextFont *blobs, uint32_t count) {
     for (uint32_t i = 0; i < count; i++) {
         if (!font_check(&fonts[i], blobs[i].blob, blobs[i].bytes) || !add_face(permanent, &fonts[i], &T.faces[i])) return false;
         shapes[i] = fonts[i].shaper;
+        if (i == 0) T.sources = fonts[0].sources;
     }
-    T.sources = fonts[0].sources;
     if (count > 1 && !join_outlines(permanent, fonts, count)) return false;
     T.entries = PUSH_ARRAY(permanent, Entry, TEXT_MAX_RUNS);
     T.table = PUSH_ARRAY(permanent, uint16_t, TABLE);

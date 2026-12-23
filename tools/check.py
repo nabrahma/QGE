@@ -244,16 +244,27 @@ def tests(what, *arguments):
 def unit_tests(folder, env=None):
     """Runs every test once, spread over several processes, and returns the digests they printed, as {name: digest}."""
     where = folder.relative_to(ROOT).as_posix()
-    shards = min(8, max(2, (os.cpu_count() or 2) // 2))
+    program, notes = folder / ("engine_tests" + EXE), folder / "test-times.json"
+    names = run([program, "--list"], f"the tests in {where} do not start", TEST_TIMEOUT_S, env).split()
+    took = json.loads(notes.read_text(encoding="utf-8")) if notes.is_file() else {}
+    groups = [[0, []] for _ in range(min(8, max(2, (os.cpu_count() or 2) // 2)))]
+    for name in sorted(names, key=lambda name: -took.get(name, 100)):   # the longest first, each to whoever has least to do
+        least = min(groups, key=lambda group: group[0])
+        least[0] += took.get(name, 100) + 1
+        least[1].append(name)
 
-    def one(shard):
-        return run([folder / ("engine_tests" + EXE), f"--shards={shards}", f"--shard={shard}"], f"unit tests failed in {where}", TEST_TIMEOUT_S, env)
+    def one(group):
+        return run([program, "--tests=" + ",".join(group[1]), f"--shard={groups.index(group)}"], f"unit tests failed in {where}", TEST_TIMEOUT_S, env)
 
-    with ThreadPoolExecutor(shards) as pool:
-        outputs = list(pool.map(one, range(shards)))
+    groups = [group for group in groups if group[1]]
+    with ThreadPoolExecutor(len(groups)) as pool:
+        outputs = list(pool.map(one, groups))
+    notes.write_text(json.dumps({name: int(ms) for name, ms in re.findall(r"^time (\S+) (\d+)$", "\n".join(outputs), re.M)}), encoding="utf-8")
     passed = [re.search(r"^(\d+) tests passed$", output.strip().splitlines()[-1]) for output in outputs]
     if not all(passed):
         raise Fail(f"unit tests in {where} ended without a verdict")
+    if sum(int(match[1]) for match in passed) != len(names):
+        raise Fail(f"{len(names)} tests in {where}, but not all of them ran")
     print(f"  {where}: {sum(int(match[1]) for match in passed)} tests passed")
     return dict(re.findall(r"^digest (\S+) (\w+)$", "\n".join(outputs), re.M))
 
@@ -668,19 +679,19 @@ def selftest():
 # ---- commands -------------------------------------------------------------------------------------
 
 GCC_SCRIPT = r"""
-one() {
-  gcc -std=c17 -fsyntax-only -O2 -ffp-contract=off -Wall -Wextra -Wshadow -Wstrict-prototypes -Wvla -Werror -Isrc \
+one() {   # -O0 and -O3 like ./check full, and compiled for real: some warnings only come when the optimiser has looked
+  gcc -std=c17 -c -o /dev/null $2 -ffp-contract=off -Wall -Wextra -Wshadow -Wstrict-prototypes -Wvla -Werror -Isrc \
     -isystem "$DEPS/SDL/include" -isystem "$DEPS/lua" -isystem third_party -isystem third_party/kb -isystem third_party/miniaudio -isystem third_party/stb \
     '-DQGE_BUILD="b"' '-DQGE_TEST_FONT="f"' '-DQGE_SOURCE="s"' "$1" 2>&1 | grep error
 }
 export -f one
-ls src/*/*.c src/main.c tests/*.c | grep -v "_fuzz.c\|miniaudio_impl" | xargs -P 8 -I{} bash -c "one {}"
+for level in -O0 "-O3 -mavx2 -mfma"; do ls src/*/*.c src/main.c tests/*.c | grep -v "_fuzz.c\|miniaudio_impl" | sed "s/$/ '$level'/"; done | xargs -P $(nproc) -d '\n' -I{} bash -c "one {}"
 echo looked at everything
 """
 
 
 def gcc():
-    """Shows every C file to gcc, without linking. On Windows through WSL: what Linux refuses is known before GitHub says it."""
+    """Compiles every C file with gcc, without linking. On Windows through WSL: what Linux refuses is known before GitHub says it."""
     def seen(path):   # as WSL sees it
         path = path.as_posix()
         return f"/mnt/{path[0].lower()}{path[2:]}" if WINDOWS else path

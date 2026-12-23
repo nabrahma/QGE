@@ -89,6 +89,20 @@ add_executable(room_shots tests/room_shots.c)   # pictures of src/draw3d in a te
 target_link_libraries(room_shots PRIVATE qge_engine)
 target_compile_definitions(room_shots PRIVATE "QGE_BUILD=\"${CMAKE_BINARY_DIR}\"")
 
+add_executable(editor_shots tests/editor_shots.c)   # the same for the editor: editor_shots <folder>
+target_link_libraries(editor_shots PRIVATE qge_engine)
+
+# What the editor finds next to the program: the help, and what new projects start from. The template "desk" is the game itself.
+file(GLOB_RECURSE editor_files CONFIGURE_DEPENDS api/*.lua templates/* game/*.lua)
+add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/editor_files.stamp DEPENDS ${editor_files} VERBATIM
+  COMMAND ${CMAKE_COMMAND} -E rm -rf ${CMAKE_BINARY_DIR}/api ${CMAKE_BINARY_DIR}/templates
+  COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/api ${CMAKE_BINARY_DIR}/api
+  COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/templates ${CMAKE_BINARY_DIR}/templates
+  COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/game ${CMAKE_BINARY_DIR}/templates/desk
+  COMMAND ${CMAKE_COMMAND} -E touch ${CMAKE_BINARY_DIR}/editor_files.stamp)
+add_custom_target(editor_files ALL DEPENDS ${CMAKE_BINARY_DIR}/editor_files.stamp)
+add_dependencies(engine_tests editor_files)
+
 if(bench_src)
   add_executable(engine_bench tests/main.c ${bench_src})
   target_link_libraries(engine_bench PRIVATE qge_engine)

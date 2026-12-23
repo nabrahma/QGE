@@ -7,13 +7,14 @@
 //
 // A test that must give the same result on every compiler calls test_digest; ./check full compares them.
 //
-// engine_tests [--filter=<part of a name>] [--list] [--shards=<n> --shard=<0 to n-1>] [--<option>=<number>]
+// engine_tests [--filter=<part of a name>] [--tests=<name>,<name>] [--list] [--<option>=<number>]
 #ifndef QGE_TEST_H
 #define QGE_TEST_H
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 typedef struct TestCase {
     const char *name;
@@ -73,27 +74,41 @@ long long test_option(const char *name, long long fallback) {
     return fallback;
 }
 
+static bool test_named(const char *name, const char *names) {   // in a list with commas; no list means all of them
+    size_t n = strlen(name);
+    for (const char *at = names; at; at = strchr(at, ','), at = at ? at + 1 : NULL)
+        if (strncmp(at, name, n) == 0 && (at[n] == ',' || !at[n])) return true;
+    return !names;
+}
+
+static double test_ms(void) {
+    struct timespec t;
+    timespec_get(&t, TIME_UTC);
+    return (double)t.tv_sec * 1e3 + (double)t.tv_nsec * 1e-6;
+}
+
 int main(int argc, char **argv) {
     test_argc = argc;
     test_argv = argv;
-    const char *filter = "";
+    const char *filter = "", *names = NULL;
     bool list = false;
     for (int i = 1; i < argc; i++) {
         if (strncmp(argv[i], "--filter=", 9) == 0) filter = argv[i] + 9;
+        else if (strncmp(argv[i], "--tests=", 8) == 0) names = argv[i] + 8;
         else if (strcmp(argv[i], "--list") == 0) list = true;
         else if (strncmp(argv[i], "--", 2) != 0 || !strchr(argv[i], '=')) { printf("unknown argument %s\n", argv[i]); return 2; }
     }
     setvbuf(stdout, NULL, _IONBF, 0);   // the name of a test that crashes must reach the log
-    long long shards = test_option("shards", 1), shard = test_option("shard", 0), number = 0;   // n programs side by side, every test in one of them
-    if (shards < 1 || shard < 0 || shard >= shards) { printf("--shard goes from 0 to --shards minus 1\n"); return 2; }
     int ran = 0, failed = 0;
     for (TestCase *t = test_first; t; t = t->next) {
-        if (!strstr(t->name, filter) || number++ % shards != shard) continue;
+        if (!strstr(t->name, filter) || !test_named(t->name, names)) continue;
         ran++;
         if (list) { printf("%s\n", t->name); continue; }
         printf("%s\n", t->name);
         test_failures = 0;
+        double start = test_ms();
         t->fn();
+        printf("time %s %.0f\n", t->name, test_ms() - start);   // ./check spreads the tests by it
         if (test_failures) { failed++; printf("%s FAILED, %d failed checks\n", t->name, test_failures); }
     }
     if (ran == 0) { printf("no test matches \"%s\"\n", filter); return 1; }   // a typo in a filter is not a pass

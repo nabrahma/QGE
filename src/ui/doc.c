@@ -6,7 +6,7 @@
 bool doc_init(TextDoc *d, Arena *a, uint32_t cap) {
     memset(d, 0, sizeof *d);
     d->cap = cap;
-    d->line_cap = cap / 8 + 1024;
+    d->line_cap = cap + 1;                                               // every byte may be a line break, so there are never too many lines
     d->step_cap = 8192;
     d->journal_cap = cap * 4;
     d->text = arena_push_zero(a, cap + 1, 16);

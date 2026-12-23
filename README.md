@@ -13,6 +13,7 @@ On Windows, from the root of the repository:
 ```
 .\check.cmd setup           # lists missing tools and how to install them
 .\check.cmd fast            # builds and runs the unit tests
+.\edit.cmd                    # opens the editor; a double click does the same
 .\build\qge.exe run game    # plays the game
 ```
 

@@ -5,41 +5,69 @@
 #include <string.h>
 #define ui ui_state
 
+enum { ICON_ROOM = 24 };                                                 // one rule for icons beside words: a box of 16, then 8
+
 // ---- buttons ----
 static bool button(Rect r, const char *label, uint32_t back, uint32_t hover, uint32_t text) {
     UiId id = ui_id(label);
+    ui_note(label, r);
     UiMouse m = ui_mouse(id, r);
     if (m.over) ui_set_cursor(UI_CURSOR_HAND);
-    ui_fill(r, m.held && m.over ? ui_fade(hover, 0.7f) : m.over ? hover : back, 5);
+    ui_fill(r, m.held && m.over ? ui_fade(hover, 0.7f) : m.over ? hover : back, 4);
     ui_text(ui_inset(r, 2), label, text, UI_CENTRE);
     return m.clicked;
 }
 bool ui_button(Rect r, const char *label) { return button(r, label, UI_RAISED, UI_HOVER, UI_TEXT); }
 bool ui_button_main(Rect r, const char *label) { return button(r, label, UI_ACCENT, UI_RGB(0xE9B758), UI_ON); }
 
+bool ui_button_look(Rect r, const char *icon, const char *label, const UiLook *look) {
+    ui_note(label, r);
+    UiMouse m = ui_mouse(ui_id(label), r);
+    if (m.over) ui_set_cursor(UI_CURSOR_HAND);
+    ui_fill(r, m.held && m.over ? ui_fade(look->hover, 0.7f) : m.over ? look->hover : look->back, 4);
+    Rect inside = ui_middle(r, fminf(ui_width(FONT_TEXT, UI_SIZE, label) + ICON_ROOM + 1, r.w - 8), r.h);
+    if (look->keys) {                                                    // both ends are used
+        ui_text_font((Rect){r.x, r.y, r.w - 16, r.h}, FONT_TEXT, 12, look->keys, ui_fade(look->text, 0.7f), UI_RIGHT);
+        inside.x = r.x + 16;
+    }
+    Rect box = ui_cut_left(&inside, ICON_ROOM);
+    box.w = 16;
+    if (look->dot) ui_fill(ui_middle(box, 8, 8), look->icon, 4);
+    else ui_icon(box, icon, 15, look->icon);
+    ui_text(inside, label, look->text, UI_LEFT);
+    return m.clicked;
+}
+bool ui_button_icon(Rect r, const char *icon, const char *label, bool main) {
+    static const UiLook MAIN = {UI_ACCENT, UI_RGB(0xE9B758), UI_ON, UI_ON, NULL, false}, PLAIN = {UI_RAISED, UI_HOVER, UI_TEXT, UI_TEXT, NULL, false};
+    return ui_button_look(r, icon, label, main ? &MAIN : &PLAIN);
+}
+
 bool ui_icon_button(Rect r, const char *icon, const char *tip, bool on) {
+    ui_note(tip, r);
     UiId id = ui_id(tip);
     UiMouse m = ui_mouse(id, r);
-    if (on) ui_fill(r, UI_CHOSEN, 5);
-    else if (m.over) ui_fill(r, UI_HOVER, 5);
-    ui_icon(r, icon, 16, on ? UI_ACCENT : m.over ? UI_TEXT : UI_DIM);
+    if (on || m.over) ui_fill(r, UI_HOVER, 4);
+    ui_icon(r, icon, 16, on || m.over ? UI_TEXT : UI_DIM);
     ui_tip(id, r, tip);
     return m.clicked;
 }
 
-bool ui_tab(Rect r, const char *icon, const char *label, bool on) {
+bool ui_tab(Rect r, const char *icon, const char *label, bool on) { return ui_tab_color(r, icon, label, on, 0); }
+bool ui_tab_color(Rect r, const char *icon, const char *label, bool on, uint32_t own) {
+    ui_note(label, r);
     UiMouse m = ui_mouse(ui_id(label), r);
-    if (on) ui_fill(r, UI_RAISED, 6);
-    else if (m.over) ui_fill(r, ui_fade(UI_HOVER, 0.5f), 6);
-    uint32_t color = on ? UI_ACCENT : m.over ? UI_TEXT : UI_DIM;
-    float width = ui_width(FONT_TEXT, UI_SIZE, label) + (icon ? 22 : 0);
+    if (on) ui_fill(r, UI_RAISED, 4);
+    else if (m.over) ui_fill(r, ui_fade(UI_HOVER, 0.5f), 4);
+    uint32_t color = own ? own : on ? UI_ACCENT : m.over ? UI_TEXT : UI_DIM;
+    float width = ui_width(FONT_TEXT, UI_SIZE, label) + (icon ? ICON_ROOM : 0);
     Rect inside = ui_middle(r, fminf(width, r.w - 8), r.h);
-    if (icon) ui_icon(ui_cut_left(&inside, 22), icon, 15, color);
-    ui_text(inside, label, on ? UI_TEXT : color, UI_LEFT);
+    if (icon) ui_icon((Rect){inside.x, inside.y, 16, inside.h}, icon, 15, color), ui_cut_left(&inside, ICON_ROOM);
+    ui_text(inside, label, own ? own : on ? UI_TEXT : color, UI_LEFT);
     return m.pressed;
 }
 
 bool ui_check(Rect r, const char *label, bool *value) {
+    ui_note(label, r);
     UiMouse m = ui_mouse(ui_id(label), r);
     if (m.clicked) *value = !*value;
     Rect box = ui_middle(ui_cut_left(&r, 20), 15, 15);
@@ -51,7 +79,7 @@ bool ui_check(Rect r, const char *label, bool *value) {
 }
 
 void ui_header(Rect r, const char *label) {
-    ui_text_font((Rect){r.x + 10, r.y, r.w - 10, r.h}, FONT_BOLD, 11.5f, label, UI_FAINT, UI_LEFT);
+    ui_text_font((Rect){r.x + 10, r.y, r.w - 10, r.h}, FONT_BOLD, 12, label, UI_FAINT, UI_LEFT);
 }
 
 // ---- one line of text ----
@@ -110,7 +138,7 @@ static void keep_text(char *dst, size_t cap, const char *src) {
     dst[n] = 0;
 }
 
-static UiEdit field(Rect r, UiId id, char *text, uint32_t cap, const char *hint) {
+static UiEdit field(Rect r, UiId id, char *text, uint32_t cap, const char *hint, bool path) {
     UiMouse m = ui_mouse(id, r);
     if (m.over) ui_set_cursor(UI_CURSOR_TEXT);
     if (ui.tab_forward && ui.focus != id) ui.focus_next = id, ui.tab_forward = false;
@@ -132,11 +160,13 @@ static UiEdit field(Rect r, UiId id, char *text, uint32_t cap, const char *hint)
     Rect inside = {r.x + 7, r.y, r.w - 14, r.h};
     if (ui.focus != id) {
         ui_frame(r, m.over ? UI_HOVER : UI_LINE, 4, 1);
-        ui_text(inside, *text ? text : hint ? hint : "", *text ? UI_TEXT : UI_FAINT, UI_LEFT);
+        if (path && *text) ui_text_end(inside, UI_SIZE, text, UI_TEXT);
+        else ui_text(inside, *text ? text : hint ? hint : "", *text ? UI_TEXT : UI_FAINT, UI_LEFT);
         ui.last_field = id;
         return result;
     }
 
+    ui.focus_seen = true;
     uint32_t n = (uint32_t)strlen(text);
     if (ui.field.caret > n) ui.field.caret = n;
     if (ui.field.anchor > n) ui.field.anchor = n;
@@ -153,7 +183,7 @@ static UiEdit field(Rect r, UiId id, char *text, uint32_t cap, const char *hint)
     for (uint32_t i = 0; i < ui.in.count; i++) {
         UiEvent *e = &ui.in.events[i];
         uint32_t *caret = &ui.field.caret;
-        bool shift = (e->mods & UI_SHIFT) != 0, ctrl = (e->mods & UI_CTRL) != 0, chosen = ui.field.caret != ui.field.anchor;
+        bool shift = (e->mods & UI_SHIFT) != 0, ctrl = (e->mods & (UI_CTRL | UI_ALT)) == UI_CTRL, chosen = ui.field.caret != ui.field.anchor;
         if (e->used || (e->kind != UI_KEY && e->kind != UI_TYPED)) continue;
         if (e->kind == UI_TYPED) {
             if (!ctrl) typed_into(text, cap, e->text), changed = true;
@@ -228,7 +258,14 @@ static UiEdit field(Rect r, UiId id, char *text, uint32_t cap, const char *hint)
     return changed ? UI_CHANGED : result;
 }
 
-UiEdit ui_field(Rect r, const char *name, char *text, uint32_t cap, const char *hint) { return field(r, ui_id(name), text, cap, hint); }
+UiEdit ui_field(Rect r, const char *name, char *text, uint32_t cap, const char *hint) {
+    ui_note(name, r);
+    return field(r, ui_id(name), text, cap, hint, false);
+}
+UiEdit ui_field_path(Rect r, const char *name, char *text, uint32_t cap, const char *hint) {
+    ui_note(name, r);
+    return field(r, ui_id(name), text, cap, hint, true);
+}
 
 // ---- numbers ----
 static void write_number(char *out, size_t cap, float value) {
@@ -247,7 +284,7 @@ bool ui_number(Rect r, const char *name, const char *label, uint32_t label_color
         static char other[64];
         char *text = ui.focus == id || ui.lost == id ? ui.field.number : other;
         if (ui.focus != id && ui.lost != id) write_number(ui.field.number, sizeof ui.field.number, *value), text = ui.field.number;
-        UiEdit e = field(r, id, text, sizeof ui.field.number, NULL);
+        UiEdit e = field(r, id, text, sizeof ui.field.number, NULL, false);
         float typed;
         char rest;
         if (e == UI_DONE && sscanf(text, "%f%c", &typed, &rest) == 1 && typed == typed) *value = fminf(fmaxf(typed, low), high);
@@ -397,13 +434,14 @@ bool ui_colour(Rect r, const char *name, float rgb[3]) {
 UiRow ui_row(Rect r, const char *name, float indent, const char *icon, uint32_t icon_color, const char *label, bool chosen, int open) {
     UiId id = ui_id(name);
     UiRow row = {0};
+    ui_note(name, r);
     UiMouse m = ui_mouse(id, r);
-    Rect inside = {r.x + 6 + indent, r.y, r.w - 10 - indent, r.h};
+    Rect inside = {r.x + 8 + indent, r.y, r.w - 12 - indent, r.h};
     if (chosen) ui_fill(r, UI_CHOSEN, 4);
     else if (m.over) ui_fill(r, ui_fade(UI_HOVER, 0.6f), 4);
-    Rect arrow = ui_cut_left(&inside, 16);
+    Rect arrow = ui_cut_left(&inside, open == -2 ? 0 : 16);
     if (open >= 0) ui_icon(arrow, open ? ICON_CHEVRON_DOWN : ICON_CHEVRON_RIGHT, 13, UI_DIM);
-    if (icon) ui_icon(ui_cut_left(&inside, 20), icon, 15, icon_color);
+    if (icon) ui_icon((Rect){inside.x, inside.y, 16, inside.h}, icon, 15, icon_color), ui_cut_left(&inside, ICON_ROOM);
     ui_text(inside, label, chosen ? UI_TEXT : m.over ? UI_TEXT : UI_RGB(0xC4C3BE), UI_LEFT);
     bool on_arrow = open >= 0 && ui_inside(arrow, ui.press_x, ui.press_y);
     row.toggled = m.pressed && on_arrow;
@@ -478,6 +516,7 @@ bool ui_splitter(Rect bar, const char *name, bool upright, float *value, float s
 // ---- menus ----
 bool ui_item(Rect *r, const char *icon, const char *label, const char *keys, bool enabled) {
     Rect row = ui_cut_top(r, UI_ROW);
+    ui_note(label, row);
     UiMouse m = ui_mouse(ui_id(label), row);
     if (m.over && enabled) ui_fill(row, UI_HOVER, 4);
     Rect inside = {row.x + 6, row.y, row.w - 16, row.h};

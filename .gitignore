@@ -1,4 +1,5 @@
 /build/
+.qge/
 /.deps/
 __pycache__/
 /.claude/worktrees/

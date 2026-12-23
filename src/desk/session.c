@@ -217,6 +217,8 @@ uint32_t session_take_sounds(Session *s, uint32_t *names, uint32_t cap) {
     return n;
 }
 
+size_t session_describe(Session *s, char *dst, size_t cap) { return script_describe(s->script, dst, cap); }
+
 bool session_drew_text(const Session *s, const char *part) {
     for (uint32_t i = 0; i < s->command_count; i++)
         if (s->commands[i].text >= 0 && strstr(s->command_text + s->commands[i].text, part)) return true;
