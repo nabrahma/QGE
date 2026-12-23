@@ -1,10 +1,16 @@
 #define SDL_MAIN_HANDLED   // src/main.c owns main()
+#define _CRT_RAND_S        // rand_s, on Windows
 #include "platform/internal.h"
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#ifndef _WIN32
+#include <sys/random.h>
+#endif
 
 // A button or key. At most one change is shown per poll, so a click shorter than a frame is held for one frame,
 // and letting go and pressing again within a frame is seen as both.
@@ -202,3 +208,31 @@ void plat_null_input(const InputFrame *in) { plat.next = *in; }
 // ---- time ----
 uint64_t plat_now_ns(void) { return SDL_GetTicksNS(); }
 void plat_sleep_ns(uint64_t ns) { SDL_DelayNS(ns); }
+
+// ---- the rest of the system ----
+enum { PAGE = 4096 };
+
+void *plat_allocate(size_t bytes) {
+    void *block = SDL_aligned_alloc(PAGE, bytes);
+    if (!block) { plat_fail("out of memory", SDL_GetError()); return NULL; }
+    return memset(block, 0, bytes);                           // also brings in every page now and not during the game
+}
+void plat_free(void *block) { SDL_aligned_free(block); }
+
+void plat_log(const char *text) { fprintf(stderr, "%s\n", text); }
+
+uint64_t plat_random_seed(void) {
+    uint64_t seed = 0;
+#ifdef _WIN32
+    unsigned int low = 0, high = 0;
+    if (rand_s(&low) == 0 && rand_s(&high) == 0) seed = (uint64_t)high << 32 | low;
+#else
+    if (getrandom(&seed, sizeof seed, 0) != (ssize_t)sizeof seed) seed = 0;
+#endif
+    if (seed == 0) {                                          // no random numbers here: two games only have to differ
+        SDL_Time now = 0;
+        SDL_GetCurrentTime(&now);
+        seed = (uint64_t)now | 1;
+    }
+    return seed;
+}

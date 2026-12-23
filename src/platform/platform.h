@@ -24,6 +24,10 @@ void        plat_null_input(const InputFrame *in);         // what the next plat
                                                            // later polls repeat it without wheel and text
 uint64_t    plat_now_ns(void);                             // monotonic
 void        plat_sleep_ns(uint64_t ns);
+void       *plat_allocate(size_t bytes);                   // zeroed, page-aligned, NULL when there is none; the one big block at the start
+void        plat_free(void *block);                        // NULL is fine
+void        plat_log(const char *text);                    // one line to stderr; works before plat_init
+uint64_t    plat_random_seed(void);                        // from the system, never 0; only for the seed of a new game
 
 // Where the canvas is on the screen: pixel = canvas * scale + offset, uniform and centred.
 typedef struct { float scale, x, y; } PlatView;

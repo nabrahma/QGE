@@ -138,6 +138,22 @@ TEST(platform_clock_and_sleep) {
     plat_shutdown();
 }
 
+TEST(platform_memory_log_and_seed) {                            // all of it before plat_init
+    enum { BLOCK = 3 * 1024 * 1024 + 5 };
+    uint8_t *block = plat_allocate(BLOCK);
+    CHECK(block && (uintptr_t)block % 4096 == 0);
+    uint32_t dirty = 0;
+    for (size_t i = 0; block && i < BLOCK; i++) dirty += block[i] != 0;
+    CHECK_EQ(dirty, 0);
+    if (block) memset(block, 0xAB, BLOCK);
+    plat_free(block);
+    plat_free(NULL);
+    CHECK(plat_allocate(SIZE_MAX - 100) == NULL);
+    plat_log("a line from plat_log");
+    uint64_t a = plat_random_seed(), b = plat_random_seed();
+    CHECK(a != 0 && b != 0 && a != b);
+}
+
 static void push(SDL_Event e) { CHECK(SDL_PushEvent(&e)); }
 static void push_mouse(float x, float y) { push((SDL_Event){.motion = {.type = SDL_EVENT_MOUSE_MOTION, .x = x, .y = y}}); }
 static void push_button(uint8_t button, bool down, float x, float y) {
