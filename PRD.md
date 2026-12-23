@@ -1,6 +1,8 @@
-# PRD: QGE v0.1
+# PRD: QGE
 
 **For the coding agent.** This file says what to build and in what order. `docs/blueprint.md` explains why, with sources, struct layouts and shader sketches. `AGENTS.md` holds the working rules. `docs/STATUS.md` says which module is active. If this file and the blueprint disagree, this file wins.
+
+**Two parts.** Sections 1 to 10 are v0.1, the engine and the desk game, which is built. Sections 11 to 18 are v0.2: the editor, the 3D world and what a game like Hades needs. Where they differ, v0.2 wins.
 
 ## 1. Goal
 
@@ -326,11 +328,7 @@ These limits protect the player's save from the author's mistakes. They are not 
 
 ### After v0.1
 
-| Version | What it adds | Why it waits |
-|---|---|---|
-| **v0.2, comfort** | A layout panel inside the running game: click a paper, text or region, drag it, and the numbers are written back to `docs.lua`. A live view of `state`. `qge new <name>` for a fresh project. One command that builds a Windows and Linux folder ready for Steam. Gamepad controls | It is far easier to build once a real game shows what hurts |
-| **v0.3, looks** | M10 `world` (isometric rooms) and M11 `light`, from blueprint section 6. A PS2-style picture pass | The desk game does not need them to be playable |
-| **Only if a profile asks** | M12 `jobs`, M13 `cull`, live reload of C code from `engine-reference-kit/hot_reload/` | They solve speed problems this game does not have yet |
+See section 11. Still waiting for a profile that asks for them: M12 `jobs`, M13 `cull`, and live reload of C code from the blueprint.
 
 ## 9. Where a person must decide
 
@@ -345,3 +343,164 @@ These limits protect the player's save from the author's mistakes. They are not 
 ## 10. Stop rule
 
 Before M0, write a date in `docs/STATUS.md` by which M9a must be playable. Eight working weeks is a reasonable start; it is a judgement, not a measured figure. If the date passes, or two weeks in a row produce nothing a player could see, stop and move the game to raylib, Godot or Unity. The Lua rules are short and the document layouts are plain tables, so both can move with it.
+
+---
+
+# Part 2: v0.2, an engine you can sit down and work in
+
+## 11. Goal
+
+**Open QGE, press New, press Play, and change everything from there.** v0.2 turns the engine into a program with windows, a code editor and a scene editor. It can make two kinds of game, and no third kind:
+
+- **Desk games** like Papers, Please: documents, stamps, a lens. Built in v0.1.
+- **Action games seen from above** like Hades: a 3D or painted 2D room, a fixed slanted camera, fast fighting, many enemies.
+
+One game may use both, for example a desk with a room behind it.
+
+### Finished means all of these
+
+| ID | Requirement | How it is checked |
+|---|---|---|
+| G8 | From starting QGE to playing a new project: under a minute, without a terminal | A person does it |
+| G9 | A room is built with the mouse: place, move, turn, scale, light, undo, save. The running game shows it after a restart of the scene | Editor tests, then a person |
+| G10 | All code of a game can be written in QGE. A mistake shows its line within 250 ms of saving | `./check fast`, then a person |
+| G11 | The sample action game has moving, dashing, attacking, three kinds of enemy and a room that locks until it is cleared. A robot plays it for ten minutes, and the replay is identical | `./check slice` |
+| G12 | A paper is laid out with the mouse and used by the desk game | Editor tests, then a person |
+| G13 | The last two minutes of play can be dragged back and continued from any point | Editor tests |
+| G14 | Export makes a folder that runs on a PC without QGE | `./check export` runs it from another folder |
+| G15 | 100 moving models, 32 lights and 4,000 sparks at 1920x1080: p99 under 12 ms on a Steam Deck | A person measures. Until then only our own PC is known |
+
+### Not in v0.2
+
+Visual scripting, plugins, an asset store, rigid-body physics, slopes and jumping, navigation meshes, terrain, a shader editor, an animation editor (use Blender), global illumination, networking, translations, consoles, mobile and macOS. If a game of ours needs one of these, it gets a line here first.
+
+## 12. Decisions for v0.2
+
+| Topic | Decision | Why |
+|---|---|---|
+| The editor | Part of `qge`, drawn by our own `draw2d` and `text`. `qge edit` opens the project list, `qge edit <folder>` a project | One program, sharp at every size, and the editor tests the engine every day |
+| Interface code | Our own, in C17, immediate mode: a button is a function call that returns true when it was clicked | No state to keep in step, no callbacks. The usual library is C++ and does not look like ours |
+| Things in the world | One struct `Thing`, up to 1,024 per scene, and one table of its properties. The table makes the scene file, the inspector, the Lua fields and the help | A new property is one line. This replaces the node classes of a general engine |
+| Scene files | `scenes/<name>.scene`: plain text, one block per thing, only what differs from the default | Readable, and Git can merge it |
+| Numbers | `src/world` may use floats under the rules of section 14. The desk keeps whole numbers | Directions and speeds need them. Box2D shows it can be exact |
+| Movement | Circles against circles and boxes, on flat ground. x is right, z is towards the camera, y is up. One unit is a metre | Enough for both kinds of game, and testable to the last digit |
+| Characters | Skinned glTF models, or sprite sheets that stand on the ground and face the camera | The first Hades did the one, the second does the other |
+| Light | One sun with a shadow, up to 32 lamps, a warped diffuse curve and a rim | See `docs/research.md` |
+| Project files | `project.qge`, `*.lua`, `scenes/`, `documents/`, `assets/images`, `assets/models`, `assets/sounds` | Fixed places, so nothing has to be configured |
+| Importing | The editor runs `cook` by itself when a file in `assets/` changes. The engine still reads only checked blobs | A damaged picture can stop `cook`, never the editor |
+| Undo | Compare the scene before and after each action and keep what changed | One piece of code for every action there will ever be |
+
+New dependencies, each only where it is named: [cgltf](https://github.com/jkuhlmann/cgltf) (MIT, `tools/cook` only), [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) (OFL 1.1, the code font), [Lucide](https://github.com/lucide-icons/lucide) (ISC, the icons of the editor).
+
+## 13. What a project looks like
+
+```text
+my-game/
+  project.qge          name, first scene, window size
+  main.lua  *.lua      the rules, as in v0.1
+  scenes/arena.scene   the things in one room
+  documents/pass.doc   the layout of one paper
+  assets/images/*.png  assets/models/*.glb  assets/sounds/*.wav
+  .qge/                made by the editor, never in Git
+```
+
+A scene:
+
+```text
+qge scene 1
+
+[scene]
+sun = 0.9 0.8 0.7
+camera_distance = 18
+
+[thing]
+id = 1
+name = Zoe
+kind = player
+at = 0 0 2
+model = hero
+```
+
+A kind in Lua. `me` is the thing. Its built-in properties and your own fields read and write the same way, and all of it is saved:
+
+```lua
+local imp = { model = "imp", radius = 0.4, solid = true }
+
+function imp.on_spawn(me, state) me.hp = 30 end
+
+function imp.on_tick(me, state, input)
+  local hero = qge.nearest("player", me)
+  if not hero then return end
+  local dx, dz = me:way_to(hero)
+  me:move(dx * 0.05, dz * 0.05)
+end
+
+return imp
+```
+
+## 14. Requirements, added to section 6
+
+- **R10 Exact floats.** `src/world` uses only `+ - * /`, `sqrtf` and the functions of `base.h`. Things are always visited by rising id. `./check full` compares the digest of a whole fight between four builds.
+- **R11 The editor cannot hurt a game.** It never changes a file that the person did not change in it. Every save goes through a temporary file. A file that changed on disk is loaded again, or the person is asked when both sides changed.
+- **R12 A game cannot hurt the editor.** Script errors, damaged scenes and missing assets show a message and leave the editor running.
+- **R13 Nothing blocks.** Reading, writing, importing and exporting go through the file thread or another process. The only exception is opening or saving one small file because the person asked for it.
+- **R14 The same game everywhere.** The Game screen, `qge run`, a replay and an export step the same `Session` with the same code.
+- **R15 Text files stay as people wrote them.** A `.lua` file is saved byte for byte. A scene that is loaded and saved again does not change.
+
+R3 and R6 hold while a game runs. The editor may load when a project or a scene is opened.
+
+## 15. The editor window
+
+```text
++-----------------------------------------------------------------------------+
+| QGE  my-game      [Scene] [Document] [Code] [Game]      ▶ Play  ❚❚  ■  ⏭   |
++-----------+-----------------------------------------------------+-----------+
+| Things    |                                                     | Inspector |
+|  Zoe      |                                                     |  name     |
+|  Imp      |               the chosen screen                     |  at       |
+|  Lamp     |                                                     |  turn     |
++-----------+                                                     |  model    |
+| Files     |                                                     |  ...      |
+|  main.lua |                                                     |           |
+|  scenes   +-----------------------------------------------------+           |
+|  assets   | Messages    Problems    State                       |           |
++-----------+-----------------------------------------------------+-----------+
+```
+
+| Screen | What you do there |
+|---|---|
+| Scene | Fly around, pick, drag along an axis, turn, scale, snap, copy, delete. Drag a model from Files into the room |
+| Document | Drag texts, fields and stamp regions on a sheet, with a preview through the lens |
+| Code | Write Lua: colours, completion from `api/qge.lua`, find and replace, go to line, errors under the line |
+| Game | Play, pause, one tick at a time, drag the timeline back, look into `state` |
+
+Keys: Ctrl+S saves, Ctrl+Z and Ctrl+Y undo and redo, F5 plays, F6 pauses, F8 stops, F1 to F4 choose the screen, Ctrl+P opens any file, W E R move, turn and scale. A running game gets all other keys.
+
+## 16. Modules of v0.2, in order
+
+| Module | Depends on | What it is | Gate |
+|---|---|---|---|
+| M14 `ui` | base, draw2d, text | Buttons, fields, lists, trees, tabs, menus, splitters, scrolling, text fields, the code field | A robot clicks and types through every widget. 10,000 random edits with undo equal a simple reference |
+| M15 `editor` | all | The window, projects, files, Code and Game screens, messages, timeline | A robot creates a project, breaks a script, repairs it, plays, goes back, and plays on. No byte of an untouched file changes |
+| M16 `draw3d` | base, gpu | Meshes, skinning, sprites, sun and shadow, lamps, fog, sparks, bloom, tone curve, lines | Pictures on lavapipe against formulas worked out by hand. No validation message |
+| M17 `world` | base, sim | Things, properties, scene files, movement, touches, rays, the way to a target, animation clocks, camera | The movement against a slow reference. Digest of a fight equal in four builds. 60 s of fuzzing for scene files |
+| M18 `script` and `session`, extended | as before, world | Kinds, `me`, the new `qge` functions, input actions, gamepad | The hidden-state test on the sample game. Every new function in `api/qge.lua` is tested |
+| M19 `import` | cook | `.glb` models with skeletons and animations, sheets of images, sounds, all from a project folder | Two cooks equal. Skinned corners equal the ones computed from the file |
+| M20 Scene screen | editor, world, draw3d | Picking, handles, inspector, undo | A robot builds a room, undoes everything, and the file is byte for byte the first one |
+| M21 Document screen | editor, desk | Papers laid out with the mouse | As M20, and the desk game plays with the result |
+| M22 `ship` | all | Two sample games, templates, `qge export` | G8, G11 and G14 |
+
+Each step ends with something a person can open and use. M12 `jobs` and M13 `cull` keep their numbers and stay parked.
+
+## 17. Where a person must decide in v0.2
+
+| Moment | What the person does |
+|---|---|
+| End of M15 | Writes one script in the Code screen and says what gets in the way |
+| End of M20 | Builds one room and says what is slow |
+| End of M22 | Plays the sample action game for ten minutes: does a hit feel good? |
+| Any time | Chooses the art style. Until then everything is plain shapes |
+
+## 18. Stop rule for v0.2
+
+The rule of section 10 holds: two weeks without anything a person could see or play means stop. And one more: **if a tool in the editor is not used while making our own game, take it out.**
