@@ -6,7 +6,7 @@
 
 | Order | Who | Branch | State |
 |---|---|---|---|
-| [001 editor window](work/001-editor-window.md) | tools-programmer | `worktree-agent-a0923f3265ecfebad` | started |
+| [001 editor window](work/001-editor-window.md) | tools-programmer | `worktree-agent-a0923f3265ecfebad`, 771677a | built, 168 tests; in review (code, look, breaking it) |
 | [002 draw3d](work/002-draw3d.md) | graphics-programmer | `worktree-agent-a865619c79dae4067` | started |
 | [003 world](work/003-world.md) | engine-programmer | `worktree-agent-a95497c7b9fb98e35` | started |
 | [004 one file, import](work/004-one-file.md) | pipeline-programmer | `worktree-agent-af659e2677ab3d026, CI on 004-one-file` | started |
