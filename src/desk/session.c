@@ -224,3 +224,7 @@ bool session_drew_text(const Session *s, const char *part) {
         if (s->commands[i].text >= 0 && strstr(s->command_text + s->commands[i].text, part)) return true;
     return false;
 }
+
+// ---- for src/agent: what a command can look at ----
+const DocSet *session_docs(const Session *s) { return &s->docs; }
+size_t session_script_state(Session *s, void *dst, size_t cap) { return script_save(s->script, dst, cap); }
