@@ -680,6 +680,7 @@ void ed_code_screen(Editor *e, Rect r) {
     }
     if (t->jump) code_jump(t->path, &t->doc, t->jump), t->jump = 0;
     if (e->focus_code && !e->ask && !e->palette) ui_focus(t->path), e->focus_code = false;
+    ui_cut_top(&r, 5);
     ui_cut_bottom(&r, ROUND - 2);                          // the round corners stay free
     code_view(r, t->path, &t->doc, &(CodeStyle){.marks = marks, .mark_count = mark_count, .words = e->words, .word_count = lua ? e->word_count : 0,
                                                 .find = e->find_open ? e->find : NULL, .size = e->code_size, .lua = lua});

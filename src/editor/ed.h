@@ -15,7 +15,6 @@ enum {
     MAX_MESSAGES = 300, MESSAGE_BYTES = 300, MAX_PROBLEMS = 64, MAX_WORDS = 512, WORD_TEXT = 96 * 1024, MAX_MARKS = 16,
     FILE_BUFFER = 2 << 20, LISTING = 128 * 1024, MAX_RECENT = 12, STATE_TEXT = 256 * 1024, STATE_ROWS = 16 * 1024, SCRIPT_BYTES_MAX = 64 * 1024,
 };
-enum { DRAG_FILE = 1 };
 enum { GAP = 6, ROUND = 8, HEAD = 32 };                    // between panels, their corners, their titles
 
 typedef enum { SCREEN_SCENE, SCREEN_PAPER, SCREEN_CODE, SCREEN_GAME, SCREEN_COUNT } Screen;

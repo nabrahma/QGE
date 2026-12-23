@@ -209,7 +209,6 @@ void ed_files_dock(Editor *e, Rect r) {
         if (row.clicked || row.right) ed_copy(e->chosen_file, sizeof e->chosen_file, f->path);
         if (row.toggled || (row.clicked && f->folder)) toggle(e, f->path), changed = true;
         else if (row.clicked && is_text(f->path)) ed_open_file(e, f->path, 0), ed_screen(e, SCREEN_CODE);
-        if (row.dragged && !f->folder) ui_drag(DRAG_FILE, f->path, icon);
         if (row.right) on_row = true, ui_open("file menu", ui_mouse_x(), ui_mouse_y());
     }
     ui_scroll_end();
@@ -311,6 +310,11 @@ bool ed_rename(Editor *e) {
 bool ed_delete(Editor *e) {
     char full[ED_PATH];
     if (!e->ask_path[0]) return refuse(e, "Nothing is chosen");       // never the project itself
+    size_t n = strlen(e->ask_path);
+    for (int i = 0; i < e->tab_count; i++) {               // the recycle bin gets what is on the screen, not an older text
+        Tab *t = &e->tabs[i];
+        if (strncmp(t->path, e->ask_path, n) == 0 && (!t->path[n] || t->path[n] == '/') && doc_changed(&t->doc)) ed_save_tab(e, t);
+    }
     ed_full_path(e, e->ask_path, full);
     if (!plat_remove(full)) return refuse(e, plat_error());
     ed_file_moved(e, e->ask_path, NULL);

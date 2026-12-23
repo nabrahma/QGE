@@ -464,7 +464,7 @@ static void go_lines(TextDoc *d, int by, bool shift) {
 }
 
 static bool key(TextDoc *d, const CodeStyle *style, const UiEvent *e, int page) {   // false: not for the text
-    bool shift = (e->mods & UI_SHIFT) != 0, ctrl = (e->mods & UI_CTRL) != 0, alt = (e->mods & UI_ALT) != 0, chosen = d->caret != d->anchor;
+    bool shift = (e->mods & UI_SHIFT) != 0, alt = (e->mods & UI_ALT) != 0, ctrl = (e->mods & UI_CTRL) != 0 && !alt, chosen = d->caret != d->anchor;
     uint32_t line = doc_line_of(d, d->caret);
     float column = d->wanted_column;
     d->wanted_column = -1;
@@ -753,7 +753,7 @@ bool code_view(Rect r, const char *name, TextDoc *d, const CodeStyle *style) {
         for (uint32_t i = 0; i < ui.in.count; i++) {
             UiEvent *e = &ui.in.events[i];
             if (e->used) continue;
-            if (e->kind == UI_TYPED && !(e->mods & UI_CTRL)) {
+            if (e->kind == UI_TYPED && (!(e->mods & UI_CTRL) || (e->mods & UI_ALT))) {   // both together are AltGr, which writes { and @ on many keyboards
                 typed(d, e->text);
                 e->used = true;
                 d->wanted_column = -1;

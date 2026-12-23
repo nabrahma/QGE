@@ -875,8 +875,11 @@ static void usual_settings(Editor *e) {
     e->bottom_h = 150;
     e->bottom_open = true;
     e->maximised = true;
-    const char *documents = plat_documents_folder();
-    if (*documents) ed_join(e->projects_folder, sizeof e->projects_folder, documents, "QGE", "");
+    // Who keeps the program on another drive than the documents does so because the first one is full.
+    const char *documents = plat_documents_folder(), *here = plat_exe_folder();
+    char drive[4] = {here[0], ':', '/', 0};
+    if (here[0] && here[1] == ':' && documents[0] && documents[1] == ':' && here[0] != documents[0]) ed_join(e->projects_folder, sizeof e->projects_folder, drive, "QGE projects", "");
+    else if (*documents) ed_join(e->projects_folder, sizeof e->projects_folder, documents, "QGE projects", "");
 }
 
 static void load_settings(Editor *e) {

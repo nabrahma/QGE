@@ -171,7 +171,7 @@ static UiEdit field(Rect r, UiId id, char *text, uint32_t cap, const char *hint)
     for (uint32_t i = 0; i < ui.in.count; i++) {
         UiEvent *e = &ui.in.events[i];
         uint32_t *caret = &ui.field.caret;
-        bool shift = (e->mods & UI_SHIFT) != 0, ctrl = (e->mods & UI_CTRL) != 0, chosen = ui.field.caret != ui.field.anchor;
+        bool shift = (e->mods & UI_SHIFT) != 0, ctrl = (e->mods & (UI_CTRL | UI_ALT)) == UI_CTRL, chosen = ui.field.caret != ui.field.anchor;
         if (e->used || (e->kind != UI_KEY && e->kind != UI_TYPED)) continue;
         if (e->kind == UI_TYPED) {
             if (!ctrl) typed_into(text, cap, e->text), changed = true;
