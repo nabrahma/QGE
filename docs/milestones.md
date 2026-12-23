@@ -7,9 +7,9 @@ Each one ends with something the director can open. Work orders are in `work/`.
 | **v0.1** Desk game | Play a shift | | built, waits for the playtest |
 | **A. The window** | Open QGE, start a project, write Lua, press Play, drag time back | 001 | merged, waits for the director's look |
 | **B. The third dimension** | See models, light and shadow move | 002, 003, 004 | merged, 005 brings it into games |
-| **C. The world** | Walk, fight and be hit in a room made of files | 005 (with 006) | ordered |
-| **D. The room builder** | Build a room with the mouse and play it | 007 Scene screen, 008 Document screen | planned |
-| **E. The agent's hands** | Say "make me a game where..." and get one | 009 commands and guide | planned |
+| **C. The world** | Walk, fight and be hit in a room made of files | 005 (with 006) | being built, step 1 merged |
+| **D. The room builder** | Build a room with the mouse and play it | 007 Scene screen, 008 Document screen | 007 is written, waits for 005 |
+| **E. The agent's hands** | Say "make me a game where..." and get one | 009 commands and guide | being built, step 1 merged |
 | **F. Two games** | Play a desk game and an action game made with QGE | 010 sample games, 011 look and sound | planned |
 | **G. One file** | Send `qge.exe`, or a finished game, to a friend | 004, 012 export | the program: done; export: planned |
 
