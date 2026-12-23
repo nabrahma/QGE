@@ -1,6 +1,6 @@
 # 004: One file, and models from Blender
 
-**Owner:** pipeline-programmer. **Modules:** M19 `import`, part of M22 `ship`. **State:** in review. **Needs:** nothing. The model format is `src/assets/model_blob.h`.
+**Owner:** pipeline-programmer. **Modules:** M19 `import`, part of M22 `ship`. **State:** merged 2026-12-23. **Needs:** nothing. The model format is `src/assets/model_blob.h`.
 
 ## Goal
 `qge.exe`, copied alone into an empty folder, still finds its fonts, shaders, sounds, templates and help, and can import a model. An artist drops a `.glb`, a picture or a sound into a project, and it is there.

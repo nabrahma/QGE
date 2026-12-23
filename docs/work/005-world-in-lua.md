@@ -1,6 +1,6 @@
 # 005: The world in Lua and on the screen
 
-**Owner:** engine-programmer. **Modules:** M18 `script` and `session`, `api/qge.lua`, `src/desk`. **State:** ordered. **Needs:** 002, 003, 004 merged. (Order 006 is part of this one.)
+**Owner:** engine-programmer. **Modules:** M18 `script` and `session`, `api/qge.lua`, `src/desk`. **State:** being built since 2026-12-23. **Needs:** 002, 003, 004 merged. (Order 006 is part of this one.)
 
 ## Goal
 Somebody writes a scene file with a floor, walls, a hero and three imps, and forty lines of Lua. `qge run` shows the room in light and shadow; the hero walks, dashes and hits, the imps come around the walls, and F5, F9, live reload, replays and the editor's timeline work exactly as they do for the desk.

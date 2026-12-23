@@ -1,6 +1,6 @@
 # 001: The editor's window
 
-**Owner:** tools-programmer. **Module:** M15 `editor`. **State:** repaired after the review. **Needs:** nothing.
+**Owner:** tools-programmer. **Module:** M15 `editor`. **State:** merged 2026-12-23. **Needs:** nothing.
 
 ## Goal
 Somebody starts `qge edit`, makes a project from a template, writes Lua with help and completion, presses Play, sees a mistake in its line, repairs it, drags time back and plays on. All in one window that looks like a tool one wants to open.

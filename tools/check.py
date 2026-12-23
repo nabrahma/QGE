@@ -251,7 +251,7 @@ def unit_tests(folder, env=None):
     program, notes = folder / ("engine_tests" + EXE), folder / "test-times.json"
     names = run([program, "--list"], f"the tests in {where} do not start", TEST_TIMEOUT_S, env).split()
     took = json.loads(notes.read_text(encoding="utf-8")) if notes.is_file() else {}
-    groups = [[0, []] for _ in range(min(8, max(2, (os.cpu_count() or 2) // 2)))]
+    groups = [[0, []] for _ in range(min(12, max(2, (os.cpu_count() or 2) * 3 // 4)))]
     for name in sorted(names, key=lambda name: -took.get(name, 100)):   # the longest first, each to whoever has least to do
         least = min(groups, key=lambda group: group[0])
         least[0] += took.get(name, 100) + 1

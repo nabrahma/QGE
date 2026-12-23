@@ -40,6 +40,9 @@ PRD G17. This is how games will be made here: the director says what, agents bui
 **2026-12-23** "auto compact nicely as needed dontn let it go 100%" and "we wnat to be as effiecent and also as frontier as possible"
 Compact early. Long output stays in files, reports are short.
 
+**2026-12-23** "i need only one main branch all push to main as needed"
+One branch on GitHub. Unfinished work stays in worktrees on this PC until it is good enough for `main`.
+
 ## How the director likes to work
 
 - Finish the job to a high standard, and only the job. List other ideas at the end.
