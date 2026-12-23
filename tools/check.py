@@ -572,6 +572,8 @@ def portable():
             return run([which, "run", game, "--ticks", 120], f"{game} does not run", TEST_TIMEOUT_S, env, where).strip().splitlines()[-1]
 
         play(program, project, alone)
+        if find(["glslc"])[0] and not WINDOWS and "no graphics card" in play(program, project, alone):
+            raise Fail("Linux has lavapipe, so the program has to draw there")
         packed, original = play(program, "pack:/templates/desk", alone), play(PROGRAM, ROOT / "game", ROOT)
         if packed != original:
             raise Fail(f"alone: {packed}. In the build folder: {original}")

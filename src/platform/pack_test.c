@@ -62,15 +62,15 @@ TEST(platform_pack_squeezes_any_bytes) {
 }
 
 // ---- a pack ----
-static const char LONG_NAME[] = "templates/desk/a folder with a long name/and another one/shift_data.lua";
+static const char LONG_NAME[] = "packtest/desk/a folder with a long name/and another one/shift_data.lua";
 static const struct { const char *name, *text; } FILES[] = {
-    {"api/qge.lua", "--- all functions all functions all functions all functions all functions all functions"},
+    {"api_test/qge.lua", "--- all functions all functions all functions all functions all functions all functions"},
     {"assets/fonts/a.blob", "font"},
     {"assets/sounds/ring.blob", "ringringringringringringringringringringringringringringringringring"},
     {"assets/sounds/stamp.blob", ""},
     {LONG_NAME, "return {}"},
-    {"templates/desk/main.lua", "return 1"},
-    {"templates/empty/main.lua", "return 2"},
+    {"packtest/desk/main.lua", "return 1"},
+    {"packtest/empty/main.lua", "return 2"},
 };
 enum { FILE_COUNT = sizeof FILES / sizeof *FILES };
 static uint8_t packed_files[8192];
@@ -155,8 +155,8 @@ TEST(platform_reads_files_packed_into_the_program) {
     CHECK(plat_init(PLAT_NULL, "test", 1, 1, true));
     snprintf(top, sizeof top, "%s", plat_exe_folder());
 
-    // By both names, also untidy ones. The places on the disk are free: the build puts nothing at templates/ or api/.
-    static const char *const SAME[] = {"pack:/templates/desk/main.lua", "%stemplates/desk/main.lua", "%s/templates//desk/./main.lua", "%stemplates\\desk\\main.lua"};
+    // By both names, also untidy ones. Nobody else puts anything into build/packtest or build/api_test.
+    static const char *const SAME[] = {"pack:/packtest/desk/main.lua", "%spacktest/desk/main.lua", "%s/packtest//desk/./main.lua", "%spacktest\\desk\\main.lua"};
     for (size_t i = 0; i < sizeof SAME / sizeof *SAME; i++) {
         if (SAME[i][0] == '%') snprintf(path, sizeof path, "%s%s", top, SAME[i] + 2);
         else snprintf(path, sizeof path, "%s", SAME[i]);
@@ -172,55 +172,55 @@ TEST(platform_reads_files_packed_into_the_program) {
         r = wait_for(plat_file_read(path, text, 7));
         CHECK(r.state == FILE_FAILED && r.bytes == -1);
     }
-    CHECK_EQ(plat_file_size("pack:/templates/desk"), -1);   // a folder is no file
-    CHECK_EQ(plat_file_size("pack:/templates/desk/main.lua.bak"), -1);
-    CHECK_EQ(plat_file_size("pack:/templates/../api/qge.lua"), -1);
-    CHECK_EQ(plat_file_size("templates/desk/main.lua"), -1);   // some other folder
+    CHECK_EQ(plat_file_size("pack:/packtest/desk"), -1);   // a folder is no file
+    CHECK_EQ(plat_file_size("pack:/packtest/desk/main.lua.bak"), -1);
+    CHECK_EQ(plat_file_size("pack:/packtest/../api_test/qge.lua"), -1);
+    CHECK_EQ(plat_file_size("packtest/desk/main.lua"), -1);   // some other folder
     CHECK(!plat_write_file("pack:/no such folder/main.lua", "x", 1));
 
-    CHECK(plat_is_folder("pack:/templates") && plat_is_folder("pack:/templates/desk/") && !plat_is_folder("pack:/temp") && !plat_is_folder("pack:/api/qge.lua"));
-    CHECK(lists("pack:/templates", NULL, "desk/\nempty/\n"));
-    CHECK(lists("pack:/templates/desk/", NULL, "a folder with a long name/\nmain.lua\n"));
-    CHECK(lists("pack:/templates/desk", ".lua", "main.lua\n"));
-    CHECK(lists("pack:/templates", ".lua", ""));
-    CHECK_EQ(plat_list_files("pack:/temp", "", text, sizeof text), -1);
-    CHECK_EQ(plat_list_folder("pack:/temp", text, sizeof text), -1);
-    CHECK_EQ(plat_list_files("pack:/templates/desk", ".lua", text, 9), -1);
-    CHECK_EQ(plat_list_files("pack:/templates/desk", ".lua", text, 10), 9);
+    CHECK(plat_is_folder("pack:/packtest") && plat_is_folder("pack:/packtest/desk/") && !plat_is_folder("pack:/packt") && !plat_is_folder("pack:/api_test/qge.lua"));
+    CHECK(lists("pack:/packtest", NULL, "desk/\nempty/\n"));
+    CHECK(lists("pack:/packtest/desk/", NULL, "a folder with a long name/\nmain.lua\n"));
+    CHECK(lists("pack:/packtest/desk", ".lua", "main.lua\n"));
+    CHECK(lists("pack:/packtest", ".lua", ""));
+    CHECK_EQ(plat_list_files("pack:/packt", "", text, sizeof text), -1);
+    CHECK_EQ(plat_list_folder("pack:/packt", text, sizeof text), -1);
+    CHECK_EQ(plat_list_files("pack:/packtest/desk", ".lua", text, 9), -1);
+    CHECK_EQ(plat_list_files("pack:/packtest/desk", ".lua", text, 10), 9);
 
     // What lies next to the program wins, and a folder shows both.
-    snprintf(path, sizeof path, "%stemplates/desk", top);
+    snprintf(path, sizeof path, "%spacktest/desk", top);
     CHECK(plat_make_folder(path));
     CHECK(lists(path, ".lua", "main.lua\n"));
-    snprintf(path, sizeof path, "%stemplates/desk/main.lua", top);
+    snprintf(path, sizeof path, "%spacktest/desk/main.lua", top);
     CHECK(plat_write_file(path, "changed", 7));
-    CHECK_EQ(plat_file_size("pack:/templates/desk/main.lua"), 7);
-    CHECK_EQ(plat_read_file("pack:/templates/desk/main.lua", text, sizeof text), 7);
+    CHECK_EQ(plat_file_size("pack:/packtest/desk/main.lua"), 7);
+    CHECK_EQ(plat_read_file("pack:/packtest/desk/main.lua", text, sizeof text), 7);
     FileResult r = wait_for(plat_file_stat(path));
     CHECK(r.state == FILE_DONE && r.bytes == 7 && r.mtime_ns > 0);
-    snprintf(path, sizeof path, "%stemplates/desk/b.lua", top);
-    CHECK(plat_copy_file("pack:/templates/empty/main.lua", path));   // out of the pack
+    snprintf(path, sizeof path, "%spacktest/desk/b.lua", top);
+    CHECK(plat_copy_file("pack:/packtest/empty/main.lua", path));   // out of the pack
     CHECK_EQ(plat_read_file(path, text, sizeof text), 8);
     CHECK(memcmp(text, "return 2", 8) == 0);
-    CHECK(!plat_copy_file("pack:/templates/empty/missing.lua", path));
-    CHECK(lists("pack:/templates/desk", ".lua", "b.lua\nmain.lua\n"));
-    CHECK(lists("pack:/templates/desk", NULL, "a folder with a long name/\nb.lua\nmain.lua\n"));
+    CHECK(!plat_copy_file("pack:/packtest/empty/missing.lua", path));
+    CHECK(lists("pack:/packtest/desk", ".lua", "b.lua\nmain.lua\n"));
+    CHECK(lists("pack:/packtest/desk", NULL, "a folder with a long name/\nb.lua\nmain.lua\n"));
     CHECK(SDL_RemovePath(path));
-    snprintf(path, sizeof path, "%stemplates/desk/main.lua", top);
+    snprintf(path, sizeof path, "%spacktest/desk/main.lua", top);
     CHECK(SDL_RemovePath(path));
-    snprintf(path, sizeof path, "%stemplates/desk", top);
+    snprintf(path, sizeof path, "%spacktest/desk", top);
     CHECK(SDL_RemovePath(path));
-    snprintf(path, sizeof path, "%stemplates", top);
+    snprintf(path, sizeof path, "%spacktest", top);
     CHECK(SDL_RemovePath(path));
-    CHECK_EQ(plat_file_size("pack:/templates/desk/main.lua"), 8);   // and the packed one is back
+    CHECK_EQ(plat_file_size("pack:/packtest/desk/main.lua"), 8);   // and the packed one is back
 
     // One damaged file is named, and the others go on.
     Pack p;
     pack_open(&p, packed_files, bytes);
     packed_files[5 + pack_entry(&p, 0).offset] ^= 1;
-    CHECK_EQ(plat_read_file("pack:/api/qge.lua", text, sizeof text), -1);
-    CHECK(strstr(plat_error(), "damaged") && strstr(plat_error(), "api/qge.lua"));
-    CHECK_EQ(plat_read_file("pack:/templates/desk/main.lua", text, sizeof text), 8);
+    CHECK_EQ(plat_read_file("pack:/api_test/qge.lua", text, sizeof text), -1);
+    CHECK(strstr(plat_error(), "damaged") && strstr(plat_error(), "api_test/qge.lua"));
+    CHECK_EQ(plat_read_file("pack:/packtest/desk/main.lua", text, sizeof text), 8);
     plat_shutdown();
     files_use_pack(NULL, 0);
 }

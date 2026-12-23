@@ -63,6 +63,10 @@ list(FILTER test_src INCLUDE REGEX "_test\\.c$")
 list(FILTER fuzz_src INCLUDE REGEX "_fuzz\\.c$")
 list(FILTER bench_src INCLUDE REGEX "_bench\\.c$")
 
+if(CMAKE_C_COMPILER_ID STREQUAL "GNU")   # two warnings that only gcc has. Whoever works on these files next should remove these lines
+  set_source_files_properties(src/editor/ed_files.c PROPERTIES COMPILE_OPTIONS -Wno-format-truncation)   # it cuts names on purpose
+  set_source_files_properties(src/text/text.c PROPERTIES COMPILE_OPTIONS -Wno-maybe-uninitialized)       # there is always a first font
+endif()
 add_library(qge_engine STATIC ${engine_src})
 target_include_directories(qge_engine PUBLIC src)
 if(NOT WIN32)
@@ -124,6 +128,9 @@ if(GLSLC)
     endforeach()
   endforeach()
   add_custom_target(shaders ALL DEPENDS ${shaders})
+  set(pack_shaders "shaders=${CMAKE_BINARY_DIR}/shaders*.spv")
+else()
+  message(STATUS "no glslc: the program will have no shaders inside and cannot draw")
 endif()
 
 # The cook tool, the only C++ (PRD section 2). It is part of the program, as `qge cook`. The build uses it by itself, as `cook`,
@@ -192,7 +199,7 @@ set(pack ${CMAKE_BINARY_DIR}/qge.pack)
 set(program ${CMAKE_BINARY_DIR}/qge${CMAKE_EXECUTABLE_SUFFIX})
 # Squeezing takes seconds, so it waits for a change of the files or of the code that packs, and not for every change of `cook`.
 add_custom_command(OUTPUT ${pack} DEPENDS src/platform/pack.c src/platform/pack.h tools/cook/pack.cpp ${shaders} ${cooked} ${packed_src} VERBATIM
-  COMMAND cook pack ${pack} "shaders=${CMAKE_BINARY_DIR}/shaders*.spv" "assets=${CMAKE_BINARY_DIR}/assets*.blob"
+  COMMAND cook pack ${pack} ${pack_shaders} "assets=${CMAKE_BINARY_DIR}/assets*.blob"
     "templates=${CMAKE_SOURCE_DIR}/templates*" "templates/desk=${CMAKE_SOURCE_DIR}/game*" "api/qge.lua=${CMAKE_SOURCE_DIR}/api/qge.lua")
 set(bare $<TARGET_FILE:bare_qge>)
 if(NOT WIN32 AND NOT QGE_SANITIZE)     # Windows keeps what a debugger needs in qge.pdb, here it is most of the file; bare/qge keeps it
