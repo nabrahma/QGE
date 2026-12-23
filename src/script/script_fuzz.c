@@ -1,0 +1,62 @@
+// Any bytes may arrive in script_restore. What it accepts must save back to the same bytes, and the game must survive it.
+#include "script/qge_script.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size);
+
+static int32_t add_paper(void *ctx, const char *doc, int32_t x, int32_t y, int32_t angle) { (void)ctx; (void)doc; (void)x; (void)y; (void)angle; return 1; }
+static bool slide_paper(void *ctx, int32_t id, int32_t x, int32_t y, int32_t ticks) { (void)ctx; (void)id; (void)x; (void)y; (void)ticks; return true; }
+static bool remove_paper(void *ctx, int32_t id) { (void)ctx; (void)id; return true; }
+static bool set_text(void *ctx, int32_t id, const char *field, const char *text) { (void)ctx; (void)id; (void)field; (void)text; return true; }
+static void one_text(void *ctx, const char *text) { (void)ctx; (void)text; }
+static void draw_text(void *ctx, const char *text, int32_t x, int32_t y, int32_t size, uint32_t rgba) { (void)ctx; (void)text; (void)x; (void)y; (void)size; (void)rgba; }
+static void draw_rect(void *ctx, int32_t x, int32_t y, int32_t w, int32_t h, uint32_t rgba) { (void)ctx; (void)x; (void)y; (void)w; (void)h; (void)rgba; }
+
+// Walks whatever the state holds, and uses it the way a game would.
+static const char GAME[] =
+    "local g = { docs = {} }\n"
+    "function g.new_state() return { call = 1, name = 'Tom', list = { 1, 2, 3 }, papers = { a = { x = 5, up = true } } } end\n"
+    "function g.on_start(state) end\n"
+    "function g.on_stamp(state, stamp) end\n"
+    "local function walk(t, depth)\n"
+    "  for k, v in pairs(t) do\n"
+    "    if type(v) == 'table' then walk(v, depth + 1) elseif type(v) == 'string' then t[k] = v .. '!' elseif math.type(v) == 'integer' then t[k] = v + 1 end\n"
+    "  end\n"
+    "end\n"
+    "function g.on_tick(state, input) walk(state, 0) state.call = state.call + 1 qge.set_text(state.call, 'name', state.name) end\n"
+    "function g.on_draw(state) qge.draw_text(state.name, state.call, #state.list, 24) end\n"
+    "return g\n";
+
+static void expect(bool ok, const char *what) {
+    if (ok) return;
+    fprintf(stderr, "broken: %s\n", what);
+    abort();
+}
+
+int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
+    static Script *s;
+    static uint8_t again[SCRIPT_STATE_CAP];
+    if (!s) {
+        ScriptHost host = {NULL, add_paper, slide_paper, remove_paper, set_text, one_text, one_text, draw_text, draw_rect, NULL};
+        s = script_create(malloc(SCRIPT_MEMORY), SCRIPT_MEMORY, 1, &host);
+        ScriptFile file = {"main.lua", GAME, sizeof GAME - 1};
+        expect(s && script_load(s, &file, 1, NULL) && script_start(s), "the game starts");
+    }
+    uint64_t random[2], state[2];
+    script_hash(s, &random[0], &state[0]);
+    if (!script_restore(s, data, size)) {
+        script_hash(s, &random[1], &state[1]);
+        expect(random[0] == random[1] && state[0] == state[1], "a refused save changes nothing");
+        return 0;
+    }
+    expect(script_save(s, again, sizeof again) == size && memcmp(again, data, size) == 0, "a save that loads is saved as the same bytes");
+    script_draw(s);
+    if (!script_tick(s, &(ScriptInput){1, 2, true}) || !script_commit(s)) {
+        expect(script_error(s)[0] != 0, "a failure has a message");
+        script_rollback(s);
+        expect(script_save(s, again, sizeof again) == size && memcmp(again, data, size) == 0, "a rollback gives the save back");
+    }
+    return 0;
+}
