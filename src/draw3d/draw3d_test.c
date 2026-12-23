@@ -485,7 +485,14 @@ TEST(draw3d_rays_against_every_triangle) {
     close_all();
 }
 
-// The strongest test: every pixel must show the thing that a ray through it hits first. So the camera, the order of depth, sprites
+static uint32_t id_at(int x, int y) {                // what a ray through the middle of a pixel of `list` hits
+    float from[3], way[3];
+    Hit3D hit;
+    camera3d_ray(&list.camera, (float)x + 0.5f, (float)y + 0.5f, W, H, from, way);
+    return list3d_hit(&list, from, way, &hit) ? hit.id : 0;
+}
+
+// The strongest test: a pixel must show the thing that a ray through it hits first. So the camera, the order of depth, sprites
 // between models, back faces and skinning on the GPU all agree with the CPU.
 TEST(draw3d_gpu_shows_what_rays_hit) {
     if (!on_gpu()) return;
@@ -494,7 +501,6 @@ TEST(draw3d_gpu_shows_what_rays_hit) {
     const Handle image = draw3d_image(white, 1, 1, IMAGE_NEAREST);
     Pcg32 r;
     pcg32_seed(&r, 6, 3);
-    uint32_t *ids = malloc(PIXELS);
     for (int round = 0; round < 4; round++) {
         plain_look(&list);
         list.camera = (Camera3D){.at = {0, 0.5f, 0}, .distance = 14, .turn = random_from(&r, -3, 3), .tilt = random_from(&r, 0.2f, 1.2f), .angle = round < 3 ? 0.6f : 0, .height = 9};
@@ -508,28 +514,21 @@ TEST(draw3d_gpu_shows_what_rays_hit) {
             screen_reference(light, 1, out);
             for (int k = 0; k < 3; k++) colors[i][k] = (uint32_t)(out[k] + 0.5f);
         }
-        for (uint32_t y = 0; y < H; y++) for (uint32_t x = 0; x < W; x++) {
-            float from[3], way[3];
-            Hit3D hit;
-            camera3d_ray(&list.camera, (float)x + 0.5f, (float)y + 0.5f, (float)W, (float)H, from, way);
-            ids[y * W + x] = list3d_hit(&list, from, way, &hit) ? hit.id : 0;
-        }
         int wrong = 0, inside = 0, hit = 0;
-        for (uint32_t y = 1; y + 1 < H; y++) for (uint32_t x = 1; x + 1 < W; x++) {
-            const uint32_t id = ids[y * W + x];
-            const uint8_t *p = pixel(x, y);
+        for (int y = 2; y < H; y += 4) for (int x = 2; x < W; x += 4) {      // a ray for each of these pixels; half a million would take minutes
+            const uint32_t id = id_at(x, y);
+            const uint8_t *p = pixel((uint32_t)x, (uint32_t)y);
             hit += id > 0;
             bool same = true, alone = true;
             for (int k = 0; k < 3; k++) same &= abs((int)p[k] - (int)colors[id][k]) <= 2;
             if (same) continue;
             wrong++;
-            for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) alone &= ids[(int)(y * W + x) + dy * W + dx] == id;
+            for (int k = 0; k < 9; k++) alone &= id_at(x + k % 3 - 1, y + k / 3 - 1) == id;
             inside += alone;                        // wrong although no edge is near
         }
         printf("  round %d: %d pixels show a thing, %d differ at an edge, %d elsewhere\n", round, hit, wrong - inside, inside);
-        CHECK(hit > 20000 && wrong < hit / 200 && inside <= 3);
+        CHECK(hit > 3000 && wrong < hit / 200 && inside == 0);
     }
-    free(ids);
     close_all();
 }
 
