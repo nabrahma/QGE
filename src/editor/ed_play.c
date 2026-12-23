@@ -526,6 +526,7 @@ static void time_panel(Editor *e, Rect r) {
     const char *hint = p->broken ? "" : p->goal != p->tick ? "Going there..." :
                        p->paused && p->tick < p->end ? "F5 plays on from here, and replaces what came after" : p->paused ? "Paused. Drag the line to go back in time" : "";
     if (ui_width(FONT_TEXT, 12, hint) > row.w) hint = p->tick < p->end ? "F5 plays on from here" : "Paused";
+    if (ui_width(FONT_TEXT, 12, hint) > row.w) hint = "";
     ui_text_font(row, FONT_TEXT, 12, hint, UI_DIM, UI_LEFT);
     ui_pop();
 }
