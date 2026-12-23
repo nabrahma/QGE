@@ -14,7 +14,7 @@ extern "C" {
 #include <cstdlib>
 #include <cstring>
 
-static Bytes read_file(const char *path) {
+static Bytes read_whole(const char *path) {
     Bytes bytes;
     if (FILE *f = std::fopen(path, "rb")) {
         uint8_t block[65536];
@@ -28,7 +28,7 @@ static Bytes make_blob(const Cooked &font) {
     BlobHeader h = {};
     h.magic = BLOB_MAGIC;
     h.type = BLOB_FONT;
-    h.version = 1;
+    h.version = BLOB_VERSION;
     h.cpu_size = uint32_t(font.cpu.size());
     h.gpu_offset = uint32_t((sizeof h + font.cpu.size() + BLOB_ALIGN - 1) / BLOB_ALIGN * BLOB_ALIGN);
     h.gpu_size = uint32_t(font.gpu.size());
@@ -48,10 +48,11 @@ int main(int argc, char **argv) {
     }
     std::vector<uint32_t> characters;
     for (int i = 3; i < argc; i++) characters.push_back(uint32_t(std::strtoul(argv[i], nullptr, 16)));
-    Bytes ttf = read_file(argv[1]);
+    Source ttf;
+    ttf.bytes = read_whole(argv[1]);
     Cooked font;
     std::string error = "cannot read it";
-    if (ttf.empty() || !(characters.empty() ? cook_font(ttf, font, error) : cook_font_characters(ttf, characters, font, error))) {
+    if (ttf.bytes.empty() || !(characters.empty() ? cook_font(ttf, font, error) : cook_font_characters(ttf.bytes, characters, font, error))) {
         std::fprintf(stderr, "%s: %s\n", argv[1], error.c_str());
         return 1;
     }

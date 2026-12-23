@@ -373,6 +373,49 @@ static int run_game(const char *folder, const char *record) {
     return code;
 }
 
+// `qge run <folder> --ticks <n>`: the game without a window, as fast as it goes, for ./check portable. Everything is loaded as
+// for a player; the last tick is drawn too, if there is a graphics card. The same game gives the same line every time.
+static char *put_hex(char *to, uint64_t value) {
+    for (int i = 60; i >= 0; i -= 4) *to++ = "0123456789abcdef"[value >> i & 15];
+    *to = 0;
+    return to;
+}
+static int run_ticks(const char *folder, uint32_t ticks) {
+    enum { W = 1280, H = 720 };
+    static App a;
+    if (!plat_init(PLAT_NULL, "QGE", W, H, true)) return stop("qge: cannot start");
+    if (!app_open(&a, folder)) return stop("qge: cannot load the game");
+    bool draws = gpu_init(GPU_OFFSCREEN, NULL, "");
+    gpu_shutdown();
+    if (!app_open_graphics(&a, draws ? GPU_OFFSCREEN : GPU_NULL, NULL, false)) return stop("qge: cannot start the graphics");
+    gpu_seal();
+    audio_init(false);
+    load_sounds(&a);
+    session_start(a.session, 1);
+    for (uint32_t i = 0; i < ticks; i++) a.rules.step(a.session, &(InputFrame){.tick = i, .cursor_x = W / 2, .cursor_y = H / 2});
+    bool ok = !*session_error(a.session);
+    if (!ok) fail(session_error(a.session));
+
+    char line[128] = "the game is at ", *end = put_hex(line + strlen(line), sim_hash(&a.rules));
+    uint8_t *pixels = arena_push(&a.memory.level, W * H * 4, 16);
+    if (!draws || !pixels) {
+        memcpy(end, ", no graphics card", sizeof ", no graphics card");
+    } else {
+        gpu_frame_size(W, H);
+        ok = ok && gpu_begin(NULL, NULL);
+        if (ok) app_draw(&a, 1, plat_view(W, H), W, H, W / 2, H / 2, (GpuTexture){0});
+        if (ok) gpu_end();
+        ok = ok && gpu_readback((GpuTexture){0}, pixels, W * H * 4);
+        memcpy(end, ", its picture is ", sizeof ", its picture is ");
+        put_hex(end + strlen(end), hash_bytes(HASH_START, pixels, W * H * 4));
+    }
+    if (a.sound_count == 0) ok = fail("there are no sounds");
+    if (ok) plat_log(line);
+    int code = ok ? 0 : stop("qge: the game stopped");
+    app_close(&a);
+    return code;
+}
+
 static int check_replay(const char *folder, const char *file) {
     static App a;
     if (!plat_init(PLAT_NULL, "QGE", 1920, 1080, true)) return stop("qge: cannot start");
@@ -391,11 +434,15 @@ static int check_replay(const char *folder, const char *file) {
 }
 
 int app_main(int argc, char **argv) {
-    char packed[APP_PATH];                                   // what a player starts: the scripts that cook put next to the program
-    if (argc == 1) return join(packed, sizeof packed, plat_exe_folder(), "assets/game", "") ? run_game(packed, NULL) : 1;
+    if (argc == 1) return run_game("pack:/templates/desk", NULL);   // until the editor is there: the game that is inside the program
     if (argc == 3 && strcmp(argv[1], "run") == 0) return run_game(argv[2], NULL);
+    if (argc == 5 && strcmp(argv[1], "run") == 0 && strcmp(argv[3], "--ticks") == 0) {
+        uint32_t ticks = 0;
+        for (const char *c = argv[4]; *c >= '0' && *c <= '9' && ticks < 10000000; c++) ticks = ticks * 10 + (uint32_t)(*c - '0');
+        return run_ticks(argv[2], ticks);
+    }
     if (argc == 5 && strcmp(argv[1], "run") == 0 && strcmp(argv[3], "--record") == 0) return run_game(argv[2], argv[4]);
     if (argc == 4 && strcmp(argv[1], "replay") == 0) return check_replay(argv[2], argv[3]);
-    plat_log("usage: qge\n       qge run <folder> [--record <file>]\n       qge replay <folder> <file>");
+    plat_log("usage: qge\n       qge run <folder> [--record <file>]\n       qge replay <folder> <file>\n       qge cook <assets folder> <output folder>");
     return 2;
 }

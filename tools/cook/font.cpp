@@ -516,9 +516,9 @@ bool cook_font_characters(const Bytes &source, const std::vector<uint32_t> &char
     return true;
 }
 
-bool cook_font(const Bytes &source, Cooked &out, std::string &error) {
+bool cook_font(const Source &source, Cooked &out, std::string &error) {
     std::vector<uint32_t> characters;
     for (const CharRange &range : RANGES)
         for (uint32_t c = range.first; c <= range.last; c++) characters.push_back(c);
-    return cook_font_characters(source, characters, out, error);
+    return cook_font_characters(source.bytes, characters, out, error);
 }

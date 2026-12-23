@@ -1,0 +1,37 @@
+local data = require "shift_data"
+
+local game = { docs = require "docs" }
+
+function game.new_state()
+  return { phase = "call", call = 0, slip = 0, wait = 0, answers = {} }
+end
+
+local function next_call(state)
+  state.call = state.call + 1
+  local call = data.calls[state.call]
+  if not call then
+    state.phase = "report"
+    return
+  end
+  state.phase = "call"
+  state.slip = qge.add_paper("slip", 1440, -200)
+  qge.set_text(state.slip, "request", call.text)
+  qge.slide_paper(state.slip, 1440, 300, 30)
+  qge.play "ring"
+end
+
+local function decide(state, answer)
+  state.answers[state.call] = answer
+  state.phase = "wait"
+  state.wait = 90
+  qge.slide_paper(state.slip, 2400, 300, 60)
+end
+
+function game.on_start(state)
+  qge.add_paper("directory", 560, 540)
+  next_call(state)
+end
+
+function game.on_stamp(state, stamp)
+  if state.phase ~= "call" then return end
+  if stamp.art == "connect" and 

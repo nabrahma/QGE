@@ -85,9 +85,6 @@ if(EXISTS ${CMAKE_SOURCE_DIR}/third_party)
   target_include_directories(qge_engine SYSTEM PRIVATE third_party third_party/kb third_party/miniaudio)
 endif()
 
-add_executable(qge src/main.c)
-target_link_libraries(qge PRIVATE qge_engine)
-
 file(GLOB cross_test_src CONFIGURE_DEPENDS tests/*_test.c)   # tests of several modules together
 add_executable(engine_tests tests/main.c ${test_src} ${cross_test_src})
 target_link_libraries(engine_tests PRIVATE qge_engine)
@@ -129,49 +126,81 @@ if(GLSLC)
   add_custom_target(shaders ALL DEPENDS ${shaders})
 endif()
 
-# The cook tool, the only C++ (PRD section 2). Every build cooks assets/ into its own assets folder, so the tools are always
-# optimised and never sanitised.
-if(QGE_MSDFGEN)
-  string(REGEX REPLACE "clang([^/]*)$" "clang++\\1" cxx "${CMAKE_C_COMPILER}")
-  string(REGEX REPLACE "gcc([^/]*)$" "g++\\1" cxx "${cxx}")
-  set(CMAKE_CXX_COMPILER "${cxx}")
-  enable_language(CXX)
-  set(CMAKE_CXX_FLAGS_RELWITHDEBINFO "-O2 -g")
-  set(CMAKE_CXX_STANDARD 17)
-  set(CMAKE_CXX_EXTENSIONS OFF)
-
-  file(GLOB msdfgen_src ${QGE_MSDFGEN}/core/*.cpp)
-  add_library(msdfgen STATIC ${msdfgen_src})
-  target_include_directories(msdfgen SYSTEM PUBLIC ${QGE_MSDFGEN})
-  target_compile_definitions(msdfgen PUBLIC MSDFGEN_PUBLIC=)
-  target_compile_options(msdfgen PRIVATE -w -fno-sanitize=all)
-
-  add_executable(cook tools/cook/main.cpp tools/cook/font.cpp tools/cook/image.cpp tools/cook/sound.cpp src/base/base.c src/assets/blob.c)
-  add_executable(cook_font EXCLUDE_FROM_ALL tools/cook/check/cook_font.cpp tools/cook/font.cpp src/base/base.c)   # makes tests/corpus/font_fuzz
-  foreach(tool cook cook_font)
-    target_include_directories(${tool} PRIVATE src)
-    target_include_directories(${tool} SYSTEM PRIVATE third_party)
-    target_link_libraries(${tool} PRIVATE msdfgen)
-    target_compile_options(${tool} PRIVATE -fno-sanitize=all)
-    target_link_options(${tool} PRIVATE -fno-sanitize=all)
-  endforeach()
-
-  file(GLOB_RECURSE asset_src CONFIGURE_DEPENDS assets/* game/*.lua)
-  set(cooked ${CMAKE_BINARY_DIR}/assets/cooked.stamp)
-  add_custom_command(OUTPUT ${cooked} DEPENDS cook ${asset_src} VERBATIM
-    COMMAND cook ${CMAKE_SOURCE_DIR}/assets ${CMAKE_BINARY_DIR}/assets ${CMAKE_SOURCE_DIR}/game
-    COMMAND ${CMAKE_COMMAND} -E touch ${cooked})
-  add_custom_target(assets ALL DEPENDS ${cooked})
-  add_dependencies(engine_tests assets)
-  target_include_directories(engine_tests SYSTEM PRIVATE third_party/stb)
-  target_compile_definitions(engine_tests PRIVATE "QGE_TEST_FONT=\"${CMAKE_BINARY_DIR}/assets/fonts/noto-sans.blob\"" "QGE_SOURCE=\"${CMAKE_SOURCE_DIR}\"")
-
-  if(NOT QGE_SANITIZE)   # ./check text
-    add_executable(font_check tools/cook/check/font_check.cpp)
-    target_include_directories(font_check SYSTEM PRIVATE third_party)
-    target_link_libraries(font_check PRIVATE qge_engine)
-  endif()
+# The cook tool, the only C++ (PRD section 2). It is part of the program, as `qge cook`. The build uses it by itself, as `cook`,
+# so a change of the engine cooks nothing again. It is always optimised and never sanitised.
+if(NOT QGE_MSDFGEN)
+  message(FATAL_ERROR "Run ./check fast instead of cmake: it downloads what QGE needs and says where it is")
 endif()
+string(REGEX REPLACE "clang([^/]*)$" "clang++\\1" cxx "${CMAKE_C_COMPILER}")
+string(REGEX REPLACE "gcc([^/]*)$" "g++\\1" cxx "${cxx}")
+set(CMAKE_CXX_COMPILER "${cxx}")
+enable_language(CXX)
+set(CMAKE_CXX_FLAGS_RELWITHDEBINFO "-O2 -g")
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_EXTENSIONS OFF)
+find_package(Threads REQUIRED)
+
+file(GLOB msdfgen_src ${QGE_MSDFGEN}/core/*.cpp)
+add_library(msdfgen STATIC ${msdfgen_src})
+target_include_directories(msdfgen SYSTEM PUBLIC ${QGE_MSDFGEN})
+target_compile_definitions(msdfgen PUBLIC MSDFGEN_PUBLIC=)
+target_compile_options(msdfgen PRIVATE -w -fno-sanitize=all)
+
+file(GLOB cooker_src CONFIGURE_DEPENDS tools/cook/*.cpp)
+list(REMOVE_ITEM cooker_src ${CMAKE_SOURCE_DIR}/tools/cook/tool.cpp)
+add_library(cookers STATIC ${cooker_src})   # calls a few functions of the engine: base, blob_valid, pack
+target_include_directories(cookers PUBLIC src)
+target_include_directories(cookers SYSTEM PUBLIC third_party)
+target_compile_options(cookers PRIVATE -fno-sanitize=all -fwrapv)   # -fwrapv: stb_image counts on it when a file is damaged
+target_link_libraries(cookers PUBLIC msdfgen Threads::Threads)
+
+set(engine_parts src/base/base.c src/assets/blob.c src/assets/model.c src/platform/pack.c)
+add_executable(cook tools/cook/tool.cpp ${engine_parts})
+add_executable(cook_font EXCLUDE_FROM_ALL tools/cook/check/cook_font.cpp ${engine_parts})   # makes tests/corpus/font_fuzz
+foreach(tool cook cook_font)
+  target_link_libraries(${tool} PRIVATE cookers)
+  target_compile_options(${tool} PRIVATE -fno-sanitize=all)
+  target_link_options(${tool} PRIVATE -fno-sanitize=all)
+endforeach()
+
+file(GLOB_RECURSE asset_src CONFIGURE_DEPENDS assets/*)
+set(cooked ${CMAKE_BINARY_DIR}/assets/cooked.txt)   # written only when a blob changed, and then ninja goes on with the pack
+add_custom_command(OUTPUT ${cooked} DEPENDS cook ${asset_src} VERBATIM
+  COMMAND cook ${CMAKE_SOURCE_DIR}/assets ${CMAKE_BINARY_DIR}/assets)
+add_custom_target(assets ALL DEPENDS ${cooked})
+add_dependencies(engine_tests assets)
+target_include_directories(engine_tests SYSTEM PRIVATE third_party/stb)
+target_compile_definitions(engine_tests PRIVATE "QGE_TEST_FONT=\"${CMAKE_BINARY_DIR}/assets/fonts/noto-sans.blob\"" "QGE_SOURCE=\"${CMAKE_SOURCE_DIR}\"")
+
+if(NOT QGE_SANITIZE)   # ./check text
+  add_executable(font_check tools/cook/check/font_check.cpp)
+  target_include_directories(font_check SYSTEM PRIVATE third_party)
+  target_link_libraries(font_check PRIVATE qge_engine)
+endif()
+
+# The program: linked to bare/qge, then written to qge with its files behind it (src/platform/pack.h). Files next to the
+# program win over those inside, so during development a changed shader or font is seen at once.
+add_executable(bare_qge src/main.c)
+target_link_libraries(bare_qge PRIVATE qge_engine cookers)
+set_target_properties(bare_qge PROPERTIES OUTPUT_NAME qge RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bare)
+if(WIN32)
+  target_sources(bare_qge PRIVATE tools/cook/qge.manifest)
+  target_sources(cook PRIVATE tools/cook/qge.manifest)
+endif()
+file(GLOB_RECURSE packed_src CONFIGURE_DEPENDS templates/* game/* api/*)
+set(pack ${CMAKE_BINARY_DIR}/qge.pack)
+set(program ${CMAKE_BINARY_DIR}/qge${CMAKE_EXECUTABLE_SUFFIX})
+# Squeezing takes seconds, so it waits for a change of the files or of the code that packs, and not for every change of `cook`.
+add_custom_command(OUTPUT ${pack} DEPENDS src/platform/pack.c src/platform/pack.h tools/cook/pack.cpp ${shaders} ${cooked} ${packed_src} VERBATIM
+  COMMAND cook pack ${pack} "shaders=${CMAKE_BINARY_DIR}/shaders*.spv" "assets=${CMAKE_BINARY_DIR}/assets*.blob"
+    "templates=${CMAKE_SOURCE_DIR}/templates*" "templates/desk=${CMAKE_SOURCE_DIR}/game*" "api/qge.lua=${CMAKE_SOURCE_DIR}/api/qge.lua")
+set(bare $<TARGET_FILE:bare_qge>)
+if(NOT WIN32 AND NOT QGE_SANITIZE)     # Windows keeps what a debugger needs in qge.pdb, here it is most of the file; bare/qge keeps it
+  set(strip COMMAND ${CMAKE_STRIP} --strip-debug -o ${CMAKE_BINARY_DIR}/bare/small ${bare})
+  set(bare ${CMAKE_BINARY_DIR}/bare/small)
+endif()
+add_custom_command(OUTPUT ${program} DEPENDS cook bare_qge ${pack} VERBATIM ${strip} COMMAND cook join ${bare} ${pack} ${program})
+add_custom_target(one_file ALL DEPENDS ${program})
 
 if(QGE_FUZZ)
   foreach(source ${fuzz_src})

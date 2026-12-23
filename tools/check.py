@@ -28,6 +28,7 @@ GOLDENS = ROOT / "tests/goldens"
 DEPS = Path(os.environ.get("QGE_DEPS") or ROOT / ".deps")  # QGE_DEPS: several checkouts can share one download
 WINDOWS = os.name == "nt"
 EXE = ".exe" if WINDOWS else ""
+PROGRAM = BUILD / ("qge" + EXE)
 
 FAST_LIMIT_S = 10       # PRD section 5, when there is nothing to compile
 RULES_LIMIT_S = 5       # PRD section 5, for playing the shift
@@ -223,6 +224,7 @@ def build(folder, compiler, *options):
     if not stamp.is_file() or stamp.read_text(encoding="utf-8") != settings:
         if (folder / "CMakeCache.txt").is_file():  # made by another compiler, or by WSL in the same folder
             shutil.rmtree(folder)
+            Path(tempfile.gettempdir()).mkdir(parents=True, exist_ok=True)  # it was in there
         run([cmake, "-S", ROOT, "-B", folder, "-G", "Ninja", f"-DCMAKE_MAKE_PROGRAM={ninja}",
              f"-DCMAKE_C_COMPILER={compiler}", *options], "cmake configure failed")
         stamp.write_text(settings, encoding="utf-8")
@@ -405,6 +407,7 @@ def full():
     script()
     cook()
     cook_twice()
+    portable()
     text()
     image_tests()
     slice()
@@ -438,15 +441,14 @@ def png(ppm):
 def slice():
     """Plays 30 minutes and replays them in another process, replays what people recorded, and draws the game at every size."""
     build(BUILD, need(CLANG_NAMES, 18))
-    qge = BUILD / ("qge" + EXE)
     session = BUILD / "recorded.replay"
     session.unlink(missing_ok=True)
     tests("recording a session", "--filter=desk_session_recording", f"--ticks={30 * 60 * 60}", "--write=1")
-    run([qge, "replay", ROOT / "game", session], "the 30-minute session does not replay", TEST_TIMEOUT_S)
+    run([PROGRAM, "replay", ROOT / "game", session], "the 30-minute session does not replay", TEST_TIMEOUT_S)
     print(f"  30 minutes, recorded by a robot in one process, replay the same in another: {session.stat().st_size} bytes")
     recordings = sorted((ROOT / "tests/replays").glob("*/*.replay"))
     for recording in recordings:  # each next to the scripts it was made with
-        run([qge, "replay", recording.parent, recording], f"{recording} does not replay", TEST_TIMEOUT_S)
+        run([PROGRAM, "replay", recording.parent, recording], f"{recording} does not replay", TEST_TIMEOUT_S)
     print(f"  recordings of people: {len(recordings)} replay the same" if recordings else "  recordings of people: none yet, see tests/replays/README.md")
 
     pictures = BUILD / "pictures"
@@ -470,20 +472,16 @@ def script():
     tests("the script host", "--filter=script", "--script_full=1")
 
 
-def cook_tool():
-    build(BUILD, need(CLANG_NAMES, 18))
-    return BUILD / ("cook" + EXE)
-
-
 def cook():
     """Turns assets/ into build/assets/ and loads the result."""
-    print(run([cook_tool(), ROOT / "assets", BUILD / "assets", ROOT / "game"], "cooking failed").rstrip())
+    build(BUILD, need(CLANG_NAMES, 18))
+    print(run([PROGRAM, "cook", ROOT / "assets", BUILD / "assets"], "cooking failed").rstrip())
     tests("loading what was cooked", "--filter=assets_cooked", "--cooked=1")
 
 
 def cook_twice():
     """Two clean cooks must agree in every byte. Then the cook tool's own tests, with small made-up files."""
-    program = cook_tool()
+    build(BUILD, need(CLANG_NAMES, 18))
 
     def tree(folder):
         return {path.relative_to(folder).as_posix(): path.read_bytes() for path in sorted(folder.rglob("*")) if path.is_file()}
@@ -491,13 +489,128 @@ def cook_twice():
     with tempfile.TemporaryDirectory(prefix="qge-cook-") as folder:
         first, second = Path(folder) / "first", Path(folder) / "a longer name"
         for output in (first, second):
-            run([program, ROOT / "assets", output, ROOT / "game"], "cooking failed")
+            run([PROGRAM, "cook", ROOT / "assets", output], "cooking failed")
         a, b = tree(first), tree(second)
         different = sorted(name for name in a.keys() | b.keys() if a.get(name) != b.get(name))
         if different or not a:
             raise Fail(f"two cooks differ in {', '.join(different) or 'nothing, because there are no files'}")
         print(f"  two clean cooks are equal: {len(a)} files, {sum(map(len, a.values()))} bytes")
-    print(run([sys.executable, ROOT / "tools/cook/cook_test.py", program], "the cook tests failed").rstrip())
+    print(run([sys.executable, ROOT / "tools/cook/cook_test.py", PROGRAM, "cook"], "the cook tests failed").rstrip())
+
+
+# ---- the program in one file ------------------------------------------------------------------------
+
+# What every PC has. The C and C++ runtimes are not on this list: they have to be inside.
+SYSTEM_LIBRARIES = {
+    "advapi32.dll", "bcrypt.dll", "cfgmgr32.dll", "comdlg32.dll", "gdi32.dll", "imm32.dll", "kernel32.dll", "ntdll.dll", "ole32.dll", "oleaut32.dll",
+    "setupapi.dll", "shell32.dll", "user32.dll", "version.dll", "winmm.dll",
+    "ld-linux-x86-64.so.2", "libc.so.6", "libdl.so.2", "libm.so.6", "libpthread.so.0", "librt.so.1",
+}
+
+
+def needed_libraries(program):
+    """The names of the libraries that the system loads together with this program."""
+    if not WINDOWS:
+        return re.findall(r"\(NEEDED\).*\[(.+)\]", run([need(["readelf"]), "-d", program], "readelf failed"))
+    data = program.read_bytes()
+    pe, = struct.unpack_from("<I", data, 0x3C)
+    sections, optional = struct.unpack_from("<H", data, pe + 6)[0], struct.unpack_from("<H", data, pe + 20)[0]
+
+    def place(address):  # from an address in memory to one in the file
+        for i in range(sections):
+            size, start, raw_size, raw = struct.unpack_from("<4I", data, pe + 24 + optional + i * 40 + 8)
+            if start <= address < start + max(size, raw_size):
+                return address - start + raw
+        raise Fail(f"{program} has an import table that cannot be read")
+
+    def text(address):
+        at = place(address)
+        return data[at:data.index(b"\0", at)].decode()
+
+    names = []
+    for entry, size, name_at in ((1, 20, 12), (13, 32, 4)):  # imports, and those that wait until they are used
+        table, = struct.unpack_from("<I", data, pe + 24 + 112 + entry * 8)
+        at = place(table) if table else 0
+        while table and struct.unpack_from("<I", data, at + name_at)[0]:
+            names.append(text(struct.unpack_from("<I", data, at + name_at)[0]))
+            at += size
+    return names
+
+
+def portable():
+    """Copies the program alone into an empty folder. There it has to import a project and play, with nothing but the system.
+    Then it is made again from nothing and has to be the same, and it is replaced while it runs."""
+    build(BUILD, need(CLANG_NAMES, 18))
+    libraries = needed_libraries(PROGRAM)
+    foreign = [name for name in libraries if name.lower() not in SYSTEM_LIBRARIES]
+    if foreign or not libraries:
+        raise Fail(f"the program needs {', '.join(foreign) or 'nothing, which cannot be'}")
+    print(f"  needs only the system: {', '.join(sorted(libraries, key=str.lower))}")
+
+    env = dict(os.environ) if WINDOWS else validation_env()
+    env.pop("VK_INSTANCE_LAYERS", None)
+    if WINDOWS:  # no compiler, no SDK
+        env["PATH"] = os.pathsep.join([os.environ["SystemRoot"] + "/System32", os.environ["SystemRoot"]])
+    with tempfile.TemporaryDirectory(prefix="qge-portable-", ignore_cleanup_errors=True) as folder:
+        alone = Path(folder) / "only the program \u00fc\u65e5"
+        project = alone / "my game"
+        for name in ("images", "models", "sounds"):
+            (project / "assets" / name).mkdir(parents=True)
+        program = alone / PROGRAM.name
+        shutil.copy2(PROGRAM, program)
+        run([sys.executable, ROOT / "tools/cook/check/make_test_model.py", project / "assets/models/robot.glb"], "no test model")
+        shutil.copy(ROOT / "tests/corpus/cook/slope.jpg", project / "assets/images/slope@3x2.jpg")
+        shutil.copy(ROOT / "tests/corpus/cook/tone.ogg", project / "assets/sounds")
+        shutil.copy(ROOT / "templates/empty/main.lua", project)
+        run([program, "cook", project / "assets", project / ".qge/cooked"], "importing without the build folder failed", env=env, cwd=alone)
+        blobs = sorted(path.relative_to(project / ".qge/cooked").as_posix() for path in project.rglob("*.blob"))
+        if blobs != ["images/slope.blob", "models/robot.blob", "sounds/tone.blob"]:
+            raise Fail(f"importing gave {blobs}")
+        print(f"  alone in an empty folder it imports {', '.join(blobs)}")
+
+        def play(which, game, where):  # the last line says where the game is and what its picture is
+            return run([which, "run", game, "--ticks", 120], f"{game} does not run", TEST_TIMEOUT_S, env, where).strip().splitlines()[-1]
+
+        play(program, project, alone)
+        packed, original = play(program, "pack:/templates/desk", alone), play(PROGRAM, ROOT / "game", ROOT)
+        if packed != original:
+            raise Fail(f"alone: {packed}. In the build folder: {original}")
+        print(f"  it plays the project, and its own template as in the build folder: {packed}")
+        rest = sorted(path.name for path in alone.iterdir())
+        if rest != sorted([program.name, project.name]):
+            raise Fail(f"it left something behind: {rest}")
+
+        # A program that runs is replaced, goes on, and is gone after the next time.
+        running = subprocess.Popen([program, "run", "pack:/templates/desk", "--ticks", "9999999"], env=env, cwd=alone, stdin=subprocess.DEVNULL,
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            time.sleep(1)
+            join = [BUILD / ("cook" + EXE), "join", PROGRAM, BUILD / "qge.pack", program]
+            run(join, "a running program cannot be replaced")
+            if running.poll() is not None:
+                raise Fail("the program ended when it was replaced")
+            play(program, project, alone)
+        finally:
+            running.kill()
+            running.wait()
+        for _ in range(50):  # the system lets go of a file a moment after its program
+            run(join, "the program cannot be replaced")
+            rest = sorted(path.name for path in alone.iterdir())
+            if rest == sorted([program.name, project.name]):
+                break
+            time.sleep(0.1)
+        else:
+            raise Fail(f"replacing it left something behind: {rest}")
+        print("  it is replaced while it runs, and goes on")
+
+    before = PROGRAM.read_bytes()
+    for path in (PROGRAM, BUILD / "bare" / PROGRAM.name, BUILD / "qge.pack"):
+        path.unlink()
+    build(BUILD, need(CLANG_NAMES, 18))
+    if PROGRAM.read_bytes() != before:
+        raise Fail("the same code and files made a different program")
+    pack = (BUILD / "qge.pack").stat().st_size
+    print(f"  made again it is the same, byte for byte: {len(before) - pack} bytes of program, {pack} bytes of files")
 
 
 # ---- game rules -----------------------------------------------------------------------------------
@@ -617,7 +730,7 @@ def try_copy(command, planted=None, text=""):
             for parser in (copy / "src").glob("*/*_fuzz.c"):  # only the planted one, the real ones take a minute
                 parser.unlink()
             (copy / planted).write_text(text, encoding="utf-8")
-        for name in ("shaders", "third_party", "assets", "game", "api"):
+        for name in ("shaders", "third_party", "assets", "game", "api", "templates"):
             if (ROOT / name).is_dir():
                 shutil.copytree(ROOT / name, copy / name)
         done = subprocess.run([sys.executable, copy / "tools/check.py", command], env=dict(os.environ, QGE_DEPS=str(DEPS)), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
@@ -657,7 +770,7 @@ def selftest():
 
 COMMANDS = {
     "setup": setup, "fast": fast, "full": full, "selftest": selftest, "rules": rules, "script": script, "text": text,
-    "cook": cook, "cook_twice": cook_twice, "bless": bless, "bench": bench, "slice": slice,
+    "cook": cook, "cook_twice": cook_twice, "portable": portable, "bless": bless, "bench": bench, "slice": slice,
 }
 STEPS = {"_sanitizers": sanitizers, "_images": lambda: (fast(), image_tests()), "_fuzz": lambda: (sanitizers(), fuzz_parsers())}  # single steps
 
@@ -673,6 +786,9 @@ def main():
         ctypes.windll.kernel32.SetErrorMode(0x0001 | 0x0002)
         add_windows_tools_to_path()
     sys.stdout.reconfigure(line_buffering=True, errors="replace")
+    temporary = BUILD / "tmp"  # large copies do not belong on the system's disk
+    temporary.mkdir(parents=True, exist_ok=True)
+    tempfile.tempdir = os.environ["TMPDIR"] = os.environ["TEMP"] = os.environ["TMP"] = str(temporary)
     start = time.monotonic()
     try:
         command()
