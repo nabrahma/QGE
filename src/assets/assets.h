@@ -14,21 +14,29 @@ typedef int32_t Rel;                                       // offset from this f
 static inline const void *rel_get(const Rel *r) { return *r ? (const char *)r + *r : NULL; }
 
 enum { BLOB_MAGIC = 0x42454751, BLOB_ALIGN = 16 };         // "QGEB"
+enum { BLOB_VERSION = 1 };                                 // raised when the layout of any blob changes
 typedef enum { BLOB_FONT = 1, BLOB_IMAGE = 2, BLOB_SOUND = 3 } BlobType;
 typedef struct { uint32_t width, height; } ImageBlob;      // then RGBA8 pixels, not premultiplied, at gpu_offset
 typedef struct { uint32_t frames, hz; } SoundBlob;         // then int16 mono samples at gpu_offset
 
 bool        blob_valid(const void *blob, size_t bytes, BlobType type);     // checks every offset; any bytes are safe input
 
-bool        assets_init(Arena *level, const char *folder); // where cook wrote its output
+// A font is checked here from the outside only; text_init checks what is in its cpu part.
+
+enum { MAX_ASSETS = 256 };
+bool        assets_init(Arena *level, const char *folder); // where cook wrote its output; false when the arena is too small
 Handle      asset_load(const char *name, BlobType type);   // load time: "fonts/noto-sans". 0 when missing or malformed
 const void *asset_get(Handle h, size_t *bytes);            // the blob; valid until the next assets_update that swaps it
 uint32_t    assets_update(void);                           // once per frame: polls, re-hashes, swaps; returns how many changed
 bool        asset_changed(Handle h);                       // by the last assets_update
+const char *assets_error(void);                            // why the last load or swap was refused; "" when it was not
 
-// The watcher treats a changed size or time as a hint and trusts only the content hash.
+// The watcher treats a changed size or time as a hint and trusts only the content hash. A deleted file is no change;
+// it is reported when it comes back with other content. It takes 64 KiB from the arena, more when a file is larger.
 typedef struct Watcher Watcher;
-Watcher    *watcher_create(Arena *a, uint32_t max_files);
-int32_t     watcher_add(Watcher *w, const char *path);     // -1 when full
-uint32_t    watcher_poll(Watcher *w, uint64_t now_ns, int32_t *changed, uint32_t cap);   // non-blocking; every 100 ms at most
+Watcher    *watcher_create(Arena *a, uint32_t max_files);  // NULL when the arena is too small
+int32_t     watcher_add(Watcher *w, const char *path);     // loading time, before you read the file yourself; -1 when full
+// Call it once per frame. It never blocks, looks at every file each 100 ms, and returns at most one changed file per call.
+uint32_t    watcher_poll(Watcher *w, uint64_t now_ns, int32_t *changed, uint32_t cap);
+const void *watcher_content(const Watcher *w, size_t *bytes);   // the new content of the file just returned, until the next poll
 #endif

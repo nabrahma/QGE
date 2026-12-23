@@ -52,6 +52,10 @@ list(FILTER test_src INCLUDE REGEX "_test\\.c$")
 list(FILTER fuzz_src INCLUDE REGEX "_fuzz\\.c$")
 list(FILTER bench_src INCLUDE REGEX "_bench\\.c$")
 
+if(NOT EXISTS ${CMAKE_SOURCE_DIR}/src/platform/platform.c)   # until M3 is merged; then delete the stand-in
+  list(APPEND engine_src tests/standin_platform.c)
+endif()
+
 add_library(qge_engine STATIC ${engine_src})
 target_include_directories(qge_engine PUBLIC src)
 if(NOT WIN32)
@@ -78,7 +82,8 @@ endif()
 add_executable(qge src/main.c)
 target_link_libraries(qge PRIVATE qge_engine)
 
-add_executable(engine_tests tests/main.c ${test_src})
+file(GLOB cross_test_src CONFIGURE_DEPENDS tests/*_test.c)   # tests of several modules together
+add_executable(engine_tests tests/main.c ${test_src} ${cross_test_src})
 target_link_libraries(engine_tests PRIVATE qge_engine)
 target_compile_definitions(engine_tests PRIVATE "QGE_BUILD=\"${CMAKE_BINARY_DIR}\"")   # where tests find shaders and leave images
 file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/images ${CMAKE_BINARY_DIR}/reload)

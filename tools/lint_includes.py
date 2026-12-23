@@ -21,7 +21,7 @@ DEPENDS = {
     "gpu": ["base", "platform"],
     "draw2d": ["base", "gpu"],
     "text": ["base", "draw2d"],
-    "assets": ["base", "sim", "gpu", "text"],
+    "assets": ["base", "sim", "platform", "gpu", "text"],  # platform: the watcher and the loader read files
     "desk": ["base", "sim", "platform", "script", "gpu", "draw2d", "text", "assets"],
 }
 PUBLIC_HEADER = {"script": "qge_script.h"}  # every other module: <name>.h
