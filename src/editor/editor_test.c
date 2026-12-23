@@ -817,6 +817,12 @@ TEST(editor_survives_scripts) {
     end();
 }
 
+static void move_anywhere(Pcg32 *random) {
+    float x = (float)pcg32_below(random, 1280);
+    float y = (float)pcg32_below(random, 720);
+    robot_move(r, x, y);
+}
+
 TEST(editor_monkey) {                                      // --editor_monkey=100000 for a long one
     if (!begin("monkey") || !make_project("monkey")) return;
     Editor *e = r->e;
@@ -836,12 +842,19 @@ TEST(editor_monkey) {                                      // --editor_monkey=10
     for (long long i = test_option("editor_monkey", 6000); i > 0; i--) {
         uint32_t what = pcg32_below(&random, 20);
         if (what < 6) robot_type(r, WORDS[pcg32_below(&random, sizeof WORDS / sizeof *WORDS)]);
-        else if (what < 10) robot_key(r, KEYS[pcg32_below(&random, sizeof KEYS / sizeof *KEYS)], (uint8_t)pcg32_below(&random, 4));
+        else if (what < 10) {
+            // One number at a time: C does not say which argument of a call is worked out first.
+            uint16_t key = KEYS[pcg32_below(&random, sizeof KEYS / sizeof *KEYS)];
+            uint8_t mods = (uint8_t)pcg32_below(&random, 4);
+            robot_key(r, key, mods);
+        }
         else if (what < 12) robot_key(r, (uint16_t)(UK_F1 + pcg32_below(&random, 12)), 0);
         else if (what < 17) {
-            robot_move(r, (float)pcg32_below(&random, 1280), (float)pcg32_below(&random, 720));
-            robot_button(r, (uint8_t)(1 + pcg32_below(&random, 3)), true, (uint8_t)(1 + pcg32_below(&random, 3)));
-            if (pcg32_below(&random, 3) == 0) robot_move(r, (float)pcg32_below(&random, 1280), (float)pcg32_below(&random, 720));
+            move_anywhere(&random);
+            uint8_t button = (uint8_t)(1 + pcg32_below(&random, 3));
+            uint8_t clicks = (uint8_t)(1 + pcg32_below(&random, 3));
+            robot_button(r, button, true, clicks);
+            if (pcg32_below(&random, 3) == 0) move_anywhere(&random);
             for (uint8_t b = 1; b <= 3; b++) robot_button(r, b, false, 1);
         } else if (what == 17) {
             PlatEvent *w = robot_event(r, EVENT_WHEEL);
@@ -897,10 +910,37 @@ static void marks_below(const char *folder, Marks *m) {
         bool is_folder = stop > at && stop[-1] == '/';
         if (is_folder) stop[-1] = 0;
         if (!ed_join(inside, sizeof inside, folder, "/", at)) continue;
-        if (is_folder) marks_below(inside, m);
-        else {
-            int64_t n = plat_read_file(inside, file_room, ROOM);
-            if (n > 0) marks_in(file_room, (size_t)n, inside, m);
+        if (is_folder) {
+            marks_below(inside, m);
+            continue;
+        }
+        // Earlier versions never change, so each is read once. That is most of the time of this test.
+        static struct { uint64_t path; int64_t bytes; uint32_t count, marks[40]; } known[1 << 14];
+        const int64_t size = plat_file_size(inside);
+        const uint64_t path = hash_bytes(HASH_START, inside, strlen(inside));
+        const bool fixed = strstr(inside, "/history/") != NULL;
+        const uint32_t place = (uint32_t)(path >> 7) % (1 << 14);
+        if (fixed && known[place].path == path && known[place].bytes == size) {
+            for (uint32_t i = 0; i < known[place].count; i++) {
+                m->found[known[place].marks[i]] = true;
+                ed_copy(m->where[known[place].marks[i]], sizeof m->where[0], "an earlier version");
+            }
+            continue;
+        }
+        static Marks own;
+        memset(own.found, 0, sizeof own.found);
+        int64_t n = plat_read_file(inside, file_room, ROOM);
+        if (n > 0) marks_in(file_room, (size_t)n, inside, fixed ? &own : m);
+        if (!fixed) continue;
+        known[place].count = 0;
+        known[place].path = path;
+        known[place].bytes = size;
+        for (uint32_t i = 0; i < MARKS; i++) {
+            if (!own.found[i]) continue;
+            m->found[i] = true;
+            ed_copy(m->where[i], sizeof m->where[i], own.where[i]);
+            if (known[place].count < 40) known[place].marks[known[place].count++] = i;
+            else known[place].path = 0;                                   // too many to remember
         }
     }
 }
@@ -1079,16 +1119,20 @@ TEST(editor_nothing_disappears) {
         if (!start_again()) return;
         for (int i = 0; i < POOL_COUNT; i++) outside_write(&random, POOL[i]);
         const char *last[6] = {"", "", "", "", "", ""};
+        bool same = false;                                                // nobody else has written since the last look
         for (int i = 0; i < 250 && done < steps; i++, done++) {
             memmove(last, last + 1, 5 * sizeof *last);
             if (pcg32_below(&random, 5) == 0) {
                 last[5] = outside_step(&random);
+                same = false;
                 continue;
             }
-            all_marks(&before);
+            if (!same) all_marks(&before);
+            else before = after;
             uint32_t typed = next_mark;
             last[5] = editor_step(&random);
             all_marks(&after);
+            same = true;
             for (uint32_t m = 1; m < typed; m++) {
                 if (!before.found[m] || after.found[m]) continue;
                 printf("seed %lld, step %lld: T%05u disappeared from %s. The last steps: %s, %s, %s, %s, %s, %s\n", seed, done, m, before.where[m], last[0], last[1], last[2], last[3], last[4], last[5]);
