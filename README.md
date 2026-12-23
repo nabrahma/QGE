@@ -1,6 +1,6 @@
 # QGE
 
-**Quietide Games Engine**: a small C17 engine for games about handling documents. You drag papers, stamp them and read small print through a lens. Games are written in Lua and update while they run.
+**Quietide Games Engine**: a small C17 engine for two kinds of game. Desk games, where you drag papers, stamp them and read small print through a lens, and, in v0.2, action games seen from above. Games are written in Lua and update while they run.
 
 ![The switchboard desk, with the lens over the directory](docs/images/desk.png)
 
@@ -57,7 +57,8 @@ On Linux, use `./check` and `./build/qge`.
 
 - [PRD.md](PRD.md): what v0.1 is, and what it is not
 - [docs/blueprint.md](docs/blueprint.md): how the engine works, and why
-- [START_HERE.md](START_HERE.md): building a module with a coding agent
+- [docs/README.md](docs/README.md): every document and what it is for
+- [docs/studio.md](docs/studio.md): who does what, and how work goes from idea to merged
 - [THIRD_PARTY.md](THIRD_PARTY.md): libraries, and the notices a release must include
 
 ---

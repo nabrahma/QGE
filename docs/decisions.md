@@ -1,0 +1,22 @@
+# Decisions
+
+One paragraph each: what, why, and what would change our mind. The number never changes. A decision that is replaced stays, with a note.
+Decisions of v0.1: PRD section 2 and `modules/v0.1-notes.md`.
+
+**1. The editor is part of the program and drawn by us** (2026-12-23). `src/ui` is immediate mode in C17 on top of `draw2d`. Dear ImGui would save work, but it is C++, looks like a debug tool, and its text is worse than ours. Change our mind: if a widget we need takes more than a day.
+
+**2. One struct and one table instead of node classes** (2026-12-23). `Thing` holds everything a thing in the world can be, and a table describes its properties. Files, inspector, Lua and help all come from the table. Costs a few hundred bytes per thing; we have at most 1,024. Change our mind: if things need more than about 80 properties.
+
+**3. Floats in the world, whole numbers on the desk** (2026-12-23). Movement needs directions and speeds. Plain arithmetic and `sqrtf` are exact everywhere without fused multiply-add, and our own sine is tested over all inputs. PRD R10.
+
+**4. No physics engine** (2026-12-23). Circles against circles and boxes on flat ground cover both kinds of game. Box2D v3 is the one to take if a game ever needs stacks, joints or slopes.
+
+**5. Text is a plain array with a journal** (2026-12-23). A script is at most 64 KiB. Moving that costs microseconds, and undo comes from the journal, not from the data structure.
+
+**6. The program carries its files at its own end** (2026-12-23). `qge.exe` + pack. Export writes the same program with another pack. A file next to the program wins over the pack, so development keeps live reload.
+
+**7. Undo compares before and after** (2026-12-23). No command classes. The editor keeps what changed between two states of a scene.
+
+**8. Knowledge lives in the repository** (2026-12-23). The chat gets compacted and agents start empty. `STATUS.md` is read first, work orders hold the details, only proved features count. After Anthropic's notes on [long-running agents](https://www.anthropic.com/engineering/effective-harnesses-for-long-running-agents), [a team of agents building a compiler](https://www.anthropic.com/engineering/building-c-compiler) and [context](https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents).
+
+**9. cgltf, JetBrains Mono and Lucide** (2026-12-23). A glTF reader, a code font and icons are solved problems with permissive licences. The director allowed good existing parts.

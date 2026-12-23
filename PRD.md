@@ -58,7 +58,7 @@ Do not reopen these. If one looks wrong, write the evidence in `docs/STATUS.md` 
 ## 3. Repository layout
 
 ```text
-PRD.md  AGENTS.md  START_HERE.md  THIRD_PARTY.md
+PRD.md  AGENTS.md  CLAUDE.md  THIRD_PARTY.md
 CMakeLists.txt  check  check.cmd        thin wrappers around tools/check.py
 docs/        blueprint.md  STATUS.md
 src/base/    arenas, pools, random, hash, maths, test macros
@@ -372,6 +372,8 @@ One game may use both, for example a desk with a room behind it.
 
 | G16 | QGE is one file. No installer, no registry, no Visual C++ package, no SDK. Copied alone into an empty folder, `qge` opens the editor, imports assets, plays and exports | `./check portable` copies it, looks at what it links to, and does all four |
 
+| G17 | An AI agent can make a game with QGE from the command line alone: create, edit, check, play with given input, see a picture, read the state, export | `./check agent`: a script does all of it, and a coding agent that has never seen QGE follows the project's own guide |
+
 ### Not in v0.2
 
 Visual scripting, plugins, an asset store, rigid-body physics, slopes and jumping, navigation meshes, terrain, a shader editor, an animation editor (use Blender), global illumination, networking, translations, consoles, mobile and macOS. If a game of ours needs one of these, it gets a line here first.
@@ -387,8 +389,9 @@ Visual scripting, plugins, an asset store, rigid-body physics, slopes and jumpin
 | Numbers | `src/world` may use floats under the rules of section 14. The desk keeps whole numbers | Directions and speeds need them. Box2D shows it can be exact |
 | Movement | Circles against circles and boxes, on flat ground. x is right, z is towards the camera, y is up. One unit is a metre | Enough for both kinds of game, and testable to the last digit |
 | Characters | Skinned glTF models, or sprite sheets that stand on the ground and face the camera | The first Hades did the one, the second does the other |
-| Light | One sun with a shadow, up to 32 lamps, a warped diffuse curve and a rim | See `docs/research.md` |
+| Light | One sun with a shadow, up to 32 lamps, a warped diffuse curve and a rim | See `docs/research/v0.2.md` |
 | One file | Everything is linked in, the C and C++ runtimes too. Fonts, shaders, sounds, templates and help are packed onto the end of the program. A file of the same name next to the program wins, which is how live reload works while developing QGE | As Godot does it. Deleting the file removes QGE |
+| Made for agents too | Everything the editor can do is also a command, and every project file is plain text. Commands print one short line per fact, mistakes as `ERROR file:line: text`. A new project brings its own `AGENTS.md` | The director says what the game should be, an agent builds it. The editor and the agent work on the same files at the same time |
 | Exported games | The same program with the game's pack at its end instead. It starts the game, not the editor | One thing to build, and the player gets one file |
 | Settings and saves | `%APPDATA%/Quietide Games/QGE` on Windows, `~/.local/share` on Linux. With a file named `qge_portable` next to the program: next to the program | Nothing else is ever written outside a project |
 | Project files | `project.qge`, `*.lua`, `scenes/`, `documents/`, `assets/images`, `assets/models`, `assets/sounds` | Fixed places, so nothing has to be configured |
@@ -494,6 +497,8 @@ Keys: Ctrl+S saves, Ctrl+Z and Ctrl+Y undo and redo, F5 plays, F6 pauses, F8 sto
 | M20 Scene screen | editor, world, draw3d | Picking, handles, inspector, undo | A robot builds a room, undoes everything, and the file is byte for byte the first one |
 | M21 Document screen | editor, desk | Papers laid out with the mouse | As M20, and the desk game plays with the result |
 | M22 `ship` | all | One file, two sample games, templates, `qge export` | G8, G11, G14 and G16 |
+
+| M23 `agent` | all | `qge new`, `check`, `play`, `shot`, `state`, `api`, `export`, and the guide in every project | G17 |
 
 Each step ends with something a person can open and use. M12 `jobs` and M13 `cull` keep their numbers and stay parked.
 
