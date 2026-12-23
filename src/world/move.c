@@ -32,6 +32,8 @@ static float moving_radius(const Body *b) {
     return b->flags & BODY_SHAPE ? b->radius + (b->half_x < b->half_z ? b->half_x : b->half_z) : 0;
 }
 
+static bool gives_way(const Body *b) { return (b->flags & (BODY_SOLID | BODY_STILL)) == BODY_SOLID; }
+
 // Out of the wall it is deepest in, until it is in none. A door that closes on somebody, a dash that ends in a pit.
 // True when it stands in no wall in the end, and in no wall of the whole room: whoever is pushed may come to walls that were
 // too far away before, so they are looked up again.
@@ -51,32 +53,12 @@ static bool push_out(const World *w, uint32_t i, Walls *near, float radius, floa
     return false;
 }
 
-// Walks by (dx, dz) and slides where a wall is in the way. `velocity` loses what points into the walls it met, or comes back
-// from them. Returns the first wall it met, or NO_THING. *clear: it stands in no wall now. `walks`: exactly, in small parts.
-static uint32_t slide(const World *w, uint32_t i, float *x, float *z, float dx, float dz, bool walks, float bounce, float velocity[3], bool *clear) {
-    float length = sqrtf(dx * dx + dz * dz), radius = moving_radius(&w->bodies[i]);
-    Walls near;
-    walls_near(w, i, *x, *z, length, &near);
-    if (near.count == 0) {
-        *x += dx;
-        *z += dz;
-        *clear = true;
-        return NO_THING;
-    }
-    bool blocked = false;
-    for (uint32_t k = 0; k < near.count && !blocked; k++) {
-        float t, nx, nz;
-        blocked = body_sweep(&w->bodies[near.index[k]], *x, *z, dx, dz, radius + SKIN, &t, &nx, &nz);
-    }
-    if (!blocked) {
-        *x += dx;
-        *z += dz;
-        *clear = push_out(w, i, &near, radius, x, z);
-        return NO_THING;
-    }
+// Goes by (dx, dz) and slides along these walls. `velocity` loses what points into the walls it met, or comes back from them.
+// Returns the first wall it met, or NO_THING. `walks`: exactly, in small parts.
+static uint32_t walk(const World *w, const Walls *near, float radius, float *x, float *z, float dx, float dz, bool walks, float bounce, float velocity[3]) {
+    const float length = sqrtf(dx * dx + dz * dz), stride = clampf(radius * STEP_OF_RADIUS, STEP_LENGTH * 0.2f, STEP_LENGTH);
     uint32_t met = NO_THING;
     int parts = 1;
-    const float stride = clampf(radius * STEP_OF_RADIUS, STEP_LENGTH * 0.2f, STEP_LENGTH);
     if (walks && bounce == 0) parts = length < stride * (MOST_PARTS - 1) ? (int)(length / stride) + 1 : MOST_PARTS;
     for (int part = 0; part < parts && length > 0; part++) {
         float go_x = dx / (float)parts, go_z = dz / (float)parts, planes[4][2];
@@ -85,10 +67,10 @@ static uint32_t slide(const World *w, uint32_t i, float *x, float *z, float dx, 
         for (int turn = 0; turn < 8; turn++) {
             float first = 2, nx = 0, nz = 0;
             uint32_t wall = 0;
-            for (uint32_t k = 0; k < near.count; k++) {
+            for (uint32_t k = 0; k < near->count; k++) {
                 float t, mx, mz;
-                if (body_sweep(&w->bodies[near.index[k]], *x, *z, go_x, go_z, radius + SKIN, &t, &mx, &mz) && t < first)
-                    first = t, nx = mx, nz = mz, wall = near.index[k];
+                if (body_sweep(&w->bodies[near->index[k]], *x, *z, go_x, go_z, radius + SKIN, &t, &mx, &mz) && t < first)
+                    first = t, nx = mx, nz = mz, wall = near->index[k];
             }
             if (first > 1) {
                 *x += go_x;
@@ -116,6 +98,29 @@ static uint32_t slide(const World *w, uint32_t i, float *x, float *z, float dx, 
         }
         if (*x == from_x && *z == from_z) break;                   // stuck: the other parts would find the same
     }
+    return met;
+}
+
+// The same with all walls of the room but `but`, and out of any it stands in afterwards. *clear: it stands in none now.
+static uint32_t slide(const World *w, uint32_t i, uint32_t but, float *x, float *z, float dx, float dz, bool walks, float bounce, float velocity[3], bool *clear) {
+    const float radius = moving_radius(&w->bodies[i]);
+    Walls near;
+    walls_near(w, i, *x, *z, sqrtf(dx * dx + dz * dz), &near);
+    Walls *met_by = &near, others;
+    if (but != NO_THING) {
+        others.count = 0;
+        for (uint32_t k = 0; k < near.count; k++)
+            if (near.index[k] != but) others.index[others.count++] = near.index[k];
+        met_by = &others;
+    }
+    bool blocked = false;
+    for (uint32_t k = 0; k < met_by->count && !blocked; k++) {
+        float t, nx, nz;
+        blocked = body_sweep(&w->bodies[met_by->index[k]], *x, *z, dx, dz, radius + SKIN, &t, &nx, &nz);
+    }
+    uint32_t met = NO_THING;
+    if (blocked) met = walk(w, met_by, radius, x, z, dx, dz, walks, bounce, velocity);
+    else *x += dx, *z += dz;
     *clear = push_out(w, i, &near, radius, x, z);
     return met;
 }
@@ -136,7 +141,7 @@ bool world_move(World *w, uint32_t id, float dx, float dz) {
     float x = w->things[i].at[0], z = w->things[i].at[2];
     uint32_t met = NO_THING;
     bool clear = false;
-    if ((w->bodies[i].flags & (BODY_SOLID | BODY_STILL)) == BODY_SOLID) met = slide(w, i, &x, &z, dx, dz, true, 0, NULL, &clear);
+    if (gives_way(&w->bodies[i])) met = slide(w, i, NO_THING, &x, &z, dx, dz, true, 0, NULL, &clear);
     else x += dx, z += dz;
     put_at(w, i, x, z, clear);
     if (w->child_count) refresh(w, i);
@@ -243,8 +248,6 @@ uint32_t find_near(const World *w, WorldWork *k, float margin) {
 }
 
 // ---- pushing apart ----
-static bool gives_way(const Body *b) { return (b->flags & (BODY_SOLID | BODY_STILL)) == BODY_SOLID; }
-
 // Everybody who overlaps moves apart, the heavier one less, a few rounds of half the way. Then each walks from where it was to
 // where it was pushed, so nobody is pushed through a wall. True when somebody came further than PUSH_MOST, out of a wall.
 static bool push_apart(World *w, WorldWork *k) {
@@ -304,7 +307,7 @@ static bool push_apart(World *w, WorldWork *k) {
         // would change nothing.
         if (square == 0 && w->bodies[i].clear_of == w->walls_hash && !k->forget) continue;
         bool clear;
-        slide(w, i, &x, &z, dx, dz, false, 0, NULL, &clear);
+        slide(w, i, NO_THING, &x, &z, dx, dz, false, 0, NULL, &clear);
         dx = x - w->things[i].at[0];
         dz = z - w->things[i].at[2];
         far |= dx * dx + dz * dz > PUSH_MOST * PUSH_MOST * 1.01f;
@@ -405,12 +408,35 @@ static void move_by_velocity(World *w, WorldWork *k, uint32_t i) {
     if (t->parent || (v[0] == 0 && v[1] == 0 && v[2] == 0)) return;
     float x = t->at[0], z = t->at[2];
     bool clear = false;
-    if (gives_way(&w->bodies[i])) k->hit_wall[i] = (uint16_t)slide(w, i, &x, &z, v[0] * TICK, v[2] * TICK, true, t->bounce, v, &clear);
+    if (gives_way(&w->bodies[i])) k->hit_wall[i] = (uint16_t)slide(w, i, NO_THING, &x, &z, v[0] * TICK, v[2] * TICK, true, t->bounce, v, &clear);
     else x += v[0] * TICK, z += v[2] * TICK;
     t->at[1] = clampf(t->at[1] + v[1] * TICK, -WORLD_FAR, WORLD_FAR);
     put_at(w, i, x, z, clear);
     const float keep = 1 / (1 + t->drag * TICK);
     for (int n = 0; n < 3; n++) v[n] = t->drag > 0 && absf(v[n]) < 1e-3f ? 0 : clampf(v[n] * keep, -100, 100);   // a bounce may round up
+}
+
+// A wall came to its place by (dx, dz). As it sees it, everybody else came by the opposite way, so whoever is in its way walks
+// against it, slides along it, and ends in front of it. That way they then go in the room, where other walls may stop them.
+static void take_along(World *w, uint32_t wall, float dx, float dz) {
+    const Body *b = &w->bodies[wall];
+    const Walls only = {1, {(uint16_t)wall}};
+    const float half = sqrtf(dx * dx + dz * dz) * 0.5f;
+    for (uint32_t i = 0; i < w->count; i++) {
+        const Body *me = &w->bodies[i];
+        if (!gives_way(me) || w->things[i].parent || (b->flags & BODY_LOW && me->flags & BODY_FLIES)) continue;
+        const float radius = moving_radius(me), from_x = me->at[0], from_z = me->at[2];
+        float x = from_x + dx, z = from_z + dz, t, nx, nz;
+        if (!body_near(b, from_x + dx * 0.5f, from_z + dz * 0.5f, radius + half + 2 * SKIN)) continue;
+        if (!body_sweep(b, x, z, -dx, -dz, radius + SKIN, &t, &nx, &nz)) continue;
+        walk(w, &only, radius, &x, &z, -dx, -dz, true, 0, NULL);
+        const float go_x = x - from_x, go_z = z - from_z;
+        bool clear;
+        x = from_x;
+        z = from_z;
+        slide(w, i, wall, &x, &z, go_x, go_z, true, 0, NULL, &clear);
+        put_at(w, i, x, z, clear);
+    }
 }
 
 // ---- a step ----
@@ -438,8 +464,16 @@ void world_tick(World *w, WorldWork *k) {
             t->turn -= 360 * (float)(int32_t)(t->turn / 360);
             refresh(w, i);
         }
-        move_by_velocity(w, k, i);
+        if (t->fixed) move_by_velocity(w, k, i);                   // fixed things first, so that everybody else meets walls that stand
     }
+    refresh_children(w);
+    for (uint32_t n = 0; n < w->wall_count; n++) {
+        const Body *b = &w->bodies[w->walls[n]];
+        const float dx = b->at[0] - b->was[0], dz = b->at[2] - b->was[2];
+        if (dx != 0 || dz != 0) take_along(w, w->walls[n], dx, dz);
+    }
+    for (uint32_t i = 0; i < w->count; i++)
+        if (!w->things[i].fixed) move_by_velocity(w, k, i);
     refresh_children(w);
     find_pairs(w, k);
     const bool far = push_apart(w, k);

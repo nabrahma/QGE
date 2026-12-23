@@ -205,17 +205,19 @@ uint32_t world_add(World *w) {
     return w->ids[i];
 }
 
+static bool hangs_on(const World *w, uint32_t at, uint32_t index) {   // or is it
+    while (at != index)
+        if (!w->things[at].parent || (at = world_index(w, w->things[at].parent)) == NO_THING) return false;
+    return true;
+}
+
 static void own_remove(World *w, uint32_t at);
 
 bool world_remove(World *w, uint32_t id) {
     uint32_t index = world_index(w, id);
     if (index == NO_THING) return false;
     bool gone[MAX_THINGS];
-    for (uint32_t i = 0; i < w->count; i++) {
-        uint32_t at = i;
-        while (at != NO_THING && at != index) at = w->things[at].parent ? world_index(w, w->things[at].parent) : NO_THING;
-        gone[i] = at == index;
-    }
+    for (uint32_t i = 0; i < w->count; i++) gone[i] = hangs_on(w, i, index);
     uint32_t kept = 0;
     w->walls_hash = 0;
     w->child_count = 0;
@@ -315,9 +317,12 @@ static bool set(World *w, uint32_t id, uint32_t prop, const PropValue *value, bo
         offsetof(Thing, sensor), offsetof(Thing, fixed), offsetof(Thing, low), offsetof(Thing, flies), offsetof(Thing, ghost), offsetof(Thing, team)};
     for (uint32_t i = 0; i < sizeof BODY_PROPS / sizeof *BODY_PROPS; i++)
         if (BODY_PROPS[i] == p->at) { refresh(w, index); break; }
-    Body *b = &w->bodies[index];
-    float dx = b->at[0] - b->was[0], dy = b->at[1] - b->was[1], dz = b->at[2] - b->was[2];
-    if (dx * dx + dy * dy + dz * dz > 1 && p->at == offsetof(Thing, at)) stand_still(b);   // a jump, not a step
+    if (p->at != offsetof(Thing, at) && p->at != offsetof(Thing, parent)) return true;
+    const Body *b = &w->bodies[index];
+    const float dx = b->at[0] - b->was[0], dy = b->at[1] - b->was[1], dz = b->at[2] - b->was[2];
+    if (dx * dx + dy * dy + dz * dz <= 1) return true;
+    for (uint32_t i = 0; i < w->count; i++)                        // a jump, not a step: nobody was on the way, for the whole family
+        if (i == index || (w->things[i].parent && hangs_on(w, i, index))) stand_still(&w->bodies[i]);
     return true;
 }
 

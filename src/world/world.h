@@ -167,7 +167,8 @@ const Thing *world_thing(const World *w, uint32_t id);           // or NULL. Goo
 // world_set also marks the property as given. Order for a new thing of a kind: world_add, world_set for what the caller
 // wants, then world_set_from_kind for everything in the kind's Lua table. It only fills in what was not given, so after a
 // change of the script it can be called again for every thing. Scene files hold exactly what was given.
-// Setting another `clip` starts it at 0 and blends from the old one. Setting `at` moves without looking at walls.
+// Setting another `clip` starts it at 0 and blends from the old one. Setting `at` moves without looking at walls; further than
+// a metre it is a jump, and neither the thing nor what hangs on it touches anybody on the way. Setting `parent` can be one too.
 PropValue world_get(const World *w, uint32_t id, uint32_t prop);
 bool      world_set(World *w, uint32_t id, uint32_t prop, const PropValue *value, char why[WORLD_WHY]);
 bool      world_set_from_kind(World *w, uint32_t id, uint32_t prop, const PropValue *value, char why[WORLD_WHY]);
@@ -192,7 +193,9 @@ size_t scene_write(const World *w, char *out, size_t cap);                      
 // ---- a step ----
 bool world_begin(World *w);
 // Speeds, sliding along walls, pushing apart, touches, clip clocks, the camera. A solid thing that is not fixed moves as a
-// circle; a box as the largest circle inside it. Fixed things follow their velocity through everything and push the others.
+// circle; a box as the largest circle inside it. Fixed things move first. They follow their velocity through everything, and
+// solid ones take along whoever is in their way, however fast they are, also when a script moved them with `at`. Who has no
+// room left between two walls is let through. A wall that turns only pushes out whom it covers in the end.
 // A sensor notices solid things of other teams (team 0: of all), also those it flew past within the tick.
 void world_tick(World *w, WorldWork *work);
 bool world_move(World *w, uint32_t id, float dx, float dz);      // now, sliding along walls. False when a wall changed the way, or the thing hangs on another

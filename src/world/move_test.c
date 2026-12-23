@@ -417,6 +417,71 @@ TEST(world_parents) {
     CHECK(!world_set(&w, 1, 3, &(PropValue){.n = {19}}, why) && w.things[0].parent == 0);
 }
 
+// Put somewhere else, a whole family is just there: what hangs on it, at any depth, hits nobody on the way and glides nowhere.
+TEST(world_jump_takes_the_family) {
+    for (int by_parent = 0; by_parent < 2; by_parent++) {
+        world_init(&w);
+        const uint32_t hero = add_circle(-5, 0, 0.3f, false), arm = world_add(&w), sword = world_add(&w), imp = add_circle(0, 1, 0.3f, false), post = add_circle(5, 0, 0.1f, true);
+        set3(arm, "parent", (float)hero, 0, 0);
+        set3(sword, "parent", (float)arm, 0, 0);
+        set3(sword, "at", 0, 0, 1);
+        set(sword, "sensor", "yes");
+        set3(post, "at", 5, 0, -3);
+        step();
+        CHECK(world_begin(&w));
+        if (by_parent) set3(arm, "parent", (float)post, 0, 0);
+        else set3(hero, "at", 5, 0, 0);
+        world_tick(&w, &work);
+        CHECK(!touch_of(sword, imp));
+        for (uint32_t i = 0; i < 3; i++) CHECK(world_place(&w, i, 0).at[0] == world_place(&w, i, 1).at[0]);
+        CHECK(world_begin(&w));                                    // a step is still a step, for all of them
+        set3(by_parent ? post : hero, "at", 4.5f, 0, by_parent ? -3 : 0);
+        world_tick(&w, &work);
+        CHECK(world_place(&w, 2, 0).at[0] == 5 && world_place(&w, 2, 1).at[0] == 4.5f);
+    }
+}
+
+// Whatever moves a wall, and however fast: whoever stands in its way ends in front of it.
+TEST(world_walls_take_along) {
+    Pcg32 r;
+    pcg32_seed(&r, 25, 1);
+    int taken = 0;
+    for (int round = 0; round < 3000; round++) {
+        world_init(&w);
+        const float turn = pcg32_below(&r, 2) ? 0 : between(&r, 0, 360), speed = between(&r, 1, 100), thick = between(&r, 0.02f, 0.5f), radius = between(&r, 0.05f, 0.5f);
+        const int how = (int)pcg32_below(&r, 3);                   // by itself, by a script, or on something that moves
+        const uint32_t post = add_circle(-1000, 0, 0, true), door = add_wall(0, 0, thick, 6, turn);
+        float dx, dz;
+        world_direction(turn + 90, &dx, &dz);                      // out of its broad side
+        const float side = pcg32_below(&r, 2) ? 1.0f : -1.0f, ahead = side * (thick / 2 + radius + between(&r, 0.01f, 1.7f)), along = between(&r, -2, 2);
+        const uint32_t me = add_circle(dx * ahead + dz * along, dz * ahead - dx * along, radius, false);
+        if (how == 2) set3(post, "at", 0, 0, 0), set(post, "solid", "no"), set3(door, "parent", (float)post, 0, 0);
+        const uint32_t mover = how == 2 ? post : door;
+        const float x = thing(me)->at[0], z = thing(me)->at[2];
+        CHECK(world_begin(&w));
+        if (how == 1) {
+            const float by = fminf(speed / 60, 0.99f);             // a script's step; further would be a jump
+            set3(door, "at", side * dx * by, 0, side * dz * by);
+        } else set3(mover, "velocity", side * dx * speed, 0, side * dz * speed);
+        world_tick(&w, &work);
+        const Body *wall = &w.bodies[world_index(&w, door)], *b = &w.bodies[world_index(&w, me)];
+        const float in_front = side * ((b->at[0] - wall->at[0]) * dx + (b->at[2] - wall->at[2]) * dz) - thick / 2 - radius;
+        CHECK(in_front >= SKIN * 0.4f);
+        const float moved = hypotf(b->at[0] - x, b->at[2] - z);
+        taken += moved > 0;
+        CHECK(moved == 0 || (in_front < SKIN * 1.6f && fabsf((b->at[0] - x) * dz - (b->at[2] - z) * dx) < 1e-3f));    // straight ahead
+    }
+    CHECK(taken > 700);
+    // Another wall behind them stops them, also a thin one. Then the fast one is let through, but nobody goes through the still one.
+    world_init(&w);
+    const uint32_t me = add_circle(1, 0, 0.3f, false), press = add_wall(0, 0, 0.3f, 4, 0);
+    add_wall(1.5f, 0, 0.02f, 4, 0);
+    set3(press, "velocity", 30, 0, 0);
+    for (int i = 0; i < 20; i++) { step(); CHECK(thing(me)->at[0] < 1.5f); }
+    for (int i = 0; i < 5; i++) step();
+    CHECK(wall_gap(me) >= 0);
+}
+
 // ---- clocks ----
 TEST(world_clocks) {
     world_init(&w);
