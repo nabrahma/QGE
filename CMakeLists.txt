@@ -1,5 +1,8 @@
 # Normally run through ./check, which picks the compiler and the build folder.
 cmake_minimum_required(VERSION 3.22)
+if(NOT CMAKE_BUILD_TYPE)   # before project(), which picks Debug by itself for clang on Windows
+  set(CMAKE_BUILD_TYPE RelWithDebInfo CACHE STRING "")
+endif()
 project(qge C)
 
 option(QGE_SANITIZE "AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
@@ -16,9 +19,6 @@ if(CMAKE_C_COMPILER_VERSION VERSION_LESS min_version)
   message(FATAL_ERROR "${CMAKE_C_COMPILER_ID} ${CMAKE_C_COMPILER_VERSION} is too old, need ${min_version}")
 endif()
 
-if(NOT CMAKE_BUILD_TYPE)
-  set(CMAKE_BUILD_TYPE RelWithDebInfo CACHE STRING "" FORCE)
-endif()
 set(QGE_OPTIMIZE "-O2" CACHE STRING "Optimisation flags; ./check full tries several")
 set(CMAKE_C_FLAGS_RELWITHDEBINFO "${QGE_OPTIMIZE} -g")   # no -DNDEBUG: programmer mistakes must assert (PRD R9)
 set(CMAKE_C_STANDARD 17)
