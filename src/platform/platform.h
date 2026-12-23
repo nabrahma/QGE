@@ -22,6 +22,35 @@ void        plat_size(int *width, int *height);            // in pixels
 PlatInput   plat_poll(void);                               // once per frame; wheel steps add up between calls
 void        plat_null_input(const InputFrame *in);         // what the next plat_poll returns under the null backend
                                                            // later polls repeat it without wheel and text
+
+// ---- for programs with buttons and text fields: the editor ----
+// Everything that happened since the last poll, in order. The simulation never sees these, only PlatInput.frame.
+typedef enum { EVENT_KEY, EVENT_KEY_UP, EVENT_TEXT, EVENT_BUTTON, EVENT_BUTTON_UP, EVENT_WHEEL, EVENT_FILE } PlatEventKind;
+enum { MOD_SHIFT = 1, MOD_CTRL = 2, MOD_ALT = 4 };         // on a Mac, Ctrl is the command key
+enum {                                                     // other keys are their character in lower case: 'a', '1', '/'
+    PKEY_BACKSPACE = 8, PKEY_TAB = 9, PKEY_ENTER = 13, PKEY_ESCAPE = 27, PKEY_SPACE = 32, PKEY_DELETE = 127,
+    PKEY_LEFT = 256, PKEY_RIGHT, PKEY_UP, PKEY_DOWN, PKEY_HOME, PKEY_END, PKEY_PAGE_UP, PKEY_PAGE_DOWN,
+    PKEY_F1, PKEY_F12 = PKEY_F1 + 11,
+};
+enum { PLAT_EVENTS = 256, PLAT_EVENT_TEXT = 256 };
+typedef struct {
+    uint8_t  kind, button, clicks, mods;                   // button 1 left, 2 right, 3 middle; clicks 2 = a double click
+    uint16_t key;
+    bool     repeat;
+    float    x, y;                                         // pixels; for the wheel: steps, y up
+    const char *text;                                      // EVENT_TEXT: what was typed. EVENT_FILE: a path that was dropped here
+} PlatEvent;
+uint32_t    plat_events(const PlatEvent **events);         // valid until the next plat_poll
+void        plat_mouse(float *x, float *y);                // now, in pixels
+float       plat_ui_scale(void);                           // how large the person wants things: 1, 1.25, 1.5, 2
+void        plat_set_title(const char *title);
+void        plat_text_input(bool on);                      // while a text field has the keyboard
+typedef enum { CURSOR_ARROW, CURSOR_TEXT, CURSOR_HAND, CURSOR_SIZE_X, CURSOR_SIZE_Y, CURSOR_MOVE, CURSOR_COUNT } PlatCursor;
+void        plat_cursor(PlatCursor cursor);
+bool        plat_copy_text(const char *text);              // the clipboard
+const char *plat_paste_text(void);                         // "" when there is none; valid until the next call
+void        plat_show_in_folder(const char *path);         // opens the system's own file window
+
 uint64_t    plat_now_ns(void);                             // monotonic
 void        plat_sleep_ns(uint64_t ns);
 void       *plat_allocate(size_t bytes);                   // zeroed, page-aligned, NULL when there is none; the one big block at the start
@@ -40,12 +69,27 @@ int64_t     plat_read_file(const char *path, void *dst, size_t cap);
 int64_t     plat_file_size(const char *path);
 bool        plat_write_file(const char *path, const void *src, size_t bytes);         // temporary file, then rename
 const char *plat_exe_folder(void);                         // ends with '/'
+const char *plat_exe_path(void);                           // the program itself
 // The user's own folder for saved games, created if missing, ends with '/'. plat_exe_folder under the null backend
 // and on systems that have none. Loading time.
 const char *plat_save_folder(void);
 // The names in a folder that end in suffix, not recursive, without the folder, sorted by byte value: each followed
 // by '\n', then a zero. Returns the bytes without the zero, or -1 when the folder cannot be read or they do not fit.
 int64_t     plat_list_files(const char *folder, const char *suffix, char *dst, size_t cap);
+
+// For the editor, when the person asks for it. Paths may use '/' everywhere. False: plat_error says why.
+bool        plat_make_folder(const char *path);            // with its parents; fine when it is there
+bool        plat_remove(const char *path);                 // a file, or a folder with everything in it. To the recycle bin where there is one
+bool        plat_rename(const char *from, const char *to); // never replaces anything
+bool        plat_copy_file(const char *from, const char *to);
+bool        plat_is_folder(const char *path);
+int64_t     plat_list_folder(const char *folder, char *dst, size_t cap);              // as plat_list_files, everything in it; folders end with '/'
+void        plat_ask_folder(void);                         // the system's dialog. It does not block
+bool        plat_folder_answer(char *dst, size_t cap);     // true once, when a folder was chosen
+// Another program, without a window. One at a time.
+bool        plat_run(const char *const *args);             // args[0] is the program, NULL ends the list; false while one runs
+typedef enum { RUN_NONE, RUN_BUSY, RUN_DONE } RunState;
+RunState    plat_run_poll(int *exit_code, char *output, size_t cap);                  // RUN_DONE once; output: all it printed, cut to fit
 
 // While the game runs: one thread, one queue, the main thread only polls.
 enum { FILE_REQUESTS = 64 };

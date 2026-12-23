@@ -247,8 +247,16 @@ const char *plat_exe_folder(void) {
     plat_fail("where is this program?", SDL_GetError());
     return "./";
 }
+// With a file named qge_portable next to the program, everything it writes stays next to it too.
+static bool portable_folder(char out[PATH_CAP]) {
+    char path[PATH_CAP];
+    FileInfo info;
+    if ((size_t)snprintf(path, sizeof path, "%sqge_portable", plat_exe_folder()) >= sizeof path || !file_info(path, &info)) return false;
+    return (size_t)snprintf(out, PATH_CAP, "%sqge_data/", plat_exe_folder()) < PATH_CAP && SDL_CreateDirectory(out);
+}
 const char *plat_save_folder(void) {
     static char folder[PATH_CAP];
+    if (!plat_is_null() && portable_folder(folder)) return folder;
     char *found = plat_is_null() ? NULL : SDL_GetPrefPath("Quietide Games", "QGE");
     bool ok = copy_folder(folder, found);
     SDL_free(found);

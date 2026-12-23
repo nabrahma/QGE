@@ -97,12 +97,14 @@ bool plat_init(PlatBackend backend, const char *title, int width, int height, bo
 void plat_shutdown(void) {
     if (!plat.on) return;
     files_stop();
+    desktop_stop();
     if (plat.window) SDL_DestroyWindow(plat.window);
     SDL_Quit();
     SDL_zero(plat);
 }
 
 void *plat_window(void) { return plat.window; }
+void plat_mouse(float *x, float *y) { *x = plat.x, *y = plat.y; }
 void plat_size(int *width, int *height) {
     *width = plat.width;
     *height = plat.height;
@@ -140,7 +142,9 @@ static PlatInput poll_window(void) {
     bool pressed = false;
     float press_x = 0, press_y = 0;
     SDL_Event e;
+    events_clear();
     while (SDL_PollEvent(&e)) {
+        events_add(&e, plat.density);
         switch (e.type) {
         case SDL_EVENT_QUIT:
         case SDL_EVENT_WINDOW_CLOSE_REQUESTED:

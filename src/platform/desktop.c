@@ -1,0 +1,339 @@
+// What a program with buttons needs from the system: keys and letters, the clipboard, cursors, folders, dialogs and other
+// programs. Only the editor uses it, so unlike files.c it may allocate and wait.
+#include "platform/internal.h"
+#include <SDL3/SDL.h>
+#include <stdio.h>
+#include <string.h>
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <shellapi.h>
+#else
+#include <unistd.h>
+#endif
+
+enum { PATH_BYTES = 1024, TEXT_BYTES = 8192 };
+
+static struct {
+    PlatEvent    events[PLAT_EVENTS];
+    uint32_t     count;
+    char         text[TEXT_BYTES];
+    uint32_t     text_used;
+    SDL_Cursor  *cursors[CURSOR_COUNT];
+    PlatCursor   cursor;
+    char        *pasted;
+    SDL_Process *process;
+    char        *output;                              // of the process so far
+    size_t       output_bytes;
+    SDL_Mutex   *answer_lock;                         // the dialog may answer from another thread
+    char         answer[PATH_BYTES];
+    bool         answered;
+} D;
+
+// ---- events ----
+void events_clear(void) { D.count = D.text_used = 0; }
+
+static const char *keep(const char *text) {
+    size_t n = strlen(text) + 1;
+    if (n > TEXT_BYTES - D.text_used) return "";
+    char *at = D.text + D.text_used;
+    memcpy(at, text, n);
+    D.text_used += (uint32_t)n;
+    return at;
+}
+
+static uint16_t key_of(SDL_Keycode key) {
+    if (key < 128) return (uint16_t)key;              // SDL's codes for characters are the characters
+    if (key >= SDLK_F1 && key <= SDLK_F12) return (uint16_t)(PKEY_F1 + (key - SDLK_F1));
+    switch (key) {
+    case SDLK_LEFT: return PKEY_LEFT;
+    case SDLK_RIGHT: return PKEY_RIGHT;
+    case SDLK_UP: return PKEY_UP;
+    case SDLK_DOWN: return PKEY_DOWN;
+    case SDLK_HOME: return PKEY_HOME;
+    case SDLK_END: return PKEY_END;
+    case SDLK_PAGEUP: return PKEY_PAGE_UP;
+    case SDLK_PAGEDOWN: return PKEY_PAGE_DOWN;
+    case SDLK_KP_ENTER: return PKEY_ENTER;
+    default: return 0;
+    }
+}
+
+static uint8_t mods_of(SDL_Keymod mod) {
+    return (uint8_t)((mod & SDL_KMOD_SHIFT ? MOD_SHIFT : 0) | (mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI) ? MOD_CTRL : 0) | (mod & SDL_KMOD_ALT ? MOD_ALT : 0));
+}
+
+static uint8_t button_of(uint8_t button) { return button == SDL_BUTTON_LEFT ? 1 : button == SDL_BUTTON_RIGHT ? 2 : button == SDL_BUTTON_MIDDLE ? 3 : 0; }
+
+void events_add(const SDL_Event *e, float density) {
+    PlatEvent out = {.mods = mods_of(SDL_GetModState())};
+    switch (e->type) {
+    case SDL_EVENT_KEY_DOWN:
+    case SDL_EVENT_KEY_UP:
+        out.kind = e->key.down ? EVENT_KEY : EVENT_KEY_UP;
+        out.key = key_of(e->key.key);
+        out.mods = mods_of(e->key.mod);
+        out.repeat = e->key.repeat;
+        if (!out.key) return;
+        break;
+    case SDL_EVENT_TEXT_INPUT:
+        out.kind = EVENT_TEXT;
+        out.text = keep(e->text.text);
+        break;
+    case SDL_EVENT_MOUSE_BUTTON_DOWN:
+    case SDL_EVENT_MOUSE_BUTTON_UP:
+        out.kind = e->button.down ? EVENT_BUTTON : EVENT_BUTTON_UP;
+        out.button = button_of(e->button.button);
+        out.clicks = e->button.clicks;
+        out.x = e->button.x * density;
+        out.y = e->button.y * density;
+        if (!out.button) return;
+        break;
+    case SDL_EVENT_MOUSE_WHEEL:
+        out.kind = EVENT_WHEEL;
+        out.x = e->wheel.x;
+        out.y = e->wheel.y;
+        break;
+    case SDL_EVENT_DROP_FILE:
+        out.kind = EVENT_FILE;
+        out.text = keep(e->drop.data);
+        out.x = e->drop.x * density;
+        out.y = e->drop.y * density;
+        break;
+    default: return;
+    }
+    if (D.count < PLAT_EVENTS) D.events[D.count++] = out;
+}
+
+uint32_t plat_events(const PlatEvent **events) {
+    *events = D.events;
+    return D.count;
+}
+
+// ---- the window ----
+float plat_ui_scale(void) {
+    float scale = plat_window() ? SDL_GetWindowDisplayScale(plat_window()) : 1;
+    return scale > 0 ? scale : 1;
+}
+
+void plat_set_title(const char *title) {
+    if (plat_window()) SDL_SetWindowTitle(plat_window(), title);
+}
+
+void plat_text_input(bool on) {
+    SDL_Window *window = plat_window();
+    if (!window || SDL_TextInputActive(window) == on) return;
+    if (on) SDL_StartTextInput(window);
+    else SDL_StopTextInput(window);
+}
+
+void plat_cursor(PlatCursor cursor) {
+    static const SDL_SystemCursor SHAPES[CURSOR_COUNT] = {SDL_SYSTEM_CURSOR_DEFAULT, SDL_SYSTEM_CURSOR_TEXT, SDL_SYSTEM_CURSOR_POINTER,
+                                                          SDL_SYSTEM_CURSOR_EW_RESIZE, SDL_SYSTEM_CURSOR_NS_RESIZE, SDL_SYSTEM_CURSOR_MOVE};
+    if (!plat_window() || (cursor == D.cursor && D.cursors[cursor])) return;
+    if (!D.cursors[cursor]) D.cursors[cursor] = SDL_CreateSystemCursor(SHAPES[cursor]);
+    if (D.cursors[cursor]) SDL_SetCursor(D.cursors[cursor]);
+    D.cursor = cursor;
+}
+
+bool plat_copy_text(const char *text) { return SDL_SetClipboardText(text) || plat_fail("the clipboard", SDL_GetError()); }
+
+const char *plat_paste_text(void) {
+    SDL_free(D.pasted);
+    D.pasted = SDL_GetClipboardText();
+    return D.pasted ? D.pasted : "";
+}
+
+const char *plat_exe_path(void) {
+    static char path[PATH_BYTES];
+#ifdef _WIN32
+    wchar_t wide[PATH_BYTES];
+    DWORD n = GetModuleFileNameW(NULL, wide, PATH_BYTES);
+    if (n == 0 || n >= PATH_BYTES || !WideCharToMultiByte(CP_UTF8, 0, wide, -1, path, PATH_BYTES, NULL, NULL)) path[0] = 0;
+    for (char *c = path; *c; c++)
+        if (*c == '\\') *c = '/';
+#else
+    ssize_t n = readlink("/proc/self/exe", path, sizeof path - 1);
+    path[n > 0 ? n : 0] = 0;
+#endif
+    return path;
+}
+
+void plat_show_in_folder(const char *path) {
+    char url[PATH_BYTES + 16];
+    snprintf(url, sizeof url, "file:///%s", path[0] == '/' ? path + 1 : path);
+    SDL_OpenURL(url);
+}
+
+// ---- folders ----
+bool plat_make_folder(const char *path) { return SDL_CreateDirectory(path) || plat_fail(path, SDL_GetError()); }
+
+bool plat_is_folder(const char *path) {
+    SDL_PathInfo info;
+    return SDL_GetPathInfo(path, &info) && info.type == SDL_PATHTYPE_DIRECTORY;
+}
+
+static bool exists(const char *path) {
+    SDL_PathInfo info;
+    return SDL_GetPathInfo(path, &info) && info.type != SDL_PATHTYPE_NONE;
+}
+
+#ifdef _WIN32
+bool plat_remove(const char *path) {
+    wchar_t wide[PATH_BYTES + 1];
+    int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, wide, PATH_BYTES);
+    if (n <= 0) return plat_fail(path, "this is not a path");
+    if (!exists(path)) return plat_fail(path, "it is not there");
+    for (int i = 0; i < n; i++)
+        if (wide[i] == L'/') wide[i] = L'\\';
+    wide[n] = 0;                                      // the list of names ends with two zeros
+    SHFILEOPSTRUCTW job = {.wFunc = FO_DELETE, .pFrom = wide, .fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI};
+    int error = SHFileOperationW(&job);
+    return (error == 0 && !job.fAnyOperationsAborted) || plat_fail(path, "it could not be moved to the recycle bin");
+}
+#else
+static SDL_EnumerationResult SDLCALL remove_one(void *ctx, const char *folder, const char *name);
+bool plat_remove(const char *path) {
+    if (!exists(path)) return plat_fail(path, "it is not there");
+    if (plat_is_folder(path)) SDL_EnumerateDirectory(path, remove_one, NULL);
+    return SDL_RemovePath(path) || plat_fail(path, SDL_GetError());
+}
+static SDL_EnumerationResult SDLCALL remove_one(void *ctx, const char *folder, const char *name) {
+    char path[PATH_BYTES];
+    (void)ctx;
+    if ((size_t)snprintf(path, sizeof path, "%s%s", folder, name) < sizeof path) plat_remove(path);
+    return SDL_ENUM_CONTINUE;
+}
+#endif
+
+bool plat_rename(const char *from, const char *to) {
+    if (exists(to)) return plat_fail(to, "there is already something with this name");
+    return SDL_RenamePath(from, to) || plat_fail(from, SDL_GetError());
+}
+
+bool plat_copy_file(const char *from, const char *to) { return SDL_CopyFile(from, to) || plat_fail(to, SDL_GetError()); }
+
+typedef struct { char *dst; size_t cap, used; bool full; } Listing;
+
+static SDL_EnumerationResult SDLCALL list_one(void *ctx, const char *folder, const char *name) {
+    Listing *l = ctx;
+    char path[PATH_BYTES];
+    if ((size_t)snprintf(path, sizeof path, "%s%s", folder, name) >= sizeof path) return SDL_ENUM_CONTINUE;
+    bool is_folder = plat_is_folder(path);
+    size_t n = strlen(name);
+    if (l->cap - l->used < n + 3) {
+        l->full = true;
+        return SDL_ENUM_SUCCESS;
+    }
+    // Folders first, then by name without looking at capitals.
+    size_t at = 0;
+    while (at < l->used) {
+        const char *other = l->dst + at, *end = strchr(other, '\n');
+        bool other_folder = end[-1] == '/';
+        size_t length = (size_t)(end - other) - other_folder;
+        int order = is_folder != other_folder ? (is_folder ? -1 : 1) : SDL_strncasecmp(name, other, length);
+        if (order == 0) order = n > length ? 1 : -1;
+        if (order < 0) break;
+        at += length + other_folder + 1;
+    }
+    size_t room = n + is_folder + 1;
+    memmove(l->dst + at + room, l->dst + at, l->used - at);
+    memcpy(l->dst + at, name, n);
+    if (is_folder) l->dst[at + n] = '/';
+    l->dst[at + room - 1] = '\n';
+    l->used += room;
+    return SDL_ENUM_CONTINUE;
+}
+
+int64_t plat_list_folder(const char *folder, char *dst, size_t cap) {
+    Listing l = {dst, cap, 0, false};
+    if (!cap) return -1;
+    if (!SDL_EnumerateDirectory(folder, list_one, &l) || l.full) {
+        plat_fail(folder, l.full ? "there is too much in it" : SDL_GetError());
+        return -1;
+    }
+    dst[l.used] = 0;
+    return (int64_t)l.used;
+}
+
+// ---- the system's folder dialog ----
+static void SDLCALL folder_chosen(void *ctx, const char *const *files, int filter) {
+    (void)ctx, (void)filter;
+    if (!files || !files[0]) return;
+    SDL_LockMutex(D.answer_lock);
+    snprintf(D.answer, sizeof D.answer, "%s", files[0]);
+    for (char *c = D.answer; *c; c++)
+        if (*c == '\\') *c = '/';
+    D.answered = true;
+    SDL_UnlockMutex(D.answer_lock);
+}
+
+void plat_ask_folder(void) {
+    if (!D.answer_lock) D.answer_lock = SDL_CreateMutex();
+    if (D.answer_lock) SDL_ShowOpenFolderDialog(folder_chosen, NULL, plat_window(), NULL, false);
+}
+
+bool plat_folder_answer(char *dst, size_t cap) {
+    if (!D.answer_lock) return false;
+    SDL_LockMutex(D.answer_lock);
+    bool answered = D.answered && strlen(D.answer) < cap;
+    if (answered) memcpy(dst, D.answer, strlen(D.answer) + 1);
+    D.answered = false;
+    SDL_UnlockMutex(D.answer_lock);
+    return answered;
+}
+
+// ---- other programs ----
+bool plat_run(const char *const *args) {
+    if (D.process) return plat_fail(args[0], "another program is still running");
+    SDL_PropertiesID p = SDL_CreateProperties();
+    SDL_SetPointerProperty(p, SDL_PROP_PROCESS_CREATE_ARGS_POINTER, (void *)(uintptr_t)args);
+    SDL_SetNumberProperty(p, SDL_PROP_PROCESS_CREATE_STDOUT_NUMBER, SDL_PROCESS_STDIO_APP);
+    SDL_SetBooleanProperty(p, SDL_PROP_PROCESS_CREATE_STDERR_TO_STDOUT_BOOLEAN, true);
+    D.process = SDL_CreateProcessWithProperties(p);
+    SDL_DestroyProperties(p);
+    SDL_free(D.output);
+    D.output = NULL;
+    D.output_bytes = 0;
+    return D.process || plat_fail(args[0], SDL_GetError());
+}
+
+static void read_output(void) {
+    SDL_IOStream *out = SDL_GetProcessOutput(D.process);
+    char part[4096];
+    for (size_t n; out && (n = SDL_ReadIO(out, part, sizeof part)) > 0;) {
+        char *grown = SDL_realloc(D.output, D.output_bytes + n + 1);
+        if (!grown) return;
+        D.output = grown;
+        memcpy(D.output + D.output_bytes, part, n);
+        D.output_bytes += n;
+        D.output[D.output_bytes] = 0;
+    }
+}
+
+RunState plat_run_poll(int *exit_code, char *output, size_t cap) {
+    if (!D.process) return RUN_NONE;
+    int code = 0;
+    read_output();
+    if (!SDL_WaitProcess(D.process, false, &code)) return RUN_BUSY;
+    read_output();
+    if (exit_code) *exit_code = code;
+    if (output && cap) {                              // the end of the output says what went wrong
+        size_t n = D.output_bytes < cap ? D.output_bytes : cap - 1;
+        if (n) memcpy(output, D.output + D.output_bytes - n, n);
+        output[n] = 0;
+    }
+    SDL_DestroyProcess(D.process);
+    D.process = NULL;
+    return RUN_DONE;
+}
+
+void desktop_stop(void) {
+    if (D.process) SDL_DestroyProcess(D.process);     // it goes on by itself
+    for (int i = 0; i < CURSOR_COUNT; i++)
+        if (D.cursors[i]) SDL_DestroyCursor(D.cursors[i]);
+    SDL_free(D.pasted);
+    SDL_free(D.output);
+    if (D.answer_lock) SDL_DestroyMutex(D.answer_lock);
+    SDL_zero(D);
+}
