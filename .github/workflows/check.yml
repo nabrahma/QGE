@@ -6,7 +6,7 @@ permissions:
 jobs:
   linux:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - uses: actions/cache@v6   # the pinned Lua, SDL and msdfgen, and SDL already built
@@ -21,7 +21,7 @@ jobs:
 
   windows:
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: actions/cache@v6
@@ -30,3 +30,4 @@ jobs:
           key: ${{ runner.os }}-${{ hashFiles('tools/check.py') }}
       - run: .\check.cmd fast
       - run: .\check.cmd cook_twice
+      - run: .\check.cmd selftest   # with the sanitizer build, which has its own ways to fail on Windows
