@@ -94,6 +94,8 @@ void         session_draw(Session *s, float alpha, PlatView view, int width, int
                           DrawList *desk, DrawList *lens);
 
 size_t       session_describe(Session *s, char *dst, size_t cap);           // the script's state as lines, see script_describe
+const DocSet *session_docs(const Session *s);                                // of the scripts that run now
+size_t       session_script_state(Session *s, void *dst, size_t cap);        // `state` alone, for script_restore in another script: a bot
 bool         session_drew_text(const Session *s, const char *part);          // tests: did on_draw write this in the last frame?
 
 int app_main(int argc, char **argv);        // the whole program, see app.h

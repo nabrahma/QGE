@@ -1,0 +1,9 @@
+# The first call: it arrives, and the player refuses it. The number is the tick, 60 ticks are a second. `qge help play` shows all words.
+40 expect state.phase == "call"
+40 expect state.call == 1
+50 key 2                      # takes the stamp REFUSE
+51 click 1440 370 right       # and stamps the slip
+52 expect state.phase == "wait"
+52 expect count state.answers == 1
+52 expect state.answers[1] == 0
+150 expect state.call == 2

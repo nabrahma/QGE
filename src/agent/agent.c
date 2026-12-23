@@ -1,0 +1,323 @@
+// The command line, and the one way in which every command prints.
+#include "agent/inner.h"
+#include <assert.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
+
+// ---- printing ----
+// Somebody reads all of this and pays for every word. So a command prints at most about 50 lines, and says what it left out.
+enum { LINES_MAX = 40, COMPLAINTS_MAX = 8, LINE_BYTES = 4096 };
+static struct {
+    uint32_t lines, complaints, held_back, mistakes;
+    bool     all;
+    char    *capture;
+    size_t   capture_cap, capture_used;
+} P;
+
+void agent_capture(char *dst, size_t cap) {
+    P.capture = dst;
+    P.capture_cap = cap;
+    P.capture_used = 0;
+    if (dst) dst[0] = 0;
+}
+
+static void put(const char *text, size_t bytes) {
+    if (!P.capture) { plat_print(text, bytes); return; }
+    if (bytes >= P.capture_cap - P.capture_used) bytes = P.capture_cap - P.capture_used - 1;
+    memcpy(P.capture + P.capture_used, text, bytes);
+    P.capture[P.capture_used += bytes] = 0;
+}
+
+static void put_line(const char *start, const char *format, va_list arguments) {
+    static char line[LINE_BYTES];
+    size_t n = strlen(start);
+    memcpy(line, start, n);
+    int more = vsnprintf(line + n, sizeof line - n - 1, format, arguments);
+    if (more < 0) more = 0;
+    n += (size_t)more < sizeof line - n - 1 ? (size_t)more : sizeof line - n - 2;
+    while (n && line[n - 1] == '\n') n--;
+    line[n++] = '\n';
+    put(line, n);
+}
+
+static bool room_for(uint32_t *count, uint32_t max) {
+    if (P.all || *count < max) { ++*count; return true; }
+    P.held_back++;
+    return false;
+}
+
+void say(const char *format, ...) {
+    if (!room_for(&P.lines, LINES_MAX)) return;
+    va_list arguments;
+    va_start(arguments, format);
+    put_line("", format, arguments);
+    va_end(arguments);
+}
+void mistake(const char *format, ...) {
+    P.mistakes++;
+    if (!room_for(&P.complaints, COMPLAINTS_MAX)) return;
+    va_list arguments;
+    va_start(arguments, format);
+    put_line("ERROR ", format, arguments);
+    va_end(arguments);
+}
+void warning(const char *format, ...) {
+    if (!room_for(&P.complaints, COMPLAINTS_MAX)) return;
+    va_list arguments;
+    va_start(arguments, format);
+    put_line("WARNING ", format, arguments);
+    va_end(arguments);
+}
+uint32_t mistakes(void) { return P.mistakes; }
+
+static void what_is_missing(void) {
+    char line[64];
+    if (P.held_back) put(line, (size_t)snprintf(line, sizeof line, "... %u more, use --all\n", P.held_back));
+}
+int end_ok(const char *format, ...) {
+    assert(P.mistakes == 0 && "a command that found a mistake never says OK");
+    what_is_missing();
+    va_list arguments;
+    va_start(arguments, format);
+    put_line("OK ", format, arguments);
+    va_end(arguments);
+    return 0;
+}
+int end_fail(const char *format, ...) {
+    what_is_missing();
+    va_list arguments;
+    va_start(arguments, format);
+    put_line("FAIL ", format, arguments);
+    va_end(arguments);
+    return 1;
+}
+int wrong_use(const char *format, ...) {
+    va_list arguments;
+    va_start(arguments, format);
+    put_line("ERROR ", format, arguments);
+    va_end(arguments);
+    static const char END[] = "FAIL nothing was done, because the command is not right\n";
+    put(END, sizeof END - 1);
+    return 2;
+}
+
+// ---- words ----
+uint32_t word_distance(const char *a, size_t a_bytes, const char *b, size_t b_bytes) {
+    uint8_t row[AGENT_WORD + 1];
+    if (a_bytes > AGENT_WORD || b_bytes > AGENT_WORD) return AGENT_WORD;
+    for (size_t i = 0; i <= b_bytes; i++) row[i] = (uint8_t)i;
+    for (size_t k = 1; k <= a_bytes; k++) {
+        uint8_t corner = row[0];                           // Levenshtein's table, one row at a time
+        row[0] = (uint8_t)k;
+        for (size_t i = 1; i <= b_bytes; i++) {
+            uint8_t change = (uint8_t)(corner + (a[k - 1] != b[i - 1])), left = (uint8_t)(row[i - 1] + 1), up = (uint8_t)(row[i] + 1);
+            corner = row[i];
+            row[i] = change < left ? change : left;
+            if (up < row[i]) row[i] = up;
+        }
+    }
+    return row[b_bytes];
+}
+
+void nearest_start(Nearest *n, const char *word, size_t bytes) { *n = (Nearest){.word = word, .bytes = bytes, .distance = AGENT_WORD}; }
+void nearest_try(Nearest *n, const char *candidate, size_t bytes) {
+    uint32_t distance = word_distance(n->word, n->bytes, candidate, bytes);
+    if (distance >= n->distance || bytes >= sizeof n->best) return;
+    n->distance = distance;
+    memcpy(n->best, candidate, bytes);
+    n->best[bytes] = 0;
+}
+const char *nearest_found(const Nearest *n) {
+    uint32_t allowed = n->bytes < 4 ? 1 : n->bytes < 8 ? 2 : (uint32_t)n->bytes / 3;
+    return n->distance <= allowed ? n->best : NULL;
+}
+
+bool parse_whole(const char *text, size_t bytes, int64_t min, int64_t max, int64_t *out) {
+    bool minus = bytes && text[0] == '-';
+    if (minus) { text++; bytes--; }
+    if (bytes == 0 || bytes > 18) return false;            // 18 digits always fit
+    int64_t n = 0;
+    for (size_t i = 0; i < bytes; i++) {
+        if (text[i] < '0' || text[i] > '9') return false;
+        n = n * 10 + (text[i] - '0');
+    }
+    if (minus) n = -n;
+    if (n < min || n > max) return false;
+    *out = n;
+    return true;
+}
+
+// ---- paths ----
+Path path_join(const char *a, const char *b, const char *c) {
+    Path p;
+    int n = snprintf(p.text, sizeof p.text, "%s%s%s", a, b, c);
+    if (n < 0 || (size_t)n >= sizeof p.text) p.text[0] = 0;
+    return p;
+}
+const char *path_name(const char *path) {
+    const char *slash = strrchr(path, '/'), *back = strrchr(path, '\\');
+    if (back && (!slash || back > slash)) slash = back;
+    return slash ? slash + 1 : path;
+}
+bool folder_is_project(const Options *o) {
+    if (!plat_is_folder(o->folder)) {
+        wrong_use("%s: there is no such folder. `qge new %s` makes a game there", o->folder, o->folder);
+        return false;
+    }
+    if (plat_file_size(path_join(o->folder, "/", "main.lua").text) >= 0) return true;
+    wrong_use("%s: this folder has no main.lua, so it is not a game", o->folder);
+    return false;
+}
+
+bool agent_note_program(const char *project) {
+    Path folder = path_join(project, "/.qge", ""), file = path_join(folder.text, "/program", ""), text = path_join(plat_exe_path(), "\n", "");
+    Path ignore = path_join(folder.text, "/.gitignore", "");                    // this folder keeps itself out of everybody's repository
+    return folder.text[0] && file.text[0] && ignore.text[0] && text.text[0] && plat_make_folder(folder.text)
+        && plat_write_file(file.text, text.text, strlen(text.text)) && plat_write_file(ignore.text, "*\n", 2);
+}
+
+// ---- the command line ----
+typedef enum { HAS_FOLDER = 1, HAS_NAME = 2, NEW_FOLDER = 4 } Needs;
+static const struct { const char *name; int (*run)(const Options *); unsigned needs; } COMMANDS[] = {
+    {"new", new_command, NEW_FOLDER},
+    {"check", check_command, HAS_FOLDER},
+    {"play", play_command, HAS_FOLDER},
+    {"shot", shot_command, HAS_FOLDER},
+    {"state", state_command, HAS_FOLDER},
+    {"api", api_command, HAS_NAME},
+    {"help", help_command, HAS_NAME},
+};
+enum { COMMAND_COUNT = sizeof COMMANDS / sizeof *COMMANDS };
+
+static const struct { const char *name, *commands; } OPTIONS[] = {
+    {"--template", "new"}, {"--input", "play shot state"}, {"--bot", "play"}, {"--seed", "play shot state"}, {"--ticks", "play"},
+    {"--at", "shot state"}, {"--diff", "state"}, {"--path", "state"}, {"--sheet", "shot"}, {"--crop", "shot"}, {"--size", "shot"},
+    {"--cpu", "shot"}, {"--out", "play shot"}, {"--all", "new check play shot state api help"},
+};
+enum { OPTION_COUNT = sizeof OPTIONS / sizeof *OPTIONS };
+
+static bool has_word(const char *words, const char *word) {
+    size_t n = strlen(word);
+    for (const char *at = words; (at = strstr(at, word)) != NULL; at += n)
+        if ((at == words || at[-1] == ' ') && (at[n] == ' ' || !at[n])) return true;
+    return false;
+}
+
+static int no_such_option(const char *option, size_t bytes, const char *command) {
+    char list[256] = "";
+    size_t used = 0;
+    for (size_t i = 0; i < OPTION_COUNT; i++)
+        if (has_word(OPTIONS[i].commands, command)) used += (size_t)snprintf(list + used, sizeof list - used, "%s%s", used ? ", " : "", OPTIONS[i].name);
+    return wrong_use("qge %s has no option %.*s. It has %s", command, (int)bytes, option, list);
+}
+
+// Reads "12", "0:600:50" or "960x540" into whole numbers. The number of them, 0 when something is wrong.
+static uint32_t numbers(const char *text, const char *between, int64_t max, int64_t *out, uint32_t cap) {
+    uint32_t count = 0;
+    for (;;) {
+        size_t n = strcspn(text, between);
+        if (count == cap || !parse_whole(text, n, 0, max, &out[count])) return 0;
+        count++;
+        if (!text[n]) return count;
+        text += n + 1;
+    }
+}
+
+static int read_option(Options *o, const char *name, const char *value) {              // 0 = fine
+    int64_t n[4];
+    if (strcmp(name, "--input") == 0) o->input = value;
+    else if (strcmp(name, "--bot") == 0) o->bot = value;
+    else if (strcmp(name, "--out") == 0) o->out = value;
+    else if (strcmp(name, "--path") == 0) o->path = value;
+    else if (strcmp(name, "--template") == 0) o->template = value;
+    else if (strcmp(name, "--seed") == 0) {
+        if (numbers(value, "", INT64_MAX, n, 1) != 1) return wrong_use("--seed takes a whole number, not %s", value);
+        o->seed = (uint64_t)n[0];
+    } else if (strcmp(name, "--sheet") == 0) {
+        uint32_t count = numbers(value, ":", TICKS_MAX, n, 3);
+        if (count < 2 || n[1] <= n[0] || (count == 3 && n[2] == 0)) return wrong_use("--sheet takes from:to:step in ticks, such as 0:600:50, not %s", value);
+        o->sheet = true;
+        o->from = (uint32_t)n[0];
+        o->to = (uint32_t)n[1];
+        if (count == 3) o->step = (uint32_t)n[2];
+    } else if (strcmp(name, "--crop") == 0) {
+        if (numbers(value, ", ", CANVAS_W, n, 4) != 4 || n[2] < 16 || n[3] < 16 || n[0] + n[2] > CANVAS_W || n[1] + n[3] > CANVAS_H)
+            return wrong_use("--crop takes x,y,width,height inside of 1920 x 1080, at least 16 wide and high, not %s", value);
+        for (int i = 0; i < 4; i++) o->crop[i] = (int32_t)n[i];
+    } else if (strcmp(name, "--size") == 0) {
+        if (numbers(value, "x", 1920, n, 2) != 2 || n[0] < 64 || n[1] < 64) return wrong_use("--size takes width x height in pixels, such as 960x540, not %s", value);
+        o->width = (uint32_t)n[0];
+        o->height = (uint32_t)n[1];
+    } else {
+        uint32_t *to = strcmp(name, "--at") == 0 ? &o->at : strcmp(name, "--diff") == 0 ? &o->diff : &o->ticks;
+        if (numbers(value, "", TICKS_MAX, n, 1) != 1) return wrong_use("%s takes a tick from 0 to %d, not %s", name, TICKS_MAX, value);
+        *to = (uint32_t)n[0];
+    }
+    return 0;
+}
+
+static int read_options(Options *o, int argc, char **argv) {
+    for (int i = 2; i < argc; i++) {
+        const char *word = argv[i], *equals = strchr(word, '='), *value = NULL;
+        if (word[0] != '-') {
+            if (o->given_count == 2) return wrong_use("qge %s does not know what to do with %s", o->command, word);
+            o->given[o->given_count++] = word;
+            continue;
+        }
+        size_t bytes = equals ? (size_t)(equals - word) : strlen(word), k = 0;
+        while (k < OPTION_COUNT && (strlen(OPTIONS[k].name) != bytes || memcmp(OPTIONS[k].name, word, bytes) != 0)) k++;
+        if (k == OPTION_COUNT || !has_word(OPTIONS[k].commands, o->command)) return no_such_option(word, bytes, o->command);
+        if (strcmp(OPTIONS[k].name, "--all") == 0) { o->all = true; continue; }
+        if (strcmp(OPTIONS[k].name, "--cpu") == 0) { o->cpu = true; continue; }
+        if (equals) value = equals + 1;
+        else if (i + 1 < argc) value = argv[++i];
+        if (!value || !*value) return wrong_use("%s needs something after it. See qge help %s", OPTIONS[k].name, o->command);
+        int code = read_option(o, OPTIONS[k].name, value);
+        if (code) return code;
+    }
+    return 0;
+}
+
+int agent_main(int argc, char **argv) {
+    static char folder[AGENT_PATH];
+    Options o = {.command = argc > 1 ? argv[1] : "help", .folder = "", .at = NOT_GIVEN, .diff = NOT_GIVEN, .ticks = NOT_GIVEN, .step = NOT_GIVEN, .seed = 1};
+    P.lines = P.complaints = P.held_back = P.mistakes = 0;
+    P.all = false;
+    if (strcmp(o.command, "--help") == 0 || strcmp(o.command, "-h") == 0) o.command = "help";
+    if (strcmp(o.command, "export") == 0) {
+        end_fail("qge export does not exist yet: it comes with a later version. Until then `qge run <folder>` plays the game in a window");
+        return 2;
+    }
+    size_t k = 0;
+    while (k < COMMAND_COUNT && strcmp(COMMANDS[k].name, o.command) != 0) k++;
+    if (k == COMMAND_COUNT) {
+        static const char *const OTHERS[] = {"run", "edit", "replay", "cook", "export"};
+        Nearest near;
+        nearest_start(&near, o.command, strlen(o.command));
+        for (size_t i = 0; i < COMMAND_COUNT; i++) nearest_try(&near, COMMANDS[i].name, strlen(COMMANDS[i].name));
+        for (size_t i = 0; i < sizeof OTHERS / sizeof *OTHERS; i++) nearest_try(&near, OTHERS[i], strlen(OTHERS[i]));
+        const char *found = nearest_found(&near);
+        return wrong_use("there is no command %s.%s%s%s `qge help` lists them", o.command, found ? " Did you mean " : "", found ? found : "", found ? "?" : "");
+    }
+    for (int i = 2; i < argc; i++)
+        if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) return help_command(&(Options){.command = "help", .given = {o.command}, .given_count = 1});
+    int code = read_options(&o, argc, argv);
+    if (code) return code;
+    P.all = o.all;
+
+    if (o.given_count > 1) return wrong_use("qge %s does not know what to do with %s", o.command, o.given[1]);
+    if (!(COMMANDS[k].needs & HAS_NAME)) {
+        const char *given = o.given_count ? o.given[0] : "";
+        if (!*given && COMMANDS[k].needs & NEW_FOLDER) return wrong_use("qge new needs a name for the folder, such as `qge new my-game`");
+        if (!*given) given = ".";                          // in the folder of the game nobody has to say which game
+        size_t n = strlen(given);
+        while (n > 1 && (given[n - 1] == '/' || given[n - 1] == '\\')) n--;
+        if (n >= sizeof folder - 256) return wrong_use("the path of the folder is too long");
+        memcpy(folder, given, n);
+        folder[n] = 0;
+        o.folder = folder;
+        if (COMMANDS[k].needs & HAS_FOLDER && !folder_is_project(&o)) return 2;
+    }
+    return COMMANDS[k].run(&o);
+}

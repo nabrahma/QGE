@@ -257,6 +257,34 @@ void plat_stop_message(const char *title, const char *text) {
     if (own_console()) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, title, text, plat_window());
 }
 
+// Not printf: Windows would write \r\n into pipes, and a console there reads the letters of an old code page.
+void plat_print(const char *text, size_t bytes) {
+#ifdef _WIN32
+    HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE);
+    DWORD mode, done;
+    if (!out || out == INVALID_HANDLE_VALUE) return;                            // a program without a console, and nobody listens
+    if (GetConsoleMode(out, &mode)) {
+        wchar_t wide[1024];
+        while (bytes) {
+            size_t n = bytes < 1024 ? bytes : 1024;
+            while (n < bytes && n > 1 && ((uint8_t)text[n] & 0xC0) == 0x80) n--;                     // not in the middle of a letter
+            int count = MultiByteToWideChar(CP_UTF8, 0, text, (int)n, wide, 1024);
+            WriteConsoleW(out, wide, (DWORD)count, &done, NULL);
+            text += n;
+            bytes -= n;
+        }
+        return;
+    }
+    while (bytes && WriteFile(out, text, (DWORD)(bytes < 1 << 30 ? bytes : 1 << 30), &done, NULL) && done) {
+        text += done;
+        bytes -= done;
+    }
+#else
+    fwrite(text, 1, bytes, stdout);
+    fflush(stdout);
+#endif
+}
+
 // ---- folders ----
 bool plat_make_folder(const char *path) { return SDL_CreateDirectory(path) || plat_fail(path, SDL_GetError()); }
 

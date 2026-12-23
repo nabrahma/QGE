@@ -1,0 +1,294 @@
+// A game, tick by tick, exactly as the window plays it: the same Session, the same rules, the same drawing after every tick.
+// Only the hands are different.
+#include "agent/inner.h"
+#include <stdio.h>
+#include <string.h>
+
+enum { ARENA_BYTES = 128 * 1024 * 1024, VIEW_W = 960, VIEW_H = 540 };
+static Walk W;
+
+// ---- what the game says ----
+static void on_log(const char *text) {
+    if (W.quiet || (W.purpose != FOR_PLAY && W.purpose != FOR_CHECK)) return;
+    if (strncmp(text, "qge: ", 5) == 0) { warning("%s", text + 5); return; }           // the engine itself, about something that is not right
+    for (const char *at = text, *end; at; at = *end ? end + 1 : NULL) {                 // a table drawn with letters stays one
+        end = strchr(at, '\n');
+        if (!end) end = at + strlen(at);
+        if (W.running) say("tick %u: %.*s", W.tick, (int)(end - at), at);
+        else say("loading: %.*s", (int)(end - at), at);
+    }
+}
+
+void say_game_error(const char *text) {
+    static const struct { const char *part, *advice; } REPAIRS[] = {
+        {"variable 'print' not declared", "Use qge.log(text)"},
+        {"variable 'os' not declared", "There is no clock: count ticks in state, 60 are a second"},
+        {"variable 'io' not declared", "There are no files: put data into a .lua file and require it"},
+        {"not declared", "Write `local` in front of it where it is first used, or keep it in state"},
+        {"arithmetic on a nil value (field", "Does new_state() give it a first value?"},
+        {"compare number with nil", "Does new_state() give it a first value?"},
+        {"compare nil with number", "Does new_state() give it a first value?"},
+        {"(field 'random')", "Use qge.random(n)"},
+        {"main.lua must return a table", "Its last line is `return game`"},
+        {"main.lua: function", "A game needs new_state, on_start, on_tick, on_stamp and on_draw, also when they do nothing"},
+    };
+    const char *end = strchr(text, '\n'), *advice = NULL;
+    if (!end) end = text + strlen(text);
+    for (size_t i = 0; i < sizeof REPAIRS / sizeof *REPAIRS && !advice; i++) {
+        const char *found = strstr(text, REPAIRS[i].part);
+        if (found && found < end) advice = REPAIRS[i].advice;
+    }
+    char trace[1024] = "", where[256] = "";
+    size_t used = 0;
+    for (const char *at = end; *at; at = end) {            // "\n  at main.lua:13 in field 'hit'". The place of the mistake itself is known already
+        end = at + 1 + strcspn(at + 1, "\n");
+        const char *place = at + 6, *line = memchr(text, ':', strcspn(text, "\n"));
+        size_t n = line ? (size_t)(line - text) + 1 + strspn(line + 1, "0123456789") : 0;
+        if (n && strncmp(place, text, n) == 0 && (place[n] == '\n' || !place[n])) continue;
+        if (used + (size_t)(end - at) < sizeof trace) { memcpy(trace + used, at, (size_t)(end - at)); trace[used += (size_t)(end - at)] = 0; }
+    }
+    if (strncmp(text, "state.", 6) == 0) {                 // the state cannot be saved, or on_draw changed it
+        char field[64];
+        size_t n = 6 + strcspn(text + 6, " \n"), first = n;
+        while (first > 6 && text[first - 1] != '.') first--;
+        snprintf(field, sizeof field, "%.*s", (int)(n - first), text + first);
+        field[strcspn(field, "[")] = 0;
+        scan_assigned(W.app.scripts, W.app.script_count, field, where, sizeof where);
+    }
+    mistake("%.*s%s%s%s%s%s", (int)strcspn(text, "\n"), text, advice ? ". " : "", advice ? advice : "", *where ? ". It is set in " : "", where, trace);
+}
+
+static bool stopped(Walk *w) {
+    say_game_error(session_error(w->app.session));
+    return false;
+}
+
+// ---- opening ----
+void walk_close(Walk *w) {
+    if (w->bot) script_destroy(w->bot);
+    app_close(&w->app);
+    plat_free(w->block);
+    plat_log_into(NULL);
+}
+
+Walk *walk_open(const Options *o, WalkFor purpose) {
+    Walk *w = &W;
+    memset(w, 0, sizeof *w);
+    w->o = o;
+    w->purpose = purpose;
+    w->seed = o->seed;
+    plat_log_into(on_log);
+    if (!plat_init(PLAT_NULL, "QGE", VIEW_W, VIEW_H, true)) { mistake("%s", plat_error()); plat_log_into(NULL); return NULL; }
+    w->loaded = app_open(&w->app, o->folder);
+    if (!w->loaded && purpose != FOR_CHECK) {              // `check` says more about it
+        say_game_error(app_error());
+        walk_close(w);
+        return NULL;
+    }
+    w->block = plat_allocate(ARENA_BYTES);
+    w->arena = arena_make(w->block, w->block ? ARENA_BYTES : 0);
+    w->scratch = arena_push(&w->arena, SCRATCH_BYTES, 16);
+    w->frames = arena_push(&w->arena, FRAMES_KEPT * sizeof *w->frames, 16);
+    w->lines = arena_push(&w->arena, INPUT_LINES * sizeof *w->lines, 16);
+    if (!w->scratch || !w->frames || !w->lines || !look_open(&w->look, &w->arena)) {
+        mistake("not enough memory");
+        walk_close(w);
+        return NULL;
+    }
+    return w;
+}
+
+bool walk_graphics(Walk *w, bool draw) {
+    if (app_open_graphics(&w->app, draw ? GPU_OFFSCREEN : GPU_NULL, NULL, false)) return true;
+    if (!draw) mistake("%s", app_error());
+    return false;
+}
+
+// ---- hands ----
+// A file is meant as seen from here, or from inside of the game, or from its folder tests.
+static int64_t read_input(Walk *w, const char *file, char *to, size_t cap) {
+    const char *const places[] = {"", w->o->folder, w->o->folder}, *const between[] = {"", "/", "/tests/"};
+    for (int i = 0; i < 3; i++) {
+        Path p = path_join(places[i], between[i], file);
+        int64_t size = p.text[0] ? plat_file_size(p.text) : -1;
+        if (size < 0) continue;
+        snprintf(w->name, sizeof w->name, "%s", p.text);
+        int64_t n = plat_read_file(p.text, to, cap);
+        if (n < 0) mistake("%s: this file cannot be read, or it is too large", p.text);
+        return n;
+    }
+    mistake("%s: there is no such file, neither here nor in %s", file, w->o->folder);
+    return -1;
+}
+
+static bool read_script(Walk *w, const char *text, size_t bytes) {
+    InputReader r = {.at = text, .end = text + bytes};
+    InputLine line;
+    char why[WHY_BYTES];
+    uint32_t before = mistakes();
+    w->line_count = w->last = 0;
+    while (input_next(&r, &line, why)) {
+        if (line.act == ACT_NONE) mistake("%s:%u: %s", w->name, line.line, why);
+        else if (w->line_count == INPUT_LINES) { mistake("%s:%u: the script is too long: more than %d lines", w->name, line.line, INPUT_LINES); break; }
+        else w->lines[w->line_count++] = line;
+        if (line.act != ACT_NONE && input_last_tick(&line) > w->last) w->last = input_last_tick(&line);
+    }
+    if (mistakes() == before && w->line_count == 0) mistake("%s: there is nothing in this script", w->name);
+    if (mistakes() != before) return false;
+    hand_start(&w->hand);                                  // once without the game: a hand cannot do two things at the same time
+    for (uint32_t tick = 1, i = 0; tick <= w->last; tick++) {
+        while (i < w->line_count && w->lines[i].tick <= tick) {
+            if (!hand_do(&w->hand, &w->lines[i], tick, why)) mistake("%s:%u: %s", w->name, w->lines[i].line, why);
+            i++;
+        }
+        hand_frame(&w->hand, tick);
+    }
+    return mistakes() == before;
+}
+
+bool walk_hands(Walk *w, const char *input, const char *bot) {
+    w->hands = HANDS_NOBODY;
+    w->name[0] = 0;
+    if (!input && !bot) return true;
+    char *text = arena_push(&w->arena, 1, 16);
+    size_t room = w->arena.cap - w->arena.pos;
+    if (!text || room < 2) { mistake("not enough memory"); return false; }
+    if (room > REPLAY_BYTES) room = REPLAY_BYTES;
+    int64_t n = read_input(w, input ? input : bot, text, room - 1);
+    if (n < 0 || !arena_push(&w->arena, (size_t)n, 1)) return false;
+    text[n] = 0;
+    if (bot) {
+        w->hands = HANDS_BOT;
+        w->last = w->o->ticks == NOT_GIVEN ? 36000 : w->o->ticks;
+        return bot_open(w, w->name, text, (size_t)n);
+    }
+    if (n >= 4 && memcmp(text, "QGER", 4) == 0) {
+        w->hands = HANDS_REPLAY;
+        w->replay = (const uint8_t *)text;
+        w->replay_bytes = (size_t)n;
+        w->last = NOT_GIVEN;                               // its end is known when it is reached
+        return true;
+    }
+    w->hands = HANDS_SCRIPT;
+    if (n > INPUT_BYTES) { mistake("%s: the script is larger than 1 MiB", w->name); return false; }
+    return read_script(w, text, (size_t)n);
+}
+
+bool walk_to(Walk *w, uint32_t tick) {
+    if (tick == NOT_GIVEN) {
+        if (w->hands == HANDS_NOBODY) w->last = 60;
+        return true;
+    }
+    if (w->hands == HANDS_SCRIPT && tick > w->last) {
+        mistake("%s is over after tick %u, and tick %u was asked for. The line `%u end` makes it longer", w->name, w->last, tick, tick);
+        return false;
+    }
+    w->last = tick;
+    return true;
+}
+
+// The lines of this tick go to the hand. What they expect is looked at after the tick.
+static bool take_lines(Walk *w, uint32_t tick) {
+    char why[WHY_BYTES];
+    if (w->hands == HANDS_BOT) {                           // it is asked when its hand is free: not during a drag, nor in the tick in which a click or key comes up again
+        w->line_count = w->next_line = 0;
+        if (tick > 0 && !w->hand.drag_ticks && !w->hand.tapped_before && !bot_ask(w, tick)) return false;
+    }
+    w->first_line = w->next_line;
+    for (; w->next_line < w->line_count && w->lines[w->next_line].tick <= tick; w->next_line++) {
+        const InputLine *l = &w->lines[w->next_line];
+        if (tick == 0 || hand_do(&w->hand, l, tick, why)) continue;
+        mistake("%s: tick %u: %s", w->name, tick, why);        // only a bot comes here, a script was tried before
+        return false;
+    }
+    return true;
+}
+
+// ---- walking ----
+static bool visit(Walk *w) {
+    App *a = &w->app;
+    session_draw(a->session, 1, plat_view(VIEW_W, VIEW_H), VIEW_W, VIEW_H, w->frame.cursor_x, w->frame.cursor_y, &a->desk, &a->lens);
+    if (*session_error(a->session)) return stopped(w);     // on_draw has a mistake, and a player would see it now
+    switch (w->purpose) {
+    case FOR_CHECK: return true;
+    case FOR_PLAY: return play_visit(w);
+    case FOR_STATE: return state_visit(w);
+    case FOR_SHOT: return shot_visit(w);
+    }
+    return true;
+}
+
+// A replay goes through sim's own reader, which compares the state with the recording every second. These rules are the game's, and the visitor sees each tick.
+static void replay_init(void *state, uint64_t seed) { Walk *w = state; w->app.rules.init(w->app.session, seed); }
+static size_t replay_save(void *state, void *dst, size_t cap) { Walk *w = state; return w->app.rules.save(w->app.session, dst, cap); }
+static uint32_t replay_sections(void *state, SimSection out[SIM_MAX_SECTIONS]) { Walk *w = state; return w->app.rules.sections(w->app.session, out); }
+static bool replay_load(void *state, const void *src, size_t len) {
+    Walk *w = state;
+    return w->app.rules.load(w->app.session, src, len) && (w->tick > 0 || visit(w));
+}
+static bool replay_step(void *state, const InputFrame *in) {
+    Walk *w = state;
+    if (w->enough || w->tick == w->last) { w->enough = true; return false; }
+    w->tick++;
+    w->frame = *in;
+    if (!w->app.rules.step(w->app.session, in)) return stopped(w);
+    return visit(w);
+}
+static bool run_replay(Walk *w) {
+    const SimRules rules = {.state = w, .init = replay_init, .step = replay_step, .save = replay_save, .load = replay_load, .sections = replay_sections};
+    uint32_t before = mistakes();
+    ReplayResult r = replay_verify(w->replay, w->replay_bytes, &rules);
+    if (mistakes() != before) return false;
+    if (r.ok && w->last != NOT_GIVEN && w->tick < w->last) {
+        mistake("%s is over after tick %u, and tick %u was asked for", w->name, w->tick, w->last);
+        return false;
+    }
+    if (w->enough || r.ok) return true;
+    mistake("%s: %s. Was it recorded with other scripts than those of today?", w->name, r.message);
+    return false;
+}
+
+bool walk_run(Walk *w) {
+    App *a = &w->app;
+    w->tick = w->first_line = w->next_line = w->expected = w->missed = 0;
+    w->enough = w->finished = false;
+    w->running = true;
+    w->frame = (InputFrame){.cursor_x = CANVAS_W / 2 * 16, .cursor_y = CANVAS_H / 2 * 16};
+    if (w->hands == HANDS_REPLAY) return run_replay(w);
+    if (!session_start(a->session, w->seed)) return stopped(w);
+    hand_start(&w->hand);
+    if (w->writer.buf) replay_segment(&w->writer, &a->rules, w->seed);
+    if (!take_lines(w, 0) || !visit(w)) return false;
+    while (w->tick < w->last && !w->enough) {
+        if (!take_lines(w, w->tick + 1)) return false;
+        w->frame = hand_frame(&w->hand, ++w->tick);
+        if (w->tick <= FRAMES_KEPT) w->frames[w->tick - 1] = w->frame;
+        if (!a->rules.step(a->session, &w->frame)) return stopped(w);
+        if (w->writer.buf) replay_tick(&w->writer, &a->rules, &w->frame);
+        if (!visit(w)) return false;
+        if (w->finished) return true;
+    }
+    return true;
+}
+
+// ---- saving, reloading, loading ----
+static Walk *reloading;
+static bool reload_again(void *state) { return session_load_scripts(state, reloading->app.scripts, reloading->app.script_count); }
+
+bool survives_reload(Walk *w, char why[WHY_BYTES]) {
+    why[0] = 0;
+    uint32_t ticks = w->tick < FRAMES_KEPT ? w->tick : FRAMES_KEPT;
+    void *memory = plat_allocate(session_bytes());
+    Session *second = memory ? session_create(memory, session_bytes(), w->seed, plat_log) : NULL;
+    if (!second) { snprintf(why, WHY_BYTES, "not enough memory for a second game"); plat_free(memory); return false; }
+    w->quiet = true;                                       // it was all said before
+    reloading = w;
+    SimRules rules = session_rules(second);
+    const HiddenStateTest test = {.straight = &w->app.rules, .reloaded = &rules, .reload = reload_again, .buffer = w->scratch, .buffer_bytes = SCRATCH_BYTES};
+    bool ok = reload_again(second) && reload_again(w->app.session) && script_hidden_state(&test, w->seed, w->frames, ticks, ticks < 300 ? 10 : 60, why, WHY_BYTES);
+    if (!ok && !why[0]) snprintf(why, WHY_BYTES, "%s", session_error(second));
+    session_destroy(second);
+    plat_free(memory);
+    w->quiet = false;
+    return ok;
+}
