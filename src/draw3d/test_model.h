@@ -212,7 +212,7 @@ static inline size_t maker_blob(const Maker *m, uint8_t **out) {
         head->low[k] = min3f(head->low[k], m->v[i].position[k]);
         head->high[k] = max3f(head->high[k], m->v[i].position[k]);
     }
-#define PUT(field, data, bytes) do { head->field = at; if (bytes) memcpy(b + at, data, bytes); at += (uint32_t)(bytes); } while (0)
+#define PUT(field, data, bytes) do { size_t n = (bytes); head->field = at; if (n) memcpy(b + at, data, n); at += (uint32_t)n; } while (0)
     PUT(vertices, m->v, m->vn * sizeof(ModelVertex));
     PUT(indices, m->i, m->in * 4u);
     PUT(parts, m->parts, m->part_count * sizeof(ModelPart));
