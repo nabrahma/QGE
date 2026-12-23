@@ -73,6 +73,7 @@ void        plat_to_canvas(PlatView v, float px, float py, int16_t *x, int16_t *
 int64_t     plat_read_file(const char *path, void *dst, size_t cap);
 int64_t     plat_file_size(const char *path);
 bool        plat_write_file(const char *path, const void *src, size_t bytes);         // temporary file, then rename
+char      **plat_arguments(int argc, char **argv);         // the same in UTF-8: Windows gives main() only the letters of its old code page
 const char *plat_exe_folder(void);                         // ends with '/'
 const char *plat_exe_path(void);                           // the program itself
 const char *plat_documents_folder(void);                   // where people keep their work, ends with '/'; "" when there is none

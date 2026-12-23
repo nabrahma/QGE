@@ -174,6 +174,7 @@ static void start(Editor *e) {
     p->rules = session_rules(p->session);
     p->on = true;
     p->loaded = 0;
+    p->cursor_x = CANVAS_W / 2 * 16, p->cursor_y = CANVAS_H / 2 * 16;       // until the mouse comes to the picture
     ed_screen(e, SCREEN_GAME);
     load(e);
 }
@@ -424,6 +425,7 @@ static void time_panel(Editor *e, Rect r) {
     ui_cut_right(&row, 5 * 38 + 44);
     const char *hint = p->broken ? "Stopped by a mistake. Repair it, or drag time back" : p->goal != p->tick ? "Going there..." :
                        p->paused && p->tick < p->end ? "F5 plays on from here, and replaces what came after" : p->paused ? "Paused. Drag the line to go back in time" : "";
+    if (ui_width(FONT_TEXT, 12, hint) > row.w) hint = p->broken ? "Stopped by a mistake" : p->tick < p->end ? "F5 plays on from here" : "Paused";
     ui_text_font(row, FONT_TEXT, 12, hint, p->broken ? UI_RED : UI_DIM, UI_LEFT);
     ui_pop();
 }

@@ -173,6 +173,26 @@ const char *plat_paste_text(void) {
     return D.pasted ? D.pasted : "";
 }
 
+char **plat_arguments(int argc, char **argv) {
+#ifdef _WIN32
+    static char text[8192], *args[17];
+    int count = 0;
+    size_t used = 0;
+    wchar_t **wide = CommandLineToArgvW(GetCommandLineW(), &count);
+    if (!wide || count != argc || count > 16) return argv;                      // memory that lives as long as the program
+    for (int i = 0; i < count; i++) {
+        int n = WideCharToMultiByte(CP_UTF8, 0, wide[i], -1, text + used, (int)(sizeof text - used), NULL, NULL);
+        if (n <= 0) return argv;
+        args[i] = text + used;
+        used += (size_t)n;
+    }
+    return args;
+#else
+    (void)argc;
+    return argv;
+#endif
+}
+
 const char *plat_exe_path(void) {
     static char path[PATH_BYTES];
 #ifdef _WIN32
