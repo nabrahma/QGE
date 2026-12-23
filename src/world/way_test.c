@@ -76,12 +76,16 @@ TEST(world_way_field_matches_relaxation) {
     memset(&work, 0, sizeof work);
     for (int round = 0; round < 6; round++) {
         world_init(&w);
-        for (int i = 0; i < 40; i++) add_wall(between(&r, -15, 15), between(&r, -15, 15), between(&r, 0.2f, 8), between(&r, 0.2f, 1), between(&r, 0, 360));
+        for (int i = 0; i < 40; i++) {
+            const float x = between(&r, -15, 15), z = between(&r, -15, 15), width = between(&r, 0.2f, 8), depth = between(&r, 0.2f, 1), turn = between(&r, 0, 360);
+            add_wall(x, z, width, depth, turn);
+        }
         for (int side = 0; side < 4; side++) add_wall(side == 0 ? 16 : side == 1 ? -16 : 0, side == 2 ? 16 : side == 3 ? -16 : 0, 33, 1, side < 2 ? 90 : 0);
         const uint32_t hero = add_walker(0, 0, 0.1f), imp = add_walker(0, 0, 0.35f);
         for (int k = 0; k < 200 && work.fields_made == (uint32_t)round; k++) {
-            set3(hero, "at", between(&r, -15, 15), 0, between(&r, -15, 15));
-            set3(imp, "at", between(&r, -15, 15), 0, between(&r, -15, 15));
+            const float to_x = between(&r, -15, 15), to_z = between(&r, -15, 15), x = between(&r, -15, 15), z = between(&r, -15, 15);
+            set3(hero, "at", to_x, 0, to_z);
+            set3(imp, "at", x, 0, z);
             world_begin(&w);
             world_way(&w, &work, imp, hero);
         }
@@ -171,7 +175,8 @@ TEST(world_way_crowd_arrives) {
         const uint32_t hero = add_walker(-half + 1.5f, -half + 1.5f, 0.4f);
         uint32_t ids[12];
         for (int i = 0; i < 12; i++) {
-            ids[i] = add_walker(-half + 1.5f + 3 * (float)pcg32_below(&r, ROOMS), -half + 1.5f + 3 * (float)pcg32_below(&r, ROOMS), radius);
+            const float x = -half + 1.5f + 3 * (float)pcg32_below(&r, ROOMS), z = -half + 1.5f + 3 * (float)pcg32_below(&r, ROOMS);
+            ids[i] = add_walker(x, z, radius);
             set(ids[i], "ghost", "yes");                           // in a line through doors this narrow, they would only push each other
         }
         int arrived = 0;
@@ -269,22 +274,33 @@ TEST(world_way_memory_changes_nothing) {
     memset(&work, 0, sizeof work);
     add_maze(&r, 1);
     uint32_t walls[6], ids[14];
-    for (int i = 0; i < 6; i++) walls[i] = add_wall(between(&r, -12, 12), between(&r, -12, 12), between(&r, 0.5f, 4), between(&r, 0.5f, 2), between(&r, 0, 90));
-    for (int i = 0; i < 14; i++) ids[i] = add_walker(between(&r, -11, 11), between(&r, -11, 11), i % 3 ? 0.4f : 0.2f), set(ids[i], "flies", i % 4 ? "no" : "yes");
+    for (int i = 0; i < 6; i++) {
+        const float x = between(&r, -12, 12), z = between(&r, -12, 12), width = between(&r, 0.5f, 4), depth = between(&r, 0.5f, 2), turn = between(&r, 0, 90);
+        walls[i] = add_wall(x, z, width, depth, turn);
+    }
+    for (int i = 0; i < 14; i++) {
+        const float x = between(&r, -11, 11), z = between(&r, -11, 11);
+        ids[i] = add_walker(x, z, i % 3 ? 0.4f : 0.2f);
+        set(ids[i], "flies", i % 4 ? "no" : "yes");
+    }
     uint64_t digest = HASH_START;
     int found = 0;
     for (int step = 0; step < 150; step++) {
         world_begin(&w);
         const uint32_t wall = walls[pcg32_below(&r, 6)];
+        const float x = between(&r, -12, 12), z = between(&r, -12, 12);
         switch (pcg32_below(&r, 6)) {
         case 0: set(wall, "solid", world_thing(&w, wall)->solid ? "no" : "yes"); break;
-        case 1: set3(wall, "at", between(&r, -12, 12), 0, between(&r, -12, 12)); break;
+        case 1: set3(wall, "at", x, 0, z); break;
         case 2: set(wall, "low", world_thing(&w, wall)->low ? "no" : "yes"); break;
         case 3: copy = w; break;                                   // the same memory serves another world in between
         case 4: if (copy.count) { world_begin(&copy); world_way(&copy, &work, copy.ids[copy.count - 1], copy.ids[copy.count - 2]); } break;
         default: break;
         }
-        for (int i = 0; i < 14; i++) world_move(&w, ids[i], between(&r, -0.4f, 0.4f), between(&r, -0.4f, 0.4f));
+        for (int i = 0; i < 14; i++) {
+            const float dx = between(&r, -0.4f, 0.4f), dz = between(&r, -0.4f, 0.4f);
+            world_move(&w, ids[i], dx, dz);
+        }
         if (step % 10 == 0) memset(&other, 0, sizeof other);
         for (int i = 0; i < 14; i++) {
             const uint32_t to = ids[pcg32_below(&r, 3)];

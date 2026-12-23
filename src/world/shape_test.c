@@ -6,7 +6,8 @@
 static float between(Pcg32 *r, float low, float high) { return low + (float)(pcg32_next(r) >> 8) / 16777216.0f * (high - low); }
 
 static Body random_body(Pcg32 *r) {
-    Body b = {.at = {between(r, -3, 3), 0, between(r, -3, 3)}};
+    const float x = between(r, -3, 3), z = between(r, -3, 3);
+    Body b = {.at = {x, 0, z}};
     const uint32_t kind = pcg32_below(r, 4);
     world_direction(pcg32_below(r, 3) == 0 ? (float)pcg32_below(r, 8) * 45 : between(r, -400, 400), &b.sine, &b.cosine);
     if (kind != 0) b.half_x = pcg32_below(r, 6) ? between(r, 0, 2) : 0, b.half_z = pcg32_below(r, 6) ? between(r, 0, 2) : 0;

@@ -56,7 +56,7 @@ static void slow_walk(float *x, float *z, float dx, float dz, float radius, int 
     for (int s = 0; s < steps; s++) {
         *x += dx / (float)steps;
         *z += dz / (float)steps;
-        for (int round = 0; round < 8; round++) {
+        for (int round = 0; round < 100; round++) {                // between two walls it takes many to get out of both
             float worst = radius + SKIN, out_x = 0, out_z = 0;
             for (uint32_t i = 0; i < w.wall_count; i++) {
                 float nx, nz, gap = body_gap(&w.bodies[w.walls[i]], *x, *z, &nx, &nz);
@@ -74,12 +74,18 @@ TEST(world_move_matches_small_steps) {
     pcg32_seed(&r, 21, 1);
     int compared = 0, balanced = 0, slid = 0;
     double worst = 0;
-    for (int round = 0; round < 1800; round++) {
+    for (int round = 0; round < 4000; round++) {
         world_init(&w);
         const uint32_t walls = 1 + pcg32_below(&r, 7);
         for (uint32_t i = 0; i < walls; i++) {
-            if (pcg32_below(&r, 3) == 0) add_circle(between(&r, -3, 3), between(&r, -3, 3), between(&r, 0.2f, 1.2f), true);
-            else add_wall(between(&r, -3, 3), between(&r, -3, 3), between(&r, 0.1f, 3), between(&r, 0.1f, 3), pcg32_below(&r, 2) ? between(&r, 0, 360) : 0);
+            const bool round_one = pcg32_below(&r, 3) == 0;
+            const float x = between(&r, -3, 3), z = between(&r, -3, 3);
+            if (round_one) {
+                add_circle(x, z, between(&r, 0.2f, 1.2f), true);
+                continue;
+            }
+            const float width = between(&r, 0.1f, 3), depth = between(&r, 0.1f, 3), turn = pcg32_below(&r, 2) ? between(&r, 0, 360) : 0;
+            add_wall(x, z, width, depth, turn);
         }
         const float radius = between(&r, 0.1f, 0.6f);
         const uint32_t me = add_circle(0, 0, radius, false);
@@ -113,7 +119,30 @@ TEST(world_move_matches_small_steps) {
         }
     }
     printf("  %d ways compared, %d along walls, at most %.1f mm apart, %d on the edge of a corner\n", compared, slid, worst * 1000, balanced);
-    CHECK(compared > 1500 && slid > 400 && balanced * 50 < slid);
+    CHECK(compared > 3000 && slid > 900 && balanced * 50 < slid);
+}
+
+// Who keeps running into a corner stands in it. Sharp ones are the hard ones: the way along one wall leads into the other.
+TEST(world_move_stands_still_in_corners) {
+    for (int angle = 20; angle <= 170; angle += 10) {
+        for (int aim = -3; aim <= 3; aim++) {
+            world_init(&w);
+            const float half = (float)angle * 0.5f * 0.01745329f, reach = 0.3f / sinf(half);
+            for (int side = -1; side <= 1; side += 2) {            // the corner is at 0, 0 and opens to +x
+                const float along_x = cosf(half), along_z = (float)side * sinf(half);
+                add_wall(along_x * 5 - sinf(half) * 0.1f, along_z * 5 + (float)side * cosf(half) * 0.1f, 10, 0.2f, (float)-side * (float)angle * 0.5f);
+            }
+            const uint32_t me = add_circle(reach + 0.4f, 0, 0.3f, false);
+            const float way = (float)aim * 0.3f * (1.57079633f - half);      // aslant, but along either wall it leads into the corner
+            for (int i = 0; i < 40; i++) world_move(&w, me, -0.1f * cosf(way), 0.1f * sinf(way));
+            const float x = thing(me)->at[0], z = thing(me)->at[2];
+            CHECK(hypotf(x - reach, z) < 0.01f + 2 * SKIN / sinf(half));
+            for (int i = 0; i < 20; i++) {
+                world_move(&w, me, -0.1f * cosf(way), 0.1f * sinf(way));
+                CHECK(hypotf(thing(me)->at[0] - x, thing(me)->at[2] - z) < 0.0001f);
+            }
+        }
+    }
 }
 
 // Thin walls, fast things: 100 metres per second is more than a metre and a half per tick.
@@ -129,13 +158,16 @@ TEST(world_move_never_through_walls) {
     add_circle(-4, -3, 1.5f, true);
     uint32_t ids[60];
     for (int i = 0; i < 60; i++) {
-        ids[i] = add_circle(between(&r, -9, 9), between(&r, -9, 9), between(&r, 0.01f, 0.4f), false);
+        const float x = between(&r, -9, 9), z = between(&r, -9, 9), radius = between(&r, 0.01f, 0.4f);
+        ids[i] = add_circle(x, z, radius, false);
         if (i % 2) set3(ids[i], "bounce", between(&r, 0, 1), 0, 0);
     }
     for (int tick = 0; tick < 3000; tick++) {
         for (int i = 0; i < 60; i++) {
-            if (pcg32_below(&r, 10) == 0) set3(ids[i], "velocity", between(&r, -70, 70), 0, between(&r, -70, 70));
-            if (pcg32_below(&r, 40) == 0) world_move(&w, ids[i], between(&r, -30, 30), between(&r, -30, 30));
+            const bool thrown = pcg32_below(&r, 10) == 0, moved = pcg32_below(&r, 40) == 0;
+            const float x = between(&r, -1, 1), z = between(&r, -1, 1);
+            if (thrown) set3(ids[i], "velocity", x * 70, 0, z * 70);
+            if (moved) world_move(&w, ids[i], z * 30, x * 30);
         }
         step();
         for (int i = 0; i < 60; i++) {
@@ -244,7 +276,10 @@ TEST(world_push_apart) {
     world_init(&w);
     for (int side = 0; side < 4; side++) add_wall(side == 0 ? 6 : side == 1 ? -6 : 0, side == 2 ? 6 : side == 3 ? -6 : 0, 12.2f, 0.2f, side < 2 ? 90 : 0);
     uint32_t ids[90];
-    for (int i = 0; i < 90; i++) ids[i] = add_circle(between(&r, -1, 1), between(&r, -1, 1), 0.4f, false);
+    for (int i = 0; i < 90; i++) {
+        const float x = between(&r, -1, 1), z = between(&r, -1, 1);
+        ids[i] = add_circle(x, z, 0.4f, false);
+    }
     for (int i = 0; i < 600; i++) {
         step();
         for (int k = 0; k < 90; k++) CHECK(wall_gap(ids[k]) >= 0);
@@ -269,8 +304,9 @@ TEST(world_near_matches_all_pairs) {
         for (int i = 0; i < count; i++) {
             const float wide = round % 3 ? 12 : 200;
             const float x = between(&r, -wide, wide), z = between(&r, -wide, wide);
-            const uint32_t id = pcg32_below(&r, 5) == 0 ? add_wall(x, z, between(&r, 0, 9), between(&r, 0, 2), between(&r, 0, 360))
-                              : add_circle(x, z, pcg32_below(&r, 5) ? between(&r, 0, 0.8f) : between(&r, 0, 5), pcg32_below(&r, 3) == 0);
+            const bool box = pcg32_below(&r, 5) == 0, fixed = pcg32_below(&r, 3) == 0;
+            const float width = between(&r, 0, 9), depth = between(&r, 0, 2), turn = between(&r, 0, 360), radius = pcg32_below(&r, 5) ? between(&r, 0, 0.8f) : between(&r, 0, 5);
+            const uint32_t id = box ? add_wall(x, z, width, depth, turn) : add_circle(x, z, radius, fixed);
             if (pcg32_below(&r, 3) == 0) set(id, "solid", "no"), set(id, "sensor", "yes");
             if (pcg32_below(&r, 4) == 0) set3(id, "team", (float)pcg32_below(&r, 3), 0, 0);
             if (i > 5 && pcg32_below(&r, 6) == 0) set3(id, "parent", (float)(id - 1 - pcg32_below(&r, 4)), 0, 0);
@@ -398,9 +434,11 @@ TEST(world_touch_when_matches_small_steps) {
         for (int i = 0; i < 12; i++) {
             const float x = between(&r, -2, 2), z = between(&r, -2, 2);
             const bool sensor = i % 2, box = !sensor && i % 4 == 0;
-            const uint32_t id = box ? add_wall(x, z, between(&r, 0.02f, 1), between(&r, 0.02f, 1), between(&r, 0, 360)) : add_circle(x, z, between(&r, 0.02f, 0.4f), true);
+            const float width = between(&r, 0.02f, 1), depth = between(&r, 0.02f, 1), turn = between(&r, 0, 360), radius = between(&r, 0.02f, 0.4f);
+            const float vx = between(&r, -70, 70), vz = between(&r, -70, 70);
+            const uint32_t id = box ? add_wall(x, z, width, depth, turn) : add_circle(x, z, radius, true);
             if (sensor) set(id, "solid", "no"), set(id, "sensor", "yes"), set(id, "fixed", "no");
-            if (sensor || i % 3 == 0) set3(id, "velocity", between(&r, -70, 70), 0, between(&r, -70, 70));
+            if (sensor || i % 3 == 0) set3(id, "velocity", vx, 0, vz);
         }
         step();
         for (uint32_t i = 1; i < w.touch_count; i++) CHECK(w.touches[i - 1].when <= w.touches[i].when);

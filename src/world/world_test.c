@@ -117,10 +117,12 @@ static void random_room(World *w, Pcg32 *r, bool closed) {
     const uint32_t walls = 2 + pcg32_below(r, 10), things = 4 + pcg32_below(r, 14);
     const float wide = between(r, 2, 7);
     for (uint32_t i = 0; i < walls; i++) {
-        const uint32_t id = brawl_wall(w, between(r, -wide, wide), between(r, -wide, wide), between(r, 0.1f, 5), between(r, 0.1f, 3), pcg32_below(r, 2) ? 0 : between(r, 0, 360));
+        const float x = between(r, -wide, wide), z = between(r, -wide, wide), width = between(r, 0.1f, 5), depth = between(r, 0.1f, 3), turn = pcg32_below(r, 2) ? 0 : between(r, 0, 360);
+        const float vx = between(r, -20, 20), vz = between(r, -20, 20);
+        const uint32_t id = brawl_wall(w, x, z, width, depth, turn);
         if (pcg32_below(r, 4) == 0) world_set_text(w, id, "shape", "circle", NULL);
         if (pcg32_below(r, 5) == 0) world_set_text(w, id, "low", "yes", NULL);
-        if (pcg32_below(r, 4) == 0) brawl_set(w, id, "velocity", between(r, -20, 20), 0, between(r, -20, 20));
+        if (pcg32_below(r, 4) == 0) brawl_set(w, id, "velocity", vx, 0, vz);
     }
     for (uint32_t i = 0; i < things; i++) {
         const uint32_t id = world_add(w);
@@ -129,8 +131,9 @@ static void random_room(World *w, Pcg32 *r, bool closed) {
         if (pcg32_below(r, 6) == 0) world_set_text(w, id, "ghost", "yes", NULL);
         brawl_set(w, id, "radius", between(r, 0, 0.7f), 0, 0);
         brawl_set(w, id, "weight", between(r, 0.1f, 5), 0, 0);
-        brawl_set(w, id, "at", between(r, -wide, wide), 0, between(r, -wide, wide));
-        if (pcg32_below(r, 3) == 0) brawl_set(w, id, "velocity", between(r, -40, 40), 0, between(r, -40, 40));
+        const float x = between(r, -wide, wide), z = between(r, -wide, wide), vx = between(r, -40, 40), vz = between(r, -40, 40);
+        brawl_set(w, id, "at", x, 0, z);
+        if (pcg32_below(r, 3) == 0) brawl_set(w, id, "velocity", vx, 0, vz);
         if (pcg32_below(r, 3) == 0) brawl_set(w, id, "bounce", between(r, 0, 1), 0, 0);
         if (pcg32_below(r, 6) == 0) brawl_set(w, id, "parent", (float)(1 + pcg32_below(r, id - 1)), 0, 0);
     }
@@ -142,11 +145,12 @@ static void random_step(World *w, WorldWork *k, Pcg32 r, bool ways) {
     if (!world_begin(w)) return;
     for (uint32_t id = 0; (id = world_next(w, id)) != 0;) {
         const uint32_t dice = pcg32_below(&r, 60);
-        if (dice < 20) world_move(w, id, between(&r, -0.3f, 0.3f), between(&r, -0.3f, 0.3f));
+        const float x = between(&r, -1, 1), z = between(&r, -1, 1);
+        if (dice < 20) world_move(w, id, x * 0.3f, z * 0.3f);
         else if (dice < 30 && ways) {
             const Way way = world_way(w, k, id, world_next(w, id - 1 - pcg32_below(&r, id)));
             world_move(w, id, way.dx * 0.1f, way.dz * 0.1f);
-        } else if (dice == 30) brawl_set(w, id, "at", between(&r, -5, 5), 0, between(&r, -5, 5));
+        } else if (dice == 30) brawl_set(w, id, "at", x * 5, 0, z * 5);
         else if (dice == 31) world_set_text(w, id, "solid", world_thing(w, id)->solid ? "no" : "yes", NULL);
         else if (dice == 32) world_set_text(w, id, "flies", world_thing(w, id)->flies ? "no" : "yes", NULL);
         else if (dice < 36) brawl_set(w, id, "turn", world_thing(w, id)->turn + between(&r, -20, 20), 0, 0);
@@ -379,8 +383,10 @@ TEST(world_save_takes_what_the_functions_take) {
             }
         }
         world_set_text(&w, 1 + pcg32_below(&r, 4), "clip", "other", why);
-        world_shake(&w, pcg32_below(&r, 2) ? 1e-45f : 1e9f, (int32_t)pcg32_below(&r, 9) - 2);
-        world_flash(&w, pcg32_next(&r), (int32_t)pcg32_below(&r, 9) - 2);
+        const float strength = pcg32_below(&r, 2) ? 1e-45f : 1e9f;
+        const int32_t shake = (int32_t)pcg32_below(&r, 9) - 2, flash = (int32_t)pcg32_below(&r, 9) - 2;
+        world_shake(&w, strength, shake);
+        world_flash(&w, pcg32_next(&r), flash);
         world_follow(&w, pcg32_below(&r, 6));
         for (int tick = 0; tick < 4; tick++) {
             const size_t bytes = world_save(&w, save, sizeof save);

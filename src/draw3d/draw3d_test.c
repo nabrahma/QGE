@@ -126,8 +126,12 @@ TEST(draw3d_places_and_camera) {
     pcg32_seed(&r, 1, 3);
     float worst = 0;
     for (int i = 0; i < 2000; i++) {
-        c = (Camera3D){.at = {random_from(&r, -9, 9), random_from(&r, -9, 9), random_from(&r, -9, 9)}, .distance = random_from(&r, 0, 30), .turn = random_from(&r, -7, 7),
-                       .tilt = random_from(&r, -1.6f, 1.6f), .angle = i % 2 ? random_from(&r, 0.1f, 2) : 0, .height = random_from(&r, 1, 40)};
+        for (int k = 0; k < 3; k++) c.at[k] = random_from(&r, -9, 9);
+        c.distance = random_from(&r, 0, 30);
+        c.turn = random_from(&r, -7, 7);
+        c.tilt = random_from(&r, -1.6f, 1.6f);
+        c.angle = i % 2 ? random_from(&r, 0.1f, 2) : 0;
+        c.height = random_from(&r, 1, 40);
         const float x = random_from(&r, 0, 1280), y = random_from(&r, 0, 720), far = random_from(&r, 0.5f, 60);
         camera3d_ray(&c, x, y, 1280, 720, from, way);
         for (int k = 0; k < 3; k++) from[k] += way[k] * far;
@@ -144,7 +148,8 @@ TEST(draw3d_shadow_stands_still) {
     Look3D look = look3d_default();
     float texel_before = 0, worst = 0, phase[2] = {0, 0};
     for (int i = 0; i < 500; i++) {
-        const Camera3D c = {.at = {random_from(&r, -20, 20), 0, random_from(&r, -20, 20)}, .distance = 17, .turn = 0.4f, .tilt = 0.82f, .angle = 0.52f};
+        const float at_x = random_from(&r, -20, 20), at_z = random_from(&r, -20, 20);
+        const Camera3D c = {.at = {at_x, 0, at_z}, .distance = 17, .turn = 0.4f, .tilt = 0.82f, .angle = 0.52f};
         float rows[3][4], texel;
         sun_numbers(&c, 16.0f / 9, &look, rows, &texel);
         const float point[4] = {1.234f, 0, 5.678f, 1};
@@ -438,7 +443,9 @@ TEST(draw3d_poses) {
 static void random_room(List3D *l, Pcg32 *r, Handle figure, Handle image, uint32_t things) {
     list3d_clear(l);
     for (uint32_t i = 0; i < things; i++) {
-        const float at[3] = {random_from(r, -4, 4), 0, random_from(r, -4, 4)}, turn = random_from(r, -4, 4), size[3] = {random_from(r, 0.5f, 1.4f), random_from(r, 0.5f, 1.4f), random_from(r, 0.5f, 1.4f)};
+        const float x = random_from(r, -4, 4), z = random_from(r, -4, 4), at[3] = {x, 0, z}, turn = random_from(r, -4, 4);
+        float size[3];
+        for (int k = 0; k < 3; k++) size[k] = random_from(r, 0.5f, 1.4f);
         // Colours that the tone curve leaves far apart: 5 steps each of red, green and blue.
         const uint32_t id = i + 1, color = 0xFF000000u | (40 + 45 * (id % 5)) | (40 + 45 * (id / 5 % 5)) << 8 | (40 + 45 * (id / 25 % 5)) << 16;
         if (i % 4 == 3) {
@@ -446,7 +453,8 @@ static void random_room(List3D *l, Pcg32 *r, Handle figure, Handle image, uint32
             continue;
         }
         Pose3D pose;
-        pose3d_sample(figure, (int32_t)pcg32_below(r, 3), random_part(r) * 2, true, &pose);
+        const int32_t clip = (int32_t)pcg32_below(r, 3);
+        pose3d_sample(figure, clip, random_part(r) * 2, true, &pose);
         const bool person = i % 4 == 0;
         add3d_model(l, &(Model3D){.model = person ? figure : MODEL_BOX + pcg32_below(r, MODEL_SHAPES), .place = place3d(at, turn, size), .pose = person ? &pose : NULL, .flash = color, .flags = UNLIT_3D, .id = id});
     }
@@ -462,7 +470,9 @@ TEST(draw3d_rays_against_every_triangle) {
         random_room(&list, &r, hero, 0, 36);
         list.refused = 0;
         for (int i = 0; i < 60; i++) {
-            float from[3] = {random_from(&r, -8, 8), random_from(&r, 0.2f, 8), random_from(&r, -8, 8)}, way[3] = {random_from(&r, -4, 4) - from[0], random_from(&r, 0, 1.5f) - from[1], random_from(&r, -4, 4) - from[2]};
+            float from[3], way[3];
+            for (int k = 0; k < 3; k++) from[k] = k == 1 ? random_from(&r, 0.2f, 8) : random_from(&r, -8, 8);
+            for (int k = 0; k < 3; k++) way[k] = (k == 1 ? random_from(&r, 0, 1.5f) : random_from(&r, -4, 4)) - from[k];
             unit3(way);
             Hit3D hit;
             const bool any = list3d_hit(&list, from, way, &hit);
@@ -504,7 +514,8 @@ TEST(draw3d_gpu_shows_what_rays_hit) {
     pcg32_seed(&r, 6, 3);
     for (int round = 0; round < 4; round++) {
         plain_look(&list);
-        list.camera = (Camera3D){.at = {0, 0.5f, 0}, .distance = 14, .turn = random_from(&r, -3, 3), .tilt = random_from(&r, 0.2f, 1.2f), .angle = round < 3 ? 0.6f : 0, .height = 9};
+        const float turn = random_from(&r, -3, 3), tilt = random_from(&r, 0.2f, 1.2f);
+        list.camera = (Camera3D){.at = {0, 0.5f, 0}, .distance = 14, .turn = turn, .tilt = tilt, .angle = round < 3 ? 0.6f : 0, .height = 9};
         random_room(&list, &r, hero, image, 60);
         CHECK_EQ(list.refused, 0);
         uint32_t colors[61][3] = {{0}};

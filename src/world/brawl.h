@@ -47,7 +47,8 @@ static inline void brawl_imp(Brawl *b) {
     brawl_set(w, id, "team", 2, 0, 0);
     brawl_set(w, id, "drag", b->press ? 6 : 1, 0, 0);
     const bool gate = pcg32_below(&b->random, 4) == 0;             // some come out of a gate, all on the very same spot
-    brawl_set(w, id, "at", (right ? 1.0f : -1.0f) * (gate ? 18 : brawl_random(b, 14, 19)), 0, gate ? 0 : brawl_random(b, -13, 13));
+    const float out = gate ? 18 : brawl_random(b, 14, 19), z = gate ? 0 : brawl_random(b, -13, 13);
+    brawl_set(w, id, "at", right ? out : -out, 0, z);
     brawl_set(w, id, "frame", 3, 0, 0);                            // stands in for the health, which would be a Lua field
 }
 
@@ -68,7 +69,9 @@ static inline void brawl_start(void *state, uint64_t seed) {
             world_set_text(w, pillar, "shape", "circle", NULL);
             brawl_set(w, pillar, "radius", brawl_random(b, 0.3f, 1), 0, 0);
         } else {
-            const uint32_t wall = brawl_wall(w, x, z, brawl_random(b, 1, 6), brawl_random(b, 0.3f, 0.8f), pcg32_below(&b->random, 3) ? 90 * (float)pcg32_below(&b->random, 2) : brawl_random(b, 0, 180));
+            const float width = brawl_random(b, 1, 6), depth = brawl_random(b, 0.3f, 0.8f);
+            const float turn = pcg32_below(&b->random, 3) ? 90 * (float)pcg32_below(&b->random, 2) : brawl_random(b, 0, 180);
+            const uint32_t wall = brawl_wall(w, x, z, width, depth, turn);
             if (i % 5 == 0) world_set_text(w, wall, "low", "yes", NULL);
         }
     }

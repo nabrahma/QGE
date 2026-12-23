@@ -156,9 +156,10 @@ static int max_difference(const uint8_t *a, const uint8_t *b, size_t n) {
 static void random_quads(void) {
     Pcg32 r;
     pcg32_seed(&r, 5, 1);
-    for (int i = 0; i < QUADS; i++)
-        quads[i] = (Quad){(float)pcg32_below(&r, W - 40), (float)pcg32_below(&r, H - 40), (float)(4 + pcg32_below(&r, 36)), (float)(4 + pcg32_below(&r, 36)),
-                          (pcg32_next(&r) & 0xFFFFFF) | 128u << 24, {0}};
+    for (int i = 0; i < QUADS; i++) {
+        const uint32_t x = pcg32_below(&r, W - 40), y = pcg32_below(&r, H - 40), w = 4 + pcg32_below(&r, 36), h = 4 + pcg32_below(&r, 36);
+        quads[i] = (Quad){(float)x, (float)y, (float)w, (float)h, (pcg32_next(&r) & 0xFFFFFF) | 128u << 24, {0}};
+    }
 }
 
 TEST(gpu_clear_is_exact) {

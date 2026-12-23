@@ -356,7 +356,10 @@ TEST(desk_load_refuses_damage) {
     CHECK(memcmp(&before, &d, sizeof d) == 0);
     for (int i = 0; i < 20000; i++) {
         memcpy(b, a, n);
-        for (uint32_t k = pcg32_below(&r, 3) + 1; k; k--) b[pcg32_below(&r, (uint32_t)n)] ^= (uint8_t)(1u << pcg32_below(&r, 8));
+        for (uint32_t k = pcg32_below(&r, 3) + 1; k; k--) {
+            const uint32_t at = pcg32_below(&r, (uint32_t)n), bit = pcg32_below(&r, 8);
+            b[at] ^= (uint8_t)(1u << bit);
+        }
         if (!desk_load(&d, b, n)) continue;
         accepted++;
         for (int k = 0; k < 3; k++) play(&r);                // whatever was accepted must be safe to play

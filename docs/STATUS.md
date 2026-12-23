@@ -6,14 +6,14 @@
 
 | Order | Who | Branch | State |
 |---|---|---|---|
-| [001 editor window](work/001-editor-window.md) | tools-programmer | `worktree-agent-a0923f3265ecfebad`, 771677a | built and checked; reviewed; repairing: seven ways to lose a text, then the look, see [001-review](work/001-review.md) |
-| [004 one file, import](work/004-one-file.md) | pipeline-programmer | `worktree-agent-af659e2677ab3d026, CI on 004-one-file` | complete but for CI, `selftest` and the report |
+| [001 editor window](work/001-editor-window.md) | tools-programmer | `worktree-agent-a0923f3265ecfebad`, 771677a | repair nearly done: seven ways to lose a text, then the look, see [001-review](work/001-review.md) |
+| [004 one file, import](work/004-one-file.md) | pipeline-programmer | `worktree-agent-af659e2677ab3d026, CI on 004-one-file` | CI green; reviewed: six faults, repairing |
 
 Worktrees are in `.claude/worktrees/`, the technical director's own is `agent-a79394d0990ed5ac5`. Research for the next steps is done: [combat feel](research/combat-feel.md) for order 010, [agent-made games](research/agent-made-games.md) for [order 009](work/009-agent-commands.md), which is written.
 
 ## Next
 
-1. **GitHub was red from 11:50 to 19:00 on 2026-12-23** (readlink in `desktop.c`, then four lines in `draw3d/test_model.h`); repaired, watch the run. Then merge 004 and 001 when their checks are done. 001 was reviewed; look at the repair, no second full review. 004 still needs its `reviewer`. `main` is pushed after a green run on Windows; the director's folder follows when CI is green.
+1. **GitHub's Linux run was red since 11:50 on 2026-12-23.** Three causes, one after the other: `readlink` in `desktop.c`, four lines in `draw3d/test_model.h`, and random numbers drawn in an open order, which hid a real fault: whoever ran into a sharp corner slid out of it again, up to 25 mm. All repaired; `_gcc` and `tools/lint_random.py` keep the first and the last from coming back. Watch the run. The director's folder follows when it is green, then W02 passes. Then merge 004 (reviewed, six faults, repairing) and 001 (repaired, being checked on branch `001-editor`).
 2. [Order 005](work/005-world-in-lua.md), kinds and `me` in Lua, the world in `Session` and in the picture: written, starts when 004 is merged. It includes 006.
 3. Then 007 Scene screen, 008 Document screen, 009 commands for agents, 010 sample games, 011 look and sound, 012 export.
 
