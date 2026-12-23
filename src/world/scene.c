@@ -28,7 +28,7 @@ static uint32_t owner_now(const Reading *r) { return r->index >= 0 ? (uint32_t)r
 
 static bool keep(Reading *r, uint8_t what, const char *name, uint32_t name_bytes, const char *value, uint32_t value_bytes, uint32_t line) {
     if (value_bytes >= OWN_VALUE) return wrong(r, line, "this line is too long: at most 255 bytes after the name");
-    if (!text_ok(value, value_bytes)) return wrong(r, line, "this line has characters that no text may have");
+    if (!line_ok(value, value_bytes)) return wrong(r, line, "this line has characters that no text may have");
     const uint32_t owner = owner_now(r);
     if (!own_insert(r->w, owner == NO_THING ? r->w->own_count : own_first(r->w, owner + 1), owner, what, name, name_bytes, value, value_bytes))
         return wrong(r, line, "too many own fields and remarks in one scene");

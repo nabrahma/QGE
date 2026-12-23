@@ -13,7 +13,7 @@
 //   if (world_begin(w)) {                                              // false: frozen for a moment (hit stop)
 //       for (uint32_t id = 0; (id = world_next(w, id)) != 0;) ...      // on_tick of its kind; it may add and remove things
 //       world_tick(w, work);
-//       for (uint32_t i = 0; i < w->touch_count; i++) ...              // on_touch
+//       for (uint32_t i = 0; i < w->touch_count; i++) ...              // on_touch, for those who are both still there
 //   }
 #ifndef QGE_WORLD_H
 #define QGE_WORLD_H
@@ -119,7 +119,11 @@ typedef struct {
     uint64_t clear_of;                    // walls_hash when it was last found to stand in no wall, here and with this shape
 } Body;
 
-typedef struct { uint32_t a, b; float nx, nz; bool began; } Touch;    // ids, a < b; (nx, nz) points from b to a; began false = ended
+// Two things that began or stopped touching in this tick. a and b are ids, a < b; (nx, nz) points from b to a where they met.
+// when: how far into the tick it was, 0 to 1. Touches come by rising `when`, then a, then b, so rules that remove an arrow at
+// its first touch, and skip every touch with a thing that is gone, never hurt somebody behind the wall it hit. Whoever stopped
+// touching did so at 0. `when` looks at the straight way of both since the step began.
+typedef struct { uint32_t a, b; float when, nx, nz; bool began; } Touch;
 typedef struct {
     float    at[3], speed[3], was[3];     // the point it looks at
     uint32_t follow;                      // a thing's id; 0 = scene.camera_follow says who
@@ -140,7 +144,7 @@ typedef struct {
     Body     bodies[MAX_THINGS];          // of the thing with the same index
     uint32_t ids[MAX_THINGS];
     uint16_t walls[MAX_THINGS];           // indices of walls, rising
-    Touch    touches[MAX_TOUCHES];        // what began and ended in the last tick, by rising a, then b
+    Touch    touches[MAX_TOUCHES];        // what began and ended in the last tick, in the order it happened
     struct { uint32_t a, b; } pairs[MAX_PAIRS];               // who touches whom
     struct { float x, z, reach; } wall_spots[MAX_THINGS];     // of the walls in `walls`
     struct { uint32_t to, asked, cell; uint16_t size; uint8_t point; bool flies; } ways[MAX_WAYS];   // the goals that somebody walks to, see world_way

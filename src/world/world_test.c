@@ -23,7 +23,11 @@ static void check_room(const World *w) {
     for (uint32_t i = 0; i < w->count; i++)
         if (w->bodies[i].flags & BODY_WALL) CHECK(walls < w->wall_count && w->walls[walls] == i), walls++;
     CHECK_EQ(walls, w->wall_count);
-    for (uint32_t i = 1; i < w->touch_count; i++) CHECK(w->touches[i - 1].a < w->touches[i].a || (w->touches[i - 1].a == w->touches[i].a && w->touches[i - 1].b < w->touches[i].b));
+    for (uint32_t i = 0; i < w->touch_count; i++) {
+        const Touch *t = &w->touches[i];
+        CHECK(t->a < t->b && t->when >= 0 && t->when <= 1 && (t->began || t->when == 0));
+        if (i) CHECK(t[-1].when < t->when || (t[-1].when == t->when && (t[-1].a < t->a || (t[-1].a == t->a && t[-1].b < t->b))));
+    }
 }
 
 // 100,000 ticks of 200 imps against a hero, in eight rooms so that the test runner can spread them. With --world_ticks=100000
@@ -341,6 +345,59 @@ TEST(world_load_refuses_impossible_numbers) {
         CHECK(bytes > 0 && loaded == (fault == 24));
         if (loaded != (fault == 24)) printf("  fault %d was not refused\n", fault);
     }
+}
+
+// Whatever the functions accept, a save accepts, and still after some ticks: every property at its limits, at its smallest
+// numbers and in between.
+TEST(world_save_takes_what_the_functions_take) {
+    static World w, back;
+    static const float TINY[] = {1e-45f, 1e-40f, 5e-10f, 1e-6f, 1e-3f};
+    Pcg32 r;
+    pcg32_seed(&r, 54, 1);
+    uint32_t taken = 0;
+    for (int round = 0; round < 1500; round++) {
+        world_init(&w);
+        for (int i = 0; i < 4; i++) world_add(&w);
+        world_set_text(&w, 1 + pcg32_below(&r, 4), "clip", "run", why);
+        const bool all = round % 2;                                // everything at once, or one property alone
+        for (uint32_t id = 0; id <= 4; id++) {
+            const PropTable *table = id ? &THING_TABLE : &SCENE_TABLE;
+            for (uint32_t n = 0; n < table->count; n++) {
+                const Prop *p = &table->props[n];
+                if (!all && (n != (uint32_t)round / 2 % table->count || pcg32_below(&r, 4) == 0)) continue;
+                if (all && pcg32_below(&r, 3) == 0) continue;
+                PropValue v = {.text = p->kind == PROP_TEXT ? "Zo\xC3\xAB" : p->kind == PROP_ASSET ? (round % 4 ? "attack" : "run") : NULL};
+                v.bytes = v.text ? (uint32_t)strlen(v.text) : 0;
+                for (int k = 0; k < 3; k++) {
+                    const uint32_t which = pcg32_below(&r, 6);
+                    const double tiny = TINY[pcg32_below(&r, 5)];
+                    v.n[k] = p->kind == PROP_COLOR ? pcg32_next(&r) : which == 0 ? p->low : which == 1 ? p->high : which == 2 ? tiny : which == 3 ? -tiny : p->low + (double)pcg32_next(&r) / 4294967295.0 * ((double)p->high - p->low);
+                    if (p->kind != PROP_NUMBER && p->kind != PROP_THREE) v.n[k] = (double)(int64_t)v.n[k];
+                }
+                if (strcmp(p->name, "parent") == 0) v.n[0] = pcg32_below(&r, 5);
+                taken += world_set(&w, id, n, &v, NULL);
+            }
+        }
+        world_set_text(&w, 1 + pcg32_below(&r, 4), "clip", "other", why);
+        world_shake(&w, pcg32_below(&r, 2) ? 1e-45f : 1e9f, (int32_t)pcg32_below(&r, 9) - 2);
+        world_flash(&w, pcg32_next(&r), (int32_t)pcg32_below(&r, 9) - 2);
+        world_follow(&w, pcg32_below(&r, 6));
+        for (int tick = 0; tick < 4; tick++) {
+            const size_t bytes = world_save(&w, save, sizeof save);
+            const bool loaded = bytes && world_load(&back, &work, save, bytes) && world_save(&back, again, sizeof again) == bytes && memcmp(save, again, bytes) == 0;
+            CHECK(loaded);
+            if (!loaded) { printf("  round %d, tick %d\n", round, tick); break; }
+            const uint32_t id = 1 + pcg32_below(&r, 4);
+            if (world_begin(&w)) {
+                const float far = pcg32_below(&r, 2) ? 1e-45f : 1000;
+                world_move(&w, id, far, -far);
+                const Way way = world_way(&w, &work, id, 1 + pcg32_below(&r, 4));
+                CHECK(way.dx == way.dx && way.distance == way.distance);
+                world_tick(&w, &work);
+            }
+        }
+    }
+    CHECK(taken > 50000);
 }
 
 TEST(world_replay) {

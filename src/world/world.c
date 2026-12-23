@@ -410,10 +410,10 @@ bool world_set_own(World *w, uint32_t id, const char *name, const char *value, c
     if (!name_ok(name, name_bytes)) return refuse(why, "a field needs a name of letters, digits and _, at most 31", NULL);
     if (prop_find(id ? &THING_TABLE : &SCENE_TABLE, name, name_bytes) >= 0) return refuse(why, name, " is a property, not a field of its own", NULL);
     uint32_t value_bytes = value ? (uint32_t)strlen(value) : 0;
-    while (value_bytes && value[0] == ' ') value++, value_bytes--;
-    while (value_bytes && value[value_bytes - 1] == ' ') value_bytes--;
+    while (value_bytes && (value[0] == ' ' || value[0] == '\t')) value++, value_bytes--;
+    while (value_bytes && (value[value_bytes - 1] == ' ' || value[value_bytes - 1] == '\t')) value_bytes--;
     if (value_bytes >= OWN_VALUE) return refuse(why, name, " is too long: at most 255 bytes", NULL);
-    if (value && !text_ok(value, value_bytes)) return refuse(why, name, " has characters that no text may have", NULL);
+    if (value && !line_ok(value, value_bytes)) return refuse(why, name, " has characters that no text may have", NULL);
 
     uint32_t at = own_first(w, id);
     while (at < w->own_count && w->own[at].owner == id && !(w->own[at].what == OWN_FIELD && strcmp(w->own_text + w->own[at].text, name) == 0)) at++;
@@ -461,7 +461,8 @@ void camera_tick(World *w) {
     Camera *c = &w->camera;
     const Scene *s = &w->scene;
     uint32_t who = followed(w);
-    const float omega = s->camera_soft > 0 ? 2 / s->camera_soft : 0, x = omega * TICK, fade = 1 / (1 + x + 0.48f * x * x + 0.235f * x * x * x);
+    const float omega = s->camera_soft > TICK * 0.1f ? 2 / s->camera_soft : 0,   // shorter is glued: 2 / 1e-40 would be endless
+                x = omega * TICK, fade = 1 / (1 + x + 0.48f * x * x + 0.235f * x * x * x);
     for (int i = 0; i < 3; i++) {
         float goal = s->camera_at[i] + (who == NO_THING ? 0 : w->bodies[who].at[i]);
         goal = goal < s->camera_low[i] ? s->camera_low[i] : goal;

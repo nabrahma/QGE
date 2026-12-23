@@ -21,6 +21,7 @@ void      prop_store(const Prop *p, void *owner, const PropValue *v);      // a 
 PropValue prop_load(const Prop *p, const void *owner);
 bool      prop_check(const Prop *p, PropValue *v, char why[WORLD_WHY]);    // cleans it too: no minus zero, no blanks around a text
 bool      text_ok(const char *text, size_t bytes);                         // UTF-8 without control characters
+bool      line_ok(const char *text, size_t bytes);                         // the same with tabs, for remarks and own fields
 bool      name_ok(const char *text, size_t bytes);                         // letters, digits, _
 
 // ---- world.c ----
@@ -71,8 +72,10 @@ struct WorldWork {
     float    bound_x[MAX_THINGS], bound_z[MAX_THINGS], bound[MAX_THINGS], travelled[MAX_THINGS];
     Push     pushes[MAX_NEAR];
     float    push_x[MAX_THINGS], push_z[MAX_THINGS];                 // where pushing puts them
-    uint16_t hit_wall[MAX_THINGS];                                 // the first wall a thing ran into in this tick
+    uint16_t hit_wall[MAX_THINGS];                                 // the first wall a thing ran into in this tick, by its velocity
+    float    hit_when[MAX_THINGS];                                 // and how far along its way that was, 0 to 1
     struct { uint32_t a, b; } pairs[MAX_PAIRS];
+    Touch    touches[MAX_TOUCHES];                                 // for sorting
     // ways
     bool     walls_ready, tiles_full;
     uint64_t walls_hash;

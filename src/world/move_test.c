@@ -366,6 +366,70 @@ TEST(world_touch_fast_arrow) {
     CHECK(touch_of(ball, wall) && !touch_of(ball, wall)->began);
 }
 
+// An arrow goes through a thin wall and into somebody behind it within one tick. The wall comes first, whoever is older.
+TEST(world_touch_wall_before_whom_it_hides) {
+    for (int older = 0; older < 2; older++) {
+        world_init(&w);
+        const uint32_t arrow = world_add(&w);
+        uint32_t wall = 0, imp = 0;
+        for (int i = 0; i < 2; i++) {
+            if (i == older) wall = add_wall(0.4f, 0, 0.02f, 2, 0);
+            else imp = add_circle(0.95f, 0, 0.3f, false);
+        }
+        set(arrow, "sensor", "yes");
+        set3(arrow, "radius", 0.05f, 0, 0);
+        set3(arrow, "velocity", 80, 0, 0);
+        step();
+        CHECK(w.touch_count == 2 && w.touches[0].b == wall && w.touches[1].b == imp);
+        CHECK(fabsf(w.touches[0].when - 0.34f / (80.0f / 60)) < 1e-4f && fabsf(w.touches[1].when - 0.6f / (80.0f / 60)) < 1e-4f);
+        CHECK(w.touches[0].nx == -1 && w.touches[1].nx == -1);     // the way back, also when it ended behind the middle
+        step();
+        CHECK(w.touch_count == 2 && !w.touches[0].began && w.touches[0].when == 0 && w.touches[0].a == arrow);
+    }
+}
+
+// `when` against small steps, for things that fly by each other.
+TEST(world_touch_when_matches_small_steps) {
+    Pcg32 r;
+    pcg32_seed(&r, 26, 1);
+    int touched = 0;
+    for (int round = 0; round < 400; round++) {
+        world_init(&w);
+        for (int i = 0; i < 12; i++) {
+            const float x = between(&r, -2, 2), z = between(&r, -2, 2);
+            const bool sensor = i % 2, box = !sensor && i % 4 == 0;
+            const uint32_t id = box ? add_wall(x, z, between(&r, 0.02f, 1), between(&r, 0.02f, 1), between(&r, 0, 360)) : add_circle(x, z, between(&r, 0.02f, 0.4f), true);
+            if (sensor) set(id, "solid", "no"), set(id, "sensor", "yes"), set(id, "fixed", "no");
+            if (sensor || i % 3 == 0) set3(id, "velocity", between(&r, -70, 70), 0, between(&r, -70, 70));
+        }
+        step();
+        for (uint32_t i = 1; i < w.touch_count; i++) CHECK(w.touches[i - 1].when <= w.touches[i].when);
+        for (uint32_t a = 0; a < w.count; a++)
+            for (uint32_t b = a + 1; b < w.count; b++) {
+                const Touch *t = touch_of(a + 1, b + 1);
+                Body p = w.bodies[a], q = w.bodies[b];
+                if (!((p.flags ^ q.flags) & BODY_SENSOR)) { CHECK(!t); continue; }
+                float first = 2, least = 1e9f, nx, nz;
+                for (int s = 0; s <= 400 && first > 1; s++) {
+                    const float part = (float)s / 400;
+                    for (int k = 0; k < 3; k += 2) {
+                        p.at[k] = p.was[k] + (w.bodies[a].at[k] - p.was[k]) * part;
+                        q.at[k] = q.was[k] + (w.bodies[b].at[k] - q.was[k]) * part;
+                    }
+                    const float gap = pair_gap(&p, &q, &nx, &nz);
+                    least = fminf(least, gap);
+                    if (gap <= 0) first = part;
+                }
+                if (first > 1 && least < 0.01f) continue;          // too near to tell
+                CHECK((t != NULL) == (first <= 1));
+                if (!t || first > 1) continue;
+                CHECK(t->when <= first + 1e-4f && (t->when >= first - 0.0026f || (first - t->when) < 0.1f));    // a grazing touch is found late by steps
+                touched++;
+            }
+    }
+    CHECK(touched > 1000);
+}
+
 // ---- parents ----
 TEST(world_parents) {
     world_init(&w);

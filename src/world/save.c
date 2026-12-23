@@ -85,7 +85,7 @@ static void things_bytes(Bytes *b, World *w) {
         text_bytes(b, t->clip_was, sizeof t->clip_was);
         N(t->clip_was_time);
         N(t->clip_left);
-        expect(b, in_range(t->clip_was_time, 0, 1e6f) && in_range(t->clip_left, 1e-9f, 2));
+        expect(b, in_range(t->clip_was_time, 0, 1e6f) && t->clip_left > 0 && t->clip_left <= 2);
     }
 }
 
@@ -134,7 +134,7 @@ static void own_bytes(Bytes *b, World *w) {
         w->own[i].text = w->own_bytes;
         bytes(b, text, name);
         bytes(b, text + name + 1, value);
-        expect(b, text_ok(text, name) && text_ok(text + name + 1, value) && (what == OWN_FIELD ? name_ok(text, name) : name == 0));
+        expect(b, text_ok(text, name) && line_ok(text + name + 1, value) && (what == OWN_FIELD ? name_ok(text, name) : name == 0));
         w->own_bytes += name + value + 2;
     }
 }

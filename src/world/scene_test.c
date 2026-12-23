@@ -38,12 +38,12 @@ TEST(world_scene_sample) {
 TEST(world_scene_by_hand) {
     static const char BODY[] =
         "\xEF\xBB\xBF# The cellar\r\n\r\n  qge scene 1  \r\n"
-        "# the hero\r\n[thing]\r\nkind=player\r\n# starts at the door\r\nat = 1 0 1\r\nid = 9\r\nmood = brave = very\r\n\r\n"
+        "# the hero\r\n[thing]\r\nkind=player\r\n#\tstarts\tat the door\r\nat =\t1\t0 1\r\nid\t= 9\r\nmood = brave =\tvery\t\r\n\r\n"
         "[thing]\r\nname = nobody\r\n[weather]\r\nrain = 3\r\n# soon\r\nwind = 1 2\r\n"
         "[scene]\r\nmusic = drums\r\nfog_end = 40.50\r\n[thing]\r\nid = 2\r\nparent = 9\r\n[paths]\r\n# the end\r\n";
     static const char CLEAN[] =
         "qge scene 1\n\n[scene]\nfog_end = 40.5\nmusic = drums\n\n[thing]\nid = 2\nparent = 9\n\n"
-        "# The cellar\n# the hero\n[thing]\n# starts at the door\nid = 9\nkind = player\nat = 1 0 1\nmood = brave = very\n\n"
+        "# The cellar\n# the hero\n[thing]\n#\tstarts\tat the door\nid = 9\nkind = player\nat = 1 0 1\nmood = brave =\tvery\n\n"
         "[thing]\nid = 10\nname = nobody\n\n[weather]\nrain = 3\n# soon\nwind = 1 2\n\n[paths]\n# the end\n";
     SceneError e;
     CHECK(scene_read(&w, &work, BODY, sizeof BODY - 1, &e));
@@ -54,6 +54,12 @@ TEST(world_scene_by_hand) {
     CHECK(scene_read(&other, &work, page, bytes, &e) && same_world(&w, &other));
     CHECK(scene_write(&other, again, sizeof again) == bytes && memcmp(page, again, bytes) == 0);
     CHECK(w.next_id == 11 && w.child_count == 1);
+    static uint8_t save[4096];                                     // tabs live in a save too, and come in through Lua
+    const size_t saved = world_save(&w, save, sizeof save);
+    CHECK(saved && world_load(&other, &work, save, saved) && same_world(&w, &other));
+    CHECK(world_set_own(&w, 9, "mood", "\ta\tb \t", NULL));
+    page[scene_write(&w, page, sizeof page - 1)] = 0;
+    CHECK(strstr(page, "mood = a\tb\n") != NULL);
 }
 
 TEST(world_scene_mistakes) {

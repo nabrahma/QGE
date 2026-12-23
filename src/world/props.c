@@ -117,11 +117,11 @@ bool refuse(char why[WORLD_WHY], ...) {
 }
 
 // ---- texts ----
-bool text_ok(const char *text, size_t bytes) {
+static bool characters_ok(const char *text, size_t bytes, bool tabs) {
     const uint8_t *p = (const uint8_t *)text, *end = p + bytes;
     while (p < end) {
         uint32_t c = *p++, more = c < 0x80 ? 0 : c >= 0xC2 && c < 0xE0 ? 1 : c >= 0xE0 && c < 0xF0 ? 2 : c >= 0xF0 && c < 0xF5 ? 3 : 9;
-        if (c < 32 || c == 127 || more > (size_t)(end - p)) return false;
+        if ((c < 32 && !(tabs && c == '\t')) || c == 127 || more > (size_t)(end - p)) return false;
         if (more) c &= 0x3Fu >> more;
         for (uint32_t i = 0; i < more; i++, p++) {
             if ((*p & 0xC0) != 0x80) return false;
@@ -131,6 +131,9 @@ bool text_ok(const char *text, size_t bytes) {
     }
     return true;
 }
+
+bool text_ok(const char *text, size_t bytes) { return characters_ok(text, bytes, false); }
+bool line_ok(const char *text, size_t bytes) { return characters_ok(text, bytes, true); }
 
 bool name_ok(const char *text, size_t bytes) {
     for (size_t i = 0; i < bytes; i++) {
