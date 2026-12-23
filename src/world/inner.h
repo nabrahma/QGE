@@ -37,6 +37,9 @@ void     camera_tick(World *w);
 // ---- shape.c: exact answers for round-cornered boxes, circles among them ----
 // How far the point is outside the shape, negative inside. (nx, nz): the shortest way out.
 float body_gap(const Body *b, float x, float z, float *nx, float *nz);
+// Could a circle of this radius touch it? Sometimes yes when it does not, never no when it does. A long wall is near to few of
+// those who are in the circle around it, so this looks at it as a box, from its own side.
+bool  body_near(const Body *b, float x, float z, float reach);
 // A circle of this radius goes from (x, z) by (dx, dz). True if it runs into the shape: t from 0 to 1, and the way out there.
 bool  body_sweep(const Body *b, float x, float z, float dx, float dz, float radius, float *t, float *nx, float *nz);
 float pair_gap(const Body *a, const Body *b, float *nx, float *nz);        // n points from b to a. Between two boxes, only the sign is exact
@@ -72,6 +75,7 @@ struct WorldWork {
     uint64_t walls_hash;
     uint32_t wall_count, clock;
     uint32_t wall_id[MAX_THINGS];
+    float    wall_x[MAX_THINGS], wall_z[MAX_THINGS], wall_reach[MAX_THINGS];
     Body     walls[MAX_THINGS];
     uint32_t tile_first[TILE_SIDE * TILE_SIDE + 1];
     uint16_t tile_items[TILE_WALLS];

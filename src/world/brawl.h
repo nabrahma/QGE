@@ -12,6 +12,7 @@ typedef struct {
     World      w;
     Pcg32      random;
     uint32_t   hero, door, blade, hits, imps;                      // imps: how many there should be
+    bool       press;
     WorldWork *work;                                               // not part of the state
 } Brawl;
 
@@ -44,7 +45,7 @@ static inline void brawl_imp(Brawl *b) {
     brawl_set(w, id, "radius", brawl_random(b, 0.25f, 0.45f), 0, 0);
     brawl_set(w, id, "weight", brawl_random(b, 0.5f, 3), 0, 0);
     brawl_set(w, id, "team", 2, 0, 0);
-    brawl_set(w, id, "drag", 6, 0, 0);
+    brawl_set(w, id, "drag", b->press ? 6 : 1, 0, 0);
     brawl_set(w, id, "at", (right ? 1.0f : -1.0f) * brawl_random(b, 14, 19), 0, brawl_random(b, -13, 13));
     brawl_set(w, id, "frame", 3, 0, 0);                            // stands in for the health, which would be a Lua field
 }
@@ -151,14 +152,17 @@ static inline bool brawl_step(void *state, const InputFrame *in) {
             if (strcmp(w->things[i].kind, "arrow") == 0 && w->things[i].flash_ticks == 0) world_remove(w, id);   // it flew for long enough
             continue;
         }
+        const bool hurt = w->things[i].flash_ticks > 0;            // it flies back and does not think
+        if (hurt || (!b->press && (id + w->tick) % 4 != 0)) continue;
         const Way way = world_way(w, b->work, id, b->hero);
-        if (way.found && way.distance > 1) {
-            world_move(w, id, way.dx * 0.05f, way.dz * 0.05f);
-            brawl_set(w, id, "turn", world_turn_to(way.dx, way.dz), 0, 0);
-        }
-        const uint32_t dice = pcg32_below(&b->random, 400);
+        const float keep = b->press || id % 3 == 0 ? 1 : 4 + (float)(id % 6);
+        const bool go = way.found && way.distance > keep;
+        if (b->press && go) world_move(w, id, way.dx * 0.05f, way.dz * 0.05f);
+        const uint32_t dice = pcg32_below(&b->random, b->press ? 400 : 100);
+        const float speed = b->press ? 0 : dice == 0 ? 9 : go ? 3 : 0;
+        if (!b->press || dice == 0) brawl_set(w, id, "velocity", way.dx * speed, 0, way.dz * speed);
+        if (way.found) brawl_set(w, id, "turn", world_turn_to(way.dx, way.dz), 0, 0);
         const Body *imp = &w->bodies[i];
-        if (dice == 0) brawl_set(w, id, "velocity", way.dx * 9, 0, way.dz * 9);
         if (dice == 1 && world_sees(w, imp->at[0], imp->at[2], x, z)) {
             const float from_x = imp->at[0], from_z = imp->at[2];
             const uint32_t arrow = world_add(w);

@@ -34,6 +34,7 @@ TEST(world_bench_brawl) {
         pcg32_seed(&r, room, 5);
         memset(&b, 0, sizeof b);
         b.work = &work;
+        b.press = true;
         const SimRules rules = brawl_rules(&b);
         rules.init(&b, room);
         InputFrame in = {0};

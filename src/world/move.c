@@ -12,12 +12,6 @@ enum { MOST_PARTS = 32, PUSH_ROUNDS = 4, OUT_ROUNDS = 8 };
 // ---- walls ----
 typedef struct { uint32_t count; uint16_t index[MAX_THINGS]; } Walls;
 
-// A long wall is near to few of those who are in the circle around it. So look at it as a box, from its own side.
-static bool near_box(const Body *box, float x, float z, float reach) {
-    const float dx = x - box->at[0], dz = z - box->at[2], all = box->radius + reach;
-    return absf(dx * box->cosine - dz * box->sine) <= box->half_x + all && absf(dx * box->sine + dz * box->cosine) <= box->half_z + all;
-}
-
 // All walls that the thing can meet on a way of this length.
 static void walls_near(const World *w, uint32_t i, float x, float z, float length, Walls *near) {
     const Body *me = &w->bodies[i];
@@ -27,7 +21,7 @@ static void walls_near(const World *w, uint32_t i, float x, float z, float lengt
         const float dx = w->wall_spots[k].x - x, dz = w->wall_spots[k].z - z, reach = w->wall_spots[k].reach + mine;
         if (dx * dx + dz * dz > reach * reach) continue;
         const Body *b = &w->bodies[w->walls[k]];
-        if (b->root == me->root || !near_box(b, x, z, mine)) continue;
+        if (b->root == me->root || !body_near(b, x, z, mine)) continue;
         if ((b->flags & BODY_LOW) && (me->flags & BODY_FLIES)) continue;
         near->index[near->count++] = w->walls[k];
     }
@@ -232,11 +226,11 @@ uint32_t find_near(const World *w, WorldWork *k, float margin, bool walls) {
         for (uint32_t c = 0; c < small; c++) {
             const float dx = k->bin_x[c] - k->bound_x[a], dz = k->bin_z[c] - k->bound_z[a], reach = k->bin_reach[c] + mine;
             if (dx * dx + dz * dz > reach * reach) continue;
-            if (near_box(b, k->bin_x[c], k->bin_z[c], k->bin_reach[c] + margin + k->travelled[a])) add_near(w, k, a, k->bin_items[c]);
+            if (body_near(b, k->bin_x[c], k->bin_z[c], k->bin_reach[c] + margin + k->travelled[a])) add_near(w, k, a, k->bin_items[c]);
         }
         for (uint32_t c = n + 1; c < large; c++) {
             const uint32_t other = k->large[c];
-            if (near_box(b, k->bound_x[other], k->bound_z[other], k->bound[other] + margin + k->travelled[a])) add_near(w, k, a, other);
+            if (body_near(b, k->bound_x[other], k->bound_z[other], k->bound[other] + margin + k->travelled[a])) add_near(w, k, a, other);
         }
     }
     sort_near(k, w->count);

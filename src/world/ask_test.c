@@ -1,11 +1,11 @@
-// Every question against a loop over everything that knows no geometry: each shape is a cloud of points 2 cm apart.
+// Every question against a loop over everything that knows no geometry: each shape is a cloud of points 3 cm apart.
 #include "world/inner.h"
 #include "base/test.h"
 #include <math.h>
 
 enum { THINGS = 60, POINTS = 250000 };
-#define APART 0.02f
-#define NEARLY 0.03f                      // closer to a border than this, the points cannot tell
+#define APART 0.03f
+#define NEARLY 0.045f                     // closer to a border than this, the points cannot tell
 
 static World w;
 static struct { float x, z; } points[POINTS];

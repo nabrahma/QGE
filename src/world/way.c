@@ -90,6 +90,9 @@ static void walls_now(const World *w, WorldWork *k) {
     for (uint32_t n = 0; n < w->wall_count; n++) {
         k->walls[n] = w->bodies[w->walls[n]];
         k->wall_id[n] = w->ids[w->walls[n]];
+        k->wall_x[n] = k->walls[n].at[0];
+        k->wall_z[n] = k->walls[n].at[2];
+        k->wall_reach[n] = k->walls[n].reach;
     }
     list_tiles(k);
     k->walls_hash = w->walls_hash;
@@ -206,16 +209,17 @@ static uint32_t links_of(const WorldWork *k, WayGrid *g, uint32_t cell) {
 static bool walls_between(const WorldWork *k, bool flies, float x, float z, float to_x, float to_z, float radius) {
     const float dx = to_x - x, dz = to_z - z, mx = x + dx * 0.5f, mz = z + dz * 0.5f, half = sqrtf(dx * dx + dz * dz) * 0.5f + radius;
     for (uint32_t i = 0; i < k->wall_count; i++) {
+        const float bx = k->wall_x[i] - mx, bz = k->wall_z[i] - mz, reach = k->wall_reach[i] + half;
+        if (bx * bx + bz * bz > reach * reach) continue;
         const Body *b = &k->walls[i];
-        const float bx = b->at[0] - mx, bz = b->at[2] - mz, reach = b->reach + half;
         float t, nx, nz;
-        if (bx * bx + bz * bz > reach * reach || (flies && b->flags & BODY_LOW)) continue;
+        if ((flies && b->flags & BODY_LOW) || !body_near(b, mx, mz, half)) continue;
         if (body_sweep(b, x, z, dx, dz, radius, &t, &nx, &nz)) return true;
     }
     return false;
 }
 
-// Calls cells in growing squares around a middle one. False when the ring leaves the grid there.
+// The cells in growing squares around a middle one. False when the ring leaves the grid there.
 static bool ring_cell(uint32_t middle, int32_t ring, int32_t n, uint32_t *cell) {
     const int32_t side = 2 * ring, part = side ? n / side : 0, along = side ? n % side - ring : 0;
     const int32_t x = (int32_t)(middle % WAY_SIDE) + (part == 0 ? along : part == 1 ? ring : part == 2 ? -along : -ring);

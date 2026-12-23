@@ -37,6 +37,12 @@ float body_gap(const Body *b, float x, float z, float *nx, float *nz) {
     return gap;
 }
 
+bool body_near(const Body *b, float x, float z, float reach) {
+    float lx, lz;
+    into_box(b, x - b->at[0], z - b->at[2], &lx, &lz);
+    return absf(lx) <= b->half_x + b->radius + reach && absf(lz) <= b->half_z + b->radius + reach;
+}
+
 bool body_sweep(const Body *b, float x, float z, float dx, float dz, float radius, float *t, float *nx, float *nz) {
     float px, pz, vx, vz, mx, mz, best = 2;
     into_box(b, x - b->at[0], z - b->at[2], &px, &pz);
