@@ -215,6 +215,7 @@ def build(folder, compiler, *options):
         options += (f"-DQGE_SDL={sdl().as_posix()}",)
     if (ROOT / "tools/cook").exists():
         options += (f"-DQGE_MSDFGEN={dependency('msdfgen').as_posix()}",)
+    options += ("-DCMAKE_BUILD_TYPE=RelWithDebInfo",)   # said outright, or a folder that was made as Debug stays Debug
     settings = json.dumps([str(ROOT), str(compiler), cmake, ninja, options])
     stamp = folder / "check-settings.json"
     if not stamp.is_file() or stamp.read_text(encoding="utf-8") != settings:
