@@ -34,3 +34,30 @@ The first three can lose work, so they come before everything else in this file.
 9. **A path of 250 characters:** the message is cut before its reason.
 
 Held: 64 KiB and one byte more, 200 files, endless loop and repair, timeline after an error, Play twenty times, undo after reload, empty and binary scripts, read-only files on quitting, quitting while renaming, two files with one name.
+
+## Code (reviewer, reproduced with robots). Verdict: not ready to merge
+
+**First the cause, then the cases** (technical director). Ten different ways to lose a text mean that writing is spread over too many places. So:
+- **One door.** One function writes a project file, and nothing else does. It reads what is on disk now. Unless that is byte for byte what the tab last saw, or the person has just answered the question about it, it does not write and says so. "Cannot be read", "larger than we take" and "too many lines" are never "gone".
+- **The last version is kept.** Before the door replaces a file, the old content goes to `.qge/history/<path>/<time>`, the newest 20 per file, at most 20 MB per project. "Earlier versions..." in the menu of the file shows and brings them back. So even a mistake of ours costs nothing.
+- **A draft belongs to its file** until the person says yes or no to that draft, or its text has been saved. Every start looks at all drafts of the project, whether their files are open or not.
+- **A random robot** opens, types, changes files from outside, makes them huge, renames, deletes, crashes and quits, for thousands of steps. After every step each text that anybody ever wrote is in a tab, on disk, in the history, in a draft, or in the recycle bin.
+
+The cases, each with a test that fails today:
+
+1. `ed_code.c:104` `replace_text`: more than 17,408 lines outside: `doc_edit` and `doc_set` fail, the empty tab counts as saved, one letter and Ctrl+S turn 40,000 bytes into 1. "Load the other" also destroys one's own text for good.
+2. `ed_code.c:299` `take_theirs`: `t->disk` is set before the size check refuses. 204,800 bytes became 7.
+3. `ed_code.c:233, 315`: a read that fails counts as "gone" and allows the write. 2,097,252 bytes became 6 with nothing typed.
+4. `editor.c:631, 582`: saving jumps to a mistake in another file and changes `e->tab`; `then()` closes that one. Remember the tab, not "the current one".
+5. Drafts vanish before anybody decided: `ed_code.c:256` (typing and saving past the banner), `editor.c:636` ("Do not save" of another file), `ed_code.c:218` (after a rename). The list of open files is written only on saving and closing, so a crashed file may not come back and nothing mentions its draft.
+6. `ed_play.c:152, 265`: after new code, states from before stay although old code made them, so one tick has two worlds. Either the past is computed again with the new code when somebody goes there, or it is marked as old and playing on from it is the start of a new past. What the module page promises must be what happens, and the test must cover the whole range.
+7. `ed_files.c:252`: the field for renaming cuts at 63 bytes.
+8. Tests that stay green without the feature: input that never reaches the game (`ed_play.c:292`), an editor that never sleeps (`editor_rest`).
+9. `ed_code.c:247`: "Save it again" writes LF where the file had CRLF.
+10. `editor.c:672`: on Linux the dialog promises a recycle bin and deletes for good, and may follow links into other folders. Move to the system's trash folder, or to `.qge/trash`, and never follow a link.
+
+No fault found in: 300-byte names, a state of 6,000 entries, everything under ASan and UBSan, the ring of the timeline, deleting a junction on Windows, the steps of the game compared with `qge run`.
+
+## Order of work
+
+Losing work (use 1 to 3, code 1 to 5 and 10, with the one door), then code 6, 7, 8, 9 and use 4 to 9, then look 1 to 12, then new pictures.
