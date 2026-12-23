@@ -380,6 +380,21 @@ TEST(script_state_accepts_what_can_be_saved) {   // group 6
     host_free(h);
 }
 
+TEST(script_powers_are_the_same_everywhere) {
+    Host *h = host_new(1);
+    Script *s = h->s;
+    CHECK(load(s, GAME("assert(state.n ^ 0 == 1 and 2 ^ 10 == 1024 and 2 ^ -2 == 0.25 and (-3) ^ 3 == -27 and 10 ^ 15 == 1000000000000000) "
+                       "local y = 0.5 assert(9 ^ y == 3 and 2 ^ y == 2 ^ 0.5 and 4 ^ -y == 0.5 and (1 / 0) ^ 2 == 1 / 0) "
+                       "state.n = 1 + math.floor(3 ^ 33 / 1.1 ^ 40) % 1000003 + math.floor(2 ^ 0.5 * 1000000000)")) && script_start(s));
+    CHECK(tick(s));
+    if (script_error(s)[0]) printf("  %s\n", script_error(s));
+    test_digest("script_powers", state_hash(s));
+    // Written as numbers Lua would work it out while loading, with a variable while running. Both name the line.
+    CHECK(load(s, GAME("\n\nstate.n = math.floor(2 ^ 0.3)")) && tick_fails(s, "main.lua:3: x ^ y needs a whole number or 0.5"));
+    CHECK(load(s, GAME("local y = 1 / 3\nlocal z = 5\nz = z ^ y")) && tick_fails(s, "main.lua:3: x ^ y needs a whole number or 0.5"));
+    host_free(h);
+}
+
 TEST(script_nothing_random_is_reachable) {   // group 7
     Host *h = host_new(1);
     Script *s = h->s;

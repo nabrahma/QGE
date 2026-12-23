@@ -62,8 +62,7 @@ endif()
 if(QGE_LUA)
   add_library(lua STATIC ${QGE_LUA}/onelua.c)
   target_compile_definitions(lua PRIVATE MAKE_LIB)
-  # table.sort reads the clock otherwise. As an option, because CMake drops definitions that take arguments.
-  target_compile_options(lua PRIVATE -w "-Dl_randomizePivot(L)=0")
+  target_compile_options(lua PRIVATE -w "SHELL:-include \"${CMAKE_SOURCE_DIR}/src/script/lua_config.h\"")   # same results everywhere
   target_include_directories(lua SYSTEM PUBLIC ${QGE_LUA})
   target_link_libraries(qge_engine PRIVATE lua)
 endif()
@@ -82,7 +81,7 @@ file(GLOB cross_test_src CONFIGURE_DEPENDS tests/*_test.c)   # tests of several 
 add_executable(engine_tests tests/main.c ${test_src} ${cross_test_src})
 target_link_libraries(engine_tests PRIVATE qge_engine)
 target_compile_definitions(engine_tests PRIVATE "QGE_BUILD=\"${CMAKE_BINARY_DIR}\"")   # where tests find shaders and leave images
-file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/images ${CMAKE_BINARY_DIR}/reload)
+file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/images ${CMAKE_BINARY_DIR}/reload ${CMAKE_BINARY_DIR}/app_test)
 
 add_executable(shots tests/shots.c)   # pictures of the game for people, ./check slice
 target_link_libraries(shots PRIVATE qge_engine)
