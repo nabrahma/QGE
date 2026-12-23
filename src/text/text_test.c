@@ -96,6 +96,26 @@ TEST(text_bad_fonts_are_refused) {
         free(cut);
     }
 
+    // A little less of everything: the last list, curve or glyph is now just outside, while the bytes there are still good.
+    FontBlob *f = (void *)(good.data + 40);
+    uint32_t *const counts[] = {&f->band_words, &f->curve_floats, &f->msdf_h, &f->bitmap_h};
+    for (int i = 0; i < 4; i++) {
+        const uint32_t old = *counts[i];
+        *counts[i] -= i == 0 ? 1 : i == 1 ? 6 : 4;
+        CHECK(!text_font_valid(good.data, good.size));
+        *counts[i] = old;
+    }
+    FontBitmap *bitmaps = (void *)((uint8_t *)&f->bitmaps + f->bitmaps);
+    for (uint32_t i = 0; i < f->glyph_count * FONT_BITMAP_SIZES; i++) {
+        const uint16_t old = bitmaps[i].x;
+        if (!bitmaps[i].w) continue;
+        bitmaps[i].x = (uint16_t)(f->bitmap_w - 4 * bitmaps[i].w);              // the four phases just fit
+        CHECK(text_font_valid(good.data, good.size));
+        bitmaps[i].x++;
+        CHECK(!text_font_valid(good.data, good.size));
+        bitmaps[i].x = old;
+    }
+
     static const uint32_t VALUES[] = {0, 1, 3, 0x7FFF, 0xFFFF, 0x10000, 0x7FFFFFFF, 0x80000000, 0xFFFFFFFF, 0x7FC00000};
     Pcg32 r;
     pcg32_seed(&r, 7, 1);
@@ -423,6 +443,21 @@ TEST(text_small_upright_glyphs_sit_on_pixels) {
         CHECK(list.inst_count == 16);
         const Inst *d = &list.insts[0], *big_m = &list.insts[11];
         CHECK(fabsf((d->y + d->h - big_m->y - big_m->h) * scale) < 0.01f);
+    }
+}
+
+TEST(text_small_glyphs_use_the_nearest_quarter_pixel) {
+    if (!begin()) return;
+    int first_u = 0, width = 0, first_x = 0;
+    for (int i = 0; i < 100; i++) {
+        draw_list_clear(&list);
+        text_draw(&list, text_layout("l", 10, 0), 20 + 0.01f * (float)i, 5, ~0u, 0, 0, TEXT_AUTO);
+        const Inst *inst = &list.insts[0];
+        if (i == 0) { first_u = inst->uv[0]; first_x = (int)inst->x; width = inst->uv[2] - inst->uv[0]; }
+        const int quarters = (i * 4 + 50) / 100;
+        if (i % 25 == 12 || i % 25 == 13) continue;     // halfway between two
+        CHECK_EQ(inst->uv[0], first_u + quarters % 4 * width);
+        CHECK_EQ(inst->x, first_x + quarters / 4);
     }
 }
 
