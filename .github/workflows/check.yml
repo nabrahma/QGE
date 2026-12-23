@@ -21,3 +21,4 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: .\check.cmd fast
+      - run: .\check.cmd cook_twice
