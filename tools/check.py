@@ -743,6 +743,8 @@ def try_copy(command, planted=None, text=""):
 def selftest():
     """Plants known faults in temporary copies and proves that each one is caught."""
     lint_cases()
+    for sanitize in (False, True):
+        sdl(sanitize)  # or the copies would all build it at once, in one folder
     with ThreadPoolExecutor(max_workers=3) as pool:
         # Without the faults the copy must pass. Otherwise "it failed" would prove nothing.
         clean = {command: pool.submit(try_copy, command) for command in ("fast", "_sanitizers")}
