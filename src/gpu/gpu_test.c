@@ -246,6 +246,182 @@ TEST(gpu_draws_into_its_own_textures) {      // how tests/shots.c takes pictures
     gpu_shutdown();
 }
 
+// ---- depth, light, levels: what src/draw3d needs ----
+enum { SIDE3 = 32 };
+typedef struct { float position[4], color[4]; } Corner;                 // as in shaders/test_cube.hlsl
+
+static float half_float(uint16_t h) {
+    int exponent = h >> 10 & 31, mantissa = h & 1023;
+    float v = exponent ? ldexpf((float)(1024 + mantissa), exponent - 25) : ldexpf((float)mantissa, -24);
+    return h >> 15 ? -v : v;
+}
+
+// Two triangles, counterclockwise as the viewer sees them, y up.
+static void square(Corner *c, float x0, float y0, float x1, float y1, float z, float r, float g, float a) {
+    const float at[4][2] = {{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}};
+    for (int i = 0; i < 4; i++) c[i] = (Corner){{at[i][0], at[i][1], z, 1}, {r, g, 0, a}};
+}
+
+TEST(gpu_depth_light_and_indices) {
+    static const uint32_t front[6] = {0, 1, 2, 0, 2, 3}, back[6] = {0, 2, 1, 0, 3, 2};
+    static uint16_t got[SIDE3 * SIDE3][4];
+    Corner c[24];
+    if (!start(SHADERS)) return;
+    GpuTexture light = gpu_texture(SIDE3, SIDE3, 1, GPU_RGBA16F, true, "light"), depth = gpu_texture(SIDE3, SIDE3, 1, GPU_D32F, true, "depth");
+    GpuBuffer corners = gpu_buffer(sizeof c, "corners"), indices = gpu_index_buffer(sizeof front + sizeof back, "indices");
+    GpuPipeline solid = gpu_pipeline("test_cube"), hidden = gpu_pipeline("test_cube_hidden"), add = gpu_pipeline("test_cube_add");
+    CHECK(light.id && depth.id && corners.id && indices.id && solid.id && hidden.id && add.id);
+    gpu_seal();
+    square(c, -1, 0, 0, 1, 0.3f, 5, 1, 1);              // near, the upper left quarter, five times as bright as white
+    square(c + 4, -1, -1, 1, 1, 0.6f, 0.5f, 0.25f, 1);  // far, everywhere
+    square(c + 8, -1, -1, 1, 1, 0.1f, 9, 9, 1);         // nearer than all, but seen from behind
+    square(c + 12, 0, -1, 1, 0, 0.2f, 7, 7, 1);         // only depth, the lower right quarter
+    square(c + 16, -1, -1, 1, 1, 0.5f, 1, 2, 0);        // added wherever nothing nearer is
+    square(c + 20, -1, 0, -0.5f, 0.5f, 0.1f, 0, 3, 1);  // two copies, one apart
+    CHECK(gpu_begin(NULL, NULL));
+    gpu_upload(corners, 0, c, sizeof c);
+    gpu_upload(indices, 0, front, sizeof front);
+    gpu_upload(indices, sizeof front, back, sizeof back);
+    gpu_pass_begin(&(GpuPass){.color = light, .depth = depth, .clear = {0, 0, 0, 1}});
+    GpuDraw d = {.pipe = solid, .buffers = {corners}, .indices = indices, .index_count = 6, .instance_count = 1};
+    gpu_draw(&d, NULL, 0);
+    d.first_vertex = 4;
+    gpu_draw(&d, NULL, 0);
+    d.first_vertex = 8, d.first_index = 6;
+    gpu_draw(&d, NULL, 0);
+    d.first_vertex = 12, d.first_index = 0, d.pipe = hidden;
+    gpu_draw(&d, NULL, 0);
+    d.first_vertex = 16, d.pipe = add;
+    gpu_draw(&d, NULL, 0);
+    d.first_vertex = 20, d.pipe = solid, d.instance_count = 2;
+    gpu_draw(&d, NULL, 0);
+    gpu_pass_end();
+    gpu_end();
+    CHECK(gpu_readback(light, got, sizeof got));
+    int wrong = 0;
+    for (int y = 0; y < SIDE3; y++) for (int x = 0; x < SIDE3; x++) {
+        const float px = ((float)x + 0.5f) / (SIDE3 / 2) - 1, py = 1 - ((float)y + 0.5f) / (SIDE3 / 2);
+        float r = px < 0 && py > 0 ? 5 : 0.5f, gr = px < 0 && py > 0 ? 1 : 0.25f;
+        const bool near = px < 0 && py > 0, blocked = px > 0 && py < 0;
+        if (!near && !blocked) r += 1, gr += 2;
+        if (py > 0 && py < 0.5f && ((px > -1 && px < -0.5f) || (px > 0 && px < 0.5f))) r = 0, gr = 3;
+        const uint16_t *p = got[y * SIDE3 + x];
+        wrong += half_float(p[0]) != r || half_float(p[1]) != gr;
+    }
+    CHECK_EQ(wrong, 0);
+
+    // A part of the target: the square fills 8x4 texels in the corner, and the rest was cleared.
+    CHECK(gpu_begin(NULL, NULL));
+    gpu_pass_begin(&(GpuPass){.color = light, .depth = depth, .clear = {2, 0, 0, 1}, .w = 8, .h = 4});
+    gpu_draw(&(GpuDraw){.pipe = solid, .buffers = {corners}, .indices = indices, .index_count = 6, .instance_count = 1, .first_vertex = 4}, NULL, 0);
+    gpu_pass_end();
+    gpu_end();
+    CHECK(gpu_readback(light, got, sizeof got));
+    wrong = 0;
+    for (int y = 0; y < SIDE3; y++) for (int x = 0; x < SIDE3; x++) wrong += half_float(got[y * SIDE3 + x][0]) != (x < 8 && y < 4 ? 0.5f : 2.0f);
+    CHECK_EQ(wrong, 0);
+    gpu_wait();
+    gpu_shutdown();
+}
+
+// Pixels of the window, 4x1: the picture at uv, uv + step, ... and the comparison with the depth texture.
+static const uint8_t *sample(GpuPipeline pipe, GpuTexture picture, GpuTexture depth, GpuSampler how, float u, float v, float level, float reference, float step) {
+    const float ask[8] = {u, v, level, reference, step, 0, 0, 0};
+    CHECK(gpu_begin(NULL, NULL));
+    gpu_pass_begin(&(GpuPass){0});
+    gpu_draw(&(GpuDraw){.pipe = pipe, .textures = {picture, depth}, .samplers = {(uint8_t)how, GPU_SHADOW}, .vertex_count = 4, .instance_count = 1}, ask, sizeof ask);
+    gpu_pass_end();
+    gpu_end();
+    CHECK(gpu_readback((GpuTexture){0}, image, 4 * 4));
+    return image;
+}
+
+TEST(gpu_samplers_levels_and_shadow) {
+    if (!start(SHADERS)) return;
+    GpuTexture pool = gpu_texture_pool(3, GPU_RGBA8_SRGB, "pictures"), depth = gpu_texture(4, 4, 1, GPU_D32F, true, "depth");
+    GpuBuffer corners = gpu_buffer(4 * sizeof(Corner), "corners");
+    GpuPipeline ask = gpu_pipeline("test_sample"), deep = gpu_pipeline("test_cube_depth");
+    CHECK(pool.id && depth.id && corners.id && ask.id && deep.id);
+    gpu_seal();
+    GpuTexture second = {pool.id + 1};
+    uint32_t texels[8 * 4];
+    for (int i = 0; i < 8 * 4; i++) texels[i] = (i % 8 + i / 8) % 2 ? 0xFFFFFFFF : 0xFF000000;            // a chessboard
+    texels[0] = 0xFF0000FF, texels[7] = 0xFFFF0000;
+    gpu_resize(second, 8, 4);
+    gpu_upload_texture(second, 0, 0, 0, 8, 4, texels);                                                    // after gpu_seal, between frames
+    gpu_shrink(second);
+    gpu_frame_size(4, 1);
+    Corner c[4];
+    square(c, -1, -1, 1, 1, 0.5f, 0, 0, 1);
+    const Corner swap = c[2];                                                                             // a strip without indices would need this order; three corners do
+    c[2] = c[3], c[3] = swap;
+    CHECK(gpu_begin(NULL, NULL));
+    gpu_upload(corners, 0, c, sizeof c);
+    gpu_pass_begin(&(GpuPass){.depth = depth, .depth_only = true});
+    gpu_draw(&(GpuDraw){.pipe = deep, .buffers = {corners}, .vertex_count = 3, .instance_count = 1}, NULL, 0);   // the lower left half
+    gpu_pass_end();
+    gpu_end();
+
+    const uint8_t *p = sample(ask, second, depth, GPU_NEAREST, 0.5f / 8, 0.5f / 4, 0, 0.4f, 1.0f / 8);
+    CHECK(p[0] == 255 && p[1] == 0 && p[2] == 0 && p[4] == 255 && p[5] == 255 && p[8] == 0);              // red, white, black
+    p = sample(ask, second, depth, GPU_NEAREST, 1 + 0.5f / 8, 0.5f / 4, 0, 0.4f, 0);
+    CHECK(p[0] == 0 && p[2] == 255);                                                                      // clamped to the last texel, which is blue
+    p = sample(ask, second, depth, GPU_REPEAT, 1 + 0.5f / 8, 0.5f / 4, 0, 0.4f, 0);
+    CHECK(p[0] == 255 && p[2] == 0);                                                                      // repeated: the first one again
+    p = sample(ask, second, depth, GPU_SMOOTH, 0.75f, 0.75f, 1, 0.4f, 0);
+    printf("  half black, half white in linear light: %d\n", p[0]);
+    CHECK(p[0] >= 126 && p[0] <= 129);                                                                    // the average of light, not of bytes
+    p = sample(ask, second, depth, GPU_SMOOTH, 0.5f, 0.5f, 3, 0.4f, 0);                                   // the last level is 2x1, and this is between them
+    CHECK(p[1] >= 117 && p[1] <= 121);                                                                    // 15 of 32 are white
+
+    p = sample(ask, second, depth, GPU_SMOOTH, 0.1f, 0.9f, 0, 0.6f, 0);                                   // depth 0.5 is there
+    CHECK_EQ(p[3], 0);
+    p = sample(ask, second, depth, GPU_SMOOTH, 0.1f, 0.9f, 0, 0.4f, 0);
+    CHECK_EQ(p[3], 255);
+    p = sample(ask, second, depth, GPU_SMOOTH, 0.9f, 0.1f, 0, 0.6f, 0);                                   // nothing was drawn there
+    CHECK_EQ(p[3], 255);
+    gpu_shutdown();
+}
+
+static GpuTexture mistake_depth, mistake_light;
+static GpuPipeline mistake_deep;
+static void draw_for_another_target(void) { gpu_draw(&(GpuDraw){.pipe = mistake_deep, .buffers = {mistake_buffer}, .vertex_count = 3, .instance_count = 1}, NULL, 0); }
+static void depth_of_another_size(void) { gpu_pass_begin(&(GpuPass){.color = mistake_light, .depth = mistake_depth}); }
+
+TEST(gpu_null_knows_depth_pools_and_indices) {
+    CHECK(gpu_init(GPU_NULL, NULL, ""));
+    mistake_buffer = gpu_buffer(64, "corners");
+    GpuBuffer indices = gpu_index_buffer(24, "indices");
+    mistake_light = gpu_texture(16, 8, 1, GPU_RGBA16F, true, "light");
+    mistake_depth = gpu_texture(8, 8, 1, GPU_D32F, true, "depth");
+    GpuTexture pool = gpu_texture_pool(192, GPU_RGBA8_SRGB, "pictures");
+    CHECK(pool.id > 0);
+    CHECK_EQ(gpu_texture_pool(1, GPU_RGBA8_SRGB, "one too many").id, 0);
+    CHECK(gpu_texture(1, 1, 1, GPU_R8, false, "still room").id > 0);     // the pools have their own table
+    mistake_deep = gpu_pipeline("test_cube_depth");
+    gpu_seal();
+    gpu_resize((GpuTexture){pool.id + 191}, 300, 20);
+    gpu_shrink((GpuTexture){pool.id + 191});
+    CHECK(strstr(gpu_null_log(), "buffer indices, 24 bytes of indices\n") && strstr(gpu_null_log(), "shrink pictures, 5 levels\n"));
+    CHECK(gpu_begin(NULL, NULL));
+    CHECK(test_asserts(depth_of_another_size));
+    gpu_pass_begin(&(GpuPass){.depth = mistake_depth, .depth_only = true, .w = 4, .h = 2});
+    gpu_draw(&(GpuDraw){.pipe = mistake_deep, .buffers = {mistake_buffer}, .indices = indices, .index_count = 3, .first_index = 3, .first_vertex = 1, .instance_count = 2}, NULL, 0);
+    gpu_pass_end();
+    gpu_pass_begin(&(GpuPass){.color = mistake_light, .keep = true});
+    CHECK(test_asserts(draw_for_another_target));
+    gpu_pass_end();
+    gpu_end();
+    CHECK(strcmp(gpu_null_log(), "begin 1280x720\n"
+                                 "pass nothing and depth, 4x2 of it, clear 0 0 0 0\n"
+                                 "draw test_cube_depth, 3 indices from 3, vertices from 1, instances 0 to 2, constants 0 bytes corners\n"
+                                 "end pass\n"
+                                 "pass light, keep\n"
+                                 "end pass\n"
+                                 "end\n") == 0);
+    gpu_shutdown();
+}
+
 // ---- shader reload ----
 static size_t read_file(const char *path, void *out, size_t cap) {
     FILE *f = fopen(path, "rb");

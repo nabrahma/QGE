@@ -5,25 +5,44 @@
 #include "gpu/gpu.h"
 
 enum { GPU_BINDINGS = 6, MAX_BUFFERS = 32, MAX_TEXTURES = 32, MAX_PIPELINES = 32 };
+enum { MAX_POOL = 192, ALL_TEXTURES = MAX_TEXTURES + MAX_POOL };     // ids of pool textures come after those of gpu_texture
 
-typedef struct { const char *name; uint32_t buffers, textures; } PipelineInfo;   // what the shader binds
+typedef enum {
+    BLEND_OVER,                                      // premultiplied, over what is there
+    BLEND_ADD,
+    BLEND_OFF,                                       // replaces it
+    BLEND_HIDDEN,                                    // leaves the picture alone and writes only depth
+} Blend;
+typedef enum { DEPTH_NONE, DEPTH_TEST, DEPTH_WRITE } Depth;          // none: the pass has no depth texture. Write also tests
+typedef struct {
+    const char *name;
+    uint32_t    buffers, textures;                   // what the shader binds
+    const char *shader;                              // <shader>.vert.spv and .frag.spv; NULL = the name
+    GpuFormat   format;                              // of the target; GPU_D32F = a pass with depth_only
+    Blend       blend;
+    Depth       depth;
+    bool        triangles;                           // three vertices each instead of a strip
+    bool        cull;                                // back faces; the front is counterclockwise
+} PipelineInfo;
 
 void gpu_fail(const char *format, ...) __attribute__((format(printf, 1, 2)));     // sets gpu_error
 
 bool     sdl_init(void *window, const char *shader_folder);                       // window NULL = offscreen
 void     sdl_shutdown(void);
 const char *sdl_device_name(void);
-bool     sdl_buffer(uint32_t id, size_t bytes, const char *name);
-bool     sdl_texture(uint32_t id, uint32_t w, uint32_t h, uint32_t layers, GpuFormat format, bool target, const char *name);
+bool     sdl_buffer(uint32_t id, size_t bytes, bool indices, const char *name);
+bool     sdl_texture(uint32_t id, uint32_t w, uint32_t h, uint32_t layers, uint32_t levels, GpuFormat format, bool target, const char *name);
 void     sdl_release_texture(uint32_t id);                                         // SDL waits until no frame uses it
 bool     sdl_pipeline(uint32_t id, const PipelineInfo *info);
 bool     sdl_reload(uint32_t id, const PipelineInfo *info);                       // true if a new pipeline is in place
 bool     sdl_begin(uint32_t *w, uint32_t *h);                                     // offscreen: reads them
 void     sdl_upload(uint32_t id, size_t offset, const void *src, size_t bytes);
 void     sdl_upload_texture(uint32_t id, uint32_t layer, uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t texel_bytes, const void *pixels);
+void     sdl_shrink(uint32_t id);
 void     sdl_pass_begin(const GpuPass *pass);
 void     sdl_draw(const GpuDraw *draw, const PipelineInfo *info, const void *constants, size_t bytes);
 void     sdl_pass_end(void);
 void     sdl_end(void);
+void     sdl_wait(void);
 bool     sdl_readback(uint32_t id, uint32_t w, uint32_t h, void *dst, size_t bytes);
 #endif
