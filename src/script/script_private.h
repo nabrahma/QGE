@@ -1,19 +1,152 @@
-// Shared by qge_script.c and script_docs.c. Other modules include qge_script.h.
+// Shared by the files of src/script. Other modules include qge_script.h.
+//   qge_script.c    the host: loading, calling, saving, and the functions for papers
+//   script_things.c a thing as a Lua value: its properties, its own fields, its functions
+//   script_room.c   kinds, the room and its tick, and the functions that ask or change the room
+//   script_docs.c   game.docs
 #ifndef QGE_SCRIPT_PRIVATE_H
 #define QGE_SCRIPT_PRIVATE_H
+#include "script/heap.h"
 #include "script/qge_script.h"
-#include "lua.h"
+#include "lauxlib.h"
+
+enum { SCRIPT_LINE = 1024 };           // bytes of an error message
 
 typedef struct { bool is_text; lua_Integer number; const char *text; size_t bytes; } Key;
 
+// Which part of the game is running. Each function is allowed in some of them. IN_ROOM: only in a game that has a room.
+enum { IN_FILES = 1, IN_NEW_STATE = 2, IN_RULES = 4, IN_DRAW = 8, IN_ALL = 15, IN_ROOM = 16 };
+
+// What main.lua says about the room, in C, so that a tick does not have to ask Lua for it.
+enum { ON_SPAWN, ON_TICK, ON_TOUCH, ON_LEAVE, ON_REMOVE, KIND_CALLBACKS, KIND_TABLE = KIND_CALLBACKS, KIND_SLOTS };
+typedef struct {
+    bool     has_room;                  // main.lua has kinds or a scene
+    char     scene[ASSET_NAME];         // the first one, "" = an empty room
+    uint32_t count;                     // of kinds. Kind n is thing n + 1 in `gives`
+    World   *gives;                     // what each kind gives to its things: exactly the properties that are `given` there
+    char     names[SCRIPT_MAX_KINDS][THING_NAME];
+    uint32_t hash[SCRIPT_MAX_KINDS];    // of the name, no two alike
+    uint8_t  has[SCRIPT_MAX_KINDS];     // bit n: callback n is there
+    int      table;                     // registry reference: [n * KIND_SLOTS + slot + 1] = callback or the kind's own table
+} Kinds;
+
+typedef struct {
+    const ScriptFile *files;
+    uint32_t          count;
+    int               game, results, chunks, fields;   // registry references of the new version
+    Kinds             kinds;
+    size_t            commit_bytes;                    // of the state with its new fields, in `work`
+    bool              merged;
+} Load;
+
+struct Script {
+    lua_State  *L;
+    ScriptHost  host;
+    Heap        heap;
+    Pcg32       random;
+    uint64_t    first_random;        // where script_seed put it, for a rollback before the first commit
+    int         game, results, fields, state;   // registry references: what main.lua returned, what every file returned,
+                                                // the names in new_state(), the live state
+    long        steps;
+    unsigned    where;               // IN_*
+    const char *callback;            // "on_tick", for error messages
+    const char *callback_kind;       // of which kind, or NULL
+    bool        dirty;               // the live state or the random generator may differ from the commit
+    uint8_t    *commit, *work;       // SCRIPT_SAVE_CAP each
+    size_t      commit_bytes;        // 0 = no commit yet
+    Key        *keys;
+    uint32_t    key_count;
+    Load       *load;                // while files are being loaded
+    const char *chain[SCRIPT_MAX_FILES];   // files that are running now, each one required by the one before
+    uint32_t    chain_length;
+    DocSet      docs;                // of the version that is being loaded
+    char        error[SCRIPT_LINE];
+
+    // the room
+    ScriptRoom  room;                // world is NULL when nobody gave one
+    Kinds       kinds;
+    uint32_t    names_kept[2];       // own names that script_things.c has looked at, for things and for the room
+    uint32_t    clips_missing[32], clips_missing_count;   // hashes: the log names each one once
+    uint32_t    room_number;         // part of the state, and of every reference to a thing: ids begin again in the next room
+    int         own;                 // registry reference: [id] = the own fields of that thing, [0] = of the room. Part of the state
+    char        next_scene[ASSET_NAME];              // qge.load_scene asked for it. Part of the state
+    ScriptInput input;               // what input:down and the like answer from
+    bool        has_input;           // on_tick is running, so `input` is the one of this tick
+    uint32_t    leaving[MAX_THINGS], leaving_count;  // things in the middle of being removed
+};
+
+static inline Script *self(lua_State *L) { return *(Script **)lua_getextraspace(L); }
+static inline void drop_ref(lua_State *L, int *ref) {
+    luaL_unref(L, LUA_REGISTRYINDEX, *ref);
+    *ref = LUA_NOREF;
+}
+
+// ---- qge_script.c ----
 // Collects the keys of the table at `index`, whole numbers first, then texts in byte order. They stay valid until
 // keys_drop(first), as long as the table keeps them. NULL, with a message pushed, when a key is something else.
-const Key *sorted_keys(lua_State *L, int index, uint32_t *count);
-void       keys_drop(lua_State *L, const Key *first);
-void       push_key(lua_State *L, const Key *key);
+const Key  *sorted_keys(lua_State *L, int index, uint32_t *count);
+void        keys_drop(lua_State *L, const Key *first);
+void        push_key(lua_State *L, const Key *key);
+bool        utf8_valid(const char *text, size_t bytes);
+const char *type_name(lua_State *L, int i);                        // as in Lua, and "thing" and "room"
 
-bool       utf8_valid(const char *text, size_t bytes);
+// A function of the qge table, or of a thing.
+typedef struct {
+    const char   *name;
+    lua_CFunction fn;
+    int           min, max;            // number of arguments, without the thing itself
+    unsigned      where;               // IN_*
+} ApiFunction;
+void        push_api(lua_State *L, const ApiFunction *f, const char *prefix, lua_CFunction call);   // the function for scripts; it runs `call`
+const ApiFunction *running_api(lua_State *L);
+const char *running(lua_State *L);                                 // its name with the prefix: "qge.spawn"
+void        check_call(lua_State *L, int given);                   // is it allowed here, and with so many arguments?
+int         bad_argument(lua_State *L, const char *argument, const char *what);
+int32_t     whole(lua_State *L, int i, const char *argument, int64_t min, int64_t max);
+double      number(lua_State *L, int i, const char *argument, double min, double max);
+const char *text_argument(lua_State *L, int i, const char *argument, size_t limit);
+void        begin_callback(Script *s, const char *name, const char *kind);               // whom to blame for what comes now
+void        push_state(lua_State *L);
+bool        script_guarded(Script *s, lua_CFunction fn, void *argument);                 // the only way into Lua: an error ends the call and nothing else
 
+// ---- script_things.c ----
+void        push_thing(lua_State *L, uint32_t id);                 // of this room; 0 = nil
+void        push_reference(lua_State *L, uint32_t room, uint32_t id);
+bool        is_thing(lua_State *L, int i, uint32_t *room, uint32_t *id);                 // also the room itself, with id 0
+uint32_t    thing_argument(lua_State *L, int i, const char *argument);                   // the id of one that is there, or an error
+void        thing_label(const Script *s, uint32_t id, char *out, size_t cap);            // "imp 17", for messages
+bool        push_own(lua_State *L, uint32_t id, bool make);        // the table with its own fields. False, and nothing pushed, when it has none
+// Sets what `key` names, both at places of the stack: a property or an own field. who: for messages, such as "imp 17".
+void        set_field(lua_State *L, uint32_t id, const char *who, int key, int value);
+typedef enum { FIELD_OWN, FIELD_WHOLE, FIELD_PART } FieldKind;     // an own one, a property, one number of three as `x`
+FieldKind   field_kind(lua_State *L, const char *who, int key, const Prop **prop);       // an error when it was probably meant to be another name
+void        set_property(lua_State *L, World *w, uint32_t id, const char *who, int key, int value);     // three numbers as a list are fine here
+void        clip_length_now(Script *s, uint32_t id);               // after its clip or its model changed
+void        remove_thing(lua_State *L, uint32_t id);               // with its family; on_remove first
+void        things_setup(lua_State *L);                            // once
+
+int32_t     nearest_word(const char *word, size_t bytes, const char *const *words, uint32_t count);     // the one that was probably meant, or -1
+// A table with named values, as the last argument of many functions. Ask for each one that exists, then options_end refuses the rest.
+typedef struct { lua_State *L; int table; const char *known[16]; uint32_t count; } Options;
+Options     options_begin(lua_State *L, int i);                    // nothing given is fine
+bool        option(Options *o, const char *name);                  // true: its value is on the stack, pop it
+float       option_number(Options *o, const char *name, double fallback, double min, double max);
+bool        option_yes(Options *o, const char *name, bool fallback);
+void        options_end(Options *o);
+
+// ---- script_room.c ----
+extern const ApiFunction ROOM_API[];
+uint32_t    room_api_count(void);
+int32_t     kind_of(const Kinds *kinds, const World *w, uint32_t id);                    // its place, or -1
+void        push_kind_slot(lua_State *L, int32_t kind, int slot);  // a callback, or KIND_TABLE
+void        kinds_read(lua_State *L, int game, Kinds *out);        // from the table that main.lua returned
+void        kinds_changed(Script *s, const Kinds *old);            // gives every thing what is new since `old`, and takes back what is gone
+void        kind_given(Script *s, uint32_t id, const Kinds *old, int32_t was);           // the same for one thing. was: its kind in `old`, -1 = it had none
+void        kind_known(lua_State *L, const char *kind);            // or an error that names the closest one
+void        enter_room(lua_State *L, const char *scene);           // "" = an empty one
+void        push_input(lua_State *L, const ScriptInput *in);
+void        input_setup(lua_State *L);
+
+// ---- script_docs.c ----
 // Checks the table at `index` and fills *docs. A mistake is a Lua error that names the document and the item.
 void       docs_read(lua_State *L, int index, const char *file, DocSet *docs);
 void       docs_copy(DocSet *to, const DocSet *from);              // texts point into the new copy

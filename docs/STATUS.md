@@ -1,20 +1,22 @@
 # Status
 
-**2026-12-23. v0.1 (the desk game) is built and waits for the director's playtest. v0.2 (editor, 3D, action games) is being built.**
+**2026-12-24. v0.1 (the desk game) is built and waits for the director's playtest. v0.2 (editor, 3D, action games) is being built.**
 
 ## Being built
 
 | Order | Who | Where | State |
 |---|---|---|---|
-| [005 world in Lua](work/005-world-in-lua.md) | engine-programmer | worktree `agent-aa564ecaa70adbaae` | started 23:10. Sends one line per green step; the technical director merges each into `main`. Approved changes to the order: a removed thing stays `gone` after loading, `input.pressed` stays a yes/no that can also be called |
+| [005 world in Lua](work/005-world-in-lua.md) | engine-programmer | worktree `agent-aa564ecaa70adbaae` | step 1 is in `main` (0b0099b): kinds, `me`, room and world in the session. Step 2 runs: actions, gamepad, picture. Sends one line per green step; the technical director merges each into `main`. Approved changes to the order: a removed thing stays `gone` after loading, `input.pressed` stays a yes/no that can also be called |
+| [009 commands for agents](work/009-agent-commands.md) | engine-programmer | worktree `agent-abd2d4501aaac34c7` | step 1 is in `main` (5d43e23): `qge new, check, play, shot, state, api, help`. Left: rooms in these commands (`qge check tests/room` still fails, because scenes are not handed over), tests, fuzz targets, `./check agent`, report |
 
 Worktrees are in `.claude/worktrees/`, the technical director's own is `agent-a79394d0990ed5ac5`. GitHub has only `main`; builders do not push. Research for the next steps is done: [combat feel](research/combat-feel.md) for order 010, [agent-made games](research/agent-made-games.md) for [order 009](work/009-agent-commands.md), which is written.
 
 ## Next
 
-1. GitHub's Linux run was red from 11:50 on 2026-12-23. Causes, one after the other: `readlink`, macros in `test_model.h`, random numbers in an open order (which hid a real fault in sharp corners), warnings that gcc only gives when it optimises, a path joined to itself. All repaired, and `_gcc` and `lint_random.py` find the first four kinds here now. **Look at the newest run first.** When it is green: W02 passes, and the director's folder follows (`git -C <folder> merge --ff-only origin/main`).
-2. Order 009, commands for agents: can start now, needs 001 and 004 (merged). Then 007 Scene screen (needs 005), 008 Document screen, 010 sample games, 011 look and sound, 012 export.
-3. Small: the editor's tests open the editor about 50 times, 1 to 2 s each. Make opening cheaper before `fast` reaches its limit of 10 s again.
+1. GitHub's Linux run was red from 11:50 on 2026-12-23. The last cause was found by its fuzzing, the last step of all: `memcmp` with a null pointer. `./check _fuzz` finds such faults here now, in 50 seconds. **Look at the newest run first.** When it is green: W02 passes, and the director's folder follows (`git -C <folder> merge --ff-only origin/main`).
+2. When 005 and 009 report: `reviewer` for each, then the real test of 009 (a fresh agent gets only a folder made by `qge new` and a wish for a small game). Then 007 Scene screen (needs 005), 008 Document screen, 010 sample games, 011 look and sound, 012 export.
+3. The editor's Play cannot play a room yet: it needs `session_set_scene` for the scenes and `SESSION_SAVE_BYTES` in place of `PLAY_SAVE_BYTES`. Part of order 007.
+4. Small: the editor's tests open the editor about 50 times, 1 to 2 s each. Make opening cheaper before `fast` reaches its limit of 10 s again.
 
 ## Done in v0.2
 

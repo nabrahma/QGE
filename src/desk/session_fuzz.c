@@ -1,0 +1,76 @@
+// Any bytes may arrive as a saved game with a room, or as a scene that a game with rules enters. First byte: which one.
+// What a session takes must save back to the same bytes, the game must survive it, and a refusal must change nothing.
+#include "desk/desk.h"
+#include <string.h>
+
+int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size);
+
+// Touches every property and every own field that is there, the way a game would, and asks the room what can be asked.
+static const char GAME[] =
+    "local imp = { radius = 0.3, solid = true, team = 2 }\n"
+    "function imp.on_spawn(me, state) state.n = state.n + 1 me.born = state.n end\n"
+    "function imp.on_tick(me, state, input)\n"
+    "  local other = qge.nearest('imp', me)\n"
+    "  if other then local dx, dz = me:way_to(other) if dx then me:move(dx * 0.05, dz * 0.05) end me:look_at(other) me.friend = other end\n"
+    "  for k, v in pairs(me) do if math.type(v) == 'integer' and v < 1000 then me[k] = v + 1 end end\n"
+    "  if me.old and not me.old.gone then me.old.x = 0 end\n"
+    "end\n"
+    "function imp.on_touch(me, other, state) state.last = other end\n"
+    "local g = { scene = 'start', kinds = { imp = imp } }\n"
+    "function g.new_state() return { n = 0, list = { 1, 2.5 }, name = 'Tom' } end\n"
+    "function g.on_tick(state, input)\n"
+    "  if input.pressed then qge.load_scene('given') end\n"
+    "  if state.last and not state.last.gone then state.last:play('hit', { loop = false }) state.last = nil end\n"
+    "  for _, t in ipairs(qge.things()) do local a = t.x + t.radius + t.sx t.turn = t.turn + 1 end\n"
+    "end\n"
+    "return g\n";
+static const char START[] = "qge scene 1\n[thing]\nkind = imp\nat = 1 0 2\nhp = 5\nangry = yes\n[thing]\nkind = imp\nname = Zoe\nword = hello\n"
+                            "[thing]\nat = 4 0 0\nshape = box\nsize = 1 1 8\nsolid = yes\nfixed = yes\n";
+
+static void expect(bool ok, const char *what) {
+    static const char *volatile broken;                            // for the debugger
+    broken = what;
+    if (!ok) __builtin_trap();
+}
+
+int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
+    static Session *s;
+    static uint8_t start[SESSION_SAVE_BYTES], again[SESSION_SAVE_BYTES];
+    static size_t start_bytes;
+    static SimRules rules;
+    if (!s) {
+        static _Alignas(64) uint8_t memory[64 * 1024 * 1024];
+        expect(session_bytes() <= sizeof memory, "a session fits");
+        s = session_create(memory, session_bytes(), 1, NULL);
+        const ScriptFile file = {"main.lua", GAME, sizeof GAME - 1};
+        expect(s && session_set_scene(s, "start", START, sizeof START - 1) && session_load_scripts(s, &file, 1) && session_start(s, 1), "the game starts");
+        rules = session_rules(s);
+        for (uint32_t i = 0; i < 5; i++) expect(rules.step(s, &(InputFrame){.tick = i}), "the game runs");
+        start_bytes = rules.save(s, start, sizeof start);
+        expect(start_bytes > 0, "the game can be saved");
+    }
+    if (size == 0) return 0;
+    expect(rules.load(s, start, start_bytes), "back to the start");
+    InputFrame in = {.tick = 5};
+    if (data[0] & 1) {
+        if (size - 1 > SESSION_SCENE_BYTES / 2) return 0;
+        expect(session_set_scene(s, "given", (const char *)data + 1, size - 1), "there is room for the scene");
+        in.buttons = BUTTON_LEFT;
+    } else {
+        const uint64_t before = sim_hash(&rules);
+        if (!rules.load(s, data + 1, size - 1)) {
+            expect(sim_hash(&rules) == before, "a refused save changes nothing");
+            return 0;
+        }
+        expect(rules.save(s, again, sizeof again) == size - 1 && memcmp(again, data + 1, size - 1) == 0, "a save that loads is saved as the same bytes");
+    }
+    for (int i = 0; i < 3; i++, in = (InputFrame){.tick = 6}) {
+        const uint64_t before = sim_hash(&rules);
+        if (rules.step(s, &in)) continue;
+        expect(session_error(s)[0] != 0 && sim_hash(&rules) == before, "a failure has a message and is undone");
+        const ScriptFile file = {"main.lua", GAME, sizeof GAME - 1};
+        expect(session_load_scripts(s, &file, 1), "it goes on after a reload");
+        break;
+    }
+    return 0;
+}

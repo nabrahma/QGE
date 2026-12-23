@@ -148,10 +148,85 @@ static void reload_scripts(App *a) {
     }
 }
 
+// ---- scenes: scenes/<name>.scene, handed to the session, which keeps the texts ----
+static bool scene_path(const App *a, const char *name, char path[APP_PATH]) {
+    char file[ASSET_NAME + 8];
+    return join(file, sizeof file, "scenes/", name, "") && join(path, APP_PATH, a->folder, file, "");
+}
+
+static bool take_scene(App *a, uint32_t i, const char *text, size_t bytes) {
+    if (session_set_scene(a->session, a->scenes[i], text, bytes)) return true;
+    char what[128];
+    if (join(what, sizeof what, "qge: the scenes are too many or too large: ", a->scenes[i], "")) plat_log(what);
+    return false;
+}
+
+// The next name in the list that is not known yet goes behind the others. False: there is none, or no place.
+static bool next_new_scene(App *a) {
+    for (const char *at = a->scene_names, *end; a->scene_count < SESSION_SCENES && (end = strchr(at, '\n')) != NULL; at = end + 1) {
+        const size_t bytes = (size_t)(end - at);
+        bool known = bytes >= sizeof a->scenes[0];
+        for (uint32_t i = 0; i < a->scene_count; i++) known |= strlen(a->scenes[i]) == bytes && memcmp(a->scenes[i], at, bytes) == 0;
+        if (known) continue;
+        memcpy(a->scenes[a->scene_count], at, bytes);
+        a->scenes[a->scene_count++][bytes] = 0;
+        return true;
+    }
+    return false;
+}
+
+static bool load_scenes_now(App *a) {
+    char path[APP_PATH];
+    if (!join(path, sizeof path, a->folder, "scenes", "") || plat_list_files(path, ".scene", a->scene_names, sizeof a->scene_names) < 0) return true;   // none
+    while (next_new_scene(a)) {
+        const uint32_t i = a->scene_count - 1;
+        const int64_t bytes = scene_path(a, a->scenes[i], path) ? plat_read_file(path, a->scene_text, SESSION_SCENE_BYTES) : -1;
+        if (bytes < 0 || !take_scene(a, i, a->scene_text, (size_t)bytes)) return fail("cannot read a scene, or it is too large");
+        watcher_add_loaded(a->scene_watcher, path, a->scene_text, (size_t)bytes);
+    }
+    return true;
+}
+
+// Changed scenes come from the watcher, new ones from a look into the folder.
+static void reload_scenes(App *a) {
+    const uint64_t now = plat_now_ns();
+    char path[APP_PATH];
+    int32_t changed;
+    if (watcher_poll(a->scene_watcher, now, &changed, 1)) {
+        size_t bytes;
+        const void *text = watcher_content(a->scene_watcher, &bytes);
+        take_scene(a, (uint32_t)changed, text, bytes);
+        a->scripts_changed |= session_paused(a->session);          // perhaps this was what was missing
+    }
+    if (a->scene_request >= 0) {
+        const FileResult r = plat_file_poll(a->scene_request);
+        if (r.state == FILE_PENDING) return;
+        a->scene_request = -1;
+        const uint32_t i = a->scene_count - 1;
+        if (r.state != FILE_DONE || !scene_path(a, a->scenes[i], path)) { a->scene_count--; return; }      // seen again in the next list
+        take_scene(a, i, a->scene_text, (size_t)r.bytes);
+        a->scripts_changed |= session_paused(a->session);
+        watcher_add_loaded(a->scene_watcher, path, a->scene_text, (size_t)r.bytes);
+    } else if (a->scene_list_request >= 0) {
+        const FileState state = plat_file_poll(a->scene_list_request).state;
+        if (state == FILE_PENDING) return;
+        a->scene_list_request = -1;
+        if (state != FILE_DONE) a->scene_names[0] = 0;
+    } else if (now - a->scenes_listed_ns >= LIST_EVERY_NS) {
+        a->scenes_listed_ns = now;
+        if (join(path, sizeof path, a->folder, "scenes", "")) a->scene_list_request = plat_file_list(path, ".scene", a->scene_names, sizeof a->scene_names);
+        return;
+    }
+    if (next_new_scene(a)) {
+        a->scene_request = scene_path(a, a->scenes[a->scene_count - 1], path) ? plat_file_read(path, a->scene_text, SESSION_SCENE_BYTES) : -1;
+        if (a->scene_request < 0) a->scene_count--;
+    }
+}
+
 // ---- opening and closing ----
 bool app_open(App *a, const char *folder) {
     memset(a, 0, sizeof *a);
-    a->save_request = a->load_request = a->list_request = -1;
+    a->save_request = a->load_request = a->list_request = a->scene_request = a->scene_list_request = -1;
     size_t n = strlen(folder);
     bool slash = n && (folder[n - 1] == '/' || folder[n - 1] == '\\');
     if (!join(a->folder, sizeof a->folder, folder, slash ? "" : "/", "")) return fail("the path of the game folder is too long");
@@ -162,13 +237,15 @@ bool app_open(App *a, const char *folder) {
     if (!memory_init(&a->memory, a->block, bytes, &sizes)) return fail("not enough memory");
     Arena *p = &a->memory.permanent;
     a->text = arena_push_zero(p, SCRIPT_MAX_FILES * sizeof *a->text, 16);
-    a->save_buffer = arena_push(p, SAVE_BYTES, 16);
+    a->save_buffer = arena_push(p, SESSION_SAVE_BYTES, 16);
     a->watcher = watcher_create(p, SCRIPT_MAX_FILES);
+    a->scene_watcher = watcher_create(p, SESSION_SCENES);
+    a->scene_text = arena_push(p, SESSION_SCENE_BYTES, 16);
     void *room = arena_push(p, session_bytes(), 64);
     a->session = room ? session_create(room, session_bytes(), 0, plat_log) : NULL;
-    if (!a->text || !a->save_buffer || !a->watcher || !a->session) return fail("not enough memory for the session");
+    if (!a->text || !a->save_buffer || !a->watcher || !a->scene_watcher || !a->scene_text || !a->session) return fail("not enough memory for the session");
     a->rules = session_rules(a->session);
-    return load_scripts_now(a);
+    return load_scenes_now(a) && load_scripts_now(a);
 }
 
 static const int16_t *sound_samples(Handle h, uint32_t *frames) {
@@ -268,11 +345,11 @@ static void save_and_load(App *a, const PlatInput *in) {
     if (!a->wanted) a->wanted = in->save ? WANT_SAVE : in->load ? WANT_LOAD : WANT_NOTHING;
     if (a->save_request >= 0 || a->load_request >= 0) return;   // both use one buffer; the key is not forgotten
     if (a->wanted == WANT_SAVE) {
-        size_t n = a->rules.save(a->session, a->save_buffer, SAVE_BYTES);
+        size_t n = a->rules.save(a->session, a->save_buffer, SESSION_SAVE_BYTES);
         if (n) a->save_request = plat_file_write(a->save_path, a->save_buffer, n);
         if (a->save_request < 0) notice(a, "The game could not be saved");
     } else if (a->wanted == WANT_LOAD) {
-        a->load_request = plat_file_read(a->save_path, a->save_buffer, SAVE_BYTES);
+        a->load_request = plat_file_read(a->save_path, a->save_buffer, SESSION_SAVE_BYTES);
         if (a->load_request < 0) notice(a, "The game could not be loaded");
     }
     a->wanted = WANT_NOTHING;
@@ -286,6 +363,7 @@ void app_update(App *a, const PlatInput *in) {
         a->notice_ns = 0;
     }
     save_and_load(a, in);
+    reload_scenes(a);
     reload_scripts(a);
     if (assets_update() == 0) return;
     for (uint32_t i = 0; i < a->sound_count; i++) {

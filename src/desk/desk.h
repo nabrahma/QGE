@@ -7,6 +7,7 @@
 #include "platform/platform.h"
 #include "script/qge_script.h"
 #include "sim/sim.h"
+#include "world/world.h"
 
 enum { MAX_PAPERS = 32, MAX_STAMPS = 256, MAX_FIELDS = 64, POS_ONE = 16 };   // 16 = one canvas unit
 enum { STAMP_ONE = 64, FIELD_TEXT_BYTES = 156, LENS_WIDTH = 480 };           // stamps: 1/64 document unit
@@ -64,13 +65,20 @@ size_t       desk_save(const DeskState *d, void *dst, size_t cap);          // 0
 bool         desk_load(DeskState *d, const void *src, size_t len);          // any bytes are safe input; false changes nothing
 uint32_t     desk_sections(const DeskState *d, SimSection out[4]);
 
-// ---- the desk and the game's Lua code together ----
+// ---- the desk, the room and the game's Lua code together ----
+enum { SESSION_SCENES = 64, SESSION_SCENE_BYTES = 2 * 1024 * 1024 };         // of all scenes together
+enum { SESSION_SAVE_BYTES = SCRIPT_SAVE_CAP + WORLD_SAVE_BYTES + 64 * 1024 };   // a save is never larger
 typedef struct Session Session;
 size_t       session_bytes(void);
 Session     *session_create(void *memory, size_t bytes, uint64_t seed, void (*log)(const char *text));
 void         session_destroy(Session *s);
 bool         session_load_scripts(Session *s, const ScriptFile *files, uint32_t count);   // first load or reload; false keeps the old code
-bool         session_start(Session *s, uint64_t seed);                      // a fresh desk, new_state, on_start
+bool         session_start(Session *s, uint64_t seed);                      // a fresh desk, new_state, the first room, on_start
+// Gives the session the text of one scene, which it keeps. A room that is open does not notice: the new text counts when the
+// scene is entered the next time. name: "arena" or "arena.scene". False: too many, too large, or the name is too long.
+bool         session_set_scene(Session *s, const char *name, const char *text, size_t bytes);
+bool         session_has_room(const Session *s);                            // the game has kinds or a scene
+const World *session_world(const Session *s);                               // its room; empty without one
 SimRules     session_rules(Session *s);
 const char  *session_error(const Session *s);                               // "" = none
 void         session_set_error(Session *s, const char *text);               // from outside: why there are no new scripts. The next good reload clears it

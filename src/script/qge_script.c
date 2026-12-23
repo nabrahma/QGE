@@ -1,16 +1,15 @@
 // Lua 5.5 host: fixed memory, no hidden randomness, live reload, saves at any tick.
 // Lua is built from onelua.c with -DMAKE_LIB and -Dl_randomizePivot(L)=0; table.sort uses the clock otherwise.
-#include "script/heap.h"
 #include "script/script_private.h"
-#include "lauxlib.h"
 #include "lualib.h"
 #include <assert.h>
 #include <limits.h>
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
 enum {
-    MAX_DEPTH = 32,                   // tables inside tables in the state
+    STATE_DEPTH = 32,                 // tables inside tables in the state
     MAX_KEYS = 65536,                 // in all tables that are being sorted at one moment
     STEP_LIMIT = 2000000,             // Lua instructions per call from C
     STEP_CHUNK = 10000,
@@ -20,47 +19,7 @@ enum {
 #define LUA_SEED 0x51474531u          // fixed, so the layout of tables never depends on the clock
 #define RANDOM_STREAM 721347520444481703ull   // PCG32's usual one, which the reference kit uses too
 
-// Which part of the game is running. Each qge function is allowed in some of them.
-enum { IN_FILES = 1, IN_NEW_STATE = 2, IN_RULES = 4, IN_DRAW = 8, IN_ALL = 15 };
-
-typedef struct {
-    const ScriptFile *files;
-    uint32_t          count;
-    int               game, results, chunks, fields;   // registry references of the new version
-    size_t            commit_bytes;                    // of the state with its new fields, in `work`
-    bool              merged;
-} Load;
-
-struct Script {
-    lua_State  *L;
-    ScriptHost  host;
-    Heap        heap;
-    Pcg32       random;
-    uint64_t    first_random;        // where script_seed put it, for a rollback before the first commit
-    int         game, results, fields, state;   // registry references: what main.lua returned, what every file returned,
-                                                // the names in new_state(), the live state
-    long        steps;
-    unsigned    where;               // IN_*
-    const char *callback;            // "on_tick", for error messages
-    bool        dirty;               // the live state or the random generator may differ from the commit
-    uint8_t    *commit, *work;       // SCRIPT_STATE_CAP each
-    size_t      commit_bytes;        // 0 = no commit yet
-    Key        *keys;
-    uint32_t    key_count;
-    Load       *load;                // while files are being loaded
-    const char *chain[SCRIPT_MAX_FILES];   // files that are running now, each one required by the one before
-    uint32_t    chain_length;
-    DocSet      docs;                // of the version that is being loaded
-    char        error[1024];
-};
-
-static Script *self(lua_State *L) { return *(Script **)lua_getextraspace(L); }
 static void *lua_memory(void *user, void *p, size_t old, size_t bytes) { return heap_realloc(&((Script *)user)->heap, p, old, bytes); }
-
-static void drop_ref(lua_State *L, int *ref) {
-    luaL_unref(L, LUA_REGISTRYINDEX, *ref);
-    *ref = LUA_NOREF;
-}
 
 // ---- texts ----
 bool utf8_valid(const char *text, size_t bytes) {
@@ -169,24 +128,43 @@ void push_key(lua_State *L, const Key *key) {
     else lua_pushinteger(L, key->number);
 }
 
-// ---- the qge table ----
-typedef struct {
-    const char   *name;
-    lua_CFunction fn;
-    int           min, max;          // number of arguments
-    unsigned      where;             // IN_*
-} ApiFunction;
-static const ApiFunction API[];
+// ---- functions for scripts ----
+void push_api(lua_State *L, const ApiFunction *f, const char *prefix, lua_CFunction call) {
+    lua_pushlightuserdata(L, (void *)(uintptr_t)f);
+    lua_pushfstring(L, "%s%s", prefix, f->name);
+    lua_pushcclosure(L, call, 2);
+}
+const ApiFunction *running_api(lua_State *L) { return lua_touserdata(L, lua_upvalueindex(1)); }
+const char *running(lua_State *L) { return lua_tostring(L, lua_upvalueindex(2)); }
 
-static const ApiFunction *running_api(lua_State *L) { return &API[lua_tointeger(L, lua_upvalueindex(1))]; }
-
-static int bad_argument(lua_State *L, const char *argument, const char *what) {
-    return luaL_error(L, "qge.%s: %s %s", running_api(L)->name, argument, what);
+void check_call(lua_State *L, int given) {
+    const ApiFunction *f = running_api(L);
+    const Script *s = self(L);
+    const char *name = running(L);
+    if (!(f->where & s->where)) {
+        if (f->where == IN_DRAW) luaL_error(L, "%s works only in on_draw", name);
+        if (s->where == IN_DRAW) luaL_error(L, "%s is not allowed in on_draw, which may only draw", name);
+        if (f->where & IN_DRAW) luaL_error(L, "%s works only while the game runs", name);
+        luaL_error(L, "%s works only in on_start, on_stamp and on_tick", name);
+    }
+    if (f->where & IN_ROOM && !s->kinds.has_room) luaL_error(L, "%s: this game has no room. Give main.lua a `scene` or `kinds`", name);
+    if (given >= f->min && given <= f->max) return;
+    if (f->min == f->max) luaL_error(L, "%s takes %d argument%s, got %d", name, f->min, f->min == 1 ? "" : "s", given);
+    luaL_error(L, "%s takes %d %s %d arguments, got %d", name, f->min, f->max == f->min + 1 ? "or" : "to", f->max, given);
 }
 
-static int32_t whole(lua_State *L, int i, const char *argument, int64_t min, int64_t max) {
+int bad_argument(lua_State *L, const char *argument, const char *what) {
+    return luaL_error(L, "%s: %s %s", running(L), argument, what);
+}
+
+const char *type_name(lua_State *L, int i) {
+    if (!lua_islightuserdata(L, i)) return luaL_typename(L, i);
+    return lua_touserdata(L, i) ? "thing" : "room";
+}
+
+int32_t whole(lua_State *L, int i, const char *argument, int64_t min, int64_t max) {
     if (!lua_isinteger(L, i)) {   // 10 / 2 is 5.0. Taking it would hide a mistake until the day the result is 5.5.
-        if (lua_type(L, i) != LUA_TNUMBER) return bad_argument(L, argument, lua_pushfstring(L, "must be a whole number, got a %s", luaL_typename(L, i)));
+        if (lua_type(L, i) != LUA_TNUMBER) return bad_argument(L, argument, lua_pushfstring(L, "must be a whole number, got a %s", type_name(L, i)));
         return bad_argument(L, argument, lua_pushfstring(L, "must be a whole number, got %f: use // or math.floor", lua_tonumber(L, i)));
     }
     lua_Integer n = lua_tointeger(L, i);
@@ -194,13 +172,24 @@ static int32_t whole(lua_State *L, int i, const char *argument, int64_t min, int
     return (int32_t)(uint32_t)(uint64_t)n;   // colours use all 32 bits
 }
 
+double number(lua_State *L, int i, const char *argument, double min, double max) {
+    if (lua_type(L, i) != LUA_TNUMBER) return bad_argument(L, argument, lua_pushfstring(L, "must be a number, got a %s", type_name(L, i)));
+    const double n = lua_tonumber(L, i);
+    if (!(n >= min && n <= max)) {                                 // also not a number
+        char what[96];
+        snprintf(what, sizeof what, "must be from %.9g to %.9g, got %.9g", min, max, n);
+        return bad_argument(L, argument, what);
+    }
+    return n;
+}
+
 static int32_t coordinate(lua_State *L, int i, const char *argument) { return whole(L, i, argument, -SCRIPT_COORD_MAX, SCRIPT_COORD_MAX); }
 static uint32_t colour(lua_State *L, int i) { return (uint32_t)whole(L, i, "color", 0, UINT32_MAX); }
 
 // Numbers count as text, as everywhere in Lua.
-static const char *text_argument(lua_State *L, int i, const char *argument, size_t limit) {
+const char *text_argument(lua_State *L, int i, const char *argument, size_t limit) {
     size_t bytes;
-    if (!lua_isstring(L, i)) { bad_argument(L, argument, lua_pushfstring(L, "must be a text, got a %s", luaL_typename(L, i))); return NULL; }
+    if (!lua_isstring(L, i)) { bad_argument(L, argument, lua_pushfstring(L, "must be a text, got a %s", type_name(L, i))); return NULL; }
     const char *text = lua_tolstring(L, i, &bytes);
     if (bytes > limit) bad_argument(L, argument, lua_pushfstring(L, "is %I bytes long, the limit is %I", (LUAI_UACINT)bytes, (LUAI_UACINT)limit));
     if (memchr(text, 0, bytes)) bad_argument(L, argument, "holds a zero byte");
@@ -211,7 +200,7 @@ static const char *text_argument(lua_State *L, int i, const char *argument, size
 static int refused(lua_State *L) {
     Script *s = self(L);
     const char *why = s->host.why ? s->host.why(s->host.ctx) : NULL;
-    return luaL_error(L, "qge.%s: %s", running_api(L)->name, why && *why ? why : "refused");
+    return luaL_error(L, "%s: %s", running(L), why && *why ? why : "refused");
 }
 
 static int api_add_paper(lua_State *L) {
@@ -288,28 +277,20 @@ static const ApiFunction API[] = {   // api/qge.lua is the contract; script_api_
 };
 enum { API_COUNT = sizeof API / sizeof *API };
 
-const char *script_api_name(uint32_t i) { return i < API_COUNT ? API[i].name : NULL; }
+const char *script_api_name(uint32_t i) {
+    if (i < API_COUNT) return API[i].name;
+    return i - API_COUNT < room_api_count() ? ROOM_API[i - API_COUNT].name : NULL;
+}
 
 static int api_call(lua_State *L) {
-    const ApiFunction *f = running_api(L);
-    unsigned where = self(L)->where;
-    if (!(f->where & where)) {
-        if (f->where == IN_DRAW) return luaL_error(L, "qge.%s works only in on_draw", f->name);
-        if (where == IN_DRAW) return luaL_error(L, "qge.%s is not allowed in on_draw, which may only draw", f->name);
-        return luaL_error(L, "qge.%s works only in on_start, on_stamp and on_tick", f->name);
-    }
-    int given = lua_gettop(L);
-    if (given < f->min || given > f->max) {
-        if (f->min == f->max) return luaL_error(L, "qge.%s takes %d argument%s, got %d", f->name, f->min, f->min == 1 ? "" : "s", given);
-        return luaL_error(L, "qge.%s takes %d or %d arguments, got %d", f->name, f->min, f->max, given);
-    }
-    return f->fn(L);
+    check_call(L, lua_gettop(L));
+    return running_api(L)->fn(L);
 }
 
 // ---- standard functions, made repeatable ----
 static void no_addresses(lua_State *L, int i) {
-    int type = lua_type(L, i);
-    if (type != LUA_TNIL && type != LUA_TBOOLEAN && type != LUA_TNUMBER && type != LUA_TSTRING)
+    int type = lua_type(L, i);        // a thing is a number inside, and says its kind and its id
+    if (type != LUA_TNIL && type != LUA_TBOOLEAN && type != LUA_TNUMBER && type != LUA_TSTRING && type != LUA_TLIGHTUSERDATA)
         luaL_error(L, "cannot turn a %s into text: its address differs on every run", luaL_typename(L, i));
 }
 
@@ -317,6 +298,12 @@ static int safe_tostring(lua_State *L) {
     luaL_checkany(L, 1);
     no_addresses(L, 1);
     luaL_tolstring(L, 1, NULL);
+    return 1;
+}
+
+static int safe_type(lua_State *L) {
+    luaL_checkany(L, 1);
+    lua_pushstring(L, type_name(L, 1));
     return 1;
 }
 
@@ -366,8 +353,14 @@ static int pairs_step(lua_State *L) {   // upvalues: the table, the list of its 
 }
 
 static int safe_pairs(lua_State *L) {   // the same as pairs, always in sorted order
+    uint32_t count, room = 0, id = 0;
+    if (is_thing(L, 1, &room, &id)) {   // its own fields
+        lua_settop(L, 1);
+        if (id && (room != self(L)->room_number || world_index(self(L)->room.world, id) == NO_THING)) return luaL_error(L, "pairs: this thing is gone");
+        if (!push_own(L, id, false)) lua_newtable(L);
+        lua_replace(L, 1);
+    }
     luaL_checktype(L, 1, LUA_TTABLE);
-    uint32_t count;
     const Key *keys = sorted_keys(L, 1, &count);
     if (!keys) return luaL_error(L, "pairs: %s", lua_tostring(L, -1));
     lua_pushvalue(L, 1);
@@ -391,9 +384,11 @@ typedef struct Path { const struct Path *up; const Key *key; } Path;   // on the
 typedef struct {
     uint8_t    *bytes;               // written, or compared with when `compare` is set
     size_t      count, cap;
+    size_t      limit;               // where the part that is being written has to end, for the message
     bool        compare;
-    const char *root;                // "state" or "new_state()"
+    const char *root;                // "state", "new_state()" or "imp 17"
     int         seen;                // stack index of a table with every table written so far
+    const Kinds *kinds;              // of the version this is written for: has it a room?
 } Out;
 
 static size_t path_text(const char *root, const Path *at, char *buf, size_t cap) {
@@ -411,11 +406,11 @@ static void state_error(lua_State *L, const Out *out, const Path *at, const char
 }
 
 static void put(lua_State *L, Out *out, const Path *at, const void *data, size_t bytes) {
-    if (out->cap - out->count < bytes) {
-        _Static_assert(SCRIPT_STATE_CAP == 256 * 1024, "the message below names it");
-        state_error(L, out, at, out->compare ? "was changed by on_draw: change it in on_tick" :
-                                out->cap < SCRIPT_STATE_CAP ? "does not fit into the buffer for the save" :
-                                "does not fit any more: the state is larger than 256 KiB");
+    if (out->cap - out->count < bytes) state_error(L, out, at, out->compare ? "was changed by on_draw: change it in on_tick" : "does not fit into the buffer for the save");
+    if (!out->compare && out->count + bytes > out->limit) {
+        _Static_assert(SCRIPT_STATE_CAP == 256 * 1024 && SCRIPT_FIELDS_CAP == 512 * 1024, "the messages below name them");
+        state_error(L, out, at, out->limit == SCRIPT_STATE_CAP ? "does not fit any more: the state is larger than 256 KiB" :
+                                "does not fit any more: the own fields of all things are larger than 512 KiB");
     }
     if (!out->compare) memcpy(out->bytes + out->count, data, bytes);
     else if (memcmp(out->bytes + out->count, data, bytes) != 0) state_error(L, out, at, "was changed by on_draw: change it in on_tick");
@@ -444,8 +439,15 @@ static void write_value(lua_State *L, Out *out, int value, const Path *at, int d
         put(L, out, at, lua_toboolean(L, value) ? "t" : "f", 1);
         return;
     case LUA_TNUMBER:
-        if (!lua_isinteger(L, value)) state_error(L, out, at, "is not a whole number: use // or math.floor");
-        write_whole(L, out, at, lua_tointeger(L, value));
+        if (lua_isinteger(L, value)) {
+            write_whole(L, out, at, lua_tointeger(L, value));
+        } else {
+            const double n = lua_tonumber(L, value);
+            if (n != n) state_error(L, out, at, "is not a number: 0 / 0, or the root of something below 0");
+            if (isinf(n)) state_error(L, out, at, "is endless: something was divided by 0");
+            put(L, out, at, "n", 1);
+            put(L, out, at, &n, sizeof n);
+        }
         return;
     case LUA_TSTRING: {
         size_t bytes;
@@ -453,14 +455,21 @@ static void write_value(lua_State *L, Out *out, int value, const Path *at, int d
         write_text(L, out, at, text, bytes);
         return;
     }
+    case LUA_TLIGHTUSERDATA: {
+        uint32_t thing[2];           // room and id
+        if (!is_thing(L, value, &thing[0], &thing[1]) || !thing[1]) state_error(L, out, at, "is the room: call qge.room() where you need it");
+        put(L, out, at, "o", 1);
+        put(L, out, at, thing, sizeof thing);
+        return;
+    }
     case LUA_TTABLE: break;
     default: {
         char what[96];
-        snprintf(what, sizeof what, "is a %s: only whole numbers, texts, booleans and tables can be saved", luaL_typename(L, value));
+        snprintf(what, sizeof what, "is a %s: only numbers, texts, booleans, things and tables can be saved", type_name(L, value));
         state_error(L, out, at, what);
     }
     }
-    if (depth >= MAX_DEPTH) state_error(L, out, at, "is nested too deeply");
+    if (depth >= STATE_DEPTH) state_error(L, out, at, "is nested too deeply");
     lua_pushvalue(L, value);
     if (lua_rawget(L, out->seen) != LUA_TNIL) state_error(L, out, at, "is the same table as another one: a table can be stored twice only as a copy");
     lua_pop(L, 1);
@@ -493,12 +502,56 @@ static void write_table(lua_State *L, Out *out, int value) {   // the value on i
     lua_pop(L, 1);
 }
 
-static void write_all(lua_State *L, Out *out, int value) {     // what a save and a commit hold
-    put(L, out, &(Path){NULL, NULL}, &self(L)->random.state, sizeof(uint64_t));
-    write_table(L, out, value);
+// What a save and a commit hold. value: the state. own: the list of own fields.
+//   random generator, in a game with a room: "R", number of the room, name of the next one,
+//   state, in a game with a room: how many things have own fields, then id and table of each, by rising id
+static void write_all(lua_State *L, Out *out, int value, int own) {
+    const Path top = {NULL, NULL};
+    Script *s = self(L);
+    value = lua_absindex(L, value);
+    own = lua_absindex(L, own);
+    out->root = "state";
+    out->limit = SCRIPT_STATE_CAP;
+    put(L, out, &top, &s->random.state, sizeof(uint64_t));
+    if (out->kinds->has_room) {
+        put(L, out, &top, "R", 1);
+        put(L, out, &top, &s->room_number, sizeof s->room_number);
+        write_text(L, out, &top, s->next_scene, strlen(s->next_scene));
+    }
+    lua_newtable(L);
+    out->seen = lua_gettop(L);
+    write_value(L, out, value, &top, 0);
+    if (out->kinds->has_room) {
+        const World *w = s->room.world;
+        uint32_t count = 0;
+        for (uint32_t round = 0; round < 2; round++) {             // count them, then write them
+            out->limit = out->count + SCRIPT_FIELDS_CAP;
+            if (round) put(L, out, &top, &count, sizeof count);
+            for (uint32_t i = 0; i <= w->count; i++) {
+                const uint32_t id = i ? w->ids[i - 1] : 0;         // 0: the room itself
+                bool some = lua_rawgeti(L, own, id) == LUA_TTABLE;
+                if (some) {
+                    lua_pushnil(L);
+                    some = lua_next(L, -2);
+                    if (some) lua_pop(L, 2);
+                }
+                count += some && !round;
+                if (some && round) {
+                    char label[64];
+                    thing_label(s, id, label, sizeof label);
+                    out->root = label;
+                    put(L, out, &top, &id, sizeof id);
+                    write_value(L, out, -1, &top, 0);
+                    out->root = "things";
+                }
+                lua_pop(L, 1);
+            }
+        }
+    }
+    lua_pop(L, 1);
 }
 
-typedef struct { const uint8_t *at, *end; } In;
+typedef struct { const uint8_t *at, *end; uint32_t room, next_id; } In;   // room, next_id: no reference may lead further
 
 static bool take(In *in, void *to, size_t bytes) {
     if ((size_t)(in->end - in->at) < bytes) return false;
@@ -509,12 +562,24 @@ static bool take(In *in, void *to, size_t bytes) {
 
 static bool read_value(lua_State *L, In *in, int depth) {   // pushes one value, or returns false
     char tag;
-    if (depth > MAX_DEPTH || !take(in, &tag, 1) || !lua_checkstack(L, 8)) return false;
+    if (depth > STATE_DEPTH || !take(in, &tag, 1) || !lua_checkstack(L, 8)) return false;
     if (tag == 't' || tag == 'f') { lua_pushboolean(L, tag == 't'); return true; }
     if (tag == 'i') {
         int64_t n;
         if (!take(in, &n, sizeof n)) return false;
         lua_pushinteger(L, n);
+        return true;
+    }
+    if (tag == 'n') {
+        double n;
+        if (!take(in, &n, sizeof n) || !isfinite(n)) return false;
+        lua_pushnumber(L, n);
+        return true;
+    }
+    if (tag == 'o') {
+        uint32_t thing[2];
+        if (!take(in, thing, sizeof thing) || !thing[0] || !thing[1] || thing[0] > in->room || (thing[0] == in->room && thing[1] >= in->next_id)) return false;
+        push_reference(L, thing[0], thing[1]);
         return true;
     }
     uint32_t count;
@@ -533,6 +598,35 @@ static bool read_value(lua_State *L, In *in, int depth) {   // pushes one value,
         if (lua_type(L, -1) != LUA_TSTRING && !lua_isinteger(L, -1)) return false;
         if (!read_value(L, in, depth + 1)) return false;
         lua_rawset(L, -3);
+    }
+    return true;
+}
+
+// Pushes the state and the list of own fields, or returns false. The world is there already.
+static bool read_all(lua_State *L, In *in, uint64_t *random, uint32_t *room, char next_scene[ASSET_NAME]) {
+    const Script *s = self(L);
+    const World *w = s->room.world;
+    char tag;
+    uint32_t count, last = 0;
+    *room = 0;
+    memset(next_scene, 0, ASSET_NAME);
+    if (!take(in, random, sizeof *random)) return false;
+    if (s->kinds.has_room) {
+        if (!take(in, &tag, 1) || tag != 'R' || !take(in, room, sizeof *room) || !take(in, &tag, 1) || tag != 's') return false;
+        if (!take(in, &count, sizeof count) || count >= ASSET_NAME || !take(in, next_scene, count) || strlen(next_scene) != count) return false;
+        in->room = *room;
+        in->next_id = w->next_id;
+    }
+    if (!read_value(L, in, 0)) return false;
+    lua_newtable(L);
+    if (!s->kinds.has_room) return true;
+    if (!take(in, &count, sizeof count) || count > MAX_THINGS + 1) return false;
+    for (uint32_t i = 0; i < count; i++) {
+        uint32_t id;
+        if (!take(in, &id, sizeof id) || (i && id <= last) || (id && world_index(w, id) == NO_THING)) return false;
+        if (!read_value(L, in, 0) || !lua_istable(L, -1)) return false;
+        lua_rawseti(L, -2, id);
+        last = id;
     }
     return true;
 }
@@ -565,13 +659,15 @@ static int on_error(lua_State *L) {
 }
 
 // Every way into Lua goes through here: errors and full memory end the call and nothing else.
-static bool guarded(Script *s, lua_CFunction fn, void *argument) {
+bool script_guarded(Script *s, lua_CFunction fn, void *argument) {
     lua_State *L = s->L;
     int top = lua_gettop(L);
     s->steps = 0;
     s->key_count = 0;
     s->chain_length = 0;
-    s->callback = NULL;
+    s->leaving_count = 0;
+    s->has_input = false;
+    s->callback = s->callback_kind = NULL;
     lua_pushcfunction(L, on_error);
     lua_pushcfunction(L, fn);
     lua_pushlightuserdata(L, argument);
@@ -580,7 +676,7 @@ static bool guarded(Script *s, lua_CFunction fn, void *argument) {
     s->heap.limit = s->heap.bytes;
     if (status == LUA_ERRMEM) {
         char text[96];
-        snprintf(text, sizeof text, "main.lua: %s ran out of memory", s->callback ? s->callback : "the game");
+        snprintf(text, sizeof text, "%s: %s ran out of memory", s->callback_kind ? s->callback_kind : "main.lua", s->callback ? s->callback : "the game");
         set_error(s, text);
     } else if (status != LUA_OK) {
         const char *message = lua_tostring(L, -1);
@@ -636,15 +732,15 @@ static int p_setup(lua_State *L) {
     lua_setfield(L, -2, "format");
     lua_pop(L, 1);
     lua_register(L, "pairs", safe_pairs);
+    lua_register(L, "type", safe_type);
     lua_register(L, "tostring", safe_tostring);
     lua_register(L, "pcall", safe_pcall);
     lua_register(L, "require", require);
 
-    lua_createtable(L, 0, API_COUNT);
-    for (int i = 0; i < API_COUNT; i++) {
-        lua_pushinteger(L, i);
-        lua_pushcclosure(L, api_call, 1);
-        lua_setfield(L, -2, API[i].name);
+    lua_createtable(L, 0, API_COUNT + (int)room_api_count());
+    for (uint32_t i = 0; script_api_name(i); i++) {
+        push_api(L, i < API_COUNT ? &API[i] : &ROOM_API[i - API_COUNT], "qge.", api_call);
+        lua_setfield(L, -2, script_api_name(i));
     }
     lua_setglobal(L, "qge");
     static const char *const locked[] = {"qge", "string", "table", "math", "utf8"};
@@ -662,6 +758,11 @@ static int p_setup(lua_State *L) {
     lua_setmetatable(L, -2);
     lock(L, no_new_global);
     lua_rawseti(L, LUA_REGISTRYINDEX, LUA_RIDX_GLOBALS);
+
+    things_setup(L);
+    input_setup(L);
+    lua_newtable(L);
+    self(L)->own = luaL_ref(L, LUA_REGISTRYINDEX);
     return 0;
 }
 
@@ -674,7 +775,7 @@ void script_seed(Script *s, uint64_t seed) {
 Script *script_create(void *memory, size_t bytes, uint64_t seed, const ScriptHost *host) {
     enum { ALIGN = 64 };
     size_t skip = (size_t)(-(uintptr_t)memory & (ALIGN - 1)), head = (sizeof(Script) + ALIGN - 1) / ALIGN * ALIGN;
-    size_t fixed = skip + head + MAX_KEYS * sizeof(Key) + 2 * (size_t)SCRIPT_STATE_CAP;
+    size_t fixed = skip + head + MAX_KEYS * sizeof(Key) + 2 * (size_t)SCRIPT_SAVE_CAP;
     if (!memory || bytes < fixed + HEAP_RESERVE + 1024 * 1024) return NULL;
     uint8_t *at = (uint8_t *)memory + skip;
     Script *s = (Script *)at;
@@ -682,14 +783,14 @@ Script *script_create(void *memory, size_t bytes, uint64_t seed, const ScriptHos
     s->host = *host;
     s->keys = (Key *)(at += head);
     s->commit = at += MAX_KEYS * sizeof(Key);
-    s->work = at += SCRIPT_STATE_CAP;
-    heap_init(&s->heap, at + SCRIPT_STATE_CAP, bytes - fixed);
-    s->game = s->results = s->fields = s->state = LUA_NOREF;
+    s->work = at += SCRIPT_SAVE_CAP;
+    heap_init(&s->heap, at + SCRIPT_SAVE_CAP, bytes - fixed);
+    s->game = s->results = s->fields = s->state = s->own = s->kinds.table = LUA_NOREF;
     script_seed(s, seed);
     s->L = lua_newstate(lua_memory, s, LUA_SEED);
     if (!s->L) return NULL;
     *(Script **)lua_getextraspace(s->L) = s;
-    bool ok = guarded(s, p_setup, NULL);
+    bool ok = script_guarded(s, p_setup, NULL);
     assert(ok && "the memory was checked above");
     (void)ok;
     lua_sethook(s->L, on_steps, LUA_MASKCOUNT, STEP_CHUNK);
@@ -701,6 +802,14 @@ void script_destroy(Script *s) {
     heap_release(&s->heap);
 }
 
+void script_use_room(Script *s, const ScriptRoom *room) {
+    assert(s->game == LUA_NOREF && room->world && room->work && room->kinds[0] && room->kinds[1]);
+    s->room = *room;
+    s->kinds.gives = room->kinds[0];
+}
+bool script_has_room(const Script *s) { return s->kinds.has_room; }
+uint32_t script_room(const Script *s) { return s->room_number; }
+
 const char *script_error(const Script *s) { return s->error; }
 size_t script_memory_peak(const Script *s) { return s->heap.peak; }
 
@@ -709,13 +818,14 @@ static int p_write(lua_State *L) {
     Script *s = self(L);
     if (s->state == LUA_NOREF) return luaL_error(L, "no game has been started");
     lua_rawgeti(L, LUA_REGISTRYINDEX, s->state);
-    write_all(L, lua_touserdata(L, 1), -1);
+    lua_rawgeti(L, LUA_REGISTRYINDEX, s->own);
+    write_all(L, lua_touserdata(L, 1), -2, -1);
     return 0;
 }
 
 static bool write_live(Script *s, uint8_t *to, size_t cap, size_t *bytes) {
-    Out out = {.bytes = to, .cap = cap, .root = "state"};
-    if (!guarded(s, p_write, &out)) return false;
+    Out out = {.bytes = to, .cap = cap, .kinds = &s->kinds};
+    if (!script_guarded(s, p_write, &out)) return false;
     *bytes = out.count;
     return true;
 }
@@ -730,7 +840,7 @@ static void work_is_commit(Script *s, size_t bytes) {
 
 bool script_commit(Script *s) {
     size_t bytes;
-    if (!write_live(s, s->work, SCRIPT_STATE_CAP, &bytes)) return false;
+    if (!write_live(s, s->work, SCRIPT_SAVE_CAP, &bytes)) return false;
     work_is_commit(s, bytes);
     return true;
 }
@@ -752,7 +862,7 @@ void script_hash(Script *s, uint64_t *random, uint64_t *state) {
         char kept[sizeof s->error];
         memcpy(kept, s->error, sizeof kept);
         bytes = s->work;
-        if (!write_live(s, s->work, SCRIPT_STATE_CAP, &count)) count = 0;
+        if (!write_live(s, s->work, SCRIPT_SAVE_CAP, &count)) count = 0;
         memcpy(s->error, kept, sizeof kept);
     }
     *random = hash_bytes(HASH_START, &s->random.state, sizeof s->random.state);
@@ -761,18 +871,20 @@ void script_hash(Script *s, uint64_t *random, uint64_t *state) {
 
 static int p_replace_state(lua_State *L) {
     Script *s = self(L);
-    In *in = lua_touserdata(L, 1);
     drop_ref(L, &s->state);   // first, so there is room for the old one
-    bool ok = take(in, &s->random.state, sizeof s->random.state) && read_value(L, in, 0);
+    drop_ref(L, &s->own);
+    bool ok = read_all(L, lua_touserdata(L, 1), &s->random.state, &s->room_number, s->next_scene);
     assert(ok && "these bytes were written by this file");
-    if (ok) s->state = luaL_ref(L, LUA_REGISTRYINDEX);
+    if (!ok) return 0;
+    s->own = luaL_ref(L, LUA_REGISTRYINDEX);
+    s->state = luaL_ref(L, LUA_REGISTRYINDEX);
     return 0;
 }
 
 static void replace_state(Script *s, const uint8_t *bytes, size_t count) {   // keeps script_error
     char kept[sizeof s->error];
     memcpy(kept, s->error, sizeof kept);
-    guarded(s, p_replace_state, &(In){bytes, bytes + count});
+    script_guarded(s, p_replace_state, &(In){.at = bytes, .end = bytes + count});
     memcpy(s->error, kept, sizeof kept);
 }
 
@@ -783,30 +895,55 @@ void script_rollback(Script *s) {
     } else {
         drop_ref(s->L, &s->state);
         s->random.state = s->first_random;
+        s->room_number = 0;          // what is left of the own fields goes with the next start
+        s->next_scene[0] = 0;
     }
+}
+
+static int p_write_these(lua_State *L) {
+    write_all(L, lua_touserdata(L, 3), 1, 2);
+    return 0;
 }
 
 static int p_restore(lua_State *L) {
     Script *s = self(L);
     In *in = lua_touserdata(L, 1);
     const uint8_t *start = in->at;
-    size_t count = (size_t)(in->end - in->at);
+    const size_t count = (size_t)(in->end - in->at);
+    const uint64_t old_random = s->random.state;
+    const uint32_t old_room = s->room_number;
+    char old_scene[ASSET_NAME];
+    memcpy(old_scene, s->next_scene, sizeof old_scene);
     uint64_t random;
-    Out check = {.bytes = s->work, .cap = SCRIPT_STATE_CAP, .root = "state"};
-    if (!take(in, &random, sizeof random) || !read_value(L, in, 0) || !lua_istable(L, -1) || in->at != in->end) return luaL_error(L, "save data is damaged");
-    put(L, &check, &(Path){NULL, NULL}, &random, sizeof random);
-    write_table(L, &check, -1);   // keys twice or out of order: only what script_save writes is accepted
-    if (check.count != count || memcmp(start, s->work, count) != 0) return luaL_error(L, "save data is damaged");
-    int state = luaL_ref(L, LUA_REGISTRYINDEX);
-    drop_ref(L, &s->state);
-    s->state = state;
+    uint32_t room;
+    char next_scene[ASSET_NAME];
+    if (!read_all(L, in, &random, &room, next_scene) || !lua_istable(L, -2) || in->at != in->end) return luaL_error(L, "save data is damaged");
+    // Keys twice or out of order, a number that no list has: only what script_save writes is accepted.
     s->random.state = random;
+    s->room_number = room;
+    memcpy(s->next_scene, next_scene, sizeof next_scene);
+    Out check = {.bytes = s->work, .cap = SCRIPT_SAVE_CAP, .kinds = &s->kinds};
+    lua_pushcfunction(L, p_write_these);
+    lua_pushvalue(L, -3);
+    lua_pushvalue(L, -3);
+    lua_pushlightuserdata(L, &check);
+    const bool same = lua_pcall(L, 3, 0, 0) == LUA_OK && check.count == count && memcmp(start, s->work, count) == 0;
+    if (!same) {
+        s->random.state = old_random;
+        s->room_number = old_room;
+        memcpy(s->next_scene, old_scene, sizeof old_scene);
+        return luaL_error(L, "save data is damaged");
+    }
+    drop_ref(L, &s->state);
+    drop_ref(L, &s->own);
+    s->own = luaL_ref(L, LUA_REGISTRYINDEX);
+    s->state = luaL_ref(L, LUA_REGISTRYINDEX);
     return 0;
 }
 
 bool script_restore(Script *s, const void *src, size_t len) {
-    In in = {src, (const uint8_t *)src + len};
-    if (!guarded(s, p_restore, &in)) return false;
+    In in = {.at = src, .end = (const uint8_t *)src + len};
+    if (!script_guarded(s, p_restore, &in)) return false;
     work_is_commit(s, len);
     return true;
 }
@@ -907,7 +1044,7 @@ static int p_check(lua_State *L) {
     compile(L, lua_touserdata(L, 1));
     return 0;
 }
-bool script_check(Script *s, const ScriptFile *file) { return guarded(s, p_check, (void *)(uintptr_t)file); }
+bool script_check(Script *s, const ScriptFile *file) { return script_guarded(s, p_check, (void *)(uintptr_t)file); }
 
 typedef struct { char *dst; size_t cap, used; } Lines;
 static void describe(lua_State *L, Lines *l, int value, const Key *key, int depth) {
@@ -926,7 +1063,7 @@ static void describe(lua_State *L, Lines *l, int value, const Key *key, int dept
     int n = snprintf(l->dst + l->used, l->cap - l->used, "%d\t%s\t%s\n", depth, name, text);
     if (n < 0 || (size_t)n >= l->cap - l->used) { l->dst[l->used] = 0; l->cap = l->used; return; }   // full: nothing after this fits either
     l->used += (size_t)n;
-    if (!table || depth >= MAX_DEPTH) return;
+    if (!table || depth >= STATE_DEPTH) return;
     luaL_checkstack(L, 8, "state");
     uint32_t count;
     const Key *keys = sorted_keys(L, value, &count);
@@ -944,6 +1081,16 @@ static int p_describe(lua_State *L) {
     if (s->state == LUA_NOREF) return 0;
     lua_rawgeti(L, LUA_REGISTRYINDEX, s->state);
     describe(L, lua_touserdata(L, 1), -1, &(Key){.is_text = true, .text = "state", .bytes = 5}, 0);
+    if (!s->kinds.has_room) return 0;
+    lua_newtable(L);                                               // only for its line
+    describe(L, lua_touserdata(L, 1), -1, &(Key){.is_text = true, .text = "things", .bytes = 6}, 0);
+    for (uint32_t id = 0, more = 1; more; id = more = world_next(s->room.world, id)) {
+        char label[64];
+        if (!push_own(L, id, false)) continue;
+        thing_label(s, id, label, sizeof label);
+        describe(L, lua_touserdata(L, 1), -1, &(Key){.is_text = true, .text = label, .bytes = strlen(label)}, 1);
+        lua_pop(L, 1);
+    }
     return 0;
 }
 size_t script_describe(Script *s, char *dst, size_t cap) {
@@ -952,7 +1099,7 @@ size_t script_describe(Script *s, char *dst, size_t cap) {
     if (!cap) return 0;
     dst[0] = 0;
     memcpy(kept, s->error, sizeof kept);
-    guarded(s, p_describe, &l);
+    script_guarded(s, p_describe, &l);
     memcpy(s->error, kept, sizeof kept);
     return l.used;
 }
@@ -980,6 +1127,16 @@ static void add_new_fields(lua_State *L, int defaults, const Key *keys, uint32_t
         lua_settop(L, old_fields);
     }
     lua_settop(L, state - 1);
+}
+
+static void push_new_state(lua_State *L, int game) {
+    if (lua_getfield(L, game, "new_state") == LUA_TNIL) {          // only a game with a room may leave it out
+        lua_newtable(L);
+        lua_replace(L, -2);
+        return;
+    }
+    lua_call(L, 0, 1);
+    if (!lua_istable(L, -1)) luaL_error(L, "main.lua: new_state must return a table");
 }
 
 static int p_load(lua_State *L) {
@@ -1011,21 +1168,23 @@ static int p_load(lua_State *L) {
         lua_pop(L, 1);
     }
     if (!lua_istable(L, game)) return luaL_error(L, "main.lua must return a table");
+    kinds_read(L, game, &load->kinds);
+    const bool has_room = load->kinds.has_room;                    // then a game says only what it needs
     static const char *const functions[] = {"new_state", "on_start", "on_tick", "on_stamp", "on_draw"};
     for (size_t i = 0; i < sizeof functions / sizeof *functions; i++) {
-        if (lua_getfield(L, game, functions[i]) != LUA_TFUNCTION) return luaL_error(L, "main.lua: function %s is missing", functions[i]);
+        const int type = lua_getfield(L, game, functions[i]);
+        if (type != LUA_TFUNCTION && !(has_room && type == LUA_TNIL))
+            return luaL_error(L, type == LUA_TNIL ? "main.lua: function %s is missing" : "main.lua: %s must be a function", functions[i]);
         lua_pop(L, 1);
     }
-    lua_getfield(L, game, "docs");
+    if (lua_getfield(L, game, "docs") == LUA_TNIL && has_room) lua_newtable(L), lua_replace(L, -2);
     docs_read(L, -1, "main.lua", &s->docs);
     lua_pop(L, 1);
 
     s->where = IN_NEW_STATE;
-    lua_getfield(L, game, "new_state");
-    lua_call(L, 0, 1);
+    push_new_state(L, game);
     int defaults = lua_gettop(L);
-    if (!lua_istable(L, defaults)) return luaL_error(L, "main.lua: new_state must return a table");
-    Out check = {.bytes = s->work, .cap = SCRIPT_STATE_CAP, .root = "new_state()"};
+    Out check = {.bytes = s->work, .cap = SCRIPT_SAVE_CAP, .limit = SCRIPT_STATE_CAP, .root = "new_state()", .kinds = &load->kinds};
     write_table(L, &check, defaults);
     const Key *keys = sorted_keys(L, defaults, &count);
     assert(keys && "write_table has seen them all");
@@ -1033,10 +1192,11 @@ static int p_load(lua_State *L) {
         load->merged = true;
         add_new_fields(L, defaults, keys, count);
         lua_rawgeti(L, LUA_REGISTRYINDEX, s->state);
-        Out out = {.bytes = s->work, .cap = SCRIPT_STATE_CAP, .root = "state"};
-        write_all(L, &out, -1);
+        lua_rawgeti(L, LUA_REGISTRYINDEX, s->own);
+        Out out = {.bytes = s->work, .cap = SCRIPT_SAVE_CAP, .kinds = &load->kinds};
+        write_all(L, &out, -2, -1);
         load->commit_bytes = out.count;
-        lua_pop(L, 1);
+        lua_pop(L, 2);
     }
     lua_createtable(L, 0, (int)count);
     for (uint32_t i = 0; i < count; i++) {
@@ -1053,9 +1213,10 @@ static int p_load(lua_State *L) {
 bool script_load(Script *s, const ScriptFile *files, uint32_t count, DocSet *docs) {
     if (s->state != LUA_NOREF && s->dirty && !script_commit(s)) return false;   // a failed load returns to here
     Load load = {.files = files, .count = count, .game = LUA_NOREF, .results = LUA_NOREF, .chunks = LUA_NOREF, .fields = LUA_NOREF};
+    load.kinds = (Kinds){.gives = s->room.kinds[s->kinds.gives == s->room.kinds[0]], .table = LUA_NOREF};
     uint64_t random = s->random.state;   // new_state() may use it, and a reload may not change it
     s->load = &load;
-    bool ok = guarded(s, p_load, &load);
+    bool ok = script_guarded(s, p_load, &load);
     s->load = NULL;
     s->random.state = random;
     drop_ref(s->L, &load.chunks);
@@ -1063,6 +1224,7 @@ bool script_load(Script *s, const ScriptFile *files, uint32_t count, DocSet *doc
         drop_ref(s->L, &load.game);
         drop_ref(s->L, &load.results);
         drop_ref(s->L, &load.fields);
+        drop_ref(s->L, &load.kinds.table);
         if (load.merged) script_rollback(s);
         return false;
     }
@@ -1072,22 +1234,37 @@ bool script_load(Script *s, const ScriptFile *files, uint32_t count, DocSet *doc
     s->game = load.game;
     s->results = load.results;
     s->fields = load.fields;
+    Kinds old = s->kinds;
+    s->kinds = load.kinds;
+    kinds_changed(s, &old);
+    drop_ref(s->L, &old.table);
     if (load.merged) work_is_commit(s, load.commit_bytes);
     if (docs) docs_copy(docs, &s->docs);
     return true;
 }
 
 // ---- running the game ----
-static void push_callback(lua_State *L, const char *name) {   // pushes the function and the state
+void begin_callback(Script *s, const char *name, const char *kind) {
+    s->callback = name;
+    s->callback_kind = kind;
+    s->steps = 0;                                                  // each one has its own limit
+    s->where = IN_RULES;
+    s->heap.limit = s->heap.bytes - HEAP_RESERVE;
+}
+
+void push_state(lua_State *L) { lua_rawgeti(L, LUA_REGISTRYINDEX, self(L)->state); }
+
+static bool push_callback(lua_State *L, const char *name) {   // pushes the function and the state, or returns false when the game has none
     Script *s = self(L);
     if (s->game == LUA_NOREF) luaL_error(L, "no script is loaded");
     if (s->state == LUA_NOREF) luaL_error(L, "no game has been started");
-    s->callback = name;
-    s->heap.limit = s->heap.bytes - HEAP_RESERVE;
+    begin_callback(s, name, NULL);
     lua_rawgeti(L, LUA_REGISTRYINDEX, s->game);
-    lua_getfield(L, -1, name);
+    const bool there = lua_getfield(L, -1, name) == LUA_TFUNCTION;
     lua_remove(L, -2);
-    lua_rawgeti(L, LUA_REGISTRYINDEX, s->state);
+    if (!there) return false;
+    push_state(L);
+    return true;
 }
 
 static int p_start(lua_State *L) {
@@ -1096,21 +1273,20 @@ static int p_start(lua_State *L) {
     s->callback = "new_state";
     s->where = IN_NEW_STATE;
     lua_rawgeti(L, LUA_REGISTRYINDEX, s->game);
-    lua_getfield(L, -1, "new_state");
-    lua_call(L, 0, 1);
-    if (!lua_istable(L, -1)) return luaL_error(L, "main.lua: new_state must return a table");
+    push_new_state(L, lua_gettop(L));
     int state = luaL_ref(L, LUA_REGISTRYINDEX);
     drop_ref(L, &s->state);
     s->state = state;
-    s->where = IN_RULES;
-    push_callback(L, "on_start");
-    lua_call(L, 1, 0);
+    s->room_number = 0;
+    s->next_scene[0] = 0;
+    if (s->kinds.has_room) enter_room(L, s->kinds.scene);          // so that on_start finds its things
+    if (push_callback(L, "on_start")) lua_call(L, 1, 0);
     return 0;
 }
 
 bool script_start(Script *s) {
     s->dirty = true;
-    return guarded(s, p_start, NULL) && script_commit(s);
+    return script_guarded(s, p_start, NULL) && script_commit(s);
 }
 
 static void set_number(lua_State *L, const char *key, lua_Integer n) {
@@ -1119,14 +1295,8 @@ static void set_number(lua_State *L, const char *key, lua_Integer n) {
 }
 
 static int p_tick(lua_State *L) {
-    const ScriptInput *in = lua_touserdata(L, 1);
-    push_callback(L, "on_tick");
-    lua_createtable(L, 0, 3);
-    set_number(L, "x", in->x);
-    set_number(L, "y", in->y);
-    lua_pushboolean(L, in->pressed);
-    lua_setfield(L, -2, "pressed");
-    self(L)->where = IN_RULES;
+    if (!push_callback(L, "on_tick")) return 0;
+    push_input(L, lua_touserdata(L, 1));
     lua_call(L, 2, 0);
     return 0;
 }
@@ -1134,12 +1304,12 @@ static int p_tick(lua_State *L) {
 bool script_tick(Script *s, const ScriptInput *in) {
     ScriptInput copy = *in;
     s->dirty = true;
-    return guarded(s, p_tick, &copy);
+    return script_guarded(s, p_tick, &copy);
 }
 
 static int p_stamp(lua_State *L) {
     const ScriptStamp *stamp = lua_touserdata(L, 1);
-    push_callback(L, "on_stamp");
+    if (!push_callback(L, "on_stamp")) return 0;
     lua_createtable(L, 0, 7);
     lua_pushstring(L, stamp->art);
     lua_setfield(L, -2, "art");
@@ -1153,7 +1323,6 @@ static int p_stamp(lua_State *L) {
     }
     set_number(L, "x", stamp->x);
     set_number(L, "y", stamp->y);
-    self(L)->where = IN_RULES;
     lua_call(L, 2, 0);
     return 0;
 }
@@ -1162,11 +1331,11 @@ bool script_stamp(Script *s, const ScriptStamp *stamp) {
     assert(stamp->art && stamp->doc);
     ScriptStamp copy = *stamp;
     s->dirty = true;
-    return guarded(s, p_stamp, &copy);
+    return script_guarded(s, p_stamp, &copy);
 }
 
 static int p_draw(lua_State *L) {
-    push_callback(L, "on_draw");
+    if (!push_callback(L, "on_draw")) return 0;
     self(L)->where = IN_DRAW;
     lua_call(L, 1, 0);
     return 0;
@@ -1176,11 +1345,11 @@ bool script_draw(Script *s) {
     const uint8_t *before = s->commit;
     size_t bytes = s->commit_bytes;
     if (s->dirty || bytes == 0) {
-        if (!write_live(s, s->work, SCRIPT_STATE_CAP, &bytes)) return false;
+        if (!write_live(s, s->work, SCRIPT_SAVE_CAP, &bytes)) return false;
         before = s->work;
     }
-    Out same = {.bytes = (uint8_t *)before, .cap = bytes, .compare = true, .root = "state"};
-    if (guarded(s, p_draw, NULL) && guarded(s, p_write, &same)) {
+    Out same = {.bytes = (uint8_t *)before, .cap = bytes, .compare = true, .kinds = &s->kinds};
+    if (script_guarded(s, p_draw, NULL) && script_guarded(s, p_write, &same)) {
         if (same.count == bytes) return true;
         set_error(s, "state was changed by on_draw: change it in on_tick");
     }

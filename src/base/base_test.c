@@ -283,6 +283,7 @@ TEST(base_text_lines) {
     CHECK(n[0] == 0 && n[1] == -1.5f && n[2] == 0.002f && !text_number(&v, l.value + l.value_bytes, &n[0]));
     CHECK(text_line(&at, end, &l) && !l.key && l.number == 6);
     CHECK(text_line(&at, end, &l) && text_is(l.key, l.key_bytes, "empty") && l.value_bytes == 0);
+    CHECK(text_is(NULL, 0, "") && !text_is(NULL, 0, "a") && !text_is("a", 1, ""));
     CHECK(text_line(&at, end, &l) && l.section);
     CHECK(text_line(&at, end, &l) && !l.key);
     CHECK(!text_line(&at, end, &l));

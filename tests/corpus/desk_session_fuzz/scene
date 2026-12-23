@@ -1,0 +1,16 @@
+qge scene 1
+[thing]
+kind = imp
+at = 1 0 2
+hp = 5
+angry = yes
+[thing]
+kind = imp
+name = Zoe
+word = hello
+[thing]
+at = 4 0 0
+shape = box
+size = 1 1 8
+solid = yes
+fixed = yes
