@@ -24,10 +24,16 @@ uint64_t sim_hash(const SimRules *rules) {
 
 // ---- input ----
 void input_add(InputQueue *q, const InputFrame *polled) {
-    q->held_buttons = input_buttons(polled->buttons, 0);
+    uint16_t buttons = input_buttons(polled->buttons, 0);
+    q->cursor_x = polled->cursor_x;
+    q->cursor_y = polled->cursor_y;
+    if (!q->clicked) {
+        q->next.cursor_x = polled->cursor_x;
+        q->next.cursor_y = polled->cursor_y;
+        q->clicked = buttons != q->held_buttons;
+    }
+    q->held_buttons = buttons;
     q->held_keys = polled->keys;
-    q->next.cursor_x = polled->cursor_x;
-    q->next.cursor_y = polled->cursor_y;
     q->next.buttons = input_buttons((uint32_t)q->next.buttons | polled->buttons, input_wheel(&q->next) + input_wheel(polled));
     q->next.keys |= polled->keys;
     if (!q->next.text) q->next.text = polled->text;
@@ -36,6 +42,9 @@ void input_add(InputQueue *q, const InputFrame *polled) {
 InputFrame input_take(InputQueue *q, uint32_t tick) {
     InputFrame out = q->next;
     out.tick = tick;
+    q->next.cursor_x = q->cursor_x;
+    q->next.cursor_y = q->cursor_y;
+    q->clicked = false;
     q->next.buttons = q->held_buttons;
     q->next.keys = q->held_keys;
     q->next.text = 0;

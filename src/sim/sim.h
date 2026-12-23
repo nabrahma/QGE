@@ -24,8 +24,14 @@ static inline uint16_t input_buttons(uint32_t held, int wheel) {
 
 // Frames and ticks do not line up: a 144 Hz screen draws frames that run no tick, a slow one runs several in one.
 // input_add takes every frame's input, input_take gives one tick's. A click or key seen between two ticks is held
-// for one tick, wheel steps add up and count once. Zero the queue to start.
-typedef struct { InputFrame next; uint16_t held_buttons, held_keys; } InputQueue;
+// for one tick, wheel steps add up and count once. A tick with a click in it gets the cursor of the click, however far
+// the mouse has moved on since. Zero the queue to start.
+typedef struct {
+    InputFrame next;
+    uint16_t   held_buttons, held_keys;
+    int16_t    cursor_x, cursor_y;                             // the newest
+    bool       clicked;                                        // next.cursor_x and cursor_y stay where a button changed
+} InputQueue;
 void       input_add(InputQueue *q, const InputFrame *polled);
 InputFrame input_take(InputQueue *q, uint32_t tick);
 

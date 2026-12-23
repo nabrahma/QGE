@@ -417,14 +417,14 @@ TEST(sim_input_survives_frames_without_ticks) {
     input_add(&q, &idle);
     InputFrame in = input_take(&q, 7);
     CHECK_EQ(in.tick, 7);
-    CHECK_EQ(in.cursor_x, 200);
-    CHECK_EQ(in.cursor_y, 60);
+    CHECK_EQ(in.cursor_x, 100);                                 // where the click was, not where the mouse is by now
+    CHECK_EQ(in.cursor_y, 50);
     CHECK_EQ(in.buttons & 0xFF, BUTTON_LEFT);
     CHECK_EQ(input_wheel(&in), -3);
     CHECK_EQ(in.keys, KEY_LENS);
     CHECK_EQ(in.text, 'x');
     in = input_take(&q, 8);                                     // released, and nothing counts twice
-    CHECK(in.buttons == 0 && in.keys == 0 && in.text == 0 && in.cursor_x == 200);
+    CHECK(in.buttons == 0 && in.keys == 0 && in.text == 0 && in.cursor_x == 200 && in.cursor_y == 60);
 
     input_add(&q, &click);                                      // one slow frame, three ticks: held in all of them
     for (uint32_t tick = 9; tick < 12; tick++) {
@@ -433,6 +433,16 @@ TEST(sim_input_survives_frames_without_ticks) {
         CHECK_EQ(input_wheel(&in), tick == 9 ? 2 : 0);
         CHECK_EQ(in.text, tick == 9 ? 'x' : 0);
     }
+    InputFrame dragged = {.cursor_x = 300, .cursor_y = 70, .buttons = BUTTON_LEFT}, dropped = {.cursor_x = 310, .cursor_y = 71};
+    input_add(&q, &dragged);                                    // a held button does not hold the cursor back
+    CHECK_EQ(input_take(&q, 12).cursor_x, 300);
+    input_add(&q, &dropped);                                    // let go here, then the mouse goes on
+    input_add(&q, &idle);
+    in = input_take(&q, 12);
+    CHECK(in.buttons == BUTTON_LEFT && in.cursor_x == 310 && in.cursor_y == 71);
+    in = input_take(&q, 12);
+    CHECK(in.buttons == 0 && in.cursor_x == 200);
+
     for (int i = 0; i < 100; i++) input_add(&q, &click);
     in = input_take(&q, 12);
     CHECK_EQ(input_wheel(&in), 127);                            // the most one tick can hold
