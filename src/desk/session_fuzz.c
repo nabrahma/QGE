@@ -1,7 +1,6 @@
 // Any bytes may arrive as a saved game with a room, or as a scene that a game with rules enters. First byte: which one.
 // What a session takes must save back to the same bytes, the game must survive it, and a refusal must change nothing.
 #include "desk/desk.h"
-#include <stdio.h>
 #include <string.h>
 
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size);
@@ -30,7 +29,7 @@ static const char START[] = "qge scene 1\n[thing]\nkind = imp\nat = 1 0 2\nhp = 
 
 static void expect(bool ok, const char *what) {
     if (ok) return;
-    fprintf(stderr, "not true: %s\n", what);
+    plat_log(what);
     __builtin_trap();
 }
 
