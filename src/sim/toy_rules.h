@@ -111,7 +111,9 @@ static inline int32_t toy_clamp(int32_t v, int32_t high) { return v < 0 ? 0 : v 
 static inline bool toy_step(void *state, const InputFrame *in) {
     Toy *t = state;
     t->tick++;
-    t->typed = t->typed * 31 + in->text;
+    uint32_t sticks;
+    memcpy(&sticks, &in->move_x, sizeof sticks);
+    t->typed = t->typed * 31 + sticks;
     if (!(in->buttons & BUTTON_LEFT)) t->held = 0;
     for (int i = TOY_PAPERS - 1; i >= 0 && !t->held && (in->buttons & BUTTON_LEFT); i--) {   // the topmost one in reach
         ToyPaper p = t->papers[i];

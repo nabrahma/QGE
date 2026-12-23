@@ -249,6 +249,7 @@ typedef struct {
     bool     flat;                        // no perspective: the picture is as high as `angle` shows at `distance`
     uint32_t flash;                       // 0xRRGGBBAA over everything
 } WorldView;
+uint32_t  world_followed(const World *w);  // whom the camera goes with: an id, 0 = nobody
 Place     world_place(const World *w, uint32_t index, float alpha);
 WorldView world_view(const World *w, float alpha);
 int32_t   thing_frame(const Thing *t, float turn, float camera_turn);   // the picture in its sheet, from 0, left to right, then down; turn: from its Place

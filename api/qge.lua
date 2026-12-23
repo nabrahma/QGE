@@ -167,9 +167,9 @@ function qge.sqrt(n) end
 ---@field x integer cursor
 ---@field y integer cursor
 ---@field pressed boolean left button went down on this tick. For desk games; in a room ask input:pressed("attack")
----@field move_x number where the player wants to go, from the keys or the left stick. Only in a room. Together with move_z one long at most, and turned with the camera
+---@field move_x number where the player wants to go: W A S D, the arrows or the left stick. Only in a room. Together with move_z one long at most, and turned with the camera
 ---@field move_z number see move_x
----@field aim_x number the point on the ground under the cursor, or 5 metres ahead in the direction of the right stick. Only in a room
+---@field aim_x number the point on the ground under the cursor. On a gamepad 5 metres from the one the camera follows, where the right stick points, else where he goes or looks. Only in a room
 ---@field aim_z number see aim_x
 local input = {}
 

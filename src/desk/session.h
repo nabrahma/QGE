@@ -10,6 +10,15 @@ typedef struct {                        // one qge.draw_text or qge.draw_rect; t
     uint32_t color;
 } DrawCommand;
 
+typedef struct {                        // the actions of a room, ACTION_... bits. Four bytes of every save
+    uint8_t held;                       // in the last tick
+    uint8_t went_down, went_up;         // since the kinds ran last: more than one tick when the room is frozen
+    uint8_t zero;
+} Actions;
+void room_input(const World *w, const InputFrame *in, Actions *a, ScriptInput *out);        // actions.c; for on_tick of main.lua
+void room_input_for_kinds(Actions *a, bool frozen, ScriptInput *in);                        // then the same for the kinds
+bool actions_ok(const Actions *a);      // read from a file
+
 struct Session {
     DeskState   desk;
     DeskState   good;                   // before the running tick, for undo
@@ -35,6 +44,7 @@ struct Session {
     bool        has_room;
     World       world, good_world;      // good_world: before the running tick
     World       kinds[2];               // for the script
+    Actions     actions, good_actions;  // good_actions: before the running tick
     WorldWork  *work;
     struct { char name[ASSET_NAME]; uint32_t at, bytes; } scenes[SESSION_SCENES];     // texts in scene_text, one behind the other
     uint32_t    scene_count, scene_bytes;
