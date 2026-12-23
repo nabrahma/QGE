@@ -20,3 +20,5 @@ Decisions of v0.1: PRD section 2 and `modules/v0.1-notes.md`.
 **8. Knowledge lives in the repository** (2026-12-23). The chat gets compacted and agents start empty. `STATUS.md` is read first, work orders hold the details, only proved features count. After Anthropic's notes on [long-running agents](https://www.anthropic.com/engineering/effective-harnesses-for-long-running-agents), [a team of agents building a compiler](https://www.anthropic.com/engineering/building-c-compiler) and [context](https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents).
 
 **9. cgltf, JetBrains Mono and Lucide** (2026-12-23). A glTF reader, a code font and icons are solved problems with permissive licences. The director allowed good existing parts.
+
+**10. We learn from other games, not from their files** (2026-12-23). Talks, papers, interviews, wikis, published source and playing are fine. Extracted, leaked or copied files of commercial games are not a source, not even for one number: QGE's games are sold, and everything in them has to be ours. Researchers leave such finds out and say that they did.

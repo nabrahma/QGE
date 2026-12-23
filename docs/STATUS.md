@@ -6,10 +6,12 @@
 
 | Order | Who | Branch | State |
 |---|---|---|---|
-| [001 editor window](work/001-editor-window.md) | tools-programmer | its worktree | started |
-| [002 draw3d](work/002-draw3d.md) | graphics-programmer | its worktree | started |
-| [003 world](work/003-world.md) | engine-programmer | its worktree | started |
-| [004 one file, import](work/004-one-file.md) | pipeline-programmer | its worktree | started |
+| [001 editor window](work/001-editor-window.md) | tools-programmer | `worktree-agent-a0923f3265ecfebad`, 771677a | built, 168 tests; in review (code, look, breaking it) |
+| [002 draw3d](work/002-draw3d.md) | graphics-programmer | `worktree-agent-a865619c79dae4067` | started |
+| [003 world](work/003-world.md) | engine-programmer | `worktree-agent-a95497c7b9fb98e35` | started |
+| [004 one file, import](work/004-one-file.md) | pipeline-programmer | `worktree-agent-af659e2677ab3d026, CI on 004-one-file` | started |
+
+Worktrees are in `.claude/worktrees/`, the technical director's own is `agent-a79394d0990ed5ac5`. Research for the next steps is done: [combat feel](research/combat-feel.md) for order 010, [agent-made games](research/agent-made-games.md) for [order 009](work/009-agent-commands.md), which is written.
 
 ## Next
 
