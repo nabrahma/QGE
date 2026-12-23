@@ -20,7 +20,7 @@ jobs:
       - run: ./check rules
 
   windows:
-    runs-on: windows-2025   # Visual Studio 2022. The library that windows-latest has now refuses the clang 20 next to it
+    runs-on: windows-2022   # Visual Studio 2022. The C++ library on the newer images refuses the clang 20 next to it
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
