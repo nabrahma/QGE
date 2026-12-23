@@ -4,10 +4,10 @@
 #include <string.h>
 
 #define STEP_LENGTH 0.1f                  // longer ways are walked in parts, so that a pillar is walked around and not past;
-#define STEP_OF_RADIUS 0.125f             // small things take smaller parts, because they turn sharper around a corner
+#define STEP_OF_RADIUS 0.08f              // small things take smaller parts, because they turn sharper around a corner
 #define PUSH_MOST 0.1f                    // metres per tick that others can push a thing: a crowd gives way, it does not burst
 #define NEAR_SOLID 0.01f                  // two solid things touch when they are this close, and let go at twice that
-enum { MOST_PARTS = 32, PUSH_ROUNDS = 4, OUT_ROUNDS = 8 };
+enum { MOST_PARTS = 32, MOST_PLANES = 8, PUSH_ROUNDS = 4, OUT_ROUNDS = 8 };
 
 // ---- walls ----
 typedef struct { uint32_t count; uint16_t index[MAX_THINGS]; } Walls;
@@ -53,6 +53,36 @@ static bool push_out(const World *w, uint32_t i, Walls *near, float radius, floa
     return false;
 }
 
+// The directions out of all walls that a circle touches here.
+static int planes_at(const World *w, const Walls *near, float radius, float x, float z, float planes[MOST_PLANES][2]) {
+    int count = 0;
+    for (uint32_t k = 0; k < near->count && count < MOST_PLANES; k++)
+        if (body_gap(&w->bodies[near->index[k]], x, z, &planes[count][0], &planes[count][1]) - radius <= SKIN * 1.1f) count++;
+    return count;
+}
+
+// What is left of this way for somebody who touches all of these walls at once: the way itself, or the way along one of them
+// that leads into no other. Looking at one wall after the other would send it back out of a sharp corner.
+static bool along(float planes[MOST_PLANES][2], int count, float *x, float *z) {
+    const float into = -1e-5f * sqrtf(*x * *x + *z * *z);
+    for (int k = -1; k < count; k++) {
+        float vx = *x, vz = *z;
+        for (int twice = 0; twice < 2 && k >= 0; twice++) {        // the second time for the rounding of the first
+            const float part = vx * planes[k][0] + vz * planes[k][1];
+            vx -= planes[k][0] * part;
+            vz -= planes[k][1] * part;
+        }
+        bool free = k < 0 || *x * planes[k][0] + *z * planes[k][1] < 0;
+        for (int j = 0; j < count && free; j++) free = vx * planes[j][0] + vz * planes[j][1] >= into;
+        if (!free) continue;
+        *x = vx;
+        *z = vz;
+        return true;
+    }
+    *x = *z = 0;
+    return false;
+}
+
 // Goes by (dx, dz) and slides along these walls. `velocity` loses what points into the walls it met, or comes back from them.
 // Returns the first wall it met, or NO_THING; *when: after which part of the way, 0 to 1. `walks`: exactly, in small parts.
 static uint32_t walk(const World *w, const Walls *near, float radius, float *x, float *z, float dx, float dz, bool walks, float bounce, float velocity[3], float *when) {
@@ -61,8 +91,8 @@ static uint32_t walk(const World *w, const Walls *near, float radius, float *x, 
     int parts = 1;
     if (walks && bounce == 0) parts = length < stride * (MOST_PARTS - 1) ? (int)(length / stride) + 1 : MOST_PARTS;
     for (int part = 0; part < parts && length > 0; part++) {
-        float go_x = dx / (float)parts, go_z = dz / (float)parts, planes[4][2];
-        const float from_x = *x, from_z = *z;
+        const float part_x = dx / (float)parts, part_z = dz / (float)parts, from_x = *x, from_z = *z;
+        float go_x = part_x, go_z = part_z, left = 1, planes[MOST_PLANES][2];
         int count = 0;
         for (int turn = 0; turn < 8; turn++) {
             float first = 2, nx = 0, nz = 0;
@@ -77,24 +107,29 @@ static uint32_t walk(const World *w, const Walls *near, float radius, float *x, 
                 *z += go_z;
                 break;
             }
-            if (met == NO_THING) met = wall, *when = ((float)part + first) / (float)parts;
+            if (met == NO_THING) met = wall, *when = ((float)part + 1 - left * (1 - first)) / (float)parts;
             *x += go_x * first;
             *z += go_z * first;
-            go_x *= 1 - first;
-            go_z *= 1 - first;
-            if (first > 0) count = 0;                              // it got somewhere: the walls before are behind it
-            float into = go_x * nx + go_z * nz;
-            go_x -= nx * into * (1 + bounce);
-            go_z -= nz * into * (1 + bounce);
-            if (velocity) {
-                into = velocity[0] * nx + velocity[2] * nz;
-                if (into < 0) velocity[0] -= nx * into * (1 + bounce), velocity[2] -= nz * into * (1 + bounce);
-            }
-            bool corner = count == 4;
-            for (int k = 0; k < count; k++) corner |= go_x * planes[k][0] + go_z * planes[k][1] < 0;
-            if (corner) break;                                     // between two walls there is no way on
+            left *= 1 - first;
+            if (first > 0) count = bounce == 0 ? planes_at(w, near, radius, *x, *z, planes) : 0;
+            if (count == MOST_PLANES) break;
             planes[count][0] = nx;
             planes[count++][1] = nz;
+            if (bounce == 0) {
+                if (velocity) along(planes, count, &velocity[0], &velocity[2]);
+                go_x = part_x * left;
+                go_z = part_z * left;
+                if (!along(planes, count, &go_x, &go_z)) break;
+                continue;
+            }
+            const float into = (go_x * nx + go_z * nz) * (1 + bounce);
+            go_x = (go_x - nx * into) * (1 - first);
+            go_z = (go_z - nz * into) * (1 - first);
+            const float speed = velocity ? velocity[0] * nx + velocity[2] * nz : 0;
+            if (speed < 0) velocity[0] -= nx * speed * (1 + bounce), velocity[2] -= nz * speed * (1 + bounce);
+            bool corner = false;
+            for (int k = 0; k < count - 1; k++) corner |= go_x * planes[k][0] + go_z * planes[k][1] < 0;
+            if (corner) break;                                     // between two walls there is no way on
         }
         if (*x == from_x && *z == from_z) break;                   // stuck: the other parts would find the same
     }
