@@ -552,6 +552,69 @@ TEST(text_outline_fills_the_area_of_the_glyph) {
     }
 }
 
+// ---- on a GPU ----
+enum { PAGE_W = 960, PAGE_H = 540, PAGE_BYTES = PAGE_W * PAGE_H * 4 };
+
+TEST(text_gpu_matches_the_raster) {
+    if (!test_option("gpu", 0)) { printf("  skipped, needs --gpu=1\n"); return; }
+    if (!begin()) return;
+    DrawSources s = {0};
+    text_sources(&s);
+    if (!gpu_init(GPU_OFFSCREEN, NULL, QGE_BUILD "/shaders") || !draw2d_init(4096, 64, 8, &s)) {
+        printf("  skipped: %s\n", gpu_error());
+        gpu_shutdown();
+        return;
+    }
+    gpu_seal();
+    gpu_frame_size(PAGE_W, PAGE_H);
+    // Baked bitmaps, distance fields and curves, upright and turned. The last one is the lens at its closest.
+    static const struct { const char *name; TextMode mode; uint16_t angle; float scale; } PAGES[] = {
+        {"small", TEXT_AUTO, 0, 0.5f}, {"normal", TEXT_AUTO, 0, 1}, {"turned", TEXT_AUTO, 700, 1},
+        {"lens", TEXT_OUTLINE, 700, 4}, {"close", TEXT_OUTLINE, 700, 24},
+    };
+    static uint8_t cpu[PAGE_BYTES], gpu[PAGE_BYTES];
+    for (uint32_t k = 0; k < sizeof PAGES / sizeof *PAGES; k++) {
+        draw_list_clear(&list);
+        draw_inst(&list, K_RECT, 0, 0, 0, 0, PAGE_W, PAGE_H, 0xFFCDE3EC);
+        uint16_t page = draw_xform(&list, 20, 20, PAGES[k].angle, PAGES[k].scale, 0, 0);
+        for (uint32_t i = 0; i < PERSON_COUNT; i++) {
+            text_draw(&list, text_layout(PEOPLE[i].name, 30, 0), 0, 40 * (float)i, 0xFF21262B, page, 0, PAGES[k].mode);
+            text_draw(&list, text_layout(PEOPLE[i].about, 24, 0), 260, 40 * (float)i, 0xFF4A2C22, page, 0, PAGES[k].mode);
+            text_draw(&list, text_layout(PEOPLE[i].small_print, 16, 0), 640, 40 * (float)i, 0xFF21262B, page, 0, PAGES[k].mode);
+        }
+        CHECK_EQ(list.refused, 0);
+        draw_list_finish(&list);
+        const DrawList *lists[] = {&list};
+        CHECK(gpu_begin(NULL, NULL));
+        draw2d_upload(lists, 1);
+        gpu_pass_begin(&(GpuPass){.clear = {0, 0, 0, 1}});
+        draw2d_draw(0, PAGE_W, PAGE_H);
+        gpu_pass_end();
+        gpu_end();
+        CHECK(gpu_readback((GpuTexture){0}, gpu, PAGE_BYTES));
+        memset(cpu, 0, sizeof cpu);
+        draw2d_raster(&list, &s, cpu, PAGE_W, PAGE_H);
+        int largest = 0, ink = 0;
+        for (int i = 0; i < PAGE_BYTES; i++) {
+            if (i % 4 == 3) continue;
+            largest = abs(cpu[i] - gpu[i]) > largest ? abs(cpu[i] - gpu[i]) : largest;
+            ink += gpu[i] < 128;
+        }
+        printf("  %s: largest difference %d of 255\n", PAGES[k].name, largest);
+        CHECK(largest <= 6);
+        CHECK(ink > 3000);                                  // two empty pages would be equal too
+        char path[512];
+        snprintf(path, sizeof path, QGE_BUILD "/images/text_%s_gpu.ppm", PAGES[k].name);
+        FILE *f = fopen(path, "wb");
+        CHECK(f != NULL);
+        if (!f) continue;
+        fprintf(f, "P6\n%d %d\n255\n", PAGE_W, PAGE_H);
+        for (int i = 0; i < PAGE_BYTES; i += 4) fwrite(gpu + i, 1, 3, f);
+        fclose(f);
+    }
+    gpu_shutdown();
+}
+
 // ---- other languages ----
 
 // A text as a translator might return it: with accents, and at least 40% longer in Cyrillic, where letters are wide.

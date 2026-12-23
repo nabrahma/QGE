@@ -114,11 +114,10 @@ static Vec2 atlas_position(const Inst *i, Vec2 p, Vec2 h) {
 
 static float median(float r, float g, float b) { return fmaxf(fminf(r, g), fminf(fmaxf(r, g), b)); }
 
-// NOT BUILT YET: src/text defines the layout of `curves` and `bands` and supplies this function, here and in desk.hlsl.
 // x, y: the pixel's position in the instance's own units, from the top left corner of its rectangle, before its rotation.
 static float outline_coverage(const Inst *i, float x, float y, float px_per_unit, const DrawSources *src) {
-    (void)i, (void)x, (void)y, (void)px_per_unit, (void)src;
-    return 0;
+    if (!src->outline || !src->curves || !src->bands) return 0;
+    return src->outline(src, i->uv, x / i->param, y / i->param, px_per_unit * i->param);
 }
 
 // ---- one instance ----

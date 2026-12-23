@@ -26,8 +26,9 @@ struct Clip { float4 inv0; float2 inv4; float2 half_size; float radius, px_per_u
 [[vk::binding(3, 2)]] StructuredBuffer<Inst>  insts;
 [[vk::binding(4, 2)]] StructuredBuffer<Xform> xforms;
 [[vk::binding(5, 2)]] StructuredBuffer<Clip>  clips;
-[[vk::binding(6, 2)]] StructuredBuffer<float> curves;     // see src/text
+[[vk::binding(6, 2)]] StructuredBuffer<float> curves;     // text.h describes both
 [[vk::binding(7, 2)]] StructuredBuffer<uint>  bands;
+#include "slug.hlsli"
 
 struct FrameData {
     float2 pixel;                                   // 2 / the target's size
@@ -183,10 +184,9 @@ float2 atlas_position(Inst i, float2 unit, float2 half_size) {
 
 float median(float3 s) { return max(min(s.r, s.g), min(max(s.r, s.g), s.b)); }
 
-// NOT BUILT YET: src/text defines the layout of `curves` and `bands` and supplies this function, here and in raster.c.
 // at: the pixel's position in the instance's own units, from the top left corner of its rectangle, before its rotation.
 float outline_coverage(Inst i, float2 at, float px_per_unit) {
-    return 0;
+    return slug_coverage(curves, bands, i.uv.x, at / i.param, px_per_unit * i.param);
 }
 
 // ---- fragment stage ----

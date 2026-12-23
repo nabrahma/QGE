@@ -90,6 +90,7 @@ endif()
 
 # shaders/<name>.hlsl becomes shaders/<name>.vert.spv and .frag.spv in the build folder. A bad shader never replaces a good one.
 file(GLOB shader_src CONFIGURE_DEPENDS shaders/*.hlsl)
+file(GLOB shader_includes CONFIGURE_DEPENDS shaders/*.hlsli)
 find_program(GLSLC glslc)
 find_program(SPIRV_VAL spirv-val)
 if(GLSLC)
@@ -103,7 +104,7 @@ if(GLSLC)
     foreach(stage vert frag)
       string(SUBSTRING ${stage} 0 1 letter)
       set(out ${CMAKE_BINARY_DIR}/shaders/${name}.${stage}.spv)
-      add_custom_command(OUTPUT ${out} DEPENDS ${source} VERBATIM
+      add_custom_command(OUTPUT ${out} DEPENDS ${source} ${shader_includes} VERBATIM
         COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/shaders
         COMMAND ${GLSLC} -x hlsl -O -fshader-stage=${stage} -fentry-point=${letter}s_main ${source} -o ${out}.new
         COMMAND ${validate} ${out}.new

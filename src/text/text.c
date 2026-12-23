@@ -84,7 +84,7 @@ static bool font_check(Font *out, const void *font_blob, size_t bytes) {
     const FontBitmap *bitmaps = array_at(blob, end, &f->bitmaps, n * FONT_BITMAP_SIZES, sizeof(FontBitmap), 2);
     const uint8_t *gpu = blob + h.gpu_offset;
     DrawSources d = {.bitmap_w = f->bitmap_w, .bitmap_h = f->bitmap_h, .msdf_w = f->msdf_w, .msdf_h = f->msdf_h,
-                     .curve_floats = f->curve_floats, .band_words = f->band_words};
+                     .curve_floats = f->curve_floats, .band_words = f->band_words, .outline = text_outline_coverage};
     d.glyph_bitmaps = gpu_at(gpu, h.gpu_size, f->bitmap, (uint64_t)f->bitmap_w * f->bitmap_h);
     d.glyph_msdf = gpu_at(gpu, h.gpu_size, f->msdf, 4 * (uint64_t)f->msdf_w * f->msdf_h);
     d.curves = gpu_at(gpu, h.gpu_size, f->curves, 4 * (uint64_t)f->curve_floats);
