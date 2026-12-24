@@ -52,11 +52,13 @@ local function keys(state)
   if #new > 0 then qge.draw_text(table.concat(new, "        "), 1240, 985, 36, 0xE8ECF4FF, "middle") end
 end
 
--- A wide band with one large line and one small one.
-local function band(y, large, small)
-  qge.draw_rect(0, y, 1920, 190, 0x05070CC8)
-  qge.draw_text(large, 960, y + 18, 66, 0xFFD8A0FF, "middle")
-  qge.draw_text(small, 960, y + 116, 38, 0xE8ECF4FF, "middle")
+-- A wide dark band with one large line and one small one, so that no lamp behind them makes them hard to read. Everything that
+-- the game says stands in one, above his candles or at the top, and never on them. `seen` is 0 to 1.
+local function band(y, large, small, seen)
+  local alpha = math.floor((seen or 1) * 255)
+  qge.draw_rect(0, y, 1920, small and 190 or 130, 0x05070C00 + alpha * 200 // 255)
+  qge.draw_text(large, 960, y + 18, 66, 0xFFD8A000 + alpha, "middle")
+  if small then qge.draw_text(small, 960, y + 116, 38, 0xE8ECF400 + alpha, "middle") end
 end
 
 -- How much life the oldest warden has, at the top, with a line at the half where it breaks.
@@ -91,14 +93,14 @@ function hud.draw(state)
   if keeper.hp <= 0 then red = 1 end
   if red > 0 then edge(red) end
   status(state, keeper)
-  keys(state)
+  if #qge.things("gift") == 0 then keys(state) end         -- one thing at a time
   gifts()
   elder()
 
   local room = waves.room(state)
   if state.age < feel.fade.told then
     local seen = math.min(1, state.age / 25, (feel.fade.told - state.age) / 25)
-    qge.draw_text(room.name, 960, 90, 84, 0xE8ECF400 + math.floor(seen * 255), "middle")
+    band(740, room.name, nil, seen)
   end
   if not room.next and state.quiet > feel.lamp.told then
     local function count(n, one) return n .. " " .. one .. (n == 1 and "" or "s") end
