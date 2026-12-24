@@ -16,7 +16,7 @@ Worktrees are in `.claude/worktrees/`, the technical director's own is `agent-a7
 ## Next
 
 1. **Look at the newest run on GitHub first.** Windows is green since d6ccc49, `full` on Linux since run 51538672250. There `selftest` ran out of its ten minutes a third time, because every copy with a planted fault ran all tests in five builds; now such a copy keeps only the planted test, and `full` and `selftest` are two jobs side by side. When a run is green, the director's folder follows (`git -C <folder> merge --ff-only origin/main`).
-2. When the review of 009 is repaired: the real test of 009. Fresh agents get only a folder made by `qge new` and a wish for a small game, one for a desk and one for a room; count the calls that failed.
+2. When the last repairs of 009 are merged: [017 a stranger makes a game](work/017-stranger-test.md), the real test of 009.
 3. After 016: the sample game [010 Ember Hall](work/010-ember-hall.md) with [011 its look](work/011-ember-hall-look.md). After 007: [013 papers of your own](work/013-papers.md), then [008 Document screen](work/008-document-screen.md). Then [012 export](work/012-export.md) (written).
 4. Small: the editor's tests open the editor about 50 times, 1 to 2 s each. Make opening cheaper before `fast` reaches its limit of 10 s again. `fast` measures 7.6 to 8.2 s on a quiet PC on mains power; while builders compile it takes longer, that is no fault.
 
