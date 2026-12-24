@@ -668,6 +668,26 @@ TEST(platform_lists_files) {
     plat_shutdown();
 }
 
+TEST(platform_file_thread_finishes_what_was_asked) {         // after that the memory may go away, and every request is free again
+    CHECK(start_files());
+    static uint8_t in[FILE_REQUESTS][40000];
+    static uint8_t out[40000];
+    int32_t request[FILE_REQUESTS];
+    memset(out, 7, sizeof out);
+    CHECK(plat_write_file(in_folder("large"), out, sizeof out));
+    for (int round = 0; round < 3; round++) {
+        memset(in, 0, sizeof in);
+        for (int i = 0; i < FILE_REQUESTS; i++) CHECK((request[i] = plat_file_read(in_folder("large"), in[i], sizeof in[i])) >= 0);
+        plat_file_finish();
+        for (int i = 0; i < FILE_REQUESTS; i++) {
+            CHECK(memcmp(in[i], out, sizeof out) == 0);
+            CHECK_EQ(plat_file_poll(request[i]).state, FILE_FREE);           // nobody hears of them any more
+        }
+    }
+    plat_file_finish();                                         // nothing to do
+    plat_shutdown();
+}
+
 TEST(platform_file_thread_does_what_was_asked) {
     CHECK(start_files());
     static uint8_t out[FILE_REQUESTS][100], in[FILE_REQUESTS][100];

@@ -118,6 +118,7 @@ int32_t     plat_file_write(const char *path, const void *src, size_t bytes);   
 int32_t     plat_file_stat(const char *path);                                         // size and modified time
 int32_t     plat_file_list(const char *folder, const char *suffix, char *dst, size_t cap);   // plat_list_files, .bytes is its result
 FileResult  plat_file_poll(int32_t request);               // reports DONE or FAILED once, then the request is free
+void        plat_file_finish(void);                        // blocks until all requests are done and forgets their answers: before the memory they read into goes away
 
 // ---- sound: the simulation says what to play as data, the audio thread mixes ----
 enum { MAX_SOUNDS = 32, AUDIO_HZ = 48000 };

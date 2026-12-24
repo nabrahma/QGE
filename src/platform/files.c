@@ -522,6 +522,11 @@ int32_t plat_file_list(const char *folder, const char *suffix, char *dst, size_t
     return ask((FileRequest){.job = DO_LIST, .dst = dst, .size = cap}, folder, suffix);
 }
 
+static void set_free(FileRequest *r) {
+    r->generation = (r->generation + 1) % (INT32_MAX / FILE_REQUESTS);
+    atomic_store_explicit(&r->state, FILE_FREE, memory_order_relaxed);
+}
+
 FileResult plat_file_poll(int32_t request) {
     const FileResult nothing = {.state = FILE_FREE};
     if (request < 0) return nothing;
@@ -531,7 +536,15 @@ FileResult plat_file_poll(int32_t request) {
     if (state == FILE_FREE) return nothing;
     if (state == FILE_PENDING) return (FileResult){.state = FILE_PENDING};
     FileResult result = r->result;
-    r->generation = (r->generation + 1) % (INT32_MAX / FILE_REQUESTS);
-    atomic_store_explicit(&r->state, FILE_FREE, memory_order_relaxed);
+    set_free(r);
     return result;
+}
+
+void plat_file_finish(void) {
+    for (uint32_t i = 0; files.thread && i < FILE_REQUESTS; i++) {
+        FileRequest *r = &files.requests[i];
+        uint32_t state;
+        while ((state = atomic_load_explicit(&r->state, memory_order_acquire)) == FILE_PENDING) SDL_DelayNS(200000);
+        if (state != FILE_FREE) set_free(r);
+    }
 }
