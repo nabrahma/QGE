@@ -112,7 +112,7 @@ static int64_t names_in(const Path *folder, const char *shown, const char *endin
 }
 
 // The engine takes as many files as it has places for, and says nothing about the others. Whoever looks for them in vain has to know.
-static bool everything_fits(const Options *o) {
+bool walk_fits(const Options *o) {
     static const struct { const char *folder, *shown, *ending; uint32_t files, bytes; } LISTS[] = {
         {"/scenes", "scenes", ".scene", SESSION_SCENES, SCRIPT_NAMES_BYTES - 1},
         {"/.qge/cooked/models", "assets/models", ".blob", MODELS_3D, 32 * 1024 - 1},    // ART_NAMES in src/desk/art.c
@@ -149,7 +149,7 @@ Walk *walk_open(const Options *o, WalkFor purpose) {
     w->seed = o->seed;
     plat_log_into(on_log);
     if (!plat_init(PLAT_NULL, "QGE", VIEW_W, VIEW_H, true)) { mistake("%s", plat_error()); plat_log_into(NULL); return NULL; }
-    if (!everything_fits(o) && purpose != FOR_CHECK) { walk_close(w); return NULL; }
+    if (purpose != FOR_CHECK && !walk_fits(o)) { walk_close(w); return NULL; }         // `check` has to cook before it counts
     w->loaded = app_open(&w->app, o->folder);
     if (!w->loaded && purpose != FOR_CHECK) {              // `check` says more about it
         say_game_error(app_error());

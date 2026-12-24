@@ -6,6 +6,7 @@ import struct
 import subprocess
 import sys
 import time
+import wave
 import zlib
 from pathlib import Path
 
@@ -420,6 +421,11 @@ def fault_3(qge):
     for i in range(257):
         (cooked / f"m{i}.blob").write_bytes(b"")
     expect("ERROR assets/models has 257 files, " in qge("play rooms --ticks 2", 1), "too many models")
+    folder = small_game(qge, "crowd")
+    (folder / "assets/images").mkdir(parents=True)
+    for i in range(161):
+        (folder / f"assets/images/i{i}.png").write_bytes(png(4, 4, (i, 2, 3)))
+    expect(qge("check crowd", 1).startswith("ERROR assets/images has 161 files, "), "the first check says nothing about too many images")
 
 
 def fault_4(qge):
@@ -583,6 +589,17 @@ def fault_12(qge):
     texts = [one.communicate(timeout=TIMEOUT_S)[0].decode() for one in everybody]
     for text in texts:
         same(text, "OK 1 .lua file, 0 tests written, 60 ticks without input\n", "six at once: " + str(texts))
+    folder = small_game(qge, "loud", main_lua=SMALL.replace("state.clicks = state.clicks + 1", 'qge.play("bing")'))
+    (folder / "assets/sounds").mkdir(parents=True)
+    (folder / "assets/sounds/bing.wav").write_bytes(b"RIFF nonsense")
+    for _ in range(2):                                       # a check that ends early gives the lock back, and says nothing false about the sound
+        started = time.monotonic()
+        same(qge("check loud", 1), "ERROR assets/sounds/bing.wav: is not a WAV file\nFAIL 1 mistake in 1 .lua file and 0 tests\n", "a sound that cannot be used")
+        expect(time.monotonic() - started < 25, "the lock was not given back")
+    with wave.open(str(folder / "assets/sounds/bing.wav"), "wb") as sound:
+        sound.setparams((1, 2, 48000, 0, "NONE", ""))
+        sound.writeframes(bytes(9600))
+    same(qge("check loud"), "OK 1 .lua file, 0 tests written, 60 ticks without input\n", "a sound that is new")
 
 
 def fault_13(qge):

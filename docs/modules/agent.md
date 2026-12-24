@@ -38,7 +38,7 @@ Change these texts only with a reason in the report: agents and `./check agent` 
 |---|---|
 | `agent.c` | the command line, the one way to print, the nearest word |
 | `project.c` | `new`: copies a template, writes `.qge/program` and `project.qge` |
-| `check.c` | `check`: loads, reads every file, cooks `assets/`, plays 60 ticks in which nobody does anything, saves and loads a second game all the time and compares. In scenes it finds what is said in vain: unknown blocks, fields that no script reads, a camera that follows nobody, models and images that are missing, also those that a kind gives |
+| `check.c` | `check`: loads, cooks `assets/`, counts what the engine has places for, reads every file, plays 60 ticks in which nobody does anything, saves and loads a second game all the time and compares. In scenes it finds what is said in vain: unknown blocks, fields that no script reads, a camera that follows nobody, models and images that are missing, also those that a kind gives |
 | `scan.c` | reads Lua without running it: functions, kinds, scenes, papers and sounds that do not exist, `math` that differs between PCs, locals that change, functions of the game that nobody calls, fields of `state` that are read and never set, colours whose last two digits are 00. What exists it is told by `check.c` |
 | `play.c` | `play`: the tests, what they expect, the recording |
 | `walk.c` | a game tick by tick in somebody's hands. `check`, `play`, `state` and `shot` are visitors that look after each tick |
@@ -76,7 +76,7 @@ A room is always drawn whole, because the camera belongs to the whole picture, a
 ## Traps
 
 - **Lists are checked when a game is opened** (`everything_fits`): more scenes, models or images than the engine has places for are an ERROR. A new kind of file with a limit needs its line there.
-- **One cook at a time.** `qge check` holds `.qge/check.lock` until `clips.txt` is written, `qge cook` holds `<to>/cook.lock`, so the editor's cook waits too. The locks are the system's (`plat_lock`): they are gone with the program that held them, the empty files stay. Others wait 30 s and then say who it is.
+- **One cook at a time.** `qge check` holds `.qge/check.lock` until `clips.txt` is written, `qge cook` holds `<to>/cook.lock`, so the editor's cook waits too. The locks are the system's (`plat_lock`): they are gone with the program that held them, the empty files stay. Others wait 30 s and then say who it is. `check` cooks before it reads the scripts, because they name sounds. When the cook did not succeed, nobody knows which sounds there are, and `check` says nothing about their names.
 - **`check` cooks `assets/` and writes `clips.txt`** when a model has new animations; the other commands only read, or a recording would change under their hands. It is a part of the rules: whoever makes a second `Session` gives it `session_set_clips`, or it goes on differently.
 - **`expect drawn` knows what was written, not what can be seen.** A text under a paper or behind another one counts as drawn. That is what pictures are for.
 - `walk_close` tells `src/text` to forget its font before `app_close` gives the memory back. A second command in the same process would read freed memory otherwise.

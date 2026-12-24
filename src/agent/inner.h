@@ -184,6 +184,7 @@ typedef struct {
 enum { SCRATCH_BYTES = 4 * 1024 * 1024 };
 
 Walk *walk_open(const Options *o, WalkFor purpose);        // NULL: the game does not load, and it is said why
+bool  walk_fits(const Options *o);                         // false: more scenes, models or images than the engine takes, and it is said
 bool  walk_graphics(Walk *w, bool draw);                   // draw false: everything but the pictures. Before anything is stepped
 bool  walk_hands(Walk *w, const char *input, const char *bot);                         // both NULL: nobody. False: it is said why
 bool  walk_test(Walk *w, const char *name);                // the same for a file in tests/: a .play is a script, a .lua is a bot
