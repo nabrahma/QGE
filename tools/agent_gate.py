@@ -222,7 +222,7 @@ def play_fight(qge):
     text = qge(f"new {name} --template room")
     folder = qge.folder / name
     made = {path.relative_to(folder).as_posix() for path in folder.rglob("*") if path.is_file()}
-    wanted = {".qge/.gitignore", ".qge/program", "AGENTS.md", "CLAUDE.md", "project.qge", "main.lua", "scenes/hall.scene", "tests/start.play", "tests/idle.play", "tests/win.lua"}
+    wanted = {".qge/.gitignore", ".qge/program", "AGENTS.md", "CLAUDE.md", "project.qge", "main.lua", "scenes/hall.scene", "tests/start.play", "tests/dash.play", "tests/idle.play", "tests/win.lua"}
     expect(wanted <= made and all(f"  {file}" in text for file in made if not file.startswith(".qge/")), f"it made {sorted(made)}")
     guide = try_guide(qge, name)[1]
     empty = (qge.folder / "empty/AGENTS.md").read_text(encoding="utf-8").splitlines()
@@ -232,7 +232,7 @@ def play_fight(qge):
         expect(len(same_lines) == 1 and same_lines[0] in lines, f"the guide for a room says it in other words: {start}")
     text = qge(f"play {name}")
     played = dict(re.findall(rf"^passed {name}/tests/([\w.]+): (\d+ ticks), .*", text, re.M))
-    expect(played.keys() == {"start.play", "idle.play", "win.lua"} and text.endswith("OK 3 tests\n"), text)
+    expect(played.keys() == {"start.play", "dash.play", "idle.play", "win.lua"} and text.endswith("OK 4 tests\n"), text)
     hash_ = re.search(r"win\.lua: .*, hash (\w+)", text)[1]
     same(qge(f"play {name}"), text, "the fight played twice")
     again = qge(f"play {name} --input .qge/replays/win.replay")

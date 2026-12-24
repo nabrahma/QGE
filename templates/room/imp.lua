@@ -9,7 +9,8 @@ local Imp = {
   blow = 1.2,                                              -- metres around the mark that its blow reaches
   windup = 38,                                             -- ticks from the light on the ground to the blow
   rest = 50,                                               -- ticks after a blow. Now is the time to strike back
-  stagger = 24,                                            -- ticks that a wound stops it
+  stagger = 24, push = 9,                                  -- ticks that a wound stops it, metres per second that it is pushed
+  stop = 4, last_stop = 8,                                 -- ticks that time stands still when it is hit, and when it falls
   heavy = false,                                           -- a wound does not stop a heavy one
   wait = 45,                                               -- ticks until it moves. In a scene file: when it comes
 }
@@ -48,18 +49,19 @@ end
 function Imp.hurt(me, amount, from, state)
   local dx, dz = qge.direction(from.turn)
   me.hp, me.flash_ticks = me.hp - amount, 6
-  me.vx, me.vz = dx * 9, dz * 9                            -- pushed away. `drag` stops it
+  me.vx, me.vz = dx * me.push, dz * me.push                -- `drag` ends it
   qge.play "stamp"
   qge.sparks { at = me, turn = from.turn, width = 100, speed = 7, count = 16 }
   if not me.heavy then me.mark, me.wait = nil, me.stagger end
   if me.hp > 0 then
-    qge.freeze(4)                                          -- time stops for a moment. This is what makes a blow heavy
+    qge.freeze(me.stop)                                    -- this is what makes a blow heavy
     qge.shake(0.06, 8)
   else
-    qge.freeze(8)
+    qge.freeze(me.last_stop)
     qge.shake(0.15, 14)
     qge.sparks { at = me, count = 40, speed = 5, size = 0.16, seconds = 0.7, color = 0xC8372DFF, cover = 1, glow = 0 }
-    qge.spawn("part", me.x, me.z, { model = me.model, turn = me.turn, scale = { me.sx, me.sy, me.sz }, vx = dx * 5, vz = dz * 5, tint = "#ffd0c0e0", glow = 0.9, left = 18 })
+    qge.spawn("part", me.x, me.z, { model = me.model, turn = me.turn, scale = { me.sx, me.sy, me.sz }, left = 18,
+      tint = "#ffd0c0e0", glow = 0.9, vx = dx * 5, vz = dz * 5 })                  -- its ghost, which flies on and fades
     me:remove()
   end
 end

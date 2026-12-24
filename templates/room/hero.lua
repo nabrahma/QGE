@@ -4,14 +4,14 @@ local Hero = {
   radius = 0.25, solid = true, weight = 5,                 -- the body on the ground. It grows with the scale
   team = 1,                                                -- enemies are team 2
   lamp = "#a8ccff", lamp_range = 4, lamp_power = 1.5, lamp_height = 1.6,           -- one finds him in the dark, too
-  hp = 5, full = 5,
+  full = 5,                                                -- how much he can take
   speed = 5.5,                                             -- metres per second
   windup = 5, swing = 4, recover = 9,                      -- ticks: the sword goes back, comes around, and rests
   step = 8,                                                -- metres per second: he steps into the blow
   reach = 2.4, wide = 150,                                 -- metres and degrees: whom the sword reaches
   dash = 12, dash_speed = 18, dash_rest = 14,              -- ticks, metres per second, ticks until the next dash
   early = 8,                                               -- ticks: a press that is this much too early still counts
-  grace = 45,                                              -- ticks after a wound in which nothing hurts him
+  grace = 45, stop = 7,                                    -- ticks after a wound: nothing hurts him, and time stands still
   doing = "walk", time = 0,                                -- what he does now, and for how many ticks
   wish = "", wish_left = 0,                                -- what was pressed, and how long it still counts
   tired = 0, safe = 0,                                     -- ticks until he can dash, and until he can be hurt
@@ -19,12 +19,9 @@ local Hero = {
 }
 
 function Hero.on_spawn(me, state)
+  me.hp = me.full
   me.sword = qge.spawn("part", 0, 0, { parent = me, y = 0.45, model = "box", scale = { 0.09, 0.09, 0.85 }, tint = "#dfe8ff", glow = 0.6 })
   qge.spawn("part", 0, 0.17, { parent = me, y = 0.68, model = "box", scale = { 0.3, 0.12, 0.2 }, tint = "#102040" })     -- his eyes
-end
-
-local function begin(me, doing)
-  me.doing, me.time, me.wish = doing, 0, ""
 end
 
 local function walk(me, input)
@@ -38,31 +35,33 @@ local function dash(me)
   me:move(x * me.dash_speed / 60, z * me.dash_speed / 60)
   qge.sparks { at = me, y = 0.6, count = 3, speed = 0.4, up = 0, gravity = 0, size = 0.25, seconds = 0.25, color = 0x48A8FFA0 }
   if me.time == me.dash then
-    me.tired = me.dash_rest
-    begin(me, "walk")
+    me.doing, me.time, me.tired = "walk", 0, me.dash_rest
   end
 end
 
 local function strike(me, state)
   local swung = me.time - me.windup                        -- ticks since the sword began to come around
   if swung <= 0 then
-    me.blade = 70 + 60 * me.time / me.windup
+    me.blade = 70 + 60 * me.time / me.windup               -- back, from 70 degrees to 130
   elseif swung <= me.swing then
-    me.blade = 130 - 200 * swung / me.swing
+    me.blade = 130 - 200 * swung / me.swing                -- and around to -70, on his other side
     local x, z = qge.direction(me.turn)
     me:move(x * me.step / 60, z * me.step / 60)
     for i = 0, 2 do                                        -- the light that the sword leaves in the air
       local turn = me.turn + me.side * (me.blade + i * 17)
       x, z = qge.direction(turn)
-      qge.spawn("part", me.x + x * 1.7, me.z + z * 1.7, { y = 0.75, turn = turn, model = "box", scale = { 0.55, 0.05, 0.9 }, tint = "#d8e8ff70", glow = 0.8, left = 8 })
+      qge.spawn("part", me.x + x * 1.7, me.z + z * 1.7, { y = 0.75, turn = turn, left = 8,
+        model = "box", scale = { 0.55, 0.05, 0.9 }, tint = "#d8e8ff70", glow = 0.8 })
     end
   elseif swung == me.swing + me.recover then
+    me.doing, me.time = "walk", 0
     me.side = -me.side                                     -- the next blow comes from the other side
-    begin(me, "walk")
   end
   if swung == 1 then qge.play "paper" end
   if swung == 2 then                                       -- now the sword is in front of him
-    for _, enemy in ipairs(qge.hit(me, { distance = me.reach, width = me.wide, team = 2 })) do enemy:hurt(1, me, state) end
+    for _, enemy in ipairs(qge.hit(me, { distance = me.reach, width = me.wide, team = 2 })) do
+      enemy:hurt(1, me, state)
+    end
   end
 end
 
@@ -81,10 +80,10 @@ function Hero.on_tick(me, state, input)
 
   if me.wish == "dash" and me.doing ~= "dash" and me.tired <= 0 then       -- also in the middle of a blow, for it saves him
     if input.move_x ~= 0 or input.move_z ~= 0 then me:look_at(me.x + input.move_x, me.z + input.move_z) end
-    begin(me, "dash")
+    me.doing, me.time, me.wish = "dash", 0, ""
   elseif me.wish == "attack" and me.doing == "walk" then
     me:look_at(input.aim_x, input.aim_z)
-    begin(me, "strike")
+    me.doing, me.time, me.wish = "strike", 0, ""
   end
 
   if me.doing == "dash" then dash(me) elseif me.doing == "strike" then strike(me, state) else walk(me, input) end
@@ -101,7 +100,7 @@ function Hero.hurt(me, amount, from, state)
   me.hp, me.safe, me.flash_ticks = me.hp - amount, me.grace, 12
   if me.hp <= 0 then me.time = 0 end
   qge.play "stamp"
-  qge.freeze(7)
+  qge.freeze(me.stop)
   qge.shake(0.3, 24)
   qge.flash(0xFF203038, 12)
 end

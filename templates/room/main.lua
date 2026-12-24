@@ -12,24 +12,27 @@ game.kinds = {
 }
 game.scene = "hall"                                        -- the first room is scenes/hall.scene. Its door knows the next one
 
-local LIES = 120                                           -- ticks from a fall to the next try. 60 ticks are a second
+local AGAIN = 120                                          -- ticks from a fall to the next try. 60 ticks are a second
 
 -- What has to outlive a room. All the rest belongs to the things in the room and goes with them.
 function game.new_state()
-  return { room = "hall", falls = 0, ticks = 0, over = false }
+  return { room = "hall", falls = 0, ticks = 0, over = false, walked = false, struck = false, dashed = false }
 end
 
 function game.on_tick(state, input)
   if state.over then
     if input:pressed("use") then
-      state.room, state.falls, state.ticks, state.over = "hall", 0, 0, false
-      qge.load_scene("hall")
+      for name, value in pairs(game.new_state()) do state[name] = value end
+      qge.load_scene(state.room)
     end
     return
   end
   state.ticks = state.ticks + 1
+  state.walked = state.walked or input.move_x ~= 0 or input.move_z ~= 0
+  state.struck = state.struck or input:pressed("attack")
+  state.dashed = state.dashed or input:pressed("dash")
   local hero = qge.find("Hero")
-  if hero.hp <= 0 and hero.time == LIES then
+  if hero.hp <= 0 and hero.time == AGAIN then
     state.falls = state.falls + 1
     qge.load_scene(state.room)                             -- the same room, from its beginning
   end
@@ -42,9 +45,11 @@ function game.on_draw(state)
     qge.draw_rect(20 + i * 50, 990, 42, 42, i <= hero.hp and 0xF04A3CFF or 0x000000A0)
   end
   qge.draw_text(enemies > 0 and enemies .. " left" or "The door is open", 70, 920, 44)
-  if state.room == "hall" then
-    qge.draw_text("W A S D: walk      Left mouse: strike      Space: dash", 1060, 990, 34)
-  end
+  local keys = ""                                          -- only those that he has not tried yet
+  if not state.walked then keys = keys .. "W A S D: walk      " end
+  if not state.struck then keys = keys .. "Left mouse: strike      " end
+  if not state.dashed then keys = keys .. "Space: dash" end
+  qge.draw_text(keys, 1060, 990, 34)
   local banner
   if state.over then
     banner = ("You are out. %d seconds, %d falls. E: play again"):format(state.ticks // 60, state.falls)
