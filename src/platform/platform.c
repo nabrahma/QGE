@@ -195,21 +195,22 @@ static void use_pad(int i) {
 }
 
 // A stick at rest is never quite in the middle, and one that is pushed to the end does not always reach it.
-void pad_stick(int x, int y, int8_t *out_x, int8_t *out_y) {
-    const float fx = (float)x / 32767, fy = (float)y / 32767, rest = 0.2f, end = 0.95f;
+bool pad_stick(int x, int y, float rest, int8_t *out_x, int8_t *out_y) {
+    const float fx = (float)x / 32767, fy = (float)y / 32767, end = 0.95f;
     const float length = sqrtf(fx * fx + fy * fy), pushed = length < rest ? 0 : length < end ? (length - rest) / (end - rest) : 1;
     *out_x = pushed > 0 ? (int8_t)(fx / length * pushed * 127 + (fx < 0 ? -0.5f : 0.5f)) : 0;
     *out_y = pushed > 0 ? (int8_t)(fy / length * pushed * 127 + (fy < 0 ? -0.5f : 0.5f)) : 0;
+    return length > 0.5f;
 }
 
 static void sticks(InputFrame *f) {
     for (int i = 0; i < MAX_PADS && !plat.away; i++) {
         if (!plat.pads[i].open) continue;
         int8_t v[4];
-        pad_stick(SDL_GetGamepadAxis(plat.pads[i].open, SDL_GAMEPAD_AXIS_LEFTX), SDL_GetGamepadAxis(plat.pads[i].open, SDL_GAMEPAD_AXIS_LEFTY), &v[0], &v[1]);
-        pad_stick(SDL_GetGamepadAxis(plat.pads[i].open, SDL_GAMEPAD_AXIS_RIGHTX), SDL_GetGamepadAxis(plat.pads[i].open, SDL_GAMEPAD_AXIS_RIGHTY), &v[2], &v[3]);
+        const bool left = pad_stick(SDL_GetGamepadAxis(plat.pads[i].open, SDL_GAMEPAD_AXIS_LEFTX), SDL_GetGamepadAxis(plat.pads[i].open, SDL_GAMEPAD_AXIS_LEFTY), STICK_REST_LEFT, &v[0], &v[1]);
+        const bool right = pad_stick(SDL_GetGamepadAxis(plat.pads[i].open, SDL_GAMEPAD_AXIS_RIGHTX), SDL_GetGamepadAxis(plat.pads[i].open, SDL_GAMEPAD_AXIS_RIGHTY), STICK_REST_RIGHT, &v[2], &v[3]);
         if (!(v[0] || v[1] || v[2] || v[3])) continue;
-        use_pad(i);
+        if (left || right) use_pad(i);                            // a worn stick walks a little, but it does not take the aim from the mouse
         f->move_x = v[0], f->move_y = v[1], f->aim_x = v[2], f->aim_y = v[3];
     }
     const uint32_t ways = show_all(plat.ways, 8);

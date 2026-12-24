@@ -23,8 +23,8 @@ uint64_t sim_hash(const SimRules *rules) {
 }
 
 // ---- input ----
-// Buttons and keys in one row of bits, for they are treated alike.
-static uint32_t controls(const InputFrame *in) { return (uint32_t)in->keys << 8 | (in->buttons & 0xFF); }
+// Buttons and keys in one row of bits, for they are treated alike. Not KEY_PAD: nobody presses that.
+static uint32_t controls(const InputFrame *in) { return (uint32_t)(in->keys & ~KEY_PAD) << 8 | (in->buttons & 0xFF); }
 
 void input_add(InputQueue *q, const InputFrame *polled) {
     const uint32_t now = controls(polled);
@@ -35,6 +35,9 @@ void input_add(InputQueue *q, const InputFrame *polled) {
         q->next.cursor_y = polled->cursor_y;
         q->clicked = ((now ^ q->held) & 0xFF) != 0;
     }
+    if (!q->acted) q->next.keys = polled->keys & KEY_PAD;
+    q->acted |= (now & ~q->held) != 0;
+    q->pad = polled->keys & KEY_PAD;
     q->again |= now & ~q->held & q->down;                      // pressed, though the next tick already has it down
     q->down |= now;
     q->held = now;
@@ -54,13 +57,14 @@ InputFrame input_take(InputQueue *q, uint32_t tick) {
     const uint32_t down = q->down & ~q->let_go, late = q->down & q->let_go;
     out.tick = tick;
     out.buttons = input_buttons(down & 0xFF, input_wheel(&out));
-    out.keys = (uint16_t)(down >> 8);
+    out.keys = (uint16_t)(down >> 8 | q->next.keys);
     q->let_go = down & (~q->held | q->again);                  // the rules see it go up before they see it go down once more
     q->down = q->held | q->again | late;
     q->again = 0;
     q->next.cursor_x = q->cursor_x;
     q->next.cursor_y = q->cursor_y;
-    q->clicked = false;
+    q->next.keys = q->pad;
+    q->clicked = q->acted = false;
     q->next.buttons = 0;
     memcpy(&q->next.move_x, q->sticks, 2);
     memcpy(&q->next.aim_x, q->sticks + 2, 2);
