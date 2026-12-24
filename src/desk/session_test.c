@@ -389,6 +389,24 @@ TEST(desk_session_hears_the_hand) {
     close_game(other);
 }
 
+// What the hand did is told before on_tick, so that the rules of a tick know it already.
+TEST(desk_session_hears_the_hand_before_on_tick) {
+    Session *s = session_create(aligned_block(session_bytes()), session_bytes(), 0, NULL);
+    CHECK(one_script(s, "local g = { stamps = { ink = {} }, docs = { page = { w = 400, h = 300 } } }\n"
+                        "function g.new_state() return { said = '' } end function g.on_start(state) qge.add_paper('page', 960, 200) end\n"
+                        "function g.on_stamp(state) state.said = state.said .. 's' end function g.on_click(state) state.said = state.said .. 'c' end\n"
+                        "function g.on_drop(state) state.said = state.said .. 'd' end function g.on_tick(state) state.said = state.said .. '.' end\n"
+                        "function g.on_draw(state) qge.draw_text(state.said, 0, 0, 30) end return g") && session_start(s, 1));
+    SimRules rules = session_rules(s);
+    HAND_AT(960, 200, BUTTON_LEFT);
+    HAND_AT(960, 200, BUTTON_RIGHT);
+    HAND_AT(960, 200, BUTTON_LEFT);
+    HAND_AT(960, 500, BUTTON_LEFT);
+    HAND_AT(960, 500, 0);
+    CHECK(drawn(s, ".sc...d."));
+    close_game(s);
+}
+
 static void open_font(void) {
     enum { FONT_CAP = 32 * 1024 * 1024 };
     static _Alignas(16) uint8_t memory[TEXT_ARENA_BYTES];
