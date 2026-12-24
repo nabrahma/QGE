@@ -85,8 +85,8 @@ Written by the technical director on 2026-12-24, because the first builder could
 | Step | State |
 |---|---|
 | 1. Stamps of a game's own, `qge.hold`, `qge.clear_stamps`, `on_draw_under`, keys 3 to 9 | merged (ceb12ce), `ready` passed |
-| 2. What the hand does: `on_click`, `on_drop`, `qge.paper`, `qge.papers`, `qge.raise`, `qge.lock`, `game.desk` with areas and `small`, 64 papers and 256 fields | 639964c, tests pass; `ready` and planted faults still to do |
-| 3. Documents as files, one table of properties for file, inspector and help, new properties for `game.docs` too, a fuzzer | half done: `src/script/doc_file.c` has the tables, reading and writing, `doc_test.c` its tests. Next was loading them in `p_load`, the reload while running, and the pages of the desk |
+| 2. What the hand does: `on_click`, `on_drop`, `qge.paper`, `qge.papers`, `qge.raise`, `qge.lock`, `game.desk` with areas and `small`, 64 papers and 256 fields | 7f536a2, `ready` passed |
+| 3. Documents as files, one table of properties for file, inspector and help, new properties for `game.docs` too, a fuzzer | built, `ready` passed |
 | 4. Pictures on papers, in fields and on the screen: `qge.set_picture`, `qge.draw_image`, `picture =` for papers, stamps and the desk. Pages and `qge.set_page` | to do |
 | 5. The second desk in `tests/border/` with its robot, pictures at three sizes and through the lens, guides, examples, report | to do |
 
