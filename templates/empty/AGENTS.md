@@ -36,6 +36,7 @@ The last line of every command is `OK ...` or `FAIL ...`. After FAIL, read the l
 - `state` takes fractions, but nothing endless: `1 / 0` is an error. On the desk, places and sizes are whole numbers: divide with `//` there.
 - `qge.random(n)` is the only chance. There is no clock: count ticks in `state`. No `print`: use `qge.log`.
 - `on_draw` may read `state` and never change it.
+- Colours are `0xRRGGBBAA`: red, green, blue, and how solid it is. `0xFFCC00FF` is yellow, `0xFFCC00` cannot be seen.
 - `clips.txt` says how long each animation of a model lasts, for the rules. QGE writes it, sorted, and never takes a line away. Keep it in Git and do not correct it by hand: without it every animation counts as half a second.
 - There is no typing, there are no sounds of your own and no pictures on papers yet, and the two stamps cannot look different. At most 32 papers are on the desk: remove those that are gone.
 

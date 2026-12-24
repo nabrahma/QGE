@@ -35,10 +35,10 @@ The last line of every command is `OK ...` or `FAIL ...`. After FAIL, read the l
 - `state` takes fractions, but nothing endless: `1 / 0` is an error.
 - `qge.random(n)` is the only chance. There is no clock: count ticks in `state`. No `print`: use `qge.log`.
 - `on_draw` may read `state` and never change it.
+- Colours are `0xRRGGBBAA`: red, green, blue, and how solid it is. `0xFFCC00FF` is yellow, `0xFFCC00` cannot be seen.
 - `clips.txt` says how long each animation of a model lasts, for the rules. QGE writes it, sorted, and never takes a line away. Keep it in Git and do not correct it by hand: without it every animation counts as half a second.
 - Every thing has a body on the ground, a circle of half a metre, unless it says `shape = "none"`. `scale` makes the body larger, too, and whatever hangs on the thing.
 - A thing that was removed is gone, and to ask it for anything but `gone` is an error. If you keep one in a field, ask `me.mark.gone` first.
-- What stands only in the table of the kind, such as `hp`, is not in `qge state`, and a test cannot expect it before the thing has changed it.
 - There are no sounds of your own yet, only `paper`, `ring` and `stamp`.
 
 ## Done means

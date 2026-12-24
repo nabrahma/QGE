@@ -408,7 +408,8 @@ static const struct { const char *command, *text; } PAGES[] = {
               "  --diff <tick>              only what changed since this earlier tick\n"
               "  --seed <n>                 other random numbers\n"
               "  --all                      every line, also when there are more than 40\n"
-              "The names it prints are those that `expect` takes in a script."},
+              "The names it prints are those that `expect` takes in a script. (kind) behind a value: the thing has it from the table of its\n"
+              "kind, because it has not changed it yet. `expect` finds it there too."},
     {"api", "qge api [name]\n"
             "Without a name: every function and table in one line each. With a name: all about it, and an example.\n"
             "  qge api add_paper      qge api Input      qge api Doc      qge api radius"},

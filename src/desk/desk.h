@@ -127,6 +127,7 @@ void         session_draw_room(Session *s, float alpha, List3D *list, RoomArt *a
 void         session_set_clips(Session *s, const char *text, size_t bytes);
 
 size_t       session_describe(Session *s, char *dst, size_t cap);           // the script's state as lines, see script_describe
+size_t       session_look(Session *s, char *dst, size_t cap, bool *cut);     // the same whole, see script_look
 const DocSet *session_docs(const Session *s);                                // of the scripts that run now
 size_t       session_script_state(Session *s, void *dst, size_t cap);        // `state` alone, for script_restore in another script: a bot
 const char  *session_kind_name(const Session *s, uint32_t nth);             // of the things in its room; NULL after the last one

@@ -1150,29 +1150,75 @@ static int p_check(lua_State *L) {
 }
 bool script_check(Script *s, const ScriptFile *file) { return script_guarded(s, p_check, (void *)(uintptr_t)file); }
 
-typedef struct { char *dst; size_t cap, used; } Lines;
+typedef struct {
+    char  *dst;
+    size_t cap, used;                                              // cap 0: it is full, and nothing after that fits either
+    bool   whole;                                                  // names and texts of any length
+    int    seen;                                                   // in the table of a kind: where on the stack the tables are that were described. 0: elsewhere
+} Lines;
+static void line_bytes(Lines *l, const char *text, size_t bytes) {
+    if (!l->cap || bytes >= l->cap - l->used) { l->cap = 0; return; }
+    memcpy(l->dst + l->used, text, bytes);
+    l->used += bytes;
+}
+static void line_put(Lines *l, const char *text) { line_bytes(l, text, strlen(text)); }
+// A line break or a tab in a text would look like the end of it.
+static void line_text(Lines *l, const char *text, size_t bytes, size_t most) {
+    const size_t start = l->used;
+    line_bytes(l, text, l->whole || bytes < most ? bytes : most);
+    for (size_t i = start; i < l->used; i++)
+        if (l->dst[i] == '\n' || l->dst[i] == '\t' || !l->dst[i]) l->dst[i] = ' ';
+}
+
+// The table of a kind is the game's own: it may hold functions, itself, and the names that every thing has. Those are not what a
+// thing would find there.
+static bool passed_over(lua_State *L, const Lines *l, int value, const Key *key, int depth) {
+    const int type = lua_type(L, value);
+    const Prop *p = NULL;
+    if (type == LUA_TFUNCTION || type == LUA_TUSERDATA || type == LUA_TTHREAD) return true;
+    if (type == LUA_TTABLE) {
+        lua_pushvalue(L, value);
+        const bool again = lua_rawget(L, l->seen) != LUA_TNIL;
+        lua_pop(L, 1);
+        if (again) return true;
+        lua_pushvalue(L, value);
+        lua_pushboolean(L, 1);
+        lua_rawset(L, l->seen);
+    }
+    if (depth != 2 || !key->is_text) return false;
+    push_key(L, key);
+    const bool property = field_kind(L, "a kind", -1, &p) != FIELD_OWN;
+    lua_pop(L, 1);
+    return property;
+}
+
 static void describe(lua_State *L, Lines *l, int value, const Key *key, int depth) {
-    char name[80], text[160] = "";
+    char number[32];
+    size_t bytes = 0;
+    luaL_checkstack(L, 12, "state");
     value = lua_absindex(L, value);
-    if (key->is_text) snprintf(name, sizeof name, "%.70s", key->text);
-    else snprintf(name, sizeof name, "[%lld]", (long long)key->number);
-    bool table = lua_type(L, value) == LUA_TTABLE;
-    if (lua_type(L, value) == LUA_TSTRING) snprintf(text, sizeof text, "\"%.150s\"", lua_tostring(L, value));
-    else if (!table) {
-        snprintf(text, sizeof text, "%.150s", luaL_tolstring(L, value, NULL));
+    if (l->seen && passed_over(L, l, value, key, depth)) return;
+    const size_t start = l->used;
+    const int type = lua_type(L, value), top = lua_gettop(L);
+    snprintf(number, sizeof number, "%d\t", depth);
+    line_put(l, number);
+    snprintf(number, sizeof number, "[%lld]", (long long)key->number);
+    if (key->is_text) line_text(l, key->text, key->bytes, 70);
+    else line_put(l, number);
+    line_put(l, type == LUA_TSTRING ? "\t\"" : "\t");
+    if (type != LUA_TTABLE) {
+        const char *text = luaL_tolstring(L, value, &bytes);
+        line_text(l, text, bytes, 150);
         lua_pop(L, 1);
     }
-    for (char *c = text; *c; c++)
-        if (*c == '\n' || *c == '\t') *c = ' ';
-    int n = snprintf(l->dst + l->used, l->cap - l->used, "%d\t%s\t%s\n", depth, name, text);
-    if (n < 0 || (size_t)n >= l->cap - l->used) { l->dst[l->used] = 0; l->cap = l->used; return; }   // full: nothing after this fits either
-    l->used += (size_t)n;
-    if (!table || depth >= STATE_DEPTH) return;
-    luaL_checkstack(L, 8, "state");
+    line_put(l, type == LUA_TSTRING ? "\"\n" : "\n");
+    if (!l->cap) l->used = start;                                  // no half lines
+    l->dst[l->used] = 0;
+    if (!l->cap || type != LUA_TTABLE || depth >= STATE_DEPTH) return;
     uint32_t count;
     const Key *keys = sorted_keys(L, value, &count);
-    if (!keys) { lua_pop(L, 1); return; }
-    for (uint32_t i = 0; i < count && l->cap > l->used; i++) {
+    if (!keys) { lua_settop(L, top); return; }
+    for (uint32_t i = 0; i < count && l->cap; i++) {
         push_key(L, &keys[i]);
         lua_rawget(L, value);
         describe(L, l, -1, &keys[i], depth + 1);
@@ -1195,18 +1241,34 @@ static int p_describe(lua_State *L) {
         describe(L, lua_touserdata(L, 1), -1, &(Key){.is_text = true, .text = label, .bytes = strlen(label)}, 1);
         lua_pop(L, 1);
     }
+    Lines *l = lua_touserdata(L, 1);
+    if (!l->whole) return 0;
+    describe(L, l, -1, &(Key){.is_text = true, .text = "kinds", .bytes = 5}, 0);
+    for (uint32_t k = 0; k < s->kinds.count; k++) {
+        lua_newtable(L);
+        l->seen = lua_gettop(L);
+        push_kind_slot(L, (int32_t)k, KIND_TABLE);
+        describe(L, l, -1, &(Key){.is_text = true, .text = s->kinds.names[k], .bytes = strlen(s->kinds.names[k])}, 1);
+        lua_pop(L, 2);
+    }
     return 0;
 }
-size_t script_describe(Script *s, char *dst, size_t cap) {
+static size_t describe_all(Script *s, char *dst, size_t cap, bool whole, bool *cut) {
     char kept[sizeof s->error];
-    Lines l = {dst, cap, 0};
+    Lines l = {.dst = dst, .cap = cap, .whole = whole};
+    *cut = true;
     if (!cap) return 0;
     dst[0] = 0;
     memcpy(kept, s->error, sizeof kept);
-    script_guarded(s, p_describe, &l);
+    *cut = !script_guarded(s, p_describe, &l) || !l.cap;
     memcpy(s->error, kept, sizeof kept);
     return l.used;
 }
+size_t script_describe(Script *s, char *dst, size_t cap) {
+    bool cut;
+    return describe_all(s, dst, cap, false, &cut);
+}
+size_t script_look(Script *s, char *dst, size_t cap, bool *cut) { return describe_all(s, dst, cap, true, cut); }
 
 // Fields that this version of new_state() has and the last one did not. A field that the game has set to nil is not new.
 static void add_new_fields(lua_State *L, int defaults, const Key *keys, uint32_t count) {
