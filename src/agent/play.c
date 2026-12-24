@@ -20,12 +20,12 @@ bool play_visit(Walk *w) {
     return true;                                           // one that is wrong does not stop the others from being looked at
 }
 
-// tests/start.play becomes start.
+// tests/start.play gets start.play.replay, for start.lua may stand next to it. A recording that is played again keeps its name.
 static Path replay_path(const Walk *w) {
     char name[128];
     snprintf(name, sizeof name, "%.*s", 120, w->name[0] ? path_name(w->name) : "nobody");
-    char *dot = strrchr(name, '.');
-    if (dot && dot != name) *dot = 0;
+    const size_t n = strlen(name);
+    if (n > 7 && strcmp(name + n - 7, ".replay") == 0) name[n - 7] = 0;
     return path_join(path_join(w->o->folder, "/.qge/replays/", name).text, ".replay", "");
 }
 

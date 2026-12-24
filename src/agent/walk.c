@@ -36,6 +36,15 @@ static void on_log(const char *text) {
     }
 }
 
+static void say_wide(const char *file, int bytes) {
+    mistake("%.*s:1: this file is UTF-16, and QGE reads UTF-8. In PowerShell: (Get-Content \"%.*s\") | Set-Content \"%.*s\" -Encoding utf8", bytes, file, bytes, file, bytes, file);
+}
+bool is_wide(const char *file, const char *text, size_t bytes) {
+    if (bytes < 2 || (memcmp(text, "\xFF\xFE", 2) != 0 && memcmp(text, "\xFE\xFF", 2) != 0)) return false;
+    say_wide(file, (int)strlen(file));
+    return true;
+}
+
 void say_game_error(const char *text) {
     static const char NIL[] = "Does new_state() give it a first value?", NIL_IN_ROOM[] = "Does new_state(), or on_spawn of its kind, give it a first value?";
     static const char NOBODY[] = "Something is not there: qge.find and qge.nearest give nil when there is nobody";
@@ -56,6 +65,11 @@ void say_game_error(const char *text) {
     };
     const char *end = strchr(text, '\n'), *advice = NULL;
     if (!end) end = text + strlen(text);
+    static const char *const MARKS[] = {".lua:1: unexpected symbol near '<\\255>'", ".lua:1: unexpected symbol near '<\\254>'"};
+    for (int i = 0; i < 2; i++) {
+        const char *found = strstr(text, MARKS[i]);
+        if (found && found < end) { say_wide(text, (int)(found + 4 - text)); return; }
+    }
     for (size_t i = 0; i < sizeof REPAIRS / sizeof *REPAIRS && !advice; i++) {
         const char *found = strstr(text, REPAIRS[i].part);
         if (found && found < end) advice = REPAIRS[i].advice;    // a part that ends with \n: nothing more is known about it
@@ -189,6 +203,7 @@ static char *read_input(Walk *w, const Path *file, size_t *bytes) {
     const int64_t n = text ? plat_read_file(file->text, text, (size_t)size) : -1;
     if (n < 0) { mistake("%s: this file cannot be read, or it is too large", file->text); return NULL; }
     text[n] = 0;
+    if (is_wide(w->name, text, (size_t)n)) return NULL;
     *bytes = (size_t)n;
     return text;
 }

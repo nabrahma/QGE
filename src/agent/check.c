@@ -218,6 +218,7 @@ static uint32_t check_scenes(Walk *w, const char *kinds) {
         SceneError error;
         const int64_t bytes = plat_read_file(path_join(w->o->folder, "/scenes/", name).text, text, SESSION_SCENE_BYTES);
         if (bytes < 0) { mistake("scenes/%s: %s", name, plat_error()); continue; }
+        if (is_wide(path_join("scenes/", name, "").text, text, (size_t)bytes)) continue;
         world_init(room);
         if (!scene_read(room, work, text, (size_t)bytes, &error)) { mistake("scenes/%s:%u: %s", name, error.line, error.message); continue; }
         Said before = {0};

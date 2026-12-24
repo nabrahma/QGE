@@ -305,7 +305,7 @@ TEST(agent_expects) {
                "ERROR @/tests/wrong.play:8: tick 1: expect state.nothing ~= nil: it does not exist\n"
                "ERROR @/tests/wrong.play:9: tick 1: expect state.ticks < 1: it is 1\nERROR @/tests/wrong.play:10: tick 1: expect state.ticks > 1: it is 1\n"
                "ERROR @/tests/wrong.play:11: tick 1: expect not drawn \"SIGN\": it is on the screen\nERROR @/tests/wrong.play:12: tick 1: expect drawn \"SING\": it is not on the screen\n"
-               "FAIL @/tests/wrong.play: 12 of 12 expectations were wrong, replay @/.qge/replays/wrong.replay\n"));
+               "FAIL @/tests/wrong.play: 12 of 12 expectations were wrong, replay @/.qge/replays/wrong.play.replay\n"));
     CHECK_EQ(qge("play @"), 1);
     CHECK(says("passed @/tests/right.play: 7 ticks, 21"));  // the first is not harmed by the second
     CHECK(says("FAIL 1 of 2 tests did not pass\n"));
@@ -372,7 +372,7 @@ TEST(agent_bot_plays) {
     CHECK_EQ(qge("play @ --bot bot.lua"), 0);
     CHECK(says("OK @/tests/bot.lua: 17 ticks, 1 expectation, hash "));
     unsigned long long hash = printed_hash();
-    CHECK_EQ(qge("play @ --input .qge/replays/bot.replay"), 0);
+    CHECK_EQ(qge("play @ --input .qge/replays/bot.lua.replay"), 0);
     CHECK(printed_hash() == hash);
 
     static const struct { const char *bot, *words, *text; } CASES[] = {
@@ -476,7 +476,7 @@ TEST(agent_plays_in_a_room) {
     CHECK_EQ(qge("check @"), 1);                           // and nothing else is said about a game that does not load
     CHECK(says_only("ERROR hero.lua:2: unexpected symbol near <eof>\nFAIL 1 mistake in 2 .lua files, 1 scene and 2 tests\n"));
     write_file("hero.lua", HERO);
-    CHECK_EQ(qge("play @ --input .qge/replays/bot.replay"), 0);
+    CHECK_EQ(qge("play @ --input .qge/replays/bot.lua.replay"), 0);
     CHECK(printed_hash() == hash);
     write_file("tests/bot.lua", "return function(state, tick) return \"aim 5\" end\n");
     CHECK_EQ(qge("play @ --bot bot.lua"), 1);
@@ -608,8 +608,8 @@ TEST(agent_names_a_model_that_nobody_has) {
     CHECK_EQ(qge("play @ --ticks 5"), 0);
     CHECK(says("A pink box stands there. `qge check` cooks\n"));
     CHECK_EQ(qge("shot @ --cpu"), 0);
-    CHECK(says_only("WARNING --cpu draws only papers and what on_draw writes. The room is missing in the picture. `qge state --path room` says where everything is\n"
-                    "@/.qge/shots/nobody-60.png\nOK tick 60, 960x540, about 700 tokens\n"));
+    CHECK(says_only("@/.qge/shots/nobody-60.png\n"
+                    "WARNING --cpu draws only papers and what on_draw writes. The room is missing in the picture. `qge state --path room` says where everything is\nOK tick 60, 960x540, about 700 tokens\n"));
     end();
 }
 
@@ -623,6 +623,7 @@ static bool scan_says(const char *text, const char *wanted) {
     print_start(false);
     agent_capture(raw, sizeof raw);
     CHECK(scan_files(&file, 1, &known, SCAN_ALL, &a));
+    print_rest();
     agent_capture(NULL, 0);
     bool right = *wanted ? strcmp(raw, wanted) == 0 : !raw[0];
     if (!right) printf("in: %s\nexpected: %s\nbut: %s\n", text, wanted, raw);
@@ -671,6 +672,9 @@ TEST(agent_finds_names_that_do_not_exist) {
     CHECK(scan_says("local c = { gold = 0xFFCC00, big = 0xFFCC00 } qge.draw_rect(1, 2, 3, 4, c.gold)", "WARNING main.lua:1: gold = 0xFFCC00: this colour cannot be seen. Colours are 0xRRGGBBAA, and the last two digits, 00, are how solid it is: write 0xFFCC00FF\n"));
     CHECK(scan_says("qge.draw_rect(1, 2, 3, 4) qge.draw_rect(1, 2, 3, 4, 0x00000000) qge.draw_text(\"a\", 1, 2, 0x100, 0xFF) qge.draw_rect(1, 2, 3, 4, a == 0xFF00 and b)", ""));
 
+    CHECK(scan_says("local math = require \"fix\" local a, input = 1, {} math.random(5) input.clicked = 1 if input.clicked then end", ""));
+    CHECK(scan_says("local a = math.random(5) local function f(math) end", "ERROR main.lua:1: math.random is not there. Use qge.random(n), which is saved and replayed with the game\n"));
+
     CHECK(scan_says("", ""));
     CHECK(scan_says("qge.", ""));
     CHECK(scan_says("'", ""));
@@ -698,8 +702,8 @@ TEST(agent_checks_a_game) {
     snprintf(text, sizeof text, "%.*s  state.ticks = state.what + 1\n%s", (int)(second - GAME), GAME, second);
     write_file("main.lua", text);
     CHECK_EQ(qge("check @"), 1);
-    CHECK(says_only("WARNING main.lua:6: state.what is read here, and nothing ever sets it\n"
-                    "ERROR main.lua:6: attempt to perform arithmetic on a nil value (field 'what'). Does new_state() give it a first value?\nFAIL it stopped in tick 1\n"));
+    CHECK(says_only("ERROR main.lua:6: attempt to perform arithmetic on a nil value (field 'what'). Does new_state() give it a first value?\n"
+                    "WARNING main.lua:6: state.what is read here, and nothing ever sets it\nFAIL it stopped in tick 1\n"));
     end();
 }
 
