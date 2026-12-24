@@ -5,3 +5,9 @@
 30 expect room.Hero.z < 3
 30 move 0 0
 31 press attack
+44 press attack               # a little too early, and it still counts
+52 expect room.Hero.doing == "strike"
+53 move 1 -1                  # around the imp in the middle, to the door. It is closed
+110 move -0.6 -1
+200 expect room.Hero.z < -4
+200 expect state.room == "hall"
