@@ -685,6 +685,7 @@ TEST(platform_file_thread_finishes_what_was_asked) {         // after that the m
         }
     }
     plat_file_finish();                                         // nothing to do
+    CHECK(SDL_RemovePath(in_folder("large")));                  // platform_lists_files counts what is in this folder
     plat_shutdown();
 }
 
