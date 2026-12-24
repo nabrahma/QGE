@@ -257,7 +257,8 @@ def unit_tests(folder, env=None, quick=False):
     program, notes = folder / ("engine_tests" + EXE), folder / "test-times.json"
     names = run([program, "--list"], f"the tests in {where} do not start", TEST_TIMEOUT_S, env).split()
     took = json.loads(notes.read_text(encoding="utf-8")) if notes.is_file() else {}
-    groups = [[0, []] for _ in range(min(12, max(2, (os.cpu_count() or 2) * 3 // 4)))]
+    workers = min(12, max(2, (os.cpu_count() or 2) * 3 // 4))
+    groups = [[0, []] for _ in range(workers * 4)]      # small ones: whoever is done takes the next, and a slow machine has the whole time limit for each
     for name in sorted(names, key=lambda name: -took.get(name, 100)):   # the longest first, each to whoever has least to do
         least = min(groups, key=lambda group: group[0])
         least[0] += took.get(name, 100) + 1
@@ -267,7 +268,7 @@ def unit_tests(folder, env=None, quick=False):
         return run([program, "--tests=" + ",".join(group[1]), f"--shard={groups.index(group)}", *(["--quick=1"] if quick else [])], f"unit tests failed in {where}", TEST_TIMEOUT_S, env)
 
     groups = [group for group in groups if group[1]]
-    with ThreadPoolExecutor(len(groups)) as pool:
+    with ThreadPoolExecutor(workers) as pool:
         outputs = list(pool.map(one, groups))
     notes.write_text(json.dumps({name: int(ms) for name, ms in re.findall(r"^time (\S+) (\d+)$", "\n".join(outputs), re.M)}), encoding="utf-8")
     passed = [re.search(r"^(\d+) tests passed$", output.strip().splitlines()[-1]) for output in outputs]
@@ -936,7 +937,9 @@ def selftest():
         sdl(sanitize)     # and build it there
     with ThreadPoolExecutor(max_workers=3) as pool:
         # Without the faults the copy must pass. Otherwise "it failed" would prove nothing.
-        clean = {command: pool.submit(try_copy, command, then=then) for command, then in (("fast", try_moves), ("_sanitizers", None))}
+        # On Linux `full` runs all tests with the sanitizers next to this, in a fresh checkout. There the copy has the planted test alone, without its fault.
+        harmless = () if WINDOWS else ("src/base/planted_test.c", FAILING_TEST.replace("== 3", "== 2"))
+        clean = {"fast": pool.submit(try_copy, "fast", then=try_moves), "_sanitizers": pool.submit(try_copy, "_sanitizers", *harmless)}
         faults = [(fault, pool.submit(try_copy, *fault[1:4])) for fault in FAULTS]
         problems = []
         for command, job in clean.items():
