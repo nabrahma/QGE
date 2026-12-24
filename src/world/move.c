@@ -450,6 +450,7 @@ static void find_touches(World *w, WorldWork *k) {
 // ---- clocks ----
 static void clocks(Thing *t) {
     if (t->flash_ticks > 0) t->flash_ticks--;
+    if (t->fade_ticks > 0) t->fade_ticks--;
     if (t->clip_left > 0) {
         t->clip_left -= TICK;
         if (t->clip_left <= 0) {
@@ -513,6 +514,7 @@ bool world_begin(World *w) {
         Body *b = &w->bodies[i];
         memcpy(b->was, b->at, sizeof b->was);
         b->was_turn = b->turn;
+        b->was_shown = b->shown;
         b->flags &= ~(uint32_t)BODY_NEW;
     }
     if (w->camera.freeze == 0) return true;
@@ -530,6 +532,7 @@ void world_tick(World *w, WorldWork *k) {
             t->turn -= 360 * (float)(int32_t)(t->turn / 360);
             refresh(w, i);
         }
+        if (t->fade_from) body_faded(w, i);
         if (t->fixed) move_by_velocity(w, k, i);                   // fixed things first, so that everybody else meets walls that stand
     }
     refresh_children(w);

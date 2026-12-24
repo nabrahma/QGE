@@ -89,6 +89,7 @@ static bool read_property(Reading *r, const TextLine *line) {
     }
     if (p->at == offsetof(Thing, parent)) r->parent_line[r->index] = line->number;
     prop_store(p, t, &v);
+    if (p->at == offsetof(Thing, fade_ticks)) t->fade_from = t->fade_ticks;
     t->given |= 1ull << n;
     return true;
 }

@@ -78,10 +78,14 @@ static void things_bytes(Bytes *b, World *w) {
         if (b->in) *t = *thing_default();
         table_bytes(b, &THING_TABLE, t, thing_default(), &t->given);
         expect(b, t->id > (i ? t[-1].id : 0) && t->id < w->next_id);
-        uint8_t blends = t->clip_left > 0;
-        N(blends);
-        expect(b, blends <= 1);
-        if (!blends || !b->ok) continue;
+        uint8_t kept = (t->clip_left > 0 ? 1 : 0) | (t->fade_from ? 2 : 0);                   // what is not in the table
+        N(kept);
+        expect(b, kept <= 3 && (kept & 2 || t->fade_ticks == 0));
+        if (kept & 2) {
+            N(t->fade_from);
+            expect(b, t->fade_from > 0 && t->fade_from <= 3600 && t->fade_ticks <= t->fade_from);
+        }
+        if (!(kept & 1) || !b->ok) continue;
         text_bytes(b, t->clip_was, sizeof t->clip_was);
         N(t->clip_was_time);
         N(t->clip_left);

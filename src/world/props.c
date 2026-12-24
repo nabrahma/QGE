@@ -36,6 +36,7 @@ static const Prop THING_PROPS[] = {
     {"flash_ticks", PROP_WHOLE, T(flash_ticks), 0, 3600, 1, {0}, NULL, "picture", "Ticks the flash still lasts. It counts down by itself."},
     {"glow", PROP_NUMBER, T(glow), 0, 20, 0.1f, {0}, NULL, "picture", "Light of its own, whatever the lamps do. Above 1 it blooms."},
     {"shadow", PROP_YES_NO, T(shadow), 0, 1, 1, {1}, NULL, "picture", "Throws a shadow in the sun."},
+    {"fade_ticks", PROP_WHOLE, T(fade_ticks), 0, 3600, 1, {0}, NULL, "picture", "Set to 8, it becomes see-through with all that hangs on it, and is removed 8 ticks later. Until then nothing hits or touches it. Back to 0: it is whole again."},
 
     {"clip", PROP_ASSET, T(clip), 0, 0, 0, {0}, "clips", "animation", "The animation of the model that plays. A new one starts at 0 and blends in."},
     {"clip_time", PROP_NUMBER, T(clip_time), 0, 1e6f, 0.05f, {0}, NULL, "animation", "Seconds since the animation began. Set it to 0 to start again."},
@@ -66,6 +67,14 @@ static const Prop THING_PROPS[] = {
     {"lamp_power", PROP_NUMBER, T(lamp_power), 0, 100, 0.1f, {1}, NULL, "lamp", "How bright it is."},
     {"lamp_height", PROP_NUMBER, T(lamp_height), -100, 100, 0.1f, {1}, NULL, "lamp", "Metres above the thing's own place."},
     {"lamp_flicker", PROP_NUMBER, T(lamp_flicker), 0, 1, 0.1f, {0}, NULL, "lamp", "0 is a calm light, 1 a torch in the wind. Only the picture changes."},
+
+    {"mark", PROP_CHOICE, T(mark), 0, 5, 1, {SIGN_NONE}, "|disc|ring|arc|line|spot", "mark", "A sign that lies flat where the thing is and turns with it: a warning, the swing of a sword. A line goes forward from the thing, a spot is soft."},
+    {"mark_radius", PROP_NUMBER, T(mark_radius), 0, 200, 0.1f, {1}, NULL, "mark", "How far it reaches in metres; of a line, how long it is. The scale of the thing does not change it."},
+    {"mark_width", PROP_NUMBER, T(mark_width), 0, 100, 0.01f, {0.1}, NULL, "mark", "Metres that the bright edge of a disc, a ring or an arc is wide; of a line, how wide all of it is."},
+    {"mark_open", PROP_NUMBER, T(mark_open), 0, 360, 15, {90}, NULL, "mark", "Degrees that an arc is wide, half of them on each side of where the thing looks."},
+    {"mark_fill", PROP_NUMBER, T(mark_fill), 0, 1, 0.1f, {1}, NULL, "mark", "How much of it is full, from the middle outwards. Let it grow from 0 to 1, and one sees when the blow comes."},
+    {"mark_color", PROP_COLOR, T(mark_color), 0, 0, 0, {WHITE}, NULL, "mark", "The colour of its mark. The last two digits say how strong it is."},
+    {"mark_glow", PROP_NUMBER, T(mark_glow), 0, 20, 0.1f, {0}, NULL, "mark", "Light of its own, on top of its colour. Above 1 it blooms."},
 };
 
 static const Prop SCENE_PROPS[] = {
@@ -176,6 +185,11 @@ static const char *choice_name(const char *choices, uint32_t n, uint32_t *bytes)
     return choices;
 }
 
+static bool not_a_choice(const Prop *p, char why[WORLD_WHY]) {
+    const bool empty = p->from[0] == '|';                          // the first name may be the empty one
+    return refuse(why, p->name, empty ? " must be empty or one of " : " must be one of ", p->from + empty, NULL);
+}
+
 bool prop_check(const Prop *p, PropValue *v, char why[WORLD_WHY]) {
     if (is_text(p)) {
         while (v->bytes && blank(v->text[0])) v->text++, v->bytes--;
@@ -191,7 +205,7 @@ bool prop_check(const Prop *p, PropValue *v, char why[WORLD_WHY]) {
     }
     if (p->kind == PROP_CHOICE && v->text) {
         int32_t n = choice_find(p->from, v->text, v->bytes);
-        if (n < 0) return refuse(why, p->name, " must be one of ", p->from, NULL);
+        if (n < 0) return not_a_choice(p, why);
         v->n[0] = n;
     }
     double low = p->low, high = p->high;
@@ -199,7 +213,7 @@ bool prop_check(const Prop *p, PropValue *v, char why[WORLD_WHY]) {
     for (uint32_t i = 0; i < numbers_in(p); i++) {
         if (!(v->n[i] >= low && v->n[i] <= high)) {              // also not a number
             if (p->kind == PROP_COLOR) return refuse(why, p->name, " must be a colour, 0xRRGGBBAA", NULL);
-            if (p->kind == PROP_CHOICE) return refuse(why, p->name, " must be one of ", p->from, NULL);
+            if (p->kind == PROP_CHOICE) return not_a_choice(p, why);
             char from[32], to[32];
             text_put_number(from, sizeof from, p->low);
             text_put_number(to, sizeof to, p->high);
