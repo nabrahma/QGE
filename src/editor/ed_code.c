@@ -395,9 +395,14 @@ void ed_project_moved(Editor *e, const char *folder) {     // the person says wh
 
 // ---- mistakes ----
 bool ed_read_error(const char *error, char path[PATH_IN], uint32_t *line, char text[MESSAGE_BYTES]) {
-    const char *end = strchr(error, '\n'), *lua = strstr(error, ".lua:"), *scene = strstr(error, ".scene:"), *dot = scene && (!lua || scene < lua) ? scene : lua;
-    const size_t ending = dot == lua ? 4 : 6;
+    static const char *const ENDINGS[] = {".lua:", ".scene:", ".doc:"};
+    const char *end = strchr(error, '\n'), *dot = NULL;
+    size_t ending = 0;
     char first[MESSAGE_BYTES];
+    for (size_t i = 0; i < sizeof ENDINGS / sizeof *ENDINGS; i++) {                // the first one in the text
+        const char *found = strstr(error, ENDINGS[i]);
+        if (found && (!dot || found < dot)) dot = found, ending = strlen(ENDINGS[i]) - 1;
+    }
     *line = 0;
     if (!dot || (end && dot > end) || (size_t)(dot - error) + ending + 1 > PATH_IN) return false;
     memcpy(path, error, (size_t)(dot - error) + ending);

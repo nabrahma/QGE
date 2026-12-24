@@ -306,6 +306,31 @@ TEST(editor_e05_repairs_a_running_game) {
     end();
 }
 
+TEST(editor_e05_documents_are_part_of_the_game) {
+    if (!begin("e05doc") || !make_project("papers")) return;
+    Editor *e = r->e;
+    Play *p = &e->play;
+    static const char HEAD[] = "qge document 1\n[paper]\nsize = ";
+    char text[128], full[ED_PATH];
+    ed_full_path(e, "documents", full);
+    CHECK(plat_make_folder(full));
+    snprintf(text, sizeof text, "%s300 200\n", HEAD);
+    write_file("documents/visa.doc", text);
+    robot_key(r, UK_F1 + 4, 0);
+    robot_wait(r, 1);
+    CHECK(p->started && !p->broken && session_docs(p->session)->doc_count == 1 && session_docs(p->session)->docs[0].w == 300);
+    snprintf(text, sizeof text, "%s500 200\n", HEAD);
+    write_file("documents/visa.doc", text);
+    robot_wait(r, 1.2f);
+    CHECK(!p->broken && session_docs(p->session)->docs[0].w == 500 && e->problem_count == 0);
+    snprintf(text, sizeof text, "%s500\n", HEAD);
+    write_file("documents/visa.doc", text);                    // a mistake: told once with its line, and the game goes on with the old one
+    robot_wait(r, 1.2f);
+    CHECK(!p->broken && session_docs(p->session)->docs[0].w == 500);
+    CHECK(e->problem_count == 1 && e->problems[0].line == 3 && strcmp(e->problems[0].path, "documents/visa.doc") == 0);
+    end();
+}
+
 // ---- E06 ----
 TEST(editor_e06_two_programs_one_file) {
     if (!begin("e06") || !make_project("both")) return;
