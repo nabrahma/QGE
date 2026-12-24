@@ -314,6 +314,7 @@ function me:hang_on(other, joint) end
 ---@field flash_ticks integer Ticks the flash still lasts. It counts down by itself.
 ---@field glow number Light of its own, whatever the lamps do. Above 1 it blooms.
 ---@field shadow boolean Throws a shadow in the sun.
+---@field fade_ticks integer Set to 8, it becomes see-through with all that hangs on it, and is removed 8 ticks later. Until then nothing hits or touches it. Back to 0: it is whole again.
 ---@field clip string The animation of the model that plays. A new one starts at 0 and blends in.
 ---@field clip_time number Seconds since the animation began. Set it to 0 to start again.
 ---@field clip_speed number How fast it plays. 0 holds it.
@@ -344,6 +345,13 @@ function me:hang_on(other, joint) end
 ---@field lamp_power number How bright it is.
 ---@field lamp_height number Metres above the thing's own place.
 ---@field lamp_flicker number 0 is a calm light, 1 a torch in the wind. Only the picture changes.
+---@field mark ""|"disc"|"ring"|"arc"|"line"|"spot" A sign that lies flat where the thing is and turns with it: a warning, the swing of a sword. A line goes forward from the thing, a spot is soft.
+---@field mark_radius number How far it reaches in metres; of a line, how long it is. The scale of the thing does not change it.
+---@field mark_width number Metres that the bright edge of a disc, a ring or an arc is wide; of a line, how wide all of it is.
+---@field mark_open number Degrees that an arc is wide, half of them on each side of where the thing looks.
+---@field mark_fill number How much of it is full, from the middle outwards. Let it grow from 0 to 1, and one sees when the blow comes.
+---@field mark_color integer The colour of its mark. The last two digits say how strong it is.
+---@field mark_glow number Light of its own, on top of its colour. Above 1 it blooms.
 
 ---@class Room
 ---@field sun_r number The first number of sun. Red, green and blue of the sun's light. 0 0 0 is night.

@@ -304,6 +304,7 @@ static int p_room_tick(lua_State *L) {
             call_touch(L, touch.a, touch.b, touch.began);
             call_touch(L, touch.b, touch.a, touch.began);
         }
+        for (uint32_t id = 0; (id = world_faded(w, id)) != 0;) remove_thing(L, id);        // last, so that rules can still make it whole
     }
     if (s->next_scene[0]) enter_room(L, s->next_scene);
     return 0;

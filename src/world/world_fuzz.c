@@ -32,6 +32,7 @@ static void live(World *a) {
         world_arc(a, 1, 1, 4, 30, 100, NULL, ids, 16);
         world_ray(a, -5, 0, 5, 1, 0.2f, NULL, &hit);
         world_tick(a, work);
+        for (uint32_t id = 0; (id = world_faded(a, id)) != 0;) world_remove(a, id);
         world_view(a, 0.5f);
         for (uint32_t n = 0; n < a->count; n += 7) thing_frame(&a->things[n], world_place(a, n, 0.5f).turn, 20);
     }

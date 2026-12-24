@@ -154,8 +154,10 @@ static void random_step(World *w, WorldWork *k, Pcg32 r, bool ways) {
         else if (dice == 31) world_set_text(w, id, "solid", world_thing(w, id)->solid ? "no" : "yes", NULL);
         else if (dice == 32) world_set_text(w, id, "flies", world_thing(w, id)->flies ? "no" : "yes", NULL);
         else if (dice < 36) brawl_set(w, id, "turn", world_thing(w, id)->turn + between(&r, -20, 20), 0, 0);
+        else if (dice == 36) brawl_set(w, id, "fade_ticks", (float)(int32_t)((z + 1) * 6), 0, 0);
     }
     world_tick(w, k);
+    for (uint32_t id = 0; (id = world_faded(w, id)) != 0;) world_remove(w, id);
     for (uint32_t i = 0; i < w->touch_count; i++)
         if (w->touches[i].began && pcg32_below(&r, 40) == 0) world_set_text(w, w->touches[i].b, "low", "yes", NULL);
 }
@@ -311,7 +313,7 @@ TEST(world_save_holds_everything) {
 // Numbers that no function lets in, written past the functions: every one must be refused when it is loaded.
 TEST(world_load_refuses_impossible_numbers) {
     static World w, back;
-    for (int fault = 0; fault <= 24; fault++) {
+    for (int fault = 0; fault <= 28; fault++) {
         world_init(&w);
         for (int i = 0; i < 3; i++) world_add(&w);
         world_set_text(&w, 3, "parent", "1", why);
@@ -343,12 +345,16 @@ TEST(world_load_refuses_impossible_numbers) {
         case 21: w.pair_count = 1, w.pairs[0].a = 2, w.pairs[0].b = 2; break;
         case 22: w.ways[2].to = 1, w.ways[2].cell = 3; break;
         case 23: w.own[0].owner = 77; break;
+        case 24: t->fade_ticks = 5; break;                         // out of how many?
+        case 25: t->fade_ticks = 5, t->fade_from = 4; break;
+        case 26: t->fade_from = 3601; break;
+        case 27: t->mark = 6; break;
         default: break;                                            // nothing wrong
         }
         const size_t bytes = world_save(&w, save, sizeof save);
         const bool loaded = world_load(&back, &work, save, bytes);
-        CHECK(bytes > 0 && loaded == (fault == 24));
-        if (loaded != (fault == 24)) printf("  fault %d was not refused\n", fault);
+        CHECK(bytes > 0 && loaded == (fault == 28));
+        if (loaded != (fault == 28)) printf("  fault %d was not refused\n", fault);
     }
 }
 
