@@ -1,0 +1,33 @@
+// Private to src/desk: what the files that draw a room share. The public part is in desk.h.
+#ifndef QGE_DESK_ROOM_H
+#define QGE_DESK_ROOM_H
+#include "assets/assets.h"
+#include "desk/desk.h"
+
+// ---- clips.c: how long the animations are ----
+enum { CLIP_LENGTHS = 4096 };                                       // of all models of a project together
+typedef struct { char model[ASSET_NAME], clip[THING_NAME]; float seconds; } ClipLength;
+typedef struct { uint32_t count; ClipLength list[CLIP_LENGTHS]; } ClipTable;      // by model, then clip
+float  clips_find(const ClipTable *t, const char *model, const char *clip);       // 0 = nobody knows
+bool   clips_put(ClipTable *t, const char *model, uint32_t model_bytes, const char *clip, uint32_t clip_bytes, float seconds);   // false: it was so already, or it cannot be written down
+void   clips_read(ClipTable *t, const char *text, size_t bytes);    // adds to what is there. Any bytes are safe input, and lines that make no sense are passed over
+size_t clips_write(const ClipTable *t, char *out, size_t cap);      // 0 = it does not fit
+
+// ---- art.c: the cooked models and images of the project ----
+#define ART_MISSING_COLOR 0xFFF020FFu                               // a bright pink that nobody paints, red in the low byte
+typedef struct {
+    char     name[ASSET_NAME];                                      // without folder and ending
+    Handle   handle;                                                // 0: the file is damaged or did not fit
+    bool     image;
+    uint32_t w, h, columns, rows;                                   // of an image; columns and rows from the name of its file
+} ArtFile;
+const ArtFile *art_find(const RoomArt *art, const char *name, bool image);
+void           art_missing(RoomArt *art, const char *what, const char *name, const char *model);     // once in the log for each name; model "" = it is no part of one
+
+// ---- room.c: sparks ----
+enum { SPARK_BURSTS = 64 };                                         // at the same time; a new one takes the place of the oldest
+typedef struct { ScriptSparks what; uint32_t tick, number, order; } Burst;        // order: among those of the same tick
+typedef struct { Burst bursts[SPARK_BURSTS]; uint32_t next; } Sparks;
+void sparks_start(Sparks *s, const ScriptSparks *burst, uint32_t tick);
+void sparks_draw(List3D *l, const Sparks *s, uint32_t tick, float alpha);
+#endif

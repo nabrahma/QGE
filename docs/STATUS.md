@@ -7,14 +7,14 @@
 | Order | Who | Where | State |
 |---|---|---|---|
 | [005 world in Lua](work/005-world-in-lua.md) | engine-programmer | worktree `agent-aa564ecaa70adbaae` | in `main`: kinds, `me`, room and world in the session (0b0099b), actions, sticks and gamepads (6c6d422). Left: long runs, the picture of the room, documents, report. Sends one line per green step; the technical director merges each into `main`. Approved changes to the order: a removed thing stays `gone` after loading, `input.pressed` stays a yes/no that can also be called |
-| [009 commands for agents](work/009-agent-commands.md) | engine-programmer | worktree `agent-abd2d4501aaac34c7` | step 1 is in `main` (5d43e23): `qge new, check, play, shot, state, api, help`. Left: rooms in these commands (`qge check tests/room` still fails, because scenes are not handed over), tests, fuzz targets, `./check agent`, report |
+| [009 commands for agents](work/009-agent-commands.md) | engine-programmer | worktree `agent-abd2d4501aaac34c7` | in `main` (a58ef83): all commands but `export`, rooms, kinds, scenes and input for them, `./check agent`. Left: `shot` of a room (waits for the picture of 005), documents, a game made by the builder, report |
 
 Worktrees are in `.claude/worktrees/`, the technical director's own is `agent-a79394d0990ed5ac5`. GitHub has only `main`; builders do not push. Research for the next steps is done: [combat feel](research/combat-feel.md) for order 010, [agent-made games](research/agent-made-games.md) for [order 009](work/009-agent-commands.md), which is written.
 
 ## Next
 
 1. `./check full` passed on GitHub's Linux for the first time at e607bb9 (run 51410162204); W02 is proved. That run was still red, because `selftest`, which comes after it, did not configure; repaired in 8c61cec. **Look at the newest run first.** When it is green, the director's folder follows (`git -C <folder> merge --ff-only origin/main`). Run `selftest` here after a change to `CMakeLists.txt` or `check.py`.
-2. When 005 and 009 report: `reviewer` for each, then the real test of 009 (a fresh agent gets only a folder made by `qge new` and a wish for a small game). Then [007 Scene screen](work/007-scene-screen.md) (written; needs step 2 of 005), [013 papers of your own](work/013-papers.md) and [008 Document screen](work/008-document-screen.md) (both written), 010 sample games, 011 look and sound, 012 export.
+2. When 005 and 009 report: `reviewer` for each, then the real test of 009 (a fresh agent gets only a folder made by `qge new` and a wish for a small game). Then [007 Scene screen](work/007-scene-screen.md) (written; needs step 2 of 005), [013 papers of your own](work/013-papers.md) and [008 Document screen](work/008-document-screen.md) (both written), the sample game [010 Ember Hall](work/010-ember-hall.md) with [011 its look](work/011-ember-hall-look.md) (both written, need 005 and 009), 012 export.
 3. The editor's Play cannot play a room yet: it needs `session_set_scene` for the scenes and `SESSION_SAVE_BYTES` in place of `PLAY_SAVE_BYTES`. `input_now` in `ed_play.c` must pass the sticks. Part of order 007.
 4. Small: the editor's tests open the editor about 50 times, 1 to 2 s each. Make opening cheaper before `fast` reaches its limit of 10 s again.
 

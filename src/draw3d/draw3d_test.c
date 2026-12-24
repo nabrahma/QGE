@@ -1035,6 +1035,8 @@ TEST(draw3d_lists_refuse_what_is_no_number) {
         Model3D m = {.model = MODEL_BOX, .place = here};
         m.place.m[6] = bad, CHECK(!add3d_model(&list, &m)), tried++;
         m = (Model3D){.model = MODEL_BOX, .place = here, .fade = bad}, CHECK(!add3d_model(&list, &m)), tried++;
+        m = (Model3D){.model = MODEL_BOX, .place = here, .glow = bad}, CHECK(!add3d_model(&list, &m)), tried++;
+        CHECK(!add3d_sprite(&list, &(Sprite3D){.image = image, .width = 1, .height = 1, .glow = bad})), tried++;
         Pose3D pose;
         pose3d_sample(hero, 0, 0, true, &pose);
         pose.joints[FIGURE_JOINTS - 1].scale = bad;
@@ -1210,6 +1212,34 @@ TEST(draw3d_gpu_rim_and_glow) {
     }
     printf("  the largest difference to the formula is %.2f of 255, the weakest rim is %.2f\n", (double)worst, (double)least);
     CHECK(worst <= 1.8f && least > 0.1f);
+    close_all();
+}
+
+// Colour x (light + glow), for a model, a sprite that lies and one that is unlit. No glow is the picture without the field.
+TEST(draw3d_gpu_glow_of_a_thing) {
+    if (!on_gpu()) return;
+    const uint8_t white[4] = {255, 255, 255, 255};
+    const Handle image = draw3d_image(white, 1, 1, 0);
+    const float up[3] = {0, 1, 0};
+    float worst = 0;
+    for (int kind = 0; kind < 3; kind++) for (int step = 0; step <= 6; step++) {
+        const float glow = (float)step * 0.4f - 0.4f;              // the first one is below 0, and that is none
+        plain_look(&list);
+        list.look = (Look3D){.sun_way = {0.2f, -1, 0.1f}, .sun = {0.3f, 0.25f, 0.2f}, .sky = {0.10f, 0.15f, 0.25f}, .edge = 0.3f, .exposure = 1};
+        list.camera = (Camera3D){.distance = 6, .tilt = 1.2f, .angle = 0.4f};
+        const uint32_t tint = 0xFF4080C0;
+        if (kind == 1) add3d_sprite(&list, &(Sprite3D){.image = image, .width = 40, .height = 40, .tint = tint, .glow = glow, .flags = LYING_3D | NO_SHADOW_3D});
+        else add3d_model(&list, &(Model3D){.model = MODEL_PLANE, .place = place3d((const float[3]){0, 0, 0}, 0, (const float[3]){40, 1, 40}), .tint = tint, .glow = glow, .flags = NO_SHADOW_3D | (kind == 2 ? UNLIT_3D : 0)});
+        shoot(&list, 1, true);
+        float light[3] = {1, 1, 1}, color[3], want[3];
+        if (kind < 2) light_reference(&list.look, NULL, 0, (const float[3]){0, 0, 0}, up, 1, light);
+        light3d(tint, 1, color);
+        for (int i = 0; i < 3; i++) light[i] = color[i] * (light[i] + max3f(glow, 0));
+        screen_reference(light, 1, want);
+        worst = max3f(worst, worst_channel(pixel(W / 2, H / 2), want));
+    }
+    printf("  the largest difference to the formula is %.2f of 255\n", (double)worst);
+    CHECK(worst <= 1.8f);
     close_all();
 }
 

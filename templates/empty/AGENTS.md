@@ -29,9 +29,10 @@ The last line of every command is `OK ...` or `FAIL ...`. After FAIL, read the l
 
 ## Traps
 - Everything that the game must remember is in `state`, or in a thing of the room such as `me.hp`: numbers, texts and tables of them. A `local` that changes at the top of a file is forgotten when the game is loaded, and `qge check` says so.
-- Places of papers and of the mouse are whole numbers: divide with `//`, not with `/`.
+- `state` takes fractions, but nothing endless: `1 / 0` is an error. On the desk, places and sizes are whole numbers: divide with `//` there.
 - `qge.random(n)` is the only chance. There is no clock: count ticks in `state`. No `print`: use `qge.log`.
 - `on_draw` may read `state` and never change it.
+- `clips.txt` says how long each animation lasts, for the rules. QGE writes it from the models when the game is played, sorted, and never takes a line away. Keep it next to `main.lua` and in Git, and do not correct lengths by hand: without it every animation counts as half a second.
 - There is no typing, there are no pictures and no sounds of your own yet, and the two stamps cannot look different. At most 32 papers are on the desk: remove those that are gone.
 
 ## Done means

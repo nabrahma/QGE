@@ -137,6 +137,7 @@ typedef struct {
     uint32_t      tint;             // multiplies its colours; 0 = as they are
     uint32_t      flash;            // covers it with this colour; A = how much of it. 0xFFFFFFFF is the white of a hit
     float         fade;             // 0 = solid, 1 = gone
+    float         glow;             // light of its own, whatever the lamps do: colour x (light + glow). 0 = none; above 1 it blooms
     const Pose3D *pose;             // read by add3d_model, not kept; NULL = as it was modelled
     uint32_t      flags;
     uint32_t      id;               // yours, for list3d_hit
@@ -149,6 +150,7 @@ typedef struct {
     float    turn;                  // lying: as a model. Standing: leaning to the right on the screen
     uint32_t tint, flash;
     float    fade;
+    float    glow;                  // as in Model3D
     uint32_t flags, id;
 } Sprite3D;
 void sheet3d(float part[4], uint32_t columns, uint32_t rows, uint32_t frame);    // frames count from the upper left, row by row

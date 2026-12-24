@@ -4,6 +4,7 @@
 #define QGE_DESK_H
 #include "base/base.h"
 #include "draw2d/draw2d.h"
+#include "draw3d/draw3d.h"
 #include "platform/platform.h"
 #include "script/qge_script.h"
 #include "sim/sim.h"
@@ -92,6 +93,34 @@ uint32_t     session_take_sounds(Session *s, uint32_t *names, uint32_t cap);   /
 // canvas units, so the held paper and the tool never lag behind the mouse.
 void         session_draw(Session *s, float alpha, PlatView view, int width, int height, int16_t cursor_x, int16_t cursor_y,
                           DrawList *desk, DrawList *lens);
+
+// ---- the room as a picture ----
+// These need no Session: a World and what the project has cooked are enough. draw3d_init and list3d_init come first.
+//
+// The models and images of a project, <project>/.qge/cooked, loaded into draw3d and found by name. All of them, for a script may
+// ask for any. For another project: gpu_wait, draw3d_forget, the arena back to where it was, and open again.
+typedef struct RoomArt RoomArt;
+size_t       room_art_bytes(const char *cooked_folder);                      // what room_art_open takes from the arena. It looks at the files, so: loading time
+RoomArt     *room_art_open(Arena *a, const char *cooked_folder, void (*log)(const char *text));      // loading time. A folder that is not there is an empty one; NULL = no memory
+bool         room_art_update(RoomArt *art);                                  // once per frame, between frames: new and changed files. True: something came
+// What clips.txt has to say, after the models that are loaded: the length of every clip, sorted. Lines for other models stay. 0 = `old` says
+// it all already, or it does not fit. CLIPS_BYTES always do.
+enum { CLIPS_BYTES = 512 * 1024 };
+size_t       room_art_clips(RoomArt *art, const char *old, size_t old_bytes, char *out, size_t cap);
+
+// Fills the list with every thing that is not hidden: camera, mood, models with their clips and joints, sprites, and the 32 lamps
+// that matter most to this camera. alpha 1 is the world as it is, less is on the way there from the last tick. What the world names
+// and nobody has is a pink box and one line in the log; art NULL = there are only the built-in shapes. Item.id is the id of the
+// thing, for list3d_hit. The camera is that of the game or any other: sprites turn towards it.
+void         room_picture(List3D *list, const World *w, float alpha, RoomArt *art, const Camera3D *camera);
+// The game's own camera, for a picture of this size. In every window the 1080 units of the canvas show the same.
+Camera3D     room_camera(const World *w, float alpha, uint32_t width, uint32_t height);
+
+// The room of a session with its sparks, under what session_draw makes. A game with a room has no desk: only papers, when there are any.
+void         session_draw_room(Session *s, float alpha, List3D *list, RoomArt *art, uint32_t width, uint32_t height);
+// How long animations are, for the rules: the text of <project>/clips.txt, "[hero]" and then "run = 0.8" in seconds. It takes the
+// place of the one before. Nothing asks a model, for a replay has to work where nobody ever cooked it. An unknown clip lasts half a second.
+void         session_set_clips(Session *s, const char *text, size_t bytes);
 
 size_t       session_describe(Session *s, char *dst, size_t cap);           // the script's state as lines, see script_describe
 const DocSet *session_docs(const Session *s);                                // of the scripts that run now

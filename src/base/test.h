@@ -28,6 +28,7 @@ void test_check_eq(long long a, long long b, const char *file, int line, const c
 
 void test_digest(const char *name, unsigned long long digest);
 long long test_option(const char *name, long long fallback);   // --name=5 on the command line
+long long test_rounds(long long all);                          // for tests that take a second or more: all of them, or with --quick=1 the first quarter
 bool test_asserts(void (*mistake)(void));                      // true if the function stops at an assert; it must not own anything
 
 // Registers itself before main() runs, so a new test needs no list anywhere.
@@ -73,6 +74,7 @@ long long test_option(const char *name, long long fallback) {
         if (strncmp((test_argv[i] + 2), name, n) == 0 && (test_argv[i] + 2)[n] == '=') return atoll((test_argv[i] + 2) + n + 1);
     return fallback;
 }
+long long test_rounds(long long all) { return test_option("quick", 0) ? (all + 3) / 4 : all; }
 
 static bool test_named(const char *name, const char *names) {   // in a list with commas; no list means all of them
     size_t n = strlen(name);

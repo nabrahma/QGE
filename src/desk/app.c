@@ -1,8 +1,9 @@
 #include "desk/app.h"
 #include "text/text.h"
+#include <math.h>
 #include <string.h>
 
-// This is the one file of the module that is not part of the simulation. It may see the clock and files,
+// This file and art.c are not part of the simulation. They may see the clock and files,
 // but only through platform.h, and nothing it learns there reaches a Session except as an InputFrame.
 
 enum { MAX_INSTS = 32768, MAX_XFORMS = 2048, MAX_CLIPS = 256 };
@@ -223,10 +224,62 @@ static void reload_scenes(App *a) {
     }
 }
 
+// ---- clips.txt: how long the animations are ----
+// The rules read this file and nothing else. A game that is played writes it when its models say something else, so that it is
+// right before the first tick, and also after somebody cooked a new model. A replay and a run without a window never do.
+static const char CLIPS_REFUSED[] = "qge: clips.txt cannot be written, so the rules do not know how long the new animations are";
+
+static void load_clips_now(App *a) {
+    char path[APP_PATH];
+    int64_t bytes = join(path, sizeof path, a->folder, "clips.txt", "") ? plat_read_file(path, a->clips, CLIPS_BYTES) : -1;
+    if (bytes >= 0) session_set_clips(a->session, a->clips, (size_t)bytes);
+    a->clips_bytes = bytes >= 0 ? (size_t)bytes : 0;
+    watcher_add_loaded(a->clips_watcher, path, bytes >= 0 ? a->clips : NULL, a->clips_bytes);
+}
+
+static void write_clips_now(App *a) {
+    char path[APP_PATH];
+    const size_t bytes = room_art_clips(a->art, a->clips, a->clips_bytes, a->new_clips, CLIPS_BYTES);
+    if (!bytes || !join(path, sizeof path, a->folder, "clips.txt", "")) return;
+    if (!plat_write_file(path, a->new_clips, bytes)) {
+        plat_log(CLIPS_REFUSED);
+        return;
+    }
+    memcpy(a->clips, a->new_clips, bytes);
+    a->clips_bytes = bytes;
+    session_set_clips(a->session, a->clips, bytes);
+}
+
+static void reload_clips(App *a) {
+    int32_t changed;
+    if (watcher_poll(a->clips_watcher, plat_now_ns(), &changed, 1)) {
+        size_t bytes;
+        const void *text = watcher_content(a->clips_watcher, &bytes);
+        if (bytes <= CLIPS_BYTES && (bytes != a->clips_bytes || memcmp(text, a->clips, bytes) != 0)) {
+            memcpy(a->clips, text, bytes);
+            a->clips_bytes = bytes;
+            session_set_clips(a->session, a->clips, bytes);
+            new_segment(a, 0);                             // from here on it is a game with other rules
+        }
+        a->clips_dirty = a->writes_clips && a->art;
+    }
+    if (a->clips_request >= 0) {
+        const FileState state = plat_file_poll(a->clips_request).state;
+        if (state == FILE_PENDING) return;
+        a->clips_request = -1;                             // when it was written, the watcher sees it
+        if (state != FILE_DONE) plat_log(CLIPS_REFUSED);
+    }
+    if (!a->clips_dirty) return;
+    char path[APP_PATH];
+    const size_t bytes = room_art_clips(a->art, a->clips, a->clips_bytes, a->new_clips, CLIPS_BYTES);
+    if (bytes && join(path, sizeof path, a->folder, "clips.txt", "") && (a->clips_request = plat_file_write(path, a->new_clips, bytes)) < 0) return;    // the queue is full
+    a->clips_dirty = false;
+}
+
 // ---- opening and closing ----
 bool app_open(App *a, const char *folder) {
     memset(a, 0, sizeof *a);
-    a->save_request = a->load_request = a->list_request = a->scene_request = a->scene_list_request = -1;
+    a->save_request = a->load_request = a->list_request = a->scene_request = a->scene_list_request = a->clips_request = -1;
     size_t n = strlen(folder);
     bool slash = n && (folder[n - 1] == '/' || folder[n - 1] == '\\');
     if (!join(a->folder, sizeof a->folder, folder, slash ? "" : "/", "")) return fail("the path of the game folder is too long");
@@ -241,10 +294,14 @@ bool app_open(App *a, const char *folder) {
     a->watcher = watcher_create(p, SCRIPT_MAX_FILES);
     a->scene_watcher = watcher_create(p, SESSION_SCENES);
     a->scene_text = arena_push(p, SESSION_SCENE_BYTES, 16);
+    a->clips_watcher = watcher_create(p, 1);
+    a->clips = arena_push(p, CLIPS_BYTES, 16);
+    a->new_clips = arena_push(p, CLIPS_BYTES, 16);
     void *room = arena_push(p, session_bytes(), 64);
     a->session = room ? session_create(room, session_bytes(), 0, plat_log) : NULL;
-    if (!a->text || !a->save_buffer || !a->watcher || !a->scene_watcher || !a->scene_text || !a->session) return fail("not enough memory for the session");
+    if (!a->text || !a->save_buffer || !a->watcher || !a->scene_watcher || !a->scene_text || !a->clips_watcher || !a->clips || !a->new_clips || !a->session) return fail("not enough memory for the session");
     a->rules = session_rules(a->session);
+    load_clips_now(a);
     return load_scenes_now(a) && load_scripts_now(a);
 }
 
@@ -276,6 +333,32 @@ static void load_sounds(App *a) {
     }
 }
 
+// What draws the room. A desk game does without: it is a third of a gigabyte on the graphics card.
+enum { ROOM_STEP = 256, ROOM_PIXELS = 2560 * 1440 };
+static float room_scale(float w, float h) {                  // on a 4K screen fewer pixels, so that a small graphics card keeps up
+    const float pixels = w * h;
+    return pixels > ROOM_PIXELS ? sqrtf(ROOM_PIXELS / pixels) : 1;
+}
+static uint32_t room_side(int32_t side, float scale) { return ((uint32_t)((float)(side > 1 ? side : 1) * scale) / ROOM_STEP + 1) * ROOM_STEP; }
+
+static bool open_room(App *a) {
+    char cooked[APP_PATH];
+    int w, h;
+    plat_size(&w, &h);
+    Sizes3D sizes = sizes3d_default();
+    sizes.w = room_side(w, room_scale((float)w, (float)h)), sizes.h = room_side(h, room_scale((float)w, (float)h));
+    if (!join(cooked, sizeof cooked, a->folder, ".qge/cooked/", "")) return fail("the path of the game folder is too long");
+    const size_t bytes = sizeof(List3D) + sizes3d_arena(&sizes) + 4 * 1024 * 1024 + room_art_bytes(cooked);     // 4 MB: what the list takes, and room for alignment
+    a->room_block = plat_allocate(bytes);
+    if (!a->room_block) return fail("not enough memory for the room");
+    Arena all = arena_make(a->room_block, bytes);
+    a->room = arena_push(&all, sizeof(List3D), 64);
+    if (!draw3d_init(&all, &sizes) || !list3d_init(a->room, &all)) return fail(*draw3d_error() ? draw3d_error() : gpu_error());
+    a->art = room_art_open(&all, cooked, plat_log);
+    a->room_w = sizes.w, a->room_h = sizes.h;
+    return a->art || fail("not enough memory for the models and images");
+}
+
 bool app_open_graphics(App *a, GpuBackend backend, void *window, bool sound) {
     Arena *p = &a->memory.permanent;
     char path[APP_PATH];
@@ -291,6 +374,8 @@ bool app_open_graphics(App *a, GpuBackend backend, void *window, bool sound) {
     if (!draw2d_init(2 * MAX_INSTS, 2 * MAX_XFORMS, 2 * MAX_CLIPS, &sources)) return fail(gpu_error());
     if (!draw_list_init(&a->desk, p, MAX_INSTS, MAX_XFORMS, MAX_CLIPS) || !draw_list_init(&a->lens, p, MAX_INSTS, MAX_XFORMS, MAX_CLIPS))
         return fail("not enough memory to draw");
+    if (session_has_room(a->session) && !open_room(a)) return false;
+    if (a->art && a->writes_clips) write_clips_now(a);
     if (sound && audio_init(true)) load_sounds(a);           // a missing sound or a missing sound card is no reason to stop
     return true;
 }
@@ -301,7 +386,8 @@ void app_close(App *a) {
     if (a->session) session_destroy(a->session);
     plat_shutdown();                                         // ends the file thread first: it writes into this block
     plat_free(a->block);
-    a->block = NULL;
+    plat_free(a->room_block);
+    a->block = a->room_block = NULL;
 }
 
 // ---- a frame ----
@@ -309,8 +395,17 @@ void app_draw(App *a, float alpha, PlatView view, int width, int height, int16_t
     session_draw(a->session, alpha, view, width, height, cursor_x, cursor_y, &a->desk, &a->lens);
     const DrawList *lists[2] = {&a->desk, &a->lens};
     uint32_t count = a->lens.inst_count ? 2 : 1;
+    const bool room = a->room && session_has_room(a->session);
+    if (room) {
+        session_draw_room(a->session, alpha, a->room, a->art, (uint32_t)width, (uint32_t)height);
+        draw3d_upload(&(View3D){.list = a->room, .target = target, .w = (uint32_t)width, .h = (uint32_t)height, .scale = room_scale((float)width, (float)height)}, 1);
+    } else if (session_has_room(a->session) && !a->said_no_room) {
+        plat_log("qge: this game had no room when it was started. Start it again to see it");
+        a->said_no_room = true;
+    }
     draw2d_upload(lists, count);
-    gpu_pass_begin(&(GpuPass){.color = target, .clear = {0, 0, 0, 1}});
+    if (room) draw3d_draw(0);
+    gpu_pass_begin(&(GpuPass){.color = target, .clear = {0, 0, 0, 1}, .keep = room});
     for (uint32_t i = 0; i < count; i++) draw2d_draw(i, (uint32_t)width, (uint32_t)height);
     gpu_pass_end();
 }
@@ -365,6 +460,19 @@ void app_update(App *a, const PlatInput *in) {
     save_and_load(a, in);
     reload_scenes(a);
     reload_scripts(a);
+    if (a->art && room_art_update(a->art)) a->clips_dirty = a->writes_clips;
+    reload_clips(a);
+    if (a->room) {
+        int w, h;
+        plat_size(&w, &h);
+        const float scale = room_scale((float)w, (float)h);
+        const uint32_t need_w = room_side(w, scale), need_h = room_side(h, scale);
+        if (need_w > a->room_w || need_h > a->room_h) {      // only ever larger, and in steps, while somebody drags the edge of the window
+            if (need_w > a->room_w) a->room_w = need_w;
+            if (need_h > a->room_h) a->room_h = need_h;
+            draw3d_resize(a->room_w, a->room_h);             // without the memory for it the picture is coarser
+        }
+    }
     if (assets_update() == 0) return;
     for (uint32_t i = 0; i < a->sound_count; i++) {
         uint32_t frames;
@@ -424,6 +532,7 @@ static int run_game(const char *folder, const char *record) {
     }
     static App a;
     if (!app_open(&a, folder)) return stop("qge: cannot load the game");
+    a.writes_clips = true;
     if (!app_open_graphics(&a, GPU_SDL3, plat_window(), true)) return stop("qge: cannot start the graphics");
     gpu_seal();
     if (!join(a.save_path, sizeof a.save_path, plat_save_folder(), "save.qgs", "")) return stop("qge: no place for saved games");

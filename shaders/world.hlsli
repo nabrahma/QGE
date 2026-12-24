@@ -19,7 +19,9 @@ struct View {                                       // GpuView in src/draw3d/dra
 struct Item {                                       // GpuItem in src/draw3d/inside.h
     float4 row0, row1, row2;
     float4 tint, flash, part;
-    uint   joints, flags, pad0, pad1;
+    uint   joints, flags;
+    float  glow;
+    uint   pad;
 };
 static const uint FIGURE = 1, UNLIT = 2, LYING = 8;     // Item.flags, as in draw3d.h
 

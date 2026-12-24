@@ -246,8 +246,10 @@ def tests(what, *arguments):
     print("\n".join("  " + line.strip() for line in output.splitlines() if line.startswith("  ") or " passed" in line))
 
 
-def unit_tests(folder, env=None):
-    """Runs every test once, spread over several processes, and returns the digests they printed, as {name: digest}."""
+def unit_tests(folder, env=None, quick=False):
+    """Runs every test once, spread over several processes, and returns the digests they printed, as {name: digest}.
+    quick: the longest tests do a quarter of their rounds, see test_rounds in src/base/test.h. The copies of `selftest` always do."""
+    quick = quick or "QGE_QUICK" in os.environ
     where = folder.relative_to(ROOT).as_posix()
     program, notes = folder / ("engine_tests" + EXE), folder / "test-times.json"
     names = run([program, "--list"], f"the tests in {where} do not start", TEST_TIMEOUT_S, env).split()
@@ -259,7 +261,7 @@ def unit_tests(folder, env=None):
         least[1].append(name)
 
     def one(group):
-        return run([program, "--tests=" + ",".join(group[1]), f"--shard={groups.index(group)}"], f"unit tests failed in {where}", TEST_TIMEOUT_S, env)
+        return run([program, "--tests=" + ",".join(group[1]), f"--shard={groups.index(group)}", *(["--quick=1"] if quick else [])], f"unit tests failed in {where}", TEST_TIMEOUT_S, env)
 
     groups = [group for group in groups if group[1]]
     with ThreadPoolExecutor(len(groups)) as pool:
@@ -301,17 +303,30 @@ def bless():
         shutil.copyfile(image, GOLDENS / image.name)
 
 
+def on_battery():
+    """A laptop on battery takes twice as long for the same work."""
+    if not WINDOWS:
+        return False
+    import ctypes
+    status = (ctypes.c_ubyte * 12)()  # SYSTEM_POWER_STATUS: the first byte is 0 without mains power
+    return bool(ctypes.windll.kernel32.GetSystemPowerStatus(status)) and status[0] == 0
+
+
 def fast():
-    """Lints, builds, runs the unit tests. Those of src/sim record replays and play them back."""
+    """Lints, builds, runs the unit tests. Those of src/sim record replays and play them back. The longest tests do a quarter of
+    their rounds here, and all of them in `_sanitizers` and in the five builds of `full`."""
     start = time.monotonic()
     lint()
     compiled = build(BUILD, need(CLANG_NAMES, 18))
     print("  clang build ok" + ("" if compiled else ", nothing to do"))
-    unit_tests(BUILD)
+    unit_tests(BUILD, quick=True)
     goldens()
     took = time.monotonic() - start
     if not compiled and took > FAST_LIMIT_S:
-        raise Fail(f"took {took:.1f} s with nothing to compile, the limit is {FAST_LIMIT_S} s")
+        slow = f"took {took:.1f} s with nothing to compile, the limit is {FAST_LIMIT_S} s"
+        if not on_battery():
+            raise Fail(slow)
+        print(f"  {slow}. On battery that says nothing: measure again on mains power")
 
 
 def cook_program():
@@ -832,7 +847,7 @@ def try_copy(command, planted=None, text="", then=None):
         for name in ("shaders", "third_party", "assets", "game", "api", "templates"):
             if (ROOT / name).is_dir():
                 shutil.copytree(ROOT / name, copy / name)
-        done = subprocess.run([sys.executable, copy / "tools/check.py", command], env=dict(os.environ, QGE_DEPS=str(DEPS)), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+        done = subprocess.run([sys.executable, copy / "tools/check.py", command], env=dict(os.environ, QGE_DEPS=str(DEPS), QGE_QUICK="1"), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                               stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", timeout=600)
         if then and done.returncode == 0:
             try:

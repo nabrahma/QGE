@@ -19,6 +19,7 @@ struct Varying {
     [[vk::location(5)]] nointerpolation float4 flash : TEXCOORD5;
     [[vk::location(6)]] nointerpolation uint flags : TEXCOORD6;
     [[vk::location(7)]] nointerpolation float3 foot : TEXCOORD7;
+    [[vk::location(8)]] nointerpolation float glow : TEXCOORD8;
 };
 
 Varying vs_main(uint corner : SV_VertexID, uint index : SV_InstanceID) {
@@ -46,6 +47,7 @@ Varying vs_main(uint corner : SV_VertexID, uint index : SV_InstanceID) {
     o.tint = item.tint;
     o.flash = item.flash;
     o.flags = item.flags;
+    o.glow = item.glow;
     o.foot = item.row2.xyz;
     return o;
 }
@@ -56,6 +58,7 @@ float4 fs_main(Varying v) : SV_Target0 {
     float4 texel = image.Sample(image_sampler, float3(clamp(v.uv, low, high), 0));
     float4 color = float4(texel.rgb * v.tint.rgb, texel.a);
     if (color.a < 1.0 / 255) discard;                        // it writes depth, so empty parts must not
+    float3 own = color.rgb * v.glow;
     if (!(v.flags & UNLIT)) {
         float3 n = float3(0, 1, 0), at = v.at, eye = to_eye(sheet.view, v.at);
         float sun;
@@ -75,6 +78,7 @@ float4 fs_main(Varying v) : SV_Target0 {
         color.rgb *= light_on(sheet.view, at, n, sun);
         if (v.flags & FIGURE) color.rgb += rim_on(sheet.view, n, eye, sun) * color.a;
     }
+    color.rgb += own;
     color.rgb = lerp(color.rgb, v.flash.rgb * color.a, v.flash.a);
     color.rgb = lerp(color.rgb, views[sheet.view].fog.rgb * color.a, fog_at(sheet.view, v.at));
     return held(color * v.tint.a);

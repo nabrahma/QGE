@@ -1,6 +1,6 @@
-// Any bytes may arrive as a saved game with a room, or as a scene that a game with rules enters. First byte: which one.
+// Any bytes may arrive as a saved game with a room, as a scene that a game with rules enters, or as clips.txt. First byte: which one.
 // What a session takes must save back to the same bytes, the game must survive it, and a refusal must change nothing.
-#include "desk/desk.h"
+#include "desk/room.h"
 #include <string.h>
 
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size);
@@ -33,6 +33,21 @@ static void expect(bool ok, const char *what) {
     __builtin_trap();
 }
 
+// What is read is sorted, written so that it reads back the same, and always fits.
+static void read_clips(const char *text, size_t bytes) {
+    static ClipTable first, second;
+    static char out[CLIPS_BYTES], out2[CLIPS_BYTES];
+    first.count = second.count = 0;
+    clips_read(&first, text, bytes);
+    for (uint32_t i = 0; i < first.count; i++) {
+        const ClipLength *c = &first.list[i];
+        expect(c->seconds > 0 && c->seconds <= 3600 && clips_find(&first, c->model, c->clip) == c->seconds, "every length can be found");
+    }
+    const size_t written = clips_write(&first, out, sizeof out);
+    clips_read(&second, out, written);
+    expect(written > 0 && second.count == first.count && clips_write(&second, out2, sizeof out2) == written && memcmp(out, out2, written) == 0, "clips.txt reads back the same");
+}
+
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     static Session *s;
     static uint8_t start[SESSION_SAVE_BYTES], again[SESSION_SAVE_BYTES];
@@ -50,6 +65,11 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
         expect(start_bytes > 0, "the game can be saved");
     }
     if (size == 0) return 0;
+    if (data[0] == 'c') {
+        read_clips((const char *)data + 1, size - 1);
+        session_set_clips(s, (const char *)data + 1, size - 1);
+        return 0;
+    }
     expect(rules.load(s, start, start_bytes), "back to the start");
     InputFrame in = {.tick = 5};
     if (data[0] & 1) {
