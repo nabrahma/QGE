@@ -137,6 +137,27 @@ TEST(text_bad_fonts_are_refused) {
     free(good.data);
 }
 
+// Every line moves by what is left of its row, whole or half, and nothing else changes.
+TEST(text_aligned_lines) {
+    if (!begin()) return;
+    static const char *const LINES[] = {"PERMIT OF ENTRY", "one", "", "Zo\xC3\xAB from the mill"};
+    float wide[4];
+    for (int i = 0; i < 4; i++) wide[i] = text_layout(LINES[i], 28, 0)->width;
+    for (int column = 0; column <= 600; column += 600) for (uint32_t align = TEXT_LEFT; align <= TEXT_RIGHT; align++) {
+        const char *all = "PERMIT OF ENTRY\none\n\nZo\xC3\xAB from the mill";
+        const TextRun left = *text_layout(all, 28, (float)column), run = *text_layout_aligned(FONT_TEXT, all, 28, (float)column, align);
+        CHECK(run.glyph_count == left.glyph_count && run.line_count == 4 && run.width == left.width && run.height == left.height);
+        for (uint32_t i = 0; i < run.glyph_count; i++) {
+            const uint32_t n = run.glyphs[i].line;
+            const float want = left.glyphs[i].x + ((float)column - wide[n]) * 0.5f * (float)align;
+            CHECK(fabsf(run.glyphs[i].x - want) < 0.01f && run.glyphs[i].y == left.glyphs[i].y && run.glyphs[i].glyph == left.glyphs[i].glyph);
+        }
+    }
+    const TextRun *narrow = text_layout_aligned(FONT_TEXT, "PERMIT OF ENTRY", 28, 130, TEXT_RIGHT);          // it wraps first
+    CHECK(narrow->line_count > 1 && narrow == text_layout_aligned(FONT_TEXT, "PERMIT OF ENTRY", 28, 130, TEXT_RIGHT));
+    CHECK(!text_layout_aligned(FONT_TEXT, "a", 28, 0, 3));
+}
+
 // ---- shaping ----
 static stbtt_fontinfo ttf;
 

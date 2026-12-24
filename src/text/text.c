@@ -130,6 +130,7 @@ typedef struct {
     TextRun  run;
     uint32_t hash, text, bytes;                         // the key: string, size and width
     float    wrap_width;
+    uint32_t align;
 } Entry;
 
 static struct {
@@ -260,7 +261,7 @@ static bool breaks_after(const uint32_t *c, uint32_t count, uint32_t i) {
     return is_dash(c[i]) && i > 0 && c[i - 1] != ' ' && i + 1 < count && !is_dash(c[i + 1]);
 }
 
-typedef struct { TextGlyph *out; uint32_t count, room, line, font; double limit, scale; int64_t widest; } Layout;
+typedef struct { TextGlyph *out; uint32_t count, room, line, font; double limit, scale; int64_t widest; double column, push; } Layout;  // push: 0 = left, 0.5 = middle, 1 = right
 
 // How far the ink side of a glyph reaches when it is the last one of a line: kerning with the next line does not count.
 static int64_t last_advance(const Face *face, const ShapedGlyph *g) { return g->advance ? face->glyphs[g->glyph].advance : 0; }
@@ -288,14 +289,18 @@ static bool layout_paragraph(Layout *l, const uint32_t *characters, uint32_t cou
         }
         if (end < n && wrap_at > start) end = wrap_at;
         pen = 0;
+        const uint32_t first = l->count;
+        int64_t wide = 0;
         for (uint32_t i = start; i < end; pen += g[i++].advance) {
             if (characters[g[i].cluster] == ' ') continue;
             if (l->count == l->room) return false;
             T.stats.missing += g[i].glyph == 0;
             l->out[l->count++] = (TextGlyph){(uint16_t)g[i].glyph, (uint16_t)l->line, (float)((double)(pen + g[i].x) * l->scale),
                                              (float)((double)((int64_t)l->line * face->line_height + face->ascent - g[i].y) * l->scale)};
-            if (pen + last_advance(face, &g[i]) > l->widest) l->widest = pen + last_advance(face, &g[i]);
+            if (pen + last_advance(face, &g[i]) > wide) wide = pen + last_advance(face, &g[i]);
         }
+        if (wide > l->widest) l->widest = wide;
+        for (uint32_t i = first; l->push > 0 && i < l->count; i++) l->out[i].x += (float)((l->column - (double)wide * l->scale) * l->push);
         l->line++;
         start = end;
     } while (start < n);
@@ -304,25 +309,28 @@ static bool layout_paragraph(Layout *l, const uint32_t *characters, uint32_t cou
 
 const TextRun *text_layout(const char *utf8, float size, float wrap_width) { return text_layout_font(FONT_TEXT, utf8, size, wrap_width); }
 
-const TextRun *text_layout_font(uint32_t font, const char *utf8, float size, float wrap_width) {
-    if (font >= T.face_count || !utf8) return NULL;
+const TextRun *text_layout_font(uint32_t font, const char *utf8, float size, float wrap_width) { return text_layout_aligned(font, utf8, size, wrap_width, TEXT_LEFT); }
+
+const TextRun *text_layout_aligned(uint32_t font, const char *utf8, float size, float wrap_width, uint32_t align) {
+    if (font >= T.face_count || !utf8 || align > TEXT_RIGHT) return NULL;
     const char *terminator = memchr(utf8, 0, TEXT_MAX_BYTES + 1);
     if (!terminator || !(size > 0 && size <= 4096)) { T.stats.refused++; return NULL; }
     if (!(wrap_width > 0)) wrap_width = 0;
     const uint32_t bytes = (uint32_t)(terminator - utf8);
-    uint64_t h = hash_bytes(hash_bytes(hash_bytes(HASH_START ^ font, utf8, bytes), &size, 4), &wrap_width, 4);
+    uint64_t h = hash_bytes(hash_bytes(hash_bytes(HASH_START ^ font ^ align << 8, utf8, bytes), &size, 4), &wrap_width, 4);
     const uint32_t hash = (uint32_t)(h ^ h >> 32);
     uint32_t slot = hash % TABLE;
     for (; T.table[slot]; slot = (slot + 1) % TABLE) {
         const Entry *e = &T.entries[T.table[slot] - 1];
-        if (e->hash == hash && e->bytes == bytes && e->run.size == size && e->run.font == font && e->wrap_width == wrap_width && memcmp(T.text + e->text, utf8, bytes) == 0) return &e->run;
+        if (e->hash == hash && e->bytes == bytes && e->run.size == size && e->run.font == font && e->wrap_width == wrap_width && e->align == align && memcmp(T.text + e->text, utf8, bytes) == 0) return &e->run;
     }
     if (T.stats.runs == TEXT_MAX_RUNS || TEXT_CACHE_BYTES - T.stats.bytes < bytes) { T.stats.refused++; return NULL; }
 
     const Face *face = &T.faces[font];
     const double scale = (double)size / face->units_per_em;
     // Half a font unit of tolerance: a text always fits in the width that was measured for it.
-    Layout l = {.font = font, .out = T.pool + T.stats.glyphs, .room = TEXT_MAX_GLYPHS - T.stats.glyphs, .scale = scale, .limit = wrap_width ? wrap_width / scale + 0.5 : INFINITY};
+    Layout l = {.font = font, .out = T.pool + T.stats.glyphs, .room = TEXT_MAX_GLYPHS - T.stats.glyphs, .scale = scale, .limit = wrap_width ? wrap_width / scale + 0.5 : INFINITY,
+                .column = wrap_width, .push = align * 0.5};
     const uint32_t missing = T.stats.missing;
     uint32_t count = 0;
     for (const char *at = utf8;;) {
@@ -337,7 +345,7 @@ const TextRun *text_layout_font(uint32_t font, const char *utf8, float size, flo
     }
     Entry *e = &T.entries[T.stats.runs++];
     *e = (Entry){{l.out, l.count, l.line, font, size, (float)((double)l.widest * scale), (float)((double)(l.line * (int64_t)face->line_height) * scale)},
-                 hash, T.stats.bytes, bytes, wrap_width};
+                 hash, T.stats.bytes, bytes, wrap_width, align};
     memcpy(T.text + e->text, utf8, bytes);
     T.stats.bytes += bytes;
     T.stats.glyphs += l.count;

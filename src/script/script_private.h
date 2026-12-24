@@ -168,6 +168,7 @@ void        input_setup(lua_State *L);
 // ---- script_docs.c ----
 // Checks the table at `index` and fills *docs. A mistake is a Lua error that names the document and the item.
 void       docs_read(lua_State *L, int index, const char *file, DocSet *docs);
+void       desk_read(lua_State *L, int index, const char *file, DocSet *docs);           // game.desk, after docs_read; nil = a desk as it always was
 void       stamps_read(lua_State *L, int index, const char *file, DocSet *docs);         // the same for game.stamps, after docs_read; nil = the game has none
 void       docs_copy(DocSet *to, const DocSet *from);              // texts point into the new copy
 #endif

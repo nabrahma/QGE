@@ -237,6 +237,31 @@ static void say_short(const ApiEntry *e) {                 // one line about a f
     else say("%s", name);
 }
 
+// Functions that explain themselves share a line, so that all of them together fit on a page.
+static bool say_joined(uint32_t *entry) {
+    static const struct { const char *first, *last, *about; } JOINED[] = {
+        {"qge.shake", "qge.flash", "a blow that is felt: the camera shakes, everything stops for a moment, the picture lights up"},
+        {"qge.sin", "qge.sqrt", "the same on every computer"},
+        {"input:pressed", "input:released", "has it begun in this tick, does it last, has it ended"},
+    };
+    for (size_t k = 0; k < sizeof JOINED / sizeof *JOINED; k++) {
+        if (!same(A.entries[*entry].name, JOINED[k].first)) continue;
+        char line[256];
+        size_t used = 0;
+        for (uint32_t i = *entry; i < A.count && A.entries[i].kind == API_FUNCTION; i++) {
+            const ApiEntry *e = &A.entries[i];
+            const int n = snprintf(line + used, sizeof line - used, "%s%.*s%.*s", used ? ", " : "", (int)e->name.bytes, e->name.at, (int)e->rest.bytes, e->rest.at ? e->rest.at : "");
+            if (n < 0 || (size_t)n >= sizeof line - used) return false;
+            used += (size_t)n;
+            if (!same(e->name, JOINED[k].last)) continue;
+            say("%s: %s", line, JOINED[k].about);
+            *entry = i;
+            return true;
+        }
+    }
+    return false;
+}
+
 // "radius": a field of a table, for somebody who does not know of which.
 static uint32_t say_fields(const char *wanted) {
     uint32_t shown = 0;
@@ -306,7 +331,12 @@ int api_command(const Options *o) {
         uint32_t functions = 0;
         for (uint32_t i = 0; i < A.count; i++) {
             const ApiEntry *e = &A.entries[i];
-            if (e->kind == API_FUNCTION) { say_short(e); functions++; continue; }
+            if (e->kind == API_FUNCTION) {
+                const uint32_t from = i;
+                if (!say_joined(&i)) say_short(e);
+                functions += i - from + 1;
+                continue;
+            }
             const int n = snprintf(tables + used, sizeof tables - used, "%s%.*s", used ? ", " : "", (int)e->name.bytes, e->name.at);
             if (n > 0 && (size_t)n < sizeof tables - used) used += (size_t)n;
         }
@@ -392,7 +422,7 @@ static const struct { const char *command, *text; } PAGES[] = {
              "Several things in one tick: \"mouse 1 1; key 1\". What it expects is looked at after them, at the end of the tick.\n"
              "It is not asked during a drag, nor in the tick after a click or press.\n"
              "It may keep locals of its own from tick to tick, and error(\"stuck at the door\") makes it fail with your words.\n"
-             "In a room it can use qge.find, qge.nearest, qge.things and the rest that only looks. It must say end within 36000 ticks."},
+             "It can use what only looks: qge.papers and qge.paper on a desk, qge.find, qge.nearest and the like in a room. It must say end within 36000 ticks."},
     {"shot", "qge shot [folder]                       a picture of tick 60, 960 x 540\n"
              "  --at <tick>                another tick\n"
              "  --input <file>             played with this script, bot or recording until then. Without --at: to its end\n"

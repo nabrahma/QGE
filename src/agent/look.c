@@ -97,12 +97,16 @@ static void look_at_desk(Look *l, const Session *s) {
         LookLine *paper = look_add(l, PAPER("desk.papers[%u]", p->id), "{}");
         if (!paper) return;
         paper->table = true;
+        ScriptPaper lies;
+        desk_paper(d, docs, p->id, &lies);
         paper->children = 5;
         look_add(l, PAPER("desk.papers[%u].doc", p->id), "\"%s\"", doc->name ? doc->name : "");
         look_add(l, PAPER("desk.papers[%u].x", p->id), "%d", p->x / POS_ONE);
         look_add(l, PAPER("desk.papers[%u].y", p->id), "%d", p->y / POS_ONE);
         look_add(l, PAPER("desk.papers[%u].angle", p->id), "%d", (p->angle * 360 + 32768) / 65536 % 360);
         look_add(l, PAPER("desk.papers[%u].z", p->id), "%u", p->z);
+        if (lies.area) look_add(l, PAPER("desk.papers[%u].area", p->id), "\"%s\"", lies.area);
+        if (lies.locked) look_add(l, PAPER("desk.papers[%u].locked", p->id), "true");
         if (p->slide_ticks) look_add(l, PAPER("desk.papers[%u].ticks_to_slide", p->id), "%u", p->slide_ticks);
         for (uint32_t k = 0; k < doc->item_count; k++) {
             const DocItem *item = &docs->items[doc->first_item + k];

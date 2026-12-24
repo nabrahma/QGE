@@ -44,6 +44,14 @@ typedef struct {
     float       x, z;
 } ScriptPlay;
 
+// One paper as qge.paper and on_drop show it. The names are only good until the next call.
+typedef struct {
+    const char *doc, *area;                                       // area NULL = in none
+    int32_t     id, x, y, angle;                                  // the middle in whole canvas units; degrees from 0 to 359
+    int32_t     over, above;                                      // the next paper below its middle and the next one above it, 0 = none
+    bool        held, locked;
+} ScriptPaper;
+
 // What the qge functions do. M4's tests record the calls; the desk makes them real.
 // Arguments are checked before they get here. `false` or 0 means the desk refused, and becomes a Lua error with `why`.
 typedef struct {
@@ -70,6 +78,10 @@ typedef struct {
     bool        (*to_screen)(void *ctx, uint32_t id, const float at[3], int32_t place[2]);
     bool        (*hold_stamp)(void *ctx, const char *name);       // NULL = none, and the keys take none either
     bool        (*clear_stamps)(void *ctx, int32_t id);
+    bool        (*paper)(void *ctx, int32_t id, ScriptPaper *out);        // false: it is not there
+    int32_t     (*nth_paper)(void *ctx, const char *doc, uint32_t nth);   // the id of the nth of this kind from the lowest up, 0 = there are no more, -1 = refused. doc NULL = of all
+    bool        (*raise_paper)(void *ctx, int32_t id);
+    bool        (*lock_paper)(void *ctx, int32_t id, bool on);
     void        (*over_papers)(void *ctx);                        // during script_draw: what was drawn so far lies under the papers, what comes now over them
 } ScriptHost;
 
@@ -83,9 +95,9 @@ typedef struct {
     bool     aims;                                                // there is a room, so aim_x and aim_z mean something
     float    aim_x, aim_z;
 } ScriptInput;
-typedef struct {
-    const char *art, *doc, *region;                               // region NULL = none
-    int32_t     paper, value, x, y;                               // value counts only with a region
+typedef struct {                                                  // for on_stamp and on_click
+    const char *art, *doc, *region;                               // art NULL = a click; doc NULL = on the empty desk, only for a click; region NULL = none
+    int32_t     paper, value, x, y;                               // value counts only with a region. x, y: on the document, or on the empty desk
 } ScriptStamp;
 
 // One of game.stamps: what the player's right button prints.
@@ -101,7 +113,17 @@ typedef struct {
     uint32_t    color;                                            // 0xRRGGBBAA
 } StampDef;
 
-// game.docs and game.stamps, copied out of Lua. Names and texts point into `strings`.
+// game.desk: how the desk looks, and where papers lie smaller on it.
+enum { DESK_AREAS = 8, SHARE_ONE = 256, SHARE_MIN = 26 };         // a share is how large a paper is drawn: 256 = one unit of it is one of the canvas
+typedef struct { const char *name; int32_t x, y, w, h, share; } DeskArea;                  // whole canvas units
+typedef struct {
+    uint32_t color, mat;                                          // 0xRRGGBBAA
+    bool     has_mat;
+    uint32_t area_count;
+    DeskArea areas[DESK_AREAS];                                   // as they are listed: where two overlap, the first one counts
+} DeskDef;
+
+// game.docs, game.stamps and game.desk, copied out of Lua. Names and texts point into `strings`.
 enum { DOC_MAX = 32, DOC_ITEM_MAX = 1024, DOC_STRINGS = 64 * 1024 };
 typedef enum { DOC_TEXT, DOC_FIELD, DOC_REGION } DocItemKind;
 typedef struct {
@@ -115,8 +137,10 @@ typedef struct {
     DocDef   docs[DOC_MAX];              // sorted by name
     DocItem  items[DOC_ITEM_MAX];
     StampDef stamps[STAMP_KINDS];        // sorted by name
+    DeskDef  desk;
     char     strings[DOC_STRINGS];
     uint32_t doc_count, item_count, stamp_count, string_bytes;
+    bool     hears_hand;                 // the game has on_click or on_drop
 } DocSet;
 
 typedef struct { const char *name; const char *text; size_t len; } ScriptFile;   // name without folder: "main.lua"
@@ -151,6 +175,8 @@ bool        script_load(Script *s, const ScriptFile *files, uint32_t count, DocS
 bool        script_next_require(const ScriptFile *file, size_t *at, char name[SCRIPT_NAME_MAX + 1]);
 bool        script_start(Script *s);                              // fresh state, the first room, then on_start
 bool        script_stamp(Script *s, const ScriptStamp *stamp);    // on_stamp, which a game with stamps has
+bool        script_click(Script *s, const ScriptStamp *click);    // on_click, if the game has it
+bool        script_drop(Script *s, const ScriptPaper *paper);     // on_drop, if the game has it
 bool        script_tick(Script *s, const ScriptInput *in);        // on_tick
 // The rest of a tick in a game with a room, after world_begin and script_tick: on_tick of every thing, world_tick, on_touch and
 // on_leave, and the next room if qge.load_scene asked for one. Things with an id of `born` or more came in this tick and wait

@@ -57,24 +57,51 @@ static void turn(uint16_t angle, int32_t *x, int32_t *y) {
     *y = round_shift(a * s + b * c, 15);
 }
 
-void desk_to_paper(const Paper *p, const DocDef *doc, int32_t x, int32_t y, int32_t *px, int32_t *py) {
+// Papers in some areas are drawn smaller. Everything about a paper is kept in full size, and these two go there and back:
+// desk_grab(full_size(v, share), share) is v again, so taking a small paper up does not move it.
+static int32_t full_size(int32_t v, int32_t share) {
+    const int64_t n = (int64_t)v * SHARE_ONE + share / 2;
+    return (int32_t)(n / share - (n % share < 0));
+}
+int32_t desk_grab(int32_t grab, int32_t share) { return round_shift((int64_t)grab * share, 8); }
+_Static_assert(SHARE_ONE == 1 << 8, "desk_grab shifts by it");
+
+int32_t desk_area_at(const DocSet *docs, int32_t x, int32_t y) {
+    for (uint32_t i = 0; i < docs->desk.area_count; i++) {
+        const DeskArea *a = &docs->desk.areas[i];
+        if (x >= a->x * POS_ONE && y >= a->y * POS_ONE && x < (a->x + a->w) * POS_ONE && y < (a->y + a->h) * POS_ONE) return (int32_t)i;
+    }
+    return -1;
+}
+
+// A paper has the size of the area its middle lies in. In the hand it is the area of the hand: a large sheet that shrinks draws its
+// own middle towards the hand, and would jump back and forth at the edge.
+int32_t desk_share(const DeskState *d, const DocSet *docs, uint32_t index) {
+    const Paper *p = &d->papers[index];
+    const int32_t area = d->held == (int32_t)index && d->press.flags ? d->press.area - 1 : desk_area_at(docs, p->x, p->y);
+    return area >= 0 && area < (int32_t)docs->desk.area_count ? docs->desk.areas[area].share : SHARE_ONE;
+}
+
+void desk_to_paper(const Paper *p, const DocDef *doc, int32_t share, int32_t x, int32_t y, int32_t *px, int32_t *py) {
     const int32_t up = STAMP_ONE / POS_ONE;
     int32_t dx = (x - p->x) * up, dy = (y - p->y) * up;
     turn((uint16_t)-p->angle, &dx, &dy);
-    *px = dx + doc->w * STAMP_ONE / 2;
-    *py = dy + doc->h * STAMP_ONE / 2;
+    *px = full_size(dx, share) + doc->w * STAMP_ONE / 2;
+    *py = full_size(dy, share) + doc->h * STAMP_ONE / 2;
+}
+
+static bool covers(const DeskState *d, const DocSet *docs, uint32_t index, int32_t x, int32_t y) {
+    const Paper *p = &d->papers[index];
+    const DocDef *doc = desk_doc(docs, p->doc);
+    int32_t px, py;
+    desk_to_paper(p, doc, desk_share(d, docs, index), x, y, &px, &py);
+    return px >= 0 && py >= 0 && px < doc->w * STAMP_ONE && py < doc->h * STAMP_ONE;
 }
 
 int32_t desk_paper_at(const DeskState *d, const DocSet *docs, int32_t x, int32_t y) {
     int32_t best = -1;
-    for (uint32_t i = 0; i < d->paper_count; i++) {
-        const Paper *p = &d->papers[i];
-        const DocDef *doc = desk_doc(docs, p->doc);
-        int32_t px, py;
-        desk_to_paper(p, doc, x, y, &px, &py);
-        if (px < 0 || py < 0 || px >= doc->w * STAMP_ONE || py >= doc->h * STAMP_ONE) continue;
-        if (best < 0 || p->z > d->papers[best].z) best = (int32_t)i;
-    }
+    for (uint32_t i = 0; i < d->paper_count; i++)
+        if ((best < 0 || d->papers[i].z > d->papers[best].z) && covers(d, docs, i, x, y)) best = (int32_t)i;
     return best;
 }
 
@@ -94,9 +121,53 @@ static int32_t find_paper(const DeskState *d, int32_t id) {
 static int32_t clamp(int32_t v, int32_t low, int32_t high) { return v < low ? low : v > high ? high : v; }
 
 // The centre stays on the desk, so no paper leaves it by more than half its size.
-static void follow_cursor(DeskState *d, Paper *p) {
-    p->x = clamp(d->lens_x + d->grab_x, 0, CANVAS_W * POS_ONE);
-    p->y = clamp(d->lens_y + d->grab_y, 0, CANVAS_H * POS_ONE);
+static void follow_cursor(DeskState *d, const DocSet *docs) {
+    const int32_t share = desk_share(d, docs, (uint32_t)d->held);
+    Paper *p = &d->papers[d->held];
+    p->x = clamp(d->lens_x + desk_grab(d->grab_x, share), 0, CANVAS_W * POS_ONE);
+    p->y = clamp(d->lens_y + desk_grab(d->grab_y, share), 0, CANVAS_H * POS_ONE);
+}
+
+enum { CLICK_REACH = 6 * POS_ONE };     // so far a hand may slip and it still is a click
+
+static void press_left(DeskState *d, const DocSet *docs) {
+    const int32_t i = desk_paper_at(d, docs, d->lens_x, d->lens_y);
+    if (docs->hears_hand || docs->desk.area_count) d->press = (Press){.x = d->lens_x, .y = d->lens_y, .at_x = d->lens_x, .at_y = d->lens_y, .flags = PRESS_ON};
+    if (i < 0) return;
+    Paper *p = &d->papers[i];
+    const int32_t share = desk_share(d, docs, (uint32_t)i);
+    if (d->press.flags) {
+        d->press.paper = p->id;
+        desk_to_paper(p, desk_doc(docs, p->doc), share, d->lens_x, d->lens_y, &d->press.at_x, &d->press.at_y);
+    }
+    if (p->slide_ticks || p->flags & PAPER_LOCKED) return;
+    if (d->press.flags) d->press.area = (uint8_t)(desk_area_at(docs, p->x, p->y) + 1);
+    bring_to_front(d, (uint32_t)i);
+    d->held = i;
+    d->grab_x = full_size(p->x - d->lens_x, share);
+    d->grab_y = full_size(p->y - d->lens_y, share);
+}
+
+static void moved_far(DeskState *d) {
+    const int32_t dx = d->lens_x - d->press.x, dy = d->lens_y - d->press.y;
+    if (d->press.flags && (dx > CLICK_REACH || dx < -CLICK_REACH || dy > CLICK_REACH || dy < -CLICK_REACH)) d->press.flags |= PRESS_MOVED;
+}
+
+// A paper stays in the area where the hand lets it go, also when it was held at its edge and its middle is outside.
+static Press let_go(DeskState *d, const DocSet *docs) {
+    Press ended = d->press;
+    if (d->held >= 0 && ended.flags) {
+        ended.flags |= PRESS_CARRIED;
+        if (ended.area && ended.area <= docs->desk.area_count) {
+            const DeskArea *a = &docs->desk.areas[ended.area - 1];
+            Paper *p = &d->papers[d->held];
+            p->x = clamp(p->x, a->x * POS_ONE, (a->x + a->w) * POS_ONE - 1);
+            p->y = clamp(p->y, a->y * POS_ONE, (a->y + a->h) * POS_ONE - 1);
+        }
+    }
+    d->held = -1;
+    d->press = (Press){0};
+    return ended;
 }
 
 static void zoom_lens(DeskState *d, int steps) {
@@ -127,7 +198,17 @@ static void add_ink(DeskState *d, const StampDef *stamp, const Paper *p, int32_t
     };
 }
 
-bool desk_input(DeskState *d, const DocSet *docs, const InputFrame *in, ScriptStamp *stamp) {
+static void find_region(const DocSet *docs, const DocDef *doc, int32_t px, int32_t py, ScriptStamp *out) {
+    for (uint32_t k = 0; k < doc->item_count; k++) {    // the first pixel of a region belongs to it, the one after the last does not
+        const DocItem *it = &docs->items[doc->first_item + k];
+        if (it->kind != DOC_REGION || px < it->x * STAMP_ONE || py < it->y * STAMP_ONE) continue;
+        if (px >= (it->x + it->w) * STAMP_ONE || py >= (it->y + it->h) * STAMP_ONE) continue;
+        out->region = it->text;
+        out->value = it->value;
+    }
+}
+
+bool desk_input(DeskState *d, const DocSet *docs, const InputFrame *in, ScriptStamp *stamp, Press *ended) {
     uint32_t held = input_buttons(in->buttons, 0), pressed = held & ~d->buttons_before;
     int wheel = input_wheel(in);
     d->buttons_before = held;
@@ -138,24 +219,19 @@ bool desk_input(DeskState *d, const DocSet *docs, const InputFrame *in, ScriptSt
         for (uint32_t i = 0; i < docs->stamp_count && in->keys & key_of_digit(n); i++)
             if (docs->stamps[i].key == n) d->tool = docs->stamps[i].number;
 
-    if (!(held & BUTTON_LEFT)) d->held = -1;
-    if (pressed & BUTTON_LEFT) {
-        int32_t i = desk_paper_at(d, docs, d->lens_x, d->lens_y);
-        if (i >= 0 && d->papers[i].slide_ticks == 0) {
-            bring_to_front(d, (uint32_t)i);
-            d->held = i;
-            d->grab_x = d->papers[i].x - d->lens_x;
-            d->grab_y = d->papers[i].y - d->lens_y;
-        }
-    }
+    *ended = held & BUTTON_LEFT ? (Press){0} : let_go(d, docs);
+    if (pressed & BUTTON_LEFT) press_left(d, docs);
+    moved_far(d);
     if (d->lens_on) {
         zoom_lens(d, wheel);
     } else if (d->held >= 0 && wheel) {
         uint16_t by = (uint16_t)(wheel * 1024);         // 1/64 turn, around the hand that holds the paper
         d->papers[d->held].angle = (uint16_t)(d->papers[d->held].angle + by);
         turn(by, &d->grab_x, &d->grab_y);
+        if (d->press.flags) d->press.flags |= PRESS_MOVED;
     }
-    if (d->held >= 0) follow_cursor(d, &d->papers[d->held]);
+    if (d->press.flags & PRESS_MOVED && d->held >= 0) d->press.area = (uint8_t)(desk_area_at(docs, d->lens_x, d->lens_y) + 1);
+    if (d->held >= 0) follow_cursor(d, docs);
 
     const StampDef *in_hand = desk_in_hand(d, docs);
     if (!(pressed & BUTTON_RIGHT) || !in_hand) return false;
@@ -164,20 +240,28 @@ bool desk_input(DeskState *d, const DocSet *docs, const InputFrame *in, ScriptSt
     const Paper *p = &d->papers[i];
     const DocDef *doc = desk_doc(docs, p->doc);
     int32_t px, py;
-    desk_to_paper(p, doc, d->lens_x, d->lens_y, &px, &py);
+    desk_to_paper(p, doc, desk_share(d, docs, (uint32_t)i), d->lens_x, d->lens_y, &px, &py);
     add_ink(d, in_hand, p, px, py);
 
     // The decision counts even when there is no room left for ink, or the shift could never end.
     *stamp = (ScriptStamp){.art = in_hand->name, .doc = doc->name, .paper = p->id,
                            .x = px / STAMP_ONE, .y = py / STAMP_ONE};
-    for (uint32_t k = 0; k < doc->item_count; k++) {    // the first pixel of a region belongs to it, the one after the last does not
-        const DocItem *it = &docs->items[doc->first_item + k];
-        if (it->kind != DOC_REGION || px < it->x * STAMP_ONE || py < it->y * STAMP_ONE) continue;
-        if (px >= (it->x + it->w) * STAMP_ONE || py >= (it->y + it->h) * STAMP_ONE) continue;
-        stamp->region = it->text;
-        stamp->value = it->value;
-    }
+    find_region(docs, doc, px, py, stamp);
     return true;
+}
+
+HandDid desk_let_go(const DeskState *d, const DocSet *docs, const Press *ended, ScriptStamp *click, ScriptPaper *drop) {
+    const int32_t i = ended->paper ? find_paper(d, ended->paper) : -1;
+    if (!ended->flags || (ended->paper && i < 0)) return HAND_NOTHING;
+    if (ended->flags & PRESS_MOVED) return ended->flags & PRESS_CARRIED && desk_paper(d, docs, ended->paper, drop) ? HAND_DROP : HAND_NOTHING;
+    if (i < 0) {
+        *click = (ScriptStamp){.x = ended->at_x >> 4, .y = ended->at_y >> 4};       // as input.x: also left of the desk to the lower number
+        return HAND_CLICK;
+    }
+    const DocDef *doc = desk_doc(docs, d->papers[i].doc);
+    *click = (ScriptStamp){.doc = doc->name, .paper = ended->paper, .x = ended->at_x / STAMP_ONE, .y = ended->at_y / STAMP_ONE};
+    find_region(docs, doc, ended->at_x, ended->at_y, click);
+    return HAND_CLICK;
 }
 
 void desk_slides(DeskState *d) {
@@ -193,6 +277,7 @@ void desk_slides(DeskState *d) {
 
 // ---- what scripts can do ----
 enum { FAR = 32000 };   // canvas units; keeps every product in desk_slides inside 32 bits
+enum { FAR_ON_PAPER = 1 << 24 };        // 1/64 document units: far more than any paper is wide
 
 static bool refuse(const char **why, const char *text) {
     *why = text;
@@ -204,7 +289,7 @@ static bool near_enough(int32_t x, int32_t y) { return x >= -FAR && x <= FAR && 
 int32_t desk_add_paper(DeskState *d, const DocSet *docs, const char *name, int32_t x, int32_t y, int32_t degrees, const char **why) {
     uint32_t hash = hash_name(name);
     if (desk_doc(docs, hash) == &BLANK) return refuse(why, "there is no document with this name in game.docs");
-    if (d->paper_count == MAX_PAPERS) return refuse(why, "the desk is full: 32 papers");
+    if (d->paper_count == MAX_PAPERS) return refuse(why, "the desk is full: 64 papers");
     if (d->next_id > UINT16_MAX) return refuse(why, "too many papers in one shift");
     if (!near_enough(x, y)) return refuse(why, "this place is too far from the desk");
     Paper *p = &d->papers[d->paper_count];
@@ -268,6 +353,53 @@ bool desk_remove_paper(DeskState *d, int32_t id, const char **why) {
     return true;
 }
 
+bool desk_raise_paper(DeskState *d, int32_t id, const char **why) {
+    const int32_t at = find_paper(d, id);
+    if (at < 0) return refuse(why, "there is no paper with this id on the desk");
+    bring_to_front(d, (uint32_t)at);
+    if (d->held >= 0) bring_to_front(d, (uint32_t)d->held);
+    return true;
+}
+
+bool desk_lock_paper(DeskState *d, int32_t id, bool on, const char **why) {
+    const int32_t at = find_paper(d, id);
+    if (at < 0) return refuse(why, "there is no paper with this id on the desk");
+    if (on && d->held == at) d->held = -1;
+    d->papers[at].flags = (uint8_t)((d->papers[at].flags & ~PAPER_LOCKED) | (on ? PAPER_LOCKED : 0));
+    return true;
+}
+
+bool desk_paper(const DeskState *d, const DocSet *docs, int32_t id, ScriptPaper *out) {
+    const int32_t at = find_paper(d, id);
+    if (at < 0) return false;
+    const Paper *p = &d->papers[at], *below = NULL, *higher = NULL;
+    for (uint32_t i = 0; i < d->paper_count; i++) {
+        const Paper *q = &d->papers[i];
+        if ((int32_t)i == at || !covers(d, docs, i, p->x, p->y)) continue;
+        if (q->z < p->z && (!below || q->z > below->z)) below = q;
+        if (q->z > p->z && (!higher || q->z < higher->z)) higher = q;
+    }
+    const int32_t area = d->held == at && d->press.flags ? d->press.area - 1 : desk_area_at(docs, p->x, p->y);
+    *out = (ScriptPaper){
+        .doc = desk_doc(docs, p->doc)->name, .area = area >= 0 && area < (int32_t)docs->desk.area_count ? docs->desk.areas[area].name : NULL,
+        .id = id, .x = p->x / POS_ONE, .y = p->y / POS_ONE, .angle = (p->angle * 360 + 32768) / 65536 % 360,
+        .over = below ? below->id : 0, .above = higher ? higher->id : 0, .held = d->held == at, .locked = (p->flags & PAPER_LOCKED) != 0,
+    };
+    return true;
+}
+
+int32_t desk_nth_paper(const DeskState *d, const DocSet *docs, const char *doc, uint32_t nth, const char **why) {
+    const uint32_t hash = doc ? hash_name(doc) : 0;
+    if (doc && desk_doc(docs, hash) == &BLANK) {
+        refuse(why, "there is no document with this name in game.docs");
+        return -1;
+    }
+    for (uint32_t z = 0; z < d->paper_count; z++)
+        for (uint32_t i = 0; i < d->paper_count; i++)
+            if (d->papers[i].z == z && (!doc || d->papers[i].doc == hash) && nth-- == 0) return d->papers[i].id;
+    return 0;
+}
+
 bool desk_set_text(DeskState *d, const DocSet *docs, int32_t id, const char *field, const char *text, const char **why) {
     int32_t at = find_paper(d, id);
     if (at < 0) return refuse(why, "there is no paper with this id on the desk");
@@ -284,7 +416,7 @@ bool desk_set_text(DeskState *d, const DocSet *docs, int32_t id, const char *fie
     uint16_t key = desk_field_key(field);
     uint32_t i = 0;
     while (i < d->field_count && (d->fields[i].paper_id != id || d->fields[i].field != key)) i++;
-    if (i == MAX_FIELDS) return refuse(why, "too many filled-in fields on the desk: 64");
+    if (i == MAX_FIELDS) return refuse(why, "too many filled-in fields on the desk: 256");
     if (i == d->field_count) d->field_count++;
     d->fields[i] = (FieldText){.paper_id = (uint16_t)id, .field = key};
     memcpy(d->fields[i].text, text, bytes);
@@ -306,9 +438,17 @@ static void number(Bytes *b, void *value, size_t bytes) {
 }
 #define N(field) number(b, &(field), sizeof(field))
 
+// The press is only there while there is one, and then lens_on has the bit PRESSED: a desk where nobody asks for it is saved as in v0.1.
 static void hand_bytes(Bytes *b, DeskState *d) {
+    enum { PRESSED = 2 };
+    uint32_t lens = d->lens_on | (d->press.flags ? PRESSED : 0);
     N(d->tick); N(d->next_id); N(d->held); N(d->grab_x); N(d->grab_y); N(d->lens_x); N(d->lens_y);
-    N(d->lens_on); N(d->lens_zoom_8_8); N(d->tool); N(d->stamps_refused); N(d->buttons_before);
+    N(lens); N(d->lens_zoom_8_8); N(d->tool); N(d->stamps_refused); N(d->buttons_before);
+    if (b->in) d->lens_on = lens & ~(uint32_t)PRESSED;
+    if (!(lens & PRESSED)) return;
+    Press *p = &d->press;
+    N(p->x); N(p->y); N(p->at_x); N(p->at_y); N(p->paper); N(p->area); N(p->flags);
+    if (!(p->flags & PRESS_ON)) b->ok = false;          // only one way to write a desk is right
 }
 
 static void papers_bytes(Bytes *b, DeskState *d) {
@@ -358,15 +498,20 @@ static bool sane(const DeskState *d) {
     if (d->buttons_before > 255 || d->next_id < 1 || d->next_id > UINT16_MAX + 1u) return false;
     if (d->lens_x != (int16_t)d->lens_x || d->lens_y != (int16_t)d->lens_y) return false;
     if (d->grab_x < -far || d->grab_x > far || d->grab_y < -far || d->grab_y > far) return false;
-    uint32_t depths = 0;
+    uint64_t depths = 0;
+    _Static_assert(MAX_PAPERS <= 64, "one bit for each");
     for (uint32_t i = 0; i < d->paper_count; i++) {
         const Paper *p = &d->papers[i];
         if (p->x < -far || p->x > far || p->y < -far || p->y > far) return false;
         if (p->to_x < -far || p->to_x > far || p->to_y < -far || p->to_y > far) return false;
         if (p->id == 0 || p->id >= d->next_id || (i && p->id <= p[-1].id)) return false;
         if (p->z >= d->paper_count || depths >> p->z & 1) return false;
-        depths |= 1u << p->z;
+        depths |= (uint64_t)1 << p->z;
+        if (p->flags & ~PAPER_LOCKED) return false;
     }
+    const Press *press = &d->press;
+    if (press->flags & ~(PRESS_ON | PRESS_MOVED) || press->area > DESK_AREAS || press->paper >= d->next_id) return false;
+    if (press->x != (int16_t)press->x || press->y != (int16_t)press->y || press->at_x < -FAR_ON_PAPER || press->at_x > FAR_ON_PAPER || press->at_y < -FAR_ON_PAPER || press->at_y > FAR_ON_PAPER) return false;
     for (uint32_t i = 0; i < d->stamp_count; i++) {
         const StampRec *s = &d->stamps[i];
         if (s->paper_id > UINT16_MAX || find_paper(d, (int32_t)s->paper_id) < 0) return false;
@@ -405,6 +550,7 @@ uint32_t desk_sections(const DeskState *d, SimSection out[4]) {
     for (int i = 0; i < 4; i++) {
         Bytes b = {.out = bytes, .cap = sizeof bytes, .ok = true};
         parts[i](&b, (DeskState *)d);
+
         assert(b.ok);
         out[i] = (SimSection){names[i], hash_bytes(HASH_START, bytes, b.at)};
     }

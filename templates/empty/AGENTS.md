@@ -24,6 +24,7 @@ The last line of every command is `OK ...` or `FAIL ...`. After FAIL, read the l
 - The screen is 1920 x 1080 and 0 0 is its upper left corner. 60 ticks are a second.
 - `game.docs` says what kinds of paper there are. `qge.add_paper` puts one on the desk, by its centre. `qge api Doc` shows how to write them.
 - The player moves papers with the left button. `game.stamps` says which stamps there are: the keys 1 to 9 take one, the right button prints it, and `on_stamp` says which paper and which region was hit. A game without `game.stamps` has none. `qge.hold(nil)` puts them away for a while.
+- `on_click` hears which paper and which region was clicked, `on_drop` which paper was let go, on which other one and in which area. The areas are in `game.desk`: name one "counter" and make papers small there, and handing something over is one `on_drop`. `qge.paper(id)` says at any time where a paper lies.
 - For a button of your own: draw it in `on_draw`, and ask in `on_tick` whether `input.pressed` was inside of it. `on_draw` draws on top of the papers, `on_draw_under` on the desk below them.
 
 ## With a room
@@ -39,7 +40,7 @@ The last line of every command is `OK ...` or `FAIL ...`. After FAIL, read the l
 - Colours are `0xRRGGBBAA`: red, green, blue, and how solid it is. `0xFFCC00FF` is yellow, `0xFFCC00` cannot be seen.
 - `clips.txt` says how long each animation of a model lasts, for the rules. QGE writes it, sorted, and never takes a line away. Keep it in Git and do not correct it by hand: without it every animation counts as half a second.
 - A sound of your own is a file `assets/sounds/<name>.wav` or `.ogg`. `qge check` makes it ready for the game. `qge.play("<name>")` plays it, and `qge.music("<name>")` plays it round and round.
-- There is no typing, and there are no pictures on papers yet. At most 32 papers are on the desk: remove those that are gone.
+- There is no typing, and there are no pictures on papers yet. At most 64 papers are on the desk: remove those that are gone.
 
 ## Done means
 - `qge check` and `qge play` say OK, with a test for each rule and one that plays from the start to the end.

@@ -57,7 +57,7 @@ Next to the code: `api/examples.lua` has an example for every function (a test r
 - `mouse`, `click`, `drag` and `wheel` are places on the canvas of 1920 x 1080.
 - `move x z` and `aim x z` are places on the ground. A window sends a stick and a cursor instead, so `room_hand` turns them into those with the camera of that tick (`world_view`), and the game cannot tell the difference. A point outside of the picture is aimed at from the edge.
 - `press`, `down` and `up` take `attack special dash use first second menu`. `down` and `up` may be said again; pressing what is held is an error for `key` and `button`, because a script that does it has lost count.
-- A bot says the same words without the tick. It gets a copy of the state, and in a room the functions that only look. It is not asked during a drag, nor in the tick after a click or press, so it writes `tick >= 600` and never `tick == 600`.
+- A bot says the same words without the tick. It gets a copy of the state, and the functions that only look: `qge.paper`, `qge.papers`, and those of a room. It is not asked during a drag, nor in the tick after a click or press, so it writes `tick >= 600` and never `tick == 600`.
 - `.play`, `.lua` and `.replay` can stand behind `--input` in `play`, `state` and `shot`. The file is looked for from here, then in the game, then in its `tests/`; `state` and `shot` say `played by <file>` in the first line, `play` in its last ones. A test that `play` finds by itself is `<game>/tests/<name>` and nothing else.
 - `\` in a path is `/`. The mark in front of UTF-8 is skipped. UTF-16 is an error that says how to repair it: PowerShell 5 writes it with `>`.
 
