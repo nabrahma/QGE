@@ -9,12 +9,18 @@
 // Somebody reads all of this and pays for every word. So a command prints at most about 50 lines, and says what it left out.
 enum { LINES_MAX = 40, COMPLAINTS_MAX = 8, LINE_BYTES = 4096 };
 static struct {
-    uint32_t lines, complaints, held_back, mistakes;
+    uint32_t lines, lines_max, complaints, held_back, mistakes;
     bool     all;
     char    *capture;
     size_t   capture_cap, capture_used;
 } P;
 
+void print_start(bool all) {
+    P.lines = P.complaints = P.held_back = P.mistakes = 0;
+    P.lines_max = LINES_MAX;
+    P.all = all;
+}
+void print_help_only(void) { P.lines_max = LINES_MAX + COMPLAINTS_MAX; }
 void agent_capture(char *dst, size_t cap) {
     P.capture = dst;
     P.capture_cap = cap;
@@ -48,7 +54,7 @@ static bool room_for(uint32_t *count, uint32_t max) {
 }
 
 void say(const char *format, ...) {
-    if (!room_for(&P.lines, LINES_MAX)) return;
+    if (!room_for(&P.lines, P.lines_max)) return;
     va_list arguments;
     va_start(arguments, format);
     put_line("", format, arguments);
@@ -104,20 +110,22 @@ int wrong_use(const char *format, ...) {
 
 // ---- words ----
 uint32_t word_distance(const char *a, size_t a_bytes, const char *b, size_t b_bytes) {
-    uint8_t row[AGENT_WORD + 1];
+    uint8_t rows[3][AGENT_WORD + 1];                       // Levenshtein's table, of which the last three rows are needed
     if (a_bytes > AGENT_WORD || b_bytes > AGENT_WORD) return AGENT_WORD;
-    for (size_t i = 0; i <= b_bytes; i++) row[i] = (uint8_t)i;
+    for (size_t i = 0; i <= b_bytes; i++) rows[0][i] = (uint8_t)i;
     for (size_t k = 1; k <= a_bytes; k++) {
-        uint8_t corner = row[0];                           // Levenshtein's table, one row at a time
+        uint8_t *row = rows[k % 3];
+        const uint8_t *above = rows[(k - 1) % 3], *above_that = rows[(k + 1) % 3];
         row[0] = (uint8_t)k;
         for (size_t i = 1; i <= b_bytes; i++) {
-            uint8_t change = (uint8_t)(corner + (a[k - 1] != b[i - 1])), left = (uint8_t)(row[i - 1] + 1), up = (uint8_t)(row[i] + 1);
-            corner = row[i];
-            row[i] = change < left ? change : left;
-            if (up < row[i]) row[i] = up;
+            uint32_t best = above[i - 1] + (a[k - 1] != b[i - 1]);
+            if (row[i - 1] + 1u < best) best = row[i - 1] + 1u;
+            if (above[i] + 1u < best) best = above[i] + 1u;
+            if (k > 1 && i > 1 && a[k - 1] == b[i - 2] && a[k - 2] == b[i - 1] && above_that[i - 2] + 1u < best) best = above_that[i - 2] + 1u;      // tunr
+            row[i] = (uint8_t)best;
         }
     }
-    return row[b_bytes];
+    return rows[a_bytes % 3][b_bytes];
 }
 
 void nearest_start(Nearest *n, const char *word, size_t bytes) { *n = (Nearest){.word = word, .bytes = bytes, .distance = AGENT_WORD}; }
@@ -282,8 +290,7 @@ static int read_options(Options *o, int argc, char **argv) {
 int agent_main(int argc, char **argv) {
     static char folder[AGENT_PATH];
     Options o = {.command = argc > 1 ? argv[1] : "help", .folder = "", .at = NOT_GIVEN, .diff = NOT_GIVEN, .ticks = NOT_GIVEN, .step = NOT_GIVEN, .seed = 1};
-    P.lines = P.complaints = P.held_back = P.mistakes = 0;
-    P.all = false;
+    print_start(false);
     if (strcmp(o.command, "--help") == 0 || strcmp(o.command, "-h") == 0) o.command = "help";
     if (strcmp(o.command, "export") == 0) {
         end_fail("qge export does not exist yet: it comes with a later version. Until then `qge run <folder>` plays the game in a window");
@@ -304,7 +311,7 @@ int agent_main(int argc, char **argv) {
         if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) return help_command(&(Options){.command = "help", .given = {o.command}, .given_count = 1});
     int code = read_options(&o, argc, argv);
     if (code) return code;
-    P.all = o.all;
+    print_start(o.all);
 
     if (o.given_count > 1) return wrong_use("qge %s does not know what to do with %s", o.command, o.given[1]);
     if (!(COMMANDS[k].needs & HAS_NAME)) {

@@ -1,0 +1,19 @@
+# every word there is
+0 expect state.score == 0
+1 mouse 5 5
+2 click 960 540
+4 click 960 540 right -- ink
+10 drag 1 1 1900 1000 60
+80 button left down
+90 button left up
+91 wheel -3
+92 key 1
+94 key space down
+99 key space up
+100 expect count state.cards >= 5
+100 expect state["my key"].x[3] ~= "a"
+100 expect not drawn "GAME OVER"
+100 expect state.name has "Ada"
+101 down dash
+102 move 1 0
+200 end

@@ -127,6 +127,8 @@ bool        script_check(Script *s, const ScriptFile *file);
 // In a game with a room, "things" and the own fields of every thing that has some follow in the same way.
 size_t      script_describe(Script *s, char *dst, size_t cap);
 
+const char *script_kind_name(const Script *s, uint32_t nth);      // of the version that is loaded; NULL after the last one
+
 size_t      script_memory_peak(const Script *s);                  // the most bytes Lua ever held
 const char *script_api_name(uint32_t i);                          // the functions in the qge table; NULL past the last one
 const char *script_method_name(uint32_t i);                       // the functions of a thing, as in me:move

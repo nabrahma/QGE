@@ -9,6 +9,7 @@
 static const char MAIN[] =
     "local bot = require \"%s\"\n"
     "local game = { docs = {} }\n"
+    "%s"                                                    // ROOM, in a game with a room
     "if type(bot) ~= \"function\" then error(\"a bot file ends with: return function(state, tick) ... end\", 0) end\n"
     "function game.new_state() return {} end\n"
     "function game.on_start(state) end\n"
@@ -22,7 +23,11 @@ static const char MAIN[] =
     "end\n"
     "return game\n";
 
-static struct { char main[sizeof MAIN + SCRIPT_NAME_MAX], module[SCRIPT_NAME_MAX + 1], answer[SCRIPT_LINE_MAX + 1]; bool answered; uint32_t tick; } B;
+// The bot sees the room as the game does, with the same kinds, so qge.nearest, qge.find and me:way_to work. It is a copy too.
+#define GAME_MODULE "main of the game"
+static const char ROOM[] = "game.kinds = require \"" GAME_MODULE "\".kinds or {}\n";
+
+static struct { char main[sizeof MAIN + sizeof ROOM + SCRIPT_NAME_MAX], module[SCRIPT_NAME_MAX + 1], answer[SCRIPT_LINE_MAX + 1]; bool answered; uint32_t tick; World *world; } B;
 
 static void bot_log(void *ctx, const char *text) {
     (void)ctx;
@@ -38,9 +43,10 @@ static bool no_text(void *ctx, int32_t id, const char *field, const char *text) 
 static void no_play(void *ctx, const char *sound) { (void)ctx; (void)sound; }
 
 static bool bot_stopped(Walk *w) {
-    const char *text = script_error(w->bot);
-    if (strstr(text, ".lua:")) say_game_error(text);
-    else mistake("%s: %s", w->name, text);
+    const char *text = script_error(w->bot), *place = strstr(text, ".lua:");
+    int first = (int)strcspn(text, "\n");
+    if (place && place < text + first) say_game_error(text);
+    else mistake("%s: %.*s", w->name, first, text);        // said by MAIN, whose lines nobody knows
     return false;
 }
 
@@ -53,16 +59,31 @@ bool bot_open(Walk *w, const char *file, const char *text, size_t bytes) {
     if (strlen(name) > SCRIPT_NAME_MAX || strcmp(name, "main.lua") == 0) { mistake("%s: a bot needs another name", file); return false; }
     snprintf(B.module, sizeof B.module, "%.*s", (int)(strlen(name) - 4), name);
     if (strpbrk(B.module, "\"\\\n%")) { mistake("%s: a bot needs a simpler name", file); return false; }
-    int length = snprintf(B.main, sizeof B.main, MAIN, B.module);
+    const bool room = session_has_room(w->app.session);
+    int length = snprintf(B.main, sizeof B.main, MAIN, B.module, room ? ROOM : "");
 
     // The game's other files are there too, so a bot can require the data of the game.
     ScriptFile files[SCRIPT_MAX_FILES] = {{"main.lua", B.main, (size_t)length}, {name, text, bytes}};
     uint32_t count = 2;
-    for (uint32_t i = 0; i < w->app.script_count && count < SCRIPT_MAX_FILES; i++)
-        if (strcmp(w->app.scripts[i].name, "main.lua") != 0 && strcmp(w->app.scripts[i].name, name) != 0) files[count++] = w->app.scripts[i];
+    for (uint32_t i = 0; i < w->app.script_count && count < SCRIPT_MAX_FILES; i++) {
+        if (strcmp(w->app.scripts[i].name, name) == 0) continue;
+        files[count] = w->app.scripts[i];
+        if (strcmp(files[count].name, "main.lua") == 0) files[count].name = GAME_MODULE ".lua";
+        count++;
+    }
     void *memory = arena_push(&w->arena, SCRIPT_MEMORY, 64);
     w->bot = memory ? script_create(memory, SCRIPT_MEMORY, w->seed, &HOST) : NULL;
     if (!w->bot) { mistake("not enough memory for the bot"); return false; }
+    B.world = NULL;
+    if (room) {
+        World *worlds = arena_push(&w->arena, 3 * sizeof *worlds, 16);
+        void *work = arena_push(&w->arena, world_work_bytes(), 16);
+        WorldWork *made = work ? world_work_init(work, world_work_bytes()) : NULL;
+        if (!worlds || !made) { mistake("not enough memory for the bot"); return false; }
+        for (int i = 0; i < 3; i++) world_init(&worlds[i]);
+        B.world = &worlds[0];
+        script_use_room(w->bot, &(ScriptRoom){.world = &worlds[0], .work = made, .kinds = {&worlds[1], &worlds[2]}});
+    }
     B.tick = 0;
     return script_load(w->bot, files, count, NULL) && script_start(w->bot) ? true : bot_stopped(w);
 }
@@ -72,6 +93,7 @@ bool bot_ask(Walk *w, uint32_t tick) {
     size_t bytes = session_script_state(w->app.session, w->scratch, SCRATCH_BYTES);
     B.answered = false;
     B.tick = tick;
+    if (B.world) *B.world = *session_world(w->app.session);
     if (!bytes || !script_restore(w->bot, w->scratch, bytes)) { mistake("%s: the state cannot be shown to the bot: %s", w->name, script_error(w->bot)); return false; }
     script_seed(w->bot, w->seed * 1000003 + tick);         // numbers of its own, others in every tick; those of the game would betray what comes
     if (!script_tick(w->bot, &(ScriptInput){.x = (int32_t)tick})) return bot_stopped(w);

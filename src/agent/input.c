@@ -1,6 +1,7 @@
 // An input script: what a player does, one line for each thing, with the tick in front. Any bytes are safe input.
 #include "agent/inner.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 // ---- words ----
@@ -39,6 +40,31 @@ static bool whole_number(Rest *r, const char *what, int64_t min, int64_t max, in
     *out = (int32_t)n;
     return true;
 }
+static bool is_number(Word w) {                            // -12.5, and 1e-05 as Lua writes small ones
+    uint32_t at = w.bytes && w.at[0] == '-', digits = 0, points = 0;
+    for (; at < w.bytes && w.at[at] != 'e'; at++) {
+        if (w.at[at] >= '0' && w.at[at] <= '9') digits++;
+        else if (w.at[at] != '.' || points++) return false;
+    }
+    if (!digits || at == w.bytes) return digits > 0;
+    at++;
+    if (at < w.bytes && (w.at[at] == '-' || w.at[at] == '+')) at++;
+    for (digits = 0; at < w.bytes && w.at[at] >= '0' && w.at[at] <= '9'; at++) digits++;
+    return digits > 0 && at == w.bytes;
+}
+
+static bool on_ground(Rest *r, const char *act, float limit, float to[2], char *why) {
+    for (int i = 0; i < 2; i++) {
+        Word w = next_word(r);
+        char text[AGENT_WORD];
+        snprintf(text, sizeof text, "%.*s", shown(w), w.at);
+        const double n = is_number(w) && w.bytes <= (uint32_t)shown(w) ? strtod(text, NULL) : 2.0 * limit;
+        if (!w.bytes) REFUSE("%s is missing: write `%s 1 0`, first x and then z on the ground of the room", i ? "z" : "x", act);
+        if (!(n >= -limit && n <= limit)) REFUSE("%s must be a number from %g to %g, not %s", i ? "z" : "x", (double)-limit, (double)limit, text);
+        to[i] = (float)n;
+    }
+    return true;
+}
 static bool place(Rest *r, int32_t *x, int32_t *y, char *why) {
     return whole_number(r, "x", 0, CANVAS_W - 1, x, why) && whole_number(r, "y", 0, CANVAS_H - 1, y, why);
 }
@@ -55,13 +81,10 @@ static bool down_or_up(Rest *r, bool can_tap, How *how, char *why) {
     return true;
 }
 
-static bool is_number(Word w) {                            // -12.5
-    uint32_t at = w.bytes && w.at[0] == '-', digits = 0, points = 0;
-    for (; at < w.bytes; at++) {
-        if (w.at[at] >= '0' && w.at[at] <= '9') digits++;
-        else if (w.at[at] != '.' || points++) return false;
-    }
-    return digits > 0;
+static bool is_color(Word w) {                             // 0x3A7BD5FF, as `qge state` prints one
+    uint32_t at = 2;
+    while (at < w.bytes && strchr("0123456789abcdefABCDEF", w.at[at]) && w.at[at]) at++;
+    return w.bytes > 2 && w.bytes <= 10 && w.at[0] == '0' && w.at[1] == 'x' && at == w.bytes;
 }
 
 static bool starts_with(const char *at, uint32_t bytes, const char *word) {
@@ -90,8 +113,8 @@ static bool read_expect(Rest *r, Expect *e, char *why) {
             if (*r->at == '"') text = !text;
         e->path_bytes = (uint32_t)(r->at - e->path);
         if (!e->path_bytes) REFUSE("%s", HOW);
-        if (!starts_with(e->path, e->path_bytes, "state") && !starts_with(e->path, e->path_bytes, "desk"))
-            REFUSE("a value is state.something or desk.something, not %.*s. `qge state` lists them", e->path_bytes < 60 ? (int)e->path_bytes : 60, e->path);
+        if (!starts_with(e->path, e->path_bytes, "state") && !starts_with(e->path, e->path_bytes, "desk") && !starts_with(e->path, e->path_bytes, "room"))
+            REFUSE("a value is state.something, desk.something or room.something, not %.*s. `qge state` lists them", e->path_bytes < 60 ? (int)e->path_bytes : 60, e->path);
         while (r->at < r->end && is_gap(*r->at)) r->at++;
         size_t k = 0, count = sizeof OPS / sizeof *OPS;
         while (k < count && ((size_t)(r->end - r->at) < strlen(OPS[k].text) || memcmp(r->at, OPS[k].text, strlen(OPS[k].text)) != 0)) k++;
@@ -105,7 +128,7 @@ static bool read_expect(Rest *r, Expect *e, char *why) {
     Word value = {e->value, e->value_bytes};
     int64_t n;
     bool quoted = value.bytes >= 2 && value.at[0] == '"' && value.at[value.bytes - 1] == '"' && !memchr(value.at + 1, '"', value.bytes - 2);
-    bool number = is_number(value);
+    bool number = is_number(value) || is_color(value);
     if (e->kind >= EXPECT_DRAWN || e->op == OP_HAS) {
         if (!quoted) REFUSE("%s needs a text in quotes after it, such as \"GAME OVER\"", e->kind >= EXPECT_DRAWN ? "drawn" : "has");
     } else if (e->kind == EXPECT_COUNT) {
@@ -121,8 +144,9 @@ static bool read_expect(Rest *r, Expect *e, char *why) {
 
 bool input_words(const char *at, const char *end, InputLine *out, char why[WHY_BYTES]) {
     static const struct { const char *word; uint16_t bit; } KEYS[] = {{"1", KEY_CONNECT}, {"connect", KEY_CONNECT}, {"2", KEY_REFUSE}, {"refuse", KEY_REFUSE}, {"space", KEY_LENS}, {"lens", KEY_LENS}};
-    static const char *const ACTS[] = {"mouse", "click", "drag", "button", "wheel", "key", "expect", "end"};
-    static const char *const ROOMS[] = {"move", "aim", "down", "up", "press"};         // `30 down dash`, `10 move 1 0`: with rooms, order 005
+    static const struct { const char *word; uint16_t bit; } ACTIONS[] = {               // as input:pressed calls them
+        {"attack", KEY_ATTACK}, {"special", KEY_SPECIAL}, {"dash", KEY_LENS}, {"use", KEY_USE}, {"first", KEY_CONNECT}, {"second", KEY_REFUSE}, {"menu", KEY_MENU}};
+    static const char *const ACTS[] = {"mouse", "click", "drag", "button", "wheel", "key", "move", "aim", "press", "down", "up", "expect", "end"};
     Rest r = {at, end};
     Word act = next_word(&r);
     bool ok = true;
@@ -153,22 +177,38 @@ bool input_words(const char *at, const char *end, InputLine *out, char why[WHY_B
         Word key = next_word(&r);
         for (size_t i = 0; i < sizeof KEYS / sizeof *KEYS; i++)
             if (is(key, KEYS[i].word)) out->key = KEYS[i].bit;
+        for (size_t i = 0; i < sizeof ACTIONS / sizeof *ACTIONS; i++)
+            if (is(key, ACTIONS[i].word)) REFUSE("%s is an action: write `press %s`, `down %s` or `up %s`", ACTIONS[i].word, ACTIONS[i].word, ACTIONS[i].word, ACTIONS[i].word);
         if (!out->key) REFUSE("there is no key \"%.*s\". There is 1 (the stamp connect), 2 (the stamp refuse) and space (the lens)", shown(key), key.at);
         ok = down_or_up(&r, true, &out->how, why);
+    } else if (is(act, "press") || is(act, "down") || is(act, "up")) {
+        out->act = ACT_KEY;
+        out->room = true;
+        out->how = is(act, "press") ? HOW_TAP : is(act, "down") ? HOW_DOWN : HOW_UP;
+        Word action = next_word(&r);
+        for (size_t i = 0; i < sizeof ACTIONS / sizeof *ACTIONS; i++)
+            if (is(action, ACTIONS[i].word)) out->key = ACTIONS[i].bit;
+        if (!out->key) REFUSE("there is no action \"%.*s\". There is attack, special, dash, use, first, second and menu. To walk: `move 1 0`", shown(action), action.at);
+    } else if (is(act, "move")) {
+        out->act = ACT_MOVE;
+        out->room = true;
+        ok = on_ground(&r, "move", 1, out->ground, why);
+    } else if (is(act, "aim")) {
+        out->act = ACT_AIM;
+        out->room = true;
+        ok = on_ground(&r, "aim", WORLD_FAR, out->ground, why);
     } else if (is(act, "expect")) {
         out->act = ACT_EXPECT;
         ok = read_expect(&r, &out->expect, why);
     } else if (is(act, "end")) {
         out->act = ACT_END;
     } else {
-        for (size_t i = 0; i < sizeof ROOMS / sizeof *ROOMS; i++)
-            if (is(act, ROOMS[i])) REFUSE("\"%s\" is for games with a room to walk in, which this QGE cannot play yet. On a desk there is mouse, click, drag, button, wheel and key", ROOMS[i]);
         Nearest near;
         nearest_start(&near, act.at, act.bytes);
         for (size_t i = 0; i < sizeof ACTS / sizeof *ACTS; i++) nearest_try(&near, ACTS[i], strlen(ACTS[i]));
         const char *found = nearest_found(&near);
         if (found) REFUSE("\"%.*s\" is unknown. Did you mean %s?", shown(act), act.at, found);
-        REFUSE("\"%.*s\" is unknown. There is mouse, click, drag, button, wheel, key, expect and end", shown(act), act.at);
+        REFUSE("\"%.*s\" is unknown. There is mouse, click, drag, button, wheel, key, move, aim, press, down, up, expect and end", shown(act), act.at);
     }
     if (!ok) {
         out->act = ACT_NONE;
@@ -226,7 +266,7 @@ void hand_start(Hand *h) { *h = (Hand){.x = CANVAS_W / 2 * 16, .y = CANVAS_H / 2
 static bool dragging(const Hand *h, uint32_t tick) { return h->drag_ticks && tick <= h->drag_start + h->drag_ticks; }
 
 bool hand_do(Hand *h, const InputLine *l, uint32_t tick, char why[WHY_BYTES]) {
-    bool moves = l->act == ACT_MOUSE || l->act == ACT_CLICK || l->act == ACT_DRAG;
+    bool moves = l->act == ACT_MOUSE || l->act == ACT_CLICK || l->act == ACT_DRAG || l->act == ACT_AIM;
     if (dragging(h, tick) && (moves || (l->act == ACT_BUTTON && l->button == BUTTON_LEFT))) {
         snprintf(why, WHY_BYTES, "the mouse is busy: the drag of tick %u is over in tick %u", h->drag_start, h->drag_start + h->drag_ticks + 1);
         return false;
@@ -243,14 +283,15 @@ bool hand_do(Hand *h, const InputLine *l, uint32_t tick, char why[WHY_BYTES]) {
         snprintf(why, WHY_BYTES, "the %s button is not down", name);
         return false;
     } else if (l->act == ACT_KEY && l->how != HOW_UP && (h->keys | h->tapped_keys | h->keys_before) & l->key) {
-        snprintf(why, WHY_BYTES, h->keys & l->key ? "this key is down already" : "this key is still down from the tick before. Leave one tick between");
+        snprintf(why, WHY_BYTES, h->keys & l->key ? "it is down already" : "it is still down from the tick before. Leave one tick between");
         return false;
     } else if (l->act == ACT_KEY && l->how == HOW_UP && !(h->keys & l->key)) {
-        snprintf(why, WHY_BYTES, "this key is not down");
+        snprintf(why, WHY_BYTES, "it is not down");
         return false;
     }
 
-    if (moves) {
+    if (moves) h->aims = l->act == ACT_AIM;
+    if (moves && !h->aims) {
         h->x = l->x * 16;
         h->y = l->y * 16;
     }
@@ -262,6 +303,8 @@ bool hand_do(Hand *h, const InputLine *l, uint32_t tick, char why[WHY_BYTES]) {
         if (l->how == HOW_TAP) h->tapped_keys |= l->key;
         else h->keys = (uint16_t)(l->how == HOW_DOWN ? h->keys | l->key : h->keys & ~l->key);
         break;
+    case ACT_MOVE: memcpy(h->way, l->ground, sizeof h->way); break;
+    case ACT_AIM: memcpy(h->aim, l->ground, sizeof h->aim); break;
     case ACT_DRAG:
         h->drag_x = h->x;
         h->drag_y = h->y;
@@ -275,7 +318,7 @@ bool hand_do(Hand *h, const InputLine *l, uint32_t tick, char why[WHY_BYTES]) {
     return true;
 }
 
-InputFrame hand_frame(Hand *h, uint32_t tick) {
+InputFrame hand_frame(Hand *h, const World *w, uint32_t tick) {
     uint16_t buttons = h->buttons | h->tapped_buttons, keys = h->keys | h->tapped_keys;
     if (h->drag_ticks) {
         int32_t done = (int32_t)(tick - h->drag_start), all = (int32_t)h->drag_ticks;
@@ -288,6 +331,7 @@ InputFrame hand_frame(Hand *h, uint32_t tick) {
         }
     }
     InputFrame f = {.tick = tick - 1, .cursor_x = (int16_t)h->x, .cursor_y = (int16_t)h->y, .buttons = input_buttons(buttons, h->wheel), .keys = keys};
+    if (w) room_hand(w, h, &f);
     h->buttons_before = buttons;
     h->keys_before = keys;
     h->tapped_before = h->tapped_buttons || h->tapped_keys;

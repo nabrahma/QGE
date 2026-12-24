@@ -4,12 +4,13 @@
 #include <string.h>
 
 // ---- api ----
-enum { API_BYTES = 256 * 1024, API_ENTRIES = 512, DOC_LINES = 64, NAME_WIDTH = 40 };
+enum { API_BYTES = 256 * 1024, API_ENTRIES = 256, DOC_LINES = 128, NAME_WIDTH = 40 };
 typedef struct { const char *at; uint32_t bytes; } Text;
 typedef enum { API_FUNCTION, API_TABLE } ApiKind;
 typedef struct {
     ApiKind  kind;
     Text     name, rest;                                   // "qge.add_paper" and "(doc, x, y, angle)"; "Input" and nothing
+    Text     value;                                        // of a table: what one of them is called in the examples, "input" or "me"
     Text     docs[DOC_LINES];                              // without the three lines at their start
     uint32_t doc_count;
 } ApiEntry;
@@ -43,6 +44,8 @@ static Text take_type(Text t) {
 }
 
 static ApiEntry *add_entry(ApiKind kind, Text name, const Text *docs, uint32_t count) {
+    for (uint32_t i = 0; i < A.count && kind == API_TABLE; i++)                         // one table can stand in two places
+        if (A.entries[i].kind == API_TABLE && A.entries[i].name.bytes == name.bytes && memcmp(A.entries[i].name.at, name.at, name.bytes) == 0) return &A.entries[i];
     if (A.count == API_ENTRIES || !name.bytes) return NULL;
     ApiEntry *e = &A.entries[A.count++];
     *e = (ApiEntry){.kind = kind, .name = name, .doc_count = count};
@@ -74,6 +77,9 @@ static void read_api(const char *text, bool main_file) {
             const char *close = memchr(rest.at, ')', rest.bytes);
             if (e && close) e->rest = (Text){rest.at, (uint32_t)(close + 1 - rest.at)};
             count = 0;
+        } else if (starts(line, "local ") && table) {
+            table->value = take_name(skip(line, 6));
+            table = NULL;
         } else if (starts(line, "-- ") && main_file && !A.count) {
             if (A.intro_count < 8) A.intro[A.intro_count++] = skip(line, 3);
         } else {
@@ -94,10 +100,15 @@ static const char *add_file(const char *name) {            // its text, with a z
     A.used += kept + 1;
     return to;
 }
-bool api_load(void) {
-    char names[1024];
+void api_use(const char *text) {
     A.used = A.count = A.intro_count = 0;
     A.examples = "";
+    read_api(text, true);
+}
+
+bool api_load(void) {
+    char names[1024];
+    api_use("");
     if (plat_list_files("pack:/api", ".lua", names, sizeof names) < 0) return false;
     const char *main_text = add_file("qge.lua");
     if (!main_text) return false;
@@ -121,17 +132,24 @@ static Text last_part(Text name) {                         // "add_paper" of "qg
 
 FieldAnswer api_field(const char *table, const char *name, size_t bytes, char *fields, size_t cap) {
     FieldAnswer answer = FIELD_NO_TABLE;
-    size_t used = 0, n = strlen(table);
+    size_t used = 0;
+    Text value = {"", 0};
     if (cap) fields[0] = 0;
+    for (uint32_t i = 0; i < A.count; i++)
+        if (A.entries[i].kind == API_TABLE && same(A.entries[i].name, table)) value = A.entries[i].value;
     for (uint32_t i = 0; i < A.count; i++) {
         const ApiEntry *e = &A.entries[i];
-        bool method = e->kind == API_FUNCTION && e->name.bytes > n && memcmp(e->name.at, table, n) == 0 && e->name.at[n] == ':';
+        const uint32_t n = value.bytes;
+        bool method = e->kind == API_FUNCTION && n && e->name.bytes > n && memcmp(e->name.at, value.at, n) == 0 && e->name.at[n] == ':';
         if (!method && !(e->kind == API_TABLE && same(e->name, table))) continue;
         if (answer == FIELD_NO_TABLE) answer = FIELD_UNKNOWN;
         for (uint32_t k = 0; k < (method ? 1 : e->doc_count); k++) {
             if (!method && !starts(e->docs[k], "@field ")) continue;
             Text field = method ? last_part(e->name) : take_name(skip(e->docs[k], 7));
             if (field.bytes == bytes && memcmp(field.at, name, bytes) == 0) return FIELD_THERE;
+            char wanted[AGENT_WORD + 2];
+            snprintf(wanted, sizeof wanted, "%.*s,", field.bytes < AGENT_WORD ? (int)field.bytes : AGENT_WORD, field.at);
+            if (method && strstr(fields, wanted)) continue;                             // input.pressed is there twice
             int more = snprintf(fields + used, cap - used, "%s%.*s", used ? ", " : "", (int)field.bytes, field.at);
             if (more > 0 && (size_t)more < cap - used) used += (size_t)more;
         }
@@ -139,9 +157,13 @@ FieldAnswer api_field(const char *table, const char *name, size_t bytes, char *f
     return answer;
 }
 
-static const char *find_example(Text name, const char **end) {                         // the lines between "function examples.<name>(" and "end"
+// The lines between "function examples.<name>(" and "end". That of qge.play is examples.play, that of me:play is examples.me_play.
+static const char *find_example(Text name, const char **end) {
     char start[AGENT_WORD * 2];
+    if (starts(name, "qge.")) name = last_part(name);
     snprintf(start, sizeof start, "\nfunction examples.%.*s(", (int)name.bytes, name.at);
+    for (char *c = start; *c; c++)
+        if (*c == ':') *c = '_';
     const char *at = strstr(A.examples, start);
     at = at ? strchr(at + 1, '\n') : NULL;
     *end = at ? strstr(at, "\nend") : NULL;
@@ -156,8 +178,20 @@ static void say_value(Text name, Text rest) {
     say("  %.*s: %.*s%s%s%.*s", (int)name.bytes, name.at, (int)type.bytes, type.at, optional ? ", may be left out" : "", about.bytes ? ", " : "", (int)about.bytes, about.at);
 }
 
+static void say_example(const ApiEntry *e) {
+    const char *end, *at = find_example(e->name, &end);
+    if (!at) return;
+    say("Example:");
+    for (const char *next; at < end; at = next + 1) {
+        next = memchr(at, '\n', (size_t)(end - at));
+        if (!next) next = end;
+        say("%.*s", (int)(next - at), at);
+    }
+}
 static void say_entry(const ApiEntry *e) {
     say("%.*s%.*s", (int)e->name.bytes, e->name.at, (int)e->rest.bytes, e->rest.at ? e->rest.at : "");
+    const bool first = e->doc_count > 30;                  // the example of a long table would be cut off at its end
+    if (first) say_example(e);
     for (uint32_t i = 0; i < e->doc_count; i++) {
         Text d = e->docs[i];
         if (starts(d, "@param ") || starts(d, "@field ")) {
@@ -179,41 +213,83 @@ static void say_entry(const ApiEntry *e) {
             used += (size_t)snprintf(list + used, sizeof list - used, "%s%.*s", used ? ", " : "", (int)(end - at < 64 ? end - at : 64), at);
         say("  The sounds are: %s", list);
     }
-    const char *end, *at = find_example(last_part(e->name), &end);
-    if (!at) return;
-    say("Example:");
-    for (const char *next; at < end; at = next + 1) {
-        next = memchr(at, '\n', (size_t)(end - at));
-        if (!next) next = end;
-        say("%.*s", (int)(next - at), at);
-    }
+    if (!first) say_example(e);
 }
 
-static void say_short(const ApiEntry *e) {                 // one line
+// The first sentence, and no more of it than fits in a line. It may also end where an explanation begins: "...: { x = 1 }".
+static Text first_sentence(Text t) {
+    for (uint32_t i = 0; i < t.bytes; i++)
+        if ((t.at[i] == '.' && (i + 1 == t.bytes || t.at[i + 1] == ' ')) || (t.at[i] == ':' && i + 1 < t.bytes && t.at[i + 1] == ' ')) return (Text){t.at, i};
+    return t;
+}
+static void say_short(const ApiEntry *e) {                 // one line about a function
     char name[128];
     snprintf(name, sizeof name, "%.*s%.*s", (int)e->name.bytes, e->name.at, (int)e->rest.bytes, e->rest.at ? e->rest.at : "");
-    if (e->kind == API_FUNCTION) {
-        Text about = {"", 0};
-        for (uint32_t i = 0; i < e->doc_count && !about.bytes; i++) about = starts(e->docs[i], "@") ? (Text){"", 0} : e->docs[i];
-        if (!about.bytes && e->doc_count && starts(e->docs[0], "@param ")) {    // "sound string the name of a file" says enough
-            Text rest = skip(e->docs[0], 7);
-            rest = skip(rest, take_name(rest).bytes);
-            about = skip(rest, take_type(rest).bytes);
+    Text about = {"", 0};
+    for (uint32_t i = 0; i < e->doc_count && !about.bytes; i++)
+        if (!starts(e->docs[i], "@")) about = first_sentence(e->docs[i]);
+    if (!about.bytes && e->doc_count && starts(e->docs[0], "@param ")) {                // "sound string a file name in assets/sounds" says enough
+        const Text rest = skip(e->docs[0], 7);
+        about = skip(rest, take_name(rest).bytes);
+        about = skip(about, take_type(about).bytes);
+    }
+    if (about.bytes) say("%-*s %.*s", NAME_WIDTH, name, (int)about.bytes, about.at);
+    else say("%s", name);
+}
+
+// "radius": a field of a table, for somebody who does not know of which.
+static uint32_t say_fields(const char *wanted) {
+    uint32_t shown = 0;
+    for (uint32_t i = 0; i < A.count; i++) {
+        const ApiEntry *e = &A.entries[i];
+        for (uint32_t k = 0; k < e->doc_count && e->kind == API_TABLE; k++) {
+            if (!starts(e->docs[k], "@field ")) continue;
+            const Text field = take_name(skip(e->docs[k], 7));
+            if (!same(field, wanted)) continue;
+            say("%.*s", (int)e->name.bytes, e->name.at);
+            say_value(field, skip((Text){field.at + field.bytes, (uint32_t)(e->docs[k].at + e->docs[k].bytes - field.at - field.bytes)}, 0));
+            shown++;
         }
-        const char *stop = about.bytes ? memchr(about.at, '.', about.bytes) : NULL;
-        while (stop && stop + 1 < about.at + about.bytes && stop[1] != ' ') stop = memchr(stop + 1, '.', (size_t)(about.at + about.bytes - stop - 1));
-        if (stop) about.bytes = (uint32_t)(stop - about.at);                    // the first sentence
-        say("%-*s %.*s", NAME_WIDTH, name, (int)about.bytes, about.at);
-        return;
     }
-    char fields[256] = "";
-    size_t used = 0;
-    for (uint32_t i = 0; i < e->doc_count && used < sizeof fields - 1; i++) {
-        if (!starts(e->docs[i], "@field ")) continue;
-        Text field = take_name(skip(e->docs[i], 7));
-        used += (size_t)snprintf(fields + used, sizeof fields - used, "%s%.*s", used ? ", " : "", (int)field.bytes, field.at);
+    return shown;
+}
+
+// What stands in a scene file. It has the names of the tables in src/world, and a script has three numbers where the file has "0 0 3".
+static const struct { const char *head; const PropTable *table; } HEADS[] = {{"[scene]", &SCENE_TABLE}, {"[thing]", &THING_TABLE}};
+static void prop_default(const Prop *p, char *out, uint32_t cap) {
+    const PropValue v = {.n = {p->def[0], p->def[1], p->def[2]}, .text = ""};
+    if (p->kind != PROP_CHOICE) { prop_to_text(p, &v, out, cap); return; }
+    const char *choice = p->from;
+    for (int n = (int)p->def[0]; n > 0; n--) choice += strcspn(choice, "|") + 1;
+    snprintf(out, cap, "%.*s", (int)strcspn(choice, "|"), choice);
+}
+static uint32_t say_scene_lines(const char *wanted) {
+    uint32_t shown = 0;
+    for (size_t t = 0; t < sizeof HEADS / sizeof *HEADS; t++) {
+        const int32_t i = prop_find(HEADS[t].table, wanted, (uint32_t)strlen(wanted));
+        if (i < 0) continue;
+        const Prop *p = &HEADS[t].table->props[i];
+        char usual[64];
+        prop_default(p, usual, sizeof usual);
+        say("In a scene file, below %s: %s = %s   (%s%s%s)", HEADS[t].head, p->name, usual[0] ? usual : "...", usual[0] ? "the usual value" : "usually it is left out", p->kind == PROP_CHOICE ? ", " : "", p->kind == PROP_CHOICE ? p->from : "");
+        if (!A.count || p->kind == PROP_THREE) say("  %s", p->help);                    // otherwise the api said it
+        shown++;
     }
-    say("%-*s { %s }", NAME_WIDTH, name, fields);
+    return shown;
+}
+static void say_scene_names(void) {
+    for (size_t t = 0; t < sizeof HEADS / sizeof *HEADS; t++) {
+        const PropTable *table = HEADS[t].table;
+        say("Below %s:", HEADS[t].head);
+        for (uint32_t i = 0; i < table->count;) {
+            char line[512];
+            size_t used = 0;
+            const char *group = table->props[i].group;
+            for (; i < table->count && strcmp(table->props[i].group, group) == 0; i++)
+                if (used < sizeof line - 40) used += (size_t)snprintf(line + used, sizeof line - used, " %s", table->props[i].name);
+            say("  %-10s%s", group, line);
+        }
+    }
 }
 
 int api_command(const Options *o) {
@@ -222,15 +298,20 @@ int api_command(const Options *o) {
         return end_fail("nothing to show");
     }
     const char *wanted = o->given_count ? o->given[0] : "";
+    print_help_only();
     if (!*wanted) {
         for (uint32_t i = 1; i < A.intro_count; i++) say("%.*s", (int)A.intro[i].bytes, A.intro[i].at);
+        char tables[512] = "";
+        size_t used = 0;
         uint32_t functions = 0;
-        for (uint32_t i = 0; i < A.count; i++) functions += A.entries[i].kind == API_FUNCTION;
-        for (uint32_t i = 0; i < A.count; i++)
-            if (A.entries[i].kind == API_FUNCTION) say_short(&A.entries[i]);
-        for (uint32_t i = 0; i < A.count; i++)
-            if (A.entries[i].kind == API_TABLE) say_short(&A.entries[i]);
-        return end_ok("%u functions, %u tables. More about one, with an example: qge api add_paper", functions, A.count - functions);
+        for (uint32_t i = 0; i < A.count; i++) {
+            const ApiEntry *e = &A.entries[i];
+            if (e->kind == API_FUNCTION) { say_short(e); functions++; continue; }
+            const int n = snprintf(tables + used, sizeof tables - used, "%s%.*s", used ? ", " : "", (int)e->name.bytes, e->name.at);
+            if (n > 0 && (size_t)n < sizeof tables - used) used += (size_t)n;
+        }
+        say("Tables, and what is in them: %s", tables);
+        return end_ok("%u functions, %u tables. All about one, with an example: qge api add_paper, qge api Game", functions, A.count - functions);
     }
     uint32_t shown = 0;
     Nearest near;
@@ -244,6 +325,7 @@ int api_command(const Options *o) {
         say_entry(e);
         shown++;
     }
+    if (!shown) shown = say_fields(wanted), shown += say_scene_lines(wanted);
     if (shown) return end_ok("%s", wanted);
     const char *found = nearest_found(&near);
     mistake("there is nothing called %s.%s%s%s", wanted, found ? " Did you mean " : "", found ? found : "", found ? "?" : " `qge api` lists everything");
@@ -259,7 +341,7 @@ static const struct { const char *command, *text; } PAGES[] = {
          "  qge shot [folder]    a picture of one tick, or up to 12 ticks in one picture\n"
          "  qge state [folder]   what the game remembers at one tick, or what changed since another\n"
          "  qge api [name]       the Lua functions and tables, with examples\n"
-         "  qge help <command>   everything about one command\n"
+         "  qge help <command>   everything about one command. `qge help scene`: how a room is written\n"
          "Without a folder it is the one you are in. 60 ticks are a second. The screen is 1920 x 1080, 0 0 is its upper left corner.\n"
          "For people, with a window: qge edit [folder], qge run <folder>.\n"
          "Every command ends with one line, OK or FAIL, and the exit code 0, 1 (a mistake in the game) or 2 (in the command).\n"
@@ -271,6 +353,7 @@ static const struct { const char *command, *text; } PAGES[] = {
     {"check", "qge check [folder]\n"
               "Reads every file and says each mistake as \"ERROR file:line: what. The repair\", as far as it is known. It looks at\n"
               "  the Lua files: do they load, is every qge function, sound and document there, does all that counts live in `state`\n"
+              "  the rooms in scenes/: every line, also of rooms that the game opens late, and whether main.lua has their kinds\n"
               "  the scripts in tests/: is every line right? They are not played, that is `qge play`\n"
               "  the pictures and models in assets/\n"
               "  one second of the game without input, and whether it is the same after saving and loading\n"
@@ -292,13 +375,19 @@ static const struct { const char *command, *text; } PAGES[] = {
              "  95 expect drawn \"GAME OVER\"  on a paper or written by on_draw. Also `expect not drawn \"...\"`\n"
              "  300 end                      play on until here\n"
              "  # a remark\n"
+             "Only in a game with a room (`qge api Game`):\n"
+             "  30 press dash                attack, special, dash, use, first, second or menu. Also `30 down dash`, `34 up dash`\n"
+             "  10 move 1 0                  walks this way, x and z on the ground, each from -1 to 1, until another move. `move 0 0` stops\n"
+             "  10 aim 3 -2                  points at this place on the ground, until another aim or mouse\n"
+             "  95 expect room.Zoe.hp > 0    a thing by its name, or room.imp[17]: its kind and id. `expect count room.imp == 0`\n"
              "What the values are called: `qge state`. Where to click: `qge shot`, times two if the picture is 960 wide.\n"
              "A bot is a file that ends with a function. It gets a copy of the state and says the same words, without the tick:\n"
              "  return function(state, tick)\n"
              "    if state.over then return \"end\" end\n"
              "    if tick % 60 == 0 then return \"click 960 540\" end\n"
              "  end\n"
-             "Several things in one tick: \"mouse 1 1; key 1\". While a drag goes on it is not asked. It must say end within 36000 ticks."},
+             "Several things in one tick: \"mouse 1 1; key 1\". It is not asked during a drag, nor in the tick after a click or press.\n"
+             "In a room it can use qge.find, qge.nearest, qge.things and the rest that only looks. It must say end within 36000 ticks."},
     {"shot", "qge shot [folder]                       a picture of tick 60, 960 x 540\n"
              "  --at <tick>                another tick\n"
              "  --input <file>             played with this script or recording until then. Without --at: to its end\n"
@@ -309,17 +398,40 @@ static const struct { const char *command, *text; } PAGES[] = {
              "  --cpu                      draw without the graphics card. It looks the same\n"
              "  --seed <n>                 other random numbers\n"
              "It prints the name of the picture. Look at it with the tool that shows you pictures."},
-    {"state", "qge state [folder]                      what the game remembers after tick 60: state, and desk with the papers on it\n"
+    {"state", "qge state [folder]                      what the game remembers after tick 60: state, desk with the papers on it, and room\n"
               "  --at <tick>                another tick\n"
               "  --input <file>             played with this script or recording until then. Without --at: to its end\n"
-              "  --path state.letters       only this, and what is in it\n"
+              "  --path state.letters       only this, and what is in it. --path room.imp: all things of a kind, room.Zoe: one of them\n"
               "  --diff <tick>              only what changed since this earlier tick\n"
               "  --seed <n>                 other random numbers\n"
               "  --all                      every line, also when there are more than 40\n"
               "The names it prints are those that `expect` takes in a script."},
     {"api", "qge api [name]\n"
             "Without a name: every function and table in one line each. With a name: all about it, and an example.\n"
-            "  qge api add_paper      qge api Input      qge api Doc"},
+            "  qge api add_paper      qge api Input      qge api Doc      qge api radius"},
+    {"scene", "A room is a file scenes/<name>.scene, and `scene = \"<name>\"` in the game opens it. It is text:\n"
+              "  qge scene 1\n"
+              "  [scene]\n"
+              "  camera_follow = Zoe\n"
+              "  [thing]\n"
+              "  name = Zoe\n"
+              "  # its rules are kinds = { hero = require \"hero\" } in the game, see `qge api Kind`\n"
+              "  kind = hero\n"
+              "  # metres: right, up, towards the camera\n"
+              "  at = 0 0 3\n"
+              "  # a name of your own is a field: me.hp\n"
+              "  hp = 100\n"
+              "\n"
+              "  # each thing has its [thing]. This one is a wall\n"
+              "  [thing]\n"
+              "  model = box\n"
+              "  at = 0 0 -10\n"
+              "  scale = 20 2.5 1\n"
+              "  shape = box\n"
+              "  solid = yes\n"
+              "  fixed = yes\n"
+              "Values are 0.5, 0 0 3, yes, no, #ff8800, or words without quotes. A remark has a line of its own.\n"
+              "What is not said is as usual, and `qge api solid` tells what that is. These names have a meaning:"},
     {"export", "qge export does not exist yet: it comes with a later version."},
 };
 
@@ -330,6 +442,7 @@ const char *help_of(const char *command) {
 }
 
 int help_command(const Options *o) {
+    print_help_only();
     const char *command = o->given_count ? o->given[0] : "", *text = help_of(command);
     if (!text) return wrong_use("there is no help about %s. `qge help` lists the commands", command);
     for (const char *at = text, *end; *at; at = *end ? end + 1 : end) {
@@ -337,5 +450,6 @@ int help_command(const Options *o) {
         if (!end) end = at + strlen(at);
         say("%.*s", (int)(end - at), at);
     }
+    if (strcmp(command, "scene") == 0) say_scene_names();
     return end_ok("%s", *command ? command : "help");
 }

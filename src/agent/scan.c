@@ -50,7 +50,12 @@ static Token next_token(Source *s) {
     if (c == '"' || c == '\'') {
         t.kind = TOKEN_TEXT;
         t.at = s->at;
-        while (s->at < s->end && *s->at != c && *s->at != '\n') s->at += *s->at == '\\' && s->end - s->at > 1 ? 2 : 1;
+        while (s->at < s->end && *s->at != c && *s->at != '\n') {
+            bool escape = *s->at == '\\' && s->end - s->at > 1, skips = escape && s->at[1] == 'z';
+            if (escape && s->at[1] == '\n') s->line++;     // a text can go on in the next line
+            s->at += escape ? 2 : 1;
+            while (skips && s->at < s->end && (*s->at == ' ' || *s->at == '\t' || *s->at == '\r' || *s->at == '\n')) s->line += *s->at++ == '\n';
+        }
         t.bytes = (uint32_t)(s->at - t.at);
         if (s->at < s->end && *s->at == c) s->at++;
         return t;
@@ -79,6 +84,7 @@ static bool read_tokens(const ScriptFile *file, Arena *a, Tokens *out) {
     Source s = {file->text, file->text + file->len, 1};
     uint32_t n = 0;
     while ((t[AROUND + n] = next_token(&s)).kind != TOKEN_END) n++;
+    arena_pop_to(a, (size_t)((uint8_t *)(t + n + 2 * AROUND + 1) - a->base));          // most files have a token for every four bytes
     *out = (Tokens){file->name, t + AROUND, n};
     return true;
 }
@@ -97,10 +103,37 @@ static bool is_function(const Token *name) {
     return false;
 }
 
-static void look_at_names(const Tokens *f, const DocSet *docs, const char *sounds) {
+// A name in quotes that must be in a list, such as the "imp" of qge.spawn("imp", 1, 2).
+static void look_at_name(const Tokens *f, const Token *text, const char *list, const char *missing) {
+    char wanted[SCRIPT_NAME_MAX + 3], names[512] = "";
+    if (!list) return;
+    if (text->bytes <= SCRIPT_NAME_MAX) {
+        snprintf(wanted, sizeof wanted, "\n%.*s\n", (int)text->bytes, text->at);
+        if (strstr(list, wanted)) return;
+    }
+    Nearest near;
+    nearest_start(&near, text->at, text->bytes);
+    size_t used = 0;
+    for (const char *at = list + 1, *end; list[0] && (end = strchr(at, '\n')) != NULL; at = end + 1) {
+        nearest_try(&near, at, (size_t)(end - at));
+        const int n = snprintf(names + used, sizeof names - used, "%s%.*s", used ? ", " : "", (int)(end - at), at);
+        if (n > 0 && (size_t)n < sizeof names - used) used += (size_t)n;
+        else names[used] = 0;                              // the first ones are enough
+    }
+    const char *found = nearest_found(&near);
+    const int shown = text->bytes < 70 ? (int)text->bytes : 70;
+    mistake("%s:%u: %s \"%.*s\". %s%s%sThere is %s", f->file, text->line, missing, shown, text->at, found ? "Did you mean \"" : "", found ? found : "", found ? "\"? " : "", used ? names : "none");
+}
+
+static void look_at_names(const Tokens *f, const Known *known) {
     static const struct { const char *name, *repair; } MATH[] = {
         {"random", "Use qge.random(n), which is saved and replayed with the game"}, {"randomseed", "Use qge.random(n). `--seed` chooses the numbers"},
-        {"sin", ""}, {"cos", ""}, {"tan", ""}, {"asin", ""}, {"acos", ""}, {"atan", ""}, {"exp", ""}, {"log", ""},
+        {"sin", "Use qge.sin(degrees)"}, {"cos", "Use qge.cos(degrees)"}, {"atan", "Use qge.turn_to(dx, dz)"},
+        {"tan", ""}, {"asin", ""}, {"acos", ""}, {"exp", ""}, {"log", ""},
+    };
+    const struct { const char *function, *list, *missing; } NAMES[] = {
+        {"play", known->sounds, "there is no sound"}, {"add_paper", known->docs, "game.docs has no"}, {"load_scene", known->scenes, "scenes/ has no"},
+        {"spawn", known->kinds, "game.kinds has no"}, {"things", known->kinds, "game.kinds has no"}, {"nearest", known->kinds, "game.kinds has no"},
     };
     char list[512];
     for (uint32_t i = 0; i < f->count; i++) {
@@ -108,55 +141,41 @@ static void look_at_names(const Tokens *f, const DocSet *docs, const char *sound
         if (t->kind != TOKEN_NAME || is(t - 1, ".") || is(t - 1, ":") || (!is(t + 1, ".") && !is(t + 1, ":")) || name->kind != TOKEN_NAME) continue;
         if (is(t, "qge") && !is_function(name)) unknown_function(f, name);
         for (size_t k = 0; k < sizeof MATH / sizeof *MATH && is(t, "math"); k++)
-            if (is(name, MATH[k].name)) mistake("%s:%u: math.%s is not there. %s", f->file, t->line, MATH[k].name, *MATH[k].repair ? MATH[k].repair : "It gives other numbers on other PCs. Use whole numbers, or a table of your own");
+            if (is(name, MATH[k].name))
+                mistake("%s:%u: math.%s is not there. %s", f->file, t->line, MATH[k].name, *MATH[k].repair ? MATH[k].repair : "It gives other numbers on other PCs. Use whole numbers, or a table of your own");
         bool input = is(t, "input");
         if ((input || is(t, "stamp")) && !is(t + 3, "=") && api_field(input ? "Input" : "Stamp", name->at, name->bytes, list, sizeof list) == FIELD_UNKNOWN)
             warning("%s:%u: %.*s has no field %.*s. It has %s", f->file, t->line, (int)t->bytes, t->at, (int)name->bytes, name->at, list);
 
         const Token *text = is(t + 3, "(") ? t + 4 : t + 3;                             // qge.play("ring"), qge.play "ring"
         if (!is(t, "qge") || text->kind != TOKEN_TEXT || is(text + 1, "..")) continue;
-        if (is(name, "play") && *sounds) {
-            char wanted[80];
-            snprintf(wanted, sizeof wanted, "\n%.*s\n", text->bytes < 70 ? (int)text->bytes : 70, text->at);
-            if (!strstr(sounds, wanted)) {
-                list[0] = 0;
-                size_t used = 0;
-                for (const char *at = sounds + 1, *end; (end = strchr(at, '\n')) != NULL && used < sizeof list - 80; at = end + 1)
-                    used += (size_t)snprintf(list + used, sizeof list - used, "%s%.*s", used ? ", " : "", (int)(end - at < 70 ? end - at : 70), at);
-                mistake("%s:%u: there is no sound \"%.*s\". There is %s", f->file, t->line, text->bytes < 70 ? (int)text->bytes : 70, text->at, list);
-            }
-        }
-        if (is(name, "add_paper") && docs) {
-            bool there = false;
-            size_t used = 0;
-            list[0] = 0;
-            for (uint32_t k = 0; k < docs->doc_count; k++) {
-                there |= strlen(docs->docs[k].name) == text->bytes && memcmp(docs->docs[k].name, text->at, text->bytes) == 0;
-                int n = snprintf(list + used, sizeof list - used, "%s%s", used ? ", " : "", docs->docs[k].name);
-                if (n > 0 && (size_t)n < sizeof list - used) used += (size_t)n;
-            }
-            if (!there) mistake("%s:%u: game.docs has no \"%.*s\". It has: %s", f->file, t->line, text->bytes < 70 ? (int)text->bytes : 70, text->at, *list ? list : "nothing");
-        }
+        for (size_t k = 0; k < sizeof NAMES / sizeof *NAMES; k++)
+            if (is(name, NAMES[k].function)) look_at_name(f, text, NAMES[k].list, NAMES[k].missing);
     }
 }
 
-// function game.on_click(state) that nothing calls: somebody guessed a name.
+// function game.on_click(state) that nothing calls: somebody guessed a name. The engine itself looks at those of a kind.
 static void look_at_callbacks(const Tokens *main, const Tokens *all, uint32_t count) {
     char list[512];
     for (uint32_t i = 0; i < main->count; i++) {
         const Token *name = &main->t[i];
         bool defined = is(name - 1, ".") && (is(name - 3, "function") || (is(name + 1, "=") && is(name + 2, "function")));
         if (name->kind != TOKEN_NAME || name->bytes < 4 || memcmp(name->at, "on_", 3) != 0 || !defined) continue;
+        if (api_field("Kind", name->at, name->bytes, list, sizeof list) != FIELD_UNKNOWN) continue;
         if (api_field("Game", name->at, name->bytes, list, sizeof list) != FIELD_UNKNOWN) continue;
+        char callbacks[256] = "";
+        size_t used = 0;
+        for (const char *at = list; (at = strstr(at, "on_")) != NULL; at += strcspn(at, ","))
+            used += (size_t)snprintf(callbacks + used, sizeof callbacks - used, "%s%.*s", used ? ", " : "", (int)(strcspn(at, ",") < 32 ? strcspn(at, ",") : 32), at), used = used < sizeof callbacks ? used : sizeof callbacks - 1;
         uint32_t seen = 0;
         for (uint32_t k = 0; k < count; k++)
             for (uint32_t n = 0; n < all[k].count; n++) seen += same(&all[k].t[n], name);
-        if (seen == 1) warning("%s:%u: nothing calls %.*s. A game has %s", main->file, name->line, (int)name->bytes, name->at, strstr(list, "on_") ? strstr(list, "on_") : list);
+        if (seen == 1) warning("%s:%u: nothing calls %.*s. A game has %s", main->file, name->line, (int)name->bytes, name->at, callbacks);
     }
 }
 
 // A variable of the file that a function changes lives outside `state`, so saving, loading and reloading lose it.
-static void look_at_locals(const Tokens *f) {
+static void look_at_locals(const Tokens *f, bool room) {
     enum { BLOCKS = 256, LOCALS = 200 };
     bool function[BLOCKS] = {false};
     uint32_t depth = 0, functions = 0, count = 0;
@@ -200,8 +219,8 @@ static void look_at_locals(const Tokens *f) {
                 bool list = is(t - 1, "(") && is(t - 3, ".") && is(t - 4, "table") && (is(t - 2, "insert") || is(t - 2, "remove") || is(t - 2, "sort"));
                 if (locals[k].shadowed || (!is(after, "=") && !list)) continue;
                 locals[k].said = true;
-                warning("%s:%u: `%.*s` is a local of the file (line %u) and changes during the game, so it is lost when the game is saved or a script is loaded again. Keep it in state",
-                        f->file, t->line, (int)t->bytes, t->at, locals[k].name->line);
+                warning("%s:%u: `%.*s` is a local of the file (line %u) and changes during the game, so it is lost when the game is saved or a script is loaded again. Keep it in state%s",
+                        f->file, t->line, (int)t->bytes, t->at, locals[k].name->line, room ? " or in the thing" : "");
             }
         }
     }
@@ -223,29 +242,15 @@ void scan_assigned(const ScriptFile *files, uint32_t count, const char *field, c
     out[used] = 0;
 }
 
-bool scan_files(const ScriptFile *files, uint32_t count, const DocSet *docs, ScanFor what, Arena *a) {
+bool scan_files(const ScriptFile *files, uint32_t count, const Known *known, ScanFor what, Arena *a) {
     static Tokens all[SCRIPT_MAX_FILES];
-    char sounds[4096] = "\n", names[4096];
-    size_t used = 1, start = a->pos;
-    if (plat_list_files("pack:/assets/sounds", ".blob", names, sizeof names) < 0) names[0] = 0;
-    for (char *at = names, *end; (end = strstr(at, ".blob\n")) != NULL; at = end + 6) {                                   // "\npaper\nring\n"
-        memcpy(sounds + used, at, (size_t)(end - at));
-        used += (size_t)(end - at);
-        sounds[used++] = '\n';
-        sounds[used] = 0;
-    }
-    if (used == 1) sounds[0] = 0;
-    if (what == SCAN_ALL && !api_load()) return false;
+    const size_t start = a->pos;
     bool ok = true;
-    uint32_t main_file = count;
+    for (uint32_t i = 0; i < count && ok; i++) ok = read_tokens(&files[i], a, &all[i]);
     for (uint32_t i = 0; i < count && ok; i++) {
-        ok = read_tokens(&files[i], a, &all[i]);
-        if (strcmp(files[i].name, "main.lua") == 0) main_file = i;
-    }
-    for (uint32_t i = 0; i < count && ok; i++) {
-        if (what == SCAN_ALL) look_at_names(&all[i], docs, sounds);
-        if (what == SCAN_ALL && i == main_file) look_at_callbacks(&all[i], all, count);
-        look_at_locals(&all[i]);
+        if (what == SCAN_ALL) look_at_names(&all[i], known);
+        if (what == SCAN_ALL && strcmp(files[i].name, "main.lua") == 0) look_at_callbacks(&all[i], all, count);
+        look_at_locals(&all[i], known->kinds);
     }
     arena_pop_to(a, start);
     return ok;

@@ -20,6 +20,7 @@ import zlib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import agent_gate
 import lint_includes
 import lint_random
 
@@ -437,6 +438,7 @@ def full():
     cook()
     cook_twice()
     portable()
+    agent()
     text()
     image_tests()
     slice()
@@ -673,6 +675,18 @@ def portable():
         raise Fail("the same code and files made a different program")
     pack = (BUILD / "qge.pack").stat().st_size
     print(f"  made again it is the same, byte for byte: {len(before) - pack} bytes of program, {pack} bytes of files")
+
+
+# ---- the commands for agents ----------------------------------------------------------------------
+
+def agent():
+    """Makes a game from each template, plays it, breaks it, looks at it and reads it, as a coding agent does, and compares every answer."""
+    build(BUILD, need(CLANG_NAMES, 18))
+    with tempfile.TemporaryDirectory(prefix="qge-agent-", ignore_cleanup_errors=True) as folder:
+        try:
+            agent_gate.check(PROGRAM, Path(folder).resolve(), ROOT / "tests/room")
+        except agent_gate.Wrong as wrong:
+            raise Fail(wrong)
 
 
 # ---- game rules -----------------------------------------------------------------------------------
@@ -934,6 +948,7 @@ def gcc_fuzz():
 COMMANDS = {
     "setup": setup, "fast": fast, "full": full, "selftest": selftest, "rules": rules, "script": script, "text": text,
     "cook": cook, "cook_twice": cook_twice, "portable": portable, "bless": bless, "bench": bench, "slice": slice,
+    "agent": agent,
 }
 STEPS = {"_gcc": gcc, "_sanitizers": sanitizers, "_images": lambda: (fast(), image_tests()), "_fuzz": gcc_fuzz if WINDOWS else lambda: (sanitizers(), fuzz_parsers())}  # single steps
 
