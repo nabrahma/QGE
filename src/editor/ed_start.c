@@ -172,7 +172,7 @@ void ed_new_dialog(Editor *e) {
     Rect r;
     if (!ui_dialog("New project", 560, 442, &r)) return;
     static const uint32_t SHOWN[] = {0, 2, 1};             // the two kinds of game first, and nothing at last
-    static_assert(sizeof SHOWN / sizeof *SHOWN == TEMPLATE_COUNT, "every template has a card");
+    _Static_assert(sizeof SHOWN / sizeof *SHOWN == TEMPLATE_COUNT, "every template has a card");
     uint32_t place = 0;
     while (place + 1 < TEMPLATE_COUNT && SHOWN[place] != e->ask_kind) place++;
     if (ui_key(UK_DOWN, 0)) e->ask_kind = SHOWN[(place + 1) % TEMPLATE_COUNT];
