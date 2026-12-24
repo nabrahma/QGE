@@ -1,19 +1,33 @@
 // The commands are called as main calls them, and what they print is compared. The folder of each test is @ in these texts.
 #include "agent/inner.h"
 #include "base/test.h"
-#include "desk/session.h"
-#include <math.h>
 #include <stdarg.h>
 
 static char home[512], printed[256 * 1024];
 
+// Everything that a test or a command puts there, folder by folder. plat_remove would fill the recycle bin of whoever runs the
+// tests, and takes 0.6 s each time.
+static bool clean(void) {
+    static const char *const FOLDERS[] = {"/game/.qge/replays", "/game/.qge", "/game/tests", "/game", "/full", "/nothing yet", "/.qge/replays", "/.qge/shots", "/.qge", "/tests", "/scenes", ""};
+    static char names[16 * 1024];
+    for (size_t i = 0; i < sizeof FOLDERS / sizeof *FOLDERS; i++) {
+        const Path folder = path_join(home, FOLDERS[i], "");
+        if (plat_list_files(folder.text, "", names, sizeof names) < 0) continue;
+        for (char *at = names, *stop; (stop = strchr(at, '\n')) != NULL; at = stop + 1) {
+            *stop = 0;
+            plat_delete(path_join(folder.text, "/", at).text);
+        }
+        plat_delete(folder.text);
+    }
+    return plat_list_files(home, "", names, sizeof names) < 0;
+}
 static bool begin(const char *name) {                      // an empty folder of this test
     snprintf(home, sizeof home, "%s/agent_test/%s", QGE_BUILD, name);
-    plat_remove(home);
+    clean();
     CHECK(plat_make_folder(home));
     return true;
 }
-static void end(void) { CHECK(plat_remove(home)); }
+static void end(void) { CHECK(clean()); }
 
 static void write_file(const char *name, const char *text) {
     Path p = path_join(home, "/", name), folder = p;
@@ -248,52 +262,19 @@ TEST(agent_hand_does_one_thing_at_a_time) {
     CHECK(!hand_line("34 button left up") && hand_line("35 key space down") && !hand_line("36 key space") && hand_line("37 key space up") && frame.keys == 0);
 }
 
-// `aim 3 -2` and `move 1 0` mean the ground of the room, whichever way the camera looks. The engine's own way back says what a script gets.
-TEST(agent_hand_finds_the_ground) {
+TEST(agent_hand_moves_a_stick) {
     static World world;
     world_init(&world);
-    Pcg32 random;
-    pcg32_seed(&random, 9, 2);
-    uint32_t seen = 0, edge = 0;
-    for (uint32_t round = 0; round < 4000; round++) {
-        float n[9];
-        for (int i = 0; i < 9; i++) n[i] = (float)pcg32_below(&random, 1001) / 1000;
-        Scene *scene = &world.scene;
-        scene->camera_turn = n[0] * 720 - 360;
-        scene->camera_pitch = 30 + n[1] * 60;
-        scene->camera_distance = 4 + n[2] * 30;
-        scene->camera_angle = 20 + n[3] * 40;
-        scene->camera_flat = round % 3 == 0;
-        scene->camera_at[0] = n[4] * 20 - 10;
-        scene->camera_at[1] = round % 5 == 0 ? 1.5f : 0;
-        scene->camera_at[2] = n[5] * 20 - 10;
-        hand_start(&hand);
-        const float reach = scene->camera_distance * (round % 4 ? 0.3f : 40);
-        hand.aims = true;
-        hand.aim[0] = scene->camera_at[0] + (n[6] * 2 - 1) * reach;
-        hand.aim[1] = scene->camera_at[2] + (n[7] * 2 - 1) * reach;
-        world_direction(n[8] * 360, &hand.way[0], &hand.way[1]);
-        const InputFrame f = hand_frame(&hand, &world, 1);
-        CHECK(f.cursor_x >= 0 && f.cursor_x < CANVAS_W * 16 && f.cursor_y >= 0 && f.cursor_y < CANVAS_H * 16);
-        ScriptInput got = {0};
-        room_input(&world, &f, &(Actions){0}, &got);
-        CHECK(fabsf(got.move_x - hand.way[0]) < 0.01f && fabsf(got.move_z - hand.way[1]) < 0.01f);
-        const float dx = got.aim_x - hand.aim[0], dz = got.aim_z - hand.aim[1], away = sqrtf(dx * dx + dz * dz);
-        const bool at_edge = f.cursor_x < 16 || f.cursor_y < 16 || f.cursor_x > CANVAS_W * 16 - 32 || f.cursor_y > CANVAS_H * 16 - 32;
-        seen += !at_edge;
-        edge += at_edge;
-        if (!at_edge) CHECK(away < 0.01f * scene->camera_distance);
-        else if (scene->camera_at[1] == 0) {               // the direction from the middle is right, as good as a place of the mouse can say it
-            const float gx = got.aim_x - scene->camera_at[0], gz = got.aim_z - scene->camera_at[2], wx = hand.aim[0] - scene->camera_at[0], wz = hand.aim[1] - scene->camera_at[2];
-            CHECK((gx * wx + gz * wz) / sqrtf((gx * gx + gz * gz) * (wx * wx + wz * wz)) > 0.999f);
-        }
-    }
-    CHECK(seen > 1000 && edge > 500);
-    hand_start(&hand);                                     // a way that is too long is as long as a stick can say
-    hand.way[0] = hand.way[1] = 1;
+    hand_start(&hand);
+    frame = hand_frame(&hand, &world, 1);
+    CHECK(frame.move_x == 0 && frame.move_y == 0 && frame.cursor_x == 960 * 16 && frame.cursor_y == 540 * 16);
+    hand.way[0] = hand.way[1] = 1;                         // longer than a stick can say
     world.scene.camera_turn = 45;
-    const InputFrame f = hand_frame(&hand, &world, 1);
-    CHECK(f.move_x == 0 && f.move_y == 127 && f.cursor_x == 960 * 16 && f.cursor_y == 540 * 16);
+    frame = hand_frame(&hand, &world, 1);
+    CHECK(frame.move_x == 0 && frame.move_y == 127 && frame.aim_x == 0 && frame.keys == 0);
+    hand.aims = true;                                      // the ground right in the middle of the picture
+    frame = hand_frame(&hand, &world, 1);
+    CHECK(frame.cursor_x == 960 * 16 && frame.cursor_y == 540 * 16);
 }
 
 // ---- playing ----
@@ -519,6 +500,39 @@ TEST(agent_help_shows_a_room_that_works) {
     end();
 }
 
+// `aim 3 -2` and `move 1 0` mean the ground of the room, whichever way the camera looks. The camera jumps in every tick, and the
+// game compares what it gets with what the bot said. A point outside of the picture has to lie in the right direction from Zoe.
+TEST(agent_aims_at_the_ground) {
+    if (!begin("aims")) return;
+    write_file("where.lua", "return function(tick)\n  local far = tick % 4 == 0 and 40 or 4\n  local x, z = qge.direction(tick * 37)\n  return 1 + (tick * 7 % 21 - 10) / 10 * far, 2 + (tick * 11 % 17 - 8) / 8 * far, x, z\nend\n");
+    write_file("scenes/a.scene", "qge scene 1\n[scene]\ncamera_follow = Zoe\n[thing]\nname = Zoe\nat = 1 0 2\n");
+    write_file("main.lua",
+               "local where = require \"where\"\n"
+               "local game = { scene = \"a\" }\n"
+               "function game.new_state() return { tick = 0, seen = 0, edge = 0, wrong = 0, way = 0 } end\n"
+               "function game.on_tick(state, input)\n"
+               "  state.tick = state.tick + 1\n"
+               "  local x, z, way_x, way_z = where(state.tick)\n"
+               "  local room, gx, gz, wx, wz = qge.room(), input.aim_x - 1, input.aim_z - 2, x - 1, z - 2\n"
+               "  if input.x < 2 or input.y < 2 or input.x > 1917 or input.y > 1077 then\n"
+               "    state.edge = state.edge + 1\n"
+               "    if (gx * wx + gz * wz) / qge.sqrt((gx * gx + gz * gz) * (wx * wx + wz * wz)) < 0.999 then state.wrong = state.wrong + 1 end\n"
+               "  else\n"
+               "    state.seen = state.seen + 1\n"
+               "    if qge.sqrt((gx - wx) ^ 2 + (gz - wz) ^ 2) > 0.01 * room.camera_distance then state.wrong = state.wrong + 1 end\n"
+               "  end\n"
+               "  if qge.sqrt((input.move_x - way_x) ^ 2 + (input.move_z - way_z) ^ 2) > 0.01 then state.way = state.way + 1 end\n"
+               "  room.camera_turn, room.camera_pitch, room.camera_distance = qge.random(720) - 360, 30 + qge.random(60), 4 + qge.random(30)\n"
+               "  room.camera_angle, room.camera_flat = 20 + qge.random(40), qge.random(3) == 1\n"
+               "end\n"
+               "return game\n");
+    write_file("tests/bot.lua", "local where = require \"where\"\nreturn function(state, tick)\n  local words = (\"aim %f %f; move %f %f\"):format(where(tick))\n  if tick < 2000 then return words end\n"
+                                "  return words .. \"; expect state.seen > 1000; expect state.edge > 200; expect state.wrong == 0; expect state.way == 0; end\"\nend\n");
+    CHECK_EQ(qge("play @ --bot bot.lua"), 0);
+    CHECK(says("bot.lua: 2000 ticks, 4 expectations"));
+    end();
+}
+
 TEST(agent_checks_a_room) {
     if (!begin("check_room")) return;
     write_room();
@@ -601,26 +615,16 @@ TEST(agent_checks_a_game) {
     CHECK(says_only("ERROR cards.lua:2: '}' expected (to close '{' at line 1) near '2'\n"
                     "ERROR more.lua:1: variable 'count' not declared. Write `local` in front of it where it is first used, or keep it in state\n"
                     "ERROR @/tests/a.play:1: \"clack\" is unknown. Did you mean click?\nFAIL 3 mistakes in 3 .lua files and 1 test\n"));
-    plat_remove(path_join(home, "/cards.lua", "").text);
-    plat_remove(path_join(home, "/more.lua", "").text);
-    plat_remove(path_join(home, "/tests", "").text);
+    plat_delete(path_join(home, "/cards.lua", "").text);
+    plat_delete(path_join(home, "/more.lua", "").text);
+    plat_delete(path_join(home, "/tests/a.play", "").text);
 
-    static const struct { const char *line, *text; } MISTAKES[] = {                     // one line more in on_tick, and what is said about it
-        {"state.ticks = state.what + 1", "ERROR main.lua:5: attempt to perform arithmetic on a nil value (field 'what'). Does new_state() give it a first value?\nFAIL it stopped in tick 1\n"},
-        {"state.half = 1 / 0", "ERROR state.half is endless: something was divided by 0. It is set in main.lua:5\nFAIL it stopped in tick 1\n"},
-        {"qge.remove_paper(9)", "ERROR main.lua:5: qge.remove_paper: there is no paper with this id on the desk\nFAIL it stopped in tick 1\n"},
-        {"while true do end", "ERROR main.lua:5: script ran too long: is there an endless loop?\nFAIL it stopped in tick 1\n"},
-        {"print(1)", "ERROR main.lua:5: variable 'print' not declared. Use qge.log(text)\nFAIL 1 mistake in 1 .lua file and 0 tests\n"},
-    };
-    for (size_t i = 0; i < sizeof MISTAKES / sizeof *MISTAKES; i++) {
-        char text[sizeof GAME + 100];
-        const char *second = strstr(GAME, "  if input.pressed");
-        snprintf(text, sizeof text, "%.*s%s\n%s", (int)(second - GAME), GAME, MISTAKES[i].line, second);
-        for (char *at = strstr(text, "  state.ticks = state.ticks + 1\n"); at && *at; at++) at[0] = at[sizeof "  state.ticks = state.ticks + 1\n" - 1];     // so it is line 5
-        write_file("main.lua", text);
-        CHECK_EQ(qge("check @"), 1);
-        CHECK(says_only(MISTAKES[i].text));
-    }
+    char text[sizeof GAME + 100];                          // one that shows only while the game runs. ./check agent has many more
+    const char *second = strstr(GAME, "  if input.pressed");
+    snprintf(text, sizeof text, "%.*s  state.ticks = state.what + 1\n%s", (int)(second - GAME), GAME, second);
+    write_file("main.lua", text);
+    CHECK_EQ(qge("check @"), 1);
+    CHECK(says_only("ERROR main.lua:6: attempt to perform arithmetic on a nil value (field 'what'). Does new_state() give it a first value?\nFAIL it stopped in tick 1\n"));
     end();
 }
 
@@ -820,24 +824,15 @@ TEST(agent_takes_pictures) {
 // ---- a new game ----
 TEST(agent_makes_a_new_game) {
     if (!begin("new")) return;
-    static const char *const TEMPLATES[] = {"empty", "desk"};
-    for (int i = 0; i < 2; i++) {
-        char words[100];
-        snprintf(words, sizeof words, "new @/%s --template %s", TEMPLATES[i], TEMPLATES[i]);
-        CHECK_EQ(qge(words), 0);
-        CHECK(says("AGENTS.md    read this first\n") && says("tests/start.play\n"));
-        snprintf(words, sizeof words, "check @/%s", TEMPLATES[i]);
-        CHECK_EQ(qge(words), 0);
-        snprintf(words, sizeof words, "play @/%s", TEMPLATES[i]);
-        CHECK_EQ(qge(words), 0);
-        CHECK(says("OK 1 script\n"));
-        if (i == 0) test_digest("agent_empty_template", printed_hash());
-        char program[AGENT_PATH] = "";
-        CHECK(plat_read_file(path_join(home, "/", path_join(TEMPLATES[i], "/.qge/program", "").text).text, program, sizeof program - 1) > 0);
-        program[strcspn(program, "\n")] = 0;
-        CHECK(plat_file_size(program) > 0);                // and there is a program
-        CHECK(plat_read_file(path_join(home, "/", path_join(TEMPLATES[i], "/CLAUDE.md", "").text).text, program, sizeof program) == 11);
-    }
+    CHECK_EQ(qge("new @/game"), 0);                        // ./check agent makes one from every template
+    CHECK(says("AGENTS.md    read this first\n") && says("tests/start.play\n"));
+    CHECK_EQ(qge("play @/game"), 0);
+    CHECK(says("OK 1 script\n"));
+    test_digest("agent_empty_template", printed_hash());
+    char program[AGENT_PATH] = "";
+    CHECK(plat_read_file(path_join(home, "/game/.qge/program", "").text, program, sizeof program - 1) > 0);
+    program[strcspn(program, "\n")] = 0;
+    CHECK(plat_file_size(program) > 0);                    // and there is a program
     write_file("full/note.txt", "mine");
     CHECK_EQ(qge("new @/full"), 1);
     CHECK(says("ERROR ") && says("FAIL no game was made. Choose another name\n"));
