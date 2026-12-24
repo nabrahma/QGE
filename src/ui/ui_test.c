@@ -1,6 +1,7 @@
 #include "base/test.h"
 #include "ui/icons.h"
 #include "ui/ui.h"
+#include <math.h>
 
 // ---- a robot at the mouse and the keyboard ----
 static DrawList list;
@@ -90,7 +91,7 @@ static void page_widgets(void) {
     name_result = ui_field((Rect){10, 230, 200, 26}, "name", name, sizeof name, NULL);
     if (name_result) last_name_result = name_result;
     ui_field((Rect){10, 260, 200, 26}, "other", other, sizeof other, "hint");
-    ui_colour((Rect){10, 290, 60, 26}, "colour", colour);
+    ui_colour((Rect){10, 290, 60, 26}, "colour", colour, NULL);
     ui_splitter((Rect){split - 3, 400, 6, 200}, "split", true, &split, 1, 200, 500);
     if (ui_row((Rect){600, 10, 200, 24}, "thing", 0, ICON_BOX, UI_DIM, "Thing", false, -1).dragged) ui_drag(7, "assets/models/hero.glb", ICON_BOX);
     const char *what = ui_drop((Rect){600, 300, 200, 200}, 7, NULL);
@@ -258,6 +259,211 @@ TEST(ui_fields_and_numbers) {
     move(page_widgets, 700, 400);
     up(page_widgets, 1);
     CHECK(dropped && strcmp(dropped, "assets/models/hero.glb") == 0);
+}
+
+// ---- lists of settings ----
+static uint32_t rgba, way;
+static int taken, pick_now, hex_changes;
+static float mixed_number, light[3];
+static bool hex_steady, on, light_steady;
+static UiShown shown;
+static UiPick items[300];
+static char item_names[300][16];
+static uint32_t item_count;
+static Rect pick_seen;
+
+static void page_settings(void) {
+    static const char *const OPTIONS[] = {"none", "circle", "box"};
+    ui_show_as(shown);
+    if (ui_number((Rect){10, 10, 100, 26}, "mixed", "", 0, &mixed_number, 1, 0, 100, NULL)) hex_changes += 100;
+    if (ui_check((Rect){10, 40, 100, 26}, "on", &on)) hex_changes += 1000;
+    if (ui_choice((Rect){10, 70, 100, 26}, "way", OPTIONS, 3, &way)) hex_changes += 10000;
+    if (ui_colour_hex((Rect){10, 100, 150, 26}, "tint", &rgba, &hex_steady)) hex_changes++;
+    ui_colour((Rect){10, 130, 30, 26}, "light", light, &light_steady);
+    const Rect r = {400, 10, 160, 26};
+    if (ui_pick(r, "model", ICON_BOX, UI_DIM, pick_now >= 0 ? items[pick_now].name : "", "none")) {
+        const int got = ui_pick_list(r, "model", items, item_count, pick_now, 36);
+        if (got >= 0) taken = pick_now = got;
+        for (uint32_t i = 0; i < item_count; i++)
+            if (items[i].seen.w > 0) pick_seen = items[i].seen;
+    }
+    ui_show_as(UI_GIVEN);
+}
+static bool begin_settings(void) {
+    if (!begin()) return false;
+    rgba = 0x3366CCFF, way = 1, taken = pick_now = -1, hex_changes = 0, mixed_number = 5, on = false, shown = UI_GIVEN;
+    light[0] = 2, light[1] = 1, light[2] = 0.5f;
+    item_count = 300;
+    for (int i = 0; i < 300; i++) {
+        snprintf(item_names[i], sizeof item_names[i], i == 7 ? "Imp" : "crate %d", i);
+        items[i] = (UiPick){.name = item_names[i], .icon = ICON_BOX, .color = UI_DIM};
+    }
+    frame(page_settings);
+    return true;
+}
+
+TEST(ui_colours_with_their_hex) {
+    if (!begin_settings()) return;
+    static const struct { const char *typed; uint32_t is; } TYPED[] = {
+        {"#ff8800", 0xFF8800FF}, {"0F0", 0x00FF00FF}, {" #12345678 ", 0x12345678}, {"#12345", 0x12345678}, {"red", 0x12345678}, {"", 0x12345678}, {"#ABCDEF", 0xABCDEFFF}};
+    for (size_t i = 0; i < sizeof TYPED / sizeof *TYPED; i++) {
+        click(page_settings, 100, 113);
+        frame(page_settings);
+        press(page_settings, 'a', UI_CTRL);
+        press(page_settings, UK_BACKSPACE, 0);
+        type(page_settings, TYPED[i].typed);
+        press(page_settings, UK_ENTER, 0);
+        CHECK_EQ(rgba, TYPED[i].is);
+    }
+    CHECK_EQ(hex_changes, 4);                                             // what is no colour changes nothing
+
+    Rect box;                                                             // the mixer: a grey keeps its hue while one looks for a colour
+    rgba = 0x808080FF;
+    click(page_settings, 20, 113);
+    frame(page_settings);
+    CHECK(ui_find("hues", &box));
+    move(page_settings, box.x + box.w * (240.0f / 360), box.y + 5);
+    down(page_settings, 1, 1);
+    CHECK(rgba == 0x808080FF && hex_steady);                              // held: more may come
+    up(page_settings, 1);
+    CHECK(!hex_steady);
+    CHECK(ui_find("shades", &box));
+    move(page_settings, box.x + box.w - 0.01f, box.y + 0.01f);
+    down(page_settings, 1, 1);
+    CHECK_EQ(rgba >> 8, 0x0000FF);
+    move(page_settings, box.x + box.w * 0.5f, box.y);
+    CHECK_EQ(rgba >> 8, 0x8080FF);
+    up(page_settings, 1);
+    CHECK(ui_find("alpha", &box));
+    click(page_settings, box.x + box.w * 0.5f, box.y + 5);
+    CHECK(rgba >> 8 == 0x8080FF && (rgba & 255) >= 126 && (rgba & 255) <= 129);
+    rgba = 0xFF0000FF;                                                    // changed by somebody else, as by an undo
+    frame(page_settings);
+    CHECK(ui_find("R", &box));
+    click(page_settings, box.x + 30, box.y + 13);
+    frame(page_settings);
+    press(page_settings, 'a', UI_CTRL);
+    type(page_settings, "128\n");
+    CHECK_EQ(rgba, 0x800000FF);
+    press(page_settings, UK_ESCAPE, 0);
+
+    click(page_settings, 20, 143);                                        // a light keeps how much brighter than white it is
+    frame(page_settings);
+    CHECK(ui_find("shades", &box));
+    move(page_settings, box.x + box.w * 0.25f, box.y);
+    down(page_settings, 1, 1);
+    CHECK(light_steady && fabsf(light[0] - 2) < 0.01f && fabsf(light[2] - 1.5f) < 0.02f);
+    up(page_settings, 1);
+}
+
+TEST(ui_a_choice_out_of_many) {
+    if (!begin_settings()) return;
+    click(page_settings, 450, 23);
+    frame(page_settings);
+    frame(page_settings);
+    CHECK(ui_wants_text());
+    CHECK(pick_seen.w == 36 && pick_seen.y > 40);                         // room for the pictures, of the visible ones only
+    uint32_t places = 0;
+    for (uint32_t i = 0; i < item_count; i++) places += items[i].picture.w > 0;
+    CHECK(places >= 8 && places <= 10);
+    type(page_settings, "iMP");
+    CHECK(items[7].seen.w == 36 && items[0].picture.w == 0);
+    press(page_settings, UK_ENTER, 0);
+    CHECK_EQ(taken, 7);
+    frame(page_settings);
+    CHECK(!ui_wants_keys());
+
+    click(page_settings, 450, 23);                                        // it opens at the one that is there, and the arrows go on from it
+    frame(page_settings);
+    frame(page_settings);
+    press(page_settings, UK_DOWN, 0);
+    press(page_settings, UK_DOWN, 0);
+    press(page_settings, UK_UP, 0);
+    press(page_settings, UK_ENTER, 0);
+    CHECK_EQ(taken, 8);
+
+    click(page_settings, 450, 23);
+    frame(page_settings);
+    CHECK(ui_wants_text());
+    press(page_settings, UK_ESCAPE, 0);
+    CHECK(!ui_wants_keys());                                              // at once: a window draws only when something happens, and the next key may be a shortcut
+    click(page_settings, 450, 23);
+    frame(page_settings);
+    type(page_settings, "crate 299");
+    for (int i = 0; i < 30; i++) frame(page_settings);                    // the list glides there
+    Rect row;
+    CHECK(ui_find("crate 299", &row));
+    click(page_settings, row.x + 60, row.y + 10);
+    CHECK_EQ(taken, 299);
+    taken = -1;
+    click(page_settings, 450, 23);
+    frame(page_settings);
+    type(page_settings, "nobody");
+    press(page_settings, UK_ENTER, 0);
+    click(page_settings, 900, 700);                                       // pressed beside it: closed, and nothing taken
+    frame(page_settings);
+    CHECK(taken == -1 && !ui_wants_keys());
+}
+
+TEST(ui_settings_of_several_things) {
+    if (!begin_settings()) return;
+    shown = UI_MIXED;
+    frame(page_settings);
+    CHECK_EQ(hex_changes, 0);
+    click(page_settings, 60, 23);                                         // "mixed": typing the number that the first one has is a change all the same
+    frame(page_settings);
+    press(page_settings, UK_ENTER, 0);
+    CHECK_EQ(hex_changes, 0);
+    click(page_settings, 60, 23);
+    frame(page_settings);
+    type(page_settings, "5\n");
+    CHECK(mixed_number == 5 && hex_changes == 100);
+    click(page_settings, 60, 83);
+    frame(page_settings);
+    click(page_settings, 60, 70 + 28 + 5 + 24 + 12);
+    CHECK(way == 1 && hex_changes == 10100);
+    click(page_settings, 100, 113);
+    frame(page_settings);
+    type(page_settings, "36c\n");
+    CHECK(rgba == 0x3366CCFF && hex_changes == 10101);
+
+    // The keyboard gets everywhere: Tab goes on, Shift+Tab back, Space and the arrows change.
+    shown = UI_GIVEN, hex_changes = 0;
+    click(page_settings, 60, 23);
+    frame(page_settings);
+    press(page_settings, UK_TAB, 0);
+    press(page_settings, ' ', 0);
+    CHECK(on && hex_changes == 1000);
+    press(page_settings, UK_TAB, 0);
+    press(page_settings, UK_DOWN, 0);
+    CHECK_EQ(way, 2);
+    press(page_settings, UK_RIGHT, 0);
+    CHECK_EQ(way, 0);
+    press(page_settings, UK_TAB, UI_SHIFT);
+    frame(page_settings);
+    press(page_settings, UK_ENTER, 0);
+    CHECK(!on);
+    for (int i = 0; i < 3; i++) press(page_settings, UK_TAB, 0);          // the kind of shape, the hex, the model
+    press(page_settings, UK_ENTER, 0);
+    frame(page_settings);
+    type(page_settings, "imp\n");
+    CHECK_EQ(taken, 7);
+    click(page_settings, 60, 23);
+    frame(page_settings);
+    press(page_settings, UK_TAB, 0);
+    press(page_settings, UK_ESCAPE, 0);
+    CHECK(!ui_wants_keys());
+
+    // Esc while a number is dragged: it was not meant.
+    move(page_settings, 60, 23);
+    down(page_settings, 1, 1);
+    for (int i = 1; i <= 8; i++) move(page_settings, 60 + (float)i * 5, 23);
+    CHECK(mixed_number == 15);
+    press(page_settings, UK_ESCAPE, 0);
+    CHECK(mixed_number == 5);
+    move(page_settings, 200, 23);
+    up(page_settings, 1);
+    CHECK(mixed_number == 5);
 }
 
 static float seen_y;

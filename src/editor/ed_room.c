@@ -22,7 +22,7 @@ bool ed_room_init(Editor *e) {
     Arena a = arena_make(r->block, bytes);
     r->side_w = sizes.w, r->side_h = sizes.h;
     r->scale = 1;
-    return draw3d_init(&a, &sizes) && list3d_init(&r->list, &a);
+    return draw3d_init(&a, &sizes) && list3d_init(&r->list, &a) && ed_small_init(e, &a);
 }
 
 void ed_room_close(Editor *e) {
@@ -83,6 +83,7 @@ void ed_room_close_art(Editor *e) {
     e->room.art = NULL;
     e->room.clips_in = 0;
     list3d_clear(&e->room.list);
+    ed_small_forget(e);
     listener = NULL;
 }
 
@@ -91,6 +92,7 @@ void ed_room_frame(Editor *e) {
     if (!r->art) return;
     if (room_art_update(r->art)) {
         r->clips_in = CLIPS_AFTER;
+        ed_small_forget(e);
         e->awake = 3;
     } else if (r->clips_in > 0 && (r->clips_in -= e->seconds) <= 0) {
         r->clips_in = 0;

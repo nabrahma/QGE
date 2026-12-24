@@ -60,6 +60,11 @@ TEST(editor_e01_makes_a_project) {
     robot_press(r, "New project", 1);
     CHECK_EQ(e->ask, ASK_NEW);
     CHECK_EQ(e->ask_kind, 0);
+    static const struct { uint16_t key; uint32_t card; } CARDS[] = {{UK_DOWN, 2}, {UK_DOWN, 1}, {UK_UP, 2}, {UK_UP, 0}, {UK_UP, 1}, {UK_DOWN, 0}};      // as they stand there
+    for (size_t i = 0; i < sizeof CARDS / sizeof *CARDS; i++) {
+        robot_key(r, CARDS[i].key, 0);
+        CHECK_EQ(e->ask_kind, CARDS[i].card);
+    }
     robot_key(r, 'a', UI_CTRL);
     robot_type(r, "Gr\xC3\xBC\303\237e an der Grenze");
     robot_press(r, "Create", 1);

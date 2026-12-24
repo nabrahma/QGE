@@ -155,8 +155,10 @@ void ed_do(Editor *e, Command command) {
 static void shortcuts(Editor *e) {
     if (e->ask || e->palette) return;
     if (ui_key('+', UI_CTRL) || ui_key('=', UI_CTRL | UI_SHIFT) || ui_key('+', UI_CTRL | UI_SHIFT)) ed_do(e, DO_LARGER);   // where + is depends on the keyboard
+    const Tab *t = e->screen == SCREEN_SCENE ? ed_tab(e) : NULL;
+    const bool renames = t && ed_as_room(t) && e->scene.world;               // F2 is for the things of a room, as it is everywhere
     for (int i = 0; i < COMMAND_COUNT; i++)
-        if (COMMANDS[i].key && (e->has_project || !COMMANDS[i].project) && ui_key(COMMANDS[i].key, COMMANDS[i].mods)) ed_do(e, (Command)i);
+        if (COMMANDS[i].key && !(renames && i == DO_PAPER) && (e->has_project || !COMMANDS[i].project) && ui_key(COMMANDS[i].key, COMMANDS[i].mods) && !ed_inspect_waits(e, (Command)i)) ed_do(e, (Command)i);
 }
 
 bool ed_pressed(const Editor *e, uint16_t key) {
@@ -713,7 +715,7 @@ static void delete_dialog(Editor *e) {
 }
 
 static void keys_dialog(Editor *e) {
-    typedef struct { const char *title, *extra[7][2]; Command commands[13]; } Group;                // COMMAND_COUNT ends a list
+    typedef struct { const char *title, *extra[13][2]; Command commands[13]; } Group;                // COMMAND_COUNT ends a list
     static const Group GROUPS[] = {
         {"FILES", {{NULL}}, {DO_FILES, DO_SAVE, DO_SAVE_ALL, DO_CLOSE_TAB, DO_NEXT_TAB, DO_LAST_TAB, DO_NEW_SCRIPT, DO_NEW_PROJECT, DO_OPEN_PROJECT, COMMAND_COUNT}},
         {"WINDOW", {{NULL}}, {DO_SCENE, DO_PAPER, DO_CODE, DO_GAME, DO_BOTTOM, DO_LARGER, DO_SMALLER, DO_USUAL_SIZE, DO_COMMANDS, DO_KEYS, DO_QUIT, COMMAND_COUNT}},
@@ -721,18 +723,24 @@ static void keys_dialog(Editor *e) {
          {DO_PLAY, DO_PAUSE, DO_STEP, DO_STOP, DO_RESTART, DO_SLOWER, DO_FASTER, DO_BIG_PICTURE, COMMAND_COUNT}},
         {"WRITING", {{"Complete a word", "Ctrl+Space"}, {"Undo, redo", "Ctrl+Z, Ctrl+Y"}, {"Double a line", "Ctrl+D"}, {"Move lines", "Alt+Up, Alt+Down"}, {"Indent, and back", "Tab, Shift+Tab"}, {NULL}},
          {DO_FIND, DO_REPLACE, DO_GO_TO_LINE, DO_COMMENT, COMMAND_COUNT}},
+        {"BUILDING A ROOM",
+         {{"Move, turn, scale", "W, E, R"}, {"Push by a step", "Arrows, PageUp, PageDown"}, {"Snap on or off; not for once", "N; hold Ctrl"}, {"Add something", "Shift+A"}, {"Name; the first of its values", "F2; Enter"},
+          {"Duplicate", "Ctrl+D"}, {"Copy, cut, paste", "Ctrl+C, X, V"}, {"Delete", "Del"}, {"Hide, and show again", "H"}, {"A value back to the usual one", "Alt+Backspace"}, {"Choose more, or all", "Shift+click, Ctrl+A"}, {"Choose the next, the last", "Tab, Shift+Tab"}, {NULL}},
+         {COMMAND_COUNT}},
+        {"THE VIEW OF A ROOM",
+         {{"Look around", "Right button"}, {"Fly", "Right button + W, A, S, D"}, {"Fly up, down", "Right button + E, Q"}, {"Around the middle", "Alt + left button"}, {"Push", "Middle button"}, {"Nearer, farther", "Wheel"}, {"Show the chosen things, or all", "F"}, {"Lines and shapes", "G"}, {NULL}},
+         {COMMAND_COUNT}},
     };
-    enum { ROW = 22, TITLE = 24, BREAK = 2, HIGH = 2 * (TITLE + 10) + 20 * ROW };         // the second column starts with group 2
-    Rect r, columns[2];
-    if (!ui_dialog("Keys", 780, HIGH + 130, &r)) return;
+    enum { GROUP_COUNT = sizeof GROUPS / sizeof *GROUPS, ROW = 22, TITLE = 24, HIGH = 2 * (TITLE + 10) + 20 * ROW, COLUMNS = 3, WIDE = 330, BETWEEN = 36 };
+    Rect r, columns[COLUMNS];
+    if (!ui_dialog("Keys", COLUMNS * WIDE + (COLUMNS - 1) * BETWEEN + 40, HIGH + 130, &r)) return;
     Rect buttons = ui_cut_bottom(&r, 30);
     ui_cut_bottom(&r, 12);
     r = ui_scroll(r, "keys", HIGH);                         // a small window shows a part
-    columns[0] = ui_cut_left(&r, (r.w - 40) * 0.5f);
-    ui_cut_left(&r, 40);
-    columns[1] = r;
-    for (int g = 0; g < 4; g++) {
-        Rect *column = &columns[g >= BREAK], title = ui_cut_top(column, TITLE);
+    const float wide = (r.w - (COLUMNS - 1) * BETWEEN) / COLUMNS;
+    for (int i = 0; i < COLUMNS; i++) columns[i] = (Rect){roundf(r.x + (float)i * (wide + BETWEEN)), r.y, floorf(wide), r.h};
+    for (int g = 0; g < GROUP_COUNT; g++) {
+        Rect *column = &columns[g / 2], title = ui_cut_top(column, TITLE);
         ui_text_font(title, FONT_BOLD, 12, GROUPS[g].title, UI_FAINT, UI_LEFT);
         for (int i = 0; GROUPS[g].commands[i] != COMMAND_COUNT; i++) {
             Rect row = ui_cut_top(column, ROW);
@@ -787,10 +795,17 @@ static void layout(Editor *e) {
     status_bar(e, ui_cut_bottom(&all, 26));
     all.x += GAP, all.w -= 2 * GAP;
     const bool wide = e->wide && e->screen == SCREEN_GAME, right = !wide && (e->screen == SCREEN_CODE || e->screen == SCREEN_GAME);
+    const bool values = e->screen == SCREEN_SCENE;
     const float most = fmaxf(all.w * 0.4f, 170);
     // What nobody has chosen follows the window: more room for the middle in a small one, whole signatures in a large one.
     float left_w = e->left_w > 0 ? e->left_w : e->ui.w < 1400 ? 184 : 220, right_w = e->right_w > 0 ? e->right_w : e->ui.w < 1000 ? 248 : e->ui.w < 1900 ? 290 : 320;
     float bottom_h = e->bottom_h > 0 ? e->bottom_h : e->ui.w < 1400 ? 104 : 150;
+    if (values) {                                          // first of all: a field that loses the keyboard to a press elsewhere is about who was chosen until now
+        right_w = fminf(right_w, most);
+        Rect dock = ui_cut_right(&all, right_w);
+        if (ui_splitter(ui_cut_right(&all, GAP), "right", true, &right_w, -1, 210, most)) e->right_w = right_w;
+        ed_inspect_dock(e, dock);
+    }
     if (!wide) {
         left_w = fminf(left_w, most);
         Rect dock = ui_cut_left(&all, left_w);
@@ -881,7 +896,14 @@ bool editor_frame(Editor *e, const EditorInput *in) {
     shortcuts(e);
     ed_files_frame(e);
     ed_code_frame(e);
+    e->small.shown_count = 0;
     layout(e);
+    if (e->scene.later >= 0) {                             // see ed_inspect_waits
+        const Command command = (Command)e->scene.later;
+        e->scene.later = -1;
+        e->awake = 3;
+        ed_do(e, command);
+    }
     palette(e);
     dialogs(e);
     ui_end();
@@ -889,6 +911,7 @@ bool editor_frame(Editor *e, const EditorInput *in) {
     ed_play_frame(e, in);
     ed_room_frame(e);
     ed_view_frame(e);
+    ed_small_frame(e);
     Play *p = &e->play;
     p->room = p->visible && session_has_room(p->session);
     if (p->visible) gpu_resize(e->view, (uint32_t)p->width, (uint32_t)p->height);
@@ -927,9 +950,14 @@ void editor_draw(Editor *e, GpuTexture target, int width, int height) {
         draw3d_upload(&(View3D){.list = &e->room.list, .target = e->view, .w = (uint32_t)p->width, .h = (uint32_t)p->height, .scale = e->room.scale}, 1);
     }
     const SceneView *s = &e->scene;                        // never together with the game: they are two screens
-    if (s->visible) draw3d_upload(&(View3D){.list = &e->room.list, .target = e->view, .w = (uint32_t)s->width, .h = (uint32_t)s->height, .scale = e->room.scale}, 1);
+    View3D views[2];                                       // the room, and a small picture for a list
+    uint32_t view_count = 0;
+    if (s->visible) views[view_count++] = (View3D){.list = &e->room.list, .target = e->view, .w = (uint32_t)s->width, .h = (uint32_t)s->height, .scale = e->room.scale};
+    const uint32_t small = !p->room && ed_small_view(e, &views[view_count]) ? view_count++ : 2;
+    if (view_count) draw3d_upload(views, view_count);
     draw2d_upload(lists, count);
     if (p->room || s->visible) draw3d_draw(0);
+    if (small < 2) draw3d_draw(small), ed_small_keep(e);
     if (p->visible) {
         gpu_pass_begin(&(GpuPass){.color = e->view, .clear = {0, 0, 0, 1}, .keep = p->room});
         for (uint32_t i = 1; i < count; i++) draw2d_draw(i, (uint32_t)p->width, (uint32_t)p->height);
@@ -941,6 +969,7 @@ void editor_draw(Editor *e, GpuTexture target, int width, int height) {
     if (p->visible) draw2d_picture(e->view, p->pixels_x, p->pixels_y, (float)p->width, (float)p->height, 0, 0, 1, 1, (uint32_t)width, (uint32_t)height);
     if (s->visible) draw2d_picture(e->view, s->pixels_x, s->pixels_y, (float)s->width, (float)s->height, 0, 0, 1, 1, (uint32_t)width, (uint32_t)height);
     draw2d_draw(0, (uint32_t)width, (uint32_t)height);
+    ed_small_draw(e, width, height);
     gpu_pass_end();
 }
 
@@ -948,6 +977,8 @@ void editor_draw(Editor *e, GpuTexture target, int width, int height) {
 static void usual_settings(Editor *e) {
     e->zoom = 1;
     e->code_size = 13;
+    e->snap = true;
+    e->snap_by = 0.25f, e->snap_turn = 15;
     e->bottom_open = true;
     e->maximised = true;
     // Who keeps the program on another drive than the documents does so because the first one is full.
@@ -966,6 +997,7 @@ static void load_settings(Editor *e) {
     const char *at = e->buffer, *end = e->buffer + bytes;
     const struct { const char *key; float *value, low, high; } NUMBERS[] = {
         {"zoom", &e->zoom, 0.6f, 3}, {"code", &e->code_size, 9, 32}, {"left", &e->left_w, 0, 800}, {"right", &e->right_w, 0, 800}, {"bottom", &e->bottom_h, 0, 900}, {"things", &e->things_h, 0, 2000},
+        {"snap", &e->snap_by, 0.01f, 100}, {"snap_turn", &e->snap_turn, 0.1f, 180},
     };
     for (TextLine l = {0}; text_line(&at, end, &l);) {
         char value[ED_PATH];
@@ -978,6 +1010,7 @@ static void load_settings(Editor *e) {
         for (size_t i = 0; i < sizeof NUMBERS / sizeof *NUMBERS; i++)
             if (is_number && text_is(l.key, l.key_bytes, NUMBERS[i].key)) *NUMBERS[i].value = fminf(fmaxf(number, NUMBERS[i].low), NUMBERS[i].high);
         if (text_is(l.key, l.key_bytes, "messages")) e->bottom_open = strcmp(value, "shown") == 0;
+        if (text_is(l.key, l.key_bytes, "snapping")) e->snap = strcmp(value, "no") != 0;
         if (text_is(l.key, l.key_bytes, "maximised")) e->maximised = strcmp(value, "yes") == 0;
         if (text_is(l.key, l.key_bytes, "window")) {
             float w = 0, h = 0;
@@ -993,9 +1026,9 @@ static void load_settings(Editor *e) {
 void ed_save_settings(Editor *e) {
     char text[(MAX_RECENT + 2) * (ED_PATH + 16) + 512], path[ED_PATH];
     size_t n = (size_t)snprintf(text, sizeof text,
-                                "# What the QGE editor remembers. It may be deleted.\nzoom = %g\ncode = %g\nleft = %.0f\nright = %.0f\nbottom = %.0f\nthings = %.0f\n"
+                                "# What the QGE editor remembers. It may be deleted.\nzoom = %g\ncode = %g\nleft = %.0f\nright = %.0f\nbottom = %.0f\nthings = %.0f\nsnap = %g\nsnap_turn = %g\nsnapping = %s\n"
                                 "messages = %s\nmaximised = %s\nwindow = %d %d\nprojects = %s\n",
-                                (double)e->zoom, (double)e->code_size, (double)e->left_w, (double)e->right_w, (double)e->bottom_h, (double)e->things_h, e->bottom_open ? "shown" : "hidden",
+                                (double)e->zoom, (double)e->code_size, (double)e->left_w, (double)e->right_w, (double)e->bottom_h, (double)e->things_h, (double)e->snap_by, (double)e->snap_turn, e->snap ? "yes" : "no", e->bottom_open ? "shown" : "hidden",
                                 e->maximised ? "yes" : "no", e->window_w, e->window_h, e->projects_folder);
     for (uint32_t i = 0; i < e->recent_count; i++) n += (size_t)snprintf(text + n, sizeof text - n, "recent = %s\n", e->recent[i]);
     if (ed_join(path, sizeof path, e->settings_folder, "editor.txt", "") && !plat_write_file(path, text, n)) ed_say(e, SAY_BAD, "The settings could not be saved: %s", plat_error());
@@ -1058,7 +1091,7 @@ Editor *editor_open(GpuBackend backend, void *window, const char *settings_folde
         return NULL;
     }
     e->permanent = arena_make((uint8_t *)e + sizeof(Editor) + 64, room - 64);
-    e->tab = e->help_word = e->recent_at = -1;
+    e->tab = e->help_word = e->recent_at = e->scene.later = -1;
     e->screen = SCREEN_CODE;
     e->play.speed = SPEED_NORMAL;
     ed_copy(e->settings_folder, sizeof e->settings_folder, settings_folder);

@@ -98,6 +98,7 @@ void ed_scene_scripts(Editor *e) {
     s->script_error[0] = 0;
     if (count && !script_load(s->script, files, count, &docs)) why = script_error(s->script), ed_copy(s->script_error, sizeof s->script_error, why);
     s->path[0] = 0;                                        // make the room again
+    ed_small_forget(e);
 }
 
 static int32_t kind_number(const Script *script, const char *kind) {
@@ -107,7 +108,8 @@ static int32_t kind_number(const Script *script, const char *kind) {
     return -1;
 }
 
-static void give_kinds(const SceneView *s, World *w) {     // as the game does it when it enters a room: only what the scene does not say itself
+void ed_give_kinds(const Editor *e, World *w) {            // as the game does it when it enters a room
+    const SceneView *s = &e->scene;
     const World *gives = s->script ? script_kinds(s->script) : NULL;
     if (!gives) return;
     char last[THING_NAME] = "";
@@ -160,8 +162,11 @@ World *ed_scene_world(Editor *e) {
         ed_copy(s->path, sizeof s->path, t->path);
         s->version = t->doc.version;
         s->hand = HAND_FREE;                               // whatever the mouse was holding is another thing now
+        s->move.grab = GRAB_NONE;
+        s->move.turned = 0;
+        s->editing = false;
         s->broken = !scene_read(s->world, s->work, t->doc.text, t->doc.length, &s->error);
-        if (!s->broken) give_kinds(s, s->world), drop_gone(t->scene, s->world);
+        if (!s->broken) ed_give_kinds(e, s->world), drop_gone(t->scene, s->world);
     }
     return s->broken ? NULL : s->world;
 }
@@ -297,7 +302,7 @@ void ed_thing_look(const World *w, uint32_t index, const char **icon, uint32_t *
 
 // ---- the tree ----
 static char lower(char c) { return c >= 'A' && c <= 'Z' ? (char)(c + 32) : c; }
-static bool has_letters(const char *text, const char *part) {
+bool ed_has_letters(const char *text, const char *part) {
     for (; *text; text++) {
         size_t n = 0;
         while (part[n] && lower(text[n]) == lower(part[n])) n++;
@@ -332,7 +337,7 @@ static void plant(Tree *out, const World *w, const SceneTab *t, const char *filt
             char name[ASSET_NAME + 16];
             ed_thing_name(w, i, name, sizeof name);
             const Thing *one = &w->things[i];
-            if (has_letters(name, filter) || has_letters(one->kind, filter) || has_letters(one->model, filter) || has_letters(one->sprite, filter)) out->rows[out->count++] = (TreeRow){(uint16_t)i, 0, -2};
+            if (ed_has_letters(name, filter) || ed_has_letters(one->kind, filter) || ed_has_letters(one->model, filter) || ed_has_letters(one->sprite, filter)) out->rows[out->count++] = (TreeRow){(uint16_t)i, 0, -2};
         }
         return;
     }
@@ -376,7 +381,8 @@ void ed_things_dock(Editor *e, Rect r) {
     const World *w = ed_scene_world(e);
     SceneTab *t = ed_scene(e);
     if (w && w->count) ed_text(title, sizeof title, "THINGS  %u", w->count);
-    Rect inside = ed_panel(r, title);
+    Rect inside = ed_panel(r, title), tools = {r.x + r.w - 32, r.y + 3, 26, 26};
+    if (w && ui_icon_button(tools, ICON_PLUS, "Add a thing (Shift+A)", false)) ed_want_add(e);
     if (!w) {
         s->focus_filter = false;
         return;
@@ -396,8 +402,18 @@ void ed_things_dock(Editor *e, Rect r) {
         s->show_row = 0;
     }
     if (!tree.count) ui_paragraph(ui_inset(inside, 12), w->count ? "No thing has these letters." : "This room is empty.", UI_FAINT);
+    const Thing *moving = s->dragged ? world_thing(w, s->dragged) : NULL;
+    bool over_room = false;
+    uint32_t hide = 0, renamed = 0, hang_on = NO_THING;                 // on whom somebody was dropped; 0 = on nobody
+    if (moving && moving->parent) {                        // the way back out of a family
+        const Rect strip = ui_inset(ui_cut_bottom(&inside, 34), 4);
+        if (ui_drop(strip, DRAG_THING, &over_room)) hang_on = 0;
+        ui_fill(strip, over_room ? UI_CHOSEN : UI_RAISED, 4);
+        ui_frame(strip, over_room ? UI_ACCENT : UI_LINE, 4, 1);
+        ui_note("On its own in the room", strip);
+        ui_text(strip, "On its own in the room", over_room ? UI_TEXT : UI_DIM, UI_CENTRE);
+    }
     Rect rows = ui_scroll(inside, "rows", (float)tree.count * row_h), seen = ui_visible();
-    uint32_t hide = 0;
     for (uint32_t i = 0; i < tree.count; i++) {
         const TreeRow *row = &tree.rows[i];
         const Rect line = {rows.x + 4, rows.y + (float)i * row_h, rows.w - 8, row_h};
@@ -413,10 +429,27 @@ void ed_things_dock(Editor *e, Rect r) {
         const Rect eye = {line.x + line.w - 24, line.y, 24, row_h};
         const bool on_line = ui_inside(line, ui_mouse_x(), ui_mouse_y()) && ui_inside(seen, ui_mouse_x(), ui_mouse_y()) && !ui_held(1);
         UiMouse on_eye = ui_mouse(ui_id("eye"), eye);
-        const UiRow hit = ui_row(line, "row", (float)row->depth * 16, icon, away ? ui_fade(color, 0.4f) : color, name, chosen, row->open);
+        const bool naming = s->rename == one->id;
+        const UiRow hit = ui_row(line, "row", (float)row->depth * 16, icon, away ? ui_fade(color, 0.4f) : color, naming ? "" : name, chosen, row->open);
         ui_note(name, (Rect){line.x, line.y, line.w - 24, line.h});
+        if (naming) {
+            const float from = 30 + (float)row->depth * 16 + (row->open == -2 ? 0 : 16);
+            if (!s->rename_frames++) ui_focus("new name");
+            const UiEdit edit = ui_field((Rect){line.x + from, line.y, line.w - from - 26, row_h}, "new name", s->rename_text, sizeof s->rename_text, name);
+            if (edit == UI_DONE) renamed = one->id;
+            else if (edit == UI_GIVEN_UP || (s->rename_frames > 3 && !ui_has_focus("new name"))) s->rename = 0;
+        }
+        bool over_row = false;
+        if (moving && moving->id != one->id && ui_drop(line, DRAG_THING, &over_row)) hang_on = one->id;
+        if (over_row) ui_frame(line, UI_ACCENT, 4, 1.5f);
+        if (hit.dragged && !naming && !s->dragged) s->dragged = one->id, ui_drag(DRAG_THING, name, icon);
+        if (hit.right) {
+            if (!chosen) ed_choose(e, one->id, false);
+            s->menu_wanted = true;
+        }
         if (hit.toggled) toggle_closed(t, one->id);
-        if (hit.clicked && ui_mods() & UI_SHIFT) choose_until(e, &tree, w, i);
+        if (hit.clicked && !ui_mods() && chosen && t->chosen_count > 1) s->row_press = one->id;
+        else if (hit.clicked && ui_mods() & UI_SHIFT) choose_until(e, &tree, w, i);
         else if (hit.clicked) ed_choose(e, one->id, (ui_mods() & UI_CTRL) != 0);
         if (hit.twice) ed_view_show(e);
         if (one->hidden || on_eye.over || on_line) {       // a long name does not go on under it
@@ -429,31 +462,24 @@ void ed_things_dock(Editor *e, Rect r) {
         ui_pop();
     }
     ui_scroll_end();
-    if (hide) {
-        const Thing *one = world_thing(w, hide);
-        const bool now = !one->hidden;
-        char name[ASSET_NAME + 16];
-        ed_thing_name(w, world_index(w, hide), name, sizeof name);
-        ed_scene_begin(e);
-        world_set(s->world, hide, (uint32_t)prop_find(&THING_TABLE, "hidden", 6), &(PropValue){.n = {now}}, NULL);
-        ed_scene_done(e, now ? "hid %s" : "showed %s", name);
+    if (ui_mouse(ui_id("below"), inside).right && !s->menu_wanted) s->menu_wanted = true;
+    if (hide) ed_hide_things(e, hide);
+    if (renamed) s->rename = 0, ed_rename_thing(e, renamed, s->rename_text);
+    if (hang_on != NO_THING && moving) {                   // with a chosen one go all of them
+        const uint32_t one = moving->id;
+        if (ed_chosen(t, one)) ed_hang(e, t->chosen, t->chosen_count, hang_on);
+        else ed_hang(e, &one, 1, hang_on);
+        for (uint32_t i = 0; hang_on && i < t->closed_count; i++)
+            if (t->closed[i] == hang_on) toggle_closed(t, hang_on);
+    }
+    if (!ui_held(1)) {
+        if (s->row_press && !s->dragged) ed_choose(e, s->row_press, false);
+        s->dragged = s->row_press = 0;
     }
     ui_pop();
 }
 
 // ---- the screen ----
-static void delete_chosen(Editor *e) {
-    const SceneTab *t = ed_scene(e);
-    if (!t->chosen_count) return;
-    char name[ASSET_NAME + 16];
-    ed_scene_begin(e);
-    World *w = e->scene.world;
-    ed_thing_name(w, world_index(w, t->chosen[0]), name, sizeof name);
-    const uint32_t count = t->chosen_count;
-    for (uint32_t i = 0; i < count; i++) world_remove(w, t->chosen[i]);                           // one may be gone already, with its parent
-    ed_scene_done(e, count == 1 ? "deleted %s" : "deleted %s and others", name);
-}
-
 static void choose_next(Editor *e, int way) {              // so that nobody needs the mouse to choose
     const World *w = e->scene.world;
     const SceneTab *t = ed_scene(e);
@@ -463,12 +489,31 @@ static void choose_next(Editor *e, int way) {              // so that nobody nee
 }
 
 static void keys(Editor *e) {                              // whatever no field, menu or running game wanted
-    if (e->ask || e->palette || ui_wants_keys() || e->scene.fly) return;
+    SceneView *s = &e->scene;
+    if (e->ask || e->palette || ui_wants_keys() || s->hand == HAND_LOOK) return;
+    if (s->hand == HAND_HOLD && ui_key(UK_ESCAPE, 0)) ed_grab_back(e), s->hand = HAND_FREE;
     if (ui_key('z', UI_CTRL)) ed_scene_undo(e, false);
     if (ui_key('y', UI_CTRL) || ui_key('z', UI_CTRL | UI_SHIFT)) ed_scene_undo(e, true);
     if (!ed_scene_world(e)) return;
-    if (ui_key(UK_DELETE, 0) || ui_key(UK_BACKSPACE, 0)) delete_chosen(e);
+    if (s->hand == HAND_HOLD) return;
+    if (ui_key(UK_DELETE, 0) || ui_key(UK_BACKSPACE, 0)) ed_delete_things(e);
     if (ui_key('f', 0)) ed_view_show(e);
+    static const char TOOLS[TOOL_COUNT] = {'w', 'e', 'r'};
+    for (int i = 0; i < TOOL_COUNT; i++)
+        if (ui_key((uint16_t)TOOLS[i], 0)) s->tool = (Tool)i;
+    if (ui_key('a', UI_SHIFT)) ed_want_add(e);
+    if (ui_key('d', UI_CTRL)) ed_duplicate(e);
+    if (ui_key('c', UI_CTRL)) ed_copy_things(e);
+    if (ui_key('x', UI_CTRL) && ed_copy_things(e)) ed_delete_things(e);
+    if (ui_key('v', UI_CTRL)) ed_paste_things(e);
+    if (ui_key('h', 0)) ed_hide_things(e, 0);
+    if (ui_key(UK_F1 + 1, 0)) ed_want_rename(e);
+    if (ui_key(UK_ENTER, 0)) s->first_field = true;
+    if (ui_key('n', 0)) e->snap = !e->snap;
+    if (ui_key('g', 0)) s->aids = !s->aids;
+    static const struct { uint16_t key; float right, up, away; } ARROWS[] = {{UK_LEFT, -1, 0, 0}, {UK_RIGHT, 1, 0, 0}, {UK_UP, 0, 0, 1}, {UK_DOWN, 0, 0, -1}, {UK_PAGE_UP, 0, 1, 0}, {UK_PAGE_DOWN, 0, -1, 0}};
+    for (size_t i = 0; i < sizeof ARROWS / sizeof *ARROWS; i++)
+        while (ui_key(ARROWS[i].key, 0)) ed_nudge(e, ARROWS[i].right, ARROWS[i].up, ARROWS[i].away);
     if (ui_key(UK_TAB, 0)) choose_next(e, 1);
     if (ui_key(UK_TAB, UI_SHIFT)) choose_next(e, -1);
     if (ui_key('a', UI_CTRL)) {
@@ -492,8 +537,11 @@ void ed_scene_screen(Editor *e, Rect r) {
     ed_banners(e, &r);
     t = ed_tab(e);
     if (t && ed_as_room(t)) {
-        if (ed_scene_world(e)) ed_view(e, r);
-        else {
+        if (ed_scene_world(e)) {
+            ed_view(e, r);
+            ed_add_menu(e);
+            ed_thing_menu(e);
+        } else {
             char text[WORLD_WHY + 64];
             ui_fill(r, UI_FIELD, ROUND);
             ed_text(text, sizeof text, "Line %u: %s", e->scene.error.line, e->scene.error.message);

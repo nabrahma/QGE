@@ -188,7 +188,8 @@ void ui_end(void) {
     while (kept < ui.open_count && ui.open[kept].seen) kept++;
     close_from(kept);
     if (!(ui.held & 0xE)) ui.active = 0;
-    if (ui.focus && !ui.focus_seen) ui_set_focus(0);
+    if (ui.focus && (!ui.focus_seen || ui.focus_layer > ui.open_count)) ui_set_focus(0);
+    ui.shown = UI_GIVEN;
     if (ui.active || ui.focus_next || ui.lost) ui.busy = true;
     if (ui.lost && ++ui.lost_age > 1) ui.lost = 0;                   // it was drawn once since, or is gone
 }
@@ -302,6 +303,7 @@ void ui_set_focus(UiId id) {
 }
 void ui_focus(const char *name) { ui.focus_next = ui_id(name); }
 bool ui_has_focus(const char *name) { return ui.focus == ui_id(name); }
+bool ui_focus_inside(Rect r) { return ui.focus && ui_inside(r, ui.focus_at.x + ui.focus_at.w * 0.5f, ui.focus_at.y + ui.focus_at.h * 0.5f); }
 void ui_unfocus(void) { ui_set_focus(0); }
 void ui_caret_to_end(void) { ui.field.anchor = ui.field.caret; }
 void ui_blink(void) { ui.blink = 0; }

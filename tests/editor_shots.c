@@ -79,6 +79,7 @@ static void draw_scenes(const Size *s, const char *settings, const char *project
     char folder[600];
     Editor *e = open_editor(r, s, settings, projects);
     SceneView *v = &e->scene;
+    Rect box;
     snprintf(folder, sizeof folder, "%s/Ember scene", projects);
     copy_room(folder);
     CHECK(editor_project(e, folder));
@@ -89,6 +90,54 @@ static void draw_scenes(const Size *s, const char *settings, const char *project
     robot_key(r, 'f', 0);
     robot_wait(r, 0.4f);
     shot(r, s, "41-hero-chosen");
+    robot_key(r, 'e', 0);
+    robot_frames(r, 2);
+    shot(r, s, "46-turning");
+    robot_key(r, 'r', 0);
+    robot_frames(r, 2);
+    shot(r, s, "47-scaling");
+    robot_key(r, 'w', 0);
+    robot_move(r, v->shown.x + v->shown.w * 0.62f, v->shown.y + v->shown.h * 0.3f);
+    robot_key(r, 'a', UI_SHIFT);
+    robot_wait(r, 0.2f);
+    shot(r, s, "48-adding");
+    robot_key(r, UK_ESCAPE, 0);
+    ed_choose(e, 8, false), ed_choose(e, 9, true), ed_choose(e, 13, true);
+    robot_key(r, 'f', 0);
+    robot_wait(r, 0.4f);
+    robot_move(r, v->shown.x + v->shown.w * 0.62f, v->shown.y + v->shown.h * 0.3f);
+    shot(r, s, "49-three-chosen");
+    if (!robot_press(r, "Zoe", 2)) exit(1);
+    robot_frames(r, 2);
+    shot(r, s, "4a-thing-menu");
+    robot_key(r, UK_ESCAPE, 0);
+    robot_key(r, UK_F1 + 1, 0);
+    robot_frames(r, 3);
+    shot(r, s, "4b-renaming");
+    robot_key(r, UK_ESCAPE, 0);
+    press(r, "kind");
+    robot_wait(r, 0.6f);                                   // the small pictures come one by one
+    shot(r, s, "4d-choosing-a-kind");
+    robot_key(r, UK_ESCAPE, 0);
+    press(r, "model");
+    robot_wait(r, 0.6f);
+    shot(r, s, "4e-choosing-a-model");
+    robot_key(r, UK_ESCAPE, 0);
+    press(r, "scale?");
+    robot_frames(r, 3);
+    shot(r, s, "4f-value-menu");
+    robot_key(r, UK_ESCAPE, 0);
+    ed_choose(e, 13, false);
+    robot_key(r, 'f', 0);
+    robot_wait(r, 0.5f);
+    robot_move(r, e->ui.w - 60, 300);
+    robot_event(r, EVENT_WHEEL)->y = -20;
+    robot_wait(r, 0.4f);
+    shot(r, s, "4g-lamp");
+    if (ui_find("lamp", &box)) robot_click_at(r, box.x - 20, box.y + 14, 1);
+    robot_frames(r, 2);
+    shot(r, s, "4h-colour");
+    robot_key(r, UK_ESCAPE, 0);
     press(r, "From above");
     robot_wait(r, 0.3f);
     shot(r, s, "42-from-above");
@@ -107,6 +156,17 @@ static void draw_scenes(const Size *s, const char *settings, const char *project
     robot_key(r, UK_ENTER, 0);
     robot_wait(r, 0.6f);
     shot(r, s, "45-empty-room");
+    static const char *const FIRST[] = {"floor", "wall", "box", "cyl", "lamp", "hero", "sphere"};
+    for (size_t i = 0; i < sizeof FIRST / sizeof *FIRST; i++) {
+        robot_move(r, v->shown.x + v->shown.w * 0.62f, v->shown.y + v->shown.h * 0.3f);
+        robot_key(r, 'a', UI_SHIFT);
+        robot_frames(r, 2);
+        robot_type(r, FIRST[i]);
+        robot_key(r, UK_ENTER, 0);
+        robot_frames(r, 2);
+    }
+    robot_wait(r, 0.3f);
+    shot(r, s, "4c-first-things");
     close_editor(e, settings);
 }
 

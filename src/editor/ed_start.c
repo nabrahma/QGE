@@ -138,6 +138,29 @@ static void desk_picture(Rect r) {                         // a sheet with a sta
     for (int i = 0; i < 2; i++) ui_fill((Rect){lens.x + 9, lens.y + 12 + (float)i * 9, i ? 14 : 20, 4}, UI_RGB(0x6A624F), 2);
     ui_frame(lens, UI_ACCENT, 19, 4);
 }
+static void room_picture_card(Rect r) {                    // walls, pillars, a hero and those who come for her, from above
+    ui_fill(r, UI_RGB(0x231C2B), ROUND);
+    const Rect floor = {r.x + r.w * 0.5f - 64, r.y + 12, 128, 68};
+    ui_shadow(floor, 8);
+    ui_fill(floor, UI_RGB(0xC2A987), 2);
+    for (int i = 0; i < 4; i++) {                          // the light of the torches in the corners
+        const Rect glow = {floor.x + (i % 2 ? 98 : 0), floor.y + (i / 2 ? 38 : 0), 30, 30};
+        for (int k = 0; k < 3; k++) ui_fill(ui_inset(glow, (float)k * 4), UI_RGBA(0xF0, 0x8A, 0x3C, 60), 15);
+    }
+    ui_frame(ui_inset(floor, -5), UI_RGB(0x8B7C93), 3, 6);
+    for (int i = 0; i < 2; i++) {
+        const Rect pillar = {floor.x + 30 + (float)i * 56, floor.y + 16, 12, 12};
+        ui_fill((Rect){pillar.x + 3, pillar.y + 4, 15, 12}, UI_RGBA(0, 0, 0, 90), 2);
+        ui_fill(pillar, UI_RGB(0x9A8BA2), 2);
+    }
+    static const struct { float x, y, size; uint32_t color; } WHO[] = {{58, 42, 12, UI_RGB(0x3F86F0)}, {92, 48, 10, UI_RGB(0xC8413A)}, {24, 46, 10, UI_RGB(0xC8413A)}, {60, 8, 10, UI_RGB(0xC8413A)}};
+    for (size_t i = 0; i < sizeof WHO / sizeof *WHO; i++) {
+        const Rect one = {floor.x + WHO[i].x, floor.y + WHO[i].y, WHO[i].size, WHO[i].size};
+        ui_fill((Rect){one.x + 3, one.y + 3, one.w, one.h}, UI_RGBA(0, 0, 0, 80), one.w * 0.5f);
+        ui_fill(one, WHO[i].color, one.w * 0.5f);
+        if (!i) ui_frame(ui_inset(one, -4), UI_RGBA(0x3F, 0x86, 0xF0, 150), one.w * 0.5f + 4, 1.5f);
+    }
+}
 static void empty_picture(Rect r) {
     ui_fill(r, UI_RGB(0x16181C), ROUND);
     static const struct { float x, w; uint32_t color; } LINES[] = {
@@ -148,16 +171,23 @@ static void empty_picture(Rect r) {
 void ed_new_dialog(Editor *e) {
     Rect r;
     if (!ui_dialog("New project", 560, 442, &r)) return;
-    if (ui_key(UK_UP, 0) || ui_key(UK_DOWN, 0)) e->ask_kind = (e->ask_kind + 1) % TEMPLATE_COUNT;
+    static const uint32_t SHOWN[] = {0, 2, 1};             // the two kinds of game first, and nothing at last
+    _Static_assert(sizeof SHOWN / sizeof *SHOWN == TEMPLATE_COUNT, "every template has a card");
+    uint32_t place = 0;
+    while (place + 1 < TEMPLATE_COUNT && SHOWN[place] != e->ask_kind) place++;
+    if (ui_key(UK_DOWN, 0)) e->ask_kind = SHOWN[(place + 1) % TEMPLATE_COUNT];
+    if (ui_key(UK_UP, 0)) e->ask_kind = SHOWN[(place + TEMPLATE_COUNT - 1) % TEMPLATE_COUNT];
     if (ui_key('o', UI_CTRL)) e->folder_for = FOLDER_NEW, plat_ask_folder();
     Rect cards = ui_cut_top(&r, 158), buttons = ui_cut_bottom(&r, 32);
     const float w = (cards.w - 12 * (TEMPLATE_COUNT - 1)) / TEMPLATE_COUNT;
-    for (uint32_t i = 0; i < TEMPLATE_COUNT; i++) {
-        Rect card = {cards.x + (float)i * (w + 12), cards.y, w, cards.h}, picture = {card.x, card.y, w, 92};
+    for (uint32_t n = 0; n < TEMPLATE_COUNT; n++) {
+        const uint32_t i = SHOWN[n];
+        Rect card = {cards.x + (float)n * (w + 12), cards.y, w, cards.h}, picture = {card.x, card.y, w, 92};
         UiMouse m = ui_mouse(ui_id(ED_TEMPLATES[i][0]), card);
         if (m.pressed) e->ask_kind = i, e->ask_focus = true;
         if (m.over) ui_set_cursor(UI_CURSOR_HAND);
         if (i == 0) desk_picture(picture);
+        else if (i == 2) room_picture_card(picture);
         else empty_picture(picture);
         ui_text_font((Rect){card.x, card.y + 100, w, 20}, FONT_BOLD, 14, ED_TEMPLATES[i][1], UI_TEXT, UI_LEFT);
         const TextRun *run = text_layout(ED_TEMPLATES[i][2], 12, w - 8);
