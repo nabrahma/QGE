@@ -1,5 +1,6 @@
 // `qge check`: everything that can be known to be wrong without playing far, all of it at once.
 #include "agent/inner.h"
+#include "draw3d/draw3d.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -24,19 +25,23 @@ static void check_files(Walk *w) {
     arena_pop_to(&w->arena, start);
 }
 
-// Pictures, models and sounds go through the cook tool in a process of its own, as the editor does it.
-static void check_assets(Walk *w) {
+// Pictures, models and sounds go through the cook tool in a process of its own, as the editor does it. One check at a time: each of
+// them writes the same files. The lock is kept until clips.txt is written, too.
+static void check_assets(Walk *w, void **lock) {
     Path from = path_join(w->o->folder, "/assets", ""), to = path_join(w->o->folder, "/.qge/cooked", "");
     if (!plat_is_folder(from.text)) return;
     const char *const words[] = {plat_exe_path(), "cook", from.text, to.text, NULL};
     int code = 1;
+    char holder[128] = "";
+    if (plat_make_folder(to.text)) *lock = plat_lock(path_join(w->o->folder, "/.qge/check.lock", "").text, "qge check", 30000, holder, sizeof holder);
+    if (!*lock && holder[0]) { mistake("for 30 seconds somebody else has been checking this game: %s. Wait for it or stop it, then try again", holder); return; }
     if (!plat_run(words)) { mistake("the assets were not looked at: %s", plat_error()); return; }
     while (plat_run_poll(&code, w->scratch, SCRATCH_BYTES) == RUN_BUSY) plat_sleep_ns(2000000);
     uint32_t before = mistakes();
     for (char *at = w->scratch, *end; *at; at = end) {
         end = at + strcspn(at, "\r\n");
         while (*end == '\r' || *end == '\n') *end++ = 0;
-        if (strncmp(at, "ERROR ", 6) == 0) mistake("assets/%s", at + 6);
+        if (strncmp(at, "ERROR ", 6) == 0) mistake("%s%s", strncmp(at + 6, "for 30 seconds ", 15) == 0 ? "" : "assets/", at + 6);
         else if (strncmp(at, "WARNING ", 8) == 0) warning("assets/%s", at + 8);
     }
     if (code != 0 && mistakes() == before) mistake("the assets cannot be used, and nobody says why");
@@ -62,32 +67,141 @@ static uint32_t line_of(const char *text, const char *end, const char *key, cons
 }
 
 static bool in_word(char c) { return c == '_' || (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); }
-static bool in_a_script(const Walk *w, const char *word) {
+// field: only as in me.word or "word"
+static bool in_a_script(const Walk *w, const char *word, bool field) {
     const size_t n = strlen(word);
     for (uint32_t i = 0; i < w->app.script_count; i++) {
         const char *text = w->app.scripts[i].text, *end = text + w->app.scripts[i].len;
         for (const char *at = text; at + n <= end; at++) {
-            if (memcmp(at, word, n) == 0 && (at == text || !in_word(at[-1])) && (at + n == end || !in_word(at[n]))) return true;
+            if (memcmp(at, word, n) != 0 || (at + n < end && in_word(at[n]))) continue;
+            const char before = at == text ? ' ' : at[-1];
+            if (field ? before == '.' || before == '"' || before == '\'' : !in_word(before)) return true;
         }
     }
     return false;
 }
+// What was said about this scene: once for each name is enough.
+typedef struct { uint32_t names[128], count; } Said;
+static bool said(Said *s, const char *about, const char *name) {
+    const uint32_t key = hash_name(about) * 31 + hash_name(name);
+    for (uint32_t i = 0; i < s->count; i++)
+        if (s->names[i] == key) return true;
+    if (s->count < sizeof s->names / sizeof *s->names) s->names[s->count++] = key;
+    return false;
+}
+// `x = 3` and `sun_r = 1`: one number of three, as Lua calls it. A scene may say it like this too.
+static bool is_part(uint32_t id, const char *name) {
+    char value[OWN_VALUE + 8];
+    if (id) return room_first_value(NULL, name, value, sizeof value);
+    const char *last = strrchr(name, '_');
+    if (!last || !last[1] || last[2] || !strchr("rgbxyz", last[1])) return false;
+    const int32_t p = prop_find(&SCENE_TABLE, name, (uint32_t)(last - name));
+    return p >= 0 && SCENE_TABLE.props[p].kind == PROP_THREE;
+}
+
 // `solidd = yes` is a field of the thing's own and allowed. The engine remarks on it when the room is entered; here it is said for all
 // rooms, with the line. The settings of a room have a fixed meaning, and one that is nearly right does nothing: that is a mistake.
-static void check_own_fields(const Walk *w, const World *room, uint32_t id, const char *name, const char *text, const char *end) {
+// A field that no script reads does nothing either.
+static void check_own_fields(const Walk *w, const World *room, uint32_t id, const char *name, const char *text, const char *end, Said *before) {
+    static const struct { const char *name, *right; } GUESSES[] = {                      // of somebody who knows other engines, as in scan.c
+        {"position", "The place is at = x y z"}, {"pos", "The place is at = x y z"}, {"location", "The place is at = x y z"},
+        {"rotation", "It turns with turn, in degrees"}, {"angle", "It turns with turn, in degrees"}, {"color", "Its colour is tint"}, {"colour", "Its colour is tint"},
+        {"visible", "It is not to be seen with hidden = yes"}, {"opacity", "The last two digits of tint make it see-through"}, {"alpha", "The last two digits of tint make it see-through"},
+        {"image", "An image is sprite"}, {"texture", "An image is sprite"}, {"mesh", "What it looks like is model"},
+    };
     const PropTable *table = id ? &THING_TABLE : &SCENE_TABLE;
     OwnField own;
     for (uint32_t n = 0; world_own(room, id, n, &own); n++) {
         const size_t bytes = strlen(own.name);
+        const char *guess = NULL;
+        bool known = false;                                // or said to be wrong
         for (uint32_t p = 0; p < table->count; p++) {
             const char *right = table->props[p].name;
             const size_t n_right = strlen(right);
             if (n_right < 5 || word_distance(own.name, bytes, right, n_right) != 1 || (bytes == n_right + 1 && memcmp(own.name, right, n_right) == 0)) continue;
             const uint32_t line = line_of(text, end, own.name, own.value);
             if (!id) mistake("scenes/%s:%u: a room has no %s. Did you mean %s?", name, line, own.name, right);
-            else if (!in_a_script(w, own.name)) warning("scenes/%s:%u: a thing has no %s. Did you mean %s?", name, line, own.name, right);      // else the game knows this name
+            else if (!in_a_script(w, own.name, false)) warning("scenes/%s:%u: a thing has no %s. Did you mean %s?", name, line, own.name, right);      // else the game knows this name
+            known = true;
             break;
         }
+        for (size_t k = 0; k < sizeof GUESSES / sizeof *GUESSES && id; k++)
+            if (strcmp(own.name, GUESSES[k].name) == 0) guess = GUESSES[k].right;
+        if (known || is_part(id, own.name) || in_a_script(w, own.name, guess != NULL) || said(before, "field", own.name)) continue;
+        warning("scenes/%s:%u: no script reads the field %s%s%s", name, line_of(text, end, own.name, own.value), own.name, guess ? ". " : ", so it does nothing", guess ? guess : "");
+    }
+}
+
+// [things] is kept, for it could be of a newer QGE. But nothing under it is in the room.
+static void check_blocks(const char *name, const char *text, const char *end, Said *before) {
+    TextLine line = {0};
+    for (const char *at = text; text_line(&at, end, &line);) {
+        char block[AGENT_WORD];
+        if (!line.section || text_is(line.key, line.key_bytes, "scene") || text_is(line.key, line.key_bytes, "thing")) continue;
+        snprintf(block, sizeof block, "%.*s", (int)(line.key_bytes < sizeof block ? line.key_bytes : sizeof block - 1), line.key);
+        if (said(before, "block", block)) continue;
+        Nearest near;
+        nearest_start(&near, block, strlen(block));
+        nearest_try(&near, "scene", 5);
+        nearest_try(&near, "thing", 5);
+        const char *found = nearest_found(&near);
+        warning("scenes/%s:%u: QGE does not know [%s], so nothing under it does anything%s%s%s", name, line.number, block, found ? ". Did you mean [" : "", found ? found : "", found ? "]?" : "");
+    }
+}
+
+static void check_camera(const Walk *w, const World *room, const char *name, const char *text, const char *end) {
+    const char *who = room->scene.camera_follow;
+    if (!who[0] || in_a_script(w, who, false)) return;     // the game could make somebody of this name, or of this kind
+    Nearest near;
+    nearest_start(&near, who, strlen(who));
+    for (uint32_t i = 0; i < room->count; i++) {
+        if (strcmp(room->things[i].name, who) == 0 || strcmp(room->things[i].kind, who) == 0) return;
+        nearest_try(&near, room->things[i].name, strlen(room->things[i].name));
+        nearest_try(&near, room->things[i].kind, strlen(room->things[i].kind));
+    }
+    const char *found = nearest_found(&near);
+    warning("scenes/%s:%u: the camera follows \"%s\", and nobody in this room has such a name or kind%s%s%s", name, line_of(text, end, "camera_follow", who), who,
+            found ? ". Did you mean " : "", found ? found : "", found ? "?" : "");
+}
+
+static const char *const SHAPES[MODEL_SHAPES] = {"box", "sphere", "cylinder", "cone", "capsule", "plane", "wedge"};       // as in src/desk/room.c
+// Is there a file for this model or image? assets/images/fire@4x2.png is the image fire. Without assets/ there may still be what
+// was made of it. A file that is there but cannot be used is said by check_assets.
+static bool has_art(const Walk *w, bool image, const char *wanted, Nearest *near) {
+    static char names[64 * 1024];
+    const char *what = image ? "/images" : "/models";
+    const bool sources = plat_is_folder(path_join(w->o->folder, "/assets", "").text);
+    const Path folder = path_join(w->o->folder, sources ? "/assets" : "/.qge/cooked", what);
+    nearest_start(near, wanted, strlen(wanted));
+    for (int i = 0; !image && i < MODEL_SHAPES; i++) {
+        if (strcmp(SHAPES[i], wanted) == 0) return true;
+        nearest_try(near, SHAPES[i], strlen(SHAPES[i]));
+    }
+    if (plat_list_files(folder.text, "", names, sizeof names) < 0) return plat_is_folder(folder.text);   // too many to know
+    for (const char *at = names, *end; (end = strchr(at, '\n')) != NULL; at = end + 1) {
+        const char *stop = end, *mark = image ? memchr(at, '@', (size_t)(end - at)) : NULL;
+        while (stop > at && *stop != '.') stop--;
+        if (mark && mark < stop) stop = mark;
+        if ((size_t)(stop - at) == strlen(wanted) && memcmp(at, wanted, strlen(wanted)) == 0) return true;
+        nearest_try(near, at, (size_t)(stop - at));
+    }
+    return false;
+}
+static void check_art(Walk *w, const Thing *t, const char *name, const char *text, const char *end, Said *before) {
+    const World *kinds = session_kinds(w->app.session);
+    const Thing *kind = NULL;
+    for (uint32_t i = 0; kinds && i < kinds->count && t->kind[0]; i++)
+        if (strcmp(kinds->things[i].kind, t->kind) == 0) kind = &kinds->things[i];
+    for (int image = 0; image < 2; image++) {
+        const char *own = image ? t->sprite : t->model, *wanted = own[0] || !kind ? own : image ? kind->sprite : kind->model, *what = image ? "image" : "model";
+        Nearest near;
+        if (!wanted[0] || said(before, what, wanted) || has_art(w, image, wanted, &near)) continue;
+        const char *found = nearest_found(&near);
+        warning("scenes/%s:%u: there is no %s \"%s\" in assets/%ss. A pink box stands there%s%s%s", name, own[0] ? line_of(text, end, image ? "sprite" : "model", own) : line_of(text, end, "kind", t->kind), what, wanted, what,
+                found ? ". Did you mean \"" : image ? "" : ". Without a file there are box, sphere, cylinder, cone, capsule, plane and wedge", found ? found : "", found ? "\"?" : "");
+        const size_t used = strlen(w->missing);
+        const int n = snprintf(w->missing + used, sizeof w->missing - used, "%s '%s'\n", what, wanted);
+        if (n < 0 || (size_t)n >= sizeof w->missing - used) w->missing[used] = 0;       // then it is said twice
     }
 }
 
@@ -106,7 +220,11 @@ static uint32_t check_scenes(Walk *w, const char *kinds) {
         if (bytes < 0) { mistake("scenes/%s: %s", name, plat_error()); continue; }
         world_init(room);
         if (!scene_read(room, work, text, (size_t)bytes, &error)) { mistake("scenes/%s:%u: %s", name, error.line, error.message); continue; }
-        for (uint32_t k = 0; k <= room->count; k++) check_own_fields(w, room, k ? room->things[k - 1].id : 0, name, text, text + bytes);
+        Said before = {0};
+        check_blocks(name, text, text + bytes, &before);
+        check_camera(w, room, name, text, text + bytes);
+        for (uint32_t k = 0; k <= room->count; k++) check_own_fields(w, room, k ? room->things[k - 1].id : 0, name, text, text + bytes, &before);
+        for (uint32_t k = 0; k < room->count; k++) check_art(w, &room->things[k], name, text, text + bytes, &before);
         for (uint32_t k = 0; k < room->count && kinds; k++) {
             char wanted[THING_NAME + 3];
             const char *kind = room->things[k].kind;
@@ -174,18 +292,22 @@ int check_command(const Options *o) {
     char with_scenes[32] = "";
     if (scene_count) snprintf(with_scenes, sizeof with_scenes, ", %u scene%s", scene_count, scene_count == 1 ? "" : "s");
     uint32_t tests = check_tests(w), files = a->script_count;
-    check_assets(w);
+    void *lock = NULL;
+    check_assets(w, &lock);
     const char *stopped = NULL;
     if (mistakes() == 0) {
         w->last = CHECK_TICKS;
         if (!walk_graphics(w, false)) stopped = "the game does not start";
         else {
+            plat_unlock(lock);
+            lock = NULL;
             gpu_seal();
             if (!walk_run(w)) snprintf(why, sizeof why, "it stopped in tick %u", w->tick), stopped = why;
             else if (!survives_reload(w, why)) mistake("the game is not the same after saving and loading: %s", why);
         }
     }
     uint32_t wrong = mistakes();
+    plat_unlock(lock);
     walk_close(w);
     if (stopped) return end_fail("%s", stopped);
     if (wrong) return end_fail("%u mistake%s in %u .lua file%s%s and %u test%s", wrong, wrong == 1 ? "" : "s", files, files == 1 ? "" : "s", with_scenes, tests, tests == 1 ? "" : "s");

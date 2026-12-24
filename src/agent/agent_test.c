@@ -603,8 +603,8 @@ TEST(agent_names_a_model_that_nobody_has) {
     write_room();
     write_file("scenes/arena.scene", "qge scene 1\n[scene]\ncamera_follow = Zoe\n[thing]\nname = Zoe\nkind = hero\nat = 0 0 2\nmodel = tree\n[thing]\nsprite = leaf\n");
     CHECK_EQ(qge("check @"), 0);
-    CHECK(says("WARNING there is no model 'tree' in assets/models, or it was not cooked yet. A pink box stands there. Without a file there are box, sphere, cylinder, cone, capsule, plane and wedge\n"
-               "WARNING there is no image 'leaf' in assets/images, or it was not cooked yet. A pink box stands there\nOK "));
+    CHECK(says_only("WARNING scenes/arena.scene:8: there is no model \"tree\" in assets/models. A pink box stands there. Without a file there are box, sphere, cylinder, cone, capsule, plane and wedge\n"
+                    "WARNING scenes/arena.scene:10: there is no image \"leaf\" in assets/images. A pink box stands there\nOK 2 .lua files, 1 scene, 0 tests written, 60 ticks without input\n"));
     CHECK_EQ(qge("play @ --ticks 5"), 0);
     CHECK(says("A pink box stands there. `qge check` cooks\n"));
     CHECK_EQ(qge("shot @ --cpu"), 0);
@@ -650,9 +650,27 @@ TEST(agent_finds_names_that_do_not_exist) {
     snprintf(wanted, sizeof wanted, "WARNING main.lua:2: `cards%s", LOST);
     CHECK(scan_says("local cards = {}\nfunction game.on_tick(state) table.insert(cards, 1) end", wanted));
     snprintf(wanted, sizeof wanted, "WARNING main.lua:2: `cards%s", LOST);
-    CHECK(scan_says("local cards = {}\nfunction game.on_tick(state) cards[state.n[1]].x = 1 end", wanted));
+    CHECK(scan_says("local cards = {}\nfunction game.on_tick(state) state.n = { 1 } cards[state.n[1]].x = 1 end", wanted));
     CHECK(scan_says("local cards = {}\ncards[1] = 5\nfor i = 1, 3 do cards[i] = i end\nlocal function f(cards) cards = 1 end\nlocal function g() return cards[1] == 5 end", ""));
     CHECK(scan_says("local n = 1\nfunction game.on_tick(state) local n = 2 n = 3 end", ""));
+    // Whoever sets a field, however it is written, has set it.
+    static const char *const SETS[] = {"state.score = 1", "state.a, state.score = 1, 2", "state.score, me.a[1], b = 1, 2", "return { a = 1, score = 2 }", "s[\"score\"] = 1", "function me.score() end"};
+    for (size_t i = 0; i < sizeof SETS / sizeof *SETS; i++) {
+        char text[256];
+        snprintf(text, sizeof text, "function f(state) return state.score end function g(s, me, b) %s end", SETS[i]);
+        CHECK(scan_says(text, ""));
+    }
+    CHECK(scan_says("function f(state) if state.score == 1 or my.state.old then state.scores = me.x end end", "WARNING main.lua:1: state.score is read here, and nothing ever sets it. Did you mean state.scores?\n"));
+    CHECK(scan_says("function f(state) return state.score end", "WARNING main.lua:1: state.score is read here, and nothing ever sets it\n"));
+    CHECK(scan_says("function f(me, state) return state.score end f(1, state)", ""));
+    CHECK(scan_says("function f(state) state[k] = 1 return state.score end", ""));
+    CHECK(scan_says("function f(state) local s = state return state.score end", ""));
+    CHECK(scan_says("function f(state) f(state.score, state.other) state.other = 1 end", "WARNING main.lua:1: state.score is read here, and nothing ever sets it\n"));
+
+    CHECK(scan_says("qge.draw_text(\"a\", f(1, 2), 3, 40, 0xFF000000)", "WARNING main.lua:1: 0xFF000000: this colour cannot be seen. Colours are 0xRRGGBBAA, and the last two digits, 00, are how solid it is: write 0xFF0000FF\n"));
+    CHECK(scan_says("local c = { gold = 0xFFCC00, big = 0xFFCC00 } qge.draw_rect(1, 2, 3, 4, c.gold)", "WARNING main.lua:1: gold = 0xFFCC00: this colour cannot be seen. Colours are 0xRRGGBBAA, and the last two digits, 00, are how solid it is: write 0xFFCC00FF\n"));
+    CHECK(scan_says("qge.draw_rect(1, 2, 3, 4) qge.draw_rect(1, 2, 3, 4, 0x00000000) qge.draw_text(\"a\", 1, 2, 0x100, 0xFF) qge.draw_rect(1, 2, 3, 4, a == 0xFF00 and b)", ""));
+
     CHECK(scan_says("", ""));
     CHECK(scan_says("qge.", ""));
     CHECK(scan_says("'", ""));
@@ -680,7 +698,8 @@ TEST(agent_checks_a_game) {
     snprintf(text, sizeof text, "%.*s  state.ticks = state.what + 1\n%s", (int)(second - GAME), GAME, second);
     write_file("main.lua", text);
     CHECK_EQ(qge("check @"), 1);
-    CHECK(says_only("ERROR main.lua:6: attempt to perform arithmetic on a nil value (field 'what'). Does new_state() give it a first value?\nFAIL it stopped in tick 1\n"));
+    CHECK(says_only("WARNING main.lua:6: state.what is read here, and nothing ever sets it\n"
+                    "ERROR main.lua:6: attempt to perform arithmetic on a nil value (field 'what'). Does new_state() give it a first value?\nFAIL it stopped in tick 1\n"));
     end();
 }
 

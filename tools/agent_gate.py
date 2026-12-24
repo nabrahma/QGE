@@ -5,6 +5,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import time
 import zlib
 from pathlib import Path
 
@@ -55,7 +56,7 @@ MISTAKES = [
     ("if then", "ERROR main.lua:{n}: unexpected symbol near 'then'\nFAIL 1 mistake in {files}\n"),
     ("score = 1", "ERROR main.lua:{n}: variable 'score' not declared. Write `local` in front of it where it is first used, or keep it in state\nFAIL 1 mistake in {files}\n"),
     ("state.nothing = state.nothing + 1", "ERROR main.lua:{n}: attempt to perform arithmetic on a nil value (field 'nothing'). Does new_state() give it a first value?\nFAIL it stopped in tick 1\n"),
-    ("state.x = state.a.b", "ERROR main.lua:{n}: attempt to index a nil value (field 'a')\nFAIL it stopped in tick 1\n"),
+    ("state.a = nil state.x = state.a.b", "ERROR main.lua:{n}: attempt to index a nil value (field 'a')\nFAIL it stopped in tick 1\n"),
     ('qge.add_papr("card", 1, 2)', "ERROR main.lua:{n}: qge.add_papr does not exist. Did you mean qge.add_paper?\nFAIL 1 mistake in {files}\n"),
     ('qge.add_paper("no such card", 1, 2)', 'ERROR main.lua:{n}: game.docs has no "no such card". There is {docs}\nFAIL 1 mistake in {files}\n'),
     ("qge.remove_paper(999)", "ERROR main.lua:{n}: qge.remove_paper: there is no paper with this id on the desk\nFAIL it stopped in tick 1\n"),
@@ -482,13 +483,60 @@ def fault_14(qge):
     same(qge("state kinds --at 3 --path room.Zoe.blow.pusch", 1), "ERROR room.Zoe.blow.pusch does not exist in this tick. Did you mean room.Zoe.blow.push?\nFAIL nothing to show in tick 3\n", "near")
 
 
+def fault_7(qge):
+    """What a scene says and nobody hears, also in a room that nobody has entered."""
+    late = ("qge scene 1\n[scene]\ncamera_follow = Zeo\n[thing]\nname = Zoe\nkind = hero\nat = 0 0 0\nspeed = 4\n[things]\nat = 1 1 1\n[thing]\nname = tree\nmodel = tree\nposition = 1 2 3\n"
+            "[thing]\nmodel = face\nposition = 4 5 6\n[thing]\nsprite = face\nluck = 7\n[thing]\nkind = ghost\n[thing]\nmodel = boxx\n")
+    room = ROOM.replace("kinds = { hero = Hero }", 'kinds = { hero = Hero, ghost = { model = "ghoul" } }')
+    small_game(qge, "scenes", main_lua=room, scenes_late_scene=late, assets_images_face_png=png(16, 16, (1, 2, 3)))
+    text = qge("check scenes")
+    shapes = "Without a file there are box, sphere, cylinder, cone, capsule, plane and wedge"
+    same(text[:text.index("OK ")], "".join(f"WARNING scenes/late.scene:{line}\n" for line in (
+        "9: QGE does not know [things], so nothing under it does anything. Did you mean [thing]?",
+        '3: the camera follows "Zeo", and nobody in this room has such a name or kind. Did you mean Zoe?',
+        "14: no script reads the field position. The place is at = x y z",
+        "20: no script reads the field luck, so it does nothing",
+        f'13: there is no model "tree" in assets/models. A pink box stands there. {shapes}',
+        f'16: there is no model "face" in assets/models. A pink box stands there. {shapes}',
+        f'22: there is no model "ghoul" in assets/models. A pink box stands there. {shapes}',
+        '24: there is no model "boxx" in assets/models. A pink box stands there. Did you mean "box"?')), "what a scene says in vain")
+    small_game(qge, "scenes", main_lua=room.replace('"calm"', '"Zeo", luck = 1 --[[ me.position ]]'), scenes_late_scene=late.replace("tree\n", "box\n").replace("face\n", "box\n", 1).replace("ghost", "hero").replace("boxx", "box").replace("[things]", "[thing]"))
+    same(qge("check scenes"), "OK 1 .lua file, 1 scene, 0 tests written, 60 ticks without input\n", "a scene without mistakes")
+
+
+def fault_8(qge):
+    """A field of state that is read and that nobody ever sets."""
+    reads = SMALL.replace("  if input.pressed", "  if state.clics == 3 or state.debug then state.over = state.clics end\n  if input.pressed")
+    small_game(qge, "reads", main_lua=reads)
+    near = "WARNING main.lua:7: state.clics is read here, and nothing ever sets it. Did you mean state.clicks?\n"
+    same(qge("check reads"), near + "WARNING main.lua:7: state.debug is read here, and nothing ever sets it\nOK 1 .lua file, 0 tests written, 60 ticks without input\n", "fields that nobody sets")
+    small_game(qge, "reads", main_lua=reads.replace("  if state.clics", "  game.fill(state)\n  if state.clics").replace("return game", "function game.fill(all) for _, k in ipairs { \"debug\" } do all[k] = 1 end end\nreturn game"))
+    same(qge("check reads"), near.replace(":7:", ":8:") + "OK 1 .lua file, 0 tests written, 60 ticks without input\n", "a function could have set the other one")
+
+
+def fault_12(qge):
+    """Six at once make the assets of one game ready one after the other. Who is killed holds nobody up."""
+    folder = small_game(qge, "together")
+    (folder / "assets/images").mkdir(parents=True)
+    for i in range(40):
+        (folder / f"assets/images/i{i}.png").write_bytes(png(400, 400, (i, 2, 3)))
+    command = [qge.program, "check", "together"]
+    with subprocess.Popen(command, cwd=qge.folder, stdout=subprocess.PIPE) as first:                    # it is killed while it cooks, as Ctrl+C does it
+        time.sleep(0.3)
+        first.kill()
+    everybody = [subprocess.Popen(command, cwd=qge.folder, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE) for _ in range(6)]
+    texts = [one.communicate(timeout=TIMEOUT_S)[0].decode() for one in everybody]
+    for text in texts:
+        same(text, "OK 1 .lua file, 0 tests written, 60 ticks without input\n", "six at once: " + str(texts))
+
+
 def fault_13(qge):
     """A second of the game without input is without input."""
     small_game(qge, "touchy", main_lua=SMALL.replace("state.clicks = state.clicks + 1", "error(\"touched\")"), tests_z_play="3 click 5 5\n9 end\n")
     same(qge("check touchy"), "OK 1 .lua file, 1 test written, 60 ticks without input\n", "check plays a test")
 
 
-FAULTS = [fault_1, fault_2, fault_3, fault_4, fault_5, fault_6, fault_13, fault_14]
+FAULTS = [fault_1, fault_2, fault_3, fault_4, fault_5, fault_6, fault_7, fault_8, fault_12, fault_13, fault_14]
 
 
 def check(program, folder, sample_room):

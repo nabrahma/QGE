@@ -103,6 +103,11 @@ bool        plat_rename(const char *from, const char *to); // never replaces any
 bool        plat_copy_file(const char *from, const char *to);
 bool        plat_is_folder(const char *path);
 bool        plat_full_path(const char *path, char *dst, size_t cap);                  // from the root, with '/' and without ".."; it need not exist
+// One program at a time: the lock of the file at `path`, which is made when it is not there. The system takes it back from a program that
+// ends, however it ends. `who` is written into the file for the others. NULL: somebody else held it all of `wait_ms`, and `holder` says
+// who, "qge check, process 1234"; or holder is "", and this file cannot be locked at all.
+void       *plat_lock(const char *path, const char *who, uint32_t wait_ms, char *holder, size_t cap);
+void        plat_unlock(void *lock);                       // NULL is fine. The file stays
 int64_t     plat_list_folder(const char *folder, char *dst, size_t cap);              // as plat_list_files, everything in it; folders end with '/'
 void        plat_ask_folder(void);                         // the system's dialog. It does not block
 bool        plat_folder_answer(char *dst, size_t cap);     // true once, when a folder was chosen

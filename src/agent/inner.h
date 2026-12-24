@@ -168,6 +168,7 @@ typedef struct {
     uint64_t      seed, part_seed;                         // part_seed: of the segment that a recording is in
     bool          must_reach;                              // a bot that ends before `last` is a mistake
     bool          enough;                                  // whoever looks has seen what it wanted
+    char          missing[2048];                           // "model 'tree'\nimage 'leaf'\n": the scene files name them, and it was said with their line
     bool          finished;                                // the bot said end
     bool          running, quiet;                          // for qge.log: the game has started; nobody wants to read it
     InputFrame    frame;                                   // of this tick

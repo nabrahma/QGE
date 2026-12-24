@@ -250,6 +250,81 @@ void scan_assigned(const ScriptFile *files, uint32_t count, const char *field, c
     out[used] = 0;
 }
 
+// ---- fields of `state` that nobody sets ----
+typedef struct { uint64_t *places; uint32_t count; } NameSet;                          // of hashes: two names that share one are taken for the same, and then nothing is said
+enum { NAME_PLACES = 1 << 16 };
+static bool set_has(NameSet *s, const Token *t, bool add) {                            // was it there already?
+    const uint64_t hash = hash_bytes(HASH_START, t->at, t->bytes) | 1;
+    uint32_t at = (uint32_t)(hash >> 20) % NAME_PLACES;
+    for (; s->places[at]; at = (at + 1) % NAME_PLACES)
+        if (s->places[at] == hash) return true;
+    if (add) s->places[at] = hash, s->count++;
+    return false;
+}
+
+// Does the field `t` get a value here? As in a.t = 1, a.t, a.u = 1, 2, { t = 1 } or a["t"] = 1, and nobody asks what a is.
+static bool gets_a_value(const Token *t) {
+    if (t->kind == TOKEN_TEXT) return is(t - 1, "[") && is(t + 1, "]") && is(t + 2, "=");
+    if (t->kind != TOKEN_NAME) return false;
+    if (is(t - 1, "{") || is(t - 1, ",") || is(t - 1, ";")) return is(t + 1, "=");
+    if (!is(t - 1, ".")) return false;
+    if (is(t - 3, "function")) return true;                // function a.t()
+    const Token *after = t + 1;
+    for (int more = 0; more < 16 && is(after, ","); more++) {                           // the other places of a list
+        after++;
+        if (after->kind != TOKEN_NAME) return false;
+        after++;
+        while (is(after, ".") && after[1].kind == TOKEN_NAME) after += 2;
+        for (int k = 0; is(after, "[") && k < 32; k++) {
+            while (!is(after, "]") && after->kind != TOKEN_END) after++;
+            if (after->kind != TOKEN_END) after++;
+        }
+    }
+    return is(after, "=");
+}
+static bool of_state(const Token *t) { return t->kind == TOKEN_NAME && is(t - 1, ".") && is(t - 2, "state") && !is(t - 3, ".") && !is(t - 3, ":"); }
+
+// `state` as a whole goes somewhere, or state[name] gets a value: then a field may be set where its name does not stand.
+static bool goes_elsewhere(const Token *t) {
+    if (!is(t, "state") || is(t - 1, ".") || is(t - 1, ":") || is(t + 1, ".")) return false;
+    if (is(t + 1, "[")) return t[2].kind != TOKEN_TEXT;
+    const Token *from = t - 1;
+    while (is(from, ",") && from[-1].kind == TOKEN_NAME) from -= 2;
+    if (!is(from, "(")) return true;
+    from--;
+    while (from->kind == TOKEN_NAME && !is(from, "function") && (is(from - 1, ".") || is(from - 1, ":"))) from -= 2;
+    return !is(from, "function") && !is(from - 1, "function");                          // function game.on_tick(state) only names it
+}
+
+static bool look_at_state(const Tokens *all, uint32_t count, Arena *a) {
+    enum { MOST = 64 };                                    // the rest is said when these are repaired
+    NameSet has = {.places = arena_push_zero(a, NAME_PLACES * sizeof(uint64_t), 8)}, said = {.places = arena_push_zero(a, NAME_PLACES * sizeof(uint64_t), 8)};
+    if (!has.places || !said.places) return false;
+    bool elsewhere = false;
+    for (uint32_t i = 0; i < count; i++)
+        for (uint32_t k = 0; k < all[i].count; k++) {
+            const Token *t = &all[i].t[k];
+            if (has.count == NAME_PLACES / 2) return true; // more names than any game has: nobody knows
+            if (gets_a_value(t)) set_has(&has, t, true);
+            elsewhere |= goes_elsewhere(t);
+        }
+    for (uint32_t i = 0; i < count; i++)
+        for (uint32_t k = 0; k < all[i].count && said.count < MOST; k++) {
+            const Token *t = &all[i].t[k];
+            if (!of_state(t) || set_has(&has, t, false) || set_has(&said, t, true)) continue;
+            Nearest near;
+            nearest_start(&near, t->at, t->bytes);
+            for (uint32_t f = 0; f < count; f++)
+                for (uint32_t n = 0; n < all[f].count; n++)
+                    if (gets_a_value(&all[f].t[n])) nearest_try(&near, all[f].t[n].at, all[f].t[n].bytes);
+            const char *found = t->bytes > 2 ? nearest_found(&near) : NULL;             // all short names are near each other
+            if (elsewhere && !found) continue;
+            const int shown = t->bytes < 70 ? (int)t->bytes : 70;
+            warning("%s:%u: state.%.*s is read here, and nothing ever sets it%s%s%s", all[i].file, t->line, shown, t->at, found ? ". Did you mean state." : "", found ? found : "", found ? "?" : "");
+        }
+    return true;
+}
+
 // ---- colours that nobody sees ----
 // 0xFFCC00 is not yellow: the last two digits are how solid it is, and they are 00.
 static bool is_clear(const Token *t) {
@@ -309,6 +384,7 @@ bool scan_files(const ScriptFile *files, uint32_t count, const Known *known, Sca
         if (what == SCAN_ALL && strcmp(files[i].name, "main.lua") == 0) look_at_callbacks(&all[i], all, count);
         look_at_locals(&all[i], known->kinds);
     }
+    if (ok && what == SCAN_ALL) ok = look_at_state(all, count, a);
     arena_pop_to(a, start);
     return ok;
 }

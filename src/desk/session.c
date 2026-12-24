@@ -338,6 +338,7 @@ const DocSet *session_docs(const Session *s) { return &s->docs; }
 size_t session_look(Session *s, char *dst, size_t cap, bool *cut) { return script_look(s->script, dst, cap, cut); }
 size_t session_script_state(Session *s, void *dst, size_t cap) { return script_save(s->script, dst, cap); }
 const char *session_kind_name(const Session *s, uint32_t nth) { return script_kind_name(s->script, nth); }
+const World *session_kinds(const Session *s) { return script_kinds(s->script); }
 void session_copy_scenes(Session *to, const Session *from) {
     memcpy(to->scenes, from->scenes, sizeof to->scenes);
     memcpy(to->scene_text, from->scene_text, sizeof to->scene_text);

@@ -619,6 +619,29 @@ TEST(platform_files_are_read_and_replaced) {
     plat_shutdown();
 }
 
+TEST(platform_lock_is_held_by_one) {                            // two handles in one program are as strange to each other as two programs
+    CHECK(start_files());
+    const char *path = in_folder("one.lock");
+    char holder[64], text[64] = "", small[6];
+    CHECK(plat_write_file(path, "what somebody left who held it long ago and crashed", 51));
+    void *lock = plat_lock(path, "test", 0, holder, sizeof holder);
+    CHECK(lock && !holder[0]);
+    const uint64_t start = plat_now_ns();
+    CHECK(!plat_lock(path, "other", 60, holder, sizeof holder));
+    CHECK(plat_now_ns() - start >= 60000000);
+    CHECK(strncmp(holder, "test, process ", 14) == 0 && plat_read_file(path, text, sizeof text) == (int64_t)strlen(holder) && strcmp(text, holder) == 0);
+    CHECK(!plat_lock(path, "other", 0, small, sizeof small) && small[0] && strlen(small) < sizeof small);
+    plat_unlock(lock);
+    lock = plat_lock(path, "other", 0, holder, sizeof holder);
+    CHECK(lock && !holder[0]);
+    plat_unlock(lock);
+    plat_unlock(NULL);
+    CHECK(!plat_lock(in_folder("no such folder/x"), "test", 1000, holder, sizeof holder) && !holder[0]);
+    SDL_RemovePath(path);
+    SDL_RemovePath(test_folder());
+    plat_shutdown();
+}
+
 static FileResult wait_for(int32_t request) {
     FileResult r = {FILE_PENDING, 0, 0};
     for (uint64_t start = plat_now_ns(); r.state == FILE_PENDING && plat_now_ns() - start < 20000000000ull; plat_sleep_ns(100000)) r = plat_file_poll(request);
