@@ -641,6 +641,8 @@ TEST(agent_finds_names_that_do_not_exist) {
     CHECK(scan_says("qge.add_paper(\"card\", 1, 2) qge.add_paper(\"card\" .. n, 1, 2) qge.add_paper(kind, 1, 2) qge.add_paper(\"crad\", 1, 2)", "ERROR main.lua:1: game.docs has no \"crad\". Did you mean \"card\"? There is card\n"));
     CHECK(scan_says("qge.play \"ring\" qge.play(\"bing\")", "ERROR main.lua:1: there is no sound \"bing\". Did you mean \"ring\"? There is paper, ring, stamp\n"));
     CHECK(scan_says("qge.spawn(\"imp\", 1, 2) qge.things \"hero\" qge.nearest(\"dog\", me)", "ERROR main.lua:1: game.kinds has no \"dog\". There is hero, imp\n"));
+    CHECK(scan_says("qge.spawn(\"\", 1, 2, { mark = \"disc\" }) local a, b = qge.things(\"\"), qge.nearest(\"\", me)", ""));                    // things without a kind
+    CHECK(scan_says("qge.add_paper(\"\", 1, 2)", "ERROR main.lua:1: game.docs has no \"\". There is card\n"));
     CHECK(scan_says("me.position = { 1, 2 } if me.position then me.x = 1 end", "WARNING main.lua:1: me.position is only a field of your own. The place is me.x and me.z, and me:move(dx, dz) stops at walls\n"));
     CHECK(scan_says("qge.load_scene \"arena\"", "ERROR main.lua:1: scenes/ has no \"arena\". There is none\n"));
     CHECK(scan_says("function game.on_click(state) end\nfunction game.on_draw(state) end\nfunction game.on_mine(state) end\ngame.on_mine()",

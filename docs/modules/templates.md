@@ -16,13 +16,16 @@
 | `main.lua` | when a room is lost or won, and what is written over the picture |
 | `hero.lua` | one clock (`time`) for whatever he does (`doing`), and one remembered press (`wish`) |
 | `imp.lua` | comes, spawns a mark, jumps on it, rests. The big one is the same kind with other numbers in `crypt.scene` |
-| `mark.lua` | the light on the ground. It counts, it fills up, it strikes. It goes away when its `owner` has another one or none |
+| `mark.lua` | the light on the ground: one thing with a `mark`. It counts, it fills up, it strikes. It goes away when its `owner` has another `light` or none |
 | `door.lua` | sinks when no imp is left. `leads_to` in the scene is the next room, without it the game is over |
-| `part.lua` | only to be seen; with `left` it fades |
 | `tests/` | `start` (walk, a press too early, the closed door), `dash` (not hurt in the tick of the blow), `idle` (falls), `win.lua` (a bot from the start to the end) |
+
+What is only to be seen has no kind: the sword, the fan of light behind it, the ghost of an imp, the light at the door are `qge.spawn("", ...)`, and `fade_ticks` takes them away.
 
 ## Traps
 
+- The path lies 5 mm over the floor. At the same height it would flicker, and 2 cm would hide the marks: `draw3d` lifts them only that much.
+- `mark` is a property of every thing, so nothing in a game can keep something of its own under this name.
 - `tests/dash.play` names the tick of the first blow, 242. Whoever changes the first imp of `hall.scene`, its speed or its `windup` finds the new one with `qge state --at <n> --path room.mark`.
 - The numbers that decide how a hit feels are `stop`, `last_stop` and `push` in `imp.lua`, and `stop` in `hero.lua`. The pictures of a blow: `qge shot --input tests/win.lua --sheet 88:112:2 --crop 100,300,960,540`.
 - The order of `ED_TEMPLATES` in `src/editor/ed_start.c` is a number in the editor's tests. New ones go to the end.

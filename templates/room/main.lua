@@ -8,7 +8,6 @@ game.kinds = {
   mark = require "mark",
   door = require "door",
   torch = require "torch",
-  part = require "part",
 }
 game.scene = "hall"                                        -- the first room is scenes/hall.scene. Its door knows the next one
 
@@ -58,7 +57,7 @@ function game.on_draw(state)
   end
   if banner then
     qge.draw_rect(0, 440, 1920, 140, 0x000000C0)
-    qge.draw_text(banner, 960 - #banner * 13, 470, 60)     -- about in the middle: a letter is some 26 wide
+    qge.draw_text(banner, 960, 470, 60, 0xFFFFFFFF, "middle")
   end
 end
 

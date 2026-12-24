@@ -308,6 +308,12 @@ TEST(world_save_holds_everything) {
         CHECK(at % 3 || !world_load(&back, &work, save, at));      // cut off
     }
     CHECK(refused > 300 && !world_load(&back, &work, NULL, 0) && !world_load(&back, &work, save, bytes + 1));
+    for (int i = 0; i < 12; i++) {                                 // another format, or a table with other properties: a save from before them
+        save[i] ^= 1;
+        CHECK(!world_load(&back, &work, save, bytes));
+        save[i] ^= 1;
+    }
+    CHECK(world_load(&back, &work, save, bytes));
 }
 
 // Numbers that no function lets in, written past the functions: every one must be refused when it is loaded.

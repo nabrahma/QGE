@@ -77,6 +77,10 @@ static void rec_log(void *ctx, const char *text) {
 static void rec_draw_text(void *ctx, const char *text, int32_t x, int32_t y, int32_t size, uint32_t rgba) {
     snprintf(((Recorder *)ctx)->last, 256, "draw_text %.200s %d %d %d %08x", text, x, y, size, rgba);   // frames are not ticks: no hash
 }
+static void rec_draw_text_with(void *ctx, const ScriptText *t) {
+    static const char *const END[] = {"", " middle", " right"};
+    snprintf(((Recorder *)ctx)->last, 256, "draw_text %.200s %d %d %d %08x%s", t->text, t->x, t->y, t->size, t->color, END[t->align]);
+}
 static void rec_draw_rect(void *ctx, int32_t x, int32_t y, int32_t w, int32_t h, uint32_t rgba) {
     snprintf(((Recorder *)ctx)->last, 256, "draw_rect %d %d %d %d %08x", x, y, w, h, rgba);
 }
@@ -84,7 +88,7 @@ static const char *rec_why(void *ctx) { return ((Recorder *)ctx)->refuse; }
 
 static ScriptHost recorder_host(Recorder *r) {
     return (ScriptHost){.ctx = r, .add_paper = rec_add_paper, .slide_paper = rec_slide_paper, .remove_paper = rec_remove_paper, .set_text = rec_set_text,
-                        .play = rec_play, .log = rec_log, .draw_text = rec_draw_text, .draw_rect = rec_draw_rect, .why = rec_why};
+                        .play = rec_play, .log = rec_log, .draw_text = rec_draw_text, .draw_text_with = rec_draw_text_with, .draw_rect = rec_draw_rect, .why = rec_why};
 }
 
 // ---- helpers ----
@@ -681,7 +685,7 @@ TEST(script_hidden_state_is_found) {   // group 12
 }
 
 // ---- api/qge.lua ----
-typedef struct { char name[32]; bool is_text, is_table, optional; } ApiArgument;
+typedef struct { char name[32], word[16]; bool is_text, is_table, optional; } ApiArgument;         // word: one of the few that it can be
 typedef struct { char name[32]; ApiArgument arguments[8]; int count; bool draws, returns; } ApiEntry;
 typedef struct { char owner[32], name[32], type[32]; bool optional; } ApiField;
 typedef struct { ApiEntry functions[32]; ApiField fields[64]; int function_count, field_count; } ApiFile;
@@ -710,7 +714,8 @@ static void api_parse(ApiFile *api, char *text) {
         if (sscanf(line, "---@param %31s %31s", name, type) == 2) {
             ApiArgument *a = &next.arguments[next.count++];
             a->optional = strchr(name, '?') != NULL;
-            a->is_text = strcmp(type, "string") == 0;
+            a->is_text = strcmp(type, "string") == 0 || type[0] == '"';
+            snprintf(a->word, sizeof a->word, "%.*s", type[0] == '"' ? (int)strcspn(type + 1, "\"") : 0, type + 1);
             a->is_table = strcmp(type, "table") == 0;
             snprintf(a->name, sizeof a->name, "%.*s", (int)strcspn(name, "?"), name);
         } else if (sscanf(line, "---@field %31s %31s", name, type) == 2) {
@@ -736,8 +741,10 @@ static void api_parse(ApiFile *api, char *text) {
 static bool api_try(Host *h, const ApiEntry *f, bool in_draw, int count, int wrong, const char *value) {
     char call[256], text[2048];
     int n = sprintf(call, "qge.%s(", f->name);
-    for (int i = 0; i < count; i++)
-        n += sprintf(call + n, "%s%s", i ? ", " : "", i == wrong ? value : i >= f->count ? "1" : f->arguments[i].is_text ? "'ink'" : f->arguments[i].is_table ? "{}" : "30");
+    for (int i = 0; i < count; i++) {
+        if (i != wrong && i < f->count && f->arguments[i].word[0]) n += sprintf(call + n, ", '%s'", f->arguments[i].word);
+        else n += sprintf(call + n, "%s%s", i ? ", " : "", i == wrong ? value : i >= f->count ? "1" : f->arguments[i].is_text ? "'ink'" : f->arguments[i].is_table ? "{}" : "30");
+    }
     strcpy(call + n, ")");
     static const char body[] = "local r = table.pack(%s) if %s then error('wrong result') end";
     char code[512];
@@ -821,7 +828,7 @@ TEST(script_api_limits) {
         {"qge.slide_paper(3, 1000000, -1000000, 1)", "slide_paper 3 1000000 -1000000 1", NULL},
         {"qge.slide_paper(3, 1000001, 0, 1)", NULL, "x must be from -1000000 to 1000000, got 1000001"},
         {"qge.slide_paper(3, 1, 0, 0)", NULL, "ticks must be from 1 to 65535, got 0"},
-        {"qge.slide_paper(3, 11 / 2, 0, 5)", NULL, "x must be a whole number, got 5.5: use // or math.floor"},
+        {"qge.slide_paper(3, 11 / 2, 0, 5)", NULL, "x must be a whole number, got 5.5: use math.floor"},
         {"qge.random(0)", NULL, "n must be from 1 to 2147483647, got 0"},
         {"qge.random(1, 6)", NULL, "qge.random takes 1 argument, got 2"},
         {"if qge.random(1) ~= 1 then error('random') end", "", NULL},
@@ -840,6 +847,9 @@ TEST(script_api_limits) {
     }
     static const char *const drawing[][2] = {
         {"qge.draw_text('Hi', 1, 2, 24)", "draw_text Hi 1 2 24 ffffffff"}, {"qge.draw_text('Hi', 1, 2, 48, 0x01020304)", "draw_text Hi 1 2 48 01020304"},
+        {"qge.draw_text('Hi', 1, 2, 24, 0x01020304, 'left')", "draw_text Hi 1 2 24 01020304"}, {"qge.draw_text('Hi', 1, 2, 24, nil, 'middle')", "draw_text Hi 1 2 24 ffffffff middle"},
+        {"qge.draw_text('Hi', 1, 2, 24, 0x01020304, 'right')", "draw_text Hi 1 2 24 01020304 right"}, {"qge.draw_text('Hi', 1, 2, 24, 0xFF, nil)", "draw_text Hi 1 2 24 000000ff"},
+        {"qge.draw_text('Hi', 1, 2, 24, 0xFF, 'center')", NULL}, {"qge.draw_text('Hi', 1, 2, 24, 0xFF, 1)", NULL}, {"qge.draw_text('Hi', 1, 2, 24, 'middle')", NULL}, {"qge.draw_text('Hi', 1, 2, 24, 0xFF, 'left', 1)", NULL},
         {"qge.draw_text('Hi', 1, 2, 23)", NULL}, {"qge.draw_rect(0, 0, -1, 5, 0)", NULL}, {"qge.draw_rect(0, 0, 1, 5, 0x100000000)", NULL}, {"qge.draw_rect(0, 0, 1, 5, -1)", NULL},
     };
     for (size_t i = 0; i < sizeof drawing / sizeof *drawing; i++) {
@@ -848,6 +858,7 @@ TEST(script_api_limits) {
         CHECK(load(h->s, text) && script_start(h->s));
         CHECK_EQ(script_draw(h->s), drawing[i][1] != NULL);
         if (drawing[i][1]) CHECK(strcmp(h->rec.last, drawing[i][1]) == 0);
+        if (strstr(drawing[i][0], "center")) CHECK(strstr(script_error(h->s), "qge.draw_text: align must be \"left\", \"middle\" or \"right\", got \"center\"") != NULL);
     }
 
     // The desk's own reason reaches the author, with the line.

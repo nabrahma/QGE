@@ -71,10 +71,10 @@ static void clean(const char *folder) {
     }
 }
 
-static RoomArt *open_art(const char *cooked) {                      // with nothing but a pretended GPU
+static RoomArt *open_with(GpuBackend gpu, const char *cooked) {
     const Sizes3D sizes = {.vertices = 1 << 17, .indices = 1 << 19, .clip_bytes = 8 << 20, .image_bytes = 64 << 20, .w = 1280, .h = 720};
     CHECK(plat_init(PLAT_NULL, "test", 1, 1, true));                // the file thread
-    CHECK(gpu_init(GPU_NULL, NULL, QGE_BUILD "/shaders"));
+    CHECK(gpu_init(gpu, NULL, QGE_BUILD "/shaders"));
     const size_t bytes = sizes3d_arena(&sizes) + (8u << 20) + (cooked ? room_art_bytes(cooked) : 0);
     memory = arena_make(malloc(bytes), bytes);
     CHECK(draw3d_init(&memory, &sizes) && list3d_init(&list, &memory));
@@ -83,6 +83,7 @@ static RoomArt *open_art(const char *cooked) {                      // with noth
     CHECK(art || !cooked);
     return art;
 }
+static RoomArt *open_art(const char *cooked) { return open_with(GPU_NULL, cooked); }               // nobody draws, one reads the list
 static void close_art(void) {
     gpu_shutdown();
     plat_shutdown();
@@ -351,6 +352,150 @@ TEST(room_picture_shows_the_world) {
     // Nobody has cooked anything: built-in shapes only.
     show(NULL);
     CHECK(list.item_count == 6 && item(4)->handle == MODEL_BOX && item(1)->handle == MODEL_BOX);
+    close_art();
+}
+
+// ---- signs and fading ----
+static const GpuMark *sign(uint32_t n) { return (const GpuMark *)list.marks + n; }
+
+TEST(room_signs_are_where_the_thing_is) {
+    cook_figures(FOLDER "signs/");
+    RoomArt *art = open_art(FOLDER "signs/");
+    // One in the hand of somebody who strikes, one that nobody sees, one on a thing that is hidden, and a line.
+    room("qge scene 1\n[thing]\nid = 1\nkind = hero\nmodel = hero\nat = 1 0 2\nturn = 90\nscale = 1.5 1.5 1.5\nclip = swing\nshape = circle\nradius = 0.4\n"
+         "[thing]\nid = 2\nparent = 1\njoint = hand.R\nat = 0 0 0.5\nturn = 20\nmark = arc\nmark_radius = 2\nmark_open = 180\nmark_fill = 0.25\nmark_glow = 2\nmark_color = #10203080\n"
+         "[thing]\nid = 3\nmark = disc\nhidden = yes\n[thing]\nid = 4\nhidden = yes\n[thing]\nid = 5\nparent = 4\nmark = spot\n"
+         "[thing]\nid = 6\nat = 3 0.5 1\nturn = 90\nscale = 3 1 3\nmark = line\nmark_radius = 4\nmark_width = 0.5\n");
+    ticks(9);
+    show(art);
+    CHECK(list.item_count == 1 && list.mark_count == 3 && list.refused == 0);
+    const Handle model = item(1)->handle;
+    Pose3D pose;
+    Place3D hand;
+    CHECK(pose3d_sample(model, draw3d_clip(model, "swing"), world.things[0].clip_time, true, &pose) && pose3d_joint(model, &pose, draw3d_joint(model, "hand.R"), &hand));
+    const Place3D body = place3d((const float[3]){1, 0, 2}, 1.57079633f, (const float[3]){1.5f, 1.5f, 1.5f}), held = place3d_mul(&body, &hand);
+    float at[3], ahead[3];
+    place3d_point(&held, (const float[3]){0, 0, 0.5f}, at);
+    place3d_point(&held, (const float[3]){eng_sinf(0.34906585f), 0, 0.5f + eng_cosf(0.34906585f)}, ahead);
+    const GpuMark *shade = sign(0), *arc = sign(1), *line = sign(2);              // the shade under the hero lies under all signs
+    CHECK(shade->kind == MARK_SPOT && shade->at[0] == 1 && shade->at[2] == 2);
+    CHECK(arc->kind == MARK_ARC && at[1] > 0.4f && arc->radius == 2 && near(arc->open, 3.14159265f, 1e-5f) && arc->fill == 0.25f && arc->glow == 3 && arc->color == 0x80302010);
+    for (int k = 0; k < 3; k++) CHECK(near(arc->at[k], at[k], 1e-4f));
+    CHECK(near(eng_sinf(arc->turn), (ahead[0] - at[0]) / hypotf(ahead[0] - at[0], ahead[2] - at[2]), 1e-3f) && near(eng_cosf(arc->turn), (ahead[2] - at[2]) / hypotf(ahead[0] - at[0], ahead[2] - at[2]), 1e-3f));
+    CHECK(line->kind == MARK_LINE && line->at[0] == 3 && line->at[1] == 0.5f && near(line->to[0], 7, 1e-5f) && line->to[1] == 0.5f && near(line->to[2], 1, 1e-5f) && line->radius == 0.25f && line->glow == 1);
+
+    // In a crowd the signs of the game keep their place, and shades are missing. More signs than there is room for: the first ones.
+    room("qge scene 1\n[thing]\nname = floor\n");
+    for (int i = 0; i < 200; i++) {
+        const uint32_t id = world_add(&world);
+        set(id, "model", "box"), set(id, "kind", "imp"), set(id, "shape", "circle"), set(id, "radius", "0.3"), set(id, "mark", "ring");
+    }
+    ticks(1);
+    show(NULL);
+    CHECK(list.mark_count == MARKS_3D && list.refused == 200 - (MARKS_3D - 200));
+    uint32_t rings = 0;
+    for (uint32_t i = 0; i < list.mark_count; i++) rings += sign(i)->kind == MARK_RING;
+    CHECK_EQ(rings, 200);
+    for (int i = 0; i < 100; i++) set(world_add(&world), "mark", "disc");
+    show(NULL);
+    rings = 0;
+    for (uint32_t i = 0; i < list.mark_count; i++) rings += sign(i)->kind == MARK_RING;
+    CHECK(list.mark_count == MARKS_3D && rings == 200 && list.refused == 200 + 300 - MARKS_3D);
+    close_art();
+}
+
+TEST(room_fading_takes_all_of_a_thing) {
+    cook_figures(FOLDER "fading/");
+    RoomArt *art = open_art(FOLDER "fading/");
+    room("qge scene 1\n[thing]\nid = 1\nkind = imp\nmodel = hero\nshape = circle\nradius = 0.4\ntint = #ffffff80\nlamp = #ffffff\nlamp_range = 4\nlamp_power = 2\nmark = disc\nmark_color = #ffffffc8\n"
+         "[thing]\nid = 2\nparent = 1\nsprite = ghost\n[thing]\nid = 3\nparent = 1\njoint = hand.R\nmodel = sword\nfade_ticks = 6\n[thing]\nid = 4\nmodel = nothing\n[thing]\nid = 5\nsprite = nothing\n");
+    ticks(1);
+    show(art);
+    CHECK(list.item_count == 5 && list.lamp_count == 1 && list.mark_count == 2);
+    const float half = 128.0f / 255, shade = (float)(sign(0)->color >> 24);
+    CHECK(near(item(1)->gpu.tint[3], half, 1e-5f) && item(2)->gpu.tint[3] == 1 && near(item(3)->gpu.tint[3], 0.8f, 1e-5f) && !item(4)->see_through);
+    set(1, "fade_ticks", "11"), set(4, "fade_ticks", "11"), set(5, "fade_ticks", "11");
+    for (int tick = 1; tick <= 11; tick++) {                        // ten steps down, the last of them to nothing
+        ticks(1);
+        const Camera3D camera = room_camera(&world, 1, 1920, 1080);
+        const float left = 1 - (float)tick / 10, before = 1 - (float)(tick - 1) / 10;
+        room_picture(&list, &world, 0.5f, art, &camera);            // between two ticks it is between the two
+        if (tick <= 10) CHECK(item(4) && near(item(4)->gpu.tint[3], (left + before) / 2, 1e-4f));
+        show(art);
+        CHECK(list.refused == 0);
+        if (tick >= 10) { CHECK(list.item_count + list.mark_count + list.lamp_count == 0); continue; }
+        CHECK(near(item(1)->gpu.tint[3], half * left, 1e-4f) && near(item(2)->gpu.tint[3], left, 1e-4f) && near(item(4)->gpu.tint[3], left, 1e-4f) && near(item(5)->gpu.tint[3], left, 1e-4f));
+        CHECK((item(3) != NULL) == (tick < 4) && (tick >= 4 || near(item(3)->gpu.tint[3], left * (0.8f - 0.2f * (float)tick), 1e-4f)));         // the sword goes with whoever holds it, and by itself
+        CHECK(list.mark_count == 2 && near((float)(sign(1)->color >> 24), 200 * left, 0.51f) && near((float)(sign(0)->color >> 24), shade * left, 1.01f) && near(list.lamps[0].light[0], 2 * left, 1e-4f));
+    }
+    set(1, "fade_ticks", "0");                                      // whole again
+    ticks(1);
+    show(art);
+    CHECK(near(item(1)->gpu.tint[3], half, 1e-5f) && near(list.lamps[0].light[0], 2, 1e-4f) && list.mark_count == 2);
+    close_art();
+}
+
+// ---- signs, pixel by pixel ----
+// How much of a sign is at a point, `x` metres to its side and `z` metres ahead of it. Worked out from what the properties say and not
+// copied from the shader. Below 0: too near to an edge to say, for edges are soft.
+static float sign_at(const Thing *t, float x, float z) {
+    const float far = hypotf(x, z), EDGE = 0.03f;
+    float inside = t->mark_radius - far, part = far / t->mark_radius, band = t->mark_width;
+    if (t->mark == SIGN_SPOT) return inside > 0 ? (1 - part * part) * (1 - part * part) : 0;
+    if (t->mark == SIGN_LINE) {
+        inside = min3f(t->mark_width / 2 - fabsf(x), min3f(z, t->mark_radius - z)), part = z / t->mark_radius, band = 0.06f;
+    } else if (t->mark == SIGN_ARC && t->mark_open < 360) {
+        const float beyond = fabsf(eng_atan2f(x, z)) - t->mark_open / 2 * 0.0174532925f;             // 0 on its straight side
+        const float side = fabsf(beyond) < 1.57079633f ? far * eng_sinf(fabsf(beyond)) : far;
+        inside = beyond > 0 ? -side : min3f(inside, side);
+    }
+    if (fabsf(inside) < EDGE || (inside > 0 && fabsf(inside - band) < EDGE)) return -1;
+    if (inside < 0) return 0;
+    if (inside < band) return 1;
+    if (t->mark == SIGN_RING) return 0;
+    return fabsf(part - t->mark_fill) * t->mark_radius < EDGE ? -1 : part < t->mark_fill ? 0.55f : 0.22f;
+}
+
+TEST(room_gpu_signs) {
+    if (!test_option("gpu", 0)) { printf("  skipped, needs --gpu=1\n"); return; }
+    enum { WIDE = 640, HIGH = 480 };
+    static uint8_t pixels[WIDE * HIGH * 4];
+    static const struct { const char *kind, *radius, *width, *open, *fill; } SIGNS[] = {
+        {"disc", "1.3", "0.1", "90", "0.6"}, {"ring", "1.1", "0.3", "90", "1"}, {"arc", "1.5", "0.12", "100", "0.5"}, {"arc", "1.2", "0.1", "230", "0.7"}, {"line", "2", "0.5", "90", "0.4"}, {"spot", "1.4", "0", "90", "1"}};
+    open_with(GPU_OFFSCREEN, NULL);
+    const GpuTexture target = gpu_texture(WIDE, HIGH, 1, GPU_RGBA8, true, "signs");
+    const Camera3D above = {.distance = 10, .tilt = 1.57079633f, .height = 5};    // no perspective: 96 pixels are a metre, +x is right and +z is down
+    float worst = 0;
+    for (int way = 0; way < 3; way++) for (size_t n = 0; n < sizeof SIGNS / sizeof *SIGNS; n++) {
+        // Alone. Or on something that stands, turns and is twice as large. Or alone, and half of it is gone.
+        room("qge scene 1\n[scene]\nbackground = #000000\nvignette = 0\nbloom = 0\nfog_end = 0\n[thing]\nid = 1\nat = 0.4 0 -0.3\nturn = 50\nscale = 2 2 2\n"
+             "[thing]\nid = 2\nat = 0.3 0 -0.2\nturn = -200\nscale = 1.5 1 0.7\nmark_color = #ffffffcc\n");
+        if (way == 1) set(2, "parent", "1");
+        set(2, "mark", SIGNS[n].kind), set(2, "mark_radius", SIGNS[n].radius), set(2, "mark_width", SIGNS[n].width), set(2, "mark_open", SIGNS[n].open), set(2, "mark_fill", SIGNS[n].fill);
+        if (way == 2) set(2, "fade_ticks", "5"), ticks(2);
+        const float s = eng_sinf(0.872664626f), c = eng_cosf(0.872664626f);
+        const float x = way == 1 ? 0.4f + 2 * (0.3f * c - 0.2f * s) : 0.3f, z = way == 1 ? -0.3f + 2 * (-0.2f * c - 0.3f * s) : -0.2f, turn = (way == 1 ? -150 : -200) * 0.0174532925f;
+        room_picture(&list, &world, 1, NULL, &above);
+        CHECK(list.mark_count == 1 && gpu_begin(NULL, NULL));
+        draw3d_upload(&(View3D){.list = &list, .target = target, .w = WIDE, .h = HIGH, .scale = 1, .stairs = true}, 1);
+        draw3d_draw(0);
+        gpu_end();
+        CHECK(gpu_readback(target, pixels, sizeof pixels));
+        uint32_t compared = 0, seen = 0, wrong = 0;
+        for (uint32_t py = 0; py < HIGH; py++) for (uint32_t px = 0; px < WIDE; px++) {
+            const float dx = ((float)px + 0.5f - WIDE / 2) / 96 - x, dz = ((float)py + 0.5f - HIGH / 2) / 96 - z;
+            const float part = sign_at(&world.things[1], dx * eng_cosf(turn) - dz * eng_sinf(turn), dx * eng_sinf(turn) + dz * eng_cosf(turn));
+            if (part < 0) continue;
+            const float light = part * 0.8f * (way == 2 ? 0.5f : 1);
+            float want[3];
+            screen_reference((const float[3]){light, light, light}, 1, want);
+            const float off = fabsf((float)pixels[(py * WIDE + px) * 4] - want[0]);
+            compared++, seen += part > 0, wrong += off > 4;
+            worst = max3f(worst, off);
+        }
+        if (compared < WIDE * HIGH * 8 / 10 || seen < 2000 || wrong) printf("  %s, way %d: %u compared, %u of them in the sign, %u wrong\n", SIGNS[n].kind, way, compared, seen, wrong), CHECK(false);
+    }
+    printf("  worst pixel: %.1f of 255\n", (double)worst);
     close_art();
 }
 

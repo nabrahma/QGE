@@ -178,7 +178,7 @@ TEST(script_room_mistakes_are_named) {
         {"me.radius = -1", "hero 1: radius must be from 0 to 100"},
         {"me.x = 1 / 0", "hero 1.x would be inf: something was divided by 0"},
         {"me.x = 5000", "hero 1: at must be from -1000 to 1000"},
-        {"me.team = 1.5", "hero 1.team must be a whole number, got 1.5: use // or math.floor"},
+        {"me.team = 1.5", "hero 1.team must be a whole number, got 1.5: use math.floor"},
         {"me.solid = 1", "hero 1.solid must be true or false, got a number"},
         {"me.shape = 'round'", "shape must be one of none|circle|box"},
         {"me.tint = 'red'", "hero 1: "},
@@ -485,7 +485,8 @@ TEST(script_room_functions) {
         {"qge.spawn('ipm', 1, 2)", "qge.spawn: there is no kind 'ipm' in main.lua's kinds. Did you mean 'imp'?"}, {"qge.spawn('imp', 1)", "qge.spawn takes 3 or 4 arguments, got 2"},
         {"qge.spawn('imp', 1, 2, 3)", "qge.spawn: fields must be a table"}, {"qge.spawn('imp', 1, 2, { x = 3 })", "qge.spawn: imp 6: 'x' does not belong into the fields"},
         {"qge.spawn('imp', 1, 2, { radius = 'a' })", "qge.spawn: imp 6.radius must be a number"},
-        {"qge.spawn('imp', 1, 2, { move = 1 })", "every thing has 'move' already"}, {"qge.spawn('imp', 1, 2, { 5 })", "qge.spawn: imp 6: its fields have names"}, {"qge.spawn('', 1, 2)", "qge.spawn: kind is empty"},
+        {"qge.spawn('imp', 1, 2, { move = 1 })", "every thing has 'move' already"}, {"qge.spawn('imp', 1, 2, { 5 })", "qge.spawn: imp 6: its fields have names"}, {"qge.spawn('', 1, 2, { kind = 'imp' })", "qge.spawn: thing 6: 'kind' does not belong into the fields"},
+        {"qge.spawn('', 1, 2, { mark = 'circle' })", "qge.spawn: thing 6: mark must be empty or one of disc|ring|arc|line|spot"}, {"one.mark = 5", "imp 2.mark must be a text, got a number"}, {"one.fade_ticks = -1", "imp 2: fade_ticks must be from 0 to 3600"},
         {"for i = 1, 2000 do qge.spawn('imp', 0, 0) end", "qge.spawn: the room is full, it holds 1024 things"},
         {"qge.load_scene('missing')", "qge.load_scene: there is no scenes/missing.scene"}, {"qge.load_scene('')", "qge.load_scene: name is empty"}, {"qge.load_scene({})", "qge.load_scene: name must be a text, got a table"},
         {"qge.things('ipm')", "qge.things: there is no kind 'ipm'"}, {"qge.things(1, 2)", "qge.things takes 0 or 1 arguments, got 2"},
@@ -570,6 +571,57 @@ TEST(script_room_functions) {
     // A desk game has no room, and is told so.
     CHECK(load_text(st, "local g = { docs = {} } function g.new_state() return {} end function g.on_start() end function g.on_stamp() end function g.on_draw() end function g.on_tick() qge.spawn('imp', 1, 1) end return g"));
     CHECK(start(st) && !script_tick(st->s, &IDLE) && says(st, "qge.spawn: this game has no room. Give main.lua a `scene` or `kinds`"));
+    stage_free(st);
+}
+
+// ---- things without a kind, and fading ----
+TEST(script_room_spawns_without_a_kind) {
+    CHECK(runs(ROOM("", "local new = qge.spawn('', 1, 2, { y = 0.5, turn = 30, mark = 'arc', mark_radius = 2.1, mark_open = 200, mark_color = 0xD8E8FF70, fade_ticks = 8, note = 'x' })\n"
+                        "assert(new.kind == '' and new.shape == 'none' and new.mark == 'arc' and new.mark_open == 200 and new.mark_color == 0xD8E8FF70 and new.fade_ticks == 8 and new.note == 'x' and new.y == 0.5)\n"
+                        "assert(qge.spawn('', 1, 2).shape == 'none' and #qge.things('') == 4 and #qge.hit(me, { distance = 9, kind = '' }) == 2)\n"            // the wall and the lamp
+                        "local body = qge.spawn('', 1, 1, { shape = 'circle', solid = true }) assert(body.shape == 'circle' and body.radius == 0.5)\n"
+                        "assert(#qge.hit(me, { distance = 9, kind = '' }) == 3 and qge.nearest('', me) == body and qge.ray(0, 0, 2, 2, { except = me }) == body)\n"
+                        "local late = qge.spawn('', 1, 2) late.kind = 'imp' assert(late.shape == 'circle' and late.radius == one.radius and late.solid)\n"               // a body comes with a kind
+                        "local flat = qge.spawn('', 1, 2, { shape = 'none' }) flat.kind = 'imp' assert(flat.shape == 'none')"), 1));                              // unless somebody said no
+    // Nobody steps them, and the same files again change nothing.
+    static const char GAME[] = ROOM("", "state.n = state.n + 1 if state.n == 1 then qge.spawn('', 1, 2, { mark = 'line', vx = 1 }) end");
+    Stage *st = stage_new(1), *other = stage_new(1);
+    CHECK(load_text(st, GAME) && start(st) && load_text(other, GAME) && start(other));
+    for (int i = 0; i < 9; i++) {
+        CHECK(tick(st) && tick(other) && load_text(other, GAME));
+        CHECK_EQ(all_hash(st), all_hash(other));
+    }
+    const Thing *line = world_thing(&st->world, 6);
+    CHECK(line && line->mark == SIGN_LINE && line->shape == SHAPE_NONE && line->at[0] > 1.1f);
+    stage_free(st);
+    stage_free(other);
+}
+
+TEST(script_room_fades) {
+    // four ticks: the one that says it is the first. on_remove runs, and whoever hangs on it goes too.
+    CHECK(runs(ROOM("function imp.on_remove(me, state) state.log = state.log .. me.id .. '@' .. state.n .. ' ' end function imp.on_tick(me, state) if me.fade_ticks > 0 then state.log = state.log .. me.fade_ticks .. ' ' end end",
+                    "state.n = state.n + 1\n"
+                    "if state.n == 1 then two:hang_on(one) one.fade_ticks = 4 assert(one.fade_ticks == 4 and #qge.hit(me, { distance = 9, kind = 'imp' }) == 0 and qge.nearest('imp', me) == nil and qge.ray(0, 0, 5, 0, { except = me }) == nil) end\n"
+                    "if state.n < 5 then assert(#qge.things('imp') == 2) else assert(one == nil and two == nil and state.log == '4 3 2 1 2@4 3@4 ', state.log) end"), 6));
+    // One that somebody stands in stands still in a freeze, another is made whole again. Then two that fade from birth.
+    CHECK(runs(ROOM("imp.sensor, imp.solid = true, false\n"
+                    "function imp.on_leave(me, other, state) state.log = state.log .. 'leave ' end function imp.on_remove(me, state) state.log = state.log .. 'gone@' .. state.n .. ' ' end",
+                    "state.n = state.n + 1\n"
+                    "if state.n == 1 then me.x = 3 two.fade_ticks = 5 end\n"
+                    "if state.n == 2 then one.fade_ticks = 3 qge.freeze(4) end\n"
+                    "if state.n == 4 then assert(one.fade_ticks == 2 and two.fade_ticks == 3) end\n"                                     // the freeze begins after the tick that asks for it
+                    "if state.n == 7 then two.fade_ticks = 0 assert(qge.nearest('imp', me) == two) end\n"
+                    "if state.n == 30 then assert(state.log == 'leave gone@8 ' and one.id == 3 and one.fade_ticks == 0, state.log) end"), 30));
+    CHECK(runs("local g = { scene = 'arena', kinds = { hero = { on_remove = function(me, state) state.log = state.log .. state.n end }, imp = { fade_ticks = 3 } } }\n"
+               "function g.new_state() return { n = 0, log = '' } end function g.on_tick(state) state.n = state.n + 1 local left = #qge.things('imp') assert(left == (state.n < 4 and 2 or 0), state.n .. ' ' .. left) end return g", 6));
+    // Its sparks are as weak as it is.
+    Stage *st = stage_new(1);
+    CHECK(load_text(st, ROOM("", "state.n = state.n + 1 if state.n == 1 then one.fade_ticks = 9 end qge.sparks { at = one, color = 0xFF000080 }")) && start(st));
+    for (int i = 0; i < 9; i++) {
+        CHECK(tick(st));
+        CHECK_EQ(st->burst.color, 0xFF000000u | (uint32_t)(128 * (i ? 1 - (float)i / 8 : 1) + 0.5f));
+    }
+    CHECK(!world_thing(&st->world, 2) && world_thing(&st->world, 3));
     stage_free(st);
 }
 
@@ -847,7 +899,7 @@ TEST(script_room_api_matches_contract) {
             most++;
             needed += strchr(name, '?') == NULL;
             CHECK(strcmp(type, "string") == 0 || strcmp(type, "integer") == 0 || strcmp(type, "number") == 0 || strcmp(type, "Thing") == 0 || strcmp(type, "Thing?") == 0 || strcmp(type, "table") == 0 || type[0] == '"');
-            if (type[0] == '"') CHECK(strstr(line, "\"attack\"|\"special\"|\"dash\"|\"use\"|\"first\"|\"second\"|\"menu\""));
+            if (type[0] == '"') CHECK(strstr(line, "\"attack\"|\"special\"|\"dash\"|\"use\"|\"first\"|\"second\"|\"menu\"") || strstr(line, "align? \"left\"|\"middle\"|\"right\""));
         }
         draws |= strncmp(line, "---Only inside on_draw.", 23) == 0;
         if (strncmp(line, "---@overload fun(", 17) == 0) {         // the other way to call it
