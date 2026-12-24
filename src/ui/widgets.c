@@ -380,7 +380,7 @@ bool ui_number(Rect r, const char *name, const char *label, uint32_t label_color
     if (label && *label) ui_text_font(ui_cut_left(&inside, tight ? 10 : 14), FONT_BOLD, tight ? 10 : 11, label, label_color, UI_LEFT);
     char text[64];
     write_number(text, sizeof text, *value);
-    ui_text(inside, mixed && *value == before ? tight ? "\xE2\x80\x93" : "mixed" : text, shown_color(), UI_LEFT);
+    ui_text(inside, mixed && *value == before ? label && *label ? "\xE2\x80\x93" : "mixed" : text, shown_color(), UI_LEFT);
     ui.last_field = id;
     return *value != before;
 }
@@ -761,6 +761,7 @@ UiRow ui_row(Rect r, const char *name, float indent, const char *icon, uint32_t 
     row.twice = m.twice && !on_arrow;
     row.right = m.right;
     row.dragged = m.held && ui.moved && !on_arrow;
+    row.let_go = m.clicked && !ui.moved && !on_arrow;
     return row;
 }
 

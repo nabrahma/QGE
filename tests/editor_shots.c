@@ -1,6 +1,7 @@
 // Draws the main states of the editor without a window, for people to look at. A robot brings it there with mouse and keys.
 //   editor_shots <empty output folder> [state]
 // Run it in the main folder of the repository: the pictures of rooms, from 30 on, are made with tests/room. "3" draws only the running game, "4" only the Scene screen.
+#include <math.h>
 #include <stdlib.h>
 #define CHECK(ok) ((ok) ? (void)0 : (printf("editor_shots: failed: %s\n", #ok), exit(1)))
 #include "cooked.h"
@@ -107,7 +108,11 @@ static void draw_scenes(const Size *s, const char *settings, const char *project
     robot_wait(r, 0.4f);
     robot_move(r, v->shown.x + v->shown.w * 0.62f, v->shown.y + v->shown.h * 0.3f);
     shot(r, s, "49-three-chosen");
-    if (!robot_press(r, "Zoe", 2)) exit(1);
+    robot_move(r, 60, 140);                                // the list went to the third one
+    robot_event(r, EVENT_WHEEL)->y = 20;
+    robot_wait(r, 0.4f);
+    press(r, "Zoe");
+    robot_press(r, "Zoe", 2);
     robot_frames(r, 2);
     shot(r, s, "4a-thing-menu");
     robot_key(r, UK_ESCAPE, 0);
@@ -138,6 +143,19 @@ static void draw_scenes(const Size *s, const char *settings, const char *project
     robot_frames(r, 2);
     shot(r, s, "4h-colour");
     robot_key(r, UK_ESCAPE, 0);
+    ed_choose(e, 0, false);
+    robot_key(r, 'f', 0);
+    robot_wait(r, 0.4f);
+    if (ui_find("imp.lua", &box)) {                        // a file on its way into the room
+        const float x = v->shown.x + v->shown.w * 0.56f, y = v->shown.y + v->shown.h * 0.62f;
+        robot_move(r, box.x + 40, box.y + 10);
+        robot_button(r, 1, true, 1);
+        for (int i = 1; i <= 4; i++) robot_move(r, box.x + 40 + (x - box.x - 40) * (float)i / 4, box.y + 10 + (y - box.y - 10) * (float)i / 4);
+        robot_frame(r);
+        shot(r, s, "4i-a-file-on-its-way");
+        robot_key(r, UK_ESCAPE, 0);
+        robot_button(r, 1, false, 1);
+    }
     press(r, "From above");
     robot_wait(r, 0.3f);
     shot(r, s, "42-from-above");
@@ -187,15 +205,16 @@ static void draw_rooms(const Size *s, const char *settings, const char *projects
     robot_wait(r, 0.5f);
     shot(r, s, "31-code-beside-the-room");
     robot_key(r, UK_F1 + 3, 0);
-    robot_frames(r, 2);
-    const World *w = session_world(e->play.session);
-    uint32_t zoe = 0;
-    for (uint32_t i = 0; i < w->count; i++) zoe = strcmp(w->things[i].name, "Zoe") == 0 ? i : zoe;
-    const Camera3D c = room_camera(w, 1, (uint32_t)e->play.width, (uint32_t)e->play.height);
-    float x = 0, y = 0;
-    CHECK(camera3d_pixel(&c, (const float[3]){w->bodies[zoe].at[0], 0.6f, w->bodies[zoe].at[2]}, (float)e->play.width, (float)e->play.height, &x, &y));
     robot_key(r, UK_F1 + 5, 0);
     robot_frames(r, 2);
+    const World *w = session_world(e->play.session);       // an imp beside the crowd
+    const Camera3D c = room_camera(w, 1, (uint32_t)e->play.width, (uint32_t)e->play.height);
+    float x = 0, y = 0, best = 1e9f, at_x, at_y;
+    for (uint32_t i = 0; i < w->count; i++) {
+        if (strcmp(w->things[i].kind, "imp") != 0 || !camera3d_pixel(&c, (const float[3]){w->bodies[i].at[0], 0.5f, w->bodies[i].at[2]}, (float)e->play.width, (float)e->play.height, &at_x, &at_y)) continue;
+        const float far = hypotf(at_x - (float)e->play.width * 0.66f, at_y - (float)e->play.height * 0.3f);
+        if (far < best) best = far, x = at_x, y = at_y;
+    }
     robot_click_at(r, (x + e->play.pixels_x) / e->scale, (y + e->play.pixels_y) / e->scale, 1);
     robot_wait(r, 0.7f);
     shot(r, s, "32-a-thing-in-the-game");

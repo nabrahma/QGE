@@ -132,6 +132,8 @@ void ui_begin(DrawList *l, const UiInput *in) {
     }
     if (fabsf(in->x - ui.press_x) + fabsf(in->y - ui.press_y) > 4) ui.moved = true;
     ui.mouse_layer = layer_under(in->x, in->y);
+    if (ui.pressed[1]) ui.drag.given_up = false;
+    if (ui.drag.kind && ui_key(UK_ESCAPE, 0)) ui.drag.kind = 0, ui.drag.given_up = true;
     if (ui.pressed[1] || ui.pressed[2] || ui.pressed[3]) {
         ui.closed_by_press = 0;
         int keep = ui.mouse_layer;                                   // a click beside a menu closes it
@@ -239,7 +241,7 @@ UiMouse ui_mouse(UiId id, Rect r) {
         if (m.pressed) m.dx = m.dy = 0;
         if (ui.released[1]) {
             m.released = true;
-            m.clicked = ui_hit(r) && !ui.drag.kind;
+            m.clicked = ui_hit(r) && !ui.drag.kind && !ui.drag.given_up;
             ui.active = 0;
         }
     }
@@ -520,7 +522,7 @@ void ui_close(void) { close_from(ui.layer > 0 ? ui.layer - 1 : 0); }
 // ---- dragging ----
 void ui_drag(uint32_t kind, const char *what, const char *icon) {
     size_t n = strlen(what);
-    if (ui.drag.kind || n >= DRAG_BYTES) return;
+    if (ui.drag.kind || ui.drag.given_up || n >= DRAG_BYTES) return;
     ui.drag.kind = kind;
     ui.drag.icon = icon;
     memcpy(ui.drag.what, what, n + 1);
@@ -530,6 +532,8 @@ void ui_drag(uint32_t kind, const char *what, const char *icon) {
     memcpy(ui.drag.label, name, n);
     ui.drag.label[n] = 0;
 }
+
+const char *ui_dragging(uint32_t kind) { return ui.drag.kind == kind ? ui.drag.what : NULL; }
 
 const char *ui_drop(Rect r, uint32_t kind, bool *over) {
     bool here = ui.drag.kind == kind && ui_hit(r);

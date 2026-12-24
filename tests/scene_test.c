@@ -258,6 +258,7 @@ static uint64_t room_hash(void) { return hash_bytes(HASH_START, room(), sizeof(W
 static uint32_t chosen(void) { return ed_scene(r->e)->chosen_count == 1 ? ed_scene(r->e)->chosen[0] : 0; }       // the only one, or 0
 static uint32_t how_many(void) { return ed_scene(r->e)->chosen_count; }
 static const char *tab_text(void) { return ed_tab(r->e)->doc.text; }
+static uint32_t steps(void) { return ed_tab(r->e)->doc.step_now ? ed_tab(r->e)->scene->change_count : 0; }
 
 static bool open_room(const char *name) {                  // tests/room, with the arena on the Scene screen
     if (!begin(name) || !make_room("room")) return false;
@@ -940,6 +941,82 @@ TEST(scene_adds_copies_and_hangs) {
     end();
 }
 
+static bool take_file(const char *label, float x, float y) {        // out of the list, and over this point with the button still down
+    Rect at;
+    if (!ui_find(label, &at)) return false;
+    robot_move(r, at.x + 40, at.y + 10);
+    robot_button(r, 1, true, 1);
+    for (int i = 1; i <= 4; i++) robot_move(r, at.x + 40 + (x - at.x - 40) * (float)i / 4, at.y + 10 + (y - at.y - 10) * (float)i / 4);
+    return true;
+}
+
+TEST(scene_drags_files_into_the_room) {
+    static char first[64 * 1024];
+    float x, y;
+    if (!open_room("drag files")) return;
+    Editor *e = r->e;
+    CHECK(make_folder("assets/models") && make_folder("assets/images"));
+    write_file("assets/models/hero.glb", "it was cooked long ago");
+    write_file("assets/images/coin@8x4.png", "no picture yet");
+    e->things_h = 120;                                     // room for all of the list
+    robot_wait(r, 2);
+    static const char *const FOLDERS[] = {"assets", "assets/images", "assets/models"};
+    for (int i = 0; i < 3; i++) robot_press(r, FOLDERS[i], 1), robot_frames(r, 2);
+    ed_copy(first, sizeof first, tab_text());
+    const uint64_t before = room_hash();
+    const uint32_t count = room()->count, next = room()->next_id;
+
+    // A kind. It stands under the mouse before the button goes up, on the grid; the text waits. The room does not go away.
+    CHECK(pixel(3.1f, 0, 2.05f, &x, &y) && take_file("imp.lua", x, y));
+    CHECK(e->screen == SCREEN_SCENE && v->hand == HAND_CARRY && room()->count == count + 1 && strcmp(tab_text(), first) == 0);
+    const Thing *imp = world_thing(room(), next);
+    CHECK(imp && strcmp(imp->kind, "imp") == 0 && imp->model[0] && near3(imp->at, 3, 0, 2) && chosen() == next);
+    CHECK(pixel(-2.1f, 0, 5.05f, &x, &y));
+    robot_move(r, x, y);
+    CHECK(near3(world_thing(room(), next)->at, -2, 0, 5) && room()->count == count + 1);
+    robot_button(r, 1, false, 1);
+    CHECK(v->hand == HAND_FREE && strstr(tab_text(), "kind = imp\nat = -2 0 5\n") && chosen() == next && steps() == 1 && e->screen == SCREEN_SCENE);
+    robot_key(r, 'z', UI_CTRL);
+    CHECK(strcmp(tab_text(), first) == 0 && room_hash() == before);
+
+    // Back out of the picture, or Esc: it was never there. Going in again brings it back.
+    CHECK(take_file("imp.lua", x, y) && room()->count == count + 1);
+    robot_move(r, v->shown.x + 100, v->shown.y + v->shown.h + 40);
+    CHECK(room()->count == count && room_hash() == before && chosen() == 0);
+    robot_move(r, x, y);
+    CHECK(room()->count == count + 1);
+    robot_key(r, UK_ESCAPE, 0);
+    robot_move(r, x + 20, y);
+    CHECK(room()->count == count && room_hash() == before && v->hand == HAND_FREE);
+    robot_button(r, 1, false, 1);
+    CHECK(strcmp(tab_text(), first) == 0 && e->screen == SCREEN_SCENE && room_hash() == before);
+
+    // A model that is ready, a sheet that is not, and a script that is no kind.
+    CHECK(pixel(4, 0, 0, &x, &y) && take_file("assets/models/hero.glb", x, y));
+    robot_button(r, 1, false, 1);
+    CHECK(strstr(tab_text(), "at = 4 0 0\nmodel = hero\n") && chosen() == next);
+    CHECK(take_file("assets/images/coin@8x4.png", x, y));
+    robot_button(r, 1, false, 1);
+    CHECK(strstr(tab_text(), "sprite = coin\n") && strstr(e->status, "not ready yet"));
+    CHECK(take_file("main.lua", x, y) && room()->count == count + 2);
+    robot_button(r, 1, false, 1);
+    CHECK(room()->count == count + 2 && e->status_kind == SAY_BAD && strstr(e->status, "main.lua is no kind"));
+    robot_key(r, 'z', UI_CTRL), robot_key(r, 'z', UI_CTRL);
+    CHECK(strcmp(tab_text(), first) == 0 && room_hash() == before);
+
+    // Another program writes the scene while a file is over it: the room is read again, and the file lands in the new one.
+    CHECK(take_file("imp.lua", x, y));
+    replace_in("scenes/arena.scene", "name = Zoe", "name = Eva");
+    robot_wait(r, 2);
+    CHECK(found(room(), "Eva") && room()->count == count + 1 && v->hand == HAND_CARRY);
+    robot_button(r, 1, false, 1);
+    CHECK(strstr(tab_text(), "name = Eva") && strstr(tab_text(), "kind = imp\nat = 4 0 0\n") && steps() >= 1);
+
+    robot_press(r, "imp.lua", 1);                          // only a click opens it
+    CHECK(e->screen == SCREEN_CODE && strcmp(ed_tab(e)->path, "imp.lua") == 0);
+    end();
+}
+
 TEST(scene_is_kept_like_every_file) {
     if (!open_room("kept")) return;
     Editor *e = r->e;
@@ -1208,7 +1285,6 @@ TEST(scene_every_value_in_the_inspector) {
     end();
 }
 
-static uint32_t steps(void) { return ed_tab(r->e)->doc.step_now ? ed_tab(r->e)->scene->change_count : 0; }
 
 TEST(scene_inspector_goes_in_steps) {
     if (!open_room("inspector steps")) return;
