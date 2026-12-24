@@ -208,6 +208,13 @@ TEST(ui_fields_and_numbers) {
     CHECK(steady);
     up(page_widgets, 1);
     CHECK_EQ((int)(number * 10), 150);                                    // 40 units, 4 for a step of 0.5
+    move(page_widgets, 60, 183);
+    down(page_widgets, 1, 1);
+    input.mods = UI_SHIFT;                                                // held without an event of its own: a tenth as fast
+    for (int i = 1; i <= 8; i++) move(page_widgets, 60 + (float)i * 10, 183);
+    input.mods = 0;
+    up(page_widgets, 1);
+    CHECK_EQ((int)(number * 10), 160);
     click(page_widgets, 60, 183);                                         // ...or typed
     frame(page_widgets);
     CHECK(ui_wants_text());

@@ -61,6 +61,7 @@ typedef struct {
     uint32_t count;
     float    x, y, w, h, scale;                            // mouse and window, in units; pixels per unit
     float    seconds;                                      // since the last frame, for things that blink or slide
+    uint8_t  mods;                                         // held now, for frames in which nothing happened but the mouse moved
 } UiInput;
 typedef enum { UI_CURSOR_ARROW, UI_CURSOR_TEXT, UI_CURSOR_HAND, UI_CURSOR_SIZE_X, UI_CURSOR_SIZE_Y, UI_CURSOR_MOVE } UiCursor;
 
@@ -110,7 +111,7 @@ float   ui_wheel(Rect r);                                  // steps, if the mous
 float   ui_mouse_x(void);
 float   ui_mouse_y(void);
 bool    ui_held(int button);
-uint8_t ui_mods(void);
+uint8_t ui_mods(void);                                     // Shift, Ctrl and Alt: of the last event in this frame, or as they are held now
 void    ui_tip(UiId id, Rect r, const char *text);         // shown when the mouse rests here
 
 // ---- widgets ----
