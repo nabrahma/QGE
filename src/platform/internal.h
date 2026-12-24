@@ -28,4 +28,5 @@ bool files_use_pack(const void *bytes, size_t size); // for tests: instead of th
 bool     speakers_open(bool silent);
 void     speakers_close(void);
 uint32_t speakers_allocations(void);                 // heap calls miniaudio made so far
+bool     audio_init_silent(void);                    // for tests: audio_init with that null device
 #endif
