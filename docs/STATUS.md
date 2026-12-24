@@ -13,7 +13,7 @@ Worktrees are in `.claude/worktrees/`, the technical director's own is `agent-a7
 
 ## Next
 
-1. GitHub's Linux run was red from 11:50 on 2026-12-23. The last two causes: `memcmp` with a null pointer, found by its fuzzing, and a fuzz program that no compiler here had seen with warnings. `./check _fuzz` and `fast` find both kinds here now. **Look at the newest run first.** When it is green: W02 passes, and the director's folder follows (`git -C <folder> merge --ff-only origin/main`).
+1. `./check full` passed on GitHub's Linux for the first time at e607bb9 (run 51410162204); W02 is proved. That run was still red, because `selftest`, which comes after it, did not configure; repaired in 8c61cec. **Look at the newest run first.** When it is green, the director's folder follows (`git -C <folder> merge --ff-only origin/main`). Run `selftest` here after a change to `CMakeLists.txt` or `check.py`.
 2. When 005 and 009 report: `reviewer` for each, then the real test of 009 (a fresh agent gets only a folder made by `qge new` and a wish for a small game). Then [007 Scene screen](work/007-scene-screen.md) (written; needs step 2 of 005), [013 papers of your own](work/013-papers.md) and [008 Document screen](work/008-document-screen.md) (both written), 010 sample games, 011 look and sound, 012 export.
 3. The editor's Play cannot play a room yet: it needs `session_set_scene` for the scenes and `SESSION_SAVE_BYTES` in place of `PLAY_SAVE_BYTES`. `input_now` in `ed_play.c` must pass the sticks. Part of order 007.
 4. Small: the editor's tests open the editor about 50 times, 1 to 2 s each. Make opening cheaper before `fast` reaches its limit of 10 s again.
@@ -22,8 +22,8 @@ Worktrees are in `.claude/worktrees/`, the technical director's own is `agent-a7
 
 - **editor** (order 001, merged): projects, files, code with help and undo, play with a timeline one can drag back, messages, earlier versions of every file. A robot looks for lost texts. `qge.exe` with a double click, or `edit.cmd`.
 - **one file, import** (order 004, merged): `qge.exe` is 13 MB with everything inside, no installer. `qge cook` imports `.glb`, `.png`, `.jpg`, sheets, `.wav`, `.ogg`.
-- **world** (order 003, merged): things, scene files, movement, touches, questions, ways, camera, saves. 200 enemies in 0.43 ms per tick. W02 passes once `./check full` is green on Linux.
-- **draw3d** (order 002, merged): models, sprites, sun and shadow, lamps, fog, sparks, bloom, poses, picking. 100 figures with 32 lamps at 1920x1080: 3.3 ms on the RTX 3060, 7.6 ms on the Radeon. `docs/images/room.png`. Linux: CI of the merge.
+- **world** (order 003, merged): things, scene files, movement, touches, questions, ways, camera, saves. 200 enemies in 0.43 ms per tick. Equal in four builds on Linux.
+- **draw3d** (order 002, merged): models, sprites, sun and shadow, lamps, fog, sparks, bloom, poses, picking. 100 figures with 32 lamps at 1920x1080: 3.3 ms on the RTX 3060, 7.6 ms on the Radeon. `docs/images/room.png`. Green on Linux.
 - Fonts: several at once, with a code font and icons. `src/ui`: widgets, menus, a code field with undo and completion, tested by a robot.
 - `platform`: keys, letters, clipboard, folders, dialogs, child processes. `base`: our own text files.
 
