@@ -56,6 +56,10 @@ function moment.tick(state, input)
   local far = qge.sqrt(x * x + z * z)
   if far > camera.lean_most then x, z = x / far * camera.lean_most, z / far * camera.lean_most end
   if keeper.hp <= 0 then x, z = 0, 0 end
+  if now.whole then                                        -- the last picture shows the hall, wherever he stands
+    local lamp, part = qge.find("Lamp"), (now.distance - now.far) / (camera.whole - now.far)
+    x, z = (lamp.x - keeper.x) * camera.whole_x * part, (lamp.z + camera.whole_z - keeper.z) * camera.whole_x * part
+  end
   if not still then now.kick_x, now.kick_z = now.kick_x * camera.kick_fades, now.kick_z * camera.kick_fades end
   room.camera_at_x, room.camera_at_z = x + now.kick_x, z + now.kick_z
   return still
