@@ -481,6 +481,7 @@ void  ed_delete_things(Editor *e);
 void  ed_hide_things(Editor *e, uint32_t id);              // or shows them; 0 = the chosen ones
 bool  ed_hang(Editor *e, const uint32_t *ids, uint32_t count, uint32_t parent);          // parent 0 = on nobody. They stay where they are
 void  ed_rename_thing(Editor *e, uint32_t id, const char *name);
+void  ed_own_name(Editor *e, uint32_t id);                // before ed_scene_done, after ed_give_kinds: a new "Hero" beside another is "Hero 2"
 void  ed_carry(Editor *e, const char *path, bool let_go);        // every frame while a file from the list is over the picture; one step when it is let go
 void  ed_carry_back(Editor *e);
 uint32_t ed_add_thing(Editor *e, const char *what, const char *kind, const float *place);                      // `what`: lines "name=value". place NULL: where the picture looks. 0: the room is full

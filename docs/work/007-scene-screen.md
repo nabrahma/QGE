@@ -1,6 +1,6 @@
 # 007: The Scene screen
 
-**Owner:** tools-programmer. **Module:** M20, `src/editor`. **State:** being built since 2026-12-24. **Needs:** 001, 002, 003, 005, all merged.
+**Owner:** tools-programmer. **Module:** M20, `src/editor`. **State:** built 2026-12-25, waits for review and for a real mouse. **Needs:** 001, 002, 003, 005, all merged.
 
 ## Goal
 Somebody who has never written a line opens a project, presses F1, drags a floor, four walls, a hero and three imps into an empty room, sets the light, presses F5 and walks around in it. Everything can be undone, and the file is one that a person would have written.
@@ -50,9 +50,92 @@ Documents (008), exporting, terrain, painting of ground, curves, prefabs (a kind
 
 ---
 
-## Where it is
-Written by the technical director on 2026-12-24, because the first builder could not be woken again. All four steps are built and committed: rooms in the editor, scenes in tabs, moving, adding and the inspector, dragging from Files, F5 in the open room, assets that make themselves ready, a kind's own numbers in the inspector, marks that can be clicked, the robot of 40 things, the monkey, the bench with 1,000 things. Merged up to 01c188f. After it: 318b573 (undo keeps 32 MB), 12a13aa (marks, bench), ccc8589 and 71fc565 (a kind's own numbers), and the module pages, half written.
-Left: a picture of an imp whose value was set by hand beside those that its kind says, and the wishes of 016 for the inspector if one is missing (`mark` among the usual ones, its group open when there is a mark, "none" for the empty word); read the module pages against the code and finish them; `docs/features.json`; the gate of this order, line by line; the report, with the numbers of the bench and the five things a person should try first.
-
 ## Report
-Filled in by the owner.
+Two builders in turn. The first one built all four steps and most of the tests. The second one merged them with `main`, went through the gate, looked at the pictures, repaired what was wrong and wrote this.
+
+### What there is
+
+Scenes open as rooms in tabs, beside code and with the same drafts, questions, versions and undo. One looks around, chooses, moves, turns and scales with the mouse, by arrow keys and by number; adds shapes, lamps, sprites and the kinds of the game; hangs things on each other; copies between scenes; sets the light, the air and the camera of the room. The inspector is made from the two tables of the world and also shows a kind's own numbers. Files are dragged into the room, new files in `assets/` make themselves ready. F5 plays the room that is open, saved or not. `docs/modules/editor.md`, part "Scenes", says how it works inside.
+
+### Five things to try first
+
+In a new project made from "Room game".
+
+1. **A room from nothing.** The menu "New scene", then Shift+A: Floor, four times Wall, hero, three times imp. Drag them, W, E and R for the three tools. Does it land where the eye expects it with the steps of 0.25 m, and is Ctrl (no steps) found?
+2. **Drag `imp.lua` from Files into the room,** and a model (`.glb`) that you have put into `assets/`. Let one go, and take one back with Esc.
+3. **One slow, big imp.** Click an imp, type 1 at `speed` under "Own fields", where the kind says 3, and make it larger with R. Then Alt+Backspace in the field of `speed`: 3 again. Does bright and dim say clearly enough what was given and what comes from the kind?
+4. **F5 in the open room without saving.** Walk, pause, click an imp in the Game picture and read its values in State. Back on the Scene screen move a wall: the running game does not notice, "Playing" becomes "Play" again, and the next F5 begins in the new room.
+5. **Ctrl+Z until nothing is left,** then Ctrl+Y all the way. Open the scene as text (the `<>` at the top right) and see whether a person would have written it so.
+
+### Decided on the way
+
+- **The text of a scene is the truth, the world a view of it.** That changes decision 7 and is written there. A room cannot say anything else than its file, and a scene has all the safety that code has.
+- **Steps are places on the grid of the room,** not distances: what is held lands on the grid, the others go as far as it does.
+- **A large flat thing is not dragged with the click that chooses it,** or nobody could begin a box on the floor.
+- **A `.lua` in Files opens when the button comes up** while the Scene screen is open, because it may be on its way into the room.
+- **In the smallest window** the bar of tools goes without words, and long numbers get smaller letters.
+
+### What changed in contracts
+
+Only additions: `session_start_in`, `room_box`, `room_art_name` (`desk.h`), `script_kinds` (`qge_script.h`), and the fields and lists of `ui.h` that `docs/modules/ui.md` names. `script_look` gives the kinds also before `script_start`. The memory for undo lets go of an eighth when it is full, not of half.
+
+### Wrong, found by the gate, repaired
+
+- **What one saw was not always what the text said.** When a change ended with the same text as before, the room was not read again. So Alt+Backspace on a value that only the kind gives showed the hero at scale 1 instead of 0.8 until the next change. The file was right all the time. A monkey found it (seed 3, step 18,610); a second run of the same seed passed, because files and the cook run on the real clock. With the old fault put back it failed again (seed 3, step 11,187; seeds 7, 8 and 9 passed): one byte differed, where a body stood when the step began, so something had been dragged away and home. Now every way out of a change reads the room again. `scene_there_and_back` tries it with each property, and the monkey prints what differs.
+- **The story of this order's goal ended in an error.** In a new project from "Room game" a hero added by hand had no name, the scripts look for `qge.find("Hero")`, and F5 stopped at `main.lua:43: attempt to index a nil value (local 'hero')`. `templates/room/hero.lua` says `name = "Hero"` now, agreed with the technical director. The four tests of the template pass with the same hashes as before.
+- **A second hero was silently the wrong one.** All were called "Hero", and scripts found the first. Now the second is "Hero 2" in the file, and the last line says "Called Hero 2, because there is a Hero already. Scripts that look for Hero find the first one". That holds for the menu, a file from Files, Ctrl+D, Ctrl+V and a changed `kind`. In the game both walk, for both read the same keys; imps, camera and the bar of health know only the first. Whoever types "Hero" twice with F2 keeps it and is told.
+- **A pasted thing of a kind stood exactly inside the old one,** where nobody sees it. It stands beside it now.
+- **A scene with a mistake said "No problems"** until somebody typed in it. It is checked when it opens now.
+- **The two bars over the picture lay on each other** at 1280 x 720 with 150 %.
+- **"More" in the inspector showed no names** when they were too long together.
+- **Colours and long positions read "0..."** in the narrow fields at 1280 x 720.
+
+### Numbers
+
+A room of 1,000 things in a window of 2560 x 1440, only what the processor does, the worst of four quiet runs:
+
+| | median | p99 | limit |
+|---|---|---|---|
+| a frame while looking around | 0.40 ms | 1.41 ms | 8 ms |
+| a frame of dragging one thing | 0.42 ms | 2.00 ms | 4 ms |
+| a frame of dragging 100 things | 0.80 ms | 2.57 ms | 4 ms |
+| the frame that lets go of one | 3.35 ms | longest 9.51 ms, once; otherwise 5.06 ms | 8 ms for the median |
+| the frame that lets go of 100 | 3.80 ms | longest 6.88 ms | 8 ms for the median |
+
+`./check.cmd fast` took 12.7 s with nothing to compile while others used 26 % of the processor. Its limit on a quiet PC is 10 s, and there was no such moment. It may be over it now: the Scene screen alone has 26 tests.
+
+### Gate
+
+On Windows, on this PC.
+
+| Command | Exit code | Last lines |
+|---|---|---|
+| `./check.cmd ready` on a0a7ad7, with order 013 merged (fast, `_sanitizers`, `_fuzz`, `_gcc`, rules, agent, slice, cook_twice, text, `_images`, cook, script, portable) | 0 | `check ready: PASS in 407.2 s`. Before that on f7e89bb: 393.2 s. `_images` passed at the first go both times. After it only documents changed |
+| `engine_tests --filter=scene_a_whole_room_by_hand` | 0 | a room of 40 things with every tool in 71 steps, a file of 3,114 bytes, saved, opened again, all the way back and forth byte for byte |
+| `engine_tests --filter=scene_monkey --scene_monkey=20000 --scene_seed=1` to `6` | 0, six times | 11,234 changes undone and done again, each time with the world of before; 1,195 changes by somebody else. After the names of heroes and the merge again with 1 to 3: 0, 5,702 and 639 |
+| `engine_tests --filter=scene_the_first_room` | 0 | a new project from "Room game": a floor, four walls, three imps, a hero, the light, F5 without saving, and he walks until the wall stops him |
+| `engine_tests --filter=scene_a_second_hero` | 0 | the five ways a second hero can come |
+| `engine_tests --filter=scene_every_value` | 0 | each property of both tables changed with mouse and keys, and read in the file |
+| `engine_tests --filter=scene_a_new_model` | 0 | a real `.glb` goes into `assets/`, the editor cooks it, it is dragged out of Files, stands there as large as the figure is, and is in the game after F5 |
+| `engine_tests --filter=scene_undo_goes_far` | 0 | 600 small steps are all kept; of steps that each change both ends of a file of 81,258 bytes, 210 stay (32 MB) |
+| `engine_bench --filter=editor_bench_scene` | 0, four times, with the PC a quarter busy | the numbers above. In two other runs, with the processor at 78 and 100 % from the builds of others, it was over its limits |
+| `editor_shots <folder> 4` | 0 | `84 pictures` |
+
+**Faults planted, and found by a test:** a scene that is not checked when it opens (6 checks fail), bars that keep their words in the smallest window (`scene_opens_as_a_room`), a room that is not read again when its text is the same (`scene_there_and_back`, 235 checks), new things that are named before their kind is known (`scene_a_second_hero_gets_his_own_name`, 5 checks).
+
+**Looked at:** 84 pictures are drawn, 21 states in four sizes: 1280 x 720, 1920 x 1080, 2560 x 1440 and 1280 x 720 at 150 %. About 30 of them were looked at one by one, each state that the gate names in at least one size. The real window was opened once on a copy of `tests/room`: six files made themselves ready, F1, Enter into the first value, Ctrl+P, a click that chose the floor, and it closed cleanly.
+
+### Not tested
+
+- **The real window with a real mouse,** which the gate asks for. The PC was in use the whole time, and I did not take the mouse away from anybody. Dragging was done by the robot only, through the same code.
+- Smaller letters in narrow fields have no test, they were seen in the pictures.
+- A graphics tablet, a touch pad, a second screen with another scale.
+- Linux by GitHub, macOS, a Steam Deck.
+
+### Seen, not repaired
+
+- An added wall is called "box 5" in the tree. "wall" would be better.
+- In the smallest window (1280 x 720 at 150 %) tabs are cut down to "at...", the colours of the room read "0...", and the handles are large for the picture.
+- Two things with one name in a scene that was written by hand: neither the editor nor the game says a word. The game could, once in the log when a room begins.
+- A thing that uses every part would open eight groups, the order says at most seven.
+- `docs/work/009-review.md` calls the lock of the cook `<output folder>.lock`, `agent.md` and `import.md` say `<to>/cook.lock`.

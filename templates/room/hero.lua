@@ -1,5 +1,6 @@
 -- The hero walks, strikes and dashes. Save a change of a number, and the running game has it.
 local Hero = {
+  name = "Hero",                                           -- the other scripts look for him by this name
   model = "capsule", tint = "#48a8ff", scale = { 1.6, 1.6, 1.6 },
   radius = 0.25, solid = true, weight = 5,                 -- the body on the ground. It grows with the scale
   team = 1,                                                -- enemies are team 2

@@ -70,10 +70,14 @@ static bool copy_things(const World *from, const uint32_t *who, uint32_t count, 
     return to->next_id >= first_new;
 }
 
-static void own_name(World *w, uint32_t id) {              // two things of one name: qge.find would only ever see the first
+// Two things of one name: qge.find would only ever see the first. For things that are new in the open room, before
+// ed_scene_done. The name may come from the kind, such as that of a hero; then nobody has typed it, and it is said.
+void ed_own_name(Editor *e, uint32_t id) {
+    World *w = e->scene.world;
     const Thing *t = world_thing(w, id);
     if (!t->name[0]) return;
-    char base[THING_NAME], name[THING_NAME];
+    char base[THING_NAME], name[THING_NAME], text[MESSAGE_BYTES];
+    const bool of_kind = !world_given(w, id, (uint32_t)prop_find(&THING_TABLE, "name", 4));
     ed_copy(base, sizeof base, t->name);
     size_t n = strlen(base);
     uint32_t number = 2;
@@ -90,7 +94,9 @@ static void own_name(World *w, uint32_t id) {              // two things of one 
         ed_copy(name, sizeof name - strlen(end), base);
         ed_join(name, sizeof name, name, end, "");
     }
-    if (strcmp(name, t->name) != 0) world_set_text(w, id, "name", name, NULL);
+    if (strcmp(name, t->name) == 0) return;
+    ed_text(text, sizeof text, "Called %s, because there is a %s already. Scripts that look for %s find the first one", name, t->name, t->name);
+    if (world_set_text(w, id, "name", name, NULL) && of_kind) ed_status(e, SAY_NOTE, text);
 }
 
 static void aside(World *w, const uint32_t *tops, uint32_t count, float by) {
@@ -128,7 +134,8 @@ void ed_duplicate(Editor *e) {
     for (uint32_t i = 0; i < count; i++)
         for (uint32_t k = 0; k < all; k++)
             if (who[k] == tops[i]) { tops[i] = copy_of[k]; break; }
-    for (uint32_t i = 0; i < all; i++) own_name(w, copy_of[i]);
+    ed_give_kinds(e, w);
+    for (uint32_t i = 0; i < all; i++) ed_own_name(e, copy_of[i]);
     aside(w, tops, count, ASIDE);
     choose_only(e, tops, count);
     ed_scene_done(e, "duplicated %s", name);
@@ -182,8 +189,9 @@ void ed_paste_things(Editor *e) {
         room_full(e);
         return;
     }
+    ed_give_kinds(e, w);
     for (uint32_t i = 0; i < s->spare->count; i++) {
-        own_name(w, copy_of[i]);
+        ed_own_name(e, copy_of[i]);
         if (!s->spare->things[i].parent) tops[count++] = copy_of[i];
     }
     for (int tries = 0; tries < 64; tries++) {             // back into the same room: not exactly on the first ones
@@ -276,7 +284,14 @@ void ed_rename_thing(Editor *e, uint32_t id, const char *name) {
         ed_status(e, SAY_BAD, text);
         return;
     }
-    ed_scene_done(e, "renamed %s", old);
+    if (!ed_scene_done(e, "renamed %s", old)) return;
+    const char *now = world_thing(w, id)->name;            // without a name of its own it has that of its kind
+    for (uint32_t i = 0; now[0] && i < w->count; i++)
+        if (w->things[i].id != id && strcmp(w->things[i].name, now) == 0) {
+            ed_text(text, sizeof text, "Two things are called %s now. Scripts that look for %s find the first one", now, now);
+            ed_status(e, SAY_NOTE, text);
+            return;
+        }
 }
 
 // ---- adding ----
@@ -330,7 +345,8 @@ uint32_t ed_add_thing(Editor *e, const char *what, const char *kind, const float
     set_all(w, id, what);
     if (!place && !strstr(what, "model=plane")) free_place(w, id, at);
     ed_set(w, id, "at", (double)at[0], (double)at[1], (double)at[2]);
-    own_name(w, id);
+    ed_give_kinds(e, w);
+    ed_own_name(e, id);
     ed_choose(e, id, false);
     ed_thing_name(w, world_index(w, id), name, sizeof name);
     if (!ed_scene_done(e, "added %s", name)) return 0;
@@ -422,6 +438,7 @@ void ed_carry(Editor *e, const char *path, bool let_go) {
         if (!good) ed_status(e, SAY_BAD, why);
         return;
     }
+    ed_own_name(e, id);
     ed_thing_name(w, world_index(w, id), name, sizeof name);
     if (!ed_scene_done(e, "added %s", name)) return;
     s->tool = TOOL_MOVE;

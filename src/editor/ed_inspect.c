@@ -635,6 +635,13 @@ static void apply(Editor *e, const Edit *c) {
         if (value.text) value.text = c->text;
         ok = world_set(w, ids[i], (uint32_t)prop, &value, why);
     }
+    if (ok && ids[0] && !c->own && strcmp(c->name, "kind") == 0) {                               // a hero brings his name along, and an imp does not keep it
+        const uint32_t name = (uint32_t)prop_find(&THING_TABLE, "name", 4);
+        for (uint32_t i = 0; i < count; i++)
+            if (!world_given(w, ids[i], name)) world_reset(w, ids[i], name);
+        ed_give_kinds(e, w);
+        for (uint32_t i = 0; i < count; i++) ed_own_name(e, ids[i]);
+    }
     if (ok) return;
     v->editing = false;
     ed_scene_cancel(e);
