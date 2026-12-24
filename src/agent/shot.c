@@ -124,6 +124,7 @@ static bool open_pictures(Walk *w) {
         if (!walk_graphics(w, false)) return false;
         if (!w->o->cpu) say("there is no graphics card that can be used here, so this was drawn the slow way. It looks the same");
     }
+    if (session_has_room(w->app.session)) warning("the things of a room are not drawn yet, only papers and what on_draw writes. `qge state --path room` says where they are");
     gpu_seal();
     S.cell = arena_push(a, (size_t)S.w * S.h * 4, 16);
     S.sheet = S.count ? arena_push(a, (size_t)S.sheet_w * S.sheet_h * 4, 16) : S.cell;

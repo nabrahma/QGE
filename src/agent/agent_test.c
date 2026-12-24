@@ -128,7 +128,7 @@ TEST(agent_knows_a_wrong_command) {
         CHECK_EQ(qge(CASES[i].words), 2);
         CHECK(says_only(CASES[i].text));
     }
-    static const char *const PAGES[] = {"new", "check", "play", "shot", "state", "api", "export"};
+    static const char *const PAGES[] = {"new", "check", "play", "shot", "state", "api", "scene", "export"};
     for (size_t i = 0; i < sizeof PAGES / sizeof *PAGES; i++) {
         char words[32];
         snprintf(words, sizeof words, "help %s", PAGES[i]);
@@ -477,6 +477,24 @@ TEST(agent_plays_in_a_room) {
     write_file("tests/walk.play", "5 press dash\n");
     CHECK_EQ(qge("play @ --input walk.play"), 1);
     CHECK(says("ERROR @/tests/walk.play:1: this game has no room to walk in. On a desk there is mouse, click, drag, button, wheel and key\n"));
+    end();
+}
+
+TEST(agent_help_shows_a_room_that_works) {
+    if (!begin("help_room")) return;
+    CHECK_EQ(qge("help scene"), 0);
+    char scene[2048];
+    size_t n = 0;
+    for (const char *at = strstr(printed, "  qge scene 1\n"), *end; at && (*at == '\n' || at[0] == ' ') && (end = strchr(at, '\n')) != NULL; at = end + 1)
+        n += (size_t)snprintf(scene + n, sizeof scene - n, "%.*s\n", at == end ? 0 : (int)(end - at - 2), at + 2 * (at != end));
+    write_file("scenes/page.scene", scene);
+    write_file("main.lua", "return { scene = \"page\", kinds = { hero = { solid = true, on_tick = function(me, state, input) state.hp = me.hp me:move(0, -1) end } } }\n");
+    write_file("tests/a.play", "1 expect state.hp == 100\n1 expect room.Zoe.z == 2\n30 expect room.Zoe.z < -8\n30 expect room.Zoe.z > -9\n");     // and the wall is one
+    CHECK_EQ(qge("play @"), 0);
+    CHECK_EQ(qge("api scale"), 0);
+    CHECK(says_only("In a scene file, below [thing]: scale = 1 1 1   (the usual value)\n  How many times wider, higher and deeper it is. Its body grows with it.\nOK scale\n"));
+    CHECK_EQ(qge("api shape"), 0);
+    CHECK(says("shape = circle   (the usual value, none|circle|box)\n"));
     end();
 }
 

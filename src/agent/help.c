@@ -254,6 +254,44 @@ static uint32_t say_fields(const char *wanted) {
     return shown;
 }
 
+// What stands in a scene file. It has the names of the tables in src/world, and a script has three numbers where the file has "0 0 3".
+static const struct { const char *head; const PropTable *table; } HEADS[] = {{"[scene]", &SCENE_TABLE}, {"[thing]", &THING_TABLE}};
+static void prop_default(const Prop *p, char *out, uint32_t cap) {
+    const PropValue v = {.n = {p->def[0], p->def[1], p->def[2]}, .text = ""};
+    if (p->kind != PROP_CHOICE) { prop_to_text(p, &v, out, cap); return; }
+    const char *choice = p->from;
+    for (int n = (int)p->def[0]; n > 0; n--) choice += strcspn(choice, "|") + 1;
+    snprintf(out, cap, "%.*s", (int)strcspn(choice, "|"), choice);
+}
+static uint32_t say_scene_lines(const char *wanted) {
+    uint32_t shown = 0;
+    for (size_t t = 0; t < sizeof HEADS / sizeof *HEADS; t++) {
+        const int32_t i = prop_find(HEADS[t].table, wanted, (uint32_t)strlen(wanted));
+        if (i < 0) continue;
+        const Prop *p = &HEADS[t].table->props[i];
+        char usual[64];
+        prop_default(p, usual, sizeof usual);
+        say("In a scene file, below %s: %s = %s   (%s%s%s)", HEADS[t].head, p->name, usual[0] ? usual : "...", usual[0] ? "the usual value" : "usually it is left out", p->kind == PROP_CHOICE ? ", " : "", p->kind == PROP_CHOICE ? p->from : "");
+        if (!A.count || p->kind == PROP_THREE) say("  %s", p->help);                    // otherwise the api said it
+        shown++;
+    }
+    return shown;
+}
+static void say_scene_names(void) {
+    for (size_t t = 0; t < sizeof HEADS / sizeof *HEADS; t++) {
+        const PropTable *table = HEADS[t].table;
+        say("Below %s:", HEADS[t].head);
+        for (uint32_t i = 0; i < table->count;) {
+            char line[512];
+            size_t used = 0;
+            const char *group = table->props[i].group;
+            for (; i < table->count && strcmp(table->props[i].group, group) == 0; i++)
+                if (used < sizeof line - 40) used += (size_t)snprintf(line + used, sizeof line - used, " %s", table->props[i].name);
+            say("  %-10s%s", group, line);
+        }
+    }
+}
+
 int api_command(const Options *o) {
     if (!api_load()) {
         mistake("the help is missing from the program");
@@ -287,7 +325,7 @@ int api_command(const Options *o) {
         say_entry(e);
         shown++;
     }
-    if (!shown) shown = say_fields(wanted);
+    if (!shown) shown = say_fields(wanted), shown += say_scene_lines(wanted);
     if (shown) return end_ok("%s", wanted);
     const char *found = nearest_found(&near);
     mistake("there is nothing called %s.%s%s%s", wanted, found ? " Did you mean " : "", found ? found : "", found ? "?" : " `qge api` lists everything");
@@ -303,7 +341,7 @@ static const struct { const char *command, *text; } PAGES[] = {
          "  qge shot [folder]    a picture of one tick, or up to 12 ticks in one picture\n"
          "  qge state [folder]   what the game remembers at one tick, or what changed since another\n"
          "  qge api [name]       the Lua functions and tables, with examples\n"
-         "  qge help <command>   everything about one command\n"
+         "  qge help <command>   everything about one command. `qge help scene`: how a room is written\n"
          "Without a folder it is the one you are in. 60 ticks are a second. The screen is 1920 x 1080, 0 0 is its upper left corner.\n"
          "For people, with a window: qge edit [folder], qge run <folder>.\n"
          "Every command ends with one line, OK or FAIL, and the exit code 0, 1 (a mistake in the game) or 2 (in the command).\n"
@@ -315,6 +353,7 @@ static const struct { const char *command, *text; } PAGES[] = {
     {"check", "qge check [folder]\n"
               "Reads every file and says each mistake as \"ERROR file:line: what. The repair\", as far as it is known. It looks at\n"
               "  the Lua files: do they load, is every qge function, sound and document there, does all that counts live in `state`\n"
+              "  the rooms in scenes/: every line, also of rooms that the game opens late, and whether main.lua has their kinds\n"
               "  the scripts in tests/: is every line right? They are not played, that is `qge play`\n"
               "  the pictures and models in assets/\n"
               "  one second of the game without input, and whether it is the same after saving and loading\n"
@@ -336,13 +375,19 @@ static const struct { const char *command, *text; } PAGES[] = {
              "  95 expect drawn \"GAME OVER\"  on a paper or written by on_draw. Also `expect not drawn \"...\"`\n"
              "  300 end                      play on until here\n"
              "  # a remark\n"
+             "Only in a game with a room (`qge api Game`):\n"
+             "  30 press dash                attack, special, dash, use, first, second or menu. Also `30 down dash`, `34 up dash`\n"
+             "  10 move 1 0                  walks this way, x and z on the ground, each from -1 to 1, until another move. `move 0 0` stops\n"
+             "  10 aim 3 -2                  points at this place on the ground, until another aim or mouse\n"
+             "  95 expect room.Zoe.hp > 0    a thing by its name, or room.imp[17]: its kind and id. `expect count room.imp == 0`\n"
              "What the values are called: `qge state`. Where to click: `qge shot`, times two if the picture is 960 wide.\n"
              "A bot is a file that ends with a function. It gets a copy of the state and says the same words, without the tick:\n"
              "  return function(state, tick)\n"
              "    if state.over then return \"end\" end\n"
              "    if tick % 60 == 0 then return \"click 960 540\" end\n"
              "  end\n"
-             "Several things in one tick: \"mouse 1 1; key 1\". While a drag goes on it is not asked. It must say end within 36000 ticks."},
+             "Several things in one tick: \"mouse 1 1; key 1\". It is not asked during a drag, nor in the tick after a click or press.\n"
+             "In a room it can use qge.find, qge.nearest, qge.things and the rest that only looks. It must say end within 36000 ticks."},
     {"shot", "qge shot [folder]                       a picture of tick 60, 960 x 540\n"
              "  --at <tick>                another tick\n"
              "  --input <file>             played with this script or recording until then. Without --at: to its end\n"
@@ -353,17 +398,40 @@ static const struct { const char *command, *text; } PAGES[] = {
              "  --cpu                      draw without the graphics card. It looks the same\n"
              "  --seed <n>                 other random numbers\n"
              "It prints the name of the picture. Look at it with the tool that shows you pictures."},
-    {"state", "qge state [folder]                      what the game remembers after tick 60: state, and desk with the papers on it\n"
+    {"state", "qge state [folder]                      what the game remembers after tick 60: state, desk with the papers on it, and room\n"
               "  --at <tick>                another tick\n"
               "  --input <file>             played with this script or recording until then. Without --at: to its end\n"
-              "  --path state.letters       only this, and what is in it\n"
+              "  --path state.letters       only this, and what is in it. --path room.imp: all things of a kind, room.Zoe: one of them\n"
               "  --diff <tick>              only what changed since this earlier tick\n"
               "  --seed <n>                 other random numbers\n"
               "  --all                      every line, also when there are more than 40\n"
               "The names it prints are those that `expect` takes in a script."},
     {"api", "qge api [name]\n"
             "Without a name: every function and table in one line each. With a name: all about it, and an example.\n"
-            "  qge api add_paper      qge api Input      qge api Doc"},
+            "  qge api add_paper      qge api Input      qge api Doc      qge api radius"},
+    {"scene", "A room is a file scenes/<name>.scene, and `scene = \"<name>\"` in the game opens it. It is text:\n"
+              "  qge scene 1\n"
+              "  [scene]\n"
+              "  camera_follow = Zoe\n"
+              "  [thing]\n"
+              "  name = Zoe\n"
+              "  # its rules are kinds = { hero = require \"hero\" } in the game, see `qge api Kind`\n"
+              "  kind = hero\n"
+              "  # metres: right, up, towards the camera\n"
+              "  at = 0 0 3\n"
+              "  # a name of your own is a field: me.hp\n"
+              "  hp = 100\n"
+              "\n"
+              "  # each thing has its [thing]. This one is a wall\n"
+              "  [thing]\n"
+              "  model = box\n"
+              "  at = 0 0 -10\n"
+              "  scale = 20 2.5 1\n"
+              "  shape = box\n"
+              "  solid = yes\n"
+              "  fixed = yes\n"
+              "Values are 0.5, 0 0 3, yes, no, #ff8800, or words without quotes. A remark has a line of its own.\n"
+              "What is not said is as usual, and `qge api solid` tells what that is. These names have a meaning:"},
     {"export", "qge export does not exist yet: it comes with a later version."},
 };
 
@@ -382,5 +450,6 @@ int help_command(const Options *o) {
         if (!end) end = at + strlen(at);
         say("%.*s", (int)(end - at), at);
     }
+    if (strcmp(command, "scene") == 0) say_scene_names();
     return end_ok("%s", *command ? command : "help");
 }
