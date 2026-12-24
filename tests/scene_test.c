@@ -1521,7 +1521,7 @@ TEST(scene_what_a_kind_says) {                             // hp and speed of a 
     type_value("own pace", "3");
     CHECK(steps() == 7 && strstr(tab_text(), "id = 1\nkind = imp\n") && strstr(strstr(tab_text(), "pace = 3\n") + 1, "pace = 3\n"));
     CHECK(to_value("own hp"));
-    ed_choose(e, 3, true);                                 // a hero among them: nothing that only imps have
+    ed_choose(e, 3, false), ed_choose(e, 1, true);         // a hero among them: nothing that only imps have
     robot_frames(r, 2);
     CHECK(to_value("new field") && !line_is("own mood"));
 
