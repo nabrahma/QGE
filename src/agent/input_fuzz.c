@@ -21,7 +21,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     Hand h;
     hand_start(&h);
     uint32_t before = 0, line = 0;
-    InputFrame f = hand_frame(&h, 1);
+    InputFrame f = hand_frame(&h, NULL, 1);
     for (why[0] = 0; input_next(&r, &l, why); why[0] = 0) {
         expect(l.line > line, "every line is said once");
         line = l.line;
@@ -36,10 +36,10 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
             const Expect *e = &l.expect;
             expect(e->all >= copy && e->all + e->all_bytes <= copy + size && e->value >= e->all && e->value + e->value_bytes <= e->all + e->all_bytes, "an expectation is a part of the text");
         }
-        for (uint32_t tick = before + 1; tick < l.tick && tick < before + 100; tick++) f = hand_frame(&h, tick);
+        for (uint32_t tick = before + 1; tick < l.tick && tick < before + 100; tick++) f = hand_frame(&h, NULL, tick);
         before = l.tick;
         if (!l.tick || !hand_do(&h, &l, l.tick, why)) continue;
-        f = hand_frame(&h, l.tick);
+        f = hand_frame(&h, NULL, l.tick);
         expect(f.cursor_x >= 0 && f.cursor_x < CANVAS_W * 16 && f.cursor_y >= 0 && f.cursor_y < CANVAS_H * 16, "the mouse stays on the desk");
     }
     free(copy);

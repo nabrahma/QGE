@@ -100,10 +100,15 @@ static const char *add_file(const char *name) {            // its text, with a z
     A.used += kept + 1;
     return to;
 }
-bool api_load(void) {
-    char names[1024];
+void api_use(const char *text) {
     A.used = A.count = A.intro_count = 0;
     A.examples = "";
+    read_api(text, true);
+}
+
+bool api_load(void) {
+    char names[1024];
+    api_use("");
     if (plat_list_files("pack:/api", ".lua", names, sizeof names) < 0) return false;
     const char *main_text = add_file("qge.lua");
     if (!main_text) return false;

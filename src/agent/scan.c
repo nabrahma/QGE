@@ -125,14 +125,14 @@ static void look_at_name(const Tokens *f, const Token *text, const char *list, c
     mistake("%s:%u: %s \"%.*s\". %s%s%sThere is %s", f->file, text->line, missing, shown, text->at, found ? "Did you mean \"" : "", found ? found : "", found ? "\"? " : "", used ? names : "none");
 }
 
-static void look_at_names(const Tokens *f, const Known *known, const char *sounds) {
+static void look_at_names(const Tokens *f, const Known *known) {
     static const struct { const char *name, *repair; } MATH[] = {
         {"random", "Use qge.random(n), which is saved and replayed with the game"}, {"randomseed", "Use qge.random(n). `--seed` chooses the numbers"},
         {"sin", "Use qge.sin(degrees)"}, {"cos", "Use qge.cos(degrees)"}, {"atan", "Use qge.turn_to(dx, dz)"},
         {"tan", ""}, {"asin", ""}, {"acos", ""}, {"exp", ""}, {"log", ""},
     };
     const struct { const char *function, *list, *missing; } NAMES[] = {
-        {"play", sounds, "there is no sound"}, {"add_paper", known->docs, "game.docs has no"}, {"load_scene", known->scenes, "scenes/ has no"},
+        {"play", known->sounds, "there is no sound"}, {"add_paper", known->docs, "game.docs has no"}, {"load_scene", known->scenes, "scenes/ has no"},
         {"spawn", known->kinds, "game.kinds has no"}, {"things", known->kinds, "game.kinds has no"}, {"nearest", known->kinds, "game.kinds has no"},
     };
     char list[512];
@@ -244,20 +244,11 @@ void scan_assigned(const ScriptFile *files, uint32_t count, const char *field, c
 
 bool scan_files(const ScriptFile *files, uint32_t count, const Known *known, ScanFor what, Arena *a) {
     static Tokens all[SCRIPT_MAX_FILES];
-    char sounds[4096] = "\n", names[4096];
-    size_t used = 1, start = a->pos;
-    if (plat_list_files("pack:/assets/sounds", ".blob", names, sizeof names) < 0) names[0] = 0;
-    for (char *at = names, *end; (end = strstr(at, ".blob\n")) != NULL; at = end + 6) {                                   // "\npaper\nring\n"
-        memcpy(sounds + used, at, (size_t)(end - at));
-        used += (size_t)(end - at);
-        sounds[used++] = '\n';
-        sounds[used] = 0;
-    }
-    if (what == SCAN_ALL && !api_load()) return false;
+    const size_t start = a->pos;
     bool ok = true;
     for (uint32_t i = 0; i < count && ok; i++) ok = read_tokens(&files[i], a, &all[i]);
     for (uint32_t i = 0; i < count && ok; i++) {
-        if (what == SCAN_ALL) look_at_names(&all[i], known, used > 1 ? sounds : NULL);
+        if (what == SCAN_ALL) look_at_names(&all[i], known);
         if (what == SCAN_ALL && strcmp(files[i].name, "main.lua") == 0) look_at_callbacks(&all[i], all, count);
         look_at_locals(&all[i], known->kinds);
     }

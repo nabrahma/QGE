@@ -1,6 +1,8 @@
 // The commands are called as main calls them, and what they print is compared. The folder of each test is @ in these texts.
 #include "agent/inner.h"
 #include "base/test.h"
+#include "desk/session.h"
+#include <math.h>
 #include <stdarg.h>
 
 static char home[512], printed[256 * 1024];
@@ -52,6 +54,11 @@ static bool says_only(const char *text) {
     if (strcmp(printed, text) == 0) return true;
     printf("expected:\n%sbut:\n%s", text, printed);
     return false;
+}
+
+static unsigned long long printed_hash(void) {
+    const char *at = strstr(printed, "hash ");
+    return at ? strtoull(at + 5, NULL, 16) : 0;
 }
 
 // A game that is as small as possible, with something to remember, to write and to stamp.
@@ -150,6 +157,10 @@ TEST(agent_reads_what_a_player_does) {
     CHECK(!read_line("1 key space down", &l) && l.how == HOW_DOWN && l.key == KEY_LENS);
     CHECK(!read_line("1 button right up", &l) && l.act == ACT_BUTTON && l.how == HOW_UP && l.button == BUTTON_RIGHT);
     CHECK(!read_line("1 wheel -3", &l) && l.act == ACT_WHEEL && l.amount == -3);
+    CHECK(!read_line("34 up dash", &l) && l.act == ACT_KEY && l.how == HOW_UP && l.key == KEY_LENS && l.room && input_last_tick(&l) == 34);
+    CHECK(!read_line("34 press attack", &l) && l.how == HOW_TAP && l.key == KEY_ATTACK && input_last_tick(&l) == 35);
+    CHECK(!read_line("10 move -.5 1", &l) && l.act == ACT_MOVE && l.room && l.ground[0] == -0.5f && l.ground[1] == 1);
+    CHECK(!read_line("10 aim 3 -2.5e-01", &l) && l.act == ACT_AIM && l.ground[0] == 3 && l.ground[1] == -0.25f);
     CHECK(!read_line("0 expect drawn \"# is -- no remark\"", &l) && l.expect.kind == EXPECT_DRAWN && l.expect.value_bytes == 19);
     CHECK(!read_line("0 expect state[\"a = b\"].c>=-1.5", &l) && l.expect.op == OP_MORE_EQUAL && l.expect.path_bytes == 16 && l.expect.value_bytes == 4);
     CHECK(!read_line("1000000 end", &l) && l.act == ACT_END);
@@ -157,7 +168,7 @@ TEST(agent_reads_what_a_player_does) {
     static const struct { const char *text, *why; } WRONG[] = {
         {"click 1 2", "a line starts with its tick, from 0 to 1000000, such as `30 click 960 540`, not with \"click\""},
         {"1000001 end", "a line starts with its tick, from 0 to 1000000, such as `30 click 960 540`, not with \"1000001\""},
-        {"5", "\"\" is unknown. There is mouse, click, drag, button, wheel, key, expect and end"},
+        {"5", "\"\" is unknown. There is mouse, click, drag, button, wheel, key, move, aim, press, down, up, expect and end"},
         {"5 clik 1 2", "\"clik\" is unknown. Did you mean click?"},
         {"5 click 1920 2", "x must be a whole number from 0 to 1919, not 1920"},
         {"5 click 5", "y is missing"},
@@ -167,9 +178,14 @@ TEST(agent_reads_what_a_player_does) {
         {"5 key 1 press", "write down or up, or nothing for one tick, not \"press\""},
         {"5 drag 1 1 2 2 0", "the number of ticks must be a whole number from 1 to 3600, not 0"},
         {"0 click 5 5", "tick 0 is the start, before anybody can do something. The first tick is 1"},
-        {"30 down dash", "\"down\" is for games with a room to walk in, which this QGE cannot play yet. On a desk there is mouse, click, drag, button, wheel and key"},
-        {"10 move 1 0", "\"move\" is for games with a room to walk in, which this QGE cannot play yet. On a desk there is mouse, click, drag, button, wheel and key"},
-        {"10 aim 3 -2", "\"aim\" is for games with a room to walk in, which this QGE cannot play yet. On a desk there is mouse, click, drag, button, wheel and key"},
+        {"5 key dash", "dash is an action: write `press dash`, `down dash` or `up dash`"},
+        {"5 press w", "there is no action \"w\". There is attack, special, dash, use, first, second and menu. To walk: `move 1 0`"},
+        {"5 down dash 3", "\"3\" is too much for down"},
+        {"5 move 1", "z is missing: write `move 1 0`, first x and then z on the ground of the room"},
+        {"5 move 1.5 0", "x must be a number from -1 to 1, not 1.5"},
+        {"5 aim 3 1e9", "z must be a number from -1000 to 1000, not 1e9"},
+        {"5 aim 3 nan", "z must be a number from -1000 to 1000, not nan"},
+        {"5 aim 3 1e", "z must be a number from -1000 to 1000, not 1e"},
         {"5 expect", "write `expect state.score >= 3`, `expect count state.cards == 5` or `expect drawn \"GAME OVER\"`"},
         {"5 expect score == 3", "a value is state.something, desk.something or room.something, not score. `qge state` lists them"},
         {"5 expect state.score is 3", "after state.score comes ==, ~=, <, <=, >, >= or has. write `expect state.score >= 3`, `expect count state.cards == 5` or `expect drawn \"GAME OVER\"`"},
@@ -196,29 +212,77 @@ static bool hand_line(const char *text) {                  // all ticks up to th
     char why[WHY_BYTES];
     InputLine l;
     if (read_line(text, &l)) return false;
-    while (frame.tick + 2 < l.tick) frame = hand_frame(&hand, frame.tick + 2);
+    while (frame.tick + 2 < l.tick) frame = hand_frame(&hand, NULL, frame.tick + 2);
     if (!hand_do(&hand, &l, l.tick, why)) return false;
-    frame = hand_frame(&hand, l.tick);
+    frame = hand_frame(&hand, NULL, l.tick);
     return true;
 }
 TEST(agent_hand_does_one_thing_at_a_time) {
     hand_start(&hand);
-    frame = hand_frame(&hand, 1);
+    frame = hand_frame(&hand, NULL, 1);
     CHECK(frame.tick == 0 && frame.cursor_x == 960 * 16 && frame.cursor_y == 540 * 16 && frame.buttons == 0 && frame.keys == 0);
     CHECK(hand_line("5 click 100 200 right") && frame.tick == 4 && frame.cursor_x == 1600 && frame.cursor_y == 3200 && frame.buttons == BUTTON_RIGHT);
     CHECK(!hand_line("6 click 1 1 right"));                // it comes up in this tick
-    frame = hand_frame(&hand, 6);
+    frame = hand_frame(&hand, NULL, 6);
     CHECK_EQ(frame.buttons, 0);
     CHECK_EQ(frame.cursor_x, 1600);                        // the mouse stays
     CHECK(hand_line("10 drag 100 100 200 300 10") && frame.buttons == BUTTON_LEFT && frame.cursor_x == 1600);
     CHECK(!hand_line("15 mouse 5 5") && !hand_line("15 click 5 5") && !hand_line("16 button left up"));
     CHECK(hand_line("17 key 1") && frame.keys == KEY_CONNECT && frame.buttons == BUTTON_LEFT);     // the other hand
     CHECK(hand_line("20 wheel 2") && frame.cursor_x == 200 * 16 && frame.cursor_y == 300 * 16 && frame.buttons == input_buttons(BUTTON_LEFT, 2));
-    frame = hand_frame(&hand, 21);
+    frame = hand_frame(&hand, NULL, 21);
     CHECK(frame.buttons == 0 && frame.keys == 0 && frame.cursor_x == 200 * 16);
     CHECK(hand_line("22 button left down") && hand_line("30 mouse 7 8") && frame.buttons == BUTTON_LEFT && frame.cursor_x == 112);
     CHECK(!hand_line("31 button left down") && !hand_line("31 click 5 5") && hand_line("33 button left up") && frame.buttons == 0);
     CHECK(!hand_line("34 button left up") && hand_line("35 key space down") && !hand_line("36 key space") && hand_line("37 key space up") && frame.keys == 0);
+}
+
+// `aim 3 -2` and `move 1 0` mean the ground of the room, whichever way the camera looks. The engine's own way back says what a script gets.
+TEST(agent_hand_finds_the_ground) {
+    static World world;
+    world_init(&world);
+    Pcg32 random;
+    pcg32_seed(&random, 9, 2);
+    uint32_t seen = 0, edge = 0;
+    for (uint32_t round = 0; round < 4000; round++) {
+        float n[9];
+        for (int i = 0; i < 9; i++) n[i] = (float)pcg32_below(&random, 1001) / 1000;
+        Scene *scene = &world.scene;
+        scene->camera_turn = n[0] * 720 - 360;
+        scene->camera_pitch = 30 + n[1] * 60;
+        scene->camera_distance = 4 + n[2] * 30;
+        scene->camera_angle = 20 + n[3] * 40;
+        scene->camera_flat = round % 3 == 0;
+        scene->camera_at[0] = n[4] * 20 - 10;
+        scene->camera_at[1] = round % 5 == 0 ? 1.5f : 0;
+        scene->camera_at[2] = n[5] * 20 - 10;
+        hand_start(&hand);
+        const float reach = scene->camera_distance * (round % 4 ? 0.3f : 40);
+        hand.aims = true;
+        hand.aim[0] = scene->camera_at[0] + (n[6] * 2 - 1) * reach;
+        hand.aim[1] = scene->camera_at[2] + (n[7] * 2 - 1) * reach;
+        world_direction(n[8] * 360, &hand.way[0], &hand.way[1]);
+        const InputFrame f = hand_frame(&hand, &world, 1);
+        CHECK(f.cursor_x >= 0 && f.cursor_x < CANVAS_W * 16 && f.cursor_y >= 0 && f.cursor_y < CANVAS_H * 16);
+        ScriptInput got = {0};
+        room_input(&world, &f, &(Actions){0}, &got);
+        CHECK(fabsf(got.move_x - hand.way[0]) < 0.01f && fabsf(got.move_z - hand.way[1]) < 0.01f);
+        const float dx = got.aim_x - hand.aim[0], dz = got.aim_z - hand.aim[1], away = sqrtf(dx * dx + dz * dz);
+        const bool at_edge = f.cursor_x < 16 || f.cursor_y < 16 || f.cursor_x > CANVAS_W * 16 - 32 || f.cursor_y > CANVAS_H * 16 - 32;
+        seen += !at_edge;
+        edge += at_edge;
+        if (!at_edge) CHECK(away < 0.01f * scene->camera_distance);
+        else if (scene->camera_at[1] == 0) {               // the direction from the middle is right, as good as a place of the mouse can say it
+            const float gx = got.aim_x - scene->camera_at[0], gz = got.aim_z - scene->camera_at[2], wx = hand.aim[0] - scene->camera_at[0], wz = hand.aim[1] - scene->camera_at[2];
+            CHECK((gx * wx + gz * wz) / sqrtf((gx * gx + gz * gz) * (wx * wx + wz * wz)) > 0.999f);
+        }
+    }
+    CHECK(seen > 1000 && edge > 500);
+    hand_start(&hand);                                     // a way that is too long is as long as a stick can say
+    hand.way[0] = hand.way[1] = 1;
+    world.scene.camera_turn = 45;
+    const InputFrame f = hand_frame(&hand, &world, 1);
+    CHECK(f.move_x == 0 && f.move_y == 127 && f.cursor_x == 960 * 16 && f.cursor_y == 540 * 16);
 }
 
 // ---- playing ----
@@ -266,11 +330,6 @@ TEST(agent_expects) {
     CHECK_EQ(qge("play @ --input wrong.play"), 1);
     CHECK(says("ERROR @/tests/wrong.play: there is nothing in this script\n"));
     end();
-}
-
-static unsigned long long printed_hash(void) {
-    const char *at = strstr(printed, "hash ");
-    return at ? strtoull(at + 5, NULL, 16) : 0;
 }
 
 TEST(agent_records_and_plays_again) {
@@ -358,10 +417,98 @@ TEST(agent_state_and_what_changed) {
     end();
 }
 
+// ---- a game with a room ----
+static const char HERO[] =
+    "local hero = { model = \"capsule\", radius = 0.35, solid = true, speed = 3 }\n"
+    "function hero.on_spawn(me) me.power = 100 end\n"
+    "function hero.on_tick(me, state, input)\n"
+    "  me:move(input.move_x * me.speed / 60, input.move_z * me.speed / 60)\n"
+    "  state.aim_x, state.aim_z, state.held = input.aim_x, input.aim_z, input:down(\"special\")\n"
+    "  if input:pressed(\"attack\") then for _, imp in ipairs(qge.things(\"imp\")) do imp:remove() end end\n"
+    "  if input:pressed(\"dash\") then me.power = me.power - 30 end\n"
+    "end\n"
+    "return hero\n";
+static const char ROOM_MAIN[] =
+    "local imp = { radius = 0.3 }\n"
+    "local game = { scene = \"arena\", kinds = { hero = require \"hero\", imp = imp } }\n"
+    "function game.new_state() return { ticks = 0 } end\n"
+    "function game.on_start(state) for i = 1, 3 do qge.spawn(\"imp\", i, -3) end end\n"
+    "function game.on_tick(state) state.ticks = state.ticks + 1 end\n"
+    "return game\n";
+static const char ARENA[] = "qge scene 1\n[scene]\ncamera_turn = 30\ncamera_follow = Zoe\n[thing]\nid = 5\nname = Zoe\nkind = hero\nat = 0 0 2\n";
+static void write_room(void) {
+    write_file("main.lua", ROOM_MAIN);
+    write_file("hero.lua", HERO);
+    write_file("scenes/arena.scene", ARENA);
+}
+
+TEST(agent_plays_in_a_room) {
+    if (!begin("room")) return;
+    write_room();
+    write_file("tests/walk.play",
+               "0 expect count room.imp == 3\n0 expect room.Zoe.power == 100\n1 move 1 0\n1 aim 3 -2\n2 expect state.aim_x > 2.98\n2 expect state.aim_x < 3.02\n2 expect state.aim_z > -2.02\n2 expect state.aim_z < -1.98\n"
+               "20 expect room.Zoe.x > 0.99\n20 expect room.Zoe.x < 1.01\n20 expect room.hero[5].z < 2.01\n20 expect state.aim_x < 3.02\n"
+               "21 move 0 0\n30 down special\n31 expect state.held == true\n33 press dash\n34 up special\n34 expect state.held == false\n35 expect room.Zoe.power == 70\n35 expect room.Zoe.tint == 0xFFFFFFFF\n"
+               "40 press attack\n40 expect count room.imp == 0\n40 expect room.imp[1].x == nil\n40 expect count room == 1\n");
+    CHECK_EQ(qge("play @ --input walk.play"), 0);
+    CHECK(says("OK @/tests/walk.play: 41 ticks, 17 expectations, hash "));
+    test_digest("agent_room", printed_hash());
+    CHECK_EQ(qge("state @ --at 3 --path room"), 0);
+    CHECK(says("room.Zoe = { x = 0, z = 2, power = 100") && says("room.imp[6] = { x = 1, z = -3"));
+    CHECK_EQ(qge("state @ --input walk.play --at 40 --diff 20"), 0);
+    CHECK(says("room.Zoe.power = 70, was 100\n") && says("count room.imp = 0, was 3\n") && says("room.imp[7] is gone\n"));
+    write_file("tests/walk.play", "1 expect room.Zoe.powr == 1\n1 expect count room.ipm == 0\n1 expect room.Tom.x == 0\n");
+    CHECK_EQ(qge("play @ --input walk.play"), 1);
+    CHECK(says("walk.play:1: tick 1: expect room.Zoe.powr == 1: room.Zoe.powr does not exist in this tick. Did you mean room.Zoe.power?\n"));
+    CHECK(says("walk.play:2: tick 1: expect count room.ipm == 0: ") && says("walk.play:3: tick 1: expect room.Tom.x == 0: "));
+
+    // A bot that fetches the imps' corner: it sees the room, walks, and what it did can be played again.
+    write_file("tests/bot.lua", "return function(state, tick)\n  local zoe, imp = qge.find \"Zoe\", qge.nearest(\"imp\", qge.find \"Zoe\")\n  if not imp then return \"end\" end\n"
+                                "  if zoe:distance(imp) < 1 then return \"move 0 0; press attack\" end\n  local x, z = zoe:way_to(imp)\n  return (\"move %f %f\"):format(x, z)\nend\n");
+    CHECK_EQ(qge("play @ --bot bot.lua"), 0);
+    unsigned long long hash = printed_hash();
+    CHECK_EQ(qge("play @ --input .qge/replays/bot.replay"), 0);
+    CHECK(printed_hash() == hash);
+    write_file("tests/bot.lua", "return function(state, tick) return \"aim 5\" end\n");
+    CHECK_EQ(qge("play @ --bot bot.lua"), 1);
+    CHECK(says("in tick 1 it said \"aim 5\": z is missing: write `aim 1 0`, first x and then z on the ground of the room\n"));
+
+    write_file("main.lua", GAME);                          // a desk has no ground
+    write_file("tests/walk.play", "5 press dash\n");
+    CHECK_EQ(qge("play @ --input walk.play"), 1);
+    CHECK(says("ERROR @/tests/walk.play:1: this game has no room to walk in. On a desk there is mouse, click, drag, button, wheel and key\n"));
+    end();
+}
+
+TEST(agent_checks_a_room) {
+    if (!begin("check_room")) return;
+    write_room();
+    CHECK_EQ(qge("check @"), 0);
+    CHECK(says_only("OK 2 .lua files, 1 scene, 0 tests written, 60 ticks without input\n"));
+
+    static const struct { const char *file, *whole, *was, *is, *text; } MISTAKES[] = {
+        {"scenes/arena.scene", ARENA, "camera_turn = 30", "camera_turn = left", "ERROR scenes/arena.scene:3: camera_turn needs a number, like 0.5\nFAIL 1 mistake in 2 .lua files, 1 scene and 0 tests\n"},
+        {"scenes/arena.scene", ARENA, "kind = hero", "kind = heros", "ERROR scenes/arena.scene:8: game.kinds in main.lua has no \"heros\". Did you mean \"hero\"?\n"},
+        {"main.lua", ROOM_MAIN, "\"arena\"", "\"arnea\"", "ERROR there is no scenes/arnea.scene\n"},
+        {"main.lua", ROOM_MAIN, "state.ticks + 1", "state.ticks + qge.find(\"imp\").x", "ERROR main.lua:5: "},
+        {"scenes/arena.scene", ARENA, "at = 0 0 2", "at = 0 0 2\nradus = 1", "ERROR scenes/arena.scene:10: a thing has no radus. Did you mean radius?\n"},
+    };
+    for (size_t i = 0; i < sizeof MISTAKES / sizeof *MISTAKES; i++) {
+        char text[sizeof HERO + sizeof ROOM_MAIN];
+        const char *at = strstr(MISTAKES[i].whole, MISTAKES[i].was);
+        snprintf(text, sizeof text, "%.*s%s%s", (int)(at - MISTAKES[i].whole), MISTAKES[i].whole, MISTAKES[i].is, at + strlen(MISTAKES[i].was));
+        write_file(MISTAKES[i].file, text);
+        CHECK_EQ(qge("check @"), 1);
+        CHECK(says(MISTAKES[i].text));
+        write_file(MISTAKES[i].file, MISTAKES[i].whole);
+    }
+    end();
+}
+
 // ---- reading Lua without running it ----
 static bool scan_says(const char *text, const char *wanted) {
     static uint8_t block[4 * 1024 * 1024];
-    const Known known = {.docs = "\ncard\n", .kinds = "\nhero\nimp\n", .scenes = "\n"};
+    const Known known = {.docs = "\ncard\n", .kinds = "\nhero\nimp\n", .scenes = "\n", .sounds = "\npaper\nring\nstamp\n"};
     Arena a = arena_make(block, sizeof block);
     static char raw[16384];
     ScriptFile file = {"main.lua", text, strlen(text)};
@@ -374,6 +521,7 @@ static bool scan_says(const char *text, const char *wanted) {
     return right;
 }
 TEST(agent_finds_names_that_do_not_exist) {
+    CHECK(api_load());
     CHECK(scan_says("qge.log(\"x\")\n-- qge.nothing()\n--[[ qge.nothing()\n]] local s = \"qge.nothing()\" .. [==[ qge.nothing() ]] ]==]", ""));
     CHECK(scan_says("\n\nqge.add_papr(\"card\", 1, 2)", "ERROR main.lua:3: qge.add_papr does not exist. Did you mean qge.add_paper?\n"));
     CHECK(scan_says("qge.get_time()", "ERROR main.lua:1: qge.get_time does not exist. `qge api` lists what does\n"));
@@ -493,7 +641,7 @@ TEST(agent_api_examples_are_true) {
     write_file("scenes/cellar.scene", "qge scene 1\n[thing]\nname = end\n");
     CHECK(says("tick 3: score 0, wait 3\n") && says("90 ticks, 7 expectations") && says("OK 1 script\n"));
     CHECK_EQ(qge("check @"), 0);
-    CHECK(says_only("tick 3: score 0, wait 3\nOK 2 .lua files, 1 test written, 60 ticks without input\n"));
+    CHECK(says_only("tick 3: score 0, wait 3\nOK 2 .lua files, 1 scene, 1 test written, 60 ticks without input\n"));
 
     write_file("main.lua", ROOM);
     write_file("scenes/arena.scene", "qge scene 1\n[thing]\nkind = hero\nat = 0 0 2\n[thing]\nname = door\nat = 9 0 9\n[thing]\nname = sword\nat = 1 0 1\n");

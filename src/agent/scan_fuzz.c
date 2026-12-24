@@ -5,6 +5,11 @@
 
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size);
 
+// A small api of its own: the real one is a file, and a fuzz program has none.
+static const char API[] =
+    "---@class Input\n---@field x integer cursor\n---@field pressed boolean\nlocal input = {}\nfunction input:down(name) end\n"
+    "---One.\n---@param doc string\nfunction qge.add_paper(doc, x, y) end\nfunction qge.random(n) end\nfunction qge.play(name) end\nfunction qge.spawn(kind, x, z) end\nfunction qge.log(text) end\n";
+
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     static uint8_t *block;
     static char printed[64 * 1024], where[256];
@@ -18,7 +23,8 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     ScriptFile file = {"main.lua", copy, size};
     print_start(false);
     agent_capture(printed, sizeof printed);
-    bool looked = scan_files(&file, 1, &(Known){"\ncard\n", "\nhero\nimp\n", "\narena\n"}, SCAN_ALL, &a);                            // false when api/ is not beside this program: then nothing would be tried
+    api_use(API);
+    const bool looked = scan_files(&file, 1, &(Known){"\ncard\n", "\nhero\nimp\n", "\narena\n", "\nring\n"}, SCAN_ALL, &a);
     scan_assigned(&file, 1, "score", where, sizeof where);
     agent_capture(NULL, 0);
     if (!looked || strlen(printed) >= sizeof printed - 1 || a.pos != 0) abort();

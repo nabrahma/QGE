@@ -51,7 +51,7 @@ bool folder_is_project(const Options *o);                  // or says what is wr
 // ---- input.c: an input script, line by line, and the hand that follows it ----
 // "30 click 960 540": in tick 30, the thirtieth from the start. A bot says the same without the number.
 enum { INPUT_BYTES = 1024 * 1024, INPUT_LINES = 16384, WHY_BYTES = 256 };
-typedef enum { ACT_NONE, ACT_MOUSE, ACT_CLICK, ACT_DRAG, ACT_BUTTON, ACT_WHEEL, ACT_KEY, ACT_EXPECT, ACT_END } Act;
+typedef enum { ACT_NONE, ACT_MOUSE, ACT_CLICK, ACT_DRAG, ACT_BUTTON, ACT_WHEEL, ACT_KEY, ACT_MOVE, ACT_AIM, ACT_EXPECT, ACT_END } Act;
 typedef enum { HOW_TAP, HOW_DOWN, HOW_UP } How;            // tap: down for this one tick
 typedef enum { EXPECT_VALUE, EXPECT_COUNT, EXPECT_DRAWN, EXPECT_NOT_DRAWN } ExpectKind;
 typedef enum { OP_EQUAL, OP_NOT_EQUAL, OP_LESS, OP_LESS_EQUAL, OP_MORE, OP_MORE_EQUAL, OP_HAS } ExpectOp;
@@ -67,6 +67,8 @@ typedef struct {
     How      how;
     uint16_t button, key;                                  // one bit of InputFrame
     int32_t  x, y, to_x, to_y, amount;                     // canvas units; ticks of a drag, or steps of the wheel
+    float    ground[2];                                    // of move and aim: x and z in the room
+    bool     room;                                         // this can only be done in a room
     Expect   expect;                                       // points into the text
 } InputLine;
 typedef struct { const char *at, *end; uint32_t line, tick; } InputReader;                              // start: the text, 0, 0
@@ -82,10 +84,12 @@ typedef struct {
     int32_t  drag_x, drag_y, drag_to_x, drag_to_y;
     uint32_t drag_start, drag_ticks;                       // 0 ticks: no drag
     bool     tapped_before;                                // in the last tick
+    float    way[2], aim[2];                               // on the ground of a room: where it walks, and the point it aims at
+    bool     aims;                                         // else the mouse stays where it is on the picture
 } Hand;
 void       hand_start(Hand *h);
 bool       hand_do(Hand *h, const InputLine *l, uint32_t tick, char why[WHY_BYTES]);   // false: this cannot be done now
-InputFrame hand_frame(Hand *h, uint32_t tick);             // after all lines of this tick, once per tick
+InputFrame hand_frame(Hand *h, const World *w, uint32_t tick);                         // after all lines of this tick, once per tick. w: the room, NULL without one
 
 // ---- look.c: everything the game remembers, as lines of "path = value" ----
 enum { LOOK_LINES = 65536, LOOK_BYTES = 8 * 1024 * 1024 };
@@ -109,6 +113,7 @@ void room_plain_path(const World *w, char *path, size_t cap);                   
 bool room_default(const World *w, const char *path, char *out, size_t cap);            // a property that has no line, because it is as it always was
 bool room_first_value(const World *w, const char *property, char *out, size_t cap);   // the same for any thing
 void look_at_room(Look *l, const Session *s, char *described);
+void room_hand(const World *w, Hand *h, InputFrame *f);    // the way and the point on the ground become a stick and a place of the mouse, with the camera of now
 void say_thing(const Look *l, uint32_t at, const char *after);                         // the line `at`, with everything in it
 uint32_t say_things(const Look *l, const char *top);
 
@@ -175,10 +180,11 @@ int shot_command(const Options *o);                        // shot.c
 
 // ---- scan.c: mistakes in Lua files that only show when their line runs, or never ----
 typedef enum { SCAN_ALL, SCAN_LOCALS } ScanFor;            // SCAN_LOCALS: only variables that are changed outside of `state`
-typedef struct { const char *docs, *kinds, *scenes; } Known;                            // names, as "\npaper\ncard\n". NULL: nobody knows them, so nobody can be wrong
-bool scan_files(const ScriptFile *files, uint32_t count, const Known *known, ScanFor what, Arena *a);  // says each as a mistake or a warning. False: no memory
+typedef struct { const char *docs, *kinds, *scenes, *sounds; } Known;                   // names, as "\npaper\ncard\n". NULL: nobody knows them, so nobody can be wrong
+bool scan_files(const ScriptFile *files, uint32_t count, const Known *known, ScanFor what, Arena *a);  // says each as a mistake or a warning. False: no memory. SCAN_ALL needs the api
 void scan_assigned(const ScriptFile *files, uint32_t count, const char *field, char *out, size_t cap);
-bool api_load(void);                                       // help.c
+bool api_load(void);                                       // help.c: from api/ in the program
+void api_use(const char *text);                            // or from this text, which stays
 typedef enum { FIELD_THERE, FIELD_UNKNOWN, FIELD_NO_TABLE } FieldAnswer;
 FieldAnswer api_field(const char *table, const char *name, size_t bytes, char *fields, size_t cap);    // is it in this table of api/*.lua? `fields`: what is
 

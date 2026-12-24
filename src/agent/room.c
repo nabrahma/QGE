@@ -1,5 +1,6 @@
 // The things of a room as lines: room.Zoe.hp for a thing with a name, room.imp[17].hp for one of a kind, room.thing[3].x for the rest.
 #include "agent/inner.h"
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -233,4 +234,54 @@ uint32_t say_things(const Look *l, const char *top) {      // top: "", "room" or
         shown++;
     }
     return shown;
+}
+
+// ---- the hand in a room ----
+// The point of the canvas under which the ground of the room is at x, z: what src/desk/actions.c does with a mouse, backwards.
+static bool on_picture(const WorldView *v, const float at[2], float *x, float *y) {
+    float st, ct, sp, cp, sa, ca;
+    world_direction(v->turn, &st, &ct);
+    world_direction(v->pitch, &sp, &cp);
+    world_direction(v->angle * 0.5f, &sa, &ca);
+    const float forward[3] = {-st * cp, -sp, -ct * cp}, right[3] = {ct, 0, -st}, up[3] = {-st * sp, cp, -ct * sp};
+    const float from_middle[3] = {at[0] - v->at[0], -v->at[1], at[1] - v->at[2]};
+    float deep = v->distance, side = 0, high = 0;
+    for (int i = 0; i < 3; i++) {
+        deep += v->flat ? 0 : from_middle[i] * forward[i];
+        side += from_middle[i] * right[i];
+        high += from_middle[i] * up[i];
+    }
+    if (!(deep > 0.01f)) return false;                     // behind the camera
+    const float half = sa / ca * deep;
+    *x = 960 + side / half * 540;
+    *y = 540 - high / half * 540;
+    return *x >= 0 && *x < CANVAS_W && *y >= 0 && *y < CANVAS_H;
+}
+
+void room_hand(const World *w, Hand *h, InputFrame *f) {
+    const WorldView v = world_view(w, 1);
+    float s, c;
+    world_direction(v.turn, &s, &c);
+    float stick[2] = {h->way[0] * c - h->way[1] * s, h->way[0] * s + h->way[1] * c};
+    const float length = sqrtf(stick[0] * stick[0] + stick[1] * stick[1]), full = 127 / (length > 1 ? length : 1);
+    f->move_x = (int8_t)lroundf(stick[0] * full);
+    f->move_y = (int8_t)lroundf(stick[1] * full);
+    if (!h->aims) return;
+
+    // A mouse cannot leave the picture. It goes as far as it can on the way from the hero to the point, so the direction is right.
+    const uint32_t hero = world_index(w, world_followed(w));
+    const Place middle = hero == NO_THING ? (Place){.at = {v.at[0], v.at[1], v.at[2]}} : world_place(w, hero, 1);
+    float x = (float)h->x / 16, y = (float)h->y / 16, far_x, far_y, near = 0, far = 1;
+    if (on_picture(&v, h->aim, &far_x, &far_y)) near = 1, x = far_x, y = far_y;
+    for (int i = 0; i < 20 && near < 1; i++) {
+        const float half = (near + far) / 2, at[2] = {middle.at[0] + (h->aim[0] - middle.at[0]) * half, middle.at[2] + (h->aim[1] - middle.at[2]) * half};
+        if (on_picture(&v, at, &far_x, &far_y)) near = half, x = far_x, y = far_y;
+        else far = half;
+    }
+    h->x = lroundf(x * 16);
+    h->y = lroundf(y * 16);
+    if (h->x > CANVAS_W * 16 - 1) h->x = CANVAS_W * 16 - 1;
+    if (h->y > CANVAS_H * 16 - 1) h->y = CANVAS_H * 16 - 1;
+    f->cursor_x = (int16_t)h->x;
+    f->cursor_y = (int16_t)h->y;
 }

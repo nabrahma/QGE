@@ -3,6 +3,7 @@
 #include "agent/inner.h"
 #include "text/text.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 enum { ARENA_BYTES = 80 * 1024 * 1024, VIEW_W = 960, VIEW_H = 540 };
@@ -71,7 +72,7 @@ void walk_close(Walk *w) {
     if (w->bot) script_destroy(w->bot);
     text_init(&w->arena, "", 0);                           // refused, which makes it forget the font in the block that app_close gives back
     app_close(&w->app);
-    plat_free(w->block);
+    free(w->block);
     plat_log_into(NULL);
 }
 
@@ -89,7 +90,7 @@ Walk *walk_open(const Options *o, WalkFor purpose) {
         walk_close(w);
         return NULL;
     }
-    w->block = plat_allocate(ARENA_BYTES);
+    w->block = malloc(ARENA_BYTES);                        // not plat_allocate: that brings in every page, and most commands need few of them
     w->arena = arena_make(w->block, w->block ? ARENA_BYTES : 0);
     w->scratch = arena_push(&w->arena, SCRATCH_BYTES, 16);
     w->frames = arena_push(&w->arena, FRAMES_KEPT * sizeof *w->frames, 16);
@@ -125,6 +126,12 @@ static int64_t read_input(Walk *w, const char *file, char *to, size_t cap) {
     return -1;
 }
 
+static bool fits_game(const Walk *w, const InputLine *l, char *why) {
+    if (!l->room || session_has_room(w->app.session)) return true;
+    snprintf(why, WHY_BYTES, "this game has no room to walk in. On a desk there is mouse, click, drag, button, wheel and key");
+    return false;
+}
+
 static bool read_script(Walk *w, const char *text, size_t bytes) {
     InputReader r = {.at = text, .end = text + bytes};
     InputLine line;
@@ -142,10 +149,10 @@ static bool read_script(Walk *w, const char *text, size_t bytes) {
     hand_start(&w->hand);                                  // once without the game: a hand cannot do two things at the same time
     for (uint32_t tick = 1, i = 0; tick <= w->last; tick++) {
         while (i < w->line_count && w->lines[i].tick <= tick) {
-            if (!hand_do(&w->hand, &w->lines[i], tick, why)) mistake("%s:%u: %s", w->name, w->lines[i].line, why);
+            if (!fits_game(w, &w->lines[i], why) || !hand_do(&w->hand, &w->lines[i], tick, why)) mistake("%s:%u: %s", w->name, w->lines[i].line, why);
             i++;
         }
-        hand_frame(&w->hand, tick);
+        hand_frame(&w->hand, NULL, tick);
     }
     return mistakes() == before;
 }
@@ -201,7 +208,7 @@ static bool take_lines(Walk *w, uint32_t tick) {
     w->first_line = w->next_line;
     for (; w->next_line < w->line_count && w->lines[w->next_line].tick <= tick; w->next_line++) {
         const InputLine *l = &w->lines[w->next_line];
-        if (tick == 0 || hand_do(&w->hand, l, tick, why)) continue;
+        if (tick == 0 || (fits_game(w, l, why) && hand_do(&w->hand, l, tick, why))) continue;
         mistake("%s: tick %u: %s", w->name, tick, why);        // only a bot comes here, a script was tried before
         return false;
     }
@@ -265,7 +272,8 @@ bool walk_run(Walk *w) {
     if (!take_lines(w, 0) || !visit(w)) return false;
     while (w->tick < w->last && !w->enough) {
         if (!take_lines(w, w->tick + 1)) return false;
-        w->frame = hand_frame(&w->hand, ++w->tick);
+        w->frame = hand_frame(&w->hand, session_has_room(a->session) ? session_world(a->session) : NULL, w->tick + 1);
+        w->tick++;
         if (w->tick <= FRAMES_KEPT) w->frames[w->tick - 1] = w->frame;
         if (!a->rules.step(a->session, &w->frame)) return stopped(w);
         if (w->writer.buf) replay_tick(&w->writer, &a->rules, &w->frame);
