@@ -160,6 +160,8 @@ World *ed_scene_world(Editor *e) {
         ed_copy(s->path, sizeof s->path, t->path);
         s->version = t->doc.version;
         s->hand = HAND_FREE;                               // whatever the mouse was holding is another thing now
+        s->move.grab = GRAB_NONE;
+        s->move.turned = 0;
         s->broken = !scene_read(s->world, s->work, t->doc.text, t->doc.length, &s->error);
         if (!s->broken) give_kinds(s, s->world), drop_gone(t->scene, s->world);
     }
@@ -463,12 +465,23 @@ static void choose_next(Editor *e, int way) {              // so that nobody nee
 }
 
 static void keys(Editor *e) {                              // whatever no field, menu or running game wanted
-    if (e->ask || e->palette || ui_wants_keys() || e->scene.fly) return;
+    SceneView *s = &e->scene;
+    if (e->ask || e->palette || ui_wants_keys() || s->hand == HAND_LOOK) return;
+    if (s->hand == HAND_HOLD && ui_key(UK_ESCAPE, 0)) ed_grab_back(e), s->hand = HAND_FREE;
     if (ui_key('z', UI_CTRL)) ed_scene_undo(e, false);
     if (ui_key('y', UI_CTRL) || ui_key('z', UI_CTRL | UI_SHIFT)) ed_scene_undo(e, true);
     if (!ed_scene_world(e)) return;
+    if (s->hand == HAND_HOLD) return;
     if (ui_key(UK_DELETE, 0) || ui_key(UK_BACKSPACE, 0)) delete_chosen(e);
     if (ui_key('f', 0)) ed_view_show(e);
+    static const char TOOLS[TOOL_COUNT] = {'w', 'e', 'r'};
+    for (int i = 0; i < TOOL_COUNT; i++)
+        if (ui_key((uint16_t)TOOLS[i], 0)) s->tool = (Tool)i;
+    if (ui_key('n', 0)) e->snap = !e->snap;
+    if (ui_key('g', 0)) s->aids = !s->aids;
+    static const struct { uint16_t key; float right, up, away; } ARROWS[] = {{UK_LEFT, -1, 0, 0}, {UK_RIGHT, 1, 0, 0}, {UK_UP, 0, 0, 1}, {UK_DOWN, 0, 0, -1}, {UK_PAGE_UP, 0, 1, 0}, {UK_PAGE_DOWN, 0, -1, 0}};
+    for (size_t i = 0; i < sizeof ARROWS / sizeof *ARROWS; i++)
+        while (ui_key(ARROWS[i].key, 0)) ed_nudge(e, ARROWS[i].right, ARROWS[i].up, ARROWS[i].away);
     if (ui_key(UK_TAB, 0)) choose_next(e, 1);
     if (ui_key(UK_TAB, UI_SHIFT)) choose_next(e, -1);
     if (ui_key('a', UI_CTRL)) {

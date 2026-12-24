@@ -420,6 +420,176 @@ TEST(scene_camera_moves) {
     end();
 }
 
+// ---- moving, turning, scaling ----
+static float metres_wide(float x, float y, float z) {      // one unit of the screen, there; the camera looks along an axis
+    float a = 0, b = 0, h = 0;
+    CHECK(pixel(x - 0.5f, y, z, &a, &h) && pixel(x + 0.5f, y, z, &b, &h));
+    return 1 / hypotf(b - a, 0);
+}
+static void hold(const float from[3], const float to[3]) { // the button goes down at one place of the room and stays down at the other
+    float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+    CHECK(pixel(from[0], from[1], from[2], &x0, &y0) && pixel(to[0], to[1], to[2], &x1, &y1));
+    robot_move(r, x0, y0);
+    robot_button(r, 1, true, 1);
+    for (int i = 1; i <= 6; i++) robot_move(r, x0 + (x1 - x0) * (float)i / 6, y0 + (y1 - y0) * (float)i / 6);
+}
+static void let_go(void) {
+    robot_button(r, 1, false, 1);
+    robot_frame(r);
+}
+static bool near3(const float a[3], float x, float y, float z) { return fabsf(a[0] - x) < 0.002f && fabsf(a[1] - y) < 0.002f && fabsf(a[2] - z) < 0.002f; }
+#define P3(x, y, z) ((const float[3]){x, y, z})
+
+TEST(scene_moves_turns_and_scales) {
+    if (!open_room("moving")) return;
+    Editor *e = r->e;
+    const Move *m = &v->move;
+    static char first[64 * 1024];
+    ed_copy(first, sizeof first, tab_text());
+
+    // The thing itself, over the ground: one press chooses and moves it.
+    hold(P3(8, 3, 4), P3(10.1f, 3, 5.05f));
+    CHECK(v->hand == HAND_HOLD && strcmp(m->text, "x +2   z +1") == 0);
+    CHECK(near3(world_thing(room(), 10)->at, 10, 0, 5));
+    CHECK(strcmp(tab_text(), first) == 0);                 // it is written when it is let go
+    let_go();
+    CHECK(chosen() == 10 && near3(world_thing(room(), 10)->at, 10, 0, 5) && strstr(tab_text(), "at = 10 0 5"));
+    robot_key(r, 'z', UI_CTRL);
+    CHECK(near3(world_thing(room(), 10)->at, 8, 0, 4) && strcmp(tab_text(), first) == 0 && strstr(e->status, "moved box 10"));
+
+    // Esc in the middle, and a hand that comes back: nothing has happened, not even a step to undo.
+    hold(P3(8, 3, 4), P3(6, 3, 2));
+    CHECK(!near3(world_thing(room(), 10)->at, 8, 0, 4));
+    robot_key(r, UK_ESCAPE, 0);
+    CHECK(near3(world_thing(room(), 10)->at, 8, 0, 4) && v->hand == HAND_FREE && chosen() == 10);
+    robot_move(r, r->in.mouse_x / e->scale + 60, r->in.mouse_y / e->scale);
+    let_go();
+    hold(P3(8, 3, 4), P3(9, 3, 4));
+    robot_move(r, r->in.mouse_x / e->scale - 40, r->in.mouse_y / e->scale);
+    hold(P3(8, 3, 4), P3(8.05f, 3, 4.05f));
+    let_go();
+    CHECK(strcmp(tab_text(), first) == 0 && !ed_unsaved(e));
+
+    // Ctrl: no steps. The mouse is where it is to a few centimetres.
+    r->in.mods = UI_CTRL;
+    robot_key(r, UK_ESCAPE, 0);
+    hold(P3(8, 3, 4), P3(9.1f, 3, 4.57f));
+    let_go();
+    r->in.mods = 0;
+    const float *at = world_thing(room(), 10)->at;
+    CHECK(fabsf(at[0] - 9.1f) < 0.05f && fabsf(at[2] - 4.57f) < 0.05f && fmodf(at[0], 0.25f) != 0);
+    robot_key(r, 'z', UI_CTRL);
+
+    // The arrows, and the square between them.
+    ed_choose(e, 10, false);
+    hold(P3(10.5f, 0, 4), P3(12.4f, 0, 4));
+    CHECK(m->grab == GRAB_X && strcmp(m->text, "x +2") == 0);
+    let_go();
+    hold(P3(10, 2.5f, 4), P3(10, 3.6f, 4));
+    CHECK(m->grab == GRAB_Y);
+    let_go();
+    CHECK(near3(world_thing(room(), 10)->at, 10, 1, 4));
+    hold(P3(10, 1, 6.5f), P3(10, 1, 5));
+    CHECK(m->grab == GRAB_Z);
+    let_go();
+    CHECK(near3(world_thing(room(), 10)->at, 10, 1, 2.5f));
+    float unit = metres_wide(10, 1, 2.5f);
+    hold(P3(10 + 33 * unit, 1, 2.5f + 33 * unit), P3(9 + 33 * unit, 1, 4.5f + 33 * unit));
+    CHECK(m->grab == GRAB_GROUND && m->by_handle);
+    let_go();
+    CHECK(near3(world_thing(room(), 10)->at, 9, 1, 4.5f));
+    for (int i = 0; i < 4; i++) robot_key(r, 'z', UI_CTRL);
+    CHECK(strcmp(tab_text(), first) == 0);
+
+    // The ring: in steps, and further than half a turn.
+    robot_key(r, 'e', 0);
+    unit = metres_wide(8, 0, 4) * 74;
+    float x = 0, y = 0, dx, dz;
+    hold(P3(8, 0, 4 + unit), P3(8 + unit * 0.766f, 0, 4 + unit * 0.643f));                       // 50 degrees
+    CHECK(m->grab == GRAB_RING && world_thing(room(), 10)->turn == 45);
+    for (int i = 60; i <= 300; i += 10) {
+        world_direction((float)i, &dx, &dz);
+        CHECK(pixel(8 + dx * unit, 0, 4 + dz * unit, &x, &y));
+        robot_move(r, x, y);
+    }
+    CHECK(strcmp(m->text, "turn +300\xC2\xB0") == 0);
+    let_go();
+    CHECK(world_thing(room(), 10)->turn == -60 && near3(world_thing(room(), 10)->at, 8, 0, 4));
+
+    // The cubes, along its own axes; and the one in the middle.
+    robot_key(r, 'z', UI_CTRL);
+    robot_key(r, 'r', 0);
+    unit = metres_wide(8, 0, 4) * 86;
+    hold(P3(8 + unit, 0, 4), P3(8 + unit * 1.52f, 0, 4));
+    CHECK(m->grab == GRAB_X && strcmp(m->text, "x 2.25") == 0);
+    let_go();
+    CHECK(near3(world_thing(room(), 10)->scale, 2.25f, 3, 1.5f));
+    CHECK(pixel(8, 0, 4, &x, &y));
+    robot_drag(r, x, y, x + 100, y, 1);
+    CHECK(near3(world_thing(room(), 10)->scale, 4.5f, 6, 3));
+    robot_key(r, 'z', UI_CTRL), robot_key(r, 'z', UI_CTRL);
+    CHECK(strcmp(tab_text(), first) == 0);
+
+    // Several, around their middle.
+    ed_choose(e, 0, false);
+    for (uint32_t id = 7; id <= 10; id++) ed_choose(e, id, true);
+    robot_key(r, 'e', 0);
+    unit = metres_wide(0, 0, 0) * 74;
+    hold(P3(0, 0, unit), P3(unit, 0, 0.02f));
+    let_go();
+    CHECK(near3(world_thing(room(), 7)->at, -4, 0, 8) && near3(world_thing(room(), 10)->at, 4, 0, -8) && world_thing(room(), 8)->turn == 90);
+    robot_key(r, 'r', 0);
+    CHECK(pixel(0, 0, 0, &x, &y));
+    robot_drag(r, x, y, x - 50, y, 1);
+    CHECK(near3(world_thing(room(), 7)->at, -2, 0, 4) && near3(world_thing(room(), 7)->scale, 0.75f, 1.5f, 0.75f));
+    robot_key(r, 'w', 0);
+    robot_key(r, UK_RIGHT, 0), robot_key(r, UK_UP, 0), robot_key(r, UK_PAGE_UP, 0);
+    CHECK(near3(world_thing(room(), 7)->at, -1.75f, 0.25f, 3.75f) && how_many() == 4);
+    for (int i = 0; i < 5; i++) robot_key(r, 'z', UI_CTRL);
+    CHECK(strcmp(tab_text(), first) == 0 && how_many() == 4);
+
+    // Arrow keys follow the eye: with the camera on the right, up is to the left.
+    ed_scene(e)->camera.turn = 1.5f;
+    robot_frames(r, 2);
+    ed_choose(e, 10, false);
+    robot_key(r, UK_UP, 0);
+    CHECK(near3(world_thing(room(), 10)->at, 7.75f, 0, 4));
+    robot_key(r, UK_RIGHT, 0);
+    CHECK(near3(world_thing(room(), 10)->at, 7.75f, 0, 3.75f));
+    for (int i = 0; i < 2; i++) robot_key(r, 'z', UI_CTRL);
+
+    // One that hangs on another, turned and scaled: it goes where the mouse goes, and the file has the way from its parent.
+    if (!open_scene("scenes/family.scene", "qge scene 1\n\n[thing]\nid = 4\nmodel = box\nat = 1 0 1\nturn = 90\nscale = 2 1 1\n\n[thing]\nid = 7\nparent = 4\nmodel = sphere\nat = 1 0 0\n")) return;
+    CHECK(near3(room()->bodies[1].at, 1, 0, -1));
+    ed_choose(e, 7, false);
+    unit = metres_wide(1, 0, -1);
+    hold(P3(1 + 50 * unit, 0, -1), P3(3 + 50 * unit, 0, -1));
+    let_go();
+    CHECK(near3(room()->bodies[1].at, 3, 0, -1) && near3(room()->things[1].at, 1, 0, 2) && near3(room()->things[0].at, 1, 0, 1));
+    ed_choose(e, 4, true);                                 // both are chosen: the child comes along once and not twice
+    robot_key(r, UK_RIGHT, 0);
+    CHECK(near3(room()->bodies[1].at, 3.25f, 0, -1) && near3(room()->things[1].at, 1, 0, 2));
+
+    // The size of a step can be changed, switched off, and is still so tomorrow.
+    robot_press(r, "How far one step goes", 1);
+    robot_frames(r, 2);
+    robot_press(r, "snap metres", 1);
+    robot_frames(r, 2);
+    robot_key(r, 'a', UI_CTRL);
+    robot_type(r, "0.5\n");
+    robot_key(r, UK_ESCAPE, 0);
+    ed_choose(e, 4, false);
+    robot_key(r, UK_LEFT, 0);
+    CHECK(near3(room()->things[0].at, 0.75f, 0, 1));
+    robot_key(r, 'n', 0);
+    CHECK(!e->snap && e->snap_by == 0.5f);
+    robot_key(r, 's', UI_CTRL | UI_SHIFT);
+    editor_close(e);
+    if (!open_editor()) return;
+    CHECK(!r->e->snap && r->e->snap_by == 0.5f && r->e->snap_turn == 15);
+    end();
+}
+
 TEST(scene_is_kept_like_every_file) {
     if (!open_room("kept")) return;
     Editor *e = r->e;

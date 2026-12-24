@@ -89,6 +89,13 @@ static void draw_scenes(const Size *s, const char *settings, const char *project
     robot_key(r, 'f', 0);
     robot_wait(r, 0.4f);
     shot(r, s, "41-hero-chosen");
+    robot_key(r, 'e', 0);
+    robot_frames(r, 2);
+    shot(r, s, "46-turning");
+    robot_key(r, 'r', 0);
+    robot_frames(r, 2);
+    shot(r, s, "47-scaling");
+    robot_key(r, 'w', 0);
     press(r, "From above");
     robot_wait(r, 0.3f);
     shot(r, s, "42-from-above");

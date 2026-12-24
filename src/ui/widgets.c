@@ -279,6 +279,7 @@ static void write_number(char *out, size_t cap, float value) {
 bool ui_number(Rect r, const char *name, const char *label, uint32_t label_color, float *value, float step_size, float low, float high, bool *steady) {
     UiId id = ui_id(name);
     float before = *value;
+    ui_note(name, r);
     if (steady) *steady = false;
     if (ui.focus == id || ui.focus_next == id || ui.tab_forward || ui.lost == id) {
         static char other[64];
@@ -327,6 +328,7 @@ bool ui_slider(Rect r, const char *name, float *value, float low, float high) {
 
 // ---- choices ----
 bool ui_choice(Rect r, const char *name, const char *const *options, uint32_t count, uint32_t *value) {
+    ui_note(name, r);
     ui_push(name, (uint32_t)strlen(name));
     UiMouse m = ui_mouse(ui_id("open"), r);
     bool changed = false;

@@ -128,7 +128,19 @@ typedef struct {
 } Room;
 
 // ---- the Scene screen: the one scene that is on it ----
-typedef enum { HAND_FREE, HAND_LOOK, HAND_PUSH, HAND_ORBIT, HAND_PRESS, HAND_BOX } Hand;
+typedef enum { HAND_FREE, HAND_LOOK, HAND_PUSH, HAND_ORBIT, HAND_PRESS, HAND_BOX, HAND_HOLD } Hand;           // PRESS: on a thing, and nothing has moved yet. HOLD: see Move
+typedef enum { TOOL_MOVE, TOOL_TURN, TOOL_SCALE, TOOL_COUNT } Tool;
+typedef enum { GRAB_NONE, GRAB_X, GRAB_Y, GRAB_Z, GRAB_GROUND, GRAB_RING, GRAB_ALL } Grab;                    // the parts of the handles
+typedef struct {                                           // what is being moved, turned or scaled
+    Grab     grab;
+    bool     by_handle, still;                             // false: the thing itself is held. still: nothing is another than before
+    uint32_t ids[MAX_THINGS], count, leader;               // without those that come along with a parent. leader: the one that goes onto the grid
+    float    at[MAX_THINGS][3], round[MAX_THINGS];         // place and turn in the room when it began
+    float    turn[MAX_THINGS], scale[MAX_THINGS][3];       // and their own
+    float    middle[3], axis[3][3], arm, low, height;      // of the handles; the lowest place; the plane it is dragged on
+    float    from[3], turned, shown;                       // where the mouse took hold; degrees so far, and with steps
+    char     text[64];                                     // beside the mouse
+} Move;
 typedef struct {
     void       *block;                                     // NULL until the first scene is opened
     World      *world, *spare;                             // what is seen; for looking for mistakes, and with its clips on the way while they play
@@ -149,6 +161,9 @@ typedef struct {
     Camera3D    seen;                                      // what it is drawn with
 
     Hand        hand;                                      // what the mouse does in the picture
+    Tool        tool;
+    Grab        hot;                                       // the part of the handles under the mouse
+    Move        move;
     bool        moved, adds;                               // since the button went down; Shift was held then
     float       last_x, last_y;                            // of the mouse in the last frame
     float       press_x, press_y, click_x, click_y;        // where the button went down; and where somebody was chosen last
@@ -253,6 +268,8 @@ struct Editor {
     Room        room;
     SceneView   scene;
     float       things_h;                                  // of the tree above the files, 0 = nobody has chosen
+    bool        snap;                                      // things go in steps of so many metres and degrees
+    float       snap_by, snap_turn;
     char       *state_text;
     StateRow   *rows;
     uint32_t    row_count;
@@ -380,6 +397,22 @@ void  ed_view_frame(Editor *e);                            // after the interfac
 void  ed_view_show(Editor *e);                             // the chosen things fill the picture, or all of them
 void  ed_view_from(Editor *e, ViewFrom from);
 bool  ed_view_moves(const Editor *e);                      // it changes by itself, so the window must stay awake
+
+bool  ed_view_spot(const Editor *e, const float at[3], float *x, float *y);              // a place of the room in the window, in units. False: it is behind the eye
+void  ed_view_ray(const Editor *e, float x, float y, float from[3], float way[3]);       // and back, for a place in units
+
+// ---- ed_handles.c ----
+Grab  ed_handles_under(const Editor *e, const World *w, const SceneTab *t);              // the mouse
+void  ed_handles_draw(Editor *e, const World *w, const SceneTab *t);
+void  ed_handles_text(const Editor *e);
+bool  ed_grab(Editor *e, Grab grab, uint32_t leader, float height);                      // at press_x, press_y. leader 0 = the one that was chosen last
+void  ed_grab_moves(Editor *e);                            // to where the mouse is now
+void  ed_grab_done(Editor *e);
+void  ed_grab_back(Editor *e);                             // as if nothing had happened
+void  ed_nudge(Editor *e, float right, float up, float away);
+uint32_t ed_tops(const World *w, const SceneTab *t, uint32_t out[MAX_THINGS]);           // the chosen things that do not hang on another chosen one
+void  ed_place_in(const World *w, uint32_t parent, const float room[3], float out[3]);   // a place of the room, measured from this thing
+void  ed_set(World *w, uint32_t id, const char *prop, double x, double y, double z);     // a number, or three; kept inside of what is allowed
 
 // ---- ed_code.c ----
 bool  ed_code_init(Editor *e);

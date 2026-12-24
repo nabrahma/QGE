@@ -948,6 +948,8 @@ void editor_draw(Editor *e, GpuTexture target, int width, int height) {
 static void usual_settings(Editor *e) {
     e->zoom = 1;
     e->code_size = 13;
+    e->snap = true;
+    e->snap_by = 0.25f, e->snap_turn = 15;
     e->bottom_open = true;
     e->maximised = true;
     // Who keeps the program on another drive than the documents does so because the first one is full.
@@ -966,6 +968,7 @@ static void load_settings(Editor *e) {
     const char *at = e->buffer, *end = e->buffer + bytes;
     const struct { const char *key; float *value, low, high; } NUMBERS[] = {
         {"zoom", &e->zoom, 0.6f, 3}, {"code", &e->code_size, 9, 32}, {"left", &e->left_w, 0, 800}, {"right", &e->right_w, 0, 800}, {"bottom", &e->bottom_h, 0, 900}, {"things", &e->things_h, 0, 2000},
+        {"snap", &e->snap_by, 0.01f, 100}, {"snap_turn", &e->snap_turn, 0.1f, 180},
     };
     for (TextLine l = {0}; text_line(&at, end, &l);) {
         char value[ED_PATH];
@@ -978,6 +981,7 @@ static void load_settings(Editor *e) {
         for (size_t i = 0; i < sizeof NUMBERS / sizeof *NUMBERS; i++)
             if (is_number && text_is(l.key, l.key_bytes, NUMBERS[i].key)) *NUMBERS[i].value = fminf(fmaxf(number, NUMBERS[i].low), NUMBERS[i].high);
         if (text_is(l.key, l.key_bytes, "messages")) e->bottom_open = strcmp(value, "shown") == 0;
+        if (text_is(l.key, l.key_bytes, "snapping")) e->snap = strcmp(value, "no") != 0;
         if (text_is(l.key, l.key_bytes, "maximised")) e->maximised = strcmp(value, "yes") == 0;
         if (text_is(l.key, l.key_bytes, "window")) {
             float w = 0, h = 0;
@@ -993,9 +997,9 @@ static void load_settings(Editor *e) {
 void ed_save_settings(Editor *e) {
     char text[(MAX_RECENT + 2) * (ED_PATH + 16) + 512], path[ED_PATH];
     size_t n = (size_t)snprintf(text, sizeof text,
-                                "# What the QGE editor remembers. It may be deleted.\nzoom = %g\ncode = %g\nleft = %.0f\nright = %.0f\nbottom = %.0f\nthings = %.0f\n"
+                                "# What the QGE editor remembers. It may be deleted.\nzoom = %g\ncode = %g\nleft = %.0f\nright = %.0f\nbottom = %.0f\nthings = %.0f\nsnap = %g\nsnap_turn = %g\nsnapping = %s\n"
                                 "messages = %s\nmaximised = %s\nwindow = %d %d\nprojects = %s\n",
-                                (double)e->zoom, (double)e->code_size, (double)e->left_w, (double)e->right_w, (double)e->bottom_h, (double)e->things_h, e->bottom_open ? "shown" : "hidden",
+                                (double)e->zoom, (double)e->code_size, (double)e->left_w, (double)e->right_w, (double)e->bottom_h, (double)e->things_h, (double)e->snap_by, (double)e->snap_turn, e->snap ? "yes" : "no", e->bottom_open ? "shown" : "hidden",
                                 e->maximised ? "yes" : "no", e->window_w, e->window_h, e->projects_folder);
     for (uint32_t i = 0; i < e->recent_count; i++) n += (size_t)snprintf(text + n, sizeof text - n, "recent = %s\n", e->recent[i]);
     if (ed_join(path, sizeof path, e->settings_folder, "editor.txt", "") && !plat_write_file(path, text, n)) ed_say(e, SAY_BAD, "The settings could not be saved: %s", plat_error());
