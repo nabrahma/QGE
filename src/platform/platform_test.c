@@ -685,6 +685,7 @@ TEST(platform_file_thread_finishes_what_was_asked) {         // after that the m
         }
     }
     plat_file_finish();                                         // nothing to do
+    CHECK(plat_delete(in_folder("large")));                     // the next test begins with an empty folder
     plat_shutdown();
 }
 
