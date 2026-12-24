@@ -12,6 +12,7 @@ function Hero.hurt(me, amount, from, state)
   if me.dash > 0 then return end
   me.hp = me.hp - amount
   me.flash_ticks = 6
+  qge.play("hurt", { vary = 0.2 })
   if me.hp > 0 then return end
   qge.shake(0.4, 30)
   state.best = math.max(state.best, state.score)
@@ -36,6 +37,7 @@ function Hero.on_tick(me, state, input)
   end
   if input:pressed("attack") and me.busy == 0 then
     me.busy = 14
+    qge.play("swing", { vary = 0.5, volume = 0.7 })
     me:look_at(input.aim_x, input.aim_z)
     local found = qge.hit(me, { distance = 2.2, width = 130 })
     for _, other in ipairs(found) do
@@ -48,6 +50,7 @@ function Hero.on_tick(me, state, input)
   end
   if input:pressed("special") then
     local dx, dz = qge.direction(me.turn)
+    qge.play("shot", { pitch = 1.2, vary = 0.3 })
     qge.spawn("arrow", me.x + dx, me.z + dz, { turn = me.turn, vx = dx * 18, vz = dz * 18, team = me.team, from = me })
   end
 end

@@ -134,7 +134,7 @@ void         session_set_clips(Session *s, const char *text, size_t bytes);
 // ---- sounds ----
 // What a project can play: the .wav and .ogg files of <project>/assets/sounds, which `qge cook` turned into <project>/.qge/cooked/sounds,
 // and the engine's own in assets/sounds next to the program. A file of the project goes before one of the engine with the same name.
-// One sound has five minutes at most, all together SOUND_MINUTES, and there are 256.
+// One sound has ten minutes at most, as in the cook tool, all together SOUND_MINUTES, and there are 256.
 enum { SOUND_MINUTES = 20, SOUND_NAMES_BYTES = MAX_SOUNDS * ASSET_NAME + 1 };
 // Their names, one per line, sorted. Returns how many. log, or NULL: hears what is left out and why, and what is not cooked yet.
 uint32_t     sounds_names(const char *project, char names[SOUND_NAMES_BYTES], void (*log)(const char *text));

@@ -244,6 +244,44 @@ TEST(session_room_undoes_a_failed_tick) {
     free_session(s);
 }
 
+TEST(session_room_sounds_have_a_place) {
+    static const char LEFT_AND_RIGHT[] = "qge scene 1\n[scene]\ncamera_distance = 18\ncamera_angle = 30\n";
+    Session *s = new_session();
+    SimRules rules = session_rules(s);
+    const InputFrame in = {0};
+    AudioPlay p[SOUND_QUEUE];
+    CHECK(session_set_scene(s, "one", LEFT_AND_RIGHT, strlen(LEFT_AND_RIGHT)));
+    CHECK(one_script(s, GAME("", "for i, x in ipairs { 0, 4, -4, 100, 400 } do qge.play('s' .. i, { x = x, z = 0, volume = 0.5, pitch = 0.75, vary = 0.2 }) end qge.play('s6', { x = 0, z = 12 }) qge.play('s7')")) && session_start(s, 1) && rules.step(s, &in));
+    CHECK_EQ(session_take_plays(s, p, SOUND_QUEUE), 7);
+    CHECK(p[0].name == hash_name("s1") && p[0].side == 0 && p[0].volume == 0.5f && p[0].pitch == 0.75f && p[0].vary == 0.2f);
+    CHECK(p[1].side > 0.3f && p[1].side < 0.6f && p[2].side == -p[1].side && p[1].volume < 0.5f && p[1].volume > 0.4f && p[2].volume == p[1].volume);
+    CHECK(p[3].side == 0.8f && p[3].volume < 0.02f && p[4].volume == 0);
+    CHECK(p[5].side == 0 && p[5].volume == 0.5f && p[6].side == 0 && p[6].volume == 1);
+    CHECK_EQ(session_take_plays(s, p, SOUND_QUEUE), 0);
+
+    // The camera is turned by a quarter: what was in front of it is at its side now.
+    CHECK(one_script(s, GAME("", "qge.room().camera_turn = 90 qge.play('a', { x = 0, z = -4 }) qge.play('b', { x = 4, z = 0 })")) && rules.step(s, &in));
+    CHECK(session_take_plays(s, p, SOUND_QUEUE) == 2 && p[0].side > 0.3f && p[1].side < 1e-4f && p[1].side > -1e-4f);
+
+    // Twice in one tick is heard once, as the louder one. In the next tick it is heard again. More than fit are not heard.
+    CHECK(one_script(s, GAME("", "qge.play('a', { volume = 0.5 }) qge.play('a', { volume = 0.75, pitch = 2 }) qge.play('b') qge.play('a')  qge.play('a', { volume = 0.1 }) if state.many then for i = 1, 99 do qge.play('n' .. i) end end state.many = true")));
+    CHECK(rules.step(s, &in));
+    CHECK(session_take_plays(s, p, SOUND_QUEUE) == 2 && p[0].name == hash_name("a") && p[0].volume == 1 && p[0].pitch == 1 && p[1].name == hash_name("b"));
+    CHECK(one_script(s, GAME("", "qge.play('a')")) && rules.step(s, &in) && rules.step(s, &in));
+    CHECK_EQ(session_take_plays(s, p, SOUND_QUEUE), 2);
+    CHECK(one_script(s, GAME("", "for i = 1, 99 do qge.play('n' .. i) end")) && rules.step(s, &in));
+    CHECK(session_take_plays(s, p, SOUND_QUEUE) == SOUND_QUEUE && p[SOUND_QUEUE - 1].name == hash_name("n32"));
+
+    // A tick that fails takes back its sounds, and the music it wanted.
+    CHECK(one_script(s, GAME("", "qge.play('a') state.k = (state.k or 0) + 1 if state.k == 2 then qge.music('b') qge.play('b') error('x') end qge.music('a', { volume = 0.5 })")) && rules.step(s, &in));
+    const uint64_t before = sim_hash(&rules);
+    float volume;
+    uint32_t fade;
+    CHECK(!rules.step(s, &in) && sim_hash(&rules) == before && strcmp(session_music(s, &volume, &fade), "a") == 0 && volume == 0.5f);
+    CHECK(session_take_plays(s, p, SOUND_QUEUE) == 1 && p[0].name == hash_name("a"));
+    free_session(s);
+}
+
 // Those of the old room end with it, those that on_spawn makes in the new one are there.
 TEST(session_room_sparks_end_with_the_room) {
     Session *s = new_session();

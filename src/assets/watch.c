@@ -35,6 +35,7 @@ struct Watcher {
     bool       have_read, have_after;
     const uint8_t *content;
     size_t     content_bytes;
+    int32_t    refused;              // the last file for which there was no room, -1 = none
 };
 
 Watcher *watcher_create(Arena *a, uint32_t max_files) {
@@ -47,7 +48,7 @@ Watcher *watcher_create(Arena *a, uint32_t max_files) {
         arena_pop_to(a, start);
         return NULL;
     }
-    *w = (Watcher){.arena = a, .files = files, .queue = queue, .cap = max_files, .buffer = buffer, .buffer_bytes = FIRST_BUFFER};
+    *w = (Watcher){.arena = a, .files = files, .queue = queue, .cap = max_files, .buffer = buffer, .buffer_bytes = FIRST_BUFFER, .refused = -1};
     for (int i = 0; i < STATS_AT_ONCE; i++) w->stats[i].request = -1;
     return w;
 }
@@ -140,7 +141,9 @@ static bool go_on_reading(Watcher *w) {
         w->hint = plat_file_poll(w->stat_request);
         if (w->hint.state == FILE_PENDING) return false;
         w->stat_request = -1;
-        if (w->hint.state != FILE_DONE || !make_room(w, (size_t)w->hint.bytes + 1)) {   // the next sweep tries again
+        const bool there = w->hint.state == FILE_DONE;
+        if (!there || !make_room(w, (size_t)w->hint.bytes + 1)) {                       // the next sweep tries again
+            if (there) w->refused = (int32_t)w->file;
             f->bytes = -1;
             w->reading = false;
             return false;
@@ -190,6 +193,8 @@ uint32_t watcher_poll(Watcher *w, uint64_t now_ns, int32_t *changed, uint32_t ca
     w->content_bytes = (size_t)w->hint.bytes;
     return 1;
 }
+
+int32_t watcher_refused(const Watcher *w) { return w->refused; }
 
 const void *watcher_content(const Watcher *w, size_t *bytes) {
     if (bytes) *bytes = w->content ? w->content_bytes : 0;

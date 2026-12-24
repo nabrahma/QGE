@@ -42,4 +42,5 @@ int32_t     watcher_add_loaded(Watcher *w, const char *path, const void *content
 // Call it once per frame. It never blocks, looks at every file each 100 ms, and returns at most one changed file per call.
 uint32_t    watcher_poll(Watcher *w, uint64_t now_ns, int32_t *changed, uint32_t cap);
 const void *watcher_content(const Watcher *w, size_t *bytes);   // the new content of the file just returned, until the next poll
+int32_t     watcher_refused(const Watcher *w);             // the last file that changed and is too large for its memory: nobody will see it. -1 = none
 #endif

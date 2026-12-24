@@ -3,10 +3,11 @@
 // platform.h, and no rule hears of it.
 #include "desk/session.h"
 #include "assets/assets.h"
+#include <assert.h>
 #include <string.h>
 
 enum { SOUND_PATH = 1024, LIST_BYTES = 64 * 1024, SAID = 64, WATCHED = 2 * MAX_SOUNDS };
-enum { SECOND_BYTES = AUDIO_HZ * 2, LONGEST_MINUTES = 5, HEAD_BYTES = 64 };                   // HEAD_BYTES: more than the front of a blob takes
+enum { SECOND_BYTES = AUDIO_HZ * 2, LONGEST_MINUTES = 10, HEAD_BYTES = 64 };                   // HEAD_BYTES: more than the front of a blob takes
 enum { SPARE = 12 * 1024 * 1024 };               // so that a loop of a minute can still come, or grow, while the game runs: twice 5.5 MB
 static const uint64_t LIST_EVERY_NS = 500000000;
 static const char ENDING[] = ".blob";
@@ -98,7 +99,7 @@ static void look_into(Survey *s, const char *project, bool own) {
         uint32_t same = 0;
         while (same < s->count && s->found[same].key != f.key) same++;
         const size_t before = same < s->count ? s->found[same].bytes : 0;
-        if (f.bytes > (size_t)LONGEST_MINUTES * 60 * SECOND_BYTES + HEAD_BYTES) SAY(s->log, "the sound '", f.name, "' is longer than five minutes, and it is left out");
+        if (f.bytes > (size_t)LONGEST_MINUTES * 60 * SECOND_BYTES + HEAD_BYTES) SAY(s->log, "the sound '", f.name, "' is longer than ten minutes, and it is left out");
         else if (s->total - before + f.bytes > (size_t)SOUND_MINUTES * 60 * SECOND_BYTES) SAY(s->log, "all sounds together are longer than 20 minutes, and '", f.name, "' is left out");
         else if (same < s->count && strcmp(s->found[same].name, f.name) != 0) SAY(s->log, "the sounds '", f.name, "' and '", s->found[same].name, "' cannot be told apart. Give one of them another name");
         else if (same == MAX_SOUNDS) SAY(s->log, "there are more than 256 sounds, and '", f.name, "' is left out");
@@ -163,15 +164,16 @@ size_t sounds_bytes(const char *project) {
     return sizeof(SoundBank) + pool_bytes(&s) + watch_bytes(&s) + 1024;
 }
 
-// The first gap that is large enough, or SIZE_MAX.
+// The first gap that is large enough, or SIZE_MAX. Only while no change is on its way: then every byte in use belongs to an entry.
 static size_t find_room(const SoundBank *b, size_t bytes) {
+    assert(!b->change.on);
     size_t at = 0;
     for (bool moved = true; moved;) {
         moved = false;
-        for (uint32_t i = 0; i <= b->count; i++) {
-            const size_t from = i < b->count ? b->entries[i].at : b->change.at, size = i < b->count ? b->entries[i].bytes : b->change.on ? b->change.bytes : 0;
-            if (!size || from >= at + bytes || from + in_pool(size) <= at) continue;
-            at = from + in_pool(size);
+        for (uint32_t i = 0; i < b->count; i++) {
+            const Entry *e = &b->entries[i];
+            if (!e->bytes || e->at >= at + bytes || e->at + in_pool(e->bytes) <= at) continue;
+            at = e->at + in_pool(e->bytes);
             moved = true;
         }
     }
@@ -196,6 +198,10 @@ static bool first_time(SoundBank *b, const char *what, const char *name) {
     return true;
 }
 
+static void no_room(SoundBank *b, const char *name) {
+    if (first_time(b, "room", name)) SAY(b->log, "there is no room for the new '", name, "' while the game runs. Start it again, and no sound may be longer than ten minutes");
+}
+
 // A new file for the pool, there already or still in `from`. The samples go to the mixer now, or wait in b->change.
 static void take(SoundBank *b, uint32_t entry, const void *blob, size_t bytes, bool own) {
     Entry *e = &b->entries[entry];
@@ -207,7 +213,7 @@ static void take(SoundBank *b, uint32_t entry, const void *blob, size_t bytes, b
     const bool there = (const uint8_t *)blob >= b->pool && (const uint8_t *)blob < b->pool + b->pool_bytes;
     const size_t at = there ? (size_t)((const uint8_t *)blob - b->pool) : find_room(b, bytes);
     if (at == SIZE_MAX || bytes > (size_t)LONGEST_MINUTES * 60 * SECOND_BYTES + HEAD_BYTES) {
-        if (first_time(b, "room", e->name)) SAY(b->log, "there is no room for the new '", e->name, "' while the game runs. Start it again, and no sound may be longer than five minutes");
+        no_room(b, e->name);
         return;
     }
     if (!there) memcpy(b->pool + at, blob, bytes);
@@ -321,6 +327,8 @@ void sounds_update(SoundBank *b) {
         const void *blob = watcher_content(b->watcher, &bytes);
         take(b, b->watched[changed].entry, blob, bytes, b->watched[changed].own);
     }
+    const int32_t refused = watcher_refused(b->watcher);
+    if (refused >= 0) no_room(b, b->entries[b->watched[refused].entry].name);
     if (b->list_request >= 0) {
         const FileState state = plat_file_poll(b->list_request).state;
         if (state == FILE_PENDING) return;
