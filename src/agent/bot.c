@@ -43,18 +43,28 @@ static bool no_text(void *ctx, int32_t id, const char *field, const char *text) 
 static void no_play(void *ctx, const char *sound) { (void)ctx; (void)sound; }
 
 static bool bot_stopped(Walk *w) {
-    const char *text = script_error(w->bot), *place = strstr(text, ".lua:");
+    char text[4096];
+    snprintf(text, sizeof text, "%s", script_error(w->bot));
+    char *ours = strstr(text, "\n  at main.lua:");         // the lines of MAIN, which would be taken for those of the game
+    if (ours) *ours = 0;
+    const char *place = strstr(text, ".lua:");
     int first = (int)strcspn(text, "\n");
     if (place && place < text + first) say_game_error(text);
     else mistake("%s: %.*s", w->name, first, text);        // said by MAIN, whose lines nobody knows
     return false;
 }
 
+void bot_close(Walk *w) {
+    if (w->bot) script_destroy(w->bot);
+    w->bot = NULL;
+}
+
 bool bot_open(Walk *w, const char *file, const char *text, size_t bytes) {
     static const ScriptHost HOST = {.add_paper = no_paper, .slide_paper = no_slide, .remove_paper = no_remove, .set_text = no_text, .play = no_play, .log = bot_log, .why = bot_why};
     size_t n = strlen(file), folder = strlen(w->o->folder) + 1;
     if (n < 5 || strcmp(file + n - 4, ".lua") != 0) { mistake("%s: a bot is a .lua file", file); return false; }
-    const char *name = strncmp(file, w->o->folder, folder - 1) == 0 && file[folder - 1] == '/' ? file + folder : path_name(file);
+    const bool below = strcmp(w->o->folder, ".") == 0 && file[0] != '/' && file[0] != '.' && !strchr(file, ':');           // tests/bot.lua, seen from inside of the game
+    const char *name = below ? file : strncmp(file, w->o->folder, folder - 1) == 0 && file[folder - 1] == '/' ? file + folder : path_name(file);
     if (strlen(name) > SCRIPT_NAME_MAX) name = path_name(file);
     if (strlen(name) > SCRIPT_NAME_MAX || strcmp(name, "main.lua") == 0) { mistake("%s: a bot needs another name", file); return false; }
     snprintf(B.module, sizeof B.module, "%.*s", (int)(strlen(name) - 4), name);

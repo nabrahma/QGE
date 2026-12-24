@@ -122,11 +122,13 @@ static void name_add(NameList *l, const char *name) {
 static uint32_t check_tests(Walk *w) {
     char names[16 * 1024];
     uint32_t count = 0;
-    if (plat_list_files(path_join(w->o->folder, "/tests", "").text, ".play", names, sizeof names) < 0) return 0;
+    if (walk_tests(w->o, names, sizeof names) <= 0) return 0;
     size_t start = w->arena.pos;
     for (char *at = names, *end; (end = strchr(at, '\n')) != NULL; at = end + 1, count++) {
         *end = 0;
-        walk_hands(w, path_join("tests/", at, "").text, NULL);
+        if (!w->loaded && strcmp(at + strlen(at) - 4, ".lua") == 0) continue;            // a bot needs the files of the game, and what is wrong in those was said
+        walk_test(w, at);
+        bot_close(w);
         arena_pop_to(&w->arena, start);
     }
     walk_hands(w, NULL, NULL);

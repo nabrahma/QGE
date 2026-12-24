@@ -31,6 +31,7 @@ void say_game_error(const char *text) {
         {"arithmetic on a nil value (field", NIL},
         {"compare number with nil", NIL},
         {"compare nil with number", NIL},
+        {"index a nil value\n", "Something is not there: qge.find and qge.nearest give nil when there is nobody"},
         {"(field 'random')", "Use qge.random(n)"},
         {"main.lua must return a table", "Its last line is `return game`"},
         {"main.lua: function", "A game needs new_state, on_start, on_tick, on_stamp and on_draw, also when they do nothing"},
@@ -39,7 +40,7 @@ void say_game_error(const char *text) {
     if (!end) end = text + strlen(text);
     for (size_t i = 0; i < sizeof REPAIRS / sizeof *REPAIRS && !advice; i++) {
         const char *found = strstr(text, REPAIRS[i].part);
-        if (found && found < end) advice = REPAIRS[i].advice;
+        if (found && found < end) advice = REPAIRS[i].advice;    // a part that ends with \n: nothing more is known about it
     }
     if (advice == NIL && W.app.session && session_has_room(W.app.session)) advice = NIL_IN_ROOM;
     char trace[1024] = "", where[256] = "";
@@ -69,7 +70,7 @@ static bool stopped(Walk *w) {
 
 // ---- opening ----
 void walk_close(Walk *w) {
-    if (w->bot) script_destroy(w->bot);
+    bot_close(w);
     text_init(&w->arena, "", 0);                           // refused, which makes it forget the font in the block that app_close gives back
     app_close(&w->app);
     free(w->block);
@@ -127,11 +128,12 @@ static int64_t read_input(Walk *w, const char *file, char *to, size_t cap) {
 }
 
 static bool fits_game(const Walk *w, const InputLine *l, char *why) {
-    if (!l->room || session_has_room(w->app.session)) return true;
+    if (!l->room || !w->loaded || session_has_room(w->app.session)) return true;
     snprintf(why, WHY_BYTES, "this game has no room to walk in. On a desk there is mouse, click, drag, button, wheel and key");
     return false;
 }
 
+static int shown_words(const InputLine *l) { return l->words_bytes < 60 ? (int)l->words_bytes : 60; }
 static bool read_script(Walk *w, const char *text, size_t bytes) {
     InputReader r = {.at = text, .end = text + bytes};
     InputLine line;
@@ -149,7 +151,7 @@ static bool read_script(Walk *w, const char *text, size_t bytes) {
     hand_start(&w->hand);                                  // once without the game: a hand cannot do two things at the same time
     for (uint32_t tick = 1, i = 0; tick <= w->last; tick++) {
         while (i < w->line_count && w->lines[i].tick <= tick) {
-            if (!fits_game(w, &w->lines[i], why) || !hand_do(&w->hand, &w->lines[i], tick, why)) mistake("%s:%u: %s", w->name, w->lines[i].line, why);
+            if (!fits_game(w, &w->lines[i], why) || !hand_do(&w->hand, &w->lines[i], tick, why)) mistake("%s:%u: %.*s: %s", w->name, w->lines[i].line, shown_words(&w->lines[i]), w->lines[i].words, why);
             i++;
         }
         hand_frame(&w->hand, NULL, tick);
@@ -185,6 +187,21 @@ bool walk_hands(Walk *w, const char *input, const char *bot) {
     return read_script(w, text, (size_t)n);
 }
 
+int64_t walk_tests(const Options *o, char *names, size_t cap) {
+    const Path folder = path_join(o->folder, "/tests", "");
+    names[0] = 0;
+    if (plat_list_files(folder.text, ".play", names, cap) < 0) names[0] = 0;
+    const size_t scripts = strlen(names);
+    if (plat_list_files(folder.text, ".lua", names + scripts, cap - scripts) < 0) names[scripts] = 0;
+    return (int64_t)strlen(names);
+}
+bool walk_test(Walk *w, const char *name) {
+    const Path file = path_join("tests/", name, "");
+    const size_t n = strlen(name);
+    const bool bot = n > 4 && strcmp(name + n - 4, ".lua") == 0;
+    return walk_hands(w, bot ? NULL : file.text, bot ? file.text : NULL);
+}
+
 bool walk_to(Walk *w, uint32_t tick) {
     if (tick == NOT_GIVEN) {
         if (w->hands == HANDS_NOBODY) w->last = 60;
@@ -209,7 +226,7 @@ static bool take_lines(Walk *w, uint32_t tick) {
     for (; w->next_line < w->line_count && w->lines[w->next_line].tick <= tick; w->next_line++) {
         const InputLine *l = &w->lines[w->next_line];
         if (tick == 0 || (fits_game(w, l, why) && hand_do(&w->hand, l, tick, why))) continue;
-        mistake("%s: tick %u: %s", w->name, tick, why);        // only a bot comes here, a script was tried before
+        mistake("%s: in tick %u it said \"%.*s\": %s", w->name, tick, shown_words(l), l->words, why);        // only a bot comes here, a script was tried before
         return false;
     }
     return true;

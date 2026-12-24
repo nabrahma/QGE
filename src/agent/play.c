@@ -45,11 +45,12 @@ static bool write_replay(Walk *w, char *shown, size_t cap) {
 }
 
 // One script, bot or replay. `line` says how it went.
-static bool play_one(Walk *w, const char *input, const char *bot, char *line, size_t cap) {
+static bool play_one(Walk *w, const char *test, char *line, size_t cap) {              // test: a file in tests/; NULL: what the options say
     uint32_t before = mistakes();
     char replay[AGENT_PATH + 16] = "", why[WHY_BYTES];
     line[0] = 0;
-    if (!walk_hands(w, input, bot)) { snprintf(line, cap, "%s: nothing was played", w->name[0] ? w->name : input ? input : bot); return false; }
+    const char *wanted = test ? test : w->o->input ? w->o->input : w->o->bot;
+    if (!(test ? walk_test(w, test) : walk_hands(w, w->o->input, w->o->bot))) { snprintf(line, cap, "%s: nothing was played", w->name[0] ? w->name : wanted); return false; }
     if (w->o->ticks != NOT_GIVEN) {
         if (w->hands == HANDS_SCRIPT && w->o->ticks < w->last) {
             mistake("--ticks %u ends before the script, which has something to do until tick %u", w->o->ticks, w->last);
@@ -88,15 +89,15 @@ int play_command(const Options *o) {
     char names[16 * 1024], line[2 * AGENT_PATH];
     bool all = !o->input && !o->bot && o->ticks == NOT_GIVEN;
     if (o->input && o->bot) return wrong_use("either --input or --bot, not both");
-    if (all && plat_list_files(path_join(o->folder, "/tests", "").text, ".play", names, sizeof names) <= 0)
-        return wrong_use("%s/tests has no .play files. Say what to play: --input <file>, --bot <file.lua>, or --ticks <n> without touching anything", o->folder);
+    if (all && walk_tests(o, names, sizeof names) <= 0)
+        return wrong_use("%s/tests has no .play and no .lua files. Say what to play: --input <file>, --bot <file.lua>, or --ticks <n> without touching anything", o->folder);
     if (all && o->out) return wrong_use("--out needs --input, --bot or --ticks");
     Walk *w = walk_open(o, FOR_PLAY);
     if (!w) return end_fail("the game does not load");
     if (!walk_graphics(w, false)) { walk_close(w); return end_fail("the game does not start"); }
     gpu_seal();
     if (!all) {
-        bool ok = play_one(w, o->input, o->bot, line, sizeof line);
+        bool ok = play_one(w, NULL, line, sizeof line);
         walk_close(w);
         return ok ? end_ok("%s", line) : end_fail("%s", line);
     }
@@ -104,15 +105,16 @@ int play_command(const Options *o) {
     size_t mark = w->arena.pos;
     for (char *at = names, *end; (end = strchr(at, '\n')) != NULL; at = end + 1, count++) {
         *end = 0;
+        bot_close(w);
         arena_pop_to(&w->arena, mark);
         w->writer.buf = NULL;
         if (count) session_load_scripts(w->app.session, w->app.scripts, w->app.script_count);        // no test sees what another one left behind
         w->running = false;
-        bool ok = play_one(w, path_join("tests/", at, "").text, NULL, line, sizeof line);
+        bool ok = play_one(w, at, line, sizeof line);
         say("%s %s", ok ? "passed" : "FAILED", line);
         failed += !ok;
     }
     walk_close(w);
-    if (failed) return end_fail("%u of %u script%s did not pass", failed, count, count == 1 ? "" : "s");
-    return end_ok("%u script%s", count, count == 1 ? "" : "s");
+    if (failed) return end_fail("%u of %u test%s did not pass", failed, count, count == 1 ? "" : "s");
+    return end_ok("%u test%s", count, count == 1 ? "" : "s");
 }

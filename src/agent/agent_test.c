@@ -289,7 +289,7 @@ TEST(agent_expects) {
                "4 click 500 600 right\n5 expect state.signed == 7\n5 expect desk.papers[1].stamps[1].art == \"connect\"\n6 click 960 10\n7 expect state.x > 959.5\n");
     CHECK_EQ(qge("play @"), 0);
     CHECK(says("passed @/tests/right.play: 7 ticks, 21 expectations, hash "));
-    CHECK(says("OK 1 script\n"));
+    CHECK(says("OK 1 test\n"));
 
     write_file("tests/wrong.play",
                "1 expect state.ticks == 2\n1 expect state.tick == 1\n1 expect state.name == 3\n1 expect state.name ~= \"Ada\"\n1 expect count state.name == 3\n1 expect state.deep == 3\n"
@@ -308,14 +308,14 @@ TEST(agent_expects) {
                "FAIL @/tests/wrong.play: 12 of 12 expectations were wrong, replay @/.qge/replays/wrong.replay\n"));
     CHECK_EQ(qge("play @"), 1);
     CHECK(says("passed @/tests/right.play: 7 ticks, 21"));  // the first is not harmed by the second
-    CHECK(says("FAIL 1 of 2 scripts did not pass\n"));
+    CHECK(says("FAIL 1 of 2 tests did not pass\n"));
 
     write_file("tests/wrong.play", "5 click 1 1\n6 click 2 2\n8 klick 1 1\n");
     CHECK_EQ(qge("play @ --input tests/wrong.play"), 1);
     CHECK(says_only("ERROR @/tests/wrong.play:3: \"klick\" is unknown. Did you mean click?\nFAIL @/tests/wrong.play: nothing was played\n"));
     write_file("tests/wrong.play", "5 click 1 1\n6 click 2 2\n");
     CHECK_EQ(qge("play @ --input tests/wrong.play"), 1);
-    CHECK(says_only("ERROR @/tests/wrong.play:2: the left button is still down from the tick before. Leave one tick between\nFAIL @/tests/wrong.play: nothing was played\n"));
+    CHECK(says_only("ERROR @/tests/wrong.play:2: click 2 2: the left button is still down from the tick before. Leave one tick between\nFAIL @/tests/wrong.play: nothing was played\n"));
     CHECK_EQ(qge("play @ --input nowhere.play"), 1);
     CHECK(says_only("ERROR nowhere.play: there is no such file, neither here nor in @\nFAIL nowhere.play: nothing was played\n"));
     write_file("tests/wrong.play", "# nothing\n");
@@ -447,7 +447,7 @@ TEST(agent_plays_in_a_room) {
                "0 expect count room.imp == 3\n0 expect room.Zoe.power == 100\n1 move 1 0\n1 aim 3 -2\n2 expect state.aim_x > 2.98\n2 expect state.aim_x < 3.02\n2 expect state.aim_z > -2.02\n2 expect state.aim_z < -1.98\n"
                "20 expect room.Zoe.x > 0.99\n20 expect room.Zoe.x < 1.01\n20 expect room.hero[5].z < 2.01\n20 expect state.aim_x < 3.02\n"
                "21 move 0 0\n30 down special\n31 expect state.held == true\n33 press dash\n34 up special\n34 expect state.held == false\n35 expect room.Zoe.power == 70\n35 expect room.Zoe.tint == 0xFFFFFFFF\n"
-               "40 press attack\n40 expect count room.imp == 0\n40 expect room.imp[1].x == nil\n40 expect count room == 1\n");
+               "36 up dash\n37 up dash\n40 press attack\n40 expect count room.imp == 0\n40 expect room.imp[1].x == nil\n40 expect count room == 1\n");
     CHECK_EQ(qge("play @ --input walk.play"), 0);
     CHECK(says("OK @/tests/walk.play: 41 ticks, 17 expectations, hash "));
     test_digest("agent_room", printed_hash());
@@ -469,6 +469,13 @@ TEST(agent_plays_in_a_room) {
                                 "  if zoe:distance(imp) < 1 then return \"move 0 0; press attack\" end\n  local x, z = zoe:way_to(imp)\n  return (\"move %f %f\"):format(x, z)\nend\n");
     CHECK_EQ(qge("play @ --bot bot.lua"), 0);
     unsigned long long hash = printed_hash();
+    write_file("tests/walk.play", "5 press dash\n");
+    CHECK_EQ(qge("play @"), 0);                            // a bot in tests/ is a test
+    CHECK(says("passed @/tests/walk.play: 6 ticks") && says("passed @/tests/bot.lua: ") && says("OK 2 tests\n") && printed_hash() != hash);
+    write_file("hero.lua", "return 5 +\n");
+    CHECK_EQ(qge("check @"), 1);                           // and nothing else is said about a game that does not load
+    CHECK(says_only("ERROR hero.lua:2: unexpected symbol near <eof>\nFAIL 1 mistake in 2 .lua files, 1 scene and 2 tests\n"));
+    write_file("hero.lua", HERO);
     CHECK_EQ(qge("play @ --input .qge/replays/bot.replay"), 0);
     CHECK(printed_hash() == hash);
     write_file("tests/bot.lua", "return function(state, tick) return \"aim 5\" end\n");
@@ -478,7 +485,7 @@ TEST(agent_plays_in_a_room) {
     write_file("main.lua", GAME);                          // a desk has no ground
     write_file("tests/walk.play", "5 press dash\n");
     CHECK_EQ(qge("play @ --input walk.play"), 1);
-    CHECK(says("ERROR @/tests/walk.play:1: this game has no room to walk in. On a desk there is mouse, click, drag, button, wheel and key\n"));
+    CHECK(says("ERROR @/tests/walk.play:1: press dash: this game has no room to walk in. On a desk there is mouse, click, drag, button, wheel and key\n"));
     end();
 }
 
@@ -584,6 +591,7 @@ TEST(agent_finds_names_that_do_not_exist) {
     CHECK(scan_says("qge.add_paper(\"card\", 1, 2) qge.add_paper(\"card\" .. n, 1, 2) qge.add_paper(kind, 1, 2) qge.add_paper(\"crad\", 1, 2)", "ERROR main.lua:1: game.docs has no \"crad\". Did you mean \"card\"? There is card\n"));
     CHECK(scan_says("qge.play \"ring\" qge.play(\"bing\")", "ERROR main.lua:1: there is no sound \"bing\". Did you mean \"ring\"? There is paper, ring, stamp\n"));
     CHECK(scan_says("qge.spawn(\"imp\", 1, 2) qge.things \"hero\" qge.nearest(\"dog\", me)", "ERROR main.lua:1: game.kinds has no \"dog\". There is hero, imp\n"));
+    CHECK(scan_says("me.position = { 1, 2 } if me.position then me.x = 1 end", "WARNING main.lua:1: me.position is only a field of your own. The place is me.x and me.z, and me:move(dx, dz) stops at walls\n"));
     CHECK(scan_says("qge.load_scene \"arena\"", "ERROR main.lua:1: scenes/ has no \"arena\". There is none\n"));
     CHECK(scan_says("function game.on_click(state) end\nfunction game.on_draw(state) end\nfunction game.on_mine(state) end\ngame.on_mine()",
                     "WARNING main.lua:1: nothing calls on_click. A game has on_start, on_tick, on_stamp, on_draw\n"));
@@ -682,7 +690,7 @@ TEST(agent_api_examples_are_true) {
                                  "50 click 750 700 right\n51 expect state.score == 2\n89 expect state.letter == 1\n90 expect state.letter == nil\n");
     CHECK_EQ(qge("play @"), 0);
     write_file("scenes/cellar.scene", "qge scene 1\n[thing]\nname = end\n");
-    CHECK(says("tick 3: score 0, wait 3\n") && says("90 ticks, 7 expectations") && says("OK 1 script\n"));
+    CHECK(says("tick 3: score 0, wait 3\n") && says("90 ticks, 7 expectations") && says("OK 1 test\n"));
     CHECK_EQ(qge("check @"), 0);
     CHECK(says_only("tick 3: score 0, wait 3\nOK 2 .lua files, 1 scene, 1 test written, 60 ticks without input\n"));
 
@@ -827,7 +835,7 @@ TEST(agent_makes_a_new_game) {
     CHECK_EQ(qge("new @/game"), 0);                        // ./check agent makes one from every template
     CHECK(says("AGENTS.md    read this first\n") && says("tests/start.play\n"));
     CHECK_EQ(qge("play @/game"), 0);
-    CHECK(says("OK 1 script\n"));
+    CHECK(says("OK 1 test\n"));
     test_digest("agent_empty_template", printed_hash());
     char program[AGENT_PATH] = "";
     CHECK(plat_read_file(path_join(home, "/game/.qge/program", "").text, program, sizeof program - 1) > 0);

@@ -69,6 +69,8 @@ typedef struct {
     int32_t  x, y, to_x, to_y, amount;                     // canvas units; ticks of a drag, or steps of the wheel
     float    ground[2];                                    // of move and aim: x and z in the room
     bool     room;                                         // this can only be done in a room
+    const char *words;                                     // as they were written, without the tick; points into the text
+    uint32_t words_bytes;
     Expect   expect;                                       // points into the text
 } InputLine;
 typedef struct { const char *at, *end; uint32_t line, tick; } InputReader;                              // start: the text, 0, 0
@@ -97,6 +99,7 @@ typedef struct {
     uint32_t path, value;                                  // where they start in `text`. Tables have a line too
     uint32_t children, thing;                              // thing: the id, when this line is a thing of the room
     bool     table, quiet;                                 // quiet: part of a thing that hardly ever changes, such as its colour
+    bool     scenery;                                      // a thing without a kind: a wall, a floor
 } LookLine;
 typedef struct { char *text; LookLine *lines; uint32_t count; size_t used; bool cut; } Look;
 bool look_open(Look *l, Arena *a);
@@ -158,6 +161,8 @@ enum { SCRATCH_BYTES = 4 * 1024 * 1024 };
 Walk *walk_open(const Options *o, WalkFor purpose);        // NULL: the game does not load, and it is said why
 bool  walk_graphics(Walk *w, bool draw);                   // draw false: everything but the pictures. Before anything is stepped
 bool  walk_hands(Walk *w, const char *input, const char *bot);                         // both NULL: nobody. False: it is said why
+bool  walk_test(Walk *w, const char *name);                // the same for a file in tests/: a .play is a script, a .lua is a bot
+int64_t walk_tests(const Options *o, char *names, size_t cap);                         // all of them, one per line, scripts first. The bytes; 0 or less: none
 bool  walk_to(Walk *w, uint32_t tick);                     // go no farther than this. False when the script is over by then. NOT_GIVEN: to its end, and without one 60 ticks
 bool  walk_run(Walk *w);                                   // from the start to `last`. False: a mistake was found, and it is said
 void  walk_close(Walk *w);
@@ -166,6 +171,7 @@ bool  survives_reload(Walk *w, char why[WHY_BYTES]);       // plays the kept fra
 
 bool  bot_open(Walk *w, const char *file, const char *text, size_t bytes);             // bot.c
 bool  bot_ask(Walk *w, uint32_t tick);                     // fills w->lines
+void  bot_close(Walk *w);                                  // before its memory is used for something else. Also without a bot
 
 bool  play_visit(Walk *w);                                 // after every tick, and once before the first. False ends the walk
 bool  state_visit(Walk *w);
