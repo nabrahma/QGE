@@ -7,7 +7,7 @@
 | Order | Who | Where | State |
 |---|---|---|---|
 | [005 world in Lua](work/005-world-in-lua.md) | engine-programmer | worktree `agent-aa564ecaa70adbaae` | in `main`: kinds, `me`, room and world in the session (0b0099b), actions, sticks and gamepads (6c6d422). Left: long runs, the picture of the room, documents, report. Sends one line per green step; the technical director merges each into `main`. Approved changes to the order: a removed thing stays `gone` after loading, `input.pressed` stays a yes/no that can also be called |
-| [009 commands for agents](work/009-agent-commands.md) | engine-programmer | worktree `agent-abd2d4501aaac34c7` | step 1 is in `main` (5d43e23): `qge new, check, play, shot, state, api, help`. Left: rooms in these commands (`qge check tests/room` still fails, because scenes are not handed over), tests, fuzz targets, `./check agent`, report |
+| [009 commands for agents](work/009-agent-commands.md) | engine-programmer | worktree `agent-abd2d4501aaac34c7` | in `main` (a58ef83): all commands but `export`, rooms, kinds, scenes and input for them, `./check agent`. Left: `shot` of a room (waits for the picture of 005), documents, a game made by the builder, report |
 
 Worktrees are in `.claude/worktrees/`, the technical director's own is `agent-a79394d0990ed5ac5`. GitHub has only `main`; builders do not push. Research for the next steps is done: [combat feel](research/combat-feel.md) for order 010, [agent-made games](research/agent-made-games.md) for [order 009](work/009-agent-commands.md), which is written.
 

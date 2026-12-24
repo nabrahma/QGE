@@ -301,6 +301,15 @@ def bless():
         shutil.copyfile(image, GOLDENS / image.name)
 
 
+def on_battery():
+    """A laptop on battery takes twice as long for the same work."""
+    if not WINDOWS:
+        return False
+    import ctypes
+    status = (ctypes.c_ubyte * 12)()  # SYSTEM_POWER_STATUS: the first byte is 0 without mains power
+    return bool(ctypes.windll.kernel32.GetSystemPowerStatus(status)) and status[0] == 0
+
+
 def fast():
     """Lints, builds, runs the unit tests. Those of src/sim record replays and play them back."""
     start = time.monotonic()
@@ -311,7 +320,10 @@ def fast():
     goldens()
     took = time.monotonic() - start
     if not compiled and took > FAST_LIMIT_S:
-        raise Fail(f"took {took:.1f} s with nothing to compile, the limit is {FAST_LIMIT_S} s")
+        slow = f"took {took:.1f} s with nothing to compile, the limit is {FAST_LIMIT_S} s"
+        if not on_battery():
+            raise Fail(slow)
+        print(f"  {slow}. On battery that says nothing: measure again on mains power")
 
 
 def cook_program():
