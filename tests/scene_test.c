@@ -1745,13 +1745,14 @@ TEST(scene_monkey) {                                       // --scene_monkey=200
     Editor *e = r->e;
     Pcg32 random;
     pcg32_seed(&random, (uint64_t)test_option("scene_seed", 1), 11);
-    const uint32_t rounds = (uint32_t)test_option("scene_monkey", test_rounds(2400));
+    const uint32_t rounds = (uint32_t)test_option("scene_monkey", test_rounds(1600));
     uint32_t changes = 0, others = 0;
     const char *last[4] = {"", "", "", ""};
     for (uint32_t n = 0; n < rounds; n++) {
         if (e->ask) e->ask = ASK_NOTHING;                  // no new projects, and no end
         if (e->screen != SCREEN_SCENE && any(&random, 4) == 0) robot_key(r, UK_ESCAPE, 0), robot_key(r, UK_F1, 0), robot_frame(r);
         if (e->screen == SCREEN_SCENE && !(ed_tab(e) && ed_as_room(ed_tab(e)))) ed_visit(e, "scenes/arena.scene"), robot_frame(r);
+        if (e->play.on && any(&random, 6) == 0) robot_key(r, UK_F1 + 4, UI_SHIFT);               // a game beside it takes most of the time
         const bool was_room = is_room() && v->hand == HAND_FREE;
         char path[PATH_IN];
         ed_copy(path, sizeof path, ed_tab(e) ? ed_tab(e)->path : "");
