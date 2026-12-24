@@ -56,10 +56,10 @@ Every place where one of them guessed, went round in circles or worked around so
 | Desk: the tag of the stamp cannot be changed, stamped papers keep only our words, a paper's place cannot be asked, `on_draw` covers the papers, `input.pressed` against `input:pressed()` | order 013 |
 | Desk and room: no text in the middle, no width of a text | order 016 |
 | `qge shot --sheet` ends where the bot ends | order 013 |
-| `draw_rect` says "use // or math.floor"; with a fraction `//` still gives a float, so the advice fails | better message: `math.floor(x)`, and `//` only between whole numbers |
-| `check` says "this colour cannot be seen" about a colour whose opacity is added in the same line | the check must be sure before it speaks |
-| `qge help play` does not say that a bot may keep its own locals, and which seed it plays with | two lines in the help |
-| A bot cannot say in its own words why it failed; an impossible `expect` was used instead | `fail "text"` in a bot |
-| `qge api Thing` leaves out 19 lines and says so only at the end; `qge api lamp` does not name the limit of 32 lights | say it in the first line; the limit belongs in the note of `lamp` |
-| `me:way_to` walks through other creatures, and the note speaks only of walls | say it in the note; no crowd logic now |
-| Two flat discs at the same height flicker | one line in the guide of a room: keep 5 mm between flat things |
+| `draw_rect` says "use // or math.floor"; with a fraction `//` still gives a float, so the advice fails | better message: `math.floor`. With order 016 |
+| `check` says "this colour cannot be seen" about a colour whose opacity is added in the same line | done: it says nothing when more of a sum follows |
+| `qge help play` does not say that a bot may keep its own locals, and which seed it plays with | done: two lines in the help |
+| A bot cannot say in its own words why it failed; an impossible `expect` was used instead | `error("stuck at the door")` always did this and nobody said so: done, one line in the help |
+| `qge api Thing` leaves out 19 lines and says so only at the end; `qge api lamp` does not name the limit of 32 lights | done: whoever asks for one table gets all of it. The limit comes with order 016 |
+| `me:way_to` walks through other creatures, and the note speaks only of walls | say it in the note, with order 016; no crowd logic now |
+| Two flat discs at the same height flicker | one line in the guide of a room, with order 016: keep 5 mm between flat things |

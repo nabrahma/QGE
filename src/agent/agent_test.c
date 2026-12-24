@@ -380,6 +380,7 @@ TEST(agent_bot_plays) {
         {"return function() return \"klick 5 5\" end\n", "play @ --bot bot.lua", "ERROR @/tests/bot.lua: in tick 1 it said \"klick 5 5\": \"klick\" is unknown. Did you mean click?\nFAIL @/tests/bot.lua: the game stopped in tick 0"},
         {"return function() return 5 end\n", "play @ --bot bot.lua", "ERROR @/tests/bot.lua: a bot returns a text such as \"click 960 540\", or nothing. This one returned a number\n"},
         {"return function() qge.add_paper(\"card\", 1, 1) return \"end\" end\n", "play @ --bot bot.lua", "a bot only looks at state and returns what to do, such as \"click 960 540\""},
+        {"local asked = 0\nreturn function() asked = asked + 1 if asked == 3 then error(\"stuck at the door\") end end\n", "play @ --bot bot.lua", "ERROR tests/bot.lua:2: stuck at the door\n"},
         {"return 5\n", "play @ --bot bot.lua", "ERROR @/tests/bot.lua: a bot file ends with: return function(state, tick) ... end\n"},
         {"return function(state) return state.what.x end\n", "play @ --bot bot.lua", "ERROR tests/bot.lua:1: attempt to index a nil value (field 'what')"},
     };
@@ -671,6 +672,8 @@ TEST(agent_finds_names_that_do_not_exist) {
     CHECK(scan_says("qge.draw_text(\"a\", f(1, 2), 3, 40, 0xFF000000)", "WARNING main.lua:1: 0xFF000000: this colour cannot be seen. Colours are 0xRRGGBBAA, and the last two digits, 00, are how solid it is: write 0xFF0000FF\n"));
     CHECK(scan_says("local c = { gold = 0xFFCC00, big = 0xFFCC00 } qge.draw_rect(1, 2, 3, 4, c.gold)", "WARNING main.lua:1: gold = 0xFFCC00: this colour cannot be seen. Colours are 0xRRGGBBAA, and the last two digits, 00, are how solid it is: write 0xFFCC00FF\n"));
     CHECK(scan_says("qge.draw_rect(1, 2, 3, 4) qge.draw_rect(1, 2, 3, 4, 0x00000000) qge.draw_text(\"a\", 1, 2, 0x100, 0xFF) qge.draw_rect(1, 2, 3, 4, a == 0xFF00 and b)", ""));
+    CHECK(scan_says("local me = { color = 0xE0201000 + f(1), tint = 0xE0201000 | 9 } local c = { red = 0xE0201000 } qge.draw_rect(1, 2, 3, 4, 9 + c.red)", ""));
+    CHECK(scan_says("local me = { color = 0xE0201000, x = 1 }", "WARNING main.lua:1: color = 0xE0201000: this colour cannot be seen. Colours are 0xRRGGBBAA, and the last two digits, 00, are how solid it is: write 0xE02010FF\n"));
 
     CHECK(scan_says("local math = require \"fix\" local a, input = 1, {} math.random(5) input.clicked = 1 if input.clicked then end", ""));
     CHECK(scan_says("local a = math.random(5) local function f(math) end", "ERROR main.lua:1: math.random is not there. Use qge.random(n), which is saved and replayed with the game\n"));
@@ -780,6 +783,8 @@ TEST(agent_api_examples_are_true) {
     }
     CHECK_EQ(qge("api"), 0);
     CHECK(!strstr(printed, "more, use --all"));
+    CHECK_EQ(qge("api Thing"), 0);                         // the longest table, and nothing of it is left out
+    CHECK(says("tint: ") && says("OK Thing\n") && !strstr(printed, "more, use --all"));
     CHECK_EQ(qge("api add_papr"), 1);
     CHECK(says_only("ERROR there is nothing called add_papr. Did you mean add_paper?\nFAIL nothing to show\n"));
     end();

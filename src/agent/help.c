@@ -313,6 +313,7 @@ int api_command(const Options *o) {
         say("Tables, and what is in them: %s", tables);
         return end_ok("%u functions, %u tables. All about one, with an example: qge api add_paper, qge api Game", functions, A.count - functions);
     }
+    print_all();                                           // whoever asks for one table wants all of it
     uint32_t shown = 0;
     Nearest near;
     nearest_start(&near, wanted, strlen(wanted));
@@ -363,7 +364,8 @@ static const struct { const char *command, *text; } PAGES[] = {
              "qge play [folder] --input <file>        one script, or a recording (.replay)\n"
              "qge play [folder] --bot <file.lua>      a program plays\n"
              "qge play [folder] --ticks <n>           nobody plays\n"
-             "  --seed <n>  other random numbers      --out <file.replay>  where the recording goes, .qge/replays/ otherwise\n"
+             "  --seed <n>  other random numbers. It is 1 otherwise, so a test always goes the same way\n"
+             "  --out <file.replay>  where the recording goes, .qge/replays/ otherwise\n"
              "A script (tests/<name>.play) has one thing in each line, with the tick in front. 60 ticks are a second, the first tick is 1.\n"
              "  30 click 960 540             press and let go. `right` at the end for the right button\n"
              "  40 drag 960 540 300 700 20   take, move for 20 ticks, let go\n"
@@ -389,6 +391,7 @@ static const struct { const char *command, *text; } PAGES[] = {
              "  end\n"
              "Several things in one tick: \"mouse 1 1; key 1\". What it expects is looked at after them, at the end of the tick.\n"
              "It is not asked during a drag, nor in the tick after a click or press.\n"
+             "It may keep locals of its own from tick to tick, and error(\"stuck at the door\") makes it fail with your words.\n"
              "In a room it can use qge.find, qge.nearest, qge.things and the rest that only looks. It must say end within 36000 ticks."},
     {"shot", "qge shot [folder]                       a picture of tick 60, 960 x 540\n"
              "  --at <tick>                another tick\n"

@@ -347,6 +347,13 @@ static bool is_clear(const Token *t) {
         if (t->at[i] != '0') return true;
     return false;                                          // 0x00000000 is meant like this
 }
+// 0xFFCC0000 + solid: the rest of the line makes the colour, and nobody knows it before the game runs.
+static bool is_part_of_a_sum(const Token *t) {
+    static const char *const SIGNS[] = {"+", "-", "*", "/", "|", "&", "~", "<<", ">>", "//", "%"};
+    for (size_t i = 0; i < sizeof SIGNS / sizeof *SIGNS; i++)
+        if (is(t + 1, SIGNS[i])) return true;
+    return false;
+}
 // The fifth argument of qge.draw_text or qge.draw_rect, when `t` is the name of this function. False: there is none.
 static bool colour_argument(const Token *t, const Token **first, const Token **last) {
     if (!is(t - 1, ".") || !is(t - 2, "qge") || !is(t + 1, "(") || (!is(t, "draw_text") && !is(t, "draw_rect"))) return false;
@@ -366,7 +373,7 @@ static bool draws_with(const Tokens *all, uint32_t count, const Token *name) {  
     const Token *first, *last;
     for (uint32_t i = 0; i < count; i++)
         for (uint32_t k = 0; k < all[i].count; k++)
-            if (colour_argument(&all[i].t[k], &first, &last) && same(last, name) && (first == last || is(last - 1, "."))) return true;
+            if (colour_argument(&all[i].t[k], &first, &last) && same(last, name) && (first == last || (is(last - 1, ".") && last == first + 2))) return true;
     return false;
 }
 static void look_at_colours(const Tokens *f, const Tokens *all, uint32_t count) {
@@ -374,7 +381,7 @@ static void look_at_colours(const Tokens *f, const Tokens *all, uint32_t count) 
         const Token *t = &f->t[i], *first, *last, *name = NULL;
         if (colour_argument(t, &first, &last) && first == last && is_clear(first)) {
             t = first;
-        } else if (is_clear(t) && is(t - 1, "=")) {
+        } else if (is_clear(t) && is(t - 1, "=") && !is_part_of_a_sum(t)) {
             name = is(t - 2, ">") ? t - 5 : t - 2;         // local GOLD <const> = 0xFFCC00
             if (name->kind != TOKEN_NAME || (!is(name, "color") && !is(name, "tint") && !draws_with(all, count, name))) continue;
         } else {
