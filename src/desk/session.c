@@ -1,6 +1,7 @@
 // The desk and the game's Lua code as one world: stepped, undone, saved and hashed together.
 #include "desk/session.h"
 #include <assert.h>
+#include <math.h>
 #include <string.h>
 
 enum { SAVE_DESK = 0x31534751, SAVE_ROOM = 0x32534751 };   // "QGS1", and "QGS2" for a game with a room
@@ -63,9 +64,10 @@ static void host_log(void *ctx, const char *text) {
     Session *s = ctx;
     if (s->log) s->log(text);
 }
+_Static_assert(DRAW_COMMANDS == 1024 && DRAW_TEXT_BYTES == 8192, "the text below says so");
 static DrawCommand *command(Session *s, int32_t x, int32_t y, uint32_t rgba, uint32_t text_bytes) {   // NULL when it does not fit
     if (s->command_count == DRAW_COMMANDS || text_bytes > DRAW_TEXT_BYTES - s->command_bytes) {
-        if (!s->said_too_much && s->log) s->log("qge: on_draw drew more than 128 things or 8 KiB of text, and the rest is missing");
+        if (!s->said_too_much && s->log) s->log("qge: on_draw drew more than 1024 things or 8 KiB of text, and the rest is missing");
         s->said_too_much = true;
         return NULL;
     }
@@ -90,6 +92,23 @@ static void host_draw_rect(void *ctx, int32_t x, int32_t y, int32_t w, int32_t h
     if (!c) return;
     c->w = w;
     c->h = h;
+}
+// With the camera of the very picture that on_draw belongs to, and with things where that picture shows them: between two ticks.
+static bool host_to_screen(void *ctx, uint32_t id, const float at[3], int32_t place[2]) {
+    enum { FAR_OUT = 100000 };                                     // canvas units; a script may still add to it and draw there
+    const Session *s = ctx;
+    const float w = (float)s->picture.width, h = (float)s->picture.height;
+    float where[3] = {at[0], at[1], at[2]}, px, py;
+    if (id) {
+        const Place p = world_place(&s->world, world_index(&s->world, id), s->picture.alpha);
+        for (int i = 0; i < 3; i++) where[i] += p.at[i];
+    }
+    const Camera3D camera = room_camera(&s->world, s->picture.alpha, (uint32_t)s->picture.width, (uint32_t)s->picture.height);
+    place[0] = place[1] = -FAR_OUT;
+    if (!camera3d_pixel(&camera, where, w, h, &px, &py)) return false;                // behind the eye it has no place
+    const float canvas[2] = {(px - s->picture.view.x) / s->picture.view.scale, (py - s->picture.view.y) / s->picture.view.scale};
+    for (int i = 0; i < 2; i++) place[i] = canvas[i] < -FAR_OUT ? -FAR_OUT : canvas[i] > FAR_OUT ? FAR_OUT : (int32_t)floorf(canvas[i] + 0.5f);
+    return px >= 0 && py >= 0 && px < w && py < h;
 }
 static const char *host_why(void *ctx) { return ((Session *)ctx)->why; }
 static void host_sparks(void *ctx, const ScriptSparks *burst) {
@@ -157,7 +176,7 @@ Session *session_create(void *memory, size_t bytes, uint64_t seed, void (*log)(c
     const ScriptHost host = {
         .ctx = s, .add_paper = host_add_paper, .slide_paper = host_slide_paper, .remove_paper = host_remove_paper,
         .set_text = host_set_text, .play_with = host_play, .has_sound = host_has_sound, .log = host_log, .draw_text = host_draw_text,
-        .draw_rect = host_draw_rect, .why = host_why, .scene = host_scene, .sparks = host_sparks, .clip_seconds = host_clip_seconds,
+        .draw_rect = host_draw_rect, .why = host_why, .scene = host_scene, .sparks = host_sparks, .clip_seconds = host_clip_seconds, .to_screen = host_to_screen,
     };
     s->script = script_create((uint8_t *)memory + script_offset(), SCRIPT_MEMORY, seed, &host);
     s->work = world_work_init((uint8_t *)memory + work_offset(), world_work_bytes());

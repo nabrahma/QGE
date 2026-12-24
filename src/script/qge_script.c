@@ -143,7 +143,7 @@ void check_call(lua_State *L, int given) {
     const Script *s = self(L);
     const char *name = running(L);
     if (!(f->where & s->where)) {
-        if (f->where == IN_DRAW) luaL_error(L, "%s works only in on_draw", name);
+        if ((f->where & IN_ALL) == IN_DRAW) luaL_error(L, "%s works only in on_draw", name);
         if (s->where == IN_DRAW) luaL_error(L, "%s is not allowed in on_draw, which may only draw", name);
         if (f->where & IN_DRAW) luaL_error(L, "%s works only while the game runs", name);
         luaL_error(L, "%s works only in on_start, on_stamp and on_tick", name);

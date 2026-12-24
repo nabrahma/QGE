@@ -15,6 +15,8 @@ typedef struct {
     ScriptPlay    played;                // its name points into Lua, and is not looked at later
     char          played_name[64];
     uint32_t      bursts, clips_asked, plays;
+    uint32_t      seen_id;               // what to_screen was asked for
+    float         seen_at[3];
 } Stage;
 
 static void st_log(void *ctx, const char *text) {
@@ -45,6 +47,13 @@ static void st_sparks(void *ctx, const ScriptSparks *burst) {
     st->burst = *burst;
     st->bursts++;
 }
+static bool st_to_screen(void *ctx, uint32_t id, const float at[3], int32_t place[2]) {
+    Stage *st = ctx;
+    st->seen_id = id;
+    memcpy(st->seen_at, at, sizeof st->seen_at);
+    place[0] = 7, place[1] = -8;
+    return at[1] >= 0;
+}
 static float st_clip(void *ctx, const char *model, const char *clip) {
     ((Stage *)ctx)->clips_asked++;
     return strcmp(model, "imp") == 0 && strcmp(clip, "bite") == 0 ? 0.25f : 0;
@@ -65,7 +74,7 @@ static Stage *stage_new(uint64_t seed) {
     st->work_memory = calloc(1, world_work_bytes() + 16);
     st->work = world_work_init((void *)(((uintptr_t)st->work_memory + 15) & ~(uintptr_t)15), world_work_bytes());
     st->scene = ARENA;
-    const ScriptHost host = {.ctx = st, .play_with = st_play, .has_sound = st_has_sound, .log = st_log, .draw_text = st_text, .draw_rect = st_rect, .scene = st_scene, .sparks = st_sparks, .clip_seconds = st_clip};
+    const ScriptHost host = {.ctx = st, .play_with = st_play, .has_sound = st_has_sound, .log = st_log, .draw_text = st_text, .draw_rect = st_rect, .scene = st_scene, .sparks = st_sparks, .clip_seconds = st_clip, .to_screen = st_to_screen};
     st->s = script_create(st->memory, SCRIPT_MEMORY, seed, &host);
     script_use_room(st->s, &(ScriptRoom){&st->world, st->work, {&st->kinds[0], &st->kinds[1]}});
     return st;
@@ -497,6 +506,7 @@ TEST(script_room_functions) {
         {"qge.play(me)", "qge.play: sound must be a text, got a thing"}, {"qge.music('')", "qge.music: sound is empty. qge.music() without anything lets the music end"}, {"qge.music(5 > 3)", "qge.music: sound must be a text, got a boolean"},
         {"qge.music('calm', { fade = 1.5 })", "qge.music: fade must be a whole number"}, {"qge.music('calm', { fade = -1 })", "qge.music: fade must be from 0 to 3600"}, {"qge.music('calm', { volume = 2 })", "qge.music: volume must be from 0 to 1"},
         {"qge.music('calm', { pitch = 2 })", "qge.music: there is no option 'pitch'"}, {"qge.music('calm', 60)", "qge.music: options must be a table, such as { fade = 60 }, got a number"},
+        {"qge.to_screen(me, 2)", "qge.to_screen works only in on_draw"}, {"qge.to_screen(1, 2, 3)", "qge.to_screen works only in on_draw"},
         {"qge.sin('x')", "qge.sin: degrees must be a number"}, {"qge.cos({})", "qge.cos: degrees must be a number"}, {"qge.turn_to(1)", "qge.turn_to takes 2 arguments, got 1"}, {"qge.turn_to(1, 'x')", "qge.turn_to: dz must be a number"},
         {"qge.direction()", "qge.direction takes 1 argument, got 0"}, {"qge.direction(0 / 0)", "qge.direction: turn must be from"}, {"qge.sqrt(-1)", "qge.sqrt: n must be from 0"}, {"qge.sqrt('4')", "qge.sqrt: n must be a number, got a string"},
     };
@@ -520,11 +530,13 @@ TEST(script_room_functions) {
         const char *name;
         for (uint32_t i = 0; (name = methods ? script_method_name(i) : script_api_name(i)) != NULL; i++) {
             static const char *const desk[] = {"add_paper", "slide_paper", "remove_paper", "set_text", "random", "log", "draw_text", "draw_rect"};
+            static const char LATER[] = "to_screen";               // only in on_draw: below
             bool tested = false, refused = false;
             for (size_t k = 0; !methods && k < sizeof desk / sizeof *desk; k++) tested |= strcmp(name, desk[k]) == 0;
             if (tested) continue;                                  // script_api_limits has them
             snprintf(text, sizeof text, "%s%s", methods ? ":" : "qge.", name);
             for (size_t k = 0; k < sizeof good / sizeof *good; k++) tested |= strstr(good[k], text) != NULL;
+            tested |= !methods && strcmp(name, LATER) == 0;
             for (size_t k = 0; k < sizeof bad / sizeof *bad; k++) refused |= strstr(bad[k].code, text) != NULL;
             if (!tested || !refused) printf("  %s is not tested\n", text);
             CHECK(tested && refused);
@@ -541,6 +553,11 @@ TEST(script_room_functions) {
         {"assert(qge.find('Zoe').x == 0 and #qge.hit(qge.find('Zoe')) == 0 and qge.find('Zoe'):distance(1, 0) == 1 and qge.room().sun_r == 0.5)", NULL},
         {"qge.find('Zoe').x = 1", "hero 1: nothing may change in on_draw. Do it in on_tick"}, {"qge.room().sun_r = 1", "the room: nothing may change in on_draw"}, {"qge.find('Zoe').hp = 1", "nothing may change in on_draw"},
         {"qge.find('Zoe'):move(1, 0)", "me:move is not allowed in on_draw, which may only draw"}, {"qge.spawn('imp', 1, 1)", "qge.spawn is not allowed in on_draw"}, {"qge.find('Zoe').list[1] = 5", "hero 1.list[1] was changed by on_draw"},
+        {"local x, y, seen = qge.to_screen(1, 2, 3) assert(x == 7 and y == -8 and seen == true) x, y, seen = qge.to_screen(1, -2, 3) assert(seen == false and math.type(x) == 'integer')", NULL},
+        {"local a, b = select('#', qge.to_screen(qge.find('Zoe'))), select('#', qge.to_screen(qge.find('Zoe'), 2.5)) assert(a == 3 and b == 3)", NULL},
+        {"qge.to_screen()", "qge.to_screen takes 1 to 3 arguments, got 0"}, {"qge.to_screen(1)", "qge.to_screen: y is missing: give x, y and z, or a thing and how high above it"}, {"qge.to_screen(1, 2)", "qge.to_screen: z is missing: give x, y and z, or a thing"},
+        {"qge.to_screen(nil, 2)", "qge.to_screen: thing must be a thing, got a nil"}, {"qge.to_screen(qge.room())", "thing must be a thing, got a room"}, {"qge.to_screen(qge.find('Zoe'), 'high')", "qge.to_screen: height must be a number, got a string"},
+        {"qge.to_screen(qge.find('Zoe'), 2, 3)", "qge.to_screen: x must be a number, got a thing"}, {"qge.to_screen(1, 2, 0 / 0)", "qge.to_screen: z must be from -1000 to 1000"}, {"qge.to_screen(1, 1e9, 2)", "qge.to_screen: y must be from"},
     };
     for (size_t i = 0; i < sizeof draw / sizeof *draw; i++) {
         snprintf(text, sizeof text, "local g = { scene = 'arena', kinds = { hero = { on_spawn = function(me) me.list = { 1 } end }, imp = {} } } function g.on_draw(state) %s end return g", draw[i].code);
@@ -793,7 +810,7 @@ TEST(script_room_api_matches_contract) {
     char *text = read_whole_file("api/qge.lua"), documented[64][56];
     int count = 0, most = 0, needed = 0, most_too = -1, needed_too = 0, callbacks = 0;
     Stage *st = stage_new(1);
-    bool in_kind = false;
+    bool in_kind = false, draws = false;
     for (char *line = strtok(text, "\n"); line; line = strtok(NULL, "\n")) {
         char name[48], type[32];
         if (strncmp(line, "---@class ", 10) == 0) in_kind = strcmp(line + 10, "Kind") == 0;
@@ -804,6 +821,7 @@ TEST(script_room_api_matches_contract) {
             CHECK(strcmp(type, "string") == 0 || strcmp(type, "integer") == 0 || strcmp(type, "number") == 0 || strcmp(type, "Thing") == 0 || strcmp(type, "Thing?") == 0 || strcmp(type, "table") == 0 || type[0] == '"');
             if (type[0] == '"') CHECK(strstr(line, "\"attack\"|\"special\"|\"dash\"|\"use\"|\"first\"|\"second\"|\"menu\""));
         }
+        draws |= strncmp(line, "---Only inside on_draw.", 23) == 0;
         if (strncmp(line, "---@overload fun(", 17) == 0) {         // the other way to call it
             most_too = needed_too = 0;
             const char *at = strstr(line, "self: Thing, ") ? strstr(line, "self: Thing, ") + 13 : line + 17;
@@ -828,7 +846,6 @@ TEST(script_room_api_matches_contract) {
             const int arguments = k ? needed - 1 : most + 1;
             if (arguments < 0) continue;
             for (int i = 0; i < arguments; i++) strcat(call, i ? ", 1" : "1");
-            const bool draws = strncmp(name, "draw_", 5) == 0;
             snprintf(code, sizeof code, "local g = { scene = 'arena', kinds = { hero = {}, imp = {} } } function g.%s(state) local me = qge.find('Zoe') %s(%s) end return g", draws ? "on_draw" : "on_tick", documented[count], call);
             CHECK(load_text(st, code) && start(st));
             CHECK(!(draws ? script_draw(st->s) : step(st, &IDLE)));
@@ -841,6 +858,7 @@ TEST(script_room_api_matches_contract) {
         count++;
         most = needed = needed_too = 0;
         most_too = -1;
+        draws = false;
     }
     CHECK_EQ(callbacks, 5);
     int in_c = 0;

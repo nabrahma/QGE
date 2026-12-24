@@ -282,6 +282,33 @@ TEST(session_room_sounds_have_a_place) {
     free_session(s);
 }
 
+// Two rectangles for each of a large crowd fit. More than 1024 do not: the first ones are drawn, and the log says it once.
+static uint32_t lines_said;
+static void count_line(const char *text) { lines_said += strstr(text, "on_draw drew more than 1024 things") != NULL; }
+TEST(session_room_draws_so_many_bars) {
+    static DrawList desk, lens;
+    const size_t bytes = 4 * 1024 * 1024;
+    void *memory = malloc(bytes);
+    Arena block = arena_make(memory, bytes);
+    Session *s = session_create(malloc(session_bytes()), session_bytes(), 0, count_line);
+    CHECK(draw_list_init(&desk, &block, 4096, 64, 64) && draw_list_init(&lens, &block, 4096, 64, 64) && session_set_scene(s, "one", ONE, strlen(ONE)));
+    const PlatView view = plat_view(1280, 720);
+    CHECK(one_script(s, GAME("", "") ) && session_start(s, 1));
+    static const char BARS[] = "local g = { scene = 'one', kinds = { imp = {} } } function g.on_start() for i = 1, 400 do qge.spawn('imp', i / 100, 1) end end "
+                               "function g.on_draw() for _, t in ipairs(qge.things('imp')) do local x, y = qge.to_screen(t, 1) qge.draw_rect(x, y, 9, 2, 255) qge.draw_rect(x, y, 5, 2, 0xFF0000FF) end %s end return g";
+    char text[sizeof BARS + 80];
+    snprintf(text, sizeof text, BARS, "");
+    CHECK(one_script(s, text) && session_start(s, 1));
+    session_draw(s, 0.5f, view, 1280, 720, 0, 0, &desk, &lens);
+    CHECK(!*session_error(s) && s->command_count == 802 && lines_said == 0);
+    snprintf(text, sizeof text, BARS, "for i = 1, 300 do qge.draw_rect(1, i, 1, 1, 255) end");
+    CHECK(one_script(s, text));
+    for (int i = 0; i < 3; i++) session_draw(s, 0.5f, view, 1280, 720, 0, 0, &desk, &lens);
+    CHECK(!*session_error(s) && s->command_count == DRAW_COMMANDS && s->commands[DRAW_COMMANDS - 1].y == DRAW_COMMANDS - 802 && lines_said == 1);
+    free_session(s);
+    free(memory);
+}
+
 // Those of the old room end with it, those that on_spawn makes in the new one are there.
 TEST(session_room_sparks_end_with_the_room) {
     Session *s = new_session();

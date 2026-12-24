@@ -537,6 +537,28 @@ static int api_sparks(lua_State *L) {
     return 0;
 }
 
+// Either x, y and z in the room, or a thing and a height over it.
+static int api_to_screen(lua_State *L) {
+    const ScriptHost *host = &self(L)->host;
+    const int count = lua_gettop(L);
+    const bool place = count == 3 || lua_type(L, 1) == LUA_TNUMBER;
+    const uint32_t id = place ? 0 : thing_argument(L, 1, "thing");
+    float at[3] = {0};
+    if (place) {
+        static const char *const NAMES[3] = {"x", "y", "z"};
+        if (count < 3) bad_argument(L, NAMES[count], "is missing: give x, y and z, or a thing and how high above it");
+        for (int i = 0; i < 3; i++) at[i] = (float)number(L, i + 1, NAMES[i], -WORLD_FAR, WORLD_FAR);
+    } else if (count == 2) {
+        at[1] = (float)number(L, 2, "height", -WORLD_FAR, WORLD_FAR);
+    }
+    int32_t on_screen[2] = {0};
+    const bool seen = host->to_screen && host->to_screen(host->ctx, id, at, on_screen);
+    lua_pushinteger(L, on_screen[0]);
+    lua_pushinteger(L, on_screen[1]);
+    lua_pushboolean(L, seen);
+    return 3;
+}
+
 static int api_sin(lua_State *L) {
     float x, z;
     world_direction((float)number(L, 1, "degrees", -1e6, 1e6), &x, &z);
@@ -584,6 +606,7 @@ const ApiFunction ROOM_API[] = {
     {"freeze", api_freeze, 1, 1, IN_RULES | IN_ROOM},
     {"flash", api_flash, 2, 2, IN_RULES | IN_ROOM},
     {"sparks", api_sparks, 1, 1, IN_RULES | IN_ROOM},
+    {"to_screen", api_to_screen, 1, 3, IN_DRAW | IN_ROOM},
     {"sin", api_sin, 1, 1, IN_ALL},
     {"cos", api_cos, 1, 1, IN_ALL},
     {"turn_to", api_turn_to, 2, 2, IN_ALL},

@@ -3,7 +3,7 @@
 #define QGE_DESK_SESSION_H
 #include "desk/room.h"
 
-enum { SOUND_QUEUE = 32, DRAW_COMMANDS = 128, DRAW_TEXT_BYTES = 8192, SESSION_ERROR_BYTES = 512 };
+enum { SOUND_QUEUE = 32, DRAW_COMMANDS = 1024, DRAW_TEXT_BYTES = 8192, SESSION_ERROR_BYTES = 512 };
 
 typedef struct {                        // one qge.draw_text or qge.draw_rect; text is an offset, -1 = a rectangle
     int32_t  x, y, w, h, size, text;
@@ -60,5 +60,6 @@ struct Session {
     char        scene_text[SESSION_SCENE_BYTES];
     ClipTable   clips;
     Sparks      sparks;                 // for the picture only: neither saved nor hashed, and no script can ask for them
+    struct { PlatView view; int width, height; float alpha; } picture;                // the one that session_draw makes now, for host_to_screen
 };
 #endif

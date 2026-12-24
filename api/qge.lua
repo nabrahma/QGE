@@ -151,6 +151,18 @@ function qge.flash(color, ticks) end
 ---@param options table at (a thing) or x, z; y (metres, 1); count (12), speed (4), up (3), turn and width (degrees, all around), size (0.08), seconds (0.4), gravity (10), glow (2), color (0xFFB050FF), cover (0 is light, 1 is something solid like dust)
 function qge.sparks(options) end
 
+---Only inside on_draw. Where a place in the room is in the picture that is being drawn: x and y for qge.draw_rect and qge.draw_text, and whether it can be seen.
+---For a bar over somebody say qge.to_screen(me, 2): me.x is from the last tick, but its picture is already on the way to the next one, and the bar would tremble. 2 is how many metres above it.
+---Behind the camera x and y are far outside, so what is drawn there is not in the way.
+---@overload fun(thing: Thing, height?: number): integer, integer, boolean
+---@param x number
+---@param y number metres above the ground
+---@param z number
+---@return integer x
+---@return integer y
+---@return boolean seen false: outside the window, or behind the camera
+function qge.to_screen(x, y, z) end
+
 ---Exact for quarter turns, and the same on every computer.
 ---@param degrees number
 ---@return number
