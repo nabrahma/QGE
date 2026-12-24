@@ -1,6 +1,6 @@
 # 010: Ember Hall, the sample action game
 
-**Owner:** gameplay-programmer. **Module:** M22, `samples/ember-hall/`. **State:** ordered. **Needs:** 005 and 009 merged. **Next to it:** 011 makes the figures and sounds; until they come, built-in shapes do.
+**Owner:** gameplay-programmer. **Module:** M22, `samples/ember-hall/`. **State:** ordered. **Needs:** 005, 009 and 014 merged. **Next to it:** 011 makes the figures and sounds; until they come, built-in shapes do.
 
 ## Goal
 Somebody opens the sample, presses Play and is still there ten minutes later. A keeper of lamps walks through a burnt hall. Every room is dark and locked; whoever stands in it wakes up. When the last one falls, the big lamp in the middle catches fire, the room turns warm and the doors open. Five rooms, the last one with something large in it. It is small, but the fighting has to feel like a real game: this is where we learn whether QGE can carry one.

@@ -1,6 +1,6 @@
 # 007: The Scene screen
 
-**Owner:** tools-programmer. **Module:** M20, `src/editor`. **State:** ordered. **Needs:** 005 step 2 merged (the function that turns a world into a `List3D`), 001, 002, 003.
+**Owner:** tools-programmer. **Module:** M20, `src/editor`. **State:** being built since 2026-12-24. **Needs:** 001, 002, 003, 005, all merged.
 
 ## Goal
 Somebody who has never written a line opens a project, presses F1, drags a floor, four walls, a hero and three imps into an empty room, sets the light, presses F5 and walks around in it. Everything can be undone, and the file is one that a person would have written.
