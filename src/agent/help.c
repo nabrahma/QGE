@@ -349,7 +349,8 @@ static const struct { const char *command, *text; } PAGES[] = {
     {"new", "qge new <folder> [--template empty]\n"
             "Makes a folder with a small game that runs, a test for it, and AGENTS.md, which says how to go on.\n"
             "The folder may exist when it is empty. Nothing is ever written over.\n"
-            "The templates: empty (one card and a stamp), desk (a whole short game: a telephone exchange with calls, a directory and a report)."},
+            "The templates: empty (one card and a stamp), desk (a whole short game: a telephone exchange with calls, a directory and a report),\n"
+            "room (a fight in two rooms: walk, dash and strike, seen from above)."},
     {"check", "qge check [folder]\n"
               "Reads every file and says each mistake as \"ERROR file:line: what. The repair\", as far as it is known. It looks at\n"
               "  the Lua files: do they load, is every qge function, sound and document there, does all that counts live in `state`\n"

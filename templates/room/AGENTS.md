@@ -1,0 +1,48 @@
+# How to make this game
+
+This folder is a game for QGE, an engine for two kinds of games seen from above: at a desk, like Papers, Please, and in a room, like Hades. This one is in a room. You write Lua 5.5, the program `qge` runs it. No window is needed. This page is enough to begin.
+
+## The program
+Its full path is in `.qge/program`. In bash: `"$(cat .qge/program)" check`. In PowerShell: `& (Get-Content .qge/program) check`. Keep the quotes, for the path can have spaces. Below it is called `qge`. If that file is missing, ask where QGE is.
+
+## The loop
+1. Write a small part of the game. `qge api` lists every function, `qge api spawn` shows one with an example.
+2. `qge check` finds most mistakes and says where and how to repair them. After every change.
+3. `qge play` plays everything in `tests/` and tests what must be true. `qge help play` shows how to write one.
+4. `qge shot --at 90` makes a picture of tick 90, as the player sees it. Look at it: no test sees that something is ugly or covered. `qge shot --sheet 0:600:50` shows many moments in one picture, `--input tests/start.play` lets a script or a bot play until then, `--crop 600,300,480,270` shows a part of it large.
+5. `qge state --at 90` prints what the game remembers, with the names that tests use. `--diff 60` prints only what changed since tick 60.
+
+The last line of every command is `OK ...` or `FAIL ...`. After FAIL, read the lines above it. `qge help <command>` has the rest.
+
+## The files
+- `main.lua` has the rules: the functions that QGE calls. It must end with `return game`.
+- Every kind of thing has a file, with its numbers at the top: `hero.lua`, `imp.lua`, `mark.lua` (the light before a blow), `door.lua`, `torch.lua`, and `part.lua` for what is only to be seen. A new one needs its line in `game.kinds`.
+- `scenes/*.scene` are the rooms: where everything stands, the light, the camera. They are text, `qge help scene` explains it, and a person changes them in the editor.
+- `tests/*.play` are scripts of what a player does, `tests/*.lua` are bots that look at the state and decide. `qge play` plays them all. Keep `start.play` true, and add more.
+- `.qge/` is made by `qge`: pictures, recordings. Do not write there. `project.qge` belongs to the editor.
+
+## How a room works
+- Places are metres: x to the right, z towards the camera, y up. 60 ticks are a second, so a speed of 3 metres per second is `3 / 60` in each tick.
+- In every tick `on_tick` of `main.lua` runs first, then that of each thing, the oldest first, then `on_touch`. `qge api Game` and `qge api Kind` show all functions that QGE calls.
+- What stands in the table of a kind is what each of its things begins with. A scene or `qge.spawn` can say something else for one of them: the big imp in `crypt.scene` is an imp with other numbers. Try that before you write a new kind.
+- Whoever strikes asks `qge.hit` whom it reaches, and calls `other:hurt(1, me, state)`. What a hit does stands in `hurt` of the one who is hit: `freeze`, `shake`, `flash_ticks`, `sparks`, a push. This is what makes it feel good, so change it with care.
+- No enemy strikes without a warning: it spawns a `mark`, and the mark strikes.
+- Look at it from the first day on: `qge shot` shows the room with its light and shadows, `qge state --path room` says where everybody is, in metres. What stands between the camera and the hero hides the hero: make walls at the near side low.
+- A thing looks like one of the built-in shapes, `model = "capsule"`, or like a file of yours: `assets/models/tree.glb` is `model = "tree"`, `assets/images/ghost.png` is `sprite = "ghost"`. `qge check` makes them ready. A bright pink box in a picture is one that is missing.
+
+## Traps
+- Everything that the game must remember is in `state`, or in a thing of the room such as `me.hp`: numbers, texts and tables of them. A `local` that changes at the top of a file is forgotten when the game is loaded, and `qge check` says so.
+- `state` takes fractions, but nothing endless: `1 / 0` is an error.
+- `qge.random(n)` is the only chance. There is no clock: count ticks in `state`. No `print`: use `qge.log`.
+- `on_draw` may read `state` and never change it.
+- `clips.txt` says how long each animation of a model lasts, for the rules. QGE writes it, sorted, and never takes a line away. Keep it in Git and do not correct it by hand: without it every animation counts as half a second.
+- Every thing has a body on the ground, a circle of half a metre, unless it says `shape = "none"`. `scale` makes the body larger, too, and whatever hangs on the thing.
+- A thing that was removed is gone, and to ask it for anything but `gone` is an error. If you keep one in a field, ask `me.mark.gone` first.
+- What stands only in the table of the kind, such as `hp`, is not in `qge state`, and a test cannot expect it before the thing has changed it.
+- There are no sounds of your own yet, only `paper`, `ring` and `stamp`.
+
+## Done means
+- `qge check` and `qge play` say OK, with a test for each rule and one that plays from the start to the end.
+- You looked at pictures of the start, the middle and the end. Every text can be read and nothing covers what the player needs. In a fight one sees at every moment where the hero is, what is dangerous and where to go.
+- Somebody who has never seen the game knows what to do, wins or loses, and can see why.
+- You say what you did not test.
