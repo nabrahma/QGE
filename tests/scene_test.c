@@ -1754,7 +1754,7 @@ static void somebody_writes(Pcg32 *random, uint32_t number) {        // another 
 
 TEST(scene_monkey) {                                       // --scene_monkey=20000 for the whole gate, --scene_seed=2 for another one
     static World fresh, world, new_world;                  // 2 MB each: comparing is faster than hashing
-    if (!open_room("monkey")) return;
+    if (!open_room("monkey in a room")) return;           // tests run side by side, each in a folder of its own
     Editor *e = r->e;
     Pcg32 random;
     pcg32_seed(&random, (uint64_t)test_option("scene_seed", 1), 11);
