@@ -1,0 +1,11 @@
+# The first moments: he runs, dashes and hits before anybody is there, and then they come.
+1 expect count room.husk == 0
+1 expect drawn "W A S D"
+2 move 0 -1
+30 expect room.Keeper.z < 1
+30 move 0 0
+31 expect not drawn "W A S D"
+40 press attack
+40 expect room.Keeper.doing == "hit"
+100 expect count room.husk == 2
+100 expect room.Keeper.hp == 5

@@ -1,0 +1,18 @@
+# A dash ends every hit at once, but for the moment in which the heavy one comes down.
+5 press attack
+7 press dash                                  # while the staff goes back
+7 expect room.Keeper.doing == "dash"
+17 expect room.Keeper.doing == "dash"
+18 expect room.Keeper.doing == "walk"
+20 press dash                                 # too soon after the last one, and too early to be remembered
+29 expect room.Keeper.doing == "walk"
+60 press attack
+68 press dash                                 # while the staff comes round
+68 expect room.Keeper.doing == "dash"
+81 press attack                               # a dash does not end the row
+81 expect room.Keeper.row == 2
+103 press attack
+104 expect room.Keeper.row == 3
+121 press dash                                # the staff is on its way down: ticks 120 to 124
+124 expect room.Keeper.doing == "hit"
+125 expect room.Keeper.doing == "dash"        # and the press was remembered
