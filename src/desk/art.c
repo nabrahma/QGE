@@ -76,12 +76,16 @@ static ArtFile *add_name(RoomArt *art, const char *name, size_t bytes, bool imag
     return f;
 }
 
-void art_missing(RoomArt *art, const char *what, const char *name, const char *model) {
+static bool first_time(RoomArt *art, const char *what, const char *name, const char *model) {        // that this is said
     const uint32_t key = (hash_name(name) * 31 + hash_name(what)) * 31 + hash_name(model);
     for (uint32_t i = 0; i < art->said_count; i++)
-        if (art->said[i] == key) return;
-    if (art->said_count == ART_SAID) return;
+        if (art->said[i] == key) return false;
+    if (art->said_count == ART_SAID) return false;
     art->said[art->said_count++] = key;
+    return true;
+}
+void art_missing(RoomArt *art, const char *what, const char *name, const char *model) {
+    if (!first_time(art, what, name, model)) return;
     if (model[0]) SAY(art, "qge: the model '", model, "' has no ", what, " '", name, "'");
     else SAY(art, "qge: there is no ", what, " '", name, "' in assets/", what, "s, or it was not cooked yet. A pink box stands there");
 }
@@ -135,7 +139,7 @@ static size_t largest_file(const char *folder, char names[ART_NAMES]) {
 }
 
 // The watcher takes twice the size of the first file that is larger than its buffer, so there is room for the largest one
-// after a smaller one, and for paths. A file that comes later and is larger than all this is not seen before the next start.
+// after a smaller one, and for paths. For a file that comes later and is larger than all this there is no room, and the log says so.
 static size_t watch_bytes(size_t largest) { return 4 * (largest > SMALLEST_BUFFER / 2 ? largest : SMALLEST_BUFFER / 2) + 1024 * 1024; }
 size_t room_art_bytes(const char *cooked_folder) {
     static char names[ART_NAMES];
@@ -186,6 +190,11 @@ bool room_art_update(RoomArt *art) {
         size_t bytes;
         const void *blob = watcher_content(art->watcher, &bytes);
         new_art = take(art, (uint32_t)changed, blob, bytes);
+    }
+    const int32_t refused = watcher_refused(art->watcher);
+    if (refused >= 0) {
+        const ArtFile *f = &art->files[refused];
+        if (first_time(art, "room", f->name, FOLDERS[f->image])) SAY(art, "qge: there is no room for the new ", FOLDERS[f->image], "/", f->name, " while the game runs. Start it again");
     }
     if (art->list_request >= 0) {
         const FileState state = plat_file_poll(art->list_request).state;

@@ -214,6 +214,18 @@ TEST(room_art_loads_and_reloads) {
     const uint64_t since = plat_now_ns();
     while (!times("models/hero cannot be used") && plat_now_ns() - since < 5000000000u) room_art_update(art), plat_sleep_ns(2000000);
     CHECK(times("models/hero cannot be used") == 1 && hero->handle == was && draw3d_model_info(was, &after));
+
+    // One that is larger than the memory for changes is not taken, and that is said once. The others still come.
+    const size_t large = 20 * 1024 * 1024;
+    void *zeros = calloc(1, large);
+    CHECK(plat_write_file(FOLDER "art/images/ghost.blob", zeros, large));
+    free(zeros);
+    const uint64_t then = plat_now_ns();
+    while (!times("no room for the new images/ghost while the game runs") && plat_now_ns() - then < 5000000000u) room_art_update(art), plat_sleep_ns(2000000);
+    cook_model(FOLDER "art/models/hero.blob", figure(&IMP_OUTFIT));
+    const uint64_t last = plat_now_ns();
+    for (after.joints = 0; after.joints == 0 && plat_now_ns() - last < 5000000000u; plat_sleep_ns(2000000)) room_art_update(art), draw3d_model_info(was, &after);
+    CHECK(times("no room for the new images/ghost while the game runs") == 1 && after.joints == FIGURE_JOINTS && ghost->h == 64);
     close_art();
 }
 
