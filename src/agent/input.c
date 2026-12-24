@@ -143,6 +143,10 @@ static bool read_expect(Rest *r, Expect *e, char *why) {
 }
 
 bool input_words(const char *at, const char *end, InputLine *out, char why[WHY_BYTES]) {
+    while (at < end && is_gap(*at)) at++;
+    while (end > at && is_gap(end[-1])) end--;
+    out->words = at;
+    out->words_bytes = (uint32_t)(end - at);
     static const struct { const char *word; uint16_t bit; } KEYS[] = {{"1", KEY_CONNECT}, {"connect", KEY_CONNECT}, {"2", KEY_REFUSE}, {"refuse", KEY_REFUSE}, {"space", KEY_LENS}, {"lens", KEY_LENS}};
     static const struct { const char *word; uint16_t bit; } ACTIONS[] = {               // as input:pressed calls them
         {"attack", KEY_ATTACK}, {"special", KEY_SPECIAL}, {"dash", KEY_LENS}, {"use", KEY_USE}, {"first", KEY_CONNECT}, {"second", KEY_REFUSE}, {"menu", KEY_MENU}};
@@ -282,6 +286,8 @@ bool hand_do(Hand *h, const InputLine *l, uint32_t tick, char why[WHY_BYTES]) {
     } else if (l->act == ACT_BUTTON && !(h->buttons & button)) {
         snprintf(why, WHY_BYTES, "the %s button is not down", name);
         return false;
+    } else if (l->act == ACT_KEY && l->room && l->how != HOW_TAP) {
+        // `down use` and `up use` say how it is from now on, like `move` does, so a bot may say them again and again
     } else if (l->act == ACT_KEY && l->how != HOW_UP && (h->keys | h->tapped_keys | h->keys_before) & l->key) {
         snprintf(why, WHY_BYTES, h->keys & l->key ? "it is down already" : "it is still down from the tick before. Leave one tick between");
         return false;

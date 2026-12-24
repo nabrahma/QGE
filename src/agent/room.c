@@ -96,10 +96,11 @@ static void look_at_thing(Look *l, const World *w, uint32_t id) {
     const uint32_t at = (uint32_t)(line - l->lines);
     line->table = true;
     line->thing = id;
+    line->scenery = !world_thing(w, id)->kind[0];
     for (uint32_t k = 0; k < THING_TABLE.count; k++) {
         const Prop *p = &THING_TABLE.props[k];
         const PropValue v = world_get(w, id, k);
-        if (strcmp(p->name, "name") == 0 || strcmp(p->name, "kind") == 0 || strcmp(p->name, "id") == 0) continue;       // its path says that
+        if (strcmp(p->name, "name") == 0 || strcmp(p->name, "id") == 0 || (strcmp(p->name, "kind") == 0 && strchr(name, '['))) continue;       // its path says that
         for (int part = 0; part < (p->kind == PROP_THREE ? 3 : 1); part++) {
             const char *called = part_name(p, part);
             const bool place = strcmp(called, "x") == 0 || strcmp(called, "z") == 0;
@@ -226,7 +227,7 @@ void say_thing(const Look *l, uint32_t at, const char *after) {
 uint32_t say_things(const Look *l, const char *top) {      // top: "", "room" or "room.imp"
     enum { FEW = 3 };                                      // of a crowd, when nobody asked for it
     const bool all = strncmp(top, "room.", 5) == 0;
-    uint32_t shown = 0;
+    uint32_t shown = 0, scenery = 0;
     char kind[96] = "";
     for (uint32_t i = 0; i < l->count; i++) {
         const LookLine *line = &l->lines[i];
@@ -240,6 +241,7 @@ uint32_t say_things(const Look *l, const char *top) {      // top: "", "room" or
         const LookLine *line = &l->lines[i];
         const char *path = l->text + line->path, *open = strchr(path, '[');
         if (!line->thing || !asked_for(path)) continue;
+        if (!*top && line->scenery) { scenery++; continue; }
         const size_t n = open ? (size_t)(open - path) : 0;
         if (!all && n && n < sizeof kind) {
             if (strlen(kind) != n || memcmp(kind, path, n) != 0) { memcpy(kind, path, n); kind[n] = 0; of_kind = 0; }
@@ -248,6 +250,7 @@ uint32_t say_things(const Look *l, const char *top) {      // top: "", "room" or
         say_thing(l, i, "");
         shown++;
     }
+    if (scenery) say("%u thing%s without a kind, such as walls: --path room", scenery, scenery == 1 ? "" : "s");
     return shown;
 }
 

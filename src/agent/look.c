@@ -358,7 +358,7 @@ int state_command(const Options *o) {
         end_fail("nothing was played");
         code = 2;
     } else if (!walk_run(w)) {
-        end_fail("the game stopped in tick %u", w->tick);
+        end_fail("it ended in tick %u", w->tick);
     } else if (o->diff != NOT_GIVEN && o->diff >= w->tick) {
         mistake("--diff %u must be an earlier tick than the last one, which is %u", o->diff, w->tick);
         end_fail("nothing to compare");

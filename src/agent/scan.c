@@ -135,6 +135,11 @@ static void look_at_names(const Tokens *f, const Known *known) {
         {"play", known->sounds, "there is no sound"}, {"add_paper", known->docs, "game.docs has no"}, {"load_scene", known->scenes, "scenes/ has no"},
         {"spawn", known->kinds, "game.kinds has no"}, {"things", known->kinds, "game.kinds has no"}, {"nearest", known->kinds, "game.kinds has no"},
     };
+    static const struct { const char *name, *right; } GUESSES[] = {                      // of somebody who knows other engines. As fields of the game's own they do nothing
+        {"position", "The place is me.x and me.z, and me:move(dx, dz) stops at walls"}, {"pos", "The place is me.x and me.z, and me:move(dx, dz) stops at walls"},
+        {"rotation", "It turns with me.turn, in degrees"}, {"angle", "It turns with me.turn, in degrees"}, {"color", "Its colour is me.tint"}, {"colour", "Its colour is me.tint"},
+        {"visible", "It disappears with me.hidden = true"}, {"opacity", "The last two digits of me.tint make it see-through"}, {"alpha", "The last two digits of me.tint make it see-through"},
+    };
     char list[512];
     for (uint32_t i = 0; i < f->count; i++) {
         const Token *t = &f->t[i], *name = t + 2;
@@ -146,6 +151,9 @@ static void look_at_names(const Tokens *f, const Known *known) {
         bool input = is(t, "input");
         if ((input || is(t, "stamp")) && !is(t + 3, "=") && api_field(input ? "Input" : "Stamp", name->at, name->bytes, list, sizeof list) == FIELD_UNKNOWN)
             warning("%s:%u: %.*s has no field %.*s. It has %s", f->file, t->line, (int)t->bytes, t->at, (int)name->bytes, name->at, list);
+
+        for (size_t k = 0; k < sizeof GUESSES / sizeof *GUESSES && is(t, "me") && is(t + 3, "="); k++)
+            if (is(name, GUESSES[k].name)) warning("%s:%u: me.%s is only a field of your own. %s", f->file, t->line, GUESSES[k].name, GUESSES[k].right);
 
         const Token *text = is(t + 3, "(") ? t + 4 : t + 3;                             // qge.play("ring"), qge.play "ring"
         if (!is(t, "qge") || text->kind != TOKEN_TEXT || is(text + 1, "..")) continue;

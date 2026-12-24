@@ -147,7 +147,7 @@ int shot_command(const Options *o) {
         code = 2;
     } else if (!walk_run(w)) {
         if (S.failed) mistake("the picture was not drawn: %s", S.failed);
-        end_fail("the game stopped in tick %u, so there is no picture", w->tick);
+        end_fail("it ended in tick %u, so there is no picture", w->tick);
     } else if (!S.count && !draw_cell(w)) {
         mistake("the picture was not drawn: %s", gpu_error());
         end_fail("no picture was made");

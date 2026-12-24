@@ -97,7 +97,7 @@ def break_it(qge, name, docs):
     start.write_text(script + '900 expect state.nobody == 3\n', encoding="utf-8", newline="\n")
     text = qge(f"play {name}", 1)
     expect(f"ERROR {name}/tests/start.play:{line}: tick 900: expect state.nobody == 3: state.nobody does not exist in this tick" in text, text)
-    expect(text.endswith("FAIL 1 of 1 script did not pass\n"), text)
+    expect(text.endswith("FAIL 1 of 1 test did not pass\n"), text)
     start.write_text(script, encoding="utf-8", newline="\n")
 
     pictures = main.parent / "assets/images"                # and a picture
@@ -138,7 +138,7 @@ def colours(rows):
 def play_it(qge, name):
     """Plays, draws and reads a game that is right."""
     text = qge(f"play {name}")
-    played = re.fullmatch(rf"passed {name}/tests/start\.play: (\d+) ticks, (\d+) expectations, hash (\w+), replay {name}/\.qge/replays/start\.replay\nOK 1 script\n", text)
+    played = re.fullmatch(rf"passed {name}/tests/start\.play: (\d+) ticks, (\d+) expectations, hash (\w+), replay {name}/\.qge/replays/start\.replay\nOK 1 test\n", text)
     expect(played and int(played[2]) >= 3, text)
     ticks, hash_ = int(played[1]), played[3]
     same(qge(f"play {name}"), text, "played twice")
@@ -236,6 +236,8 @@ def check(program, folder, sample_room):
         broken = break_it(qge, name, docs)
         shells = try_shells(qge, name, guide)
         print(f"  {name}: made, played, drawn and read; {broken} mistakes are named as they should be; the guide's {len(commands)} commands work, in {', '.join(shells)} too")
+    guides = [set((folder / name / "AGENTS.md").read_text(encoding="utf-8").splitlines()) for name in ("empty", "desk")]
+    expect(len(guides[0] ^ guides[1]) == 2, f"the guides differ in more than their own files: {guides[0] ^ guides[1]}")
     same(qge("new empty", 1).splitlines()[-1], "FAIL no game was made. Choose another name", "a folder that is full")
     play_room(qge, sample_room)
     before = sorted(folder.rglob("*"))

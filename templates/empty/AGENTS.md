@@ -1,6 +1,6 @@
 # How to make this game
 
-This folder is a game for QGE, an engine for desk games like Papers, Please: papers, stamps, letters and rules, seen from above. You write Lua 5.5, the program `qge` runs it. No window is needed. This page is enough to begin.
+This folder is a game for QGE, an engine for two kinds of games seen from above: at a desk, like Papers, Please, and in a room, like Hades. This one is a desk game. You write Lua 5.5, the program `qge` runs it. No window is needed. This page is enough to begin.
 
 ## The program
 Its full path is in `.qge/program`. In bash: `"$(cat .qge/program)" check`. In PowerShell: `& (Get-Content .qge/program) check`. Below it is called `qge`. If that file is missing, ask where QGE is.
@@ -8,7 +8,7 @@ Its full path is in `.qge/program`. In bash: `"$(cat .qge/program)" check`. In P
 ## The loop
 1. Write a small part of the game. `qge api` lists every function, `qge api add_paper` shows one with an example.
 2. `qge check` finds most mistakes and says where and how to repair them. After every change.
-3. `qge play` plays the scripts in `tests/` and tests what they expect. `qge help play` shows how to write one.
+3. `qge play` plays everything in `tests/` and tests what must be true. `qge help play` shows how to write one.
 4. `qge shot --at 90` makes a picture of tick 90. Look at it: no test sees that something is ugly or covered. `qge shot --sheet 0:600:50` shows many moments in one picture, `--input tests/start.play` lets a script play until then.
 5. `qge state --at 90` prints what the game remembers, with the names that tests use. `--diff 60` prints only what changed since tick 60.
 
@@ -17,7 +17,7 @@ The last line of every command is `OK ...` or `FAIL ...`. After FAIL, read the l
 ## The files
 - `main.lua` has the rules: the functions that QGE calls. It must end with `return game`.
 - More `.lua` files next to it are fine: `local data = require "data"`. Put long lists of texts there.
-- `tests/*.play` are the scripts that `qge play` plays. Keep `start.play` true, and add more.
+- `tests/*.play` are scripts of what a player does, `tests/*.lua` are bots that look at the state and decide. `qge play` plays them all. Keep `start.play` true, and add more.
 - `.qge/` is made by `qge`: pictures, recordings. Do not write there. `project.qge` belongs to the editor.
 
 ## How a game works
@@ -25,9 +25,10 @@ The last line of every command is `OK ...` or `FAIL ...`. After FAIL, read the l
 - `game.docs` says what kinds of paper there are. `qge.add_paper` puts one on the desk, by its centre. `qge api Doc` shows how to write them.
 - The player moves papers with the left button. Key 1 takes the stamp `connect`, key 2 the stamp `refuse`, and the right button stamps. `on_stamp` says which paper and which region was hit.
 - For a button of your own: draw it in `on_draw`, and ask in `on_tick` whether `input.pressed` was inside of it. `on_draw` draws on top of the papers.
+- A room instead of the desk, with things that walk, strike and find their way around walls: `qge api Game` shows `kinds` and `scene`, `qge api Kind` how one of them lives, `qge help scene` how the room is written.
 
 ## Traps
-- Everything that the game must remember is in `state`: numbers, texts and tables of them. A `local` that changes at the top of a file is forgotten when the game is loaded, and `qge check` says so.
+- Everything that the game must remember is in `state`, or in a thing of the room such as `me.hp`: numbers, texts and tables of them. A `local` that changes at the top of a file is forgotten when the game is loaded, and `qge check` says so.
 - Places of papers and of the mouse are whole numbers: divide with `//`, not with `/`.
 - `qge.random(n)` is the only chance. There is no clock: count ticks in `state`. No `print`: use `qge.log`.
 - `on_draw` may read `state` and never change it.
