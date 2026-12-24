@@ -16,14 +16,14 @@ Runs the game's Lua. What a game may write: `api/qge.lua`. What the engine may c
 | `qge_script.c` | loading, calling, committing, saving; the functions for papers |
 | `script_things.c` | `me`: properties, own fields, methods |
 | `script_room.c` | kinds, the tick of a room, `qge.spawn` and all that ask or change the room, `input` |
-| `script_docs.c` | `game.docs` and `game.stamps` |
+| `script_docs.c` | `game.docs`, `game.stamps` and `game.desk` |
 | `heap.c` | the memory of Lua: one block, a limit, a clean error when it is full |
 | `hidden_state.c` | finds data that a script keeps outside of the state |
 
 ## Order of a tick in a room
 
 1. `world_begin`. It says no while the room is frozen; then only main.lua runs.
-2. `on_stamp`, slides, `on_tick(state, input)` of main.lua.
+2. `on_stamp`, `on_click` or `on_drop`, slides, `on_tick(state, input)` of main.lua.
 3. `on_tick(me, state, input)` of every thing by rising id. Who came in this tick waits for the next one.
 4. `world_tick`, then `on_touch` and `on_leave` in the order it happened, for those who are both still there.
 5. Those whose `fade_ticks` are over go, with `on_remove`. Last, so that a touch can still make them whole.

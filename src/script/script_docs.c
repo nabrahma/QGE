@@ -40,6 +40,13 @@ static int32_t number_field(const Reader *r, int table, const char *key, int32_t
     return n;
 }
 
+static uint32_t color_field(const Reader *r, int table, const char *key) {
+    lua_getfield(r->L, table, key);
+    const uint32_t color = (uint32_t)whole_number(r, key, -1, 0, UINT32_MAX);
+    lua_pop(r->L, 1);
+    return color;
+}
+
 static bool has(lua_State *L, int table, const char *key) {
     bool found = lua_getfield(L, table, key) != LUA_TNIL;
     lua_pop(L, 1);
@@ -238,11 +245,7 @@ static void read_stamp(Reader *r, const Key *name, int table) {
         s->text = keep_text(r, text, bytes);
         lua_pop(L, 1);
     }
-    if (has(L, table, "color")) {
-        lua_getfield(L, table, "color");
-        s->color = (uint32_t)whole_number(r, "color", -1, 0, UINT32_MAX);
-        lua_pop(L, 1);
-    }
+    if (has(L, table, "color")) s->color = color_field(r, table, "color");
     if (has(L, table, "size")) s->size = number_field(r, table, "size", 8, TEXT_SIZE_MAX);
     s->h = has(L, table, "h") ? number_field(r, table, "h", 8, DOC_SIZE_MAX) : s->size * STAMP_HEIGHT / STAMP_SIZE;
     if (has(L, table, "w")) s->w = number_field(r, table, "w", 8, DOC_SIZE_MAX);
@@ -286,8 +289,70 @@ void stamps_read(lua_State *L, int index, const char *file, DocSet *docs) {
     }
 }
 
+// ---- game.desk ----
+static void read_area(Reader *r, int table) {
+    static const char *const allowed[] = {"name", "x", "y", "w", "h", "small", NULL};
+    lua_State *L = r->L;
+    DeskDef *desk = &r->docs->desk;
+    if (!lua_istable(L, table)) fail(r, "", "must be a table, such as { name = \"counter\", x = 0, y = 0, w = 1920, h = 400, small = 0.4 }");
+    only_these_keys(r, table, allowed);
+    if (desk->area_count == DESK_AREAS) fail(r, "", "a desk has at most 8 areas");
+    size_t bytes;
+    if (!has(L, table, "name")) fail(r, "name", "is missing");
+    lua_getfield(L, table, "name");
+    const char *name = checked_text(r, "name", -1, true, &bytes);
+    DeskArea *a = &desk->areas[desk->area_count];
+    *a = (DeskArea){.name = keep_text(r, name, bytes), .share = SHARE_ONE};
+    lua_pop(L, 1);
+    a->x = number_field(r, table, "x", 0, DOC_SIZE_MAX);
+    a->y = number_field(r, table, "y", 0, DOC_SIZE_MAX);
+    a->w = number_field(r, table, "w", 1, DOC_SIZE_MAX);
+    a->h = number_field(r, table, "h", 1, DOC_SIZE_MAX);
+    if (lua_getfield(L, table, "small") != LUA_TNIL) {
+        const double small = lua_type(L, -1) == LUA_TNUMBER ? lua_tonumber(L, -1) : 0;
+        if (!(small >= 0.1 && small <= 1)) fail(r, "small", "must be a number from 0.1 to 1: 0.5 is half as large");
+        a->share = (int32_t)(small * SHARE_ONE + 0.5);
+    }
+    lua_pop(L, 1);
+    desk->area_count++;
+}
+
+void desk_read(lua_State *L, int index, const char *file, DocSet *docs) {
+    static const char *const allowed[] = {"color", "mat", "areas", NULL};
+    Reader r = {.L = L, .file = file, .docs = docs, .at = "game.desk"};
+    index = lua_absindex(L, index);
+    docs->desk = (DeskDef){.color = 0x26201DFF, .mat = 0x31423CFF, .has_mat = true};
+    if (lua_isnil(L, index)) return;
+    luaL_checkstack(L, 16, "game.desk");
+    if (!lua_istable(L, index)) fail(&r, "", "must be a table, such as { color = 0x26201DFF, mat = false }");
+    only_these_keys(&r, index, allowed);
+    if (has(L, index, "color")) docs->desk.color = color_field(&r, index, "color");
+    if (lua_getfield(L, index, "mat") == LUA_TBOOLEAN) docs->desk.has_mat = lua_toboolean(L, -1);
+    else if (lua_type(L, -1) != LUA_TNIL && lua_type(L, -1) != LUA_TNUMBER) fail(&r, "mat", "must be false, or a color such as 0x31423CFF");
+    else if (!lua_isnil(L, -1)) docs->desk.mat = color_field(&r, index, "mat");
+    lua_pop(L, 1);
+    if (lua_getfield(L, index, "areas") != LUA_TNIL) {
+        if (!lua_istable(L, -1)) fail(&r, "areas", "must be a list: { { name = \"counter\", ... } }");
+        uint32_t count;
+        const int list = lua_gettop(L);
+        const Key *keys = sorted_keys(L, list, &count);
+        if (!keys) fail(&r, "areas:", lua_tostring(L, -1));
+        for (uint32_t i = 0; i < count; i++)
+            if (keys[i].is_text || keys[i].number != (lua_Integer)i + 1) fail(&r, "areas", "must be a list without gaps: { {...}, {...} }");
+        keys_drop(L, keys);
+        for (uint32_t i = 0; i < count; i++) {
+            lua_rawgeti(L, list, (lua_Integer)i + 1);
+            snprintf(r.at, sizeof r.at, "game.desk, area %u", (unsigned)i + 1);
+            read_area(&r, lua_absindex(L, -1));
+            lua_pop(L, 1);
+        }
+    }
+    lua_pop(L, 1);
+}
+
 void docs_copy(DocSet *to, const DocSet *from) {
     memcpy(to, from, sizeof *to);
+    for (uint32_t i = 0; i < to->desk.area_count; i++) to->desk.areas[i].name = to->strings + (from->desk.areas[i].name - from->strings);
     for (uint32_t i = 0; i < to->stamp_count; i++) {
         to->stamps[i].name = to->strings + (from->stamps[i].name - from->strings);
         to->stamps[i].text = to->strings + (from->stamps[i].text - from->strings);
