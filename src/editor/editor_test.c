@@ -1489,6 +1489,23 @@ TEST(editor_case_deleted_files_can_come_back) {            // without a recycle 
     end();
 }
 
+static void a_limit_for_the_project(void) {                // it takes the oldest, but never the last version of a file
+    Editor *e = r->e;
+    char versions[SHOWN_VERSIONS + 1][VERSION_BYTES];
+    write_file("b.txt", "small and old\n");
+    open_in_code("b.txt");
+    robot_type(r, "x");
+    robot_key(r, 's', UI_CTRL);
+    e->history_bytes = 100;
+    for (int i = 0; i < 5; i++) {
+        set_code("-- a line that is long enough to fill the history\n");
+        robot_type(r, i % 2 ? "a" : "b");
+        robot_key(r, 's', UI_CTRL);
+    }
+    uint32_t old = ed_versions(e, "main.lua", versions, SHOWN_VERSIONS), young = ed_versions(e, "b.txt", versions, SHOWN_VERSIONS);
+    CHECK(old >= 1 && old < 10 && young >= 1 && young <= 2 && e->history_used <= 100);
+}
+
 TEST(editor_keeps_earlier_versions) {
     if (!begin("history") || !make_project("p")) return;
     Editor *e = r->e;
@@ -1514,18 +1531,24 @@ TEST(editor_keeps_earlier_versions) {
     robot_key(r, 'z', UI_CTRL);
     CHECK(strcmp(ed_tab(e)->doc.text, "return 29\n") == 0);
 
-    write_file("b.txt", "small and old\n");                // the limit for the whole project takes the oldest, but never the last version of a file
-    open_in_code("b.txt");
-    robot_type(r, "x");
-    robot_key(r, 's', UI_CTRL);
-    e->history_bytes = 100;
-    for (int i = 0; i < 5; i++) {
-        set_code("-- a line that is long enough to fill the history\n");
-        robot_type(r, i % 2 ? "a" : "b");
+    a_limit_for_the_project();
+    end();
+}
+
+TEST(editor_keeps_earlier_versions_of_long_paths) {        // too long for Windows: those of main.lua go to the settings, those of b.txt just not
+    if (!begin("history long")) return;
+    char name[128];
+    const int more = 240 - 64 - (int)strlen(projects) - (int)strlen("//.qge/history/main.lua");
+    memset(name, 'p', sizeof name);
+    name[more < 1 ? 1 : more < 120 ? more : 120] = 0;
+    if (!make_project(name)) return;
+    char text[64];
+    for (int i = 0; i < 12; i++) {
+        snprintf(text, sizeof text, "return %d\n", i);
+        set_code(text);
         robot_key(r, 's', UI_CTRL);
     }
-    uint32_t old = ed_versions(e, "main.lua", versions, SHOWN_VERSIONS), young = ed_versions(e, "b.txt", versions, SHOWN_VERSIONS);
-    CHECK(old >= 1 && old < 10 && young >= 1 && young <= 2 && e->history_used <= 100);
+    a_limit_for_the_project();
     end();
 }
 

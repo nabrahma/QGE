@@ -154,12 +154,16 @@ static void add_up(const char *folder, Usage *u, int depth) {                   
     }
 }
 
-static void make_room(Editor *e) {                         // for the whole project
-    char folder[ED_PATH];
+// For the whole project and, together with it, everything in the settings: what lies there belongs to projects with long paths,
+// and nobody else would ever clean it up.
+static void make_room(Editor *e) {
+    char folder[ED_PATH], side[ED_PATH];
     if (e->history_used <= e->history_bytes || !ed_join(folder, sizeof folder, e->folder, ".qge/history", "")) return;
+    if (!ed_join(side, sizeof side, e->settings_folder, "history", "")) return;
     for (;;) {
         Usage u = {0};
         add_up(folder, &u, 0);
+        add_up(side, &u, 0);
         e->history_used = u.bytes;
         if (u.bytes <= e->history_bytes || !u.oldest[0] || !plat_delete(u.oldest)) return;
         e->history_used -= u.oldest_bytes;
