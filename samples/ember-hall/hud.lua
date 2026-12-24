@@ -75,7 +75,7 @@ end
 local function gifts()
   local mine = gift.nearest()
   for _, one in ipairs(qge.things("gift")) do
-    local x, y = qge.to_screen(one, 2.1)
+    local x, y = qge.to_screen(one, one == mine and 2.75 or 2.1)
     qge.draw_text(boons.get(one.boon).name, x, y, 36, one == mine and 0xFFD8A0FF or 0xE8ECF4E0, "middle")
   end
   if mine then
