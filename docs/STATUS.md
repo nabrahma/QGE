@@ -6,7 +6,7 @@
 
 | Order | Who | Where | State |
 |---|---|---|---|
-| [016 marks and fading](work/016-marks-and-fading.md) | engine-programmer | merged | done, in review since 2026-12-24 19:10. The template became 295 lines |
+| [016 marks and fading](work/016-marks-and-fading.md) | engine-programmer | merged | reviewed 2026-12-24: `on_remove` of a faded thing could stop the game, and a fading that is set in every tick never ended. Being repaired. The template became 295 lines |
 | [010 Ember Hall](work/010-ember-hall.md) | gameplay-programmer | a worktree of its own | being built since 2026-12-24 19:10, in 4 steps; the director plays step 1 before the rest is built on it |
 | [007 Scene screen](work/007-scene-screen.md) | tools-programmer | worktree `agent-a1ee60a87d6633db7` | steps 1 to 3 merged: rooms play in the editor with the timeline; scenes in tabs with camera, tree, choosing, undo; moving, turning, scaling, adding, copying and the inspector. Now step 4: dragging from Files, F5 for the open scene, `qge cook` when a file in `assets/` changes, `agent_note_program`, sounds in Play, a kind's own numbers in the inspector (agreed), robot, numbers, documents. The text of a scene is the truth, the world a view of it (changes decision 7) |
 | [015 room template](work/015-room-template.md) | gameplay-programmer | merged | done: 313 lines of Lua, the bot wins in 2,294 ticks, who does nothing falls. Its wishes became [016](work/016-marks-and-fading.md), its two engine faults went to 009 and 007 |
