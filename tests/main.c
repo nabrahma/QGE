@@ -1,5 +1,7 @@
 // The engine_tests program. The tests are in src/<module>/<module>_test.c.
+#include "platform/platform.h"
 #define TEST_MAIN
+#define TEST_BLOCKS plat_blocks()
 #include "base/test.h"
 #include <setjmp.h>
 #include <signal.h>

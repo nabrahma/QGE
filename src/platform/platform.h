@@ -60,6 +60,7 @@ uint64_t    plat_now_ns(void);                             // monotonic
 void        plat_sleep_ns(uint64_t ns);
 void       *plat_allocate(size_t bytes);                   // zeroed, page-aligned, NULL when there is none; the one big block at the start
 void        plat_free(void *block);                        // NULL is fine
+int         plat_blocks(void);                             // how many are out now; the tests ask it, for only Linux has a tool that finds what nobody gave back
 void        plat_leave_console(void);                      // Windows opens one for a program that was started with a double click. Not when a person or another program uses it
 void        plat_stop_message(const char *title, const char *text);                   // plat_log, and a box when nobody would see that
 void        plat_log(const char *text);                    // one line to stderr; works before plat_init
