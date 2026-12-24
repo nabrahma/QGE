@@ -39,6 +39,22 @@ static bool host_clear_stamps(void *ctx, int32_t id) {
     Session *s = ctx;
     return desk_clear_stamps(&s->desk, id, &s->why);
 }
+static bool host_paper(void *ctx, int32_t id, ScriptPaper *out) {
+    const Session *s = ctx;
+    return desk_paper(&s->desk, &s->docs, id, out);
+}
+static int32_t host_nth_paper(void *ctx, const char *doc, uint32_t nth) {
+    Session *s = ctx;
+    return desk_nth_paper(&s->desk, &s->docs, doc, nth, &s->why);
+}
+static bool host_raise_paper(void *ctx, int32_t id) {
+    Session *s = ctx;
+    return desk_raise_paper(&s->desk, id, &s->why);
+}
+static bool host_lock_paper(void *ctx, int32_t id, bool on) {
+    Session *s = ctx;
+    return desk_lock_paper(&s->desk, id, on, &s->why);
+}
 // Two of the same in one tick would only be one that is twice as loud: the louder one stays. What finds no room is not heard.
 static void hear(Session *s, Heard h) {
     for (uint32_t i = s->sounds_before; i < s->sound_count; i++) {
@@ -201,6 +217,7 @@ Session *session_create(void *memory, size_t bytes, uint64_t seed, void (*log)(c
         .set_text = host_set_text, .play_with = host_play, .has_sound = host_has_sound, .log = host_log, .draw_text_with = host_draw_text,
         .draw_rect = host_draw_rect, .why = host_why, .scene = host_scene, .sparks = host_sparks, .clip_seconds = host_clip_seconds, .to_screen = host_to_screen,
         .hold_stamp = host_hold_stamp, .clear_stamps = host_clear_stamps, .over_papers = host_over_papers,
+        .paper = host_paper, .nth_paper = host_nth_paper, .raise_paper = host_raise_paper, .lock_paper = host_lock_paper,
     };
     s->script = script_create((uint8_t *)memory + script_offset(), SCRIPT_MEMORY, seed, &host);
     s->work = world_work_init((uint8_t *)memory + work_offset(), world_work_bytes());
@@ -263,7 +280,19 @@ bool session_start_in(Session *s, uint64_t seed, const char *scene) {
 }
 bool session_start(Session *s, uint64_t seed) { return session_start_in(s, seed, NULL); }
 
-// ---- one tick: input, on_stamp, slides, on_tick (PRD section 7), then the room ----
+// on_click or on_drop, when the left button was let go in this tick.
+static bool let_go(Session *s, const Press *ended) {
+    ScriptStamp click;
+    ScriptPaper paper;
+    switch (desk_let_go(&s->desk, &s->docs, ended, &click, &paper)) {
+    case HAND_CLICK: return script_click(s->script, &click);
+    case HAND_DROP: return script_drop(s->script, &paper);
+    case HAND_NOTHING: break;
+    }
+    return true;
+}
+
+// ---- one tick: input, on_stamp, on_click or on_drop, slides, on_tick (PRD section 7), then the room ----
 // The world begins its step before on_tick of main.lua, so that a thing which is moved there glides and touches like any other.
 static bool step(void *state, const InputFrame *in) {
     Session *s = state;
@@ -275,10 +304,11 @@ static bool step(void *state, const InputFrame *in) {
 
     s->desk.tick++;
     ScriptStamp stamp;
-    bool stamped = desk_input(&s->desk, &s->docs, in, &stamp);
+    Press ended;
+    bool stamped = desk_input(&s->desk, &s->docs, in, &stamp, &ended);
     if (s->desk.held >= 0 && s->good.held < 0) play(s, "paper");
     if (stamped) play(s, "stamp");
-    bool ok = !stamped || script_stamp(s->script, &stamp);
+    bool ok = (!stamped || script_stamp(s->script, &stamp)) && let_go(s, &ended);
     if (ok) {
         desk_slides(&s->desk);
         ScriptInput input = {.x = in->cursor_x >> 4, .y = in->cursor_y >> 4, .pressed = (in->buttons & ~s->good.buttons_before & BUTTON_LEFT) != 0};

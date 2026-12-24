@@ -33,6 +33,9 @@ void           text_sources(DrawSources *out);                                  
 // Cached by string, size and width. The top of the first line is y = 0. NULL when the text is too long or the cache is full.
 const TextRun *text_layout(const char *utf8, float size, float wrap_width);           // wrap_width 0 = one line per \n
 const TextRun *text_layout_font(uint32_t font, const char *utf8, float size, float wrap_width);   // NULL also for a font that is not there
+// Every line in the middle or at the right end of wrap_width. Without one, x = 0 is the middle or the right end of every line.
+enum { TEXT_LEFT, TEXT_MIDDLE, TEXT_RIGHT };
+const TextRun *text_layout_aligned(uint32_t font, const char *utf8, float size, float wrap_width, uint32_t align);
 // (x, y) is the top left corner. A NULL run draws nothing, so the result of text_layout can be passed on unchecked.
 void           text_draw(DrawList *l, const TextRun *run, float x, float y, uint32_t color, uint16_t xform, uint16_t clip, TextMode mode);
 void           text_forget(void);                                                     // empties the cache, between frames

@@ -85,7 +85,7 @@ static void value_text(const World *w, const Prop *p, const PropValue *v, int pa
     const PropValue one = {.n = {v->n[part]}};
     const Prop simple = {.kind = p->kind == PROP_WHOLE ? PROP_WHOLE : PROP_NUMBER, .low = p->low, .high = p->high};
     switch (p->kind) {
-    case PROP_NUMBER: case PROP_THREE: case PROP_WHOLE:
+    case PROP_NUMBER: case PROP_THREE: case PROP_WHOLE: case PROP_PAIR:
         if (p->from && strcmp(p->from, "things") == 0) {   // another thing
             if (v->n[0] == 0) snprintf(out, cap, "nil");
             else room_path(w, (uint32_t)v->n[0], name, sizeof name), snprintf(out, cap, "%s", name);
