@@ -68,8 +68,8 @@ const DocBlock DOC_BLOCK[DOC_BLOCKS] = {
     [DOC_REGION] = {"region", "DocRegion", "A part of the paper that knows when a stamp or a click hits it.", "region", 0, 3, TABLE(REGION_PROPS)},
     [DOC_BOX] = {"box", "DocBox", "A coloured area, or a frame.", "box", 2, 2, TABLE(BOX_PROPS)},
     [DOC_LINE] = {"line", "DocLine", "A line from one place to another.", "line", 3, 2, TABLE(LINE_PROPS)},
-    [DOC_PAPER] = {"paper", "Doc", "One kind of paper. It comes first, and once.", NULL, 0, 1, TABLE(PAPER_PROPS)},
-    [DOC_PAGE] = {"page", "DocPage", "Another side of the paper, for all that stands below it. qge.set_page turns to it.", NULL, 0, 0, TABLE(PAGE_PROPS)},
+    [DOC_PAPER] = {"paper", "Doc", "One kind of paper.", NULL, 0, 1, TABLE(PAPER_PROPS)},
+    [DOC_PAGE] = {"page", "DocPage", "Another side of the paper, as in a booklet. qge.set_page turns to it.", NULL, 0, 0, TABLE(PAGE_PROPS)},
 };
 
 // ---- messages. Lists of texts end with NULL ----

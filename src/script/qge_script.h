@@ -269,6 +269,7 @@ const char *script_music(const Script *s, float *volume, uint32_t *fade_ticks);
 size_t      script_memory_peak(const Script *s);                  // the most bytes Lua ever held
 const char *script_api_name(uint32_t i);                          // the functions in the qge table; NULL past the last one
 const char *script_method_name(uint32_t i);                       // the functions of a thing, as in me:move
+size_t      script_api_documents(char *dst, size_t cap);          // the same for api/papers.lua and DOC_BLOCK
 size_t      script_api_properties(char *dst, size_t cap);         // the part of api/qge.lua that is made from the tables in src/world/props.c; 0 = it does not fit
 
 // Plays the same input through two equal worlds. The second one is saved, gets its scripts loaded again and is restored

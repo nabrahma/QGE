@@ -416,3 +416,37 @@ void docs_copy(DocSet *to, const DocSet *from) {
     for (uint32_t i = 0; i < to->doc_count; i++) to->docs[i].name = to->strings + (from->docs[i].name - from->strings);
     for (uint32_t i = 0; i < to->item_count; i++) to->items[i].text = to->strings + (from->items[i].text - from->strings);
 }
+
+// ---- the part of api/papers.lua about documents ----
+size_t script_api_documents(char *dst, size_t cap) {
+    static const char *const IN_LUA[DOC_BLOCKS] = {
+        [DOC_TEXT] = "{ text = \"INVOICE\", x = 40, y = 40, size = 36 }", [DOC_FIELD] = "{ field = \"name\", x = 40, y = 110, size = 28 }",
+        [DOC_REGION] = "{ region = \"yes\", value = 1, x = 40, y = 300, w = 260, h = 90 }", [DOC_BOX] = "{ box = 0x7A2E2EFF, x = 0, y = 0, w = 620, h = 80 }",
+        [DOC_LINE] = "{ line = 0x2B2621FF, x = 40, y = 90, to_x = 580, to_y = 90 }", [DOC_PAPER] = "game.docs.letter = { w = 620, h = 800, items = { ... } }", [DOC_PAGE] = "{ items = { ... } }",
+    };
+    static const DocBlockKind ORDER[] = {DOC_PAPER, DOC_PAGE, DOC_TEXT, DOC_FIELD, DOC_REGION, DOC_BOX, DOC_LINE};
+    size_t at = 0;
+#define SAY(...) do { const int n = snprintf(dst + (at < cap ? at : cap), at < cap ? cap - at : 0, __VA_ARGS__); at += (size_t)(n > 0 ? n : 0); } while (0)
+    for (size_t k = 0; k < sizeof ORDER / sizeof *ORDER; k++) {
+        const DocBlock *b = &DOC_BLOCK[ORDER[k]];
+        SAY("---%.*s: %s%s\n---@class %s\n", (int)strlen(b->help) - 1, b->help, IN_LUA[ORDER[k]], ORDER[k] == DOC_PAPER ? ". Or a file documents/letter.doc, see `qge help document`." : "", b->api);
+        for (uint32_t i = 0; i < b->table.count; i++) {
+            const Prop *p = &b->table.props[i];
+            char type[PROP_TYPE_BYTES];
+            prop_lua_type(p, type);
+            const char *also = p->kind == PROP_COLOR ? "|string" : "", *open = i < b->needed || (b->lua && i == b->carries) ? "" : "?";
+            SAY("---@field %s%s %s%s %s", lua_name(b, i, 0), open, type, also, p->help);
+            if (*open && p->kind == PROP_COLOR && p->def[0] != 0) SAY(" Usually 0x%08X.", (uint32_t)p->def[0]);
+            else if (*open && p->kind == PROP_CHOICE) SAY(" Usually \"%.*s\".", (int)strcspn(p->from, "|"), p->from);          // the first one is it in every table here
+            else if (*open && p->kind == PROP_YES_NO) SAY(" Usually %s.", p->def[0] != 0 ? "true" : "false");
+            else if (*open && p->kind == PROP_WHOLE) SAY(" Usually %d.", (int)p->def[0]);
+            SAY("\n");
+            if (p->kind == PROP_PAIR) SAY("---@field %s%s integer The second of these two numbers.\n", lua_name(b, i, 1), open);
+        }
+        if (ORDER[k] == DOC_PAPER) SAY("---@field pages? DocPage[] Instead of items: the sides of a booklet, at most 16.\n");
+        if (ORDER[k] == DOC_PAPER || ORDER[k] == DOC_PAGE) SAY("---@field items? table[] A list of DocText, DocField, DocRegion, DocBox and DocLine. The later ones lie over the earlier ones, and nothing may stick out of the paper.\n");
+        SAY("\n");
+    }
+#undef SAY
+    return at < cap ? at : 0;
+}

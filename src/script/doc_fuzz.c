@@ -47,7 +47,9 @@ static void change_it(const char *text, size_t size, bool good) {
         expect(memcmp(once, text, size) == 0, "to set what it is changes nothing");
     }
     if (c.what == DOC_ADD) doc_part_start(&part, c.kind);
-    c.given = pcg32_next(&r), c.dropped = pcg32_next(&r) & pcg32_next(&r);
+    c.given = pcg32_next(&r);
+    c.dropped = pcg32_next(&r);
+    c.dropped &= pcg32_next(&r);
     const size_t n = doc_write(text, size, &c, once, sizeof once, why);
     if (!n) { expect(why[0] != 0, "a refusal says why"); return; }
     const uint32_t count = c.count ? c.count : 1, now = doc_blocks(once, n, NULL, 0);

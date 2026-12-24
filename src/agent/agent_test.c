@@ -8,7 +8,7 @@ static char home[512], printed[256 * 1024];
 // Everything that a test or a command puts there, folder by folder. plat_remove would fill the recycle bin of whoever runs the
 // tests, and takes 0.6 s each time.
 static bool clean(void) {
-    static const char *const FOLDERS[] = {"/game/.qge/replays", "/game/.qge", "/game/tests", "/game", "/full", "/nothing yet", "/new", "/.qge/replays", "/.qge/shots", "/.qge", "/tests", "/scenes", ""};
+    static const char *const FOLDERS[] = {"/game/.qge/replays", "/game/.qge", "/game/tests", "/game", "/full", "/nothing yet", "/new", "/.qge/replays", "/.qge/shots", "/.qge", "/tests", "/scenes", "/documents", ""};
     static char names[16 * 1024];
     for (size_t i = 0; i < sizeof FOLDERS / sizeof *FOLDERS; i++) {
         const Path folder = path_join(home, FOLDERS[i], "");
@@ -153,7 +153,7 @@ TEST(agent_knows_a_wrong_command) {
         CHECK_EQ(qge(CASES[i].words), 2);
         CHECK(says_only(CASES[i].text));
     }
-    static const char *const PAGES[] = {"new", "check", "play", "shot", "state", "api", "scene", "export"};
+    static const char *const PAGES[] = {"new", "check", "play", "shot", "state", "api", "scene", "document", "export"};
     for (size_t i = 0; i < sizeof PAGES / sizeof *PAGES; i++) {
         char words[32];
         snprintf(words, sizeof words, "help %s", PAGES[i]);
@@ -538,6 +538,39 @@ TEST(agent_aims_at_the_ground) {
                                 "  return words .. \"; expect state.seen > 1000; expect state.edge > 200; expect state.wrong == 0; expect state.way == 0; end\"\nend\n");
     CHECK_EQ(qge("play @ --bot bot.lua"), 0);
     CHECK(says("bot.lua: 2000 ticks, 4 expectations"));
+    end();
+}
+
+// The example of the help is a document, and the check reads every one by itself.
+TEST(agent_checks_documents) {
+    if (!begin("documents")) return;
+    static char call[4096];
+    CHECK_EQ(qge("help document"), 0);
+    const char *from = strstr(printed, "  qge document 1\n"), *to = strstr(printed, "Places and sizes");
+    CHECK(from && to && to - from < (long long)sizeof call);
+    snprintf(call, sizeof call, "%.*s", (int)(to - from), from);
+    CHECK(says("  [box]     A coloured area, or a frame.\n    needs at size, and can have color corner edge edge_color\n"));
+    write_file("documents/call.doc", call);
+    write_file("main.lua", "local game = {}\nfunction game.new_state() return {} end\nfunction game.on_start(state) qge.add_paper(\"call\", 400, 300) end\nfunction game.on_tick(state) end\nfunction game.on_draw(state) end\nreturn game\n");
+    CHECK_EQ(qge("check @"), 0);
+    CHECK(says_only("OK 1 .lua file, 1 document, 0 tests written, 60 ticks without input\n"));
+    CHECK_EQ(qge("shot @ --cpu"), 0);
+
+    write_file("documents/bill.doc", "qge document 1\n[paper]\nsize = 100 50\n[text]\nat = 10 10\nsize = 45\ntext = Bill\n");
+    write_file("documents/call.doc", "qge document 1\n[paper]\nsize = 100 50\n[feld]\n");
+    CHECK_EQ(qge("check @"), 1);                               // both of them, not only the first
+    CHECK(says_only("ERROR documents/bill.doc:4: ends at y = 55, outside its paper, which is 50 high\nERROR documents/call.doc:4: a document has only [paper], [page], [text], [field], [region], [box] and [line]\n"
+                    "FAIL 2 mistakes in 1 .lua file, 2 documents and 0 tests\n"));
+    write_file("documents/bill.doc", "\xFF\xFEq\n");
+    write_file("documents/call.doc", call);
+    CHECK_EQ(qge("check @"), 1);
+    CHECK(says("ERROR documents/bill.doc"));
+    write_file("documents/bill.doc", "qge document 1\n[paper]\nsize = 100 50\n");
+    write_file("main.lua", "local game = { docs = { bill = { w = 9, h = 9 } } }\nfunction game.new_state() return {} end\nfunction game.on_start(state) end\nfunction game.on_tick(state) end\nfunction game.on_draw(state) end\nreturn game\n");
+    CHECK_EQ(qge("check @"), 1);
+    CHECK(says("there is a document \"bill\" in game.docs of main.lua, too. Keep one of them\n"));
+    CHECK_EQ(qge("api underline"), 0);
+    CHECK(says("DocField\n  underline: boolean, may be left out, ") && says("In a document, below [region]: underline = yes   (the usual value)\n"));
     end();
 }
 

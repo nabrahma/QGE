@@ -28,6 +28,7 @@ TEST(doc_tables_are_whole) {
             CHECK(prop_find(&b->table, p->name, (uint32_t)strlen(p->name)) == (int32_t)i && p->group[0] && p->help[strlen(p->help) - 1] == '.');
             CHECK((size_t)p->at + p->bytes <= sizeof part && (p->kind != PROP_PAIR || p->bytes == 8));
             CHECK(p->kind == PROP_COLOR || p->kind == PROP_TEXT || (p->low < p->high && p->step > 0));
+            CHECK(p->kind != PROP_CHOICE || p->def[0] == 0);       // the help says so
             PropValue v = prop_load(p, &part);
             CHECK(i < b->needed || prop_check(p, &v, why));        // what it is when nobody says anything is allowed
             for (uint32_t n = 0; n < i; n++) CHECK(b->table.props[n].at + b->table.props[n].bytes <= p->at || p->at + p->bytes <= b->table.props[n].at);
@@ -328,7 +329,8 @@ TEST(doc_changes_and_a_list_agree) {
     int refused = 0, readable = 0;
     for (int round = 0; round < 60; round++) {
         const char *nl = pcg32_below(&r, 2) ? "\r\n" : "\n";
-        size_t n = (size_t)sprintf(text, "%s%sqge document 1%s%s[paper]%ssize = 8000 8000", pcg32_below(&r, 2) ? "\xEF\xBB\xBF" : "", pcg32_below(&r, 2) ? "\n" : "", nl, nl, nl);
+        const bool mark = pcg32_below(&r, 2);
+        size_t n = (size_t)sprintf(text, "%s%sqge document 1%s%s[paper]%ssize = 8000 8000", mark ? "\xEF\xBB\xBF" : "", pcg32_below(&r, 2) ? "\n" : "", nl, nl, nl);
         if (pcg32_below(&r, 2)) n += (size_t)sprintf(text + n, "%s", nl);
         model_count = 1;
         model[0].kind = DOC_PAPER, model[0].given = 1, model[0].remark = 0;
@@ -343,7 +345,8 @@ TEST(doc_changes_and_a_list_agree) {
             const DocBlockKind kind = c.what == DOC_ADD ? c.kind : model[c.block].kind;
             random_part(&r, kind, &part);
             c.given = random_bits(&r, kind);
-            c.dropped = random_bits(&r, kind) & random_bits(&r, kind);
+            c.dropped = random_bits(&r, kind);
+            c.dropped &= random_bits(&r, kind);
             const uint64_t needed = (1u << DOC_BLOCK[kind].needed) - 1;
             const bool fits = c.what == DOC_ADD ? model_count < MODEL : c.what == DOC_SET || c.count <= model_count - c.block;
             if (!fits) continue;
@@ -396,4 +399,29 @@ TEST(doc_changes_and_a_list_agree) {
         readable += doc_read(&file_set, "it", text, n, &error);
     }
     printf("  %d changes refused, %d documents of 60 are right as a whole\n", refused, readable);
+}
+
+// The help of api/papers.lua is made from the tables. After changing one:
+//   ./build/engine_tests --filter=doc_api_is_the_table --write=1
+TEST(doc_api_is_the_table) {
+    static char made[32 * 1024], text[128 * 1024];
+    FILE *f = fopen("api/papers.lua", "rb");
+    const size_t all = f ? fread(text, 1, sizeof text - 1, f) : 0;
+    if (f) fclose(f);
+    char *from = strstr(text, "-- made by the program"), *to = strstr(text, "-- end of the made part");
+    CHECK(all && from && to && from < to);
+    if (!all || !from || !to) return;
+    from = strchr(from, '\n') + 1;
+    const size_t bytes = script_api_documents(made, sizeof made);
+    CHECK(bytes > 0 && script_api_documents(made, bytes) == 0 && script_api_documents(made, 0) == 0 && script_api_documents(made, sizeof made) == bytes);
+    const bool same = bytes == (size_t)(to - from) && memcmp(from, made, bytes) == 0;
+    if (!same && test_option("write", 0)) {
+        f = fopen("api/papers.lua", "wb");
+        CHECK(f && fwrite(text, 1, (size_t)(from - text), f) == (size_t)(from - text) && fwrite(made, 1, bytes, f) == bytes && fwrite(to, 1, strlen(to), f) == strlen(to));
+        if (f) fclose(f);
+        printf("  api/papers.lua is written\n");
+    } else {
+        if (!same) printf("  api/papers.lua is not what src/script/doc_file.c says. Run ./build/engine_tests --filter=doc_api_is_the_table --write=1\n");
+        CHECK(same);
+    }
 }
