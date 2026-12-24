@@ -1,6 +1,6 @@
 # 010: Ember Hall, the sample action game
 
-**Owner:** gameplay-programmer. **Module:** M22, `samples/ember-hall/`. **State:** ordered. **Needs:** 005, 009 and 014 merged. **Next to it:** 011 makes the figures and sounds; until they come, built-in shapes do.
+**Owner:** gameplay-programmer. **Module:** M22, `samples/ember-hall/`. **State:** being built since 2026-12-24. **Needs:** 005, 009, 014 and 016, all merged. **Next to it:** 011 makes the figures and sounds; until they come, built-in shapes do.
 
 ## Goal
 Somebody opens the sample, presses Play and is still there ten minutes later. A keeper of lamps walks through a burnt hall. Every room is dark and locked; whoever stands in it wakes up. When the last one falls, the big lamp in the middle catches fire, the room turns warm and the doors open. Five rooms, the last one with something large in it. It is small, but the fighting has to feel like a real game: this is where we learn whether QGE can carry one.
@@ -26,6 +26,20 @@ Every attack is announced by pose, light and sound. Two may attack at once from 
 **Feeling.** Hit stop, shake, flash, sparks, knockback, a low sound under heavy hits, a small zoom when the last one of a room falls. When the keeper is hurt: a red edge and a short slow moment. Death and start again in under three seconds. Life, embers and boons on the screen, large enough for a television.
 
 **Pause and end.** Escape stops everything and shows the keys and the pad. A last picture with time and hits taken.
+
+## In four steps, each merged by itself
+1. **One room, the keeper and Husks, and it feels right.** Nothing else until then. `samples/ember-hall/` runs with `qge run`, `feel.lua` holds all numbers, a bot and the tests for cancelling, remembered input and tokens are there. Send one line and the name of a sheet of a fight: the director plays this one before the rest is built on it.
+2. Spitter and Warden, embers, the lamp that catches fire.
+3. Five rooms, waves, the choice of a boon, the boons.
+4. The last fight, pause, the end, all of the gate.
+
+## Known since the order was written (2026-12-24)
+- `templates/room` is a small fight with everything that a blow needs: the fan of a blow (`mark = "arc"`), warnings on the ground, tokens, remembered input. Take from it what is good; `docs/modules/templates.md` says why it is made like this. The sample must feel clearly better than the template, or it proves nothing.
+- Fading, marks, texts in the middle, a thing without a kind: order 016. Music that fades, own sounds, texts over heads: order 014.
+- Two agents that knew nothing made whole games in minutes ([017](017-stranger-test.md)). What they missed is what you will miss: look there first.
+- Flat things at the same height flicker: 5 mm between them.
+- Lit ground that ends in a hard edge looks cheap. Let the light of a lamp end softly, and use a mark's edge only for something that is a rule of the game.
+- The two music loops and the sounds of 011 do not exist yet: use the built-in ones, by the names that 011 will give (a table in one place says which file plays for what).
 
 ## Out
 A story, talking, a shop, saving between runs, difficulty settings, more than five rooms.
