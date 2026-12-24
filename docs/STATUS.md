@@ -6,10 +6,10 @@
 
 | Order | Who | Where | State |
 |---|---|---|---|
-| [014 sounds, music, places on the screen](work/014-sound-and-screen.md) | engine-programmer | worktree `agent-aa564ecaa70adbaae` | started 2026-12-24, first with the black window at the start. The same builder made 005 and repaired its [12 faults](work/005-review.md), all merged |
-| [007 Scene screen](work/007-scene-screen.md) | tools-programmer | worktree `agent-a1ee60a87d6633db7` | step 1 merged: rooms play in the editor, with the timeline. Now step 2, scenes as tabs. Agreed: the text of a scene is the truth, the world a view of it (changes decision 7); `session_start_in`, `script_kinds`, `room_box`, `room_art_name` are added; step 4 starts `qge cook` when a file in `assets/` changes, and calls `agent_note_program` for new and opened projects |
-| [015 room template](work/015-room-template.md) | gameplay-programmer | a new worktree, see `git worktree list` | started 2026-12-24 |
-| [009 commands for agents](work/009-agent-commands.md) | built by an engine-programmer, worktree `agent-abd2d4501aaac34c7` | merged | a `reviewer` looks at it |
+| [014 sounds, music, places on the screen](work/014-sound-and-screen.md) | engine-programmer | worktree `agent-aa564ecaa70adbaae` | point 7 (no black window) merged. Now sounds, options, music, then `to_screen`. The same builder made 005 and repaired its [12 faults](work/005-review.md), all merged |
+| [007 Scene screen](work/007-scene-screen.md) | tools-programmer | worktree `agent-a1ee60a87d6633db7` | steps 1 and 2 merged: rooms play in the editor with the timeline; scenes open as rooms in tabs, with camera, tree, choosing, undo. Now step 3: moving, adding, the inspector. Agreed: the text of a scene is the truth, the world a view of it (changes decision 7); `session_start_in`, `script_kinds`, `room_box`, `room_art_name` are added; step 4 starts `qge cook` when a file in `assets/` changes, and calls `agent_note_program` for new and opened projects |
+| [015 room template](work/015-room-template.md) | gameplay-programmer | worktree `agent-a0f17a3222acdd0b9` | plays from start to end, the bot wins; look, guide and gates are left |
+| [009 commands for agents](work/009-agent-commands.md) | built by an engine-programmer, worktree `agent-abd2d4501aaac34c7` | merged | [reviewed](work/009-review.md): 13 faults. The same builder repairs them when one of the other three is done (at most three builders at once) |
 
 Worktrees are in `.claude/worktrees/`, the technical director's own is `agent-a79394d0990ed5ac5`. GitHub has only `main`; builders do not push, they send one line per green step and the technical director merges.
 
