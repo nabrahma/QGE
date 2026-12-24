@@ -894,7 +894,7 @@ static void all_marks(Marks *m) {
 }
 
 static char project_folder[ED_PATH];
-static const char *const POOL[] = {"main.lua", "a.lua", "b.txt", "deep/c.txt", "deep/d.lua", "new.lua"};
+static const char *const POOL[] = {"main.lua", "a.lua", "b.txt", "deep/c.txt", "deep/d.lua", "new.lua", "hall.scene", "yard.scene", "deep/hall.scene"};
 enum { POOL_COUNT = sizeof POOL / sizeof *POOL };
 
 static void outside_path(const char *path, char out[ED_PATH]) { ed_join(out, ED_PATH, project_folder, "/", path); }
@@ -905,6 +905,11 @@ static void outside_write(Pcg32 *random, const char *path) {
     size_t want = SIZES[pcg32_below(random, 7)];
     const char *line = want == 100000 ? "\n" : pcg32_below(random, 2) ? "return {}\r\n" : "local x = 1\n";
     if (want == 200000) line = "-- a longer line of a longer file\n";
+    if (ed_ends_with(path, ".scene") && want == 40 && pcg32_below(random, 4)) {          // a room; the others are scenes with a mistake
+        at += sprintf(at, "qge scene 1\n\n[thing]\nid = 3\nname = T%05u\nmodel = box\n", next_mark++);
+        plat_write_file(full, file_room, (size_t)(at - file_room));
+        return;
+    }
     at += sprintf(at, "-- T%05u\n", next_mark++);
     while ((size_t)(at - file_room) < want) at += sprintf(at, "%s", line);
     if (pcg32_below(random, 12) == 0) *at++ = 0;                          // and sometimes it is no text
@@ -948,9 +953,23 @@ static const char *editor_step(Pcg32 *random) {
     uint32_t what = pcg32_below(random, 30);
     if (e->ask) e->ask = ASK_NOTHING;
     if (what < 4) {
-        if (ed_open_file(e, path, 0) >= 0) ed_screen(e, SCREEN_CODE);
+        if (ed_ends_with(path, ".scene")) ed_visit(e, path);
+        else if (ed_open_file(e, path, 0) >= 0) ed_screen(e, SCREEN_CODE);
         robot_frame(r);
         return "open";
+    }
+    if (what < 12 && ed_tab(e) && ed_as_room(ed_tab(e)) && ed_scene_world(e)) {          // a thing with this name
+        ed_screen(e, SCREEN_SCENE);
+        robot_frames(r, 2);
+        if (what == 11) { robot_key(r, 'd', UI_CTRL); return "copy a thing"; }
+        if (!ed_add_thing(e, "model=box\n", "", NULL)) return "the room is full";
+        robot_frame(r);
+        robot_key(r, UK_F1 + 1, 0);
+        robot_frames(r, 2);
+        snprintf(text, sizeof text, "T%05u", next_mark++);
+        robot_type(r, text);
+        robot_key(r, UK_ENTER, 0);
+        return "a new thing";
     }
     if (what < 12) {
         ed_screen(e, SCREEN_CODE);
@@ -984,7 +1003,7 @@ static const char *editor_step(Pcg32 *random) {
     if (what < 25) {
         static const char *const BUTTONS[] = {"Keep mine", "Load the other", "Save it again", "Bring it back", "Forget it", "Look again"};
         Rect at;
-        ed_screen(e, SCREEN_CODE);
+        if (e->screen != SCREEN_SCENE) ed_screen(e, SCREEN_CODE);         // both ask the same questions
         robot_frame(r);
         for (uint32_t i = 0, from = pcg32_below(random, 6); i < 6; i++) {
             const char *button = BUTTONS[(from + i) % 6];

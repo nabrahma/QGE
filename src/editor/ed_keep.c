@@ -327,7 +327,7 @@ void ed_drafts_frame(Editor *e) {
             if (t->draft[0]) ed_drop_draft(e, t);
             t->keep_in = 0;
         } else if (t->kept != t->doc.version && t->keeping != t->doc.version) {
-            if (t->keep_in <= 0) t->keep_in = KEEP_AFTER;
+            if (t->keep_in <= 0) t->keep_in = t->trouble && !t->draft[0] ? 0.01f : KEEP_AFTER;       // its file is gone or another one: this may be the only place where the text still is
             t->keep_in -= e->seconds;
             if (t->keep_in > 0) continue;
             if (e->draft_request >= 0) t->keep_in = 0.01f;                        // the one before it is not finished: at once afterwards
