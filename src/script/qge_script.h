@@ -148,8 +148,8 @@ void doc_part_start(DocPart *part, DocBlockKind kind);                    // the
 
 // game.docs, game.stamps, game.desk and the files, checked. Names and texts point into `strings`.
 typedef struct {
-    DocBlockKind kind;
     const char  *text;                   // the text, or the name of the field or region
+    DocBlockKind kind;
     int32_t      x, y, w, h;             // w of a text or field: where its lines break, 0 = nowhere. Of a line: how far its end is from its beginning, also below 0
     int32_t      size, value;            // of the letters, or how wide a line is; the region's value
     uint32_t     color, edge_color;      // 0xRRGGBBAA
