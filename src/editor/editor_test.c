@@ -839,7 +839,7 @@ TEST(editor_monkey) {                                      // --editor_monkey=10
     static const uint16_t KEYS[] = {UK_LEFT, UK_RIGHT, UK_UP, UK_DOWN, UK_HOME, UK_END, UK_PAGE_UP, UK_PAGE_DOWN, UK_ENTER, UK_TAB, UK_BACKSPACE, UK_DELETE, UK_ESCAPE,
                                     'z', 'y', 'd', 'c', 'v', 'x', 'f', 'h', 'g', 'p', '/', '=', '-', '0', 'a', 's', 'j', ' '};
     static const char *const WORDS[] = {"end", "if ", "then", "(", ")", "\"", "qge.", "state", ".", " ", "0", "\xC3\xBC", "{", "}", ">", ":"};
-    for (long long i = test_option("editor_monkey", 6000); i > 0; i--) {
+    for (long long i = test_option("editor_monkey", test_rounds(6000)); i > 0; i--) {
         uint32_t what = pcg32_below(&random, 20);
         if (what < 6) robot_type(r, WORDS[pcg32_below(&random, sizeof WORDS / sizeof *WORDS)]);
         else if (what < 10) {
@@ -1103,7 +1103,7 @@ static const char *outside_step(Pcg32 *random) {
 
 TEST(editor_nothing_disappears) {
     static Marks before, after;
-    const long long steps = test_option("editor_steps", 250), seed = test_option("editor_seed", 1);
+    const long long steps = test_option("editor_steps", test_rounds(250)), seed = test_option("editor_seed", 1);
     file_room = malloc(ROOM + 1024);
     CHECK(file_room != NULL);
     if (!file_room) return;

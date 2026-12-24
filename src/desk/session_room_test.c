@@ -57,7 +57,7 @@ static bool one_script(Session *s, const char *code) { return session_load_scrip
 
 // One session goes straight on. The other is saved and loaded, gets its scripts again, and loses its memory of ways, at random ticks.
 TEST(session_room_interrupted_plays_the_same) {
-    const uint32_t ticks = (uint32_t)test_option("room_ticks", 2400);
+    const uint32_t ticks = (uint32_t)test_option("room_ticks", test_rounds(2400));
     Session *s = open_room(5), *other = open_room(5), *spare = open_room(77);
     SimRules straight = session_rules(s), broken = session_rules(other), third = session_rules(spare);
     Robot play = new_robot(11);
@@ -303,7 +303,8 @@ TEST(session_room_damaged_saves) {                                 // refused as
     for (size_t cut = 0; cut < bytes; cut += cut < 32 ? 1 : 1999) CHECK(!others.load(other, save, cut));
     uint32_t taken = 0;
     memcpy(again, save, bytes);
-    for (uint32_t i = 0; i < 800; i++) {
+    const uint32_t tries = (uint32_t)test_rounds(800);
+    for (uint32_t i = 0; i < tries; i++) {
         const uint32_t at = pcg32_below(&r, (uint32_t)bytes);
         again[at] ^= (uint8_t)(1 << (i & 7));
         if (others.load(other, again, bytes)) {                    // a number may have become another number
@@ -314,7 +315,7 @@ TEST(session_room_damaged_saves) {                                 // refused as
         } else CHECK_EQ(sim_hash(&others), before);
         again[at] = save[at];
     }
-    CHECK(taken > 0 && taken < 800);
+    CHECK(taken > 0 && taken < tries);
     CHECK(others.load(other, save, bytes) && sim_hash(&others) == sim_hash(&rules));
     free_session(s);
     free_session(other);

@@ -33,7 +33,7 @@ static void check_room(const World *w) {
 // 100,000 ticks of 200 imps against a hero, in eight rooms so that the test runner can spread them. With --world_ticks=100000
 // every room runs that long. ./check full compares the digests of four builds.
 static void brawl(uint64_t room, const char *name) {
-    const uint32_t ticks = (uint32_t)test_option("world_ticks", 12500);
+    const uint32_t ticks = (uint32_t)test_option("world_ticks", test_rounds(12500));
     Pcg32 r;
     pcg32_seed(&r, room, 5);
     memset(&one, 0, sizeof one);
@@ -175,7 +175,8 @@ static void forgetful_rooms(uint64_t seed) {
     Pcg32 r;
     pcg32_seed(&r, seed, 60);
     int different = 0;
-    for (int room = 0; room < 125 && different < 5; room++) {
+    const int rooms = (int)test_rounds(125);
+    for (int room = 0; room < rooms && different < 5; room++) {
         const bool ways = room % 10 == 0;                          // they are dear without a memory
         random_room(&plain, &r, ways);
         forgetful = loaded = plain;
@@ -207,7 +208,7 @@ TEST(world_forgets_8) { forgetful_rooms(8); }
 
 // The brawl with and without a memory. --forget_ticks=12500 is as long as the brawls above.
 TEST(world_forgets_brawl) {
-    const uint32_t ticks = (uint32_t)test_option("forget_ticks", 120);
+    const uint32_t ticks = (uint32_t)test_option("forget_ticks", test_rounds(120));
     for (uint64_t room = 1; room <= 2; room++) {
         Pcg32 r;
         pcg32_seed(&r, room, 5);
