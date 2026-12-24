@@ -60,6 +60,17 @@ static bool file_info(const char *path, FileInfo *info) {
     return true;
 }
 
+// Windows fills memory where AddressSanitizer does not look, on Linux it does. So ask it, and let memset make the report.
+#if defined(__has_feature)
+#if __has_feature(address_sanitizer)
+void *__asan_region_is_poisoned(void *from, size_t bytes);
+#define see_write(to, bytes) ((void)(__asan_region_is_poisoned((to), (bytes)) && memset((to), 0, (bytes))))
+#endif
+#endif
+#ifndef see_write
+#define see_write(to, bytes) ((void)0)
+#endif
+
 static int64_t read_file(const char *path, uint8_t *dst, size_t cap) {
     wchar_t name[PATH_CAP];
     if (!wide_path(path, name)) return -1;
@@ -72,6 +83,7 @@ static int64_t read_file(const char *path, uint8_t *dst, size_t cap) {
         bool full = want == 0;                                         // then only see whether the file goes on
         if (!ReadFile(f, full ? &extra : dst + at, full ? 1 : want, &got, NULL) || (full && got)) { CloseHandle(f); return -1; }
         if (got == 0) break;
+        see_write(dst + at, got);
         at += got;
     }
     CloseHandle(f);

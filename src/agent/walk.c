@@ -123,19 +123,22 @@ bool walk_graphics(Walk *w, bool draw) {
 
 // ---- hands ----
 // A file is meant as seen from here, or from inside of the game, or from its folder tests.
-static int64_t read_input(Walk *w, const char *file, char *to, size_t cap) {
+static char *read_input(Walk *w, const char *file, size_t *bytes) {
     const char *const places[] = {"", w->o->folder, w->o->folder}, *const between[] = {"", "/", "/tests/"};
     for (int i = 0; i < 3; i++) {
         Path p = path_join(places[i], between[i], file);
         int64_t size = p.text[0] ? plat_file_size(p.text) : -1;
         if (size < 0) continue;
         snprintf(w->name, sizeof w->name, "%s", p.text);
-        int64_t n = plat_read_file(p.text, to, cap);
-        if (n < 0) mistake("%s: this file cannot be read, or it is too large", p.text);
-        return n;
+        char *text = size < REPLAY_BYTES ? arena_push(&w->arena, (size_t)size + 1, 16) : NULL;
+        const int64_t n = text ? plat_read_file(p.text, text, (size_t)size) : -1;
+        if (n < 0) { mistake("%s: this file cannot be read, or it is too large", p.text); return NULL; }
+        text[n] = 0;
+        *bytes = (size_t)n;
+        return text;
     }
     mistake("%s: there is no such file, neither here nor in %s", file, w->o->folder);
-    return -1;
+    return NULL;
 }
 
 static bool fits_game(const Walk *w, const InputLine *l, char *why) {
@@ -180,28 +183,24 @@ bool walk_hands(Walk *w, const char *input, const char *bot) {
     w->hands = HANDS_NOBODY;
     w->name[0] = 0;
     if (!input && !bot) return true;
-    char *text = arena_push(&w->arena, 1, 16);
-    size_t room = w->arena.cap - w->arena.pos;
-    if (!text || room < 2) { mistake("not enough memory"); return false; }
-    if (room > REPLAY_BYTES) room = REPLAY_BYTES;
-    int64_t n = read_input(w, input ? input : bot, text, room - 1);
-    if (n < 0 || !arena_push(&w->arena, (size_t)n, 1)) return false;
-    text[n] = 0;
+    size_t n = 0;
+    const char *text = read_input(w, input ? input : bot, &n);
+    if (!text) return false;
     if (bot) {
         w->hands = HANDS_BOT;
         w->last = w->o->ticks == NOT_GIVEN ? 36000 : w->o->ticks;
-        return bot_open(w, w->name, text, (size_t)n);
+        return bot_open(w, w->name, text, n);
     }
     if (n >= 4 && memcmp(text, "QGER", 4) == 0) {
         w->hands = HANDS_REPLAY;
         w->replay = (const uint8_t *)text;
-        w->replay_bytes = (size_t)n;
+        w->replay_bytes = n;
         w->last = NOT_GIVEN;                               // its end is known when it is reached
         return true;
     }
     w->hands = HANDS_SCRIPT;
     if (n > INPUT_BYTES) { mistake("%s: the script is larger than 1 MiB", w->name); return false; }
-    return read_script(w, text, (size_t)n);
+    return read_script(w, text, n);
 }
 
 int64_t walk_tests(const Options *o, char *names, size_t cap) {
