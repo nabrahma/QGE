@@ -12,10 +12,11 @@ Joins desk, room and scripts into one game that can be stepped, undone, saved, r
 | `view.c` | desk, papers, `on_draw` and messages in 2D |
 | `room.c` | a World as a `List3D`: things, joints, clips, lamps, camera, mood, sparks |
 | `art.c` | the project's cooked models and images: loaded, found by name, loaded again |
+| `sounds.c` | the project's sounds, and what a session wants to be heard: see `sound.md` |
 | `clips.c` | `clips.txt` |
 | `app.c` | window, frame loop, files, live reload, recording, the command line |
 
-`app.c` and `art.c` see files and the clock, through `platform.h`. Nothing else here does.
+`app.c`, `art.c` and `sounds.c` see files and the clock, through `platform.h`. Nothing else here does.
 
 ## Rules worth knowing
 
@@ -26,6 +27,9 @@ Joins desk, room and scripts into one game that can be stepped, undone, saved, r
 - **`room_picture` needs no Session**: a World, the art and any camera. The picture may never reach the rules, so it may do what they may not. Clips stand in whole ticks; only places glide between ticks.
 - **What is missing** is a pink box, and its name stands once in the log. A cooked model goes before a built-in shape of the same name.
 - **Lamps.** The 32 whose light ends nearest to what the camera looks at. The last ones of them are dim, so that none goes out with a jump.
+- **What is state:** papers, `state`, things, actions that wait, and which music plays with its volume and fade. **What is not:** where in its piece the music is, sounds, sparks, everything of the picture. `sound.md` has the table for sounds.
+- **`qge.to_screen`** uses the camera of the very picture that `on_draw` belongs to: `session_draw` notes its size, its place on the screen and how far between two ticks it is (`Session.picture`), and `session_draw_room` has to be called with the same numbers. With a thing it takes the place where the picture shows the thing; `me.x` in `on_draw` is still that of the last tick. A thing in somebody's hand counts from the holder's place, not from the hand: only the picture knows the pose. The answer is whole units of the canvas, so at 4K a bar may be one pixel off.
+- **Pixel art.** `art.c` reads `images = square` from the `project.qge` that belongs to `.qge/cooked`, also when it changes, and tells `draw3d_square`. The editor's rooms get it by the same way.
 - **Sparks** are only the numbers of a burst. Where each spark is follows from them and the tick, so nothing is stepped, and nothing of it is saved. A burst belongs to its room and ends with it.
 - **Order of drawing:** the room, `qge.flash`, papers if there are any, `on_draw`, messages. Above 2560 x 1440 pixels the room is drawn coarser, texts and papers are not.
 - **draw3d takes memory only for a game with a room**: 0.57 GB instead of 0.32 for the program on this PC. A game that gets its first room while it runs has to be started again to be seen; the log says so.
@@ -43,5 +47,5 @@ Joins desk, room and scripts into one game that can be stepped, undone, saved, r
 
 - Give `room_picture` the camera it is seen with. Sprites are turned towards it and lamps are chosen by it, so setting `list->camera` afterwards is wrong.
 - Another text for `session_set_clips` is another game: begin a new part of a recording, as for new scripts.
-- The colour of `fog` has a strength in its last two digits, and `draw3d` cannot do that yet: it is not looked at.
-- The project's own sounds (`.qge/cooked/sounds`) are not loaded yet, only those of the engine.
+- `on_draw` draws at most 1,024 things and 8 KB of text in a picture. The log says once when it is more, and the rest is missing.
+- A file that grew beyond the memory for changes does not come in while the game runs. The log names it, for sounds as for models and images.
