@@ -4,9 +4,10 @@
 #include "editor/ed.h"
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
-enum { ROW = 28, TOP = 40, SIDE = 8, MOST_LINES = 200, MOST_PICKS = 1100, MOST_CHANGES = 4, OWN_GROUP = 15 };
+enum { ROW = 28, TOP = 40, SIDE = 8, MOST_LINES = 400, OWN_ROOM = 120, MOST_PICKS = 1100, MOST_CHANGES = 4, OWN_GROUP = 15 };
 
 typedef struct {
     Editor         *e;
@@ -66,6 +67,30 @@ static const PropValue *from_kind(const Sheet *s, uint32_t prop) {       // what
     return NULL;
 }
 
+// Fields of its own, such as hp. What the table of the kind has stands here too, dim, and can get another value for this one thing.
+static const char *own_text(const World *w, uint32_t id, const char *name) {
+    static OwnField own;
+    for (uint32_t n = 0; world_own(w, id, n, &own); n++)
+        if (strcmp(own.name, name) == 0) return own.value;
+    return NULL;
+}
+static const char *kind_says(const Sheet *s, const char *name) {
+    const char *is, *value;
+    for (uint32_t n = 0; s->thing && (is = ed_kind_field(s->e, s->thing->kind, n, &value)) != NULL; n++)
+        if (strcmp(is, name) == 0) return value;
+    return NULL;
+}
+static bool any_own(const Sheet *s, const char *name) {
+    for (uint32_t i = 0; i < s->count; i++)
+        if (own_text(s->w, s->ids[i], name)) return true;
+    return false;
+}
+static bool one_kind(const Sheet *s) {                     // of all that are chosen
+    for (uint32_t i = 0; i < s->count; i++)
+        if (!s->thing || strcmp(world_thing(s->w, s->ids[i])->kind, s->thing->kind) != 0) return false;
+    return true;
+}
+
 // ---- which lines there are ----
 static bool one_of(const char *name, const char *list) {   // words with a space behind each
     const size_t n = strlen(name);
@@ -77,7 +102,7 @@ static bool one_of(const char *name, const char *list) {   // words with a space
 static bool usual(const Sheet *s, const char *name) {
     const Thing *t = s->thing;
     if (!t) return !one_of(name, "sun_shadow light_edge rim camera_at camera_flat camera_soft camera_low camera_high ");
-    if (one_of(name, "name kind parent at turn scale hidden shape velocity drag bounce lamp lamp_range lamp_power lamp_height lamp_flicker clip clip_speed clip_loop ")) return true;
+    if (one_of(name, "name kind parent at turn scale hidden shape velocity drag bounce lamp lamp_range lamp_power lamp_height lamp_flicker clip clip_speed clip_loop mark ")) return true;
     if (one_of(name, "model ")) return !t->sprite[0] || t->model[0];
     if (one_of(name, "sprite ")) return !t->model[0];
     if (one_of(name, "tint glow shadow ")) return t->model[0] || t->sprite[0];
@@ -90,6 +115,9 @@ static bool usual(const Sheet *s, const char *name) {
     if (one_of(name, "low ")) return t->solid && t->fixed;
     if (one_of(name, "weight ")) return t->solid && !t->fixed;
     if (one_of(name, "team ")) return t->sensor;
+    if (one_of(name, "mark_radius mark_fill mark_color ")) return t->mark != SIGN_NONE;
+    if (one_of(name, "mark_width ")) return t->mark != SIGN_NONE && t->mark != SIGN_SPOT;
+    if (one_of(name, "mark_open ")) return t->mark == SIGN_ARC;
     return false;
 }
 static bool starts_open(const Sheet *s, const char *group) {
@@ -98,11 +126,12 @@ static bool starts_open(const Sheet *s, const char *group) {
     if (one_of(group, "animation ")) return t->clip[0] || t->joint[0];
     if (one_of(group, "movement ")) return t->velocity[0] != 0 || t->velocity[1] != 0 || t->velocity[2] != 0 || t->drag != 0;
     if (one_of(group, "lamp ")) return t->lamp_range > 0;
+    if (one_of(group, "mark ")) return t->mark != SIGN_NONE;
     return true;
 }
 
-typedef enum { LINE_GROUP, LINE_PROP, LINE_MORE, LINE_OWN, LINE_NEW } LineKind;
-typedef struct { LineKind kind; uint16_t at, group; bool open; } Line;                   // at: the property, or the own field
+typedef enum { LINE_GROUP, LINE_PROP, LINE_MORE, LINE_KIND, LINE_OWN, LINE_NEW } LineKind;
+typedef struct { LineKind kind; uint16_t at, group; bool open; } Line;                   // at: the property, the field of the kind, or the own field
 static Line lines[MOST_LINES];
 
 static uint32_t bit_of(const Sheet *s, uint32_t group) { return 1u << (s->thing ? group : group + 16); }
@@ -112,15 +141,28 @@ static bool is_open(const Sheet *s, uint32_t group, const char *name) {
     return v->folds & bit ? !(v->folded & bit) : starts_open(s, name);
 }
 
+static uint32_t own_lines(const Sheet *s, uint32_t count) {
+    const bool open = is_open(s, OWN_GROUP, "own"), same = one_kind(s);
+    const char *value;
+    OwnField own;
+    lines[count++] = (Line){LINE_GROUP, UINT16_MAX, OWN_GROUP, open};
+    for (uint32_t n = 0; open && same && count + OWN_ROOM < MOST_LINES && ed_kind_field(s->e, s->thing->kind, n, &value); n++) lines[count++] = (Line){LINE_KIND, (uint16_t)n, OWN_GROUP, false};
+    for (uint32_t n = 0; open && count + OWN_ROOM < MOST_LINES && world_own(s->w, s->first, n, &own); n++)
+        if (!same || !kind_says(s, own.name)) lines[count++] = (Line){LINE_OWN, (uint16_t)n, OWN_GROUP, false};
+    if (open) lines[count++] = (Line){LINE_NEW, 0, OWN_GROUP, false};
+    return count;
+}
 static uint32_t make_lines(const Sheet *s) {
     const SceneView *v = &s->e->scene;
     uint32_t count = 0, group = 0, hidden = 0;
     const char *name = "";
     bool open = true;
+    const bool of_kind = s->thing && s->thing->kind[0];    // then its own fields are what it is about: they come early
     for (uint32_t p = 0; p <= s->table->count; p++) {
         const Prop *prop = p < s->table->count ? &s->table->props[p] : NULL;
         if (!prop || strcmp(prop->group, name) != 0) {
             if (open && hidden) lines[count++] = (Line){LINE_MORE, 0, (uint16_t)group, (v->more & bit_of(s, group)) != 0};
+            if (of_kind && strcmp(name, "place") == 0) count = own_lines(s, count);
             if (!prop) break;
             hidden = 0;
             group += name[0] != 0;
@@ -149,18 +191,13 @@ static uint32_t make_lines(const Sheet *s) {
             lines[next++] = one;
         }
     }
-    OwnField own;
-    open = is_open(s, OWN_GROUP, "own");
-    lines[count++] = (Line){LINE_GROUP, UINT16_MAX, OWN_GROUP, open};
-    for (uint32_t n = 0; open && count + 2 < MOST_LINES && world_own(s->w, s->first, n, &own); n++) lines[count++] = (Line){LINE_OWN, (uint16_t)n, OWN_GROUP, false};
-    if (open) lines[count++] = (Line){LINE_NEW, 0, OWN_GROUP, false};
-    return count;
+    return of_kind ? count : own_lines(s, count);
 }
 
 // ---- widgets ----
 static void label_of(const Prop *p, char *out, size_t cap) {             // lamp_range in the group lamp is "range"
     const size_t n = strlen(p->group);
-    if (strcmp(p->name, "lamp") == 0) ed_copy(out, cap, "colour");
+    if (strcmp(p->name, "lamp") == 0 || strcmp(p->name, "mark_color") == 0) ed_copy(out, cap, "colour");
     else ed_copy(out, cap, strncmp(p->name, p->group, n) == 0 && p->name[n] == '_' ? p->name + n + 1 : p->name);
     for (char *c = out; *c; c++)
         if (*c == '_') *c = ' ';
@@ -344,6 +381,7 @@ static void value_of(const Sheet *s, Rect r, uint32_t prop) {
             options[count] = w;
             w = strchr(w, '|');
             if (w) *w++ = 0;
+            if (!options[count][0]) options[count] = "none";
         }
         if (ui_choice(r, p->name, options, count, &at)) set_number(p->name, at);
         break;
@@ -385,14 +423,50 @@ static Rect name_of(const Sheet *s, Rect *row, const char *label, const char *na
     return *row;
 }
 
-static bool own_mixed(const Sheet *s, const OwnField *own) {
+static bool own_mixed(const Sheet *s, const char *name, const char *value, const char *without) {        // without: what those have who say nothing
     for (uint32_t i = 0; i < s->count; i++) {
-        OwnField other;
-        bool same = s->ids[i] == s->first;
-        for (uint32_t n = 0; !same && world_own(s->w, s->ids[i], n, &other); n++) same = strcmp(other.name, own->name) == 0 && strcmp(other.value, own->value) == 0;
-        if (!same) return true;
+        const char *other = own_text(s->w, s->ids[i], name);
+        if (!other) other = without;
+        if (!other || strcmp(other, value) != 0) return true;
     }
     return false;
+}
+// What the kind says shows what sort of value it is: a switch, a number that can be dragged, or a text.
+static const char *switched(const char *text) {            // "1", "0", or NULL when it is no switch
+    return strcmp(text, "true") == 0 || strcmp(text, "yes") == 0 ? "1" : strcmp(text, "false") == 0 || strcmp(text, "no") == 0 ? "0" : NULL;
+}
+static bool is_number(const char *text, float *n) {
+    char *end;
+    *n = strtof(text, &end);
+    return end != text && !*end && isfinite(*n);
+}
+static float step_of(const char *number) {                 // 30: 1, 0.9: 0.1, 0.25: 0.01
+    const char *point = strchr(number, '.');
+    return !point ? 1 : strlen(point) < 3 ? 0.1f : 0.01f;
+}
+static void own_value(const Sheet *s, Rect r, const char *field, const char *says, const char *old, bool mixed) {
+    char text[OWN_VALUE], name[OWN_NAME + 8];
+    float n, kind_n;
+    bool changed = false, steady = false;
+    ed_text(name, sizeof name, "own %s", field);
+    ui_show_as(mixed ? UI_MIXED : !says || any_own(s, field) ? UI_GIVEN : UI_QUIET);
+    if (says && switched(says) && switched(old)) {
+        bool on = switched(old)[0] == '1';
+        ui_note(name, (Rect){r.x, r.y, 20, r.h});
+        ui_push(name, (uint32_t)strlen(name));
+        changed = ui_check((Rect){r.x, r.y, 24, r.h}, "", &on);
+        ed_copy(text, sizeof text, on ? "yes" : "no");
+        ui_pop();
+    } else if (says && is_number(says, &kind_n) && is_number(old, &n)) {
+        changed = ui_number(r, name, NULL, 0, &n, step_of(says), -1e9f, 1e9f, &steady);
+        ed_text(text, sizeof text, "%.7g", (double)n);
+    } else changed = text_field(s, r, name, mixed ? "" : old, sizeof text, mixed ? "mixed" : "", text) == UI_DONE && (mixed ? text[0] != 0 : strcmp(text, old) != 0);
+    holding |= steady;
+    ui_show_as(UI_GIVEN);
+    if (!changed) return;
+    set_text(field, text);
+    edits[edit_count - 1].own = true;
+    edits[edit_count - 1].reset = !text[0] && says;        // nothing typed: what the kind says
 }
 static bool own_field_of(const char *typed, char name[OWN_NAME], char value[OWN_VALUE]) {           // "hp = 30"
     while (*typed == ' ') typed++;
@@ -453,18 +527,24 @@ static void draw_line(const Sheet *s, Rect row, const Line *line) {
         if (back) add_edit(p->name)->reset = true;         // after what the field may still have to say
         break;
     }
+    case LINE_KIND:
     case LINE_OWN: {
         OwnField own;
-        char text[OWN_VALUE], name[OWN_NAME + 8], old[OWN_VALUE];
-        if (!world_own(s->w, s->first, line->at, &own)) break;
-        const bool mixed = own_mixed(s, &own);
-        ui_push("own", 3);
-        Rect r = name_of(s, &row, own.name, own.name, NULL, true, true), cross = ui_cut_right(&r, 24);
+        char old[OWN_VALUE];
+        const char *says = NULL, *value;
+        if (line->kind == LINE_KIND) {
+            const char *is = ed_kind_field(s->e, s->thing->kind, line->at, &says);
+            if (!is) break;
+            value = own_text(s->w, s->first, is);
+            own.name = is, own.value = value ? value : says;
+        } else if (!world_own(s->w, s->first, line->at, &own)) break;
         ed_copy(old, sizeof old, own.value);
-        ed_text(name, sizeof name, "own %s", own.name);
-        if (text_field(s, ui_inset(r, 2), name, mixed ? "" : old, sizeof text, mixed ? "mixed" : "", text) == UI_DONE && (mixed ? text[0] != 0 : strcmp(text, old) != 0)) set_text(own.name, text), edits[edit_count - 1].own = true;
+        const bool mixed = own_mixed(s, own.name, old, says), given = !says || any_own(s, own.name);
+        ui_push("own", 3);
+        Rect r = name_of(s, &row, own.name, own.name, NULL, given, true), cross = given ? ui_cut_right(&r, 24) : (Rect){0};
+        own_value(s, ui_inset(r, 2), own.name, says, old, mixed);
         ui_push(own.name, (uint32_t)strlen(own.name));
-        if (ui_icon_button(ui_inset(cross, 2), ICON_X, "Take this field away", false)) {
+        if (given && ui_icon_button(ui_inset(cross, 2), says ? ICON_UNDO_2 : ICON_X, says ? "Back to what the kind says" : "Take this field away", false)) {
             Edit *c = add_edit(own.name);
             c->own = c->reset = true;
         }
@@ -491,8 +571,10 @@ static void value_menu(const Sheet *s) {
     const int32_t prop = v->menu_own ? -1 : prop_find(s->table, v->menu_prop, (uint32_t)strlen(v->menu_prop));
     const Prop *p = prop >= 0 ? &s->table->props[prop] : NULL;
     const PropValue *kind = p ? from_kind(s, (uint32_t)prop) : NULL;
+    const char *says = v->menu_own ? kind_says(s, v->menu_prop) : NULL;
     PropValue def = {0};
     char value[ASSET_NAME + 8] = "", from[ASSET_NAME + THING_NAME + 40] = "";
+    if (says) ed_text(from, sizeof from, "Its kind %s says: %.60s", s->thing->kind, says);
     if (p) {
         memcpy(def.n, p->def, sizeof def.n);
         if (kind) def = *kind;
@@ -501,18 +583,20 @@ static void value_menu(const Sheet *s) {
         if (!value[0] || strcmp(p->name, "parent") == 0) ed_copy(value, sizeof value, "none");
         ed_text(from, sizeof from, kind ? "Its kind %s says: %s" : "Usually: %s", kind ? s->thing->kind : value, value);
     }
-    const TextRun *help = text_layout(p ? p->help : "A field of its own: scripts read it as me.name.", UI_SIZE, 276);
+    char own_help[OWN_NAME + 64];
+    ed_text(own_help, sizeof own_help, s->thing ? "A field of its own: scripts read it as me.%s" : "A field of the room itself.", v->menu_prop);
+    const TextRun *help = text_layout(p ? p->help : own_help, UI_SIZE, 276);
     const float help_h = help ? help->height : 40;
     Rect in;
-    if (!ui_popup("value menu", 300, help_h + 34 + (p ? 24 : 0) + 9 + UI_ROW + 14, &in)) return;
+    if (!ui_popup("value menu", 300, help_h + 34 + (from[0] ? 24 : 0) + 9 + UI_ROW + 14, &in)) return;
     ui_cut_top(&in, 4);
     ui_text_font((Rect){in.x + 8, in.y, in.w - 16, 22}, FONT_CODE, 13, v->menu_prop, UI_TEXT, UI_LEFT);
     ui_cut_top(&in, 26);
     if (help) text_draw(ui_list(), help, in.x + 8, in.y, UI_DIM, ui_xform(), ui_clip_index(), TEXT_AUTO);
     ui_cut_top(&in, help_h + 4);
-    if (p) ui_text((Rect){in.x + 8, in.y, in.w - 16, 20}, from, UI_FAINT, UI_LEFT), ui_cut_top(&in, 24);
+    if (from[0]) ui_text((Rect){in.x + 8, in.y, in.w - 16, 20}, from, UI_FAINT, UI_LEFT), ui_cut_top(&in, 24);
     ui_item_line(&in);
-    if (ui_item(&in, p ? ICON_UNDO_2 : ICON_TRASH_2, p ? "Back to that value" : "Take it away", p ? "Alt+Backspace" : "", !p || any_given(s, (uint32_t)prop))) {
+    if (ui_item(&in, p || says ? ICON_UNDO_2 : ICON_TRASH_2, p || says ? "Back to that value" : "Take it away", p ? "Alt+Backspace" : "", p ? any_given(s, (uint32_t)prop) : any_own(s, v->menu_prop))) {
         Edit *c = add_edit(v->menu_prop);
         c->reset = true;
         c->own = !p;

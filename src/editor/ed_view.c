@@ -46,8 +46,20 @@ static float metres_per_unit(const Editor *e) {            // where it looks
     return high / fmaxf(s->shown.h, 1);
 }
 
+// A thing that is nothing but a mark on the ground: then the mark is what one sees and clicks.
+static bool only_mark(const Thing *t) { return t->mark != SIGN_NONE && !t->model[0] && !t->sprite[0] && t->mark_radius > 0 && (t->mark_color & 255) != 0; }
+
 static void box_of(const Editor *e, const World *w, uint32_t i, Place3D *place, float low[3], float high[3]) {                // around what one sees of it
     if (room_box(w, i, e->room.art, place, low, high)) return;
+    if (only_mark(&w->things[i])) {                        // as room.c lays it down: the scale does not change it
+        const Thing *t = &w->things[i];
+        const float half = t->mark == SIGN_ARC ? t->mark_open * 0.5f * RADIAN : 180 * RADIAN;      // to each side of where it looks
+        const float far = t->mark_radius, wide = t->mark == SIGN_LINE ? t->mark_width * 0.5f : half < 90 * RADIAN ? far * sinf(half) : far;
+        *place = place3d((const float[3]){place->m[3], place->m[7], place->m[11]}, world_place(w, i, 1).turn * RADIAN, (const float[3]){1, 1, 1});
+        low[0] = -wide, low[1] = 0, low[2] = t->mark == SIGN_LINE ? 0 : fminf(far * cosf(half), 0);
+        high[0] = wide, high[1] = 0.02f, high[2] = far;
+        return;
+    }
     const Place p = world_place(w, i, 1);                  // nothing: then its shape on the ground, or a small cube
     const Thing *t = &w->things[i];
     const float round = t->shape == SHAPE_CIRCLE ? t->radius : 0.25f;
@@ -189,13 +201,29 @@ static void fly(Editor *e, SceneTab *t) {                  // the keys, while th
 static bool has_picture(const Thing *t) { return t->model[0] || t->sprite[0]; }
 static bool icon_place(const Editor *e, const World *w, uint32_t i, Rect *out) {                  // of a thing without a picture
     const Thing *t = &w->things[i];
-    if (has_picture(t) || (w->bodies[i].flags & BODY_HIDDEN)) return false;
+    if (has_picture(t) || (only_mark(t) && t->lamp_range <= 0) || (w->bodies[i].flags & BODY_HIDDEN)) return false;
     float at[3], x, y;
     memcpy(at, w->bodies[i].at, sizeof at);
     at[1] += t->lamp_range > 0 ? t->lamp_height : 0.2f;
     if (!ed_view_spot(e, at, &x, &y) || !ui_inside(e->scene.shown, x, y)) return false;
     *out = (Rect){x - ICON_SIZE * 0.5f, y - ICON_SIZE * 0.5f, ICON_SIZE, ICON_SIZE};
     return true;
+}
+
+static bool mark_hit(const Editor *e, const World *w, uint32_t i, const float from[3], const float way[3], float *distance) {
+    const Thing *t = &w->things[i];
+    Place3D place;
+    float low[3], high[3], at[3];
+    if (!only_mark(t) || (w->bodies[i].flags & BODY_HIDDEN)) return false;
+    box_of(e, w, i, &place, low, high);
+    if (!ed_on_ground(from, way, place.m[7], at)) return false;
+    // In its own directions: forward is the way it looks. A thin line can be hit a few pixels beside it.
+    const float x = at[0] - place.m[3], z = at[2] - place.m[11], beside = x * place.m[0] + z * place.m[8], forward = x * place.m[2] + z * place.m[10];
+    const float far = hypotf(x, z), near = 5 * metres_per_unit(e), thick = fmaxf(t->mark_width * 0.5f, near);
+    *distance = hypotf(hypotf(at[0] - from[0], at[1] - from[1]), at[2] - from[2]);
+    if (t->mark == SIGN_LINE) return forward > -near && forward < t->mark_radius + near && fabsf(beside) < thick;
+    if (t->mark == SIGN_RING) return fabsf(far - t->mark_radius + t->mark_width * 0.5f) < thick;
+    return far < t->mark_radius && (t->mark != SIGN_ARC || fabsf(atan2f(beside, forward)) <= t->mark_open * 0.5f * RADIAN);
 }
 
 // Everybody on the way of the ray, the nearest first; icons before all, for they are drawn on top.
@@ -215,12 +243,27 @@ static uint32_t under(Editor *e, const World *w, float x, float y, uint32_t out[
     }
     ed_view_ray(e, x, y, from, way);
     room_picture(&e->room.list, w, 1, e->room.art, &e->scene.seen);
+    const uint32_t icons = count;
+    float start[3], far[MAX_HITS], gone = 0;               // how far away each of them is
+    memcpy(start, from, sizeof start);
     Hit3D hit;
     for (int tries = 0; tries < 256 && count < MAX_HITS && list3d_hit(&e->room.list, from, way, &hit); tries++) {
         bool known = false;
         for (uint32_t i = 0; i < count; i++) known |= out[i] == hit.id;
-        if (!known) out[count++] = hit.id;
+        gone += hit.distance + 0.002f;
+        if (!known) far[count] = gone, out[count++] = hit.id;
         along(from, from, way, hit.distance + 0.002f);     // on behind it
+    }
+    for (uint32_t i = 0; i < w->count; i++) {
+        float distance;
+        if (!mark_hit(e, w, i, start, way, &distance)) continue;
+        distance -= 0.1f;                                  // it lies on the floor, so it comes before that
+        uint32_t at = icons;
+        while (at < count && far[at] < distance) at++;
+        if (at == MAX_HITS) continue;
+        count += count < MAX_HITS;
+        for (uint32_t k = count - 1; k > at; k--) out[k] = out[k - 1], far[k] = far[k - 1];
+        out[at] = w->things[i].id, far[at] = distance;
     }
     return count;
 }

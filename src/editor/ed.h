@@ -34,7 +34,8 @@ typedef struct { char name[DRAFT_NAME], path[PATH_IN]; } Draft;                 
 // ---- a scene ----
 // Its text in the tab is the truth, and a World is a view of it. Every finished change is written as text, one step of undo, and
 // read again. So saving, drafts, earlier versions, "Open as text" and undoing back to the first byte need nothing of their own.
-enum { SCENE_JOURNAL = 32 << 20, MAX_CHANGES = 1024, CHANGE_IDS = 64 * 1024, CHANGE_NAME = 48 };
+enum { SCENE_JOURNAL = 37 << 20,                           // when it is full an eighth of it goes, so 32 MB always stay
+        MAX_CHANGES = 1024, CHANGE_IDS = 64 * 1024, CHANGE_NAME = 48, MOST_KIND_FIELDS = 2048, KIND_TEXT = 256 << 10 };
 typedef struct { uint32_t group, at, before, after; char what[CHANGE_NAME]; } Change;     // a step of undo, and who was chosen before it and after it: so many ids, from `at` on
 enum { DRAG_THING = 1, DRAG_FILE };                         // what ui_drag carries
 typedef enum { VIEW_FREE, VIEW_ABOVE, VIEW_GAME } ViewFrom;
@@ -190,6 +191,9 @@ typedef struct {
     uint32_t    was[MAX_THINGS], was_count;                // who was chosen when a change began
     Script     *script;                                    // of the project, for what kinds give to their things
     char        script_error[MESSAGE_BYTES];               // why there are none; "" = there are
+    char       *kind_text;                                 // the plain values in the tables of the kinds, and where they are
+    struct { const char *name, *value; int32_t kind; } kind_fields[MOST_KIND_FIELDS];
+    uint32_t    kind_field_count;
 
     bool        visible;                                   // it is drawn in this frame, at `shown`
     Rect        shown;                                     // in units
@@ -440,6 +444,7 @@ void  ed_scene_scripts(Editor *e);                         // they changed: what
 World *ed_scene_world(Editor *e);                          // of the scene in front, as its text is now. NULL: no scene, or it has a mistake
 SceneTab *ed_scene(Editor *e);                             // the same for who is chosen and where the camera is
 bool  ed_scene_first(Editor *e, char path[PATH_IN]);       // the scene the game begins with, or any. False: the project has none
+const char *ed_kind_field(const Editor *e, const char *kind, uint32_t nth, const char **value);        // the fields of its own that a kind gives to its things, such as hp; NULL after the last one
 void  ed_give_kinds(const Editor *e, World *w);            // to every thing what its kind gives and it does not say itself
 void  ed_scene_check(Editor *e, const char *path, const char *text, size_t bytes);
 bool  ed_chosen(const SceneTab *s, uint32_t id);
