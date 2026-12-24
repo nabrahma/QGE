@@ -256,3 +256,29 @@ void sparks_draw(List3D *l, const Sparks *s, uint32_t tick, uint32_t room, float
         if (b->number == n && b->room == room && tick >= b->tick && age < b->what.seconds && !draw_burst(l, b, age)) return;
     }
 }
+
+// ---- for an editor ----
+bool room_box(const World *w, uint32_t index, RoomArt *art, Place3D *place, float low[3], float high[3]) {
+    const Thing *t = &w->things[index];
+    *place = place_of(art, w, index, 1, 0);
+    if (t->model[0]) {
+        const Handle model = model_of(art, t);
+        Model3DInfo info;
+        draw3d_model_info(model ? model : MODEL_BOX, &info);       // the pink box is as large as a white one
+        memcpy(low, info.low, sizeof info.low);
+        memcpy(high, info.high, sizeof info.high);
+        return true;
+    }
+    if (!t->sprite[0]) return false;
+    const ArtFile *f = art ? art_find(art, t->sprite, true) : NULL;
+    float wide = t->sprite_height;
+    if (f && f->handle) {
+        const bool by_name = t->columns == 1 && t->rows == 1;      // as add_sprite does it
+        const float across = by_name ? (float)f->columns : (float)t->columns, down = by_name ? (float)f->rows : (float)t->rows;
+        wide *= (float)f->w * down / ((float)f->h * across);
+    }
+    const bool lies = t->sprite_way == SPRITE_LIES;
+    low[0] = wide * -0.5f, low[1] = 0, low[2] = (lies ? t->sprite_height : wide) * -0.5f;
+    high[0] = -low[0], high[1] = lies ? 0 : t->sprite_height, high[2] = -low[2];
+    return true;
+}

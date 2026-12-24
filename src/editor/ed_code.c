@@ -18,7 +18,7 @@ bool ed_unsaved(const Editor *e) {
 // ---- opening and closing ----
 // Puts another text in place of the one that is there, as one step that can be undone. Only the part that differs moves.
 // False: it has no room, and nothing has changed.
-static bool replace_text(TextDoc *d, const char *text, uint32_t n) {
+bool ed_replace_text(TextDoc *d, const char *text, uint32_t n) {
     uint32_t head = 0, tail = 0, caret = d->caret;
     while (head < n && head < d->length && text[head] == d->text[head]) head++;
     while (tail < n - head && tail < d->length - head && text[n - 1 - tail] == d->text[d->length - 1 - tail]) tail++;
@@ -33,7 +33,7 @@ static bool replace_text(TextDoc *d, const char *text, uint32_t n) {
 }
 
 bool ed_put_text(Editor *e, Tab *t, const char *text, uint32_t n) {
-    if (!ed_let_go(e, t) || !replace_text(&t->doc, text, n)) return false;
+    if (!ed_let_go(e, t) || !ed_replace_text(&t->doc, text, n)) return false;
     e->focus_code = true;
     return true;
 }
@@ -72,11 +72,15 @@ static int refuse_file(Editor *e, const char *path, const char *why) {
 
 static int new_tab(Editor *e, const char *path, const char *text, size_t n) {     // -1: no room for it
     Tab *t = &e->tabs[e->tab_count];
-    TextDoc doc = t->doc;                                  // its memory is used again
-    if (!doc_set(&doc, text, (uint32_t)n)) return -1;
-    doc.scroll_x = 0;
-    *t = (Tab){.doc = doc, .noticed = doc.version, .jump = 1};
+    *t = (Tab){.doc = t->doc, .jump = 1};                  // its memory is used again
     ed_copy(t->path, sizeof t->path, path);
+    if (n > ed_text_cap(path) || (ed_is_scene(path) && !ed_scene_tab(e, t))) return -1;
+    if (!doc_set(&t->doc, text, (uint32_t)n)) {
+        ed_scene_forget(e, t);
+        return -1;
+    }
+    t->doc.scroll_x = 0;
+    t->noticed = t->doc.version;
     return e->tab_count++;
 }
 
@@ -85,6 +89,7 @@ int ed_open_file(Editor *e, const char *path, uint32_t line) {
     if (i < 0) {
         int64_t bytes;
         if (!room_for_tab(e)) return refuse_file(e, path, "was not opened: 16 files are open, and none of them is saved");
+        if (ed_is_scene(path) && !ed_scene_ready(e)) return refuse_file(e, path, "was not opened: there is not enough memory");
         Trouble now = ed_disk(e, path, NOT_SEEN, &bytes);
         if (now == TROUBLE_LARGE) return refuse_file(e, path, "is larger than 2 MB, too much for this editor");
         if (now == TROUBLE_LOCKED) return refuse_file(e, path, "cannot be read now. Does another program use it?");
@@ -93,16 +98,54 @@ int ed_open_file(Editor *e, const char *path, uint32_t line) {
         uint64_t hash = hash_bytes(HASH_START, e->buffer, (size_t)bytes);
         LineEnds ends = ed_line_ends(e->buffer, (size_t)bytes);
         size_t n = ed_plain(e->buffer, (size_t)bytes);
-        if (n > TAB_CAP || (i = new_tab(e, path, e->buffer, n)) < 0) return refuse_file(e, path, "is larger than 128 KiB, too much for this editor");
+        if (n > ed_text_cap(path)) return refuse_file(e, path, ed_is_scene(path) ? "is larger than 1 MiB, too much for this editor" : "is larger than 128 KiB, too much for this editor");
+        if ((i = new_tab(e, path, e->buffer, n)) < 0) return refuse_file(e, path, "was not opened: there is not enough memory");
         e->tabs[i].disk = hash;
         e->tabs[i].ends = ends;
     }
     e->tab = i;
     e->tabs[i].used = ++e->use_count;
-    if (line) e->tabs[i].jump = line;
+    if (line) e->tabs[i].jump = line, e->tabs[i].as_text = true;           // a line is something to read
     ed_copy(e->chosen_file, sizeof e->chosen_file, path);
     e->focus_code = e->tabs_moved = true;
     return i;
+}
+
+// ---- which one is in front ----
+// Scenes and scripts share one row of tabs. Every tab knows the screen it belongs to, so a click on one also chooses the screen.
+void ed_show_tab(Editor *e) {
+    const Tab *t = ed_tab(e);
+    ed_screen(e, t && ed_as_room(t) ? SCREEN_SCENE : SCREEN_CODE);
+}
+
+void ed_visit(Editor *e, const char *path) {
+    const int i = ed_open_file(e, path, 0);
+    if (i < 0) return;
+    e->tabs[i].as_text = false;
+    ed_show_tab(e);
+}
+
+static void last_used(Editor *e, bool scene) {
+    int best = -1;
+    for (int i = 0; i < e->tab_count; i++)
+        if ((scene ? e->tabs[i].scene != NULL : !ed_as_room(&e->tabs[i])) && (best < 0 || e->tabs[i].used > e->tabs[best].used)) best = i;
+    if (best >= 0) e->tab = best, e->tabs_moved = true;
+}
+
+void ed_front(Editor *e, bool scene) {
+    Tab *t = ed_tab(e);
+    if (!scene) {
+        if (!t || ed_as_room(t)) last_used(e, false);      // when only rooms are open, the Code screen says so
+        return;
+    }
+    if (!t || !t->scene) last_used(e, true);
+    t = ed_tab(e);
+    if (!t || !t->scene) {                                 // F1 in a project whose scenes were never looked at: the one it begins with
+        char path[PATH_IN];
+        if (ed_scene_first(e, path)) ed_open_file(e, path, 0);
+        t = ed_tab(e);
+    }
+    if (t && t->scene) t->as_text = false;
 }
 
 bool ed_close_tab(Editor *e, int i) {
@@ -110,18 +153,24 @@ bool ed_close_tab(Editor *e, int i) {
         ed_status(e, SAY_BAD, "This file stays open: its text could not be kept anywhere else");
         return false;
     }
+    const bool front = i == e->tab;
     ed_drop_draft(e, &e->tabs[i]);
+    if (e->tabs[i].scene) ed_no_problems(e, FROM_CHECK, e->tabs[i].path);         // nobody looks at it any more
+    ed_scene_forget(e, &e->tabs[i]);
     Tab closed = e->tabs[i];
     memmove(&e->tabs[i], &e->tabs[i + 1], (size_t)(e->tab_count - i - 1) * sizeof *e->tabs);
     e->tabs[--e->tab_count] = closed;                      // for the memory of its text
     if (e->tab > i || e->tab == e->tab_count) e->tab--;
     e->focus_code = e->tabs_moved = true;
+    if (front && e->tab >= 0 && (e->screen == SCREEN_SCENE || e->screen == SCREEN_CODE)) ed_show_tab(e);
     return true;
 }
 
 void ed_close_tabs(Editor *e) {                            // a text that can go nowhere keeps its draft, and comes back with the next start
-    for (int i = 0; i < e->tab_count; i++)
+    for (int i = 0; i < e->tab_count; i++) {
         if (ed_let_go(e, &e->tabs[i])) ed_drop_draft(e, &e->tabs[i]);
+        ed_scene_forget(e, &e->tabs[i]);
+    }
     e->tab_count = 0;
     e->tab = -1;
 }
@@ -153,7 +202,10 @@ void ed_remember_tabs(Editor *e) {
             path[value_end - value - 1] = 0;
             ed_full_path(e, path, full);
             if (strstr(path, "..") || plat_file_size(full) < 0) continue;     // it was deleted since
-            if (ed_open_file(e, path, line >= 1 && line < 1e6f ? (uint32_t)line : 1) >= 0 && text_is(l.key, l.key_bytes, "front")) ed_copy(front, sizeof front, path);
+            const int tab = ed_open_file(e, path, line >= 1 && line < 1e6f ? (uint32_t)line : 1);
+            if (tab < 0) continue;
+            e->tabs[tab].as_text = false;
+            if (text_is(l.key, l.key_bytes, "front")) ed_copy(front, sizeof front, path);
         }
     }
     if (front[0] && find_tab(e, front) >= 0) ed_open_file(e, front, 0);
@@ -181,6 +233,7 @@ void ed_file_moved(Editor *e, const char *from, const char *to) {
         if (!to) ed_close_tab(e, i);
         else if (ed_join(path, sizeof path, to, t->path + n, "")) {
             ed_copy(t->path, sizeof t->path, path);
+            if (ed_is_scene(path) && !t->scene) ed_scene_tab(e, t);               // it has another ending now
             t->kept = t->keeping = 0;                      // its draft gets the new name now
             t->keep_in = 0.01f;
         }
@@ -211,8 +264,8 @@ static bool write_tab(Editor *e, Tab *t) {
     }
     t->trouble = now;                                      // the bar above the text says what it is, and asks
     ed_open_file(e, t->path, 0);
-    ed_screen(e, SCREEN_CODE);
-    ed_status(e, SAY_BAD, "Not saved. The bar above the text says why");
+    ed_show_tab(e);
+    ed_status(e, SAY_BAD, "Not saved. The bar below the tabs says why");
     return false;
 }
 
@@ -261,7 +314,7 @@ static bool take_theirs(Editor *e, Tab *t) {
     uint64_t hash = hash_bytes(HASH_START, e->buffer, (size_t)bytes);
     LineEnds ends = ed_line_ends(e->buffer, (size_t)bytes);
     size_t n = ed_plain(e->buffer, (size_t)bytes);
-    if (n > TAB_CAP || memchr(e->buffer, 0, n) || !replace_text(&t->doc, e->buffer, (uint32_t)n)) {
+    if (n > t->doc.cap || memchr(e->buffer, 0, n) || !ed_replace_text(&t->doc, e->buffer, (uint32_t)n)) {
         t->trouble = TROUBLE_LARGE;                        // and t->disk stays what it was: this text has never been in the tab
         return false;
     }
@@ -385,6 +438,7 @@ void ed_add_problem(Editor *e, const Problem *p) {
 
 void ed_check(Editor *e, const char *path, const char *text, size_t bytes) {
     ed_no_problems(e, FROM_CHECK, path);
+    if (ed_is_scene(path)) ed_scene_check(e, path, text, bytes);
     if (ed_ends_with(path, ".lua") && !script_check(e->checker, &(ScriptFile){path, text, bytes})) ed_problem(e, FROM_CHECK, script_error(e->checker));
 }
 
@@ -568,8 +622,10 @@ static int banner(Editor *e, Rect *r, uint32_t color, const char *icon, const ch
     return pressed;
 }
 
-static void file_banners(Editor *e, Tab *t, Rect *r) {
+void ed_banners(Editor *e, Rect *r) {
+    Tab *t = ed_tab(e);
     int answer;
+    if (!t) return;
     if (ed_draft_of(e, t->path)) {
         answer = banner(e, r, UI_ACCENT, ICON_HISTORY, "QGE ended before this file was saved. What you had written is still there.", "Bring it back", "Forget it");
         if (answer == 1 && ed_take_draft(e, t)) ed_status(e, SAY_NOTE, "Back again, and not saved yet. Ctrl+Z shows the file as it was");
@@ -615,9 +671,27 @@ static bool middle_click(const Editor *e) {
     return false;
 }
 
-static void tabs_row(Editor *e, Rect r) {
+void ed_tabs(Editor *e, Rect *all) {
+    enum { TABS = 38 };
+    Rect r = ui_cut_top(all, TABS);
+    ui_fill(r, UI_PANEL, ROUND);
+    ui_fill((Rect){r.x, r.y + TABS / 2, r.w, TABS / 2}, UI_PANEL, 0);
+    ui_cut_left(&r, 6), ui_cut_right(&r, 6);
+    ui_push("tabs", 4);
+    Tab *in_front = ed_tab(e);
+    if (in_front && in_front->scene) {                     // the other way to look at it
+        const Rect other = ui_inset(ui_cut_right(&r, 32), 1);
+        if (ed_as_room(in_front) ? ed_tool(other, ICON_CODE, "Open as text", false, true) : ed_tool(other, ICON_CLAPPERBOARD, "Show the room", false, true)) {
+            const bool wrong = ed_as_room(in_front) && !ed_scene_world(e);
+            in_front->as_text = !in_front->as_text;
+            if (wrong) in_front->jump = e->scene.error.line;                      // whoever leaves a room with a mistake wants to repair it
+            ed_show_tab(e);
+        }
+        ui_cut_right(&r, 6);
+    }
     float wanted = 0, squeeze;
     int close = -1;
+    ui_clip(r);                                            // the foot of the one in front would lie on the picture of a room
     for (int i = 0; i < e->tab_count; i++) wanted += ui_width(FONT_TEXT, UI_SIZE, ed_file_name(e->tabs[i].path)) + 66;
     squeeze = wanted > r.w ? r.w / wanted : 1;
     for (int i = 0; i < e->tab_count; i++) {
@@ -633,42 +707,39 @@ static void tabs_row(Editor *e, Rect r) {
         bool front = i == e->tab, over = m.over || c.over, changed = ed_tab_changed(t);
         if (front) ui_fill((Rect){one.x, one.y + 4, one.w - 2, one.h + 4}, UI_FIELD, 7);
         else if (over) ui_fill((Rect){one.x, one.y + 5, one.w - 2, one.h - 8}, ui_fade(UI_HOVER, 0.5f), 4);
-        ed_look_of(&(Entry){.path = ""}, &icon, &color);
-        if (ed_ends_with(t->path, ".lua")) icon = ICON_FILE_CODE, color = UI_BLUE;
+        Entry file = {.folder = false};
+        ed_copy(file.path, sizeof file.path, t->path);
+        ed_look_of(&file, &icon, &color);
         Rect inside = {one.x + 8, one.y + 3, one.w - 36, one.h - 2};
         ui_icon((Rect){inside.x, inside.y, 16, inside.h}, icon, 14, front ? color : ui_fade(color, 0.7f)), ui_cut_left(&inside, 24);
         ui_text(inside, ed_file_name(t->path), t->trouble ? UI_RED : front || over ? UI_TEXT : UI_DIM, UI_LEFT);
         if (c.over) ui_fill(cross, UI_HOVER, 4);
         if (changed && !c.over) ui_fill(ui_middle(cross, 8, 8), UI_ACCENT, 4);
         else if (front || over) ui_icon(cross, ICON_X, 13, c.over ? UI_TEXT : UI_FAINT);
-        if (m.pressed) ed_open_file(e, t->path, 0);
+        if (m.pressed) ed_open_file(e, t->path, 0), ed_show_tab(e);
         if (c.clicked || (m.over && middle_click(e))) close = i;
     }
+    ui_unclip();
     if (close >= 0) {
         e->tab = close;
         ed_leave(e, THEN_CLOSE_TAB, e->tabs[close].path);
     }
+    ui_pop();
 }
 
 void ed_code_screen(Editor *e, Rect r) {
-    enum { TABS = 38 };
-    Tab *t = ed_tab(e);
     ui_fill(r, UI_FIELD, ROUND);
-    if (!t) {
-        ed_empty(r, ICON_FILE_CODE, "No file is open", "Click one in Files, or press Ctrl+P and type a few letters of its name.", 0);
+    if (e->tab_count) ed_tabs(e, &r);
+    Tab *t = ed_tab(e);                                    // a click may have chosen another one
+    if (!t || ed_as_room(t)) {
+        ed_empty(r, ICON_FILE_CODE, t ? "No script is open" : "No file is open", "Click one in Files, or press Ctrl+P and type a few letters of its name.", 0);
         return;
     }
-    Rect head = ui_cut_top(&r, TABS);
-    ui_fill((Rect){head.x, head.y, head.w, head.h}, UI_PANEL, ROUND);
-    ui_fill((Rect){head.x, head.y + TABS / 2, head.w, TABS / 2}, UI_PANEL, 0);
-    ui_cut_left(&head, 6), ui_cut_right(&head, 6);
     ui_push("code", 4);
-    tabs_row(e, head);
-    t = ed_tab(e);                                         // a click may have chosen another one
     if (e->find_open) find_bar(e, &r);
-    file_banners(e, t, &r);
+    ed_banners(e, &r);
     t = ed_tab(e);
-    if (!t) {
+    if (!t || ed_as_room(t)) {
         ui_pop();
         return;
     }
@@ -834,14 +905,14 @@ bool ed_code_init(Editor *e) {
     e->words = PUSH_ARRAY(p, CodeWord, MAX_WORDS);
     e->help_order = PUSH_ARRAY(p, uint16_t, MAX_WORDS);
     e->word_text = arena_push_zero(p, WORD_TEXT, 16);
-    e->draft = arena_push_zero(p, TAB_CAP + ED_PATH + PATH_IN + 16, 16);
+    e->draft = arena_push_zero(p, SCENE_CAP + ED_PATH + PATH_IN + 16, 16);
     e->draft_request = -1;
     e->drafts = PUSH_ARRAY(p, Draft, MAX_DRAFTS);
     e->history_files = 20;
     e->history_bytes = 20 << 20;
     e->history_used = INT64_MAX / 2;                       // not known yet: the first version that is kept adds them up
     void *memory = arena_push(p, SCRIPT_MEMORY, 64);
-    bool ok = e->tabs && e->words && e->help_order && e->word_text && e->draft && e->drafts && memory && doc_init(&e->preview, p, TAB_CAP);
+    bool ok = e->tabs && e->words && e->help_order && e->word_text && e->draft && e->drafts && memory && doc_init(&e->preview, p, SCENE_CAP);
     for (int i = 0; ok && i < MAX_TABS; i++) ok = doc_init(&e->tabs[i].doc, p, TAB_CAP);
     if (!ok) return ed_fail("not enough memory", "");
 

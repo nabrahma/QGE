@@ -13,9 +13,10 @@
 enum {
     ED_PATH = 512, PATH_IN = 256, NAME_BYTES = 64, MAX_TABS = 16, TAB_CAP = 128 * 1024, MAX_ENTRIES = 2048, MAX_FOLDERS = 128,
     MAX_MESSAGES = 300, MESSAGE_BYTES = 300, MAX_PROBLEMS = 64, MAX_WORDS = 512, WORD_TEXT = 96 * 1024, MAX_MARKS = 16,
+    SCENE_CAP = 1 << 20,                                   // the text of a scene; TAB_CAP is for everything else
     FILE_BUFFER = 2 << 20, LISTING = 128 * 1024, MAX_RECENT = 12, STATE_TEXT = 256 * 1024, STATE_ROWS = 16 * 1024, SCRIPT_BYTES_MAX = 64 * 1024,
 };
-enum { OUT_BYTES = FILE_BUFFER + 2 * CLIPS_BYTES + 16 };                                 // see ed_as_file: an old file, and a new text whose every byte is a line break
+enum { OUT_BYTES = FILE_BUFFER + 2 * SCENE_CAP + 16 };                                   // see ed_as_file: an old file, and a new text whose every byte is a line break
 enum { GAP = 8, ROUND = 8, HEAD = 32, LINE = 24, EDGE = 12 };                          // between panels, their corners, their titles; a line of a list; where text starts in a panel
 
 typedef enum { SCREEN_SCENE, SCREEN_PAPER, SCREEN_CODE, SCREEN_GAME, SCREEN_COUNT } Screen;
@@ -30,9 +31,30 @@ typedef struct { bool crlf, bom; } LineEnds;
 enum { NOT_SEEN = 0, DRAFT_NAME = 24, MAX_DRAFTS = 64, VERSION_BYTES = 48, SHOWN_VERSIONS = 40 };
 typedef struct { char name[DRAFT_NAME], path[PATH_IN]; } Draft;                   // nobody has decided about it yet
 
+// ---- a scene ----
+// Its text in the tab is the truth, and a World is a view of it. Every finished change is written as text, one step of undo, and
+// read again. So saving, drafts, earlier versions, "Open as text" and undoing back to the first byte need nothing of their own.
+enum { SCENE_JOURNAL = 32 << 20, MAX_CHANGES = 1024, CHANGE_IDS = 64 * 1024, CHANGE_NAME = 48 };
+typedef struct { uint32_t group, at, before, after; char what[CHANGE_NAME]; } Change;     // a step of undo, and who was chosen before it and after it: so many ids, from `at` on
+typedef enum { VIEW_FREE, VIEW_ABOVE, VIEW_GAME } ViewFrom;
+typedef struct {                                           // what an open scene has beside its text
+    Camera3D camera, glide_from, glide_to;
+    float    glide;                                        // how far it is on the way between the two; 1 = there
+    ViewFrom from;
+    bool     placed;                                       // the camera has been put somewhere
+    uint32_t chosen[MAX_THINGS], chosen_count;             // ids; the last one was chosen last
+    uint32_t closed[MAX_THINGS], closed_count;             // things whose children the tree does not show
+    Change   changes[MAX_CHANGES];                         // rings, both of them
+    uint32_t change_count, ids[CHANGE_IDS], id_count;      // how many there ever were
+} SceneTab;
+
 typedef struct {
     char     path[PATH_IN];
     TextDoc  doc;                                          // line breaks are '\n' in here, whatever the file has
+    TextDoc  small;                                        // of a scene: the memory that `doc` has for every other file
+    SceneTab *scene;                                       // NULL: no scene
+    void    *block;                                        // of a scene and its text
+    bool     as_text;                                      // a scene that is shown in Code
     uint64_t disk;                                         // hash of the file as we last saw it
     Trouble  trouble;                                      // why it cannot simply be saved
     uint32_t looks;                                        // in a row that did not find it, or could not read it. The second one is believed
@@ -105,6 +127,41 @@ typedef struct {
     float       clips_in;                                  // seconds until clips.txt is looked at, 0 = nothing to do
 } Room;
 
+// ---- the Scene screen: the one scene that is on it ----
+typedef enum { HAND_FREE, HAND_LOOK, HAND_PUSH, HAND_ORBIT, HAND_PRESS, HAND_BOX } Hand;
+typedef struct {
+    void       *block;                                     // NULL until the first scene is opened
+    World      *world, *spare;                             // what is seen; for looking for mistakes, and with its clips on the way while they play
+    WorldWork  *work;
+    char       *text;                                      // for writing one
+    char        path[PATH_IN];                             // whose text the world shows, "" = nobody's
+    uint32_t    version;                                   // of that text
+    bool        broken;                                    // it has a mistake
+    SceneError  error;
+    uint32_t    was[MAX_THINGS], was_count;                // who was chosen when a change began
+    Script     *script;                                    // of the project, for what kinds give to their things
+    char        script_error[MESSAGE_BYTES];               // why there are none; "" = there are
+
+    bool        visible;                                   // it is drawn in this frame, at `shown`
+    Rect        shown;                                     // in units
+    float       pixels_x, pixels_y;                        // and its corner in pixels
+    int         width, height;                             // of the picture in pixels
+    Camera3D    seen;                                      // what it is drawn with
+
+    Hand        hand;                                      // what the mouse does in the picture
+    bool        moved, adds;                               // since the button went down; Shift was held then
+    float       last_x, last_y;                            // of the mouse in the last frame
+    float       press_x, press_y, click_x, click_y;        // where the button went down; and where somebody was chosen last
+    uint32_t    pressed;                                   // who was under it, 0 = nobody
+    uint8_t     fly;                                       // keys that are held, a bit for each of FLY_KEYS
+    float       fly_speed;                                 // times the usual one
+    bool        clips, aids;                               // clips play; lines for what cannot be seen
+    float       clip_time;
+    char        filter[64];
+    bool        focus_filter;
+    uint32_t    show_row;                                  // the tree scrolls to this thing, 0 = it stays
+} SceneView;
+
 extern const float ED_SPEEDS[];
 enum { SPEED_COUNT = 5, SPEED_NORMAL = 2 };
 
@@ -114,7 +171,7 @@ typedef struct { uint32_t path, value; float changed; } Seen;                   
 typedef enum {
     DO_FILES, DO_COMMANDS, DO_GO_TO_LINE, DO_SAVE, DO_SAVE_ALL, DO_CLOSE_TAB, DO_NEXT_TAB, DO_LAST_TAB, DO_FIND, DO_REPLACE, DO_COMMENT, DO_LARGER, DO_SMALLER,
     DO_USUAL_SIZE, DO_PLAY, DO_PAUSE, DO_STEP, DO_STOP, DO_RESTART, DO_SLOWER, DO_FASTER, DO_BIG_PICTURE, DO_SCENE, DO_PAPER, DO_CODE, DO_GAME,
-    DO_NEW_SCRIPT, DO_NEW_FOLDER, DO_RENAME, DO_DELETE, DO_HISTORY, DO_SHOW_FILE, DO_BOTTOM, DO_NEW_PROJECT, DO_OPEN_PROJECT, DO_PROJECTS, DO_KEYS,
+    DO_NEW_SCRIPT, DO_NEW_SCENE, DO_NEW_FOLDER, DO_RENAME, DO_DELETE, DO_HISTORY, DO_SHOW_FILE, DO_BOTTOM, DO_NEW_PROJECT, DO_OPEN_PROJECT, DO_PROJECTS, DO_KEYS,
     DO_QUIT, COMMAND_COUNT
 } Command;
 
@@ -194,6 +251,8 @@ struct Editor {
 
     Play        play;
     Room        room;
+    SceneView   scene;
+    float       things_h;                                  // of the tree above the files, 0 = nobody has chosen
     char       *state_text;
     StateRow   *rows;
     uint32_t    row_count;
@@ -291,6 +350,37 @@ bool  ed_forget_draft(Editor *e, const char *path);
 void  ed_moved_beside(Editor *e, const char *from, const char *to);
 bool  ed_trash(Editor *e, const char *path);
 
+// ---- ed_scene.c ----
+bool  ed_is_scene(const char *path);
+bool  ed_as_room(const Tab *t);                            // a scene that is not shown as text
+uint32_t ed_text_cap(const char *path);                    // how long the text of such a file may be here
+bool  ed_scene_ready(Editor *e);                           // has the memory for a room. Reads the scripts, so it uses e->buffer
+bool  ed_scene_tab(Editor *e, Tab *t);                     // gives a tab the memory for a scene. False: there is none
+void  ed_scene_forget(Editor *e, Tab *t);                  // and takes it back
+void  ed_scene_close(Editor *e);
+void  ed_scene_scripts(Editor *e);                         // they changed: what kinds give may be something else now
+World *ed_scene_world(Editor *e);                          // of the scene in front, as its text is now. NULL: no scene, or it has a mistake
+SceneTab *ed_scene(Editor *e);                             // the same for who is chosen and where the camera is
+bool  ed_scene_first(Editor *e, char path[PATH_IN]);       // the scene the game begins with, or any. False: the project has none
+void  ed_scene_check(Editor *e, const char *path, const char *text, size_t bytes);
+bool  ed_chosen(const SceneTab *s, uint32_t id);
+void  ed_choose(Editor *e, uint32_t id, bool add);         // 0 = nobody. add: the others stay, and one that was chosen is not any more
+void  ed_scene_begin(Editor *e);                           // the world is about to be changed
+bool  ed_scene_done(Editor *e, const char *format, ...) __attribute__((format(printf, 2, 3)));   // one step of undo with this name. False: it does not fit, and nothing has changed
+void  ed_scene_cancel(Editor *e);                          // as it was at ed_scene_begin
+void  ed_scene_undo(Editor *e, bool redo);
+void  ed_thing_name(const World *w, uint32_t index, char *out, size_t cap);
+void  ed_thing_look(const World *w, uint32_t index, const char **icon, uint32_t *color);
+void  ed_scene_screen(Editor *e, Rect r);
+void  ed_things_dock(Editor *e, Rect r);
+
+// ---- ed_view.c ----
+void  ed_view(Editor *e, Rect r);                          // the picture of the room, and what the mouse does in it
+void  ed_view_frame(Editor *e);                            // after the interface: makes the list for the picture
+void  ed_view_show(Editor *e);                             // the chosen things fill the picture, or all of them
+void  ed_view_from(Editor *e, ViewFrom from);
+bool  ed_view_moves(const Editor *e);                      // it changes by itself, so the window must stay awake
+
 // ---- ed_code.c ----
 bool  ed_code_init(Editor *e);
 void  ed_code_screen(Editor *e, Rect r);
@@ -298,6 +388,12 @@ void  ed_code_frame(Editor *e);                            // checks what was ty
 void  ed_help_dock(Editor *e, Rect r);
 int   ed_open_file(Editor *e, const char *path, uint32_t line);                        // line 0 = where it was; -1 on failure
 Tab  *ed_tab(Editor *e);                                   // the one on the screen, or NULL
+void  ed_show_tab(Editor *e);                              // on the screen that fits it: Scene or Code
+void  ed_front(Editor *e, bool scene);                     // brings the scene or the text to the front that was looked at last
+void  ed_visit(Editor *e, const char *path);               // opens it and shows it, a scene as a room
+void  ed_tabs(Editor *e, Rect *r);                         // the row of open files at the top of the middle
+void  ed_banners(Editor *e, Rect *r);                      // and below it the questions about the one in front. An answer may close it
+bool  ed_replace_text(TextDoc *d, const char *text, uint32_t n);                          // as one step, and only the part that differs. False: no room
 bool  ed_put_text(Editor *e, Tab *t, const char *text, uint32_t n);                            // instead of the one that is there, which goes the way out. text is not in e->buffer or e->out
 bool  ed_save_tab(Editor *e, Tab *t);
 bool  ed_save_all(Editor *e);

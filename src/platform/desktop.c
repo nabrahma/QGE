@@ -69,6 +69,8 @@ static uint8_t mods_of(SDL_Keymod mod) {
     return (uint8_t)((mod & SDL_KMOD_SHIFT ? MOD_SHIFT : 0) | (mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI) ? MOD_CTRL : 0) | (mod & SDL_KMOD_ALT ? MOD_ALT : 0));
 }
 
+uint8_t plat_mods(void) { return plat_window() ? mods_of(SDL_GetModState()) : 0; }
+
 static uint8_t button_of(uint8_t button) { return button == SDL_BUTTON_LEFT ? 1 : button == SDL_BUTTON_RIGHT ? 2 : button == SDL_BUTTON_MIDDLE ? 3 : 0; }
 
 void events_add(const SDL_Event *e, float density) {

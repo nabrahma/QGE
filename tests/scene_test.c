@@ -151,3 +151,425 @@ TEST(scene_play_keeps_clips_txt) {                         // how long animation
     CHECK(plat_file_stat(path) >= 0);
     end();
 }
+
+// ---- the Scene screen ----
+static SceneView *v;                                       // of the editor that is open
+static const World *room(void) { return ed_scene_world(r->e); }
+static uint64_t room_hash(void) { return hash_bytes(HASH_START, room(), sizeof(World)); }
+static uint32_t chosen(void) { return ed_scene(r->e)->chosen_count == 1 ? ed_scene(r->e)->chosen[0] : 0; }       // the only one, or 0
+static uint32_t how_many(void) { return ed_scene(r->e)->chosen_count; }
+static const char *tab_text(void) { return ed_tab(r->e)->doc.text; }
+
+static bool open_room(const char *name) {                  // tests/room, with the arena on the Scene screen
+    if (!begin(name) || !make_room("room")) return false;
+    v = &r->e->scene;
+    robot_key(r, UK_F1, 0);
+    robot_frames(r, 3);
+    CHECK(r->e->screen == SCREEN_SCENE && v->visible && room());
+    return room() != NULL;
+}
+static bool open_scene(const char *path, const char *text) {
+    write_file(path, text);
+    ed_visit(r->e, path);
+    robot_frames(r, 3);
+    CHECK(room() != NULL && ed_as_room(ed_tab(r->e)));
+    return room() != NULL;
+}
+static bool pixel(float x, float y, float z, float *px, float *py) {       // where a place of the room is in the window, in units
+    const bool there = camera3d_pixel(&v->seen, (const float[3]){x, y, z}, (float)v->width, (float)v->height, px, py);
+    *px = (*px + v->pixels_x) / r->e->scale, *py = (*py + v->pixels_y) / r->e->scale;
+    return there;
+}
+static void click_place(float x, float y, float z, uint8_t button) {
+    float px = 0, py = 0;
+    CHECK(pixel(x, y, z, &px, &py) && ui_inside(v->shown, px, py));
+    robot_click_at(r, px, py, button);
+}
+static void twice(float x, float y) {
+    robot_click_at(r, x, y, 1);
+    robot_button(r, 1, true, 2);
+    robot_button(r, 1, false, 2);
+    robot_frame(r);
+}
+
+TEST(scene_opens_as_a_room) {
+    if (!open_room("a room")) return;
+    Editor *e = r->e;
+    CHECK(strcmp(ed_tab(e)->path, "scenes/arena.scene") == 0);                  // the one the game begins with
+    CHECK_EQ(room()->count, 16);
+    CHECK(e->room.list.item_count >= 16);
+    CHECK_EQ(e->room.list.refused, 0);
+    const Thing *torch = found(room(), "torch");
+    CHECK(torch && torch->lamp_range > 0 && torch->model[0]);                   // what its kind gives
+    for (int i = 0; i < 4; i++) {                          // all of it can be seen
+        float x = 0, y = 0;
+        CHECK(pixel(i & 1 ? 15 : -15, 0, i & 2 ? 10 : -10, &x, &y) && ui_inside(v->shown, x, y));
+    }
+    Rect at;
+    CHECK(ui_find("Zoe", &at) && ui_find("floor", &at) && ui_find("box 6", &at));
+
+    // The same file as text, and back. Nothing was changed by looking.
+    robot_press(r, "Open as text", 1);
+    robot_frames(r, 2);
+    CHECK(e->screen == SCREEN_CODE && !v->visible);
+    robot_press(r, "Show the room", 1);
+    robot_frames(r, 2);
+    CHECK(e->screen == SCREEN_SCENE && v->visible && !ed_unsaved(e));
+
+    // Files, the keys for screens, and Ctrl+P.
+    robot_press(r, "scenes", 1);
+    robot_frames(r, 2);
+    robot_press(r, "scenes/cellar.scene", 1);
+    robot_frames(r, 2);
+    CHECK(e->screen == SCREEN_SCENE && strcmp(ed_tab(e)->path, "scenes/cellar.scene") == 0);
+    CHECK(found(room(), "Zoe")->lamp_range > 4);
+    robot_press(r, "main.lua", 1);
+    robot_frames(r, 2);
+    CHECK(e->screen == SCREEN_CODE);
+    robot_key(r, UK_F1, 0);
+    CHECK(strcmp(ed_tab(e)->path, "scenes/cellar.scene") == 0);                 // the one that was looked at last
+    robot_key(r, UK_F1 + 2, 0);
+    CHECK(strcmp(ed_tab(e)->path, "main.lua") == 0);
+    robot_key(r, 'p', UI_CTRL);
+    robot_type(r, "arena");
+    robot_frames(r, 2);
+    robot_key(r, UK_ENTER, 0);
+    robot_frames(r, 2);
+    CHECK(e->screen == SCREEN_SCENE && strcmp(ed_tab(e)->path, "scenes/arena.scene") == 0);
+
+    // A new one.
+    robot_press(r, "New scene", 1);
+    robot_type(r, "attic");
+    robot_key(r, UK_ENTER, 0);
+    robot_frames(r, 2);
+    CHECK(file_there("scenes/attic.scene") && e->screen == SCREEN_SCENE);
+    CHECK(strcmp(ed_tab(e)->path, "scenes/attic.scene") == 0 && room()->count == 0);
+
+    // They come back as rooms.
+    const int open = e->tab_count;
+    char folder[ED_PATH];
+    ed_text(folder, sizeof folder, "%s/room", projects);
+    ed_close_project(e);
+    CHECK(!v->block);
+    CHECK(editor_project(e, folder));
+    robot_frames(r, 3);
+    CHECK_EQ(e->tab_count, open);
+    CHECK(ed_tab(e) && ed_as_room(ed_tab(e)) && e->screen == SCREEN_SCENE && strcmp(ed_tab(e)->path, "scenes/attic.scene") == 0);
+    end();
+}
+
+TEST(scene_chooses_with_the_mouse) {
+    if (!open_room("choosing")) return;
+    Editor *e = r->e;
+    float x = 0, y = 0, to_x = 0, to_y = 0;
+    click_place(0, 0.9f, 3, 1);
+    CHECK_EQ(chosen(), 1);                                 // Zoe
+    click_place(0, 0.9f, 3, 1);
+    CHECK_EQ(chosen(), 2);                                 // the floor behind her
+    click_place(0, 0.9f, 3, 1);
+    CHECK_EQ(chosen(), 1);                                 // and round again
+    click_place(8, 3, 4, 1);
+    CHECK_EQ(chosen(), 10);
+    r->in.mods = UI_SHIFT;
+    click_place(-8, 3, 4, 1);
+    CHECK_EQ(how_many(), 2);
+    click_place(8, 3, 4, 1);
+    CHECK_EQ(chosen(), 9);                                 // Shift again takes it out
+    r->in.mods = 0;
+
+    // A box that begins on the floor chooses what it covers, and not the floor.
+    CHECK(pixel(-10, 0, -6, &x, &y) && pixel(10, 0, -2, &to_x, &to_y));
+    robot_drag(r, x, y, to_x, to_y, 1);
+    CHECK_EQ(how_many(), 3);
+    CHECK(ed_chosen(ed_scene(e), 7) && ed_chosen(ed_scene(e), 8) && ed_chosen(ed_scene(e), 11));
+    robot_click_at(r, v->shown.x + 8, v->shown.y + v->shown.h * 0.4f, 1);       // nothing is there
+    CHECK_EQ(how_many(), 0);
+    CHECK(!ed_unsaved(e));
+
+    // The keyboard and the tree do the same.
+    robot_key(r, UK_TAB, 0);
+    CHECK_EQ(chosen(), 1);
+    robot_key(r, UK_TAB, UI_SHIFT);
+    CHECK_EQ(chosen(), 16);
+    robot_key(r, 'a', UI_CTRL);
+    CHECK_EQ(how_many(), 16);
+    robot_key(r, UK_ESCAPE, 0);
+    CHECK_EQ(how_many(), 0);
+    robot_wait(r, 0.5f);                                   // the tree is still on its way
+    robot_press(r, "box 3", 1);
+    CHECK_EQ(chosen(), 3);
+    r->in.mods = UI_SHIFT;
+    robot_press(r, "box 6", 1);
+    CHECK_EQ(how_many(), 4);
+    r->in.mods = UI_CTRL;
+    robot_press(r, "box 4", 1);
+    CHECK_EQ(how_many(), 3);
+    r->in.mods = 0;
+    robot_key(r, 'f', UI_CTRL);
+    robot_type(r, "TOR");
+    robot_frames(r, 2);
+    Rect at;
+    CHECK(ui_find("torch 13", &at) && !ui_find("floor", &at));
+    robot_key(r, UK_ESCAPE, 0);
+    robot_frames(r, 2);
+    CHECK(ui_find("floor", &at) && !ui_wants_text());
+
+    // A family: a child by itself, all of it with a double click. A lamp has no picture, but it has an icon.
+    if (!open_scene("scenes/family.scene", "qge scene 1\n\n[thing]\nid = 4\nmodel = box\nat = 0 0 0\n\n[thing]\nid = 7\nparent = 4\nmodel = box\nat = 3 0 0\n\n"
+                                           "[thing]\nid = 9\nat = 0 0 3\nlamp_range = 6\nlamp_height = 1\n")) return;
+    click_place(3, 0.5f, 0, 1);
+    CHECK_EQ(chosen(), 7);
+    robot_wait(r, 1);
+    CHECK(pixel(3, 0.5f, 0, &x, &y));
+    twice(x, y);
+    CHECK_EQ(chosen(), 4);
+    click_place(0, 1, 3, 1);
+    CHECK_EQ(chosen(), 9);
+    end();
+}
+
+TEST(scene_camera_moves) {
+    if (!open_room("camera")) return;
+    Editor *e = r->e;
+    SceneTab *t = ed_scene(e);
+    const float mid_x = v->shown.x + v->shown.w * 0.5f, mid_y = v->shown.y + v->shown.h * 0.5f;
+    float x = 0, y = 0, was_x = 0, was_y = 0, from[3], way[3], after[3];
+
+    // The wheel: the point under the mouse stays under it.
+    CHECK(pixel(8, 0, 6, &was_x, &was_y));
+    const float far = v->seen.distance;
+    robot_move(r, was_x, was_y);
+    robot_event(r, EVENT_WHEEL)->y = 3;
+    r->events[0].x = 0;
+    robot_frames(r, 2);
+    CHECK(v->seen.distance < far * 0.8f);
+    CHECK(pixel(8, 0, 6, &x, &y) && fabsf(x - was_x) < 1 && fabsf(y - was_y) < 1);
+
+    // The right button looks around: the eye stays. Keys fly while it is held, and are nothing else then.
+    camera3d_ray(&v->seen, 0, 0, (float)v->width, (float)v->height, from, way);
+    robot_move(r, mid_x, mid_y);
+    robot_button(r, 2, true, 1);
+    robot_move(r, mid_x + 90, mid_y - 30);
+    camera3d_ray(&v->seen, 0, 0, (float)v->width, (float)v->height, after, way);
+    for (int i = 0; i < 3; i++) CHECK(fabsf(from[i] - after[i]) < 0.02f);
+    CHECK(fabsf(v->seen.turn - t->glide_to.turn) > 0.1f || t->glide >= 1);
+    robot_key(r, 'w', 0);
+    robot_frames(r, 20);
+    robot_event(r, EVENT_KEY_UP)->key = 'w';
+    robot_frame(r);
+    camera3d_ray(&v->seen, 0, 0, (float)v->width, (float)v->height, from, way);
+    CHECK(hypotf(from[0] - after[0], from[2] - after[2]) > 1 || fabsf(from[1] - after[1]) > 1);
+    robot_frames(r, 5);
+    camera3d_ray(&v->seen, 0, 0, (float)v->width, (float)v->height, after, way);
+    CHECK(memcmp(from, after, sizeof from) == 0);          // the key was let go
+    robot_key(r, 'w', 0);
+    robot_button(r, 2, false, 1);                          // and so it is when only the button is
+    robot_frames(r, 2);
+    camera3d_ray(&v->seen, 0, 0, (float)v->width, (float)v->height, from, way);
+    robot_frames(r, 5);
+    camera3d_ray(&v->seen, 0, 0, (float)v->width, (float)v->height, after, way);
+    CHECK(memcmp(from, after, sizeof from) == 0 && !v->fly);
+
+    // The middle button pushes the picture: what was in its middle goes with the mouse.
+    const float c[3] = {v->seen.at[0], v->seen.at[1], v->seen.at[2]};
+    robot_drag(r, mid_x, mid_y, mid_x + 100, mid_y + 50, 3);
+    CHECK(pixel(c[0], c[1], c[2], &x, &y) && fabsf(x - mid_x - 100) < 1 && fabsf(y - mid_y - 50) < 1);
+
+    // F shows who is chosen, Alt and the left button go around them.
+    robot_press(r, "Zoe", 1);
+    robot_key(r, 'f', 0);
+    robot_wait(r, 0.4f);
+    Place3D place;
+    float low[3], high[3], middle[3];
+    CHECK(room_box(room(), 0, e->room.art, &place, low, high));
+    for (int i = 0; i < 3; i++) low[i] = (low[i] + high[i]) * 0.5f;
+    place3d_point(&place, low, middle);
+    CHECK(pixel(middle[0], middle[1], middle[2], &x, &y) && fabsf(x - mid_x) < 2 && fabsf(y - mid_y) < 2);
+    const float turn = v->seen.turn;
+    r->in.mods = UI_ALT;
+    robot_drag(r, mid_x + 200, mid_y, mid_x + 320, mid_y + 10, 1);
+    r->in.mods = 0;
+    CHECK(fabsf(v->seen.turn - turn) > 0.5f && chosen() == 1);
+    CHECK(pixel(middle[0], middle[1], middle[2], &x, &y) && fabsf(x - mid_x) < 2 && fabsf(y - mid_y) < 2);
+
+    // From above: north is up and nothing leans. As the game sees it: its own camera, until a hand takes it.
+    robot_press(r, "From above", 1);
+    robot_wait(r, 0.4f);
+    CHECK(v->seen.angle == 0);
+    CHECK(pixel(0, 0, 3, &x, &y) && pixel(0, 2, 3, &was_x, &was_y) && fabsf(x - was_x) < 0.5f && fabsf(y - was_y) < 0.5f);
+    CHECK(pixel(1, 0, 3, &was_x, &was_y) && was_x > x + 1 && fabsf(y - was_y) < 0.5f);
+    robot_press(r, "As the game sees it", 1);
+    robot_frames(r, 2);
+    const Camera3D game = room_camera(room(), 1, (uint32_t)v->width, (uint32_t)v->height);
+    CHECK(memcmp(&game, &v->seen, sizeof game) == 0);
+    robot_drag(r, mid_x, mid_y, mid_x + 10, mid_y, 3);
+    CHECK(t->from == VIEW_FREE && fabsf(v->seen.distance - game.distance) < 0.01f);
+    CHECK(!ed_unsaved(e));
+
+    // A still room lets the PC rest, one that plays its clips does not.
+    robot_move(r, 2, 2);
+    robot_wait(r, 0.5f);
+    CHECK(editor_rest(e) > 0.05f);
+    robot_press(r, "Play the animations", 1);
+    robot_frames(r, 5);
+    CHECK(editor_rest(e) == 0);
+    robot_press(r, "Hold the animations", 1);
+    robot_move(r, 2, 2);
+    robot_wait(r, 1.5f);
+    CHECK(editor_rest(e) > 0.05f);
+    end();
+}
+
+TEST(scene_is_kept_like_every_file) {
+    if (!open_room("kept")) return;
+    Editor *e = r->e;
+    static char first[64 * 1024], second[64 * 1024];
+    ed_copy(first, sizeof first, file_text("scenes/arena.scene"));
+    const uint64_t before = room_hash();
+
+    // Hide one with its eye, delete two: each is one step back, with who was chosen. Remarks stay where they were.
+    Rect row = {0};
+    CHECK(ui_find("pit", &row));
+    robot_click_at(r, row.x + row.w + 12, row.y + row.h * 0.5f, 1);
+    CHECK(world_thing(room(), 11)->hidden && strstr(tab_text(), "hidden = yes") && strstr(tab_text(), "# By day. The hero is Zoe"));
+    CHECK(ed_unsaved(e));
+    robot_press(r, "box 7", 1);
+    r->in.mods = UI_CTRL;
+    robot_press(r, "box 9", 1);
+    r->in.mods = 0;
+    robot_key(r, UK_DELETE, 0);
+    CHECK_EQ(room()->count, 14);
+    CHECK(!world_thing(room(), 7) && !world_thing(room(), 9) && how_many() == 0);
+    const uint64_t deleted = room_hash();
+    robot_key(r, 'z', UI_CTRL);
+    CHECK(room()->count == 16 && how_many() == 2 && world_thing(room(), 11)->hidden);
+    robot_key(r, 'z', UI_CTRL);
+    CHECK(room_hash() == before && strcmp(tab_text(), first) == 0 && !ed_unsaved(e));
+    robot_key(r, 'z', UI_CTRL);                            // nothing left
+    robot_key(r, 'y', UI_CTRL);
+    robot_key(r, 'z', UI_CTRL | UI_SHIFT);
+    CHECK(room_hash() == deleted);
+
+    // Saved, and what lies in the file is what a game reads.
+    robot_key(r, 's', UI_CTRL);
+    CHECK(!ed_unsaved(e) && strcmp(file_text("scenes/arena.scene"), tab_text()) == 0);
+    CHECK(strstr(tab_text(), "sun_turn = -40") && !strstr(tab_text(), "id = 7\n"));
+
+    // Edited as text: the room follows, and one history has both.
+    robot_press(r, "Open as text", 1);
+    robot_key(r, UK_HOME, UI_CTRL);
+    robot_type(r, "# mine\n");
+    robot_press(r, "Show the room", 1);
+    robot_frames(r, 2);
+    CHECK(room()->count == 14 && strncmp(tab_text(), "# mine\n", 7) == 0);
+    for (int i = 0; i < 12; i++) robot_key(r, 'z', UI_CTRL);
+    CHECK(room_hash() == before && strcmp(tab_text(), first) == 0);
+    robot_key(r, 's', UI_CTRL);
+    CHECK(strcmp(file_text("scenes/arena.scene"), first) == 0);
+
+    // Another program writes the file. Untouched here: the room follows. Changed here: a question, and both stay.
+    replace_in("scenes/arena.scene", "at = 0 0 3", "at = 0 0 6");
+    robot_wait(r, 1.5f);
+    CHECK(fabsf(found(room(), "Zoe")->at[2] - 6) < 0.001f && !ed_unsaved(e));
+    robot_press(r, "pit", 1);
+    robot_key(r, UK_DELETE, 0);
+    ed_copy(second, sizeof second, tab_text());
+    replace_in("scenes/arena.scene", "at = 0 0 6", "at = 0 0 5");
+    robot_wait(r, 1.5f);
+    Rect at;
+    CHECK(ed_tab(e)->trouble == TROUBLE_CHANGED && ui_find("Keep mine", &at) && v->visible);
+    CHECK(strcmp(tab_text(), second) == 0 && room()->count == 15);
+    robot_press(r, "Keep mine", 1);
+    robot_frames(r, 2);
+    CHECK(ed_tab(e)->trouble == TROUBLE_NONE && strcmp(tab_text(), second) == 0);
+    robot_key(r, 's', UI_CTRL);
+    CHECK(strcmp(file_text("scenes/arena.scene"), second) == 0);
+
+    // The PC goes off in the middle of the work: the draft waits.
+    robot_press(r, "box 12", 1);
+    robot_key(r, UK_DELETE, 0);
+    ed_copy(first, sizeof first, tab_text());
+    robot_wait(r, 3);
+    char folder[ED_PATH];
+    ed_text(folder, sizeof folder, "%s/room", projects);
+    e->has_project = false;                                // nothing is tidied up
+    editor_close(e);
+    if (!open_editor()) return;
+    e = r->e, v = &e->scene;
+    CHECK(editor_project(e, folder));
+    robot_frames(r, 3);
+    CHECK(ed_as_room(ed_tab(e)) && strcmp(tab_text(), second) == 0);
+    CHECK(ed_draft_of(e, "scenes/arena.scene") != NULL);
+    robot_press(r, "Bring it back", 1);
+    robot_frames(r, 2);
+    CHECK(strcmp(tab_text(), first) == 0 && !world_thing(room(), 12) && ed_unsaved(e));
+    end();
+}
+
+TEST(scene_with_a_mistake) {                               // from another program, an agent, or typed
+    if (!open_room("mistake")) return;
+    Editor *e = r->e;
+    replace_in("scenes/arena.scene", "camera_distance = 20", "camera_distance = far");
+    robot_wait(r, 1.5f);
+    CHECK(v->broken && !v->visible && v->error.line == 9);
+    CHECK(room() == NULL);
+    bool listed = false;
+    for (uint32_t i = 0; i < e->problem_count; i++) listed |= strcmp(e->problems[i].path, "scenes/arena.scene") == 0 && e->problems[i].line == 9;
+    CHECK(listed);
+    static const uint16_t KEYS[] = {'f', 'a', UK_DELETE, UK_TAB, UK_ESCAPE};                       // all of it without a room
+    for (size_t i = 0; i < sizeof KEYS / sizeof *KEYS; i++) robot_key(r, KEYS[i], 0), robot_key(r, KEYS[i], UI_CTRL);
+    robot_key(r, UK_F1, 0);
+    robot_key(r, 'z', UI_CTRL);                            // loading it again was a step, too
+    CHECK(room() != NULL);
+    robot_key(r, 'y', UI_CTRL);
+    robot_frames(r, 2);
+    CHECK(robot_press(r, "Open as text", 1));
+    robot_frames(r, 2);
+    CHECK(e->screen == SCREEN_CODE);
+    CHECK_EQ(doc_line_of(&ed_tab(e)->doc, ed_tab(e)->doc.caret) + 1, 9);
+    robot_key(r, UK_END, 0);
+    robot_key(r, UK_HOME, UI_SHIFT);
+    robot_type(r, "camera_distance = 14");
+    robot_press(r, "Show the room", 1);
+    robot_frames(r, 2);
+    CHECK(v->visible && room() && fabsf(room()->scene.camera_distance - 14) < 0.001f);
+    robot_wait(r, 1);
+    CHECK_EQ(e->problem_count, 0);
+
+    // Files that are no scenes at all.
+    static const char *const FILES[] = {"", "\n", "qge scene 1", "qge scene 9\n", "[thing]\n[thing]\n", "qge scene 1\n[thing]\nat = 1e30 nan 2\n", "\xff\xfe\x01"};
+    for (size_t i = 0; i < sizeof FILES / sizeof *FILES; i++) {
+        write_file("scenes/odd.scene", FILES[i]);
+        ed_visit(e, "scenes/odd.scene");
+        robot_frames(r, 3);
+        robot_key(r, UK_TAB, 0), robot_key(r, UK_DELETE, 0), robot_key(r, 'z', UI_CTRL);
+        CHECK(strcmp(file_text("scenes/odd.scene"), FILES[i]) == 0);
+        if (ed_tab(e) && strcmp(ed_tab(e)->path, "scenes/odd.scene") == 0) ed_leave(e, THEN_CLOSE_TAB, "scenes/odd.scene");
+        robot_frames(r, 2);
+        robot_key(r, UK_ESCAPE, 0);
+    }
+    end();
+}
+
+TEST(scene_boxes_and_names) {                              // room_box, room_art_name and script_kinds, which only an editor needs
+    if (!open_room("boxes")) return;
+    const World *w = room();
+    Place3D place;
+    float low[3], high[3], at[3];
+    Handle handle;
+    CHECK(room_box(w, world_index(w, 7), r->e->room.art, &place, low, high));                      // a box: 1.5 x 3 x 1.5 on the ground
+    place3d_point(&place, low, at);
+    CHECK(fabsf(at[0] + 8.75f) < 0.001f && fabsf(at[1]) < 0.001f && fabsf(at[2] + 4.75f) < 0.001f);
+    place3d_point(&place, high, at);
+    CHECK(fabsf(at[0] + 7.25f) < 0.001f && fabsf(at[1] - 3) < 0.001f && fabsf(at[2] + 3.25f) < 0.001f);
+    CHECK(strcmp(room_art_name(r->e->room.art, false, 0, &handle), "hero") == 0 && handle != 0);
+    CHECK(room_art_name(r->e->room.art, false, 1, NULL) == NULL && room_art_name(r->e->room.art, true, 0, NULL) == NULL);
+    CHECK(strcmp(script_first_scene(v->script), "arena") == 0);
+    const World *gives = script_kinds(v->script);
+    const int32_t model = prop_find(&THING_TABLE, "model", 5), name = prop_find(&THING_TABLE, "name", 4);
+    uint32_t kinds = 0;
+    for (const char *kind; gives && (kind = script_kind_name(v->script, kinds)) != NULL; kinds++)
+        if (strcmp(kind, "hero") == 0) CHECK(world_given(gives, kinds + 1, (uint32_t)model) && !world_given(gives, kinds + 1, (uint32_t)name));
+    CHECK(kinds >= 4);
+    end();
+}
