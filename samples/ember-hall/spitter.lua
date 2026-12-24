@@ -32,7 +32,7 @@ local function walk(me, keeper, state)
   else
     foe.circle(me, my.stroll, 0)
   end
-  figures.pose_spitter(me, 6 + 5 * qge.sin(me.steps * 14), 5 * qge.sin(me.steps * 7), 0)
+  figures.pose_spitter(me, 6 + 5 * look.wave(me.steps, 14), 5 * look.wave(me.steps, 7), 0)
 end
 
 local function announce(me, keeper)

@@ -21,12 +21,11 @@ function Gift.nearest()
   return qge.nearest("gift", keeper, feel.gifts.near)
 end
 
-function Gift.on_tick(me, state, input)
+function Gift.on_tick(me, state)
   me.time = me.time + 1
-  local mine = Gift.nearest() == me
+  local keeper, mine = qge.find("Keeper"), Gift.nearest() == me
   me.tongue.high = mine and 1.4 or 0.9
-  if mine and me.time > 20 and state.open == 0 and input:pressed("use") then
-    local keeper = qge.find("Keeper")
+  if mine and me.time > 20 and state.open == 0 and keeper.takes then
     state.boons[#state.boons + 1] = me.boon
     keeper:warm_up(state, boons.get(me.boon))
     state.open = 1                                         -- the door hears it

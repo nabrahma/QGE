@@ -4,6 +4,10 @@ local look = {}
 
 function look.mix(from, to, part) return from + (to - from) * math.max(0, math.min(1, part)) end
 
+-- Goes up and down between -1 and 1, `fast` degrees in a tick. A game runs for hours and qge.sin takes only so many degrees, so
+-- the count goes round.
+function look.wave(count, fast, shift) return qge.sin((count * fast + (shift or 0)) % 360) end
+
 -- Quick at first, then slow: how everything moves that has been thrown.
 function look.out(part)
   part = 1 - math.max(0, math.min(1, part))

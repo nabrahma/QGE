@@ -2,6 +2,7 @@
 local boons = require "boons"
 local ember = require "ember"
 local feel = require "feel"
+local foe = require "foe"
 local hud = require "hud"
 local look = require "look"
 local moment = require "moment"
@@ -17,7 +18,7 @@ game.kinds = {
   husk = require "husk", spitter = require "spitter", warden = require "warden", elder = require "elder", ring = require "ring",
   spit = ember { team = 2, tint = "#ff5200", lamp = "#ff5a20", left = 150 },
   lamp = require "lamp", gift = require "gift", door = require "door",
-  shard = require "shard", ripple = require "ripple", flame = require "flame",
+  sign = foe.SIGN, shard = require "shard", ripple = require "ripple", flame = require "flame",
   wall = stone.wall, pillar = stone.pillar, bench = stone.bench, pit = stone.pit, edge = stone.edge,
   plate = stone.plate, foot = stone.foot, rubble = stone.rubble, banner = stone.banner,
 }
@@ -28,6 +29,7 @@ local function fresh(state)
   state.now, state.come = moment.new(waves.room(state).far), waves.new()
   state.last_blow = state.ticks - 100                      -- when a foe last began to strike, see turns.lua
   state.fell_x, state.fell_z = 0, 0                        -- where the last foe fell
+  state.won = false                                        -- true from that very tick on, see peace.lua
   state.quiet = 0                                          -- ticks since then
   state.open, state.leaving = 0, 0                         -- 1 when he has chosen, and ticks since he stands in the door
   state.age = 0                                            -- ticks since he came in
@@ -53,8 +55,9 @@ end
 
 -- Three boons in front of the door.
 local function offer(state)
-  local door = qge.find("Door")
-  for i, id in ipairs(boons.offer(state)) do
+  local door, three = qge.find("Door"), boons.offer(state)
+  if #three == 0 then state.open = 1 end                   -- he has all of them
+  for i, id in ipairs(three) do
     qge.spawn("gift", door.x + (i - 2) * 3.1, door.z + 2.6, { boon = id })
   end
 end

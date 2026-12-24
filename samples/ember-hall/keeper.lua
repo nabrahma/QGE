@@ -1,6 +1,7 @@
 -- The keeper of the lamps: runs, dashes and has three hits in a row. All his numbers stand in feel.lua.
 local boons = require "boons"
 local feel = require "feel"
+local leap = require "leap"
 local moment = require "moment"
 local look = require "look"
 local sound = require "sound"
@@ -11,6 +12,8 @@ local Keeper = {
   team = 1,                                                -- foes are team 2
   doing = "walk", time = 0,                                -- what he does, and for how many ticks
   wish = "", wish_left = 0,                                -- what was pressed, and how long it still counts
+  takes = false,                                           -- whether E was pressed just now
+  leap = 0,                                                -- how far this dash goes
   row = 0, open = 0,                                       -- the last hit of the row, and how long the row can go on
   tired = 0, safe = 0,                                     -- ticks until he can dash, and until he can be hurt
   life = 0, hp = 0,                                        -- how many candles he has, and how many of them burn
@@ -49,7 +52,7 @@ local function walk(me, input)
   end
   me.staff_turn, me.staff_pitch = look.mix(me.staff_turn, 25, 0.3), look.mix(me.staff_pitch, moving and 32 or 12, 0.3)
   me.grip = look.mix(me.grip, 0.12, 0.3)
-  local bob = moving and qge.sin(me.steps * 26) * 0.035 or qge.sin(me.time * 3) * 0.012
+  local bob = moving and look.wave(me.steps, 26) * 0.035 or look.wave(me.time, 3) * 0.012
   look.pose_keeper(me, (moving and 17 or 0) - 3 * me.reel, 1 + bob, me.staff_turn, me.staff_pitch, me.grip + bob)
 end
 
@@ -57,7 +60,7 @@ end
 local function dash(me, state)
   local n = feel.keeper.dash
   local x, z = qge.direction(me.turn)
-  local way = (feel.keeper.dash_way + boons.sum(state, "dash_way")) / n * (1.6 - 1.2 * (me.time - 1) / (n - 1))       -- fast at first. All of it together is dash_way
+  local way = me.leap / n * (1.6 - 1.2 * (me.time - 1) / (n - 1))                    -- fast at first. All of it together is me.leap
   me:move(x * way, z * way)
   if me.time % 3 == 1 then look.shade(me) end
   if me.time % 2 == 0 and boons.sum(state, "trail") > 0 then qge.spawn("fire", me.x, me.z, { turn = me.turn }) end
@@ -87,14 +90,17 @@ end
 
 -- ---- what the player wants ----
 
--- A press is a wish. It is remembered for a moment and comes true as soon as it can, or he would seem deaf.
+-- A press is a wish. It is remembered for a moment and comes true as soon as it can, or he would seem deaf. Everything in the
+-- room hears the keys through him, for only he knows which of them were pressed during the pause.
 local function remember(me, input, state)
+  me.takes = false
   if state.deaf then
     state.deaf = false
     return
   end
   me.wish_left = me.wish_left - 1
   if me.wish_left < 0 then me.wish = "" end
+  me.takes = input:pressed("use")
   if input:pressed("attack") then me.wish, me.wish_left = "attack", feel.keeper.early end
   if input:pressed("special") and me.embers > 0 then me.wish, me.wish_left = "throw", feel.keeper.early end
   if input:pressed("dash") then me.wish, me.wish_left = "dash", feel.keeper.early end
@@ -128,6 +134,7 @@ function Keeper.on_tick(me, state, input)
     if me.doing == "hit" then me.open = feel.keeper.dash + feel.keeper.open end      -- a dash does not end the row
     begin(me, "dash")
     me.time, me.wish = 1, ""
+    me.leap = leap(me, feel.keeper.dash_way + boons.sum(state, "dash_way"))
     sound("dash", me)
     qge.sparks { at = me, y = 0.1, turn = me.turn + 180, width = 80, count = 9, speed = 2.5, up = 1, gravity = 1,
       size = 0.22, seconds = 0.45, color = 0x8C96A8B0, cover = 1, glow = 0 }
@@ -159,7 +166,7 @@ end
 
 -- Whoever hits him calls this: keeper:hurt(1, me, state).
 function Keeper.hurt(me, amount, from, state)
-  if me.hp <= 0 or me.safe > 0 or me.doing == "dash" then return end
+  if state.won or me.hp <= 0 or me.safe > 0 or me.doing == "dash" then return end
   local my = feel.keeper
   me.hp, me.safe, me.reel = me.hp - amount, my.grace, 10
   state.wounds = state.wounds + 1

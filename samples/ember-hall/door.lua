@@ -21,7 +21,7 @@ function Door.on_tick(me, state)
   local down = look.mix(0, 1, me.time / feel.door.sinks)
   me.y = -(me.sy + 0.1) * down
   me.lamp_height, me.lamp_range = 1.2 - me.y, 7 * down     -- counted from the door, so the light stays in the passage
-  me.light.mark_glow = down * (0.7 + 0.25 * qge.sin(me.time * 4))
+  me.light.mark_glow = down * (0.7 + 0.25 * look.wave(me.time, 4))
   if me.time % 4 == 0 and down < 1 then
     qge.sparks { x = me.x, z = me.z + 0.4, y = 0.1, count = 8, speed = 1.6, up = 1, gravity = 2, size = 0.2, seconds = 0.6, color = 0x6E7888C0, cover = 1, glow = 0 }
   end

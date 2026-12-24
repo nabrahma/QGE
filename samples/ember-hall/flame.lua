@@ -9,8 +9,8 @@ local Flame = {
 
 function Flame.on_tick(me, state)
   me.time = me.time + 1
-  me.sy = math.max(0.01, me.high * look.out(me.time / 14) * (1 + 0.14 * qge.sin(me.time * 17 + me.id * 47)))
-  me.roll = 8 * qge.sin(me.time * 8 + me.id * 60)
+  me.sy = math.max(0.01, me.high * look.out(me.time / 14) * (1 + 0.14 * look.wave(me.time, 17, me.id * 47)))
+  me.roll = 8 * look.wave(me.time, 8, me.id * 60)
 end
 
 return Flame

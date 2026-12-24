@@ -9,6 +9,7 @@ feel.keeper = {
   life = 5,                                                -- how many wounds until he falls
   speed = 6.2,                                             -- metres per second. He runs and turns at once
   dash = 12, dash_way = 4.4, dash_rest = 12,               -- ticks, metres, ticks until the next one. Nothing hurts him in a dash
+  dash_over = 1.5,                                         -- so much farther at most, when it would end in a pit
   dash_safe = 3,                                           -- and nothing hurts him in the last tick of it and two more
   early = 8,                                               -- ticks that a press is remembered when it comes too early
   open = 24,                                               -- ticks after a hit in which the next press goes on with the row
@@ -103,7 +104,8 @@ feel.camera = {
   distance = 17,
   lean = 0.14, lean_most = 1.5,                            -- it looks this much towards the aim, and never farther
   kick = 8, kick_fades = 0.75,                             -- a hit pushes the picture along: how strongly, what is left each tick
-  whole = 23,                                              -- how far it goes back at the end, to show the warm hall
+  whole = 23,                                              -- how far it goes back at the end, to show the warm hall,
+  whole_x = 0.75, whole_z = 1.5,                           -- how much it looks at the lamp then and not at him, and how far before it
   close = 13, close_ticks = 70,                            -- how near it comes when the last one falls, and for how long
   last_stop = 14,                                          -- ticks that time stands still then
   last_slow = 44,                                          -- ticks of slow time after that
