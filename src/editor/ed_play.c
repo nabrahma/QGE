@@ -838,6 +838,7 @@ static void state_line(Rect line, const StateRow *row, bool arrows, bool open) {
 
 // The thing that was clicked in the picture: its own values, and what the table of things knows and is not as usual. Before all others.
 enum { MOST_OF_ONE = 96 };
+static double thousandths(double x) { return round(x * 1000) / 1000 + 0.0; }     // nobody reads nine digits
 static uint32_t rows_of_one(Editor *e, StateRow out[MOST_OF_ONE], char texts[MOST_OF_ONE][72]) {
     const World *w = session_world(e->play.session);
     const uint32_t id = e->play.looked_at, index = world_index(w, id);
@@ -854,9 +855,12 @@ static uint32_t rows_of_one(Editor *e, StateRow out[MOST_OF_ONE], char texts[MOS
         const PropValue v = world_get(w, id, p);
         const bool place = strcmp(prop->name, "at") == 0 || strcmp(prop->name, "turn") == 0;
         const bool words = prop->kind == PROP_TEXT || prop->kind == PROP_ASSET || prop->kind == PROP_CHOICE;
-        if (strcmp(prop->name, "id") == 0 || (words ? !v.bytes : !place && memcmp(v.n, prop->def, sizeof v.n) == 0)) continue;
+        const bool usual = fabs(v.n[0] - prop->def[0]) < 1e-6 && fabs(v.n[1] - prop->def[1]) < 1e-6 && fabs(v.n[2] - prop->def[2]) < 1e-6;               // 0.15 is not the same in a float
+        if (strcmp(prop->name, "id") == 0 || (words && !v.bytes) || (!place && usual && (!words || prop->kind == PROP_CHOICE))) continue;
         if (words) ed_text(texts[count], sizeof texts[count], "\"%.*s\"", (int)v.bytes, v.text);                        // as a script sees it
         else if (prop->kind == PROP_YES_NO) ed_copy(texts[count], sizeof texts[count], v.n[0] != 0 ? "true" : "false");
+        else if (prop->kind == PROP_THREE) ed_text(texts[count], sizeof texts[count], "%g  %g  %g", thousandths(v.n[0]), thousandths(v.n[1]), thousandths(v.n[2]));
+        else if (prop->kind == PROP_NUMBER) ed_text(texts[count], sizeof texts[count], "%g", thousandths(v.n[0]));
         else prop_to_text(prop, &v, texts[count], sizeof texts[count]);
         out[count] = (StateRow){.name = prop->name, .value = texts[count]};
         count++;

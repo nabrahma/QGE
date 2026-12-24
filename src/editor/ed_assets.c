@@ -7,7 +7,7 @@
 
 static const char *const FOLDERS[] = {"assets/models", "assets/images", "assets/sounds"};
 enum { FOLDER_COUNT = sizeof FOLDERS / sizeof *FOLDERS };
-static const float LOOK_AGAIN = 1.5f, SAY_AFTER = 0.4f;    // seconds
+static const float LOOK_AGAIN = 1.5f, SAY_AFTER = 0.4f, TRY_AGAIN = 10;    // seconds
 
 // ---- is something new? ----
 // One number for the names, sizes and times of all files. The file thread asks the disk, a few files per frame.
@@ -80,11 +80,21 @@ static void cook(Editor *e) {
     ed_copy(a->folder, sizeof a->folder, e->folder);
 }
 
+static bool about_a_file(const char *text) {
+    for (int k = 0; k < FOLDER_COUNT; k++) {
+        const char *folder = FOLDERS[k] + sizeof "assets/" - 1;
+        const size_t n = strlen(folder);
+        if (strncmp(text, folder, n) == 0 && text[n] == '/') return true;
+    }
+    return false;
+}
+
 // Its lines: "cooked models/x, 12 bytes" for what is new, "ERROR models/x.glb: why", "WARNING ...", and the numbers at the end.
 static void hear(Editor *e, int code) {
     Assets *a = &e->assets;
     char one[PATH_IN] = "", bad[MESSAGE_BYTES] = "", text[MESSAGE_BYTES];
     uint32_t made = 0, wrong = 0;
+    bool again = false;
     const char *last = "";
     for (char *at = a->output, *end; *at; at = end) {
         end = at + strcspn(at, "\r\n");
@@ -92,8 +102,11 @@ static void hear(Editor *e, int code) {
         if (*at) last = at;
         const char *comma = strchr(at, ',');
         if (strncmp(at, "ERROR ", 6) == 0) {
-            ed_say(e, SAY_BAD, "assets/%s", at + 6);
-            if (!wrong++) ed_text(bad, sizeof bad, "assets/%s", at + 6);
+            const bool file = about_a_file(at + 6);        // or about all of them: another program holds the folder, or the disk is full
+            again |= !file;
+            ed_text(text, sizeof text, "%s%s", file ? "assets/" : "The files in assets are not ready: ", at + 6);
+            ed_say(e, SAY_BAD, "%s", text);
+            if (!wrong++) ed_copy(bad, sizeof bad, text);
         } else if (strncmp(at, "WARNING ", 8) == 0) ed_say(e, SAY_NOTE, "assets/%s", at + 8);
         else if (strncmp(at, "cooked ", 7) == 0 && comma && comma > at + 7 && !(at[7] >= '0' && at[7] <= '9')) {
             ed_text(one, sizeof one, "%.*s", (int)(comma - at - 7), at + 7);
@@ -104,6 +117,7 @@ static void hear(Editor *e, int code) {
         ed_say(e, SAY_BAD, "The files in assets cannot be used: %s", *last ? last : "the cook tool did not say why");
         wrong = 1, ed_copy(bad, sizeof bad, "The files in assets cannot be used. Messages says why");
     }
+    if (again) a->cooked = 0, a->wait = TRY_AGAIN;
     if (wrong) ed_status(e, SAY_BAD, bad);
     else if (made) {
         if (made == 1) ed_text(text, sizeof text, "%s is ready", one);
