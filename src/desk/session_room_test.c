@@ -244,6 +244,71 @@ TEST(session_room_undoes_a_failed_tick) {
     free_session(s);
 }
 
+TEST(session_room_sounds_have_a_place) {
+    static const char LEFT_AND_RIGHT[] = "qge scene 1\n[scene]\ncamera_distance = 18\ncamera_angle = 30\n";
+    Session *s = new_session();
+    SimRules rules = session_rules(s);
+    const InputFrame in = {0};
+    AudioPlay p[SOUND_QUEUE];
+    CHECK(session_set_scene(s, "one", LEFT_AND_RIGHT, strlen(LEFT_AND_RIGHT)));
+    CHECK(one_script(s, GAME("", "for i, x in ipairs { 0, 4, -4, 100, 400 } do qge.play('s' .. i, { x = x, z = 0, volume = 0.5, pitch = 0.75, vary = 0.2 }) end qge.play('s6', { x = 0, z = 12 }) qge.play('s7')")) && session_start(s, 1) && rules.step(s, &in));
+    CHECK_EQ(session_take_plays(s, p, SOUND_QUEUE), 7);
+    CHECK(p[0].name == hash_name("s1") && p[0].side == 0 && p[0].volume == 0.5f && p[0].pitch == 0.75f && p[0].vary == 0.2f);
+    CHECK(p[1].side > 0.3f && p[1].side < 0.6f && p[2].side == -p[1].side && p[1].volume < 0.5f && p[1].volume > 0.4f && p[2].volume == p[1].volume);
+    CHECK(p[3].side == 0.8f && p[3].volume < 0.02f && p[4].volume == 0);
+    CHECK(p[5].side == 0 && p[5].volume == 0.5f && p[6].side == 0 && p[6].volume == 1);
+    CHECK_EQ(session_take_plays(s, p, SOUND_QUEUE), 0);
+
+    // The camera is turned by a quarter: what was in front of it is at its side now.
+    CHECK(one_script(s, GAME("", "qge.room().camera_turn = 90 qge.play('a', { x = 0, z = -4 }) qge.play('b', { x = 4, z = 0 })")) && rules.step(s, &in));
+    CHECK(session_take_plays(s, p, SOUND_QUEUE) == 2 && p[0].side > 0.3f && p[1].side < 1e-4f && p[1].side > -1e-4f);
+
+    // Twice in one tick is heard once, as the louder one. In the next tick it is heard again. More than fit are not heard.
+    CHECK(one_script(s, GAME("", "qge.play('a', { volume = 0.5 }) qge.play('a', { volume = 0.75, pitch = 2 }) qge.play('b') qge.play('a')  qge.play('a', { volume = 0.1 }) if state.many then for i = 1, 99 do qge.play('n' .. i) end end state.many = true")));
+    CHECK(rules.step(s, &in));
+    CHECK(session_take_plays(s, p, SOUND_QUEUE) == 2 && p[0].name == hash_name("a") && p[0].volume == 1 && p[0].pitch == 1 && p[1].name == hash_name("b"));
+    CHECK(one_script(s, GAME("", "qge.play('a')")) && rules.step(s, &in) && rules.step(s, &in));
+    CHECK_EQ(session_take_plays(s, p, SOUND_QUEUE), 2);
+    CHECK(one_script(s, GAME("", "for i = 1, 99 do qge.play('n' .. i) end")) && rules.step(s, &in));
+    CHECK(session_take_plays(s, p, SOUND_QUEUE) == SOUND_QUEUE && p[SOUND_QUEUE - 1].name == hash_name("n32"));
+
+    // A tick that fails takes back its sounds, and the music it wanted.
+    CHECK(one_script(s, GAME("", "qge.play('a') state.k = (state.k or 0) + 1 if state.k == 2 then qge.music('b') qge.play('b') error('x') end qge.music('a', { volume = 0.5 })")) && rules.step(s, &in));
+    const uint64_t before = sim_hash(&rules);
+    float volume;
+    uint32_t fade;
+    CHECK(!rules.step(s, &in) && sim_hash(&rules) == before && strcmp(session_music(s, &volume, &fade), "a") == 0 && volume == 0.5f);
+    CHECK(session_take_plays(s, p, SOUND_QUEUE) == 1 && p[0].name == hash_name("a"));
+    free_session(s);
+}
+
+// Two rectangles for each of a large crowd fit. More than 1024 do not: the first ones are drawn, and the log says it once.
+static uint32_t lines_said;
+static void count_line(const char *text) { lines_said += strstr(text, "on_draw drew more than 1024 things") != NULL; }
+TEST(session_room_draws_so_many_bars) {
+    static DrawList desk, lens;
+    const size_t bytes = 4 * 1024 * 1024;
+    void *memory = malloc(bytes);
+    Arena block = arena_make(memory, bytes);
+    Session *s = session_create(malloc(session_bytes()), session_bytes(), 0, count_line);
+    CHECK(draw_list_init(&desk, &block, 4096, 64, 64) && draw_list_init(&lens, &block, 4096, 64, 64) && session_set_scene(s, "one", ONE, strlen(ONE)));
+    const PlatView view = plat_view(1280, 720);
+    CHECK(one_script(s, GAME("", "") ) && session_start(s, 1));
+    static const char BARS[] = "local g = { scene = 'one', kinds = { imp = {} } } function g.on_start() for i = 1, 400 do qge.spawn('imp', i / 100, 1) end end "
+                               "function g.on_draw() for _, t in ipairs(qge.things('imp')) do local x, y = qge.to_screen(t, 1) qge.draw_rect(x, y, 9, 2, 255) qge.draw_rect(x, y, 5, 2, 0xFF0000FF) end %s end return g";
+    char text[sizeof BARS + 80];
+    snprintf(text, sizeof text, BARS, "");
+    CHECK(one_script(s, text) && session_start(s, 1));
+    session_draw(s, 0.5f, view, 1280, 720, 0, 0, &desk, &lens);
+    CHECK(!*session_error(s) && s->command_count == 802 && lines_said == 0);
+    snprintf(text, sizeof text, BARS, "for i = 1, 300 do qge.draw_rect(1, i, 1, 1, 255) end");
+    CHECK(one_script(s, text));
+    for (int i = 0; i < 3; i++) session_draw(s, 0.5f, view, 1280, 720, 0, 0, &desk, &lens);
+    CHECK(!*session_error(s) && s->command_count == DRAW_COMMANDS && s->commands[DRAW_COMMANDS - 1].y == DRAW_COMMANDS - 802 && lines_said == 1);
+    free_session(s);
+    free(memory);
+}
+
 // Those of the old room end with it, those that on_spawn makes in the new one are there.
 TEST(session_room_sparks_end_with_the_room) {
     Session *s = new_session();

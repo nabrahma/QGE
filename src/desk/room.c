@@ -182,8 +182,11 @@ static Look3D look_of(const Scene *s) {
         look.ground[i] = s->ground[i] + s->sun[i] * (1 - s->sun_shadow) * 0.2f;
     }
     look.edge = s->light_edge, look.rim = s->rim;
-    // Whatever is far away goes over into one colour, and that has to be the one behind it.
+    // Whatever is far away goes over into one colour, and that has to be the one behind it. Fog that is thin lets something through:
+    // of the far things, and of the background where nothing is.
     light3d(solid(s->fog_end > 0 ? s->fog : s->background), 1, look.fog);
+    light3d(solid(s->background), 1, look.behind);
+    look.fog_thin = 1 - (float)(s->fog & 255) / 255;
     look.fog_from = s->fog_start, look.fog_to = s->fog_end;
     look.bloom = s->bloom < 3 ? s->bloom / 3 : 1;                  // draw3d wants the part of the picture that is glow, and 0.05 is normal there
     look.exposure = s->exposure, look.vignette = s->vignette;

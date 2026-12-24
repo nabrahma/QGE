@@ -35,7 +35,8 @@ An error anywhere undoes all of it, world included: the caller puts the world ba
 - **Reload.** New files are compiled aside and swapped in together. Kinds are given to all things again; own fields stay, and what a kind newly brings is filled in. When a kind is gone its things stand still, and the log says how many. A save keeps what the kind gave when it was written.
 - **Fractions** may stand in the state. Endless and not-a-number are errors with the path of the field.
 - **Order.** `pairs` over a thing gives own fields sorted by name. Lists of things are sorted by id.
-- **`on_draw` reads only.** `me` refuses to be written there.
+- **`on_draw` reads only.** `me` refuses to be written there. `qge.to_screen` works only there, for where something is on the screen is no part of the rules.
+- **Music is state:** `Script.music`, in the save under the tag `M` and only while a piece plays, so that saves without music did not change.
 - **How long a clip lasts** is asked from the host once, when the clip or the model of a thing changes, and then stands in the thing. It comes from `clips.txt`, see `session.md`, never from a model that happens to be loaded.
 - **A name that is one letter off** is an error with the right name for functions, options, actions and kinds. For an own field it is a remark, because `mode` and `death` are good names: once in the log with the line, not at all when a kind gives the name a value and some file reads it. Names in the table of main.lua are treated the same, and a function `on_...` that nobody can ever call.
 - **A remark** (`remark()`) is a line in the log that begins with `qge: `. `qge check` shows such lines as warnings.

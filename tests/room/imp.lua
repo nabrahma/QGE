@@ -15,6 +15,7 @@ function Imp.hurt(me, amount, from, state)
   local dx, dz = me.x - from.x, me.z - from.z
   local far = math.max(0.1, qge.sqrt(dx * dx + dz * dz))
   me.vx, me.vz = dx / far * 6, dz / far * 6
+  qge.play("hit", { x = me.x, z = me.z, vary = 0.4 })
   qge.sparks { at = me, turn = qge.turn_to(dx, dz), width = 90, color = 0xFF6040FF }
   if me.hp <= 0 then
     state.score = state.score + 1

@@ -143,7 +143,7 @@ void check_call(lua_State *L, int given) {
     const Script *s = self(L);
     const char *name = running(L);
     if (!(f->where & s->where)) {
-        if (f->where == IN_DRAW) luaL_error(L, "%s works only in on_draw", name);
+        if ((f->where & IN_ALL) == IN_DRAW) luaL_error(L, "%s works only in on_draw", name);
         if (s->where == IN_DRAW) luaL_error(L, "%s is not allowed in on_draw, which may only draw", name);
         if (f->where & IN_DRAW) luaL_error(L, "%s works only while the game runs", name);
         luaL_error(L, "%s works only in on_start, on_stamp and on_tick", name);
@@ -237,9 +237,58 @@ static int api_random(lua_State *L) {
     return 1;
 }
 
+static void look_for_sound(lua_State *L, const char *name) {
+    enum { CAP = sizeof ((Script *)0)->sounds_missing / sizeof(uint32_t) };
+    Script *s = self(L);
+    if (!s->host.has_sound || s->host.has_sound(s->host.ctx, name)) return;
+    const uint32_t hash = hash_name(name);
+    for (uint32_t i = 0; i < s->sounds_missing_count; i++)
+        if (s->sounds_missing[i] == hash) return;
+    if (s->sounds_missing_count == CAP) return;
+    s->sounds_missing[s->sounds_missing_count++] = hash;
+    remark(L, NULL, "there is no sound '%s' in assets/sounds, or it was not cooked yet", name);
+}
+
 static int api_play(lua_State *L) {
-    const ScriptHost *host = &self(L)->host;
-    host->play(host->ctx, text_argument(L, 1, "sound", SCRIPT_NAME_MAX));
+    const Script *s = self(L);
+    const ScriptHost *host = &s->host;
+    ScriptPlay p = {.name = text_argument(L, 1, "sound", SCRIPT_NAME_MAX)};
+    Options o = options_begin(L, 2, "volume = 0.5");
+    p.volume = option_number(&o, "volume", 1, 0, 1);
+    p.pitch = option_number(&o, "pitch", 1, 0.5, 2);
+    p.vary = option_number(&o, "vary", 0, 0, 1);
+    const bool x = option(&o, "x"), z = option(&o, "z");
+    if (x != z) return luaL_error(L, "%s: x and z belong together: { x = me.x, z = me.z }", running(L));
+    if (x && !s->kinds.has_room) return luaL_error(L, "%s: this game has no room, so a sound has no x and z", running(L));
+    p.placed = x;
+    o.count -= 2;                                                  // asked again, now for the numbers
+    p.x = option_number(&o, "x", 0, -WORLD_FAR, WORLD_FAR);
+    p.z = option_number(&o, "z", 0, -WORLD_FAR, WORLD_FAR);
+    options_end(&o);
+    look_for_sound(L, p.name);
+    if (host->play_with) host->play_with(host->ctx, &p);
+    else host->play(host->ctx, p.name);
+    return 0;
+}
+
+static int api_music(lua_State *L) {
+    Script *s = self(L);
+    Music next = {.name = ""};
+    if (!lua_isnoneornil(L, 1)) {
+        const char *name = text_argument(L, 1, "sound", SCRIPT_NAME_MAX);
+        if (!name[0]) return bad_argument(L, "sound", "is empty. qge.music() without anything lets the music end");
+        memcpy(next.name, name, strlen(name));
+    }
+    Options o = options_begin(L, 2, "fade = 60");
+    const float volume = option_number(&o, "volume", 1, 0, 1);
+    const int32_t fade = option(&o, "fade") ? whole(L, -1, "fade", 0, 3600) : MUSIC_FADE;
+    options_end(&o);
+    if (next.name[0]) {
+        next.volume = (uint16_t)(volume * MUSIC_FULL + 0.5f);
+        look_for_sound(L, next.name);
+    }
+    s->music = next;
+    s->music_fade = (uint32_t)fade;
     return 0;
 }
 
@@ -271,7 +320,8 @@ static const ApiFunction API[] = {   // api/qge.lua is the contract; script_api_
     {"remove_paper", api_remove_paper, 1, 1, IN_RULES},
     {"set_text", api_set_text, 3, 3, IN_RULES},
     {"random", api_random, 1, 1, IN_RULES | IN_NEW_STATE},
-    {"play", api_play, 1, 1, IN_RULES},
+    {"play", api_play, 1, 2, IN_RULES},
+    {"music", api_music, 0, 2, IN_RULES},
     {"log", api_log, 1, 1, IN_ALL},
     {"draw_text", api_draw_text, 4, 5, IN_DRAW},
     {"draw_rect", api_draw_rect, 5, 5, IN_DRAW},
@@ -512,7 +562,7 @@ static void write_table(lua_State *L, Out *out, int value) {   // the value on i
 }
 
 // What a save and a commit hold. value: the state. own: the list of own fields.
-//   random generator, in a game with a room: "R", number of the room, name of the next one,
+//   random generator, in a game with a room: "R", number of the room, name of the next one, while music plays: "M", volume, name,
 //   state, in a game with a room: how many things have own fields, then id and table of each, by rising id
 static void write_all(lua_State *L, Out *out, int value, int own) {
     const Path top = {NULL, NULL};
@@ -526,6 +576,11 @@ static void write_all(lua_State *L, Out *out, int value, int own) {
         put(L, out, &top, "R", 1);
         put(L, out, &top, &s->room_number, sizeof s->room_number);
         write_text(L, out, &top, s->next_scene, strlen(s->next_scene));
+    }
+    if (s->music.name[0]) {
+        put(L, out, &top, "M", 1);
+        put(L, out, &top, &s->music.volume, sizeof s->music.volume);
+        write_text(L, out, &top, s->music.name, strlen(s->music.name));
     }
     lua_newtable(L);
     out->seen = lua_gettop(L);
@@ -611,20 +666,45 @@ static bool read_value(lua_State *L, In *in, int depth) {   // pushes one value,
     return true;
 }
 
+// A text of write_text, with zeros behind it.
+static bool read_name(In *in, char *name, uint32_t cap) {
+    char tag;
+    uint32_t count;
+    memset(name, 0, cap);
+    return take(in, &tag, 1) && tag == 's' && take(in, &count, sizeof count) && count < cap && take(in, name, count) && strlen(name) == count;
+}
+
+// What is saved beside the two tables.
+typedef struct { uint64_t random; uint32_t room; char next_scene[ASSET_NAME]; Music music; } Beside;
+static Beside beside_now(const Script *s) {
+    Beside b = {.random = s->random.state, .room = s->room_number, .music = s->music};
+    memcpy(b.next_scene, s->next_scene, sizeof b.next_scene);
+    return b;
+}
+static void beside_set(Script *s, const Beside *b) {
+    s->random.state = b->random;
+    s->room_number = b->room;
+    memcpy(s->next_scene, b->next_scene, sizeof s->next_scene);
+    s->music = b->music;
+    s->music_fade = MUSIC_FADE;
+}
+
 // Pushes the state and the list of own fields, or returns false. The world is there already.
-static bool read_all(lua_State *L, In *in, uint64_t *random, uint32_t *room, char next_scene[ASSET_NAME]) {
+static bool read_all(lua_State *L, In *in, Beside *b) {
     const Script *s = self(L);
     const World *w = s->room.world;
     char tag;
     uint32_t count, last = 0;
-    *room = 0;
-    memset(next_scene, 0, ASSET_NAME);
-    if (!take(in, random, sizeof *random)) return false;
+    *b = (Beside){0};
+    if (!take(in, &b->random, sizeof b->random)) return false;
     if (s->kinds.has_room) {
-        if (!take(in, &tag, 1) || tag != 'R' || !take(in, room, sizeof *room) || !take(in, &tag, 1) || tag != 's') return false;
-        if (!take(in, &count, sizeof count) || count >= ASSET_NAME || !take(in, next_scene, count) || strlen(next_scene) != count) return false;
-        in->room = *room;
+        if (!take(in, &tag, 1) || tag != 'R' || !take(in, &b->room, sizeof b->room) || !read_name(in, b->next_scene, sizeof b->next_scene)) return false;
+        in->room = b->room;
         in->next_id = w->next_id;
+    }
+    if (in->at < in->end && *in->at == 'M') {                      // the state is a table, so it cannot begin like this
+        if (!take(in, &tag, 1) || !take(in, &b->music.volume, sizeof b->music.volume) || b->music.volume > MUSIC_FULL) return false;
+        if (!read_name(in, b->music.name, sizeof b->music.name) || !b->music.name[0] || !utf8_valid(b->music.name, strlen(b->music.name))) return false;
     }
     if (!read_value(L, in, 0)) return false;
     lua_newtable(L);
@@ -821,6 +901,11 @@ uint32_t script_room(const Script *s) { return s->room_number; }
 
 const char *script_error(const Script *s) { return s->error; }
 size_t script_memory_peak(const Script *s) { return s->heap.peak; }
+const char *script_music(const Script *s, float *volume, uint32_t *fade_ticks) {
+    *volume = (float)s->music.volume / MUSIC_FULL;
+    *fade_ticks = s->music_fade;
+    return s->music.name;
+}
 
 // ---- commit, rollback, save, hash ----
 static int p_write(lua_State *L) {
@@ -882,9 +967,11 @@ static int p_replace_state(lua_State *L) {
     Script *s = self(L);
     drop_ref(L, &s->state);   // first, so there is room for the old one
     drop_ref(L, &s->own);
-    bool ok = read_all(L, lua_touserdata(L, 1), &s->random.state, &s->room_number, s->next_scene);
+    Beside before;
+    bool ok = read_all(L, lua_touserdata(L, 1), &before);
     assert(ok && "these bytes were written by this file");
     if (!ok) return 0;
+    beside_set(s, &before);
     s->own = luaL_ref(L, LUA_REGISTRYINDEX);
     s->state = luaL_ref(L, LUA_REGISTRYINDEX);
     return 0;
@@ -906,6 +993,7 @@ void script_rollback(Script *s) {
         s->random.state = s->first_random;
         s->room_number = 0;          // what is left of the own fields goes with the next start
         s->next_scene[0] = 0;
+        s->music = (Music){.name = ""};
     }
 }
 
@@ -919,18 +1007,12 @@ static int p_restore(lua_State *L) {
     In *in = lua_touserdata(L, 1);
     const uint8_t *start = in->at;
     const size_t count = (size_t)(in->end - in->at);
-    const uint64_t old_random = s->random.state;
-    const uint32_t old_room = s->room_number;
-    char old_scene[ASSET_NAME];
-    memcpy(old_scene, s->next_scene, sizeof old_scene);
-    uint64_t random;
-    uint32_t room;
-    char next_scene[ASSET_NAME];
-    if (!read_all(L, in, &random, &room, next_scene) || !lua_istable(L, -2) || in->at != in->end) return luaL_error(L, "save data is damaged");
+    const uint32_t old_fade = s->music_fade;
+    const Beside old = beside_now(s);
+    Beside new;
+    if (!read_all(L, in, &new) || !lua_istable(L, -2) || in->at != in->end) return luaL_error(L, "save data is damaged");
     // Keys twice or out of order, a number that no list has: only what script_save writes is accepted.
-    s->random.state = random;
-    s->room_number = room;
-    memcpy(s->next_scene, next_scene, sizeof next_scene);
+    beside_set(s, &new);
     Out check = {.bytes = s->work, .cap = SCRIPT_SAVE_CAP, .kinds = &s->kinds};
     lua_pushcfunction(L, p_write_these);
     lua_pushvalue(L, -3);
@@ -938,9 +1020,8 @@ static int p_restore(lua_State *L) {
     lua_pushlightuserdata(L, &check);
     const bool same = lua_pcall(L, 3, 0, 0) == LUA_OK && check.count == count && memcmp(start, s->work, count) == 0;
     if (!same) {
-        s->random.state = old_random;
-        s->room_number = old_room;
-        memcpy(s->next_scene, old_scene, sizeof old_scene);
+        beside_set(s, &old);
+        s->music_fade = old_fade;
         return luaL_error(L, "save data is damaged");
     }
     drop_ref(L, &s->state);
@@ -1231,6 +1312,11 @@ static int p_describe(lua_State *L) {
     if (s->state == LUA_NOREF) return 0;
     lua_rawgeti(L, LUA_REGISTRYINDEX, s->state);
     describe(L, lua_touserdata(L, 1), -1, &(Key){.is_text = true, .text = "state", .bytes = 5}, 0);
+    if (s->music.name[0]) {
+        lua_pushstring(L, s->music.name);
+        describe(L, lua_touserdata(L, 1), -1, &(Key){.is_text = true, .text = "music", .bytes = 5}, 0);
+        lua_pop(L, 1);
+    }
     if (!s->kinds.has_room) return 0;
     lua_newtable(L);                                               // only for its line
     describe(L, lua_touserdata(L, 1), -1, &(Key){.is_text = true, .text = "things", .bytes = 6}, 0);
@@ -1406,6 +1492,7 @@ bool script_load(Script *s, const ScriptFile *files, uint32_t count, DocSet *doc
     kinds_changed(s, &old);
     drop_ref(s->L, &old.table);
     if (load.merged) work_is_commit(s, load.commit_bytes);
+    s->sounds_missing_count = 0;                                   // whoever is correcting them wants to hear about the next one
     if (docs) docs_copy(docs, &s->docs);
     return true;
 }
@@ -1446,6 +1533,8 @@ static int p_start(lua_State *L) {
     s->state = state;
     s->room_number = 0;
     s->next_scene[0] = 0;
+    s->music = (Music){.name = ""};
+    s->music_fade = MUSIC_FADE;
     if (s->kinds.has_room) enter_room(L, s->kinds.scene);          // so that on_start finds its things
     if (push_callback(L, "on_start")) lua_call(L, 1, 0);
     return 0;

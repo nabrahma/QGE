@@ -14,8 +14,8 @@ typedef struct {                                    // struct View in shaders/wo
     GpuLamp lamps[LAMPS_3D];
 } GpuView;
 _Static_assert(sizeof(GpuView) == 1296, "GpuView");
-typedef struct { uint32_t view, flags, pad[2]; float color[4], glow[4]; } PartConstants;
-typedef struct { uint32_t view, pad; float size[2]; } SheetConstants;
+typedef struct { uint32_t view, flags; float square[2], color[4], glow[4]; } PartConstants;
+typedef struct { uint32_t view, square; float size[2]; } SheetConstants;
 typedef struct { uint32_t view, pad; float size[2], used[2], pad2[2]; } LineConstants;
 typedef struct { float to_source[2], texel[2], limit[2], a, b, c[4], d[4], e[4]; } PostConstants;
 
@@ -191,7 +191,11 @@ static void look_view(const List3D *l, float aspect, GpuView *v, ViewState *stat
     for (int i = 0; i < NUMBERS; i++) if (!sane3d(&number[i], 1)) number[i] = other[i];
     Look3D clean;
     memcpy(&clean, number, sizeof clean);
-    for (int i = 0; i < 3; i++) clean.fog[i] = clamp3f(clean.fog[i], 0, MOST_LIGHT_3D);      // the empty picture has this colour without any shader
+    clean.fog_thin = clean.fog_to > 0 ? clamp3f(clean.fog_thin, 0, 1) : 0;
+    for (int i = 0; i < 3; i++) {                                  // the empty picture has these colours without any shader
+        clean.fog[i] = clamp3f(clean.fog[i], 0, MOST_LIGHT_3D);
+        state->background[i] = clean.fog[i] + (clamp3f(clean.behind[i], 0, MOST_LIGHT_3D) - clean.fog[i]) * clean.fog_thin;
+    }
     const Look3D *look = &clean;
     state->shadow = look->sun[0] > 0 || look->sun[1] > 0 || look->sun[2] > 0;
     float to_sun[3] = {-look->sun_way[0], -look->sun_way[1], -look->sun_way[2]}, texel;
@@ -200,14 +204,13 @@ static void look_view(const List3D *l, float aspect, GpuView *v, ViewState *stat
     row(v->sun_way, to_sun, 1, state->shadow ? texel : 0);
     row(v->sun, look->sun, 1, 1 - 0.85f * clamp3f(look->edge, 0, 1));
     row(v->sky, look->sky, 1, look->rim);
-    row(v->ground, look->ground, 1, 0);
+    row(v->ground, look->ground, 1, 1 - look->fog_thin);
     row(v->fog, look->fog, 1, look->fog_to > 0 ? 1 / max3f(look->fog_to - look->fog_from, 1e-3f) : 0);
     v->more[0] = look->fog_from, v->more[1] = (float)l->lamp_count, v->more[2] = 1.0f / SHADOW_SIZE, v->more[3] = SHADOW_SIZE;
     for (uint32_t i = 0; i < l->lamp_count; i++) {
         const Lamp3D *lamp = &l->lamps[i];
         v->lamps[i] = (GpuLamp){.at = {lamp->at[0], lamp->at[1], lamp->at[2]}, .reach = lamp->reach, .light = {lamp->light[0], lamp->light[1], lamp->light[2]}};
     }
-    memcpy(state->background, look->fog, sizeof state->background);
     state->bloom = clamp3f(look->bloom, 0, 1), state->exposure = look->exposure, state->vignette = clamp3f(look->vignette, 0, 1);
 }
 
@@ -352,7 +355,8 @@ static void draw_model(GpuPipeline solid, GpuPipeline open, uint32_t view, const
     for (uint32_t i = 0; i < m->part_count; i++) {
         const ModelPart *p = &m->parts[i];
         if (p->index_count == 0) continue;
-        const PartConstants c = {.view = view, .flags = p->flags, .color = {p->color[0], p->color[1], p->color[2], p->color[3]}, .glow = {p->glow[0], p->glow[1], p->glow[2]}};
+        PartConstants c = {.view = view, .flags = p->flags, .color = {p->color[0], p->color[1], p->color[2], p->color[3]}, .glow = {p->glow[0], p->glow[1], p->glow[2]}};
+        if (image_nearest(p->image)) image_texels((uint32_t)p->image, c.square);
         gpu_draw(&(GpuDraw){.pipe = p->flags & MODEL_TWO_SIDED ? open : solid, .buffers = {d.views, d.items, d.joints, model_vertices()}, .indices = model_indices(),
                             .textures = {image_texture(p->image), shadow_map ? d.shadow : (GpuTexture){0}}, .samplers = {GPU_REPEAT, shadow_map ? GPU_SHADOW : 0},
                             .first_index = m->indices.first + p->first_index, .index_count = p->index_count, .first_vertex = (int32_t)m->vertices.first,
@@ -362,10 +366,11 @@ static void draw_model(GpuPipeline solid, GpuPipeline open, uint32_t view, const
 
 static void draw_sprites(GpuPipeline pipe, uint32_t view, const Run *r, bool shadow_map) {
     const GpuTexture image = image_texture((int32_t)r->slot);
-    SheetConstants c = {.view = view};
+    const bool square = image_nearest((int32_t)r->slot);
+    SheetConstants c = {.view = view, .square = square};
     image_texels(r->slot, c.size);
     gpu_draw(&(GpuDraw){.pipe = pipe, .buffers = {d.views, d.items}, .textures = {image, shadow_map ? d.shadow : (GpuTexture){0}},
-                        .samplers = {image_nearest((int32_t)r->slot) ? GPU_NEAREST : GPU_SMOOTH, shadow_map ? GPU_SHADOW : 0},
+                        .samplers = {square && !shadow_map ? GPU_NEAREST : GPU_SMOOTH, shadow_map ? GPU_SHADOW : 0},      // in light the shader keeps them square
                         .vertex_count = 4, .first_instance = r->first, .instance_count = r->count}, &c, sizeof c);
 }
 

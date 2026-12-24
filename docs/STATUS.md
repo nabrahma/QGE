@@ -6,18 +6,18 @@
 
 | Order | Who | Where | State |
 |---|---|---|---|
-| [014 sounds, music, places on the screen](work/014-sound-and-screen.md) | engine-programmer | worktree `agent-aa564ecaa70adbaae` | point 7 (no black window) merged. Now sounds, options, music, then `to_screen`. The same builder made 005 and repaired its [12 faults](work/005-review.md), all merged |
+| [014 sounds, music, places on the screen](work/014-sound-and-screen.md) | engine-programmer | worktree `agent-aa564ecaa70adbaae` | all eight points are merged; report and module pages follow, then a reviewer. The same builder goes on with [016 marks and fading](work/016-marks-and-fading.md). A minute of the test room to listen to: `build/test_room.wav` |
 | [007 Scene screen](work/007-scene-screen.md) | tools-programmer | worktree `agent-a1ee60a87d6633db7` | steps 1 and 2 merged: rooms play in the editor with the timeline; scenes open as rooms in tabs, with camera, tree, choosing, undo. Now step 3: moving, adding, the inspector. Agreed: the text of a scene is the truth, the world a view of it (changes decision 7); `session_start_in`, `script_kinds`, `room_box`, `room_art_name` are added; step 4 starts `qge cook` when a file in `assets/` changes, and calls `agent_note_program` for new and opened projects |
 | [015 room template](work/015-room-template.md) | gameplay-programmer | merged | done: 313 lines of Lua, the bot wins in 2,294 ticks, who does nothing falls. Its wishes became [016](work/016-marks-and-fading.md), its two engine faults went to 009 and 007 |
-| [009 commands for agents](work/009-agent-commands.md) | engine-programmer | worktree `agent-abd2d4501aaac34c7` | merged and [reviewed](work/009-review.md); the same builder repairs the 14 faults since 13:20 on 2026-12-24 |
+| [009 commands for agents](work/009-agent-commands.md) | engine-programmer | worktree `agent-abd2d4501aaac34c7` | merged and [reviewed](work/009-review.md); the same builder repairs the 14 faults since 2026-12-24: 1 to 6, 13 and 14 are merged, now 7, 8, 12, then 9 to 11 |
 
 Worktrees are in `.claude/worktrees/`, the technical director's own is `agent-a79394d0990ed5ac5`. GitHub has only `main`; builders do not push, they send one line per green step and the technical director merges.
 
 ## Next
 
-1. **Look at the newest run on GitHub first.** Windows is green since d6ccc49. On Linux `full` failed in run 51536079875 on memory that a test did not give back; repaired in 6b3d5a0, and every test on every system now counts the blocks that are out. `selftest` there is still to be seen (its copies were made quicker in 320a20a). When a run is green, the director's folder follows (`git -C <folder> merge --ff-only origin/main`).
+1. **Look at the newest run on GitHub first.** Windows is green since d6ccc49, `full` on Linux since run 51538672250. There `selftest` ran out of its ten minutes a third time, because every copy with a planted fault ran all tests in five builds; now such a copy keeps only the planted test, and `full` and `selftest` are two jobs side by side. When a run is green, the director's folder follows (`git -C <folder> merge --ff-only origin/main`).
 2. When the review of 009 is repaired: the real test of 009. Fresh agents get only a folder made by `qge new` and a wish for a small game, one for a desk and one for a room; count the calls that failed.
-3. After 014: [016 marks, fading, text in the middle](work/016-marks-and-fading.md) by the same builder. Then the sample game [010 Ember Hall](work/010-ember-hall.md) with [011 its look](work/011-ember-hall-look.md). After 007: [013 papers of your own](work/013-papers.md), then [008 Document screen](work/008-document-screen.md). Then [012 export](work/012-export.md) (written).
+3. After 016: the sample game [010 Ember Hall](work/010-ember-hall.md) with [011 its look](work/011-ember-hall-look.md). After 007: [013 papers of your own](work/013-papers.md), then [008 Document screen](work/008-document-screen.md). Then [012 export](work/012-export.md) (written).
 4. Small: the editor's tests open the editor about 50 times, 1 to 2 s each. Make opening cheaper before `fast` reaches its limit of 10 s again. `fast` measures 7.6 to 8.2 s on a quiet PC on mains power; while builders compile it takes longer, that is no fault.
 
 ## Done in v0.2

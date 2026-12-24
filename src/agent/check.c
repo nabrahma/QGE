@@ -274,11 +274,13 @@ int check_command(const Options *o) {
     char why[WHY_BYTES];
     if (!w->loaded) check_files(w);
     if (!w->loaded && mistakes() == 0) say_game_error(app_error());
-    static NameList docs, kinds, scenes, sounds;
-    static char blobs[4096];
-    docs = kinds = scenes = sounds = (NameList){.text = "\n"};
-    if (plat_list_files("pack:/assets/sounds", ".blob", blobs, sizeof blobs) < 0) blobs[0] = 0;
-    for (char *at = blobs, *end; (end = strstr(at, ".blob\n")) != NULL; at = end + 6) *end = 0, name_add(&sounds, at);
+    void *lock = NULL;
+    check_assets(w, &lock);                                // first: it cooks, and then there are the sounds that the scripts ask for
+    static NameList docs, kinds, scenes;
+    static char sounds[1 + SOUND_NAMES_BYTES] = "\n";
+    docs = kinds = scenes = (NameList){.text = "\n"};
+    sounds_names(o->folder, sounds + 1, plat_log);
+    session_set_sounds(a->session, sounds + 1);
     for (uint32_t i = 0; i < session_docs(a->session)->doc_count; i++) name_add(&docs, session_docs(a->session)->docs[i].name);
     for (uint32_t i = 0; session_kind_name(a->session, i); i++) name_add(&kinds, session_kind_name(a->session, i));
     for (uint32_t i = 0; i < a->scene_count; i++) {
@@ -286,15 +288,13 @@ int check_command(const Options *o) {
         snprintf(name, sizeof name, "%.*s", (int)strcspn(a->scenes[i], "."), a->scenes[i]);
         name_add(&scenes, name);
     }
-    const Known known = {.docs = w->loaded ? docs.text : NULL, .kinds = w->loaded && session_has_room(a->session) ? kinds.text : NULL, .scenes = scenes.text, .sounds = sounds.used ? sounds.text : NULL};
+    const Known known = {.docs = w->loaded ? docs.text : NULL, .kinds = w->loaded && session_has_room(a->session) ? kinds.text : NULL, .scenes = scenes.text, .sounds = sounds};
     if (!api_load()) mistake("the help is missing from the program");
     else if (!scan_files(a->scripts, a->script_count, &known, SCAN_ALL, &w->arena)) mistake("not enough memory");
     const uint32_t scene_count = check_scenes(w, known.kinds);
     char with_scenes[32] = "";
     if (scene_count) snprintf(with_scenes, sizeof with_scenes, ", %u scene%s", scene_count, scene_count == 1 ? "" : "s");
     uint32_t tests = check_tests(w), files = a->script_count;
-    void *lock = NULL;
-    check_assets(w, &lock);
     const char *stopped = NULL;
     if (mistakes() == 0) {
         w->last = CHECK_TICKS;

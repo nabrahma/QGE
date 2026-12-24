@@ -215,6 +215,7 @@ void session_draw(Session *s, float alpha, PlatView view, int width, int height,
     draw_list_clear(lens);
     text_make_room();
     s->command_count = s->command_bytes = 0;
+    s->picture.view = view, s->picture.width = width, s->picture.height = height, s->picture.alpha = alpha;
     if (s->has_scripts && !s->paused && !script_draw(s->script)) {
         session_set_error(s, script_error(s->script));
         s->paused = true;

@@ -834,13 +834,12 @@ TEST(platform_mix_adds_and_clamps) {
     CHECK(memcmp(&out[8], "\x7F\x7F\x7F\x7F\x7F\x7F\x7F\x7F", 8) == 0);
     audio_play(2);
     audio_mix(out, 1);
-    audio_change_sound(2, a, 3);                                // the one that is playing goes on as it was
-    audio_change_sound(99, a, 3);
+    CHECK(audio_change_sound(2, a, 3) && !audio_change_sound(99, a, 3));
     audio_play(2);
     audio_mix(out, 1);
-    CHECK(out[0] * 32768 == -31000 + 1000);
+    CHECK(out[0] * 32768 == -2000 + 1000);                      // the one that is playing goes on in the new samples
     audio_mix(out, 3);
-    CHECK(out[0] * 32768 == -2000 && out[4] == 0);
+    CHECK(out[0] * 32768 == 32767 - 2000 && out[2] * 32768 == 32767 && out[4] == 0);
     for (uint32_t i = 3; i <= MAX_SOUNDS; i++) CHECK(audio_add_sound(i, a, 3));
     CHECK(!audio_add_sound(1000, a, 3));
 
@@ -923,9 +922,8 @@ TEST(platform_mix_to_wav) {
 
 // miniaudio's null device calls audio_mix from a real audio thread, but no sound card is needed.
 TEST(platform_audio_callback_allocates_nothing) {
-    CHECK(audio_init(false));
+    CHECK(audio_init_silent());
     make_sounds();
-    CHECK(speakers_open(true));
     plat_sleep_ns(5000000);                                     // the first sleep of a thread sets up a timer, once
     audio_play(hash_name("loud"));
     int before = malloc_count();
@@ -937,9 +935,6 @@ TEST(platform_audio_callback_allocates_nothing) {
     }
     CHECK_EQ(speakers_allocations(), miniaudio_before);
     CHECK_EQ(malloc_count(), before);
-    speakers_close();
-    float out[2];
-    audio_mix(out, 1);                                          // the thread is gone, so this is ours again
     CHECK_EQ(audio_refused(), 0);                               // it took the sounds out of the queue in time
     audio_shutdown();
 }

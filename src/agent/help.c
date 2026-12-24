@@ -211,7 +211,7 @@ static void say_entry(const ApiEntry *e) {
         if (plat_list_files("pack:/assets/sounds", ".blob", names, sizeof names) < 0) names[0] = 0;
         for (char *at = names, *end; (end = strstr(at, ".blob\n")) != NULL && used < sizeof list - 80; at = end + 6)
             used += (size_t)snprintf(list + used, sizeof list - used, "%s%.*s", used ? ", " : "", (int)(end - at < 64 ? end - at : 64), at);
-        say("  The sounds are: %s", list);
+        say("  Every game has the sounds %s, and those in its assets/sounds, .wav or .ogg", list);
     }
     if (!first) say_example(e);
 }

@@ -725,7 +725,7 @@ TEST(agent_api_examples_are_true) {
         "local examples = require \"examples\"\nlocal game = { docs = examples.Doc() }\n"
         "function game.new_state() return { score = 0, wait = 0 } end\nfunction game.on_start(state) examples.add_paper(state) end\n"
         "function game.on_stamp(state, stamp) examples.Stamp(state, stamp) end\nfunction game.on_draw(state) examples.draw_rect(state) examples.draw_text(state) end\n"
-        "function game.on_tick(state, input)\n  examples.Input(state, input)\n  examples.play(state)\n  state.wait = state.wait + 1\n"
+        "function game.on_tick(state, input)\n  examples.Input(state, input)\n  examples.play(state)\n  examples.music(state)\n  state.wait = state.wait + 1\n"
         "  if state.wait == 2 then examples.slide_paper(state) examples.set_text(state) end\n"
         "  if state.wait == 3 then examples.random(state) examples.log(state) end\n"
         "  if state.wait == 90 then examples.remove_paper(state) end\nend\nreturn game\n";
@@ -740,6 +740,7 @@ TEST(agent_api_examples_are_true) {
         "  local name = calls[state.wait]\n  if name then examples[name](me, state, input) qge.log(name) else examples.me_remove(me) end\nend\n"
         "local game = examples.Game(hero, examples.Kind())\n"
         "function game.on_tick(state) if qge.find(\"end\") then return end if #qge.things(\"hero\") == 0 then state.score = 10 examples.load_scene(nil, state) end end\n"
+        "local draw = game.on_draw\nfunction game.on_draw(state) draw(state) examples.to_screen() end\n"
         "return game\n";
     uint32_t count = 0;
     for (const char *at = examples; (at = strstr(at, "\nfunction examples.")) != NULL; count++) {
@@ -754,7 +755,7 @@ TEST(agent_api_examples_are_true) {
         CHECK_EQ(qge(words), 0);                           // and all are about something that exists, and are shown
         CHECK(says("Example:\n"));
     }
-    CHECK_EQ(count, 46);
+    CHECK_EQ(count, 48);
     write_file("examples.lua", examples);
     write_file("main.lua", MAIN);
     write_file("tests/all.play", "3 expect state.name ~= nil\n40 click 700 450\n41 expect state.score == 1\n41 expect drawn \"Score 1\"\n45 expect drawn \"Ada Finch, Mill Lane\"\n"

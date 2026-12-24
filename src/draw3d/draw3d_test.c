@@ -651,7 +651,9 @@ TEST(draw3d_gpu_fog_by_distance) {
     if (!on_gpu()) return;
     float worst = 0;
     for (int flat = 0; flat < 2; flat++) for (int d = 1; d <= 13; d += 2) {
+        const float thin = d % 4 == 1 ? 0 : 0.25f;  // how much shows through
         plain_look(&list);
+        list.look.fog_thin = thin, list.look.behind[0] = 0.9f;                    // this one is behind the ground and counts for nothing
         list.look.fog[0] = 0.1f, list.look.fog[1] = 0.2f, list.look.fog[2] = 0.4f, list.look.fog_from = 3, list.look.fog_to = 11;
         list.camera.distance = (float)d;
         if (flat) list.camera.angle = 0, list.camera.height = 5;
@@ -661,7 +663,7 @@ TEST(draw3d_gpu_fog_by_distance) {
             float from[3], way[3], light[3], want[3], px, py;
             camera3d_ray(&list.camera, (float)x + 0.5f, 256.5f, (float)W, (float)H, from, way);
             camera3d_pixel(&list.camera, from, 1, 1, &px, &py);
-            const float t = smooth(3, 11, flat ? (float)d : -from[1] / way[1]);       // a flat camera measures straight ahead
+            const float t = smooth(3, 11, flat ? (float)d : -from[1] / way[1]) * (1 - thin);     // a flat camera measures straight ahead
             light3d(0xFF4080FF, 1, light);
             for (int i = 0; i < 3; i++) light[i] += (list.look.fog[i] - light[i]) * t;
             screen_reference(light, 1, want);
@@ -673,6 +675,16 @@ TEST(draw3d_gpu_fog_by_distance) {
     list3d_clear(&list);                            // nothing there: the colour of the fog
     shoot(&list, 1, false);
     float want[3];
+    screen_reference(list.look.fog, 1, want);
+    CHECK(worst_channel(pixel(5, 5), want) <= 1.6f);                             // the last one was thick, as d was 13
+    float mixed[3];                                 // through thin fog: a part of what is behind it
+    list.look.fog_thin = 0.5f, list.look.behind[1] = 0.6f;
+    for (int i = 0; i < 3; i++) mixed[i] = (list.look.fog[i] + list.look.behind[i]) / 2;
+    shoot(&list, 1, false);
+    screen_reference(mixed, 1, want);
+    CHECK(worst_channel(pixel(5, 5), want) <= 1.6f);
+    list.look.fog_to = 0;                           // no fog: `fog` alone is what one sees where nothing is
+    shoot(&list, 1, false);
     screen_reference(list.look.fog, 1, want);
     CHECK(worst_channel(pixel(5, 5), want) <= 1.6f);
     close_all();
@@ -1358,18 +1370,59 @@ TEST(draw3d_gpu_images_from_afar) {
     const Handle sheet = maker_load(m), image = draw3d_image(board, SIDE, SIDE, 0);
     float want[3];
     screen_reference((const float[3]){0.5f, 0.5f, 0.5f}, 1, want);
-    for (int k = 0; k < 2; k++) {
+    for (int k = 0; k < 4; k++) {
+        draw3d_square(k >= 2);                      // squares that are smaller than a pixel are no different
         plain_look(&list);
         list.camera.distance = 13.37f;
-        if (k) add3d_sprite(&list, &(Sprite3D){.image = image, .width = 2, .height = 2, .flags = UNLIT_3D | LYING_3D});
+        if (k % 2) add3d_sprite(&list, &(Sprite3D){.image = image, .width = 2, .height = 2, .flags = UNLIT_3D | LYING_3D});
         else add3d_model(&list, &(Model3D){.model = sheet, .place = place3d((const float[3]){0, 0, 0}, 0.3f, NULL)});
         shoot(&list, 1, true);
         float worst = 0;
         for (uint32_t y = H / 2 - 25; y < H / 2 + 25; y++) for (uint32_t x = W / 2 - 25; x < W / 2 + 25; x++) worst = max3f(worst, worst_channel(pixel(x, y), want));
-        printf("  %s: at most %.1f of 255 from grey\n", k ? "sprite" : "model", (double)worst);
+        printf("  %s: at most %.1f of 255 from grey\n", k % 2 ? "sprite" : "model", (double)worst);
         CHECK(worst < 6);
     }
     free(board);
+    close_all();
+}
+
+// Texels that stay square: all of one width, and at most two mixed pixels between them, at any size and from any side. The same for an
+// image of a model. Smooth ones have hardly a pixel that is not mixed.
+TEST(draw3d_gpu_square_texels) {
+    if (!on_gpu()) return;
+    enum { SIDE = 8 };
+    uint8_t board[SIDE * SIDE * 4];
+    for (int i = 0; i < SIDE * SIDE; i++) memset(board + i * 4, (i ^ i / SIDE) & 1 ? 255 : 0, 3), board[i * 4 + 3] = 255;
+    Maker *m = maker_new();
+    maker_part(m, "board", maker_image(m, board, SIDE, SIDE), MODEL_UNLIT, 0, 0, 0);
+    maker_face(m, (const float[3]){-1, 0, 1}, (const float[3]){1, 0, 1}, (const float[3]){1, 0, -1}, (const float[3]){-1, 0, -1});
+    const Handle sheet = maker_load(m), image = draw3d_image(board, SIDE, SIDE, 0);
+    float white[3], black[3];
+    screen_reference((const float[3]){1, 1, 1}, 1, white), screen_reference((const float[3]){0, 0, 0}, 1, black);
+    for (int k = 0; k < 8; k++) {
+        const bool square = k >= 2;
+        plain_look(&list);
+        draw3d_square(square);
+        list.camera.distance = 3 + 0.37f * (float)(k / 2);
+        if (k % 2) add3d_sprite(&list, &(Sprite3D){.image = image, .width = 2, .height = 2, .flags = UNLIT_3D | LYING_3D});
+        else add3d_model(&list, &(Model3D){.model = sheet, .place = place3d((const float[3]){0, 0, 0}, 0, NULL)});
+        shoot(&list, 1, true);
+        float left, right, y;                       // the middle of the third row of squares
+        camera3d_pixel(&list.camera, (const float[3]){-1, 0, -0.375f}, W, H, &left, &y);
+        camera3d_pixel(&list.camera, (const float[3]){1, 0, -0.375f}, W, H, &right, &y);
+        const float wide = (right - left) / SIDE;
+        int mixed = 0, wrong = 0;
+        for (uint32_t x = (uint32_t)left + 2; x < (uint32_t)right - 2; x++) {
+            const float t = ((float)x + 0.5f - left) / wide, seam = fabsf(t - floorf(t + 0.5f)) * wide;      // pixels to the next seam
+            const bool light = worst_channel(pixel(x, (uint32_t)y), white) <= 2, plain = light || worst_channel(pixel(x, (uint32_t)y), black) <= 2;
+            mixed += !plain;
+            if (square && seam > 1.01f && (!plain || light != (((int)t ^ 2) & 1))) wrong++;
+        }
+        printf("  %s, %s, %.2f pixels a square: %d are mixed\n", k % 2 ? "sprite" : "model", square ? "square" : "smooth", (double)wide, mixed);
+        CHECK(wrong == 0 && (square ? mixed <= 2 * (SIDE - 1) && mixed > 0 : mixed > (int)(right - left) / 2));
+    }
+    draw3d_forget();                                // and the next project has smooth ones again
+    CHECK(!image_nearest(0));
     close_all();
 }
 

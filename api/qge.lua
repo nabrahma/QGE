@@ -38,8 +38,21 @@ function qge.set_text(id, field, text) end
 ---@return integer
 function qge.random(n) end
 
+---Plays a sound once. The game never hears it, so nothing about it may matter to the rules.
+---    qge.play("ring")
+---    qge.play("hit", { vary = 0.3, x = me.x, z = me.z })
 ---@param sound string a file name in assets/sounds, without the ending
-function qge.play(sound) end
+---@param options? table volume (0 to 1, 1), pitch (0.5 to 2, 1), vary (0 to 1, 0: how much of both is left to chance each time), x and z (a place in the room: heard from its side of the picture, and softer when it is far away)
+function qge.play(sound, options) end
+
+---Lets a piece of music play over and over. The one before fades out. Nothing at all lets the music end.
+---    qge.music("fight", { fade = 90 })
+---    qge.music()
+---When two pieces are equally long, the new one goes on at the same moment: so a calm and a wild version stay in step.
+---Asking again for the piece that plays already changes only its volume. Which one plays is saved with the game.
+---@param sound? string a file name in assets/sounds, without the ending
+---@param options? table fade (ticks, 30), volume (0 to 1, 1)
+function qge.music(sound, options) end
 
 ---Prints to the console. Never affects the game.
 ---@param text string
@@ -137,6 +150,18 @@ function qge.flash(color, ticks) end
 ---A burst of sparks, dust or splinters. Only the picture shows it: the game never sees it again.
 ---@param options table at (a thing) or x, z; y (metres, 1); count (12), speed (4), up (3), turn and width (degrees, all around), size (0.08), seconds (0.4), gravity (10), glow (2), color (0xFFB050FF), cover (0 is light, 1 is something solid like dust)
 function qge.sparks(options) end
+
+---Only inside on_draw. Where a place in the room is in the picture that is being drawn: x and y for qge.draw_rect and qge.draw_text, and whether it can be seen.
+---For a bar over somebody say qge.to_screen(me, 2): me.x is from the last tick, but its picture is already on the way to the next one, and the bar would tremble. 2 is how many metres above it.
+---Behind the camera x and y are far outside, so what is drawn there is not in the way.
+---@overload fun(thing: Thing, height?: number): integer, integer, boolean
+---@param x number
+---@param y number metres above the ground
+---@param z number
+---@return integer x
+---@return integer y
+---@return boolean seen false: outside the window, or behind the camera
+function qge.to_screen(x, y, z) end
 
 ---Exact for quarter turns, and the same on every computer.
 ---@param degrees number
@@ -274,7 +299,7 @@ function me:hang_on(other, joint) end
 ---@field sz number The third number of scale.
 ---@field hidden boolean Not drawn, and its lamp is off. It is still there for the rules.
 ---@field model string A model from assets/models, or a built-in shape: box, sphere, cylinder, cone, capsule, plane, wedge.
----@field sprite string An image from assets/images that stands in the room and faces the camera.
+---@field sprite string An image from assets/images that stands in the room and faces the camera. For pixel art write images = square into project.qge.
 ---@field sprite_way "stands"|"lies" Stands on the ground and faces the camera, or lies flat on it, like a carpet or a crack.
 ---@field sprite_height number The height of the sprite in metres. The width follows from the image.
 ---@field flip boolean Mirrors the sprite, left to right.
@@ -336,9 +361,9 @@ function me:hang_on(other, joint) end
 ---@field light_edge number The step from light to dark on a figure: 0 is soft, 1 is hard like a drawing.
 ---@field rim number The bright edge that lifts figures off the ground.
 ---@field background integer What one sees where nothing is.
----@field fog integer The colour of the fog. The last two digits say how thick it can get.
+---@field fog integer The colour of the fog. The last two digits say how thick it can get: with FF it hides everything at fog_end, with 80 half of it.
 ---@field fog_start number Metres from the camera where the fog begins.
----@field fog_end number Metres from the camera where nothing else is left. 0: no fog.
+---@field fog_end number Metres from the camera where the fog is as thick as it gets. 0: no fog.
 ---@field exposure number Brightness of the whole picture.
 ---@field bloom number How far bright light spreads.
 ---@field vignette number Darkens the corners. 0: off.
