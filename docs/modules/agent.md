@@ -22,6 +22,16 @@ Contract: this page and `qge help <command>`; the code around it: `src/agent/age
 
 Change these texts only with a reason in the report: agents and `./check agent` read them.
 
+## What a value is
+
+`qge state`, `expect` and a bot see what Lua sees.
+
+- A field of a thing is its own, else the one in the table of its kind; `room_of_kind` finds that. `qge state` writes `(kind)` behind it, on the line that counts the kind and with `--path room.Zoe`. Functions and what is there twice (`Hero.__index = Hero`) are left out.
+- nil is nothing: `expect a.b ~= nil` fails for a name that is not there and for a property that is empty, such as `parent`.
+- Texts are compared whole. In a message a text of more than 150 bytes ends in `...`. A line break or a tab in it is a space.
+- `expect drawn` counts what `on_draw` wrote unless its alpha is below 16 or it lies wholly outside of the canvas.
+- When there are more than 65,536 values, what is not found is an error and not nil.
+
 ## The files
 
 | File | What |

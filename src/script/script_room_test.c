@@ -752,6 +752,34 @@ TEST(script_room_full) {                                           // 1,024 thin
     stage_free(st);
 }
 
+TEST(script_look_shows_what_kinds_give) {
+    Stage *st = stage_new(1);
+    static char text[64 * 1024], less[64 * 1024];
+    bool cut = true;
+    CHECK(load_text(st, "local shared = { deep = { 1, 2 } } local odd = { [1.5] = 'no name' }\n"
+                        "local imp = { hp = 3, speed = 2.5, tint = '#ff0000', radius = 1, one = shared, two = shared, odd = odd, word = 'a\\tb\\nc' }\n"
+                        "imp.__index = imp imp.hurt = function() end imp.deep = { hurt = imp.hurt, back = imp, on = true }\n"
+                        "local g = { kinds = { imp = imp, door = {} } } function g.new_state() return { long = string.rep('x', 300) .. 'end' } end\n"
+                        "function g.on_start() qge.spawn('imp', 0, 0, { mood = string.rep('y', 200) }) end return g"));
+    CHECK(start(st));
+    const size_t bytes = script_look(st->s, text, sizeof text, &cut);
+    CHECK(bytes == strlen(text) && !cut);
+    CHECK(strstr(text, "xxend\"\n0\tthings\t\n1\timp 1\t\n2\tmood\t\"yyy") != NULL);
+    const char *kinds = strstr(text, "0\tkinds\t\n");
+    CHECK(kinds && strcmp(kinds, "0\tkinds\t\n1\tdoor\t\n1\timp\t\n2\tdeep\t\n3\ton\ttrue\n2\thp\t3\n2\todd\t\n2\tone\t\n3\tdeep\t\n4\t[1]\t1\n4\t[2]\t2\n2\tspeed\t2.5\n2\tword\t\"a b c\"\n") == 0);
+    if (kinds && strstr(kinds, "two")) printf("%s", kinds);
+
+    for (size_t cap = 0; cap <= bytes + 1; cap++) {                // whole lines, as many as fit
+        memset(less, '#', sizeof less);
+        const size_t n = script_look(st->s, less, cap, &cut);
+        const bool right = n <= cap && cut == (cap <= bytes) && (cap ? n < cap && !less[n] && memcmp(less, text, n) == 0 && (!n || less[n - 1] == '\n') : n == 0) && less[cap] == '#';
+        if (!right) { printf("  cap %zu of %zu\n", cap, bytes); CHECK(right); break; }
+    }
+    script_describe(st->s, less, sizeof less);                     // for people: texts are shortened, and kinds are not there
+    CHECK(strstr(less, "xxx\"\n0\tthings") && !strstr(less, "end") && !strstr(less, "kinds"));
+    stage_free(st);
+}
+
 // ---- api/qge.lua ----
 static char *read_whole_file(const char *path) {
     FILE *f = fopen(path, "rb");

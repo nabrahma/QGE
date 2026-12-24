@@ -5,26 +5,39 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { TEXT_SHOWN = 150 };                                 // script_describe cuts texts there
-
 bool look_open(Look *l, Arena *a) {
-    *l = (Look){.text = arena_push(a, LOOK_BYTES, 1), .lines = arena_push(a, LOOK_LINES * sizeof(LookLine), 4)};
-    return l->text && l->lines;
+    Look *both = arena_push(a, 2 * sizeof *both, 16);      // the second is for the kinds
+    for (int i = 0; both && i < 2; i++) both[i] = (Look){.text = arena_push(a, LOOK_BYTES, 1), .lines = arena_push(a, LOOK_LINES * sizeof(LookLine), 4)};
+    if (!both || !both[1].lines) return false;             // what does not fit once does not fit later either
+    *l = both[0];
+    l->kinds = &both[1];
+    return true;
 }
 
 // One line: a path, and a value in the form that Lua would accept.
 LookLine *look_add(Look *l, const char *path, const char *format, ...) {
     size_t n = strlen(path) + 1, room = LOOK_BYTES - l->used;
-    if (l->count == LOOK_LINES || room < n + 1024) { l->cut = true; return NULL; }
-    LookLine *line = &l->lines[l->count++];
-    *line = (LookLine){.path = (uint32_t)l->used, .value = (uint32_t)(l->used + n)};
-    memcpy(l->text + l->used, path, n);
+    if (l->count == LOOK_LINES || room <= n) { l->cut = true; return NULL; }
     va_list arguments;
     va_start(arguments, format);
-    int m = vsnprintf(l->text + line->value, 1024, format, arguments);
+    int m = vsnprintf(l->text + l->used + n, room - n, format, arguments);
     va_end(arguments);
-    l->used = line->value + (size_t)(m < 0 ? 0 : m < 1024 ? m : 1023) + 1;
+    if (m < 0 || (size_t)m >= room - n) { l->cut = true; return NULL; }
+    memcpy(l->text + l->used, path, n);
+    LookLine *line = &l->lines[l->count++];
+    *line = (LookLine){.path = (uint32_t)l->used, .value = (uint32_t)(l->used + n)};
+    l->used += n + (size_t)m + 1;
     return line;
+}
+
+Short look_short(const char *value) {
+    enum { SHOWN = 151 };                                  // with the first quote
+    Short s;
+    size_t n = strlen(value);
+    if (n <= SHOWN + 1) { snprintf(s.text, sizeof s.text, "%s", value); return s; }
+    for (n = SHOWN; n > 1 && ((uint8_t)value[n] & 0xC0) == 0x80;) n--;                 // no half letters
+    snprintf(s.text, sizeof s.text, "%.*s%s...", (int)n, value, value[0] == '"' ? "\"" : "");
+    return s;
 }
 
 bool is_name(const char *text) {
@@ -34,7 +47,7 @@ bool is_name(const char *text) {
     return true;
 }
 
-// Turns lines of script_describe, "depth<tab>name<tab>value", into paths, as long as they are deeper than `depth_of_top`. They are
+// Turns lines of script_look, "depth<tab>name<tab>value", into paths, as long as they are deeper than `depth_of_top`. They are
 // fields of `top`, which is the line top_line. Returns where it stopped.
 char *look_at_fields(Look *l, char *text, size_t depth_of_top, const char *top, uint32_t top_line) {
     enum { DEPTHS = 40 };
@@ -62,6 +75,7 @@ char *look_at_fields(Look *l, char *text, size_t depth_of_top, const char *top, 
         LookLine *line = look_add(l, path, "%s", *value ? value : "{}");
         if (!line) return end + 1;
         line->table = !*value;
+        line->first = depth == 1;
         l->lines[line_of[depth - 1]].children++;
     }
     return at;
@@ -95,7 +109,7 @@ static void look_at_desk(Look *l, const Session *s) {
             if (item->kind != DOC_FIELD) continue;
             for (uint32_t f = 0; f < d->field_count; f++)
                 if (d->fields[f].paper_id == p->id && d->fields[f].field == desk_field_key(item->text))
-                    look_add(l, PAPER(is_name(item->text) ? "desk.papers[%u].text.%s" : "desk.papers[%u].text[\"%s\"]", p->id, item->text), "\"%.*s\"", TEXT_SHOWN, d->fields[f].text);
+                    look_add(l, PAPER(is_name(item->text) ? "desk.papers[%u].text.%s" : "desk.papers[%u].text[\"%s\"]", p->id, item->text), "\"%s\"", d->fields[f].text);
         }
         for (uint32_t k = 0, number = 1; k < d->stamp_count; k++) {
             const StampRec *stamp = &d->stamps[k];
@@ -112,10 +126,17 @@ static void look_at_desk(Look *l, const Session *s) {
 }
 
 void look_at(Look *l, Session *s, char *scratch, size_t scratch_bytes) {
-    l->count = 0;
-    l->used = 0;
-    l->cut = false;
-    session_describe(s, scratch, scratch_bytes);           // "0<tab>state<tab>" and what is in it, then "0<tab>things<tab>"
+    l->count = l->kinds->count = 0;
+    l->used = l->kinds->used = 0;
+    l->cut = l->kinds->cut = false;
+    bool cut;
+    session_look(s, scratch, scratch_bytes, &cut);         // "0<tab>state<tab>" and what is in it, then "0<tab>things<tab>", then "0<tab>kinds<tab>"
+    char *kinds = strstr(scratch, "\n0\tkinds\t\n");
+    if (kinds) {
+        look_at_kinds(l, strchr(kinds + 1, '\n') + 1);
+        kinds[1] = 0;                                      // the things end here
+    }
+    *(kinds ? &l->kinds->cut : &l->cut) |= cut;
     LookLine *state = look_add(l, "state", "{}");
     state->table = true;
     char *rest = strchr(scratch, '\n');
@@ -148,16 +169,23 @@ static void plain_path(const char *path, uint32_t bytes, char *to, size_t cap) {
     to[used] = 0;
 }
 
-static const LookLine *find(const Look *l, const char *path) {
+const LookLine *look_find(const Look *l, const char *path) {
     for (uint32_t i = 0; i < l->count; i++)
         if (strcmp(l->text + l->lines[i].path, path) == 0) return &l->lines[i];
     return NULL;
 }
 
-static void say_unknown(const Look *l, const char *path, char *out, size_t cap) {
+static void say_unknown(const Look *l, const World *w, const char *path, char *out, size_t cap) {
     Nearest near;
+    const char *field, *first;
+    char name[AGENT_WORD + 1];
     nearest_start(&near, path, strlen(path));
     for (uint32_t i = 0; i < l->count; i++) nearest_try(&near, l->text + l->lines[i].path, strlen(l->text + l->lines[i].path));
+    const uint32_t id = room_thing(w, path, &field);
+    for (const LookLine *line = NULL; id && (line = room_next_of_kind(l, w, id, line, &first)) != NULL;) {
+        const int n = snprintf(name, sizeof name, "%.*s%s", (int)(field - path), path, first);
+        if (n > 0 && (size_t)n < sizeof name) nearest_try(&near, name, (size_t)n);
+    }
     const char *found = nearest_found(&near);
     snprintf(out, cap, "%s does not exist in this tick%s%s%s", path, found ? ". Did you mean " : "", found ? found : "", found ? "?" : "");
 }
@@ -213,38 +241,47 @@ bool look_expect(Look *l, Session *s, const Expect *e, char *got, size_t cap) {
     }
 
     plain_path(e->path, e->path_bytes, path, sizeof path);
-    room_plain_path(session_world(s), path, sizeof path);
-    const LookLine *line = find(l, path);
-    if (!line && e->kind == EXPECT_VALUE && room_default(session_world(s), path, as_always, sizeof as_always)) line = look_add(l, path, "%s", as_always);
-    bool nil = strcmp(wanted, "nil") == 0;
-    if (nil) {
-        if (line) snprintf(got, cap, "it is %.200s", l->text + line->value);
-        else snprintf(got, cap, "it does not exist");
-        return !line == (e->op == OP_EQUAL);
+    const World *w = session_world(s);
+    room_plain_path(w, path, sizeof path);
+    const LookLine *line = look_find(l, path);
+    const char *text_of = l->text, *field = NULL;
+    if (!line && e->kind == EXPECT_VALUE && room_default(w, path, as_always, sizeof as_always)) line = look_add(l, path, "%s", as_always);
+    const uint32_t id = line ? 0 : room_thing(w, path, &field);
+    if (id && (line = room_of_kind(l, w, id, field)) != NULL) text_of = l->kinds->text;
+    if (!line && (l->cut || (id && l->kinds->cut))) {
+        snprintf(got, cap, "the game remembers more than a command can look at, and this is not in the part that was seen");
+        return false;
     }
-    if (!line) { say_unknown(l, path, got, cap); return false; }                       // also for ~=: a name that is spelt wrong is no success
-    const char *value = l->text + line->value;
+    const char *value = line ? text_of + line->value : "nil";
+    const bool absent = strcmp(value, "nil") == 0;         // a property that can be nothing, such as parent, has a line that says nil
+    if (strcmp(wanted, "nil") == 0) {
+        if (!absent) snprintf(got, cap, "it is %s", look_short(value).text);
+        else snprintf(got, cap, line ? "it is nil" : "it does not exist");
+        return absent == (e->op == OP_EQUAL);
+    }
+    if (!line) { say_unknown(l, w, path, got, cap); return false; }                    // also for ~=: a name that is spelt wrong is no success
     if (e->kind == EXPECT_COUNT) {
         if (line->table) snprintf(got, cap, "there are %u", line->children);
-        else snprintf(got, cap, "it is no table, it is %.200s", value);
+        else snprintf(got, cap, "it is no table, it is %s", look_short(value).text);
         if (!line->table) return false;
         snprintf(path, sizeof path, "%u", line->children);
         return holds(e->op, compare_numbers(path, wanted));
     }
     if (line->table) { snprintf(got, cap, "it is a table: use count, or one of its entries"); return false; }
-    snprintf(got, cap, "it is %.200s", value);
+    snprintf(got, cap, "it is %s", look_short(value).text);
     if ((value[0] == '"') != quoted) return e->op == OP_NOT_EQUAL;                      // a number and a text are never equal, and have no order
     if (!quoted) {
         bool number = value[0] == '-' || (value[0] >= '0' && value[0] <= '9'), wanted_number = wanted[0] == '-' || (wanted[0] >= '0' && wanted[0] <= '9') || wanted[0] == '.';
         if (number && wanted_number) return holds(e->op, compare_numbers(value, wanted));
         return e->op == OP_NOT_EQUAL ? strcmp(value, wanted) != 0 : e->op == OP_EQUAL && strcmp(value, wanted) == 0;
     }
-    char have[TEXT_SHOWN + 1];
-    size_t n = strlen(value) - 2;
-    snprintf(have, sizeof have, "%.*s", (int)n, value + 1);
-    if (e->op == OP_HAS) return strstr(have, text) != NULL;
-    if (n >= TEXT_SHOWN) { snprintf(got, cap, "it is too long to be compared whole. Use has"); return false; }
-    return holds(e->op, strcmp(have, text));
+    const size_t n = strlen(value) - 2, wanted_bytes = strlen(text);                   // without the quotes
+    if (e->op == OP_HAS) {
+        const char *found = strstr(value + 1, text);
+        return found && found + wanted_bytes <= value + 1 + n;
+    }
+    const int order = memcmp(value + 1, text, n < wanted_bytes ? n : wanted_bytes);
+    return holds(e->op, order ? order : (n > wanted_bytes) - (n < wanted_bytes));
 }
 
 // ---- qge state ----
@@ -258,19 +295,19 @@ bool path_below(const char *path, const char *top) {       // state.player and e
     return !n || (strncmp(path, top, n) == 0 && (!path[n] || path[n] == '.' || path[n] == '['));
 }
 
-static uint32_t say_values(const Look *l, const char *top) {
-    uint32_t count = 0;
-    bool in_thing = false;                                 // of one thing every property gets its line
-    for (uint32_t i = 0; i < l->count; i++) in_thing |= l->lines[i].thing && path_below(top, l->text + l->lines[i].path);
+static uint32_t say_values(const Look *l, const World *w, const char *top) {
+    uint32_t count = 0, in_thing = 0;                      // of one thing every property gets its line
+    for (uint32_t i = 0; i < l->count; i++)
+        if (l->lines[i].thing && path_below(top, l->text + l->lines[i].path)) in_thing = l->lines[i].thing;
     for (uint32_t i = 0; i < l->count; i++) {
         const LookLine *line = &l->lines[i];
         if (!path_below(l->text + line->path, top) || (line->table && line->children)) continue;
         if (line->table && strncmp(l->text + line->path, "desk", 4) == 0) continue;
         if (!in_thing && strncmp(l->text + line->path, "room", 4) == 0) continue;
-        say("%s = %s", l->text + line->path, l->text + line->value);
+        say("%s = %s", l->text + line->path, look_short(l->text + line->value).text);
         count++;
     }
-    return count + (in_thing ? 0 : say_things(l, top));
+    return count + (in_thing ? say_of_kind(l, w, in_thing, top) : say_things(l, top));
 }
 
 // Which line has this path? A table of 2^17 places for at most 2^16 lines.
@@ -293,19 +330,28 @@ static const LookLine *find_fast(const Look *l, const char *path) {
 // room.imp, the table of a kind: only how many there are is worth a word.
 static bool is_kind(const Look *l, const LookLine *line) { return line->table && !line->thing && strncmp(l->text + line->path, "room", 4) == 0; }
 
-// A property of a thing has no line as long as it is what it always was, so it is neither new nor gone.
-static const char *first_value(const World *w, const char *path, char *out, size_t cap) {
-    const char *dot = strrchr(path, '.');
-    return strncmp(path, "room", 4) == 0 && dot && room_first_value(w, dot + 1, out, cap) ? out : NULL;
+// What Lua sees where `l` has no line for this field of a thing. A property has none as long as it is what it always was, and an own
+// field none as long as it is that of the kind. So it is neither new nor gone. NULL: there is really nothing.
+static const char *behind(const Look *l, const World *w, uint32_t id, const char *path, char *out, size_t cap) {
+    char thing[96];
+    if (!id) return NULL;
+    room_path(w, id, thing, sizeof thing);
+    if (!path_below(path, thing)) return NULL;
+    const char *field = path + strlen(thing);
+    if (field[0] == '.' && !strpbrk(field + 1, ".[") && room_first_value(w, field + 1, out, cap)) return out;
+    const LookLine *line = room_of_kind(l, w, id, field);
+    return !line ? NULL : line->table ? "a table" : l->kinds->text + line->value;
 }
 
 static uint32_t say_changes(const Look *was, const Look *is, const World *w) {
-    char first[OWN_VALUE + 8];
-    uint32_t count = 0;
+    char kept[OWN_VALUE + 8];
+    uint32_t count = 0, thing = 0;                         // the one whose lines these are
     const char *known = NULL;                              // a thing that came, or a table that went: one line says it all
     make_places(was);
     for (uint32_t i = 0; i < is->count; i++) {
         const LookLine *line = &is->lines[i], *old = find_fast(was, is->text + line->path);
+        const char *value = is->text + line->value, *before = NULL;
+        if (line->thing) thing = line->thing;
         if (known && path_below(is->text + line->path, known)) continue;
         if (is_kind(is, line)) {
             if (!old || old->children == line->children || !asked_for(is->text + line->path)) continue;
@@ -320,16 +366,18 @@ static uint32_t say_changes(const Look *was, const Look *is, const World *w) {
             continue;
         }
         if (!asked_for(is->text + line->path) || (line->table && (line->children || (old && old->table && !old->children)))) continue;
-        if (old && !old->table && strcmp(was->text + old->value, is->text + line->value) == 0) continue;
-        if (old) say("%s = %s, was %s", is->text + line->path, is->text + line->value, old->table ? "a table" : was->text + old->value);
-        else if (first_value(w, is->text + line->path, first, sizeof first)) say("%s = %s, was %s", is->text + line->path, is->text + line->value, first);
-        else say("%s = %s, is new", is->text + line->path, is->text + line->value);
+        before = !old ? behind(was, w, thing, is->text + line->path, kept, sizeof kept) : old->table ? "a table" : was->text + old->value;
+        if (before && strcmp(before, value) == 0) continue;
+        if (before) say("%s = %s, was %s", is->text + line->path, look_short(value).text, look_short(before).text);
+        else say("%s = %s, is new", is->text + line->path, look_short(value).text);
         count++;
     }
     make_places(is);
     known = NULL;
     for (uint32_t i = 0; i < was->count; i++) {
         const LookLine *line = &was->lines[i];
+        const char *value = was->text + line->value, *now;
+        if (line->thing) thing = line->thing;
         if (known && path_below(was->text + line->path, known)) continue;
         if ((line->thing || line->table) && !find_fast(is, was->text + line->path) && asked_for(was->text + line->path)) {
             known = was->text + line->path;
@@ -338,8 +386,10 @@ static uint32_t say_changes(const Look *was, const Look *is, const World *w) {
             continue;
         }
         if (!asked_for(was->text + line->path) || line->table || find_fast(is, was->text + line->path)) continue;
-        if (first_value(w, was->text + line->path, first, sizeof first)) say("%s = %s, was %s", was->text + line->path, first, was->text + line->value);
-        else say("%s is gone, was %s", was->text + line->path, was->text + line->value);
+        now = behind(is, w, thing, was->text + line->path, kept, sizeof kept);
+        if (now && strcmp(now, value) == 0) continue;
+        if (now) say("%s = %s, was %s", was->text + line->path, look_short(now).text, look_short(value).text);
+        else say("%s is gone, was %s", was->text + line->path, look_short(value).text);
         count++;
     }
     return count;
@@ -370,14 +420,16 @@ int state_command(const Options *o) {
         plain_path(o->path ? o->path : "", o->path ? (uint32_t)strlen(o->path) : 0, top, sizeof top);
         room_plain_path(session_world(w->app.session), top, sizeof top);
         ask_for(session_world(w->app.session), top);
-        bool there = !*top || find(&w->look, top) || (o->diff != NOT_GIVEN && find(&w->before, top));
-        if (w->look.cut) warning("the state is larger than what can be listed: the end is missing");
+        const char *field = NULL;
+        const uint32_t id = room_thing(session_world(w->app.session), top, &field);
+        bool there = !*top || look_find(&w->look, top) || (o->diff != NOT_GIVEN && look_find(&w->before, top)) || (id && room_of_kind(&w->look, session_world(w->app.session), id, field));
+        if (w->look.cut || w->look.kinds->cut) warning("the state is larger than what can be listed: the end is missing");
         if (!there) {
-            say_unknown(&w->look, top, why, sizeof why);
+            say_unknown(&w->look, session_world(w->app.session), top, why, sizeof why);
             mistake("%s", why);
             end_fail("nothing to show in tick %u", w->tick);
         } else if (o->diff == NOT_GIVEN) {
-            uint32_t count = say_values(&w->look, top);
+            uint32_t count = say_values(&w->look, session_world(w->app.session), top);
             code = end_ok("tick %u, %u value%s", w->tick, count, count == 1 ? "" : "s");
         } else {
             uint32_t count = say_changes(&w->before, &w->look, session_world(w->app.session));
