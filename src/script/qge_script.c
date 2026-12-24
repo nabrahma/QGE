@@ -1521,7 +1521,8 @@ static bool push_callback(lua_State *L, const char *name) {   // pushes the func
     return true;
 }
 
-static int p_start(lua_State *L) {
+static int p_start(lua_State *L) {                                 // argument: the name of the first room, or NULL for the one in main.lua
+    const char *scene = lua_touserdata(L, 1);
     Script *s = self(L);
     if (s->game == LUA_NOREF) return luaL_error(L, "no script is loaded");
     s->callback = "new_state";
@@ -1535,15 +1536,19 @@ static int p_start(lua_State *L) {
     s->next_scene[0] = 0;
     s->music = (Music){.name = ""};
     s->music_fade = MUSIC_FADE;
-    if (s->kinds.has_room) enter_room(L, s->kinds.scene);          // so that on_start finds its things
+    if (scene && !s->kinds.has_room) return luaL_error(L, "main.lua: this game has no room yet. Give it its first one: game.scene = \"%s\"", scene);
+    if (s->kinds.has_room) enter_room(L, scene ? scene : s->kinds.scene);                        // so that on_start finds its things
     if (push_callback(L, "on_start")) lua_call(L, 1, 0);
     return 0;
 }
 
-bool script_start(Script *s) {
+bool script_start_in(Script *s, const char *scene) {
+    char name[ASSET_NAME];
+    snprintf(name, sizeof name, "%s", scene ? scene : "");         // Lua wants a pointer that it may change
     s->dirty = true;
-    return script_guarded(s, p_start, NULL) && script_commit(s);
+    return script_guarded(s, p_start, scene ? name : NULL) && script_commit(s);
 }
+bool script_start(Script *s) { return script_start_in(s, NULL); }
 
 static void set_number(lua_State *L, const char *key, lua_Integer n) {
     lua_pushinteger(L, n);

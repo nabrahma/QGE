@@ -204,22 +204,25 @@ bool session_load_scripts(Session *s, const ScriptFile *files, uint32_t count) {
     s->has_scripts = true;
     s->has_room = script_has_room(s->script);
     s->said_too_much = false;
-    if (s->unstarted || new_room) return session_start(s, s->seed);     // a game that gets its first room has to enter it
+    if (s->unstarted || new_room) return session_start_in(s, s->seed, s->first[0] ? s->first : NULL);       // a game that gets its first room has to enter it
     s->paused = false;
     s->error[0] = 0;
     return true;
 }
 
-bool session_start(Session *s, uint64_t seed) {
+bool session_start_in(Session *s, uint64_t seed, const char *scene) {
     assert(s->has_scripts);
     desk_reset(&s->desk);
     s->sound_count = s->sounds_before = 0;
     s->seed = seed;
+    char first[ASSET_NAME] = {0};                                  // scene may be s->first
+    for (size_t i = 0; scene && scene[i] && i < sizeof first - 1; i++) first[i] = scene[i];
+    memcpy(s->first, first, sizeof first);
     script_seed(s->script, seed);
     s->actions = (Actions){0};
     s->sparks.next = 0;
     if (s->has_room) s->good_world = s->world;
-    bool ok = script_start(s->script);
+    bool ok = script_start_in(s->script, scene ? s->first : NULL);
     if (ok) {
         s->error[0] = 0;
     } else {                              // half a start is no game: nothing of it stays, so the fixed script can be loaded
@@ -233,6 +236,7 @@ bool session_start(Session *s, uint64_t seed) {
     settle(s);
     return ok;
 }
+bool session_start(Session *s, uint64_t seed) { return session_start_in(s, seed, NULL); }
 
 // ---- one tick: input, on_stamp, slides, on_tick (PRD section 7), then the room ----
 // The world begins its step before on_tick of main.lua, so that a thing which is moved there glides and touches like any other.

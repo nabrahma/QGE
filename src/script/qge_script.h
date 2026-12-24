@@ -149,6 +149,7 @@ const char *script_kind_name(const Script *s, uint32_t nth);      // of the vers
 // gives. NULL: the game has no room. Good until the next script_load.
 const World *script_kinds(const Script *s);
 const char *script_first_scene(const Script *s);                  // game.scene; "" = none
+bool        script_start_in(Script *s, const char *scene);        // script_start with this room as the first one, whatever game.scene says. NULL = as script_start
 
 // The music that should be heard now, with its volume from 0 to 1; "" = none. It is part of the state: saved, undone and hashed.
 // fade_ticks: how the last change should sound, and that is not. A caller plays what is new since it asked the last time.
