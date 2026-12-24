@@ -26,6 +26,8 @@ The director presses "Export", gets `Ember Hall.exe`, sends it to a friend, and 
 
 **In the editor:** "Export..." in the menu, with title, icon, target and a progress line; then "Show in folder" and "Play it". Done by the same command in another process (R13).
 
+Also: `qge run` shows the name from `project.qge` in the title of the window. Today it says "QGE" (seen with Ember Hall on 2026-12-24).
+
 ## Out
 Installers, stores, updates, macOS, consoles, languages, encryption of the pack, making a Linux file on Windows (say how it would be done).
 
