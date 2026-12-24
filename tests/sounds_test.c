@@ -6,9 +6,18 @@
 #include <SDL3/SDL_filesystem.h>
 #include <stdio.h>
 
-#define PROJECT QGE_BUILD "/sounds_test/"
-#define COOKED PROJECT ".qge/cooked/sounds/"
-static char log_text[4096];
+// Several of these programs run at once, so each has a project of its own.
+static char project[200], log_text[4096];
+static const char *in_project(const char *folder, const char *name, const char *ending) {
+    static char path[4][400];
+    static int next;
+    next = (next + 1) % 4;
+    snprintf(path[next], sizeof path[next], "%s%s%s%s", project, folder, name, ending);
+    return path[next];
+}
+static const char *cooked(const char *name) { return in_project(".qge/cooked/sounds/", name, ".blob"); }
+static const char *source(const char *name) { return in_project("assets/sounds/", name, ""); }
+
 static void log_line(const char *text) {
     const size_t used = strlen(log_text);
     snprintf(log_text + used, sizeof log_text - used, "%s\n", text);
@@ -21,23 +30,23 @@ static bool said(const char *part) {
 
 // A sound of a single loudness, so that one sample says which one is heard.
 static void sound(const char *name, uint32_t frames, int16_t value) {
-    char path[300];
     int16_t *samples = malloc(frames * sizeof *samples);
     for (uint32_t i = 0; i < frames; i++) samples[i] = value;
-    snprintf(path, sizeof path, COOKED "%s.blob", name);
-    cooked_blob(path, BLOB_SOUND, &(SoundBlob){frames, AUDIO_HZ}, sizeof(SoundBlob), samples, frames * sizeof *samples);
+    cooked_blob(cooked(name), BLOB_SOUND, &(SoundBlob){frames, AUDIO_HZ}, sizeof(SoundBlob), samples, frames * sizeof *samples);
     free(samples);
 }
 static void fresh_project(void) {
     static char names[64 * 1024];
-    const char *const folders[] = {COOKED, PROJECT "assets/sounds/"};
+    snprintf(project, sizeof project, QGE_BUILD "/sounds_test_%lld/", test_option("shard", 0));
+    char folders[2][400];
+    snprintf(folders[0], sizeof folders[0], "%s", in_project(".qge/cooked/sounds/", "", ""));
+    snprintf(folders[1], sizeof folders[1], "%s", source(""));
     for (int i = 0; i < 2; i++) {
         SDL_CreateDirectory(folders[i]);
         if (plat_list_files(folders[i], "", names, sizeof names) < 0) continue;
         for (char *at = names, *end; (end = strchr(at, '\n')) != NULL; at = end + 1) {
-            char path[300];
-            snprintf(path, sizeof path, "%s%.*s", folders[i], (int)(end - at), at);
-            SDL_RemovePath(path);
+            *end = 0;
+            SDL_RemovePath(i ? source(at) : in_project(".qge/cooked/sounds/", at, ""));
         }
     }
     log_text[0] = 0;
@@ -59,8 +68,8 @@ TEST(sounds_are_found_or_said) {
     sound("123456789012345678901234567890123456789012345678901234567890123", 10, 1);
     sound("1234567890123456789012345678901234567890123456789012345678901234", 10, 1);
     static const char ANY[] = "RIFF";
-    CHECK(plat_write_file(PROJECT "assets/sounds/fight.wav", ANY, 4) && plat_write_file(PROJECT "assets/sounds/calm.ogg", ANY, 4) && plat_write_file(PROJECT "assets/sounds/notes.txt", ANY, 4));
-    CHECK_EQ(sounds_names(PROJECT, names, log_line), engine + 2);
+    CHECK(plat_write_file(source("fight.wav"), ANY, 4) && plat_write_file(source("calm.ogg"), ANY, 4) && plat_write_file(source("notes.txt"), ANY, 4));
+    CHECK_EQ(sounds_names(project, names, log_line), engine + 2);
     CHECK(has_line(names, "fight") && has_line(names, "123456789012345678901234567890123456789012345678901234567890123"));
     CHECK(strcmp(log_text, "qge: there is a sound with a name of more than 63 letters, and it is left out\n"
                            "qge: assets/sounds/calm.ogg is not cooked yet, so nobody can hear it. The editor and `qge check` do that\n") == 0);
@@ -69,13 +78,11 @@ TEST(sounds_are_found_or_said) {
     log_text[0] = 0;
     static const char *const LONG[] = {"long0", "long1", "long2", "long3"};
     for (int i = 0; i < 4; i++) {                                  // nobody reads them here: only their size is asked
-        char path[300];
-        snprintf(path, sizeof path, COOKED "%s.blob", LONG[i]);
-        FILE *f = fopen(path, "wb");
+        FILE *f = fopen(cooked(LONG[i]), "wb");
         CHECK(f && fseek(f, i == 0 ? 10 * 60 * AUDIO_HZ * 2 + 2000 : 9 * 60 * AUDIO_HZ * 2, SEEK_SET) == 0 && fputc(0, f) == 0);
         if (f) fclose(f);
     }
-    CHECK_EQ(sounds_names(PROJECT, names, log_line), engine + 2 + 2);                         // two of nine minutes and the little ones; the third does not fit any more
+    CHECK_EQ(sounds_names(project, names, log_line), engine + 2 + 2);                         // two of nine minutes and the little ones; the third does not fit any more
     CHECK(said("qge: the sound 'long0' is longer than ten minutes, and it is left out") && said("qge: all sounds together are longer than 20 minutes, and 'long3' is left out"));
     CHECK(has_line(names, "long1") && has_line(names, "long2") && !has_line(names, "long3") && !has_line(names, "long0") && has_line(names, "ring"));
     fresh_project();
@@ -84,7 +91,7 @@ TEST(sounds_are_found_or_said) {
         snprintf(name, sizeof name, "many%03d", i);
         sound(name, 10, 1);
     }
-    CHECK_EQ(sounds_names(PROJECT, names, log_line), MAX_SOUNDS);
+    CHECK_EQ(sounds_names(project, names, log_line), MAX_SOUNDS);
     CHECK(has_line(names, "ring") && has_line(names, "many252") && !has_line(names, "many253") && said("qge: there are more than 256 sounds, and 'many259' is left out"));
     fresh_project();
     plat_shutdown();
@@ -115,10 +122,10 @@ TEST(sounds_follow_their_files) {
     sound("hit", 100, 1000);
     sound("loop", 2000, 100);
     CHECK(audio_init(false));
-    const size_t bytes = sounds_bytes(PROJECT);
+    const size_t bytes = sounds_bytes(project);
     void *memory = malloc(bytes);
     Arena arena = arena_make(memory, bytes);
-    SoundBank *bank = sounds_open(&arena, PROJECT, log_line);
+    SoundBank *bank = sounds_open(&arena, project, log_line);
     CHECK(bank && sounds_count(bank) >= 5 && !log_text[0]);
     if (!bank) return;
     CHECK(wait_for(bank, "hit", 1000));
@@ -142,7 +149,7 @@ TEST(sounds_follow_their_files) {
     CHECK(audio_music(0, 0, 0) && heard(6000) == 0 && !log_text[0]);
 
     // What cannot be used changes nothing and is named: an empty file, a damaged one, one that is far too long.
-    CHECK(plat_write_file(COOKED "hit.blob", "", 0));
+    CHECK(plat_write_file(cooked("hit"), "", 0));
     for (int i = 0; i < 300 && !strstr(log_text, "'hit'"); i++) sounds_update(bank), plat_sleep_ns(2000000);
     CHECK(said("qge: the sound 'hit' cannot be used: it is damaged, or cooked by another version of QGE\n") && wait_for(bank, "hit", 2000));
     sound("hit", 7 * 1024 * 1024, 50);
@@ -167,10 +174,10 @@ TEST(sounds_of_a_session) {
     sound("fight", 2000, 2000);
     sound("hit", 1000, 4000);
     CHECK(audio_init(false));
-    const size_t bytes = sounds_bytes(PROJECT);
+    const size_t bytes = sounds_bytes(project);
     void *memory = malloc(bytes), *room = malloc(session_bytes());
     Arena arena = arena_make(memory, bytes);
-    SoundBank *bank = sounds_open(&arena, PROJECT, log_line);
+    SoundBank *bank = sounds_open(&arena, project, log_line);
     Session *s = session_create(room, session_bytes(), 0, log_line);
     static const char ONE[] = "qge scene 1\n";
     CHECK(bank && s && session_set_scene(s, "one", ONE, strlen(ONE)));
@@ -250,8 +257,7 @@ static void cook_wav(const char *name) {                           // 16,000 sam
     memcpy(in, wav + 44, count * sizeof *in);
     in[count] = in[count - 1];
     for (uint32_t i = 0; i < count * 3; i++) out[i] = (int16_t)(in[i / 3] + (in[i / 3 + 1] - in[i / 3]) * (int32_t)(i % 3) / 3);
-    snprintf(path, sizeof path, COOKED "%s.blob", name);
-    cooked_blob(path, BLOB_SOUND, &(SoundBlob){count * 3, AUDIO_HZ}, sizeof(SoundBlob), out, (size_t)count * 3 * sizeof *out);
+    cooked_blob(cooked(name), BLOB_SOUND, &(SoundBlob){count * 3, AUDIO_HZ}, sizeof(SoundBlob), out, (size_t)count * 3 * sizeof *out);
     free(wav), free(in), free(out);
 }
 static Session *test_room(void *memory) {
@@ -284,10 +290,10 @@ TEST(sounds_of_the_test_room) {
     static const char *const NAMES[] = {"calm", "fight", "hit", "hurt", "shot", "swing"};
     for (int i = 0; i < 6; i++) cook_wav(NAMES[i]);
     CHECK(audio_init(false));
-    const size_t bytes = sounds_bytes(PROJECT);
+    const size_t bytes = sounds_bytes(project);
     void *memory = malloc(bytes), *room[2] = {malloc(session_bytes()), malloc(session_bytes())};
     Arena arena = arena_make(memory, bytes);
-    SoundBank *bank = sounds_open(&arena, PROJECT, log_line);
+    SoundBank *bank = sounds_open(&arena, project, log_line);
     Session *s = test_room(room[0]), *silent = test_room(room[1]);
     float *mix = malloc((size_t)ticks * TICK_FRAMES * 2 * sizeof *mix);
     CHECK(bank && s && silent && !log_text[0]);
