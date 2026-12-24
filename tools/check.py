@@ -715,7 +715,14 @@ def portable():
 
     before = PROGRAM.read_bytes()
     for path in (PROGRAM, BUILD / "bare" / PROGRAM.name, BUILD / "qge.pack"):
-        path.unlink()
+        for wait in range(50):
+            try:
+                path.unlink()
+                break
+            except PermissionError:                          # here, too, the system lets go of a program a moment after its end
+                if wait == 49:
+                    raise
+                time.sleep(0.1)
     build(BUILD, need(CLANG_NAMES, 18))
     if PROGRAM.read_bytes() != before:
         raise Fail("the same code and files made a different program")
@@ -1016,9 +1023,10 @@ def ready():
     failed = one("fast")                                 # alone: it builds what the others use, and its time is measured
     if not failed:
         # Side by side; within a row they share files or the processor. What GitHub runs and this leaves out can only be tried there: the other compilers.
-        rows = (("_sanitizers", "_fuzz"), ("rules", "agent", "slice", "portable"), ("_gcc", "cook_twice", "text"), ("_images", "script", "cook"))
+        rows = (("_sanitizers", "_fuzz"), ("rules", "agent", "slice"), ("_gcc", "cook_twice", "text"), ("_images", "script", "cook"))
         with ThreadPoolExecutor(len(rows)) as pool:
             failed = [name for row in pool.map(lambda row: [name for step in row for name in one(step)], rows) for name in row]
+        failed += one("portable")                        # alone: it deletes the program that the others use, and makes it again
     if failed:
         raise Fail(", ".join(failed) + ": do not push")
 
