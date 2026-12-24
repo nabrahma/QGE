@@ -436,13 +436,13 @@ TEST(room_sparks_repeat) {
     open_art(NULL);
     static Sparks s;
     const ScriptSparks burst = {.x = 1, .y = 1, .z = 2, .speed = 4, .up = 3, .width = 360, .size = 0.08f, .seconds = 0.4f, .gravity = 10, .glow = 2, .count = 12, .color = 0xFFB050FF};
-    sparks_start(&s, &burst, 100);
-    sparks_start(&s, &burst, 100);                                  // the same again in the same tick flies another way
+    sparks_start(&s, &burst, 100, 1);
+    sparks_start(&s, &burst, 100, 1);                                  // the same again in the same tick flies another way
     static uint8_t first[64 * sizeof(GpuSpark)];
     uint32_t count = 0;
     for (int run = 0; run < 2; run++) {
         list3d_clear(&list);
-        sparks_draw(&list, &s, 103, 0.5f);
+        sparks_draw(&list, &s, 103, 1, 0.5f);
         if (!run) memcpy(first, list.sparks, sizeof first), count = list.spark_count;
         CHECK(list.spark_count == count && memcmp(first, list.sparks, count * sizeof(GpuSpark)) == 0);
     }
@@ -451,17 +451,17 @@ TEST(room_sparks_repeat) {
     CHECK(memcmp(&k[0], &k[12], sizeof *k) != 0);
     for (uint32_t i = 0; i < count; i++) CHECK(k[i].at[1] > 0 && fabsf(k[i].at[0] - 1) < 0.5f && fabsf(k[i].at[2] - 2) < 0.5f && k[i].size > 0 && k[i].size < 0.1f);
     list3d_clear(&list);
-    sparks_draw(&list, &s, 124, 0);                                 // 0.4 seconds are 24 ticks
+    sparks_draw(&list, &s, 124, 1, 0);                                 // 0.4 seconds are 24 ticks
     CHECK_EQ(list.spark_count, 0);
-    sparks_draw(&list, &s, 99, 0);                                  // after F9 a burst may lie ahead
+    sparks_draw(&list, &s, 99, 1, 0);                                  // after F9 a burst may lie ahead
     CHECK_EQ(list.spark_count, 0);
 
     // More than fit: the oldest are missing, and nothing else breaks.
     ScriptSparks many = burst;
     many.count = 200;
-    for (int i = 0; i < 300; i++) sparks_start(&s, &many, 200);
+    for (int i = 0; i < 300; i++) sparks_start(&s, &many, 200, 1);
     list3d_clear(&list);
-    sparks_draw(&list, &s, 201, 0);
+    sparks_draw(&list, &s, 201, 1, 0);
     CHECK(list.spark_count == SPARKS_3D && list.refused == 0);
     close_art();
 }

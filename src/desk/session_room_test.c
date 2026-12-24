@@ -244,6 +244,28 @@ TEST(session_room_undoes_a_failed_tick) {
     free_session(s);
 }
 
+// Those of the old room end with it, those that on_spawn makes in the new one are there.
+TEST(session_room_sparks_end_with_the_room) {
+    Session *s = new_session();
+    SimRules rules = session_rules(s);
+    const InputFrame in = {0};
+    const size_t bytes = 4 * 1024 * 1024;
+    void *memory = malloc(bytes);
+    Arena block = arena_make(memory, bytes);
+    static List3D list;
+    CHECK(list3d_init(&list, &block) && session_set_scene(s, "one", ONE, strlen(ONE)));
+    CHECK(one_script(s, GAME("function imp.on_spawn(me, state) if state.n > 0 then qge.sparks { at = me, count = 3, seconds = 9, cover = 1 } end end",
+                             "state.n = state.n + 1 if state.n == 1 then qge.sparks { x = 1, z = 2, count = 40, seconds = 9, cover = 1 } end if state.n == 3 then qge.load_scene('one') end")) && session_start(s, 1));
+    static const uint32_t WANT[] = {40, 40, 3, 3};
+    for (int i = 0; i < 4; i++) {
+        CHECK(rules.step(s, &in));
+        session_draw_room(s, 0, &list, NULL, 1280, 720);
+        CHECK_EQ(list.spark_count, WANT[i]);
+    }
+    free_session(s);
+    free(memory);
+}
+
 TEST(session_room_starts) {
     Session *s = new_session();
     SimRules rules = session_rules(s);
