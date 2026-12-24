@@ -13,7 +13,7 @@ enum { TEXT_BITMAP_BELOW = 16, TEXT_MSDF_UP_TO = 512, TEXT_MAX_BYTES = 1024 };
 enum { TEXT_MAX_RUNS = 4096, TEXT_MAX_GLYPHS = 131072, TEXT_CACHE_BYTES = 512 * 1024 };  // the cache: texts, their glyphs, their letters
 enum { TEXT_ARENA_BYTES = 4 << 20, TEXT_ARENA_BYTES_FONTS = 8 << 20 };                                 // what text_init may take
 typedef enum { TEXT_AUTO, TEXT_OUTLINE } TextMode;
-enum { FONT_TEXT, FONT_BOLD, FONT_CODE, FONT_ICONS, TEXT_MAX_FONTS };                  // the order in which text_init_fonts gets them; a game needs only the first
+enum { FONT_TEXT, FONT_CODE, FONT_BOLD, FONT_ICONS, TEXT_MAX_FONTS };                  // the order in which text_init_fonts gets them; a game needs the first two
 
 typedef struct { uint16_t glyph, line; float x, y; } TextGlyph;            // pen position in document units; y is the baseline; spaces are left out
 typedef struct {

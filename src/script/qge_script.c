@@ -1241,7 +1241,7 @@ const char *place_of(lua_State *L, const char *file, const char *name) {
         lua_getinfo(L, ">S", &at);
         return lua_pushfstring(L, "%s:%d: ", at.short_src, at.linedefined);
     }
-    for (uint32_t i = 0; i < load->count; i++) {
+    for (uint32_t i = 0; i < load->count; i++) {                   // never a document: its name is not that of a file with rules
         const int line = strcmp(load->files[i].name, file) == 0 ? line_of(&load->files[i], name, WORD_GIVEN) : 0;
         if (line) return lua_pushfstring(L, "%s:%d: ", file, line);
     }
@@ -1249,8 +1249,9 @@ const char *place_of(lua_State *L, const char *file, const char *name) {
 }
 
 bool read_by_anybody(const Load *load, const char *name) {
+    char doc[SCRIPT_NAME_MAX + 1];
     for (uint32_t i = 0; i < load->count; i++)
-        if (line_of(&load->files[i], name, WORD_READ)) return true;
+        if (!doc_name(load->files[i].name, doc) && line_of(&load->files[i], name, WORD_READ)) return true;
     return false;
 }
 
@@ -1482,12 +1483,35 @@ static void push_new_state(lua_State *L, int game) {
     if (!lua_istable(L, -1)) luaL_error(L, "main.lua: new_state must return a table");
 }
 
+// The files in documents/, by name: the order of the list may differ between systems. They come after game.docs.
+static void read_documents(lua_State *L, const Load *load, DocSet *docs) {
+    char name[SCRIPT_NAME_MAX + 1], best[SCRIPT_NAME_MAX + 1], last[SCRIPT_NAME_MAX + 1] = "";
+    for (;;) {
+        const ScriptFile *next = NULL;
+        for (uint32_t i = 0; i < load->count; i++) {
+            if (!doc_name(load->files[i].name, name) || strcmp(name, last) <= 0 || (next && strcmp(name, best) >= 0)) continue;
+            next = &load->files[i];
+            memcpy(best, name, sizeof best);
+        }
+        if (!next) break;
+        SceneError error;
+        if (!utf8_valid(best, strlen(best))) luaL_error(L, "%s: this name is not valid UTF-8", next->name);
+        if (!doc_read(docs, best, next->text, next->len, &error)) luaL_error(L, "%s:%d: %s", next->name, (int)error.line, error.message);
+        memcpy(last, best, sizeof last);
+    }
+    docs_sort(docs);
+}
+
 static int p_load(lua_State *L) {
     Script *s = self(L);
     Load *load = lua_touserdata(L, 1);
+    char doc[SCRIPT_NAME_MAX + 1];
+    uint32_t scripts = 0;
     s->callback = "loading the files";
     s->where = IN_FILES;
-    if (load->count > SCRIPT_MAX_FILES) return luaL_error(L, "the game has %d files, the limit is %d", (int)load->count, SCRIPT_MAX_FILES);
+    for (uint32_t i = 0; i < load->count; i++) scripts += !doc_name(load->files[i].name, doc);
+    if (scripts > SCRIPT_MAX_LUA) return luaL_error(L, "the game has %d files, the limit is %d", (int)scripts, SCRIPT_MAX_LUA);
+    if (load->count - scripts > DOC_MAX) return luaL_error(L, "the game has %d documents, the limit is %d", (int)(load->count - scripts), DOC_MAX);
     lua_newtable(L);
     load->results = luaL_ref(L, LUA_REGISTRYINDEX);
     lua_newtable(L);
@@ -1495,6 +1519,7 @@ static int p_load(lua_State *L) {
     load->chunks = luaL_ref(L, LUA_REGISTRYINDEX);
     for (uint32_t i = 0; i < load->count; i++) {
         const char *name = load->files[i].name;
+        if (doc_name(name, doc)) continue;
         if (strlen(name) > SCRIPT_NAME_MAX) return luaL_error(L, "the file name %s is too long", name);
         if (lua_getfield(L, -1, name) != LUA_TNIL) return luaL_error(L, "%s is in the list of files twice", name);
         lua_pop(L, 1);
@@ -1530,8 +1555,9 @@ static int p_load(lua_State *L) {
         lua_pop(L, 1);
     }
     remark_unknown(L, game);
-    if (lua_getfield(L, game, "docs") == LUA_TNIL && has_room) lua_newtable(L), lua_replace(L, -2);
+    if (lua_getfield(L, game, "docs") == LUA_TNIL && (has_room || load->count > scripts)) lua_newtable(L), lua_replace(L, -2);
     docs_read(L, -1, "main.lua", &s->docs);
+    read_documents(L, load, &s->docs);
     lua_getfield(L, game, "stamps");
     stamps_read(L, -1, "main.lua", &s->docs);
     lua_getfield(L, game, "desk");

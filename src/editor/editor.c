@@ -1042,7 +1042,7 @@ void ed_save_settings(Editor *e) {
 
 // ---- opening and closing ----
 static bool load_fonts(Editor *e, Arena *a) {
-    static const char *const NAMES[TEXT_MAX_FONTS] = {"noto-sans", "noto-sans-semibold", "jetbrains-mono", "lucide"};
+    static const char *const NAMES[TEXT_MAX_FONTS] = {"noto-sans", "jetbrains-mono", "noto-sans-semibold", "lucide"};
     TextFont fonts[TEXT_MAX_FONTS];
     for (int i = 0; i < TEXT_MAX_FONTS; i++) {
         char path[ED_PATH];

@@ -250,11 +250,17 @@ static void look_at_locals(const Tokens *f, bool room) {
     }
 }
 
+bool is_document(const ScriptFile *file) {
+    const size_t bytes = strlen(file->name);
+    return bytes < 4 || strcmp(file->name + bytes - 4, ".lua") != 0;
+}
+
 // "main.lua:13, cards.lua:4": where a field gets a value. A state that cannot be saved says which field it is, but not which line did it.
 void scan_assigned(const ScriptFile *files, uint32_t count, const char *field, char *out, size_t cap) {
     size_t used = 0, places = 0;
     out[0] = 0;
     for (uint32_t i = 0; i < count; i++) {
+        if (is_document(&files[i])) continue;
         Source s = {files[i].text, files[i].text + files[i].len, 1};
         for (Token before = {0}, t = next_token(&s), next; t.kind != TOKEN_END; before = t, t = next) {
             next = next_token(&s);
@@ -396,10 +402,14 @@ static void look_at_colours(const Tokens *f, const Tokens *all, uint32_t count) 
     }
 }
 
-bool scan_files(const ScriptFile *files, uint32_t count, const Known *known, ScanFor what, Arena *a) {
+bool scan_files(const ScriptFile *every, uint32_t every_count, const Known *known, ScanFor what, Arena *a) {
     static Tokens all[SCRIPT_MAX_FILES];
+    static ScriptFile files[SCRIPT_MAX_FILES];
     const size_t start = a->pos;
+    uint32_t count = 0;
     bool ok = true;
+    for (uint32_t i = 0; i < every_count; i++)
+        if (!is_document(&every[i])) files[count++] = every[i];
     for (uint32_t i = 0; i < count && ok; i++) ok = read_tokens(&files[i], a, &all[i]);
     for (uint32_t i = 0; i < count && ok; i++) {
         if (what == SCAN_ALL) look_at_names(&all[i], known);

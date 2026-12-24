@@ -1,0 +1,42 @@
+﻿# made by hand
+
+qge document 1
+
+[paper]
+size = 620 300
+color = #7a2e2e
+
+# the cover
+[page]
+[text]
+at = 310 40
+size = 40
+text =  A\nB \\ # c 
+align = middle
+font = typed
+color = #ff880080
+# below
+
+[page]
+color = #ece3cd
+[field]
+name = who
+at = 40 110
+size = 32
+width = 540
+underline = yes
+[region]
+name = visa
+at = 40 200
+size = 300 80
+value = -7
+[box]
+at = 0 0
+size = 620 20
+corner = 4
+edge = 2
+edge_color = #000000
+[line]
+at = 580 90
+to = 40 80
+width = 3

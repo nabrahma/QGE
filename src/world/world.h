@@ -105,7 +105,7 @@ void     prop_defaults(const PropTable *table, void *owner);                    
 void     prop_store(const Prop *prop, void *owner, const PropValue *value);       // the value was checked
 bool     prop_check(const Prop *prop, PropValue *value, char why[WORLD_WHY]);     // is it allowed? Takes the spaces around a text away
 PropValue prop_load(const Prop *prop, const void *owner);
-// The same words as in a scene file: "0.5", "0 0 2", "yes", "#ff8800", "circle". prop_to_text returns the length; 64 bytes always do.
+// The same words as in a scene file: "0.5", "0 0 2", "yes", "#ff8800", "circle". prop_to_text returns the length; prop->bytes + 64 always do.
 uint32_t prop_to_text(const Prop *prop, const PropValue *value, char *out, uint32_t cap);
 bool     prop_from_text(const Prop *prop, const char *text, uint32_t bytes, PropValue *out, char why[WORLD_WHY]);
 

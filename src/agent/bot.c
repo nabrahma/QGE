@@ -82,7 +82,7 @@ bool bot_open(Walk *w, const char *file, const char *text, size_t bytes) {
     ScriptFile files[SCRIPT_MAX_FILES] = {{"main.lua", B.main, (size_t)length}, {name, text, bytes}};
     uint32_t count = 2;
     for (uint32_t i = 0; i < w->app.script_count && count < SCRIPT_MAX_FILES; i++) {
-        if (strcmp(w->app.scripts[i].name, name) == 0) continue;
+        if (strcmp(w->app.scripts[i].name, name) == 0 || is_document(&w->app.scripts[i])) continue;
         files[count] = w->app.scripts[i];
         if (strcmp(files[count].name, "main.lua") == 0) files[count].name = GAME_MODULE ".lua";
         count++;

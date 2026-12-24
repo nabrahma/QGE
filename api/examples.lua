@@ -5,10 +5,11 @@ local examples = {}
 function examples.Doc()
   return {
     letter = {
-      w = 620, h = 420,
-      items = {
-        { text = "LETTER TO THE EDITOR", x = 40, y = 40, size = 30 },
-        { field = "from", x = 40, y = 110, size = 26 },
+      w = 620, h = 420, color = "#e8e4d4",
+      items = {                                           -- what comes later lies over what comes earlier
+        { box = "#7a2e2e", x = 0, y = 0, w = 620, h = 16 },
+        { text = "LETTER TO THE EDITOR", x = 40, y = 40, size = 30, width = 540, align = "middle" },
+        { field = "from", x = 40, y = 110, size = 26, width = 540, font = "typed", underline = true },
         { text = "print it", x = 60, y = 330, size = 26 },
         { region = "answer", value = 1, x = 40, y = 310, w = 200, h = 70 },
       },

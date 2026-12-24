@@ -8,17 +8,17 @@
 static DocSet docs;
 static void make_docs(void) {
     static const DocItem items[] = {
-        {DOC_TEXT, "TITLE", 60, 50, 0, 0, 40, 0},
-        {DOC_REGION, "person", 40, 116, 800, 66, 0, 1},
-        {DOC_REGION, "person", 40, 182, 800, 66, 0, 2},       // touches the first row
-        {DOC_FIELD, "request", 40, 110, 540, 0, 32, 0},
-        {DOC_FIELD, "note", 40, 200, 540, 0, 32, 0},
+        {.kind = DOC_TEXT, .text = "TITLE", .x = 60, .y = 50, .w = 0, .h = 0, .size = 40, .value = 0},
+        {.kind = DOC_REGION, .text = "person", .x = 40, .y = 116, .w = 800, .h = 66, .size = 0, .value = 1},
+        {.kind = DOC_REGION, .text = "person", .x = 40, .y = 182, .w = 800, .h = 66, .size = 0, .value = 2},       // touches the first row
+        {.kind = DOC_FIELD, .text = "request", .x = 40, .y = 110, .w = 540, .h = 0, .size = 32, .value = 0},
+        {.kind = DOC_FIELD, .text = "note", .x = 40, .y = 200, .w = 540, .h = 0, .size = 32, .value = 0},
     };
     memset(&docs, 0, sizeof docs);
     memcpy(docs.items, items, sizeof items);
     docs.item_count = 5;
-    docs.docs[0] = (DocDef){"page", hash_name("page"), 880, 980, 0, 3};
-    docs.docs[1] = (DocDef){"slip", hash_name("slip"), 620, 300, 3, 2};
+    docs.docs[0] = (DocDef){.name = "page", .hash = hash_name("page"), .w = 880, .h = 980, .first_item = 0, .item_count = 3, .page_count = 1};
+    docs.docs[1] = (DocDef){.name = "slip", .hash = hash_name("slip"), .w = 620, .h = 300, .first_item = 3, .item_count = 2, .page_count = 1};
     docs.doc_count = 2;
     docs.stamps[0] = (StampDef){.name = "connect", .text = "CONNECT", .number = TOOL_CONNECT, .key = 1, .frame = FRAME_DOUBLE, .h = 52, .size = 30};
     docs.stamps[1] = (StampDef){.name = "refuse", .text = "REFUSE", .number = TOOL_REFUSE, .key = 2, .frame = FRAME_SINGLE, .h = 52, .size = 30};
@@ -295,7 +295,7 @@ TEST(desk_refuses_what_scripts_may_not_do) {
     CHECK(!add("slip", 0, 0, 0) && strstr(why, "full"));
     enum { EACH = MAX_FIELDS / MAX_PAPERS };                 // so many fields on every paper just fit
     static const char *const names[EACH + 1] = {"request", "note", "third", "fourth", "fifth"};
-    for (int k = 0; k <= EACH; k++) docs.items[3 + k] = (DocItem){DOC_FIELD, names[k], 40, 40, 0, 0, 20, 0};
+    for (int k = 0; k <= EACH; k++) docs.items[3 + k] = (DocItem){.kind = DOC_FIELD, .text = names[k], .x = 40, .y = 40, .w = 0, .h = 0, .size = 20, .value = 0};
     docs.docs[1].item_count = EACH + 1;
     for (uint32_t i = 0; i < MAX_PAPERS; i++)
         for (int k = 0; k < EACH; k++) CHECK(desk_set_text(&d, &docs, d.papers[i].id, names[k], "y", &why));

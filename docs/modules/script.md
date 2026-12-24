@@ -16,9 +16,20 @@ Runs the game's Lua. What a game may write: `api/qge.lua`. What the engine may c
 | `qge_script.c` | loading, calling, committing, saving; the functions for papers |
 | `script_things.c` | `me`: properties, own fields, methods |
 | `script_room.c` | kinds, the tick of a room, `qge.spawn` and all that ask or change the room, `input` |
-| `script_docs.c` | `game.docs`, `game.stamps` and `game.desk` |
+| `doc_file.c` | kinds of paper: the tables of their properties, `documents/<name>.doc` read and changed, and what fills a `DocSet` |
+| `script_docs.c` | `game.docs`, read through the same tables, `game.stamps` and `game.desk` |
 | `heap.c` | the memory of Lua: one block, a limit, a clean error when it is full |
 | `hidden_state.c` | finds data that a script keeps outside of the state |
+
+## Documents
+
+`DOC_BLOCK` in `doc_file.c` has one table for every part of a document: `[paper]`, `[page]`, `[text]`, `[field]`, `[region]`, `[box]`, `[line]`. Files, `game.docs`, `qge help document`, `api/papers.lua` and the inspector of the editor read those tables and nothing else. A new property is one line there, a member of `DocPart` and of `DocItem`, a line in `doc_item` and what `view.c` draws. Then `./build/engine_tests --filter=doc_api_is_the_table --write=1`.
+
+- **One reader for each side, one meaning.** `doc_read` takes a file, `docs_read` a table of Lua; both end in `doc_begin`, `doc_page` and `doc_item`, where everything is checked that concerns more than one property. A test writes 1,500 random documents in both ways.
+- **The text is the truth.** `doc_write` changes one thing in the text of a file: properties of a block, a new block, blocks gone or moved. Every other byte stays: remarks, blank lines, line ends, spaces, small and capital letters. A value that is already there is not written again. Who edits a document calls it, then `doc_read` for the picture, as the Scene screen does. `doc_block` gives the values of one block and which of them the file names.
+- **What belongs to a block:** blank lines and remarks above its head, and remarks right below it when a blank line follows them.
+- **They come with the scripts.** `script_load` gets the `.lua` files and the documents together, and either all of it is new or nothing. A name that is in a file and in `game.docs` is an error.
+- **Limits:** 128 documents, 16 pages in each, 4,096 parts and 256 KiB of texts in all together, 64 KiB for a file, 8,192 units for a side. A set takes 0.5 MB.
 
 ## Order of a tick in a room
 
@@ -48,7 +59,7 @@ An error anywhere undoes all of it, world included: the caller puts the world ba
 - **`on_remove`** runs once for each thing, also when a child removes its parent in it or something new comes to hang on a thing that goes. All of them are there until the last one is told.
 - **Properties in the contract** are made from the tables: `./build/engine_tests --filter=script_room_api_properties --write=1`. A test says when that is due, another one compares every function with `api/qge.lua`.
 - **Looking at it.** `script_describe` is for people: the state and own fields as lines, texts cut at 150 bytes. `script_look` is for tests: everything whole, and what each kind gives in a part of its own, without functions, properties and what comes twice.
-- **Limits.** 16 MB for Lua (17 with the own fields), 256 KB of state, 512 KB of own fields, 256 kinds, 32 files. 1,024 things with ten own fields take 2.4 MB, and 218 KB in the save.
+- **Limits.** 16 MB for Lua (17 with the own fields), 256 KB of state, 512 KB of own fields, 256 kinds, 32 `.lua` files. 1,024 things with ten own fields take 2.4 MB, and 218 KB in the save.
 
 ## Traps
 

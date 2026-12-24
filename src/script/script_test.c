@@ -1039,7 +1039,7 @@ TEST(script_docs) {
         {DOCS("slip = { w = 10, h = 10, items = 5 }"), "items must be a list"},
         {DOCS("slip = { w = 10, h = 10, items = { x = 1 } }"), "items must be a list without gaps"},
         {DOCS("slip = { w = 10, h = 10, items = { 1 } }"), "document \"slip\", item 1: must be a table"},
-        {DOCS("slip = { w = 100, h = 100, items = { { x = 1, y = 1, size = 9 } } }"), "document \"slip\", item 1: needs exactly one of text, field and region"},
+        {DOCS("slip = { w = 100, h = 100, items = { { x = 1, y = 1, size = 9 } } }"), "document \"slip\", item 1: needs exactly one of text, field, region, box and line"},
         {DOCS("slip = { w = 100, h = 100, items = { { text = 'a', field = 'b', x = 1, y = 1, size = 9 } } }"), "needs exactly one of"},
         {DOCS("slip = { w = 100, h = 100, items = { { text = 'a', x = 1, y = 1, size = 9 }, { text = 'Hi', x = 1, y = 1, sise = 9 } } }"), "document \"slip\", item 2 (text \"Hi\"): unknown key \"sise\""},
         {DOCS("slip = { w = 100, h = 100, items = { { text = 'Hi', x = 1, y = 92, size = 9 } } }"), "ends at y = 101, outside its paper, which is 100 high"},
@@ -1061,7 +1061,7 @@ TEST(script_docs) {
                                  "d.doc1.items = items d.doc1.w = 100 d.doc1.h = 100 local g = { docs = d } function g.new_state() return { } end function g.on_start(state) end "
                                  "function g.on_stamp(state, stamp) end function g.on_draw(state) end function g.on_tick(state, input) end return g";
     static const struct { int docs, items, bytes; const char *error; } limits[] = {
-        {32, 1024, 10, NULL}, {33, 1, 10, "more than 32 documents"}, {1, 1025, 10, "more than 1024 items"}, {1, 100, 1023, "more than 64 KiB"}, {1, 1, 1024, "text is 1024 bytes long, the limit is 1023"}, {1, 1, 1023, NULL}};
+        {128, 4096, 10, NULL}, {129, 1, 10, "more than 128 documents"}, {1, 4097, 10, "more than 4096 items"}, {1, 300, 1023, "more than 256 KiB"}, {1, 1, 1024, "text is 1024 bytes long, the limit is 1023"}, {1, 1, 1023, NULL}};
     for (size_t i = 0; i < sizeof limits / sizeof *limits; i++) {
         char text[1024];
         snprintf(text, sizeof text, LIMITS, limits[i].docs, limits[i].items, limits[i].bytes);
@@ -1137,7 +1137,8 @@ TEST(script_reads_the_desk_of_a_game) {
     static const struct { const char *text, *error; } bad[] = {
         {DESK("desk = 5"), "main.lua: game.desk: must be a table, such as { color ="},
         {DESK("desk = { colour = 5 }"), "game.desk: unknown key \"colour\""},
-        {DESK("desk = { color = 'red' }"), "game.desk: color must be a whole number, got a string"},
+        {DESK("desk = { color = 'red' }"), "game.desk: color needs a colour, like #ff8800"},
+        {DESK("desk = { color = false }"), "game.desk: color must be a whole number, got a boolean"},
         {DESK("desk = { mat = 'none' }"), "game.desk: mat must be false, or a color such as 0x31423CFF"},
         {DESK("desk = { areas = 5 }"), "game.desk: areas must be a list"},
         {DESK("desk = { areas = { counter = {} } }"), "game.desk: areas must be a list without gaps"},

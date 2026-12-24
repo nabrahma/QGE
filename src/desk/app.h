@@ -8,7 +8,7 @@
 #include "gpu/gpu.h"
 #include "platform/platform.h"
 
-enum { SCRIPT_BYTES = 64 * 1024, SCRIPT_NAMES_BYTES = 4096, APP_PATH = 1024 };
+enum { SCRIPT_BYTES = 64 * 1024, SCRIPT_NAMES_BYTES = 16 * 1024, SCENE_NAMES_BYTES = 4096, APP_PATH = 1024 };
 enum { REPLAY_BYTES = 16 * 1024 * 1024 };
 
 typedef enum { SCRIPTS_IDLE, SCRIPTS_LISTING, SCRIPTS_READING } ScriptsState;
@@ -21,7 +21,7 @@ typedef struct {
     DrawList     desk, lens;
 
     char         folder[APP_PATH];                         // the game's, ends with '/'
-    char         names[SCRIPT_NAMES_BYTES];                // from the file thread: one name per line
+    char         names[SCRIPT_NAMES_BYTES];                // one per line: "main.lua", and behind those "documents/passport.doc"
     char       (*text)[SCRIPT_BYTES];
     ScriptFile   scripts[SCRIPT_MAX_FILES];
     int32_t      requests[SCRIPT_MAX_FILES];
@@ -32,16 +32,18 @@ typedef struct {
     uint64_t     read_again_ns;                            // not before
     char         loaded_names[SCRIPT_NAMES_BYTES];         // the list of the last load: a new file is a change too
     char         listed_names[SCRIPT_NAMES_BYTES];
+    char         document_names[4 * SCRIPT_NAMES_BYTES];   // the second half of a list that is being made
     int32_t      list_request;                             // -1 = none
+    bool         listing_documents;                        // it is for that half
     uint64_t     listed_ns;
     Watcher     *watcher;
-    char         watched[SCRIPT_MAX_FILES][64];
+    char         watched[SCRIPT_MAX_FILES][96];
     uint32_t     watched_count;
 
     Watcher     *scene_watcher;                            // file n of it is scene n
     char         scenes[SESSION_SCENES][ASSET_NAME];       // as the files are called: "arena.scene"
     uint32_t     scene_count;
-    char         scene_names[SCRIPT_NAMES_BYTES];          // the newest list
+    char         scene_names[SCENE_NAMES_BYTES];           // the newest list
     char        *scene_text;                               // SESSION_SCENE_BYTES, for one that is being read
     int32_t      scene_list_request, scene_request;        // -1 = none. scene_request reads the last one in `scenes`
     uint64_t     scenes_listed_ns;
@@ -74,6 +76,9 @@ typedef struct {
 } App;
 
 const char *app_error(void);
+// Loading time: the names of the files that script_load wants, one per line. First the .lua files, then "documents/passport.doc" and the
+// like. False: the folder cannot be read, or the names do not fit; SCRIPT_NAMES_BYTES is what the game itself has.
+bool app_list_game(const char *folder, char *names, size_t cap);
 bool app_open(App *a, const char *folder);                 // memory, session, scripts, the names of the sounds; nothing is started yet
 bool app_open_graphics(App *a, GpuBackend backend, void *window);               // the caller ends loading with gpu_seal
 void app_close(App *a);                                    // also the platform, whose file thread may still be writing into this memory
