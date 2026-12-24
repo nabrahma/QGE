@@ -182,6 +182,17 @@ function examples.sparks(me)
   qge.sparks { at = me, turn = me.turn, width = 90, count = 20, color = 0xFF6040FF }
 end
 
+-- A bar over the head of every imp. Called from on_draw.
+function examples.to_screen()
+  for _, imp in ipairs(qge.things("imp")) do
+    local x, y, seen = qge.to_screen(imp, 1.2)
+    if seen then
+      qge.draw_rect(x - 30, y, 60, 6, 0x201818C0)
+      qge.draw_rect(x - 30, y, 60 * imp.hp // 25, 6, 0xD04030FF)
+    end
+  end
+end
+
 function examples.sin(me, state)
   me.y = 0.5 + qge.sin(state.wait * 6) * 0.2              -- up and down once a second
 end

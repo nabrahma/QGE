@@ -106,6 +106,7 @@ void         session_draw(Session *s, float alpha, PlatView view, int width, int
 // ask for any. For another project: gpu_wait, draw3d_forget, the arena back to where it was, and open again.
 typedef struct RoomArt RoomArt;
 size_t       room_art_bytes(const char *cooked_folder);                      // what room_art_open takes from the arena. It looks at the files, so: loading time
+// When the folder is <project>/.qge/cooked, `images = square` in project.qge keeps the texels of all images square, also when it changes.
 RoomArt     *room_art_open(Arena *a, const char *cooked_folder, void (*log)(const char *text));      // loading time. A folder that is not there is an empty one; NULL = no memory
 bool         room_art_update(RoomArt *art);                                  // once per frame, between frames: new and changed files. True: something came
 // What clips.txt has to say, after the models that are loaded: the length of every clip, sorted. Lines for other models stay. 0 = `old` says

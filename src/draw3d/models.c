@@ -22,6 +22,7 @@ static struct {
     GpuTexture   gpu_images, white;                 // the first of the pool
     size_t       image_bytes;
     uint32_t     refused;
+    bool         square;                            // draw3d_square
     uint8_t      strip[STRIP_BYTES];                // rows on their way to the GPU
     uint8_t      encode[4097];                      // linear light to an sRGB byte
     float        decode[256];
@@ -283,7 +284,8 @@ const Image *image_find(Handle h) {
     return slot < IMAGE_SLOTS && p.images[slot].used && !p.images[slot].owned && p.images[slot].generation == h >> 16 ? &p.images[slot] : NULL;
 }
 GpuTexture image_texture(int32_t slot) { return slot < 0 ? p.white : (GpuTexture){p.gpu_images.id + (uint32_t)slot}; }
-bool image_nearest(int32_t slot) { return slot >= 0 && (p.images[slot].flags & IMAGE_NEAREST); }
+bool image_nearest(int32_t slot) { return slot >= 0 && (p.square || (p.images[slot].flags & IMAGE_NEAREST)); }
+void draw3d_square(bool on) { p.square = on; }
 void image_texels(uint32_t slot, float size[2]) { size[0] = (float)p.images[slot].w, size[1] = (float)p.images[slot].h; }
 GpuBuffer model_vertices(void) { return p.gpu_vertices; }
 GpuBuffer model_indices(void) { return p.gpu_indices; }
@@ -343,6 +345,7 @@ void draw3d_forget(void) {
         p.models[i].generation = (uint16_t)(p.models[i].generation % 0xFFFF + 1);
     }
     for (uint32_t i = 0; i < IMAGE_SLOTS; i++) if (p.images[i].used) image_drop(i);
+    p.square = false;
 }
 
 // ---- asking ----

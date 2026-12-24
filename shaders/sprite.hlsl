@@ -5,7 +5,7 @@
 [[vk::binding(0, 2)]] Texture2DArray image;
 [[vk::binding(0, 2)]] SamplerState   image_sampler;
 
-struct Sheet { uint view, pad0; float2 size; };              // size of the image in texels
+struct Sheet { uint view, square; float2 size; };            // size of the image in texels; square: they stay so
 [[vk::binding(0, 1)]] cbuffer VertexSheet { Sheet v_sheet; };
 [[vk::binding(0, 3)]] cbuffer FragmentSheet { Sheet sheet; };
 
@@ -55,7 +55,8 @@ Varying vs_main(uint corner : SV_VertexID, uint index : SV_InstanceID) {
 float4 fs_main(Varying v) : SV_Target0 {
     // Never past the middle of the outer texels, or the next frame of a sheet would bleed in.
     float2 inset = 0.5 / sheet.size, low = min(v.part.xy, v.part.zw) + inset, high = max(v.part.xy, v.part.zw) - inset;
-    float4 texel = image.Sample(image_sampler, float3(clamp(v.uv, low, high), 0));
+    float2 uv = clamp(sheet.square ? squared(v.uv, sheet.size) : v.uv, low, high);
+    float4 texel = image.SampleGrad(image_sampler, float3(uv, 0), ddx(v.uv), ddy(v.uv));
     float4 color = float4(texel.rgb * v.tint.rgb, texel.a);
     if (color.a < 1.0 / 255) discard;                        // it writes depth, so empty parts must not
     float3 own = color.rgb * v.glow;

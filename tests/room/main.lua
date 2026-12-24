@@ -35,8 +35,16 @@ function game.on_tick(state, input)
   end
 end
 
+local function bar(thing, most, color)
+  local x, y, seen = qge.to_screen(thing, 1.3)
+  if not seen or thing.hp >= most then return end
+  qge.draw_rect(x - 24, y, 48, 6, 0x000000A0)
+  qge.draw_rect(x - 24, y, 48 * thing.hp // most, 6, color)
+end
+
 function game.on_draw(state)
   local hero = qge.find("Zoe")
+  for _, imp in ipairs(qge.things("imp")) do bar(imp, 20, 0xD04030FF) end
   qge.draw_text(("Score %d   best %d"):format(state.score, state.best), 40, 30, 36)
   if hero then
     qge.draw_rect(40, 1010, 400, 24, 0x00000080)

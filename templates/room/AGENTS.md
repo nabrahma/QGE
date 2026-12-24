@@ -39,7 +39,7 @@ The last line of every command is `OK ...` or `FAIL ...`. After FAIL, read the l
 - `clips.txt` says how long each animation of a model lasts, for the rules. QGE writes it, sorted, and never takes a line away. Keep it in Git and do not correct it by hand: without it every animation counts as half a second.
 - Every thing has a body on the ground, a circle of half a metre, unless it says `shape = "none"`. `scale` makes the body larger, too, and whatever hangs on the thing.
 - A thing that was removed is gone, and to ask it for anything but `gone` is an error. If you keep one in a field, ask `me.mark.gone` first.
-- There are no sounds of your own yet, only `paper`, `ring` and `stamp`.
+- A sound of your own is a file `assets/sounds/<name>.wav` or `.ogg`. `qge check` makes it ready for the game. `qge.play("<name>")` plays it, and `qge.music("<name>")` plays it round and round.
 
 ## Done means
 - `qge check` and `qge play` say OK, with a test for each rule and one that plays from the start to the end.

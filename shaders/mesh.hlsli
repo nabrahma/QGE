@@ -8,7 +8,7 @@
 [[vk::binding(0, 2)]] Texture2DArray image;
 [[vk::binding(0, 2)]] SamplerState   image_sampler;
 
-struct Part { uint view, flags, pad0, pad1; float4 color, glow; };      // flags: of the model's part
+struct Part { uint view, flags; float2 square; float4 color, glow; };      // flags: of the model's part
 static const uint CUTOUT = 1, PART_UNLIT = 4;
 [[vk::binding(0, 1)]] cbuffer VertexPart { Part v_part; };
 [[vk::binding(0, 3)]] cbuffer FragmentPart { Part part; };
@@ -42,14 +42,19 @@ Varying vs_main(uint index : SV_VertexID, uint copy : SV_InstanceID) {
     return o;
 }
 
+// part.square: the size of the image when its texels stay square, or 0
+float4 texel_of(float2 uv) {
+    return part.square.x > 0 ? image.SampleGrad(image_sampler, float3(squared(uv, part.square), 0), ddx(uv), ddy(uv)) : image.Sample(image_sampler, float3(uv, 0));
+}
+
 #ifdef ONLY_DEPTH
 float4 fs_main(Varying v) : SV_Target0 {                     // no colour is written, and the lighting must not be here: NVIDIA's compiler crashes when all of it is for nothing
-    if ((part.flags & CUTOUT) && image.Sample(image_sampler, float3(v.uv, 0)).a < 0.5) discard;
+    if ((part.flags & CUTOUT) && texel_of(v.uv).a < 0.5) discard;
     return 0;
 }
 #else
 float4 fs_main(Varying v, bool front : SV_IsFrontFace) : SV_Target0 {
-    float4 texel = image.Sample(image_sampler, float3(v.uv, 0));
+    float4 texel = texel_of(v.uv);
     if (part.flags & CUTOUT) {
         if (texel.a < 0.5) discard;
         texel.rgb /= texel.a;                                            // it is stored multiplied

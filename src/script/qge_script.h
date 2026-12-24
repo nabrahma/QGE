@@ -55,6 +55,9 @@ typedef struct {
     // For every game, and these may be NULL too.
     void        (*play_with)(void *ctx, const ScriptPlay *sound);  // instead of play, which knows only the name
     bool        (*has_sound)(void *ctx, const char *name);        // false: the log says once that there is no such sound. The game goes on all the same
+    // Where something is in the picture that is being drawn, in whole canvas units: `at` in the room, or counted from where the picture
+    // of the thing `id` stands. False: not to be seen there. Only during script_draw, and for games with a room.
+    bool        (*to_screen)(void *ctx, uint32_t id, const float at[3], int32_t place[2]);
 } ScriptHost;
 
 // What input:down(name) and the like know, as bits.
