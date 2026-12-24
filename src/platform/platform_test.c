@@ -551,6 +551,10 @@ static const char *in_folder(const char *name) {
 static bool start_files(void) {
     bool ok = plat_init(PLAT_NULL, "test", 1, 1, true);
     SDL_CreateDirectory(test_folder());
+    static char left[16384];                                    // what a run that was stopped, or a test that failed, left here
+    if (plat_list_files(test_folder(), "", left, sizeof left) > 0) {
+        for (char *at = left, *end; (end = strchr(at, '\n')) != NULL; at = end + 1) { *end = 0; SDL_RemovePath(in_folder(at)); }
+    }
     return ok;
 }
 

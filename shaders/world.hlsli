@@ -90,9 +90,16 @@ float in_sun(uint view, float3 p, float3 n) {
     float2 t = at.xy * size - 0.5, first = floor(t), s = t - first;
     float3 wx = float3(3 - 2 * s.x, 5, 1 + 2 * s.x), wy = float3(3 - 2 * s.y, 5, 1 + 2 * s.y);
     float3 px = float3(-2 + (2 - s.x) / wx.x, (2 + s.x) / 5, 2 + s.x / wx.z), py = float3(-2 + (2 - s.y) / wy.x, (2 + s.y) / 5, 2 + s.y / wy.z);
+    // The taps reach 2.5 texels to each side, where a slanted surface has another depth. Compare with the depth that it has there, or
+    // every floor in the sun shades itself a little and shows rings. The step above it is only for what the sampler mixes itself.
+    float3 u = views[view].sun_clip[0].xyz, v = views[view].sun_clip[1].xyz, d = views[view].sun_clip[2].xyz;
+    float facing = min(dot(n, d), -0.2 * length(d));                     // d goes away from the sun; nearly along the light there is no light to shade
+    float2 slope = -dot(d, d) / facing * float2(dot(n, u) / dot(u, u), dot(n, v) / dot(v, v));
     float sum = 0;
-    [unroll] for (int y = 0; y < 3; y++) [unroll] for (int x = 0; x < 3; x++)
-        sum += wx[x] * wy[y] * shadow_map.SampleCmpLevelZero(shadow_sampler, float3((first + 0.5 + float2(px[x], py[y])) * one, 0), at.z);
+    [unroll] for (int y = 0; y < 3; y++) [unroll] for (int x = 0; x < 3; x++) {
+        float2 from_here = (float2(px[x], py[y]) - s) * one;
+        sum += wx[x] * wy[y] * shadow_map.SampleCmpLevelZero(shadow_sampler, float3(at.xy + from_here, 0), at.z + dot(slope, from_here));
+    }
     return lerp(sum / 81, 1, saturate((border - 0.44) * 20));            // and the way there is gradual
 }
 #endif
