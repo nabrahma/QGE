@@ -409,9 +409,10 @@ bool app_open_graphics(App *a, GpuBackend backend, void *window) {
     if (!gpu_init(backend, window, path)) return fail(gpu_error());
     if (!join(path, sizeof path, plat_exe_folder(), "assets/", "") || !assets_init(&a->memory.level, path))
         return fail("cannot open the assets folder next to the program. Run ./check cook");
-    size_t bytes;
-    const void *font = asset_get(asset_load("fonts/noto-sans", BLOB_FONT), &bytes);
-    if (!font || !text_init(p, font, bytes)) return fail("the font is missing or damaged. Run ./check cook");
+    TextFont fonts[2];                                       // FONT_TEXT, and FONT_CODE for what is typed on a paper
+    fonts[FONT_TEXT].blob = asset_get(asset_load("fonts/noto-sans", BLOB_FONT), &fonts[FONT_TEXT].bytes);
+    fonts[FONT_CODE].blob = asset_get(asset_load("fonts/jetbrains-mono", BLOB_FONT), &fonts[FONT_CODE].bytes);
+    if (!fonts[0].blob || !fonts[1].blob || !text_init_fonts(p, fonts, 2)) return fail("a font is missing or damaged. Run ./check cook");
     DrawSources sources = {0};
     text_sources(&sources);
     if (!draw2d_init(2 * MAX_INSTS, 2 * MAX_XFORMS, 2 * MAX_CLIPS, &sources)) return fail(gpu_error());

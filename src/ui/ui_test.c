@@ -28,7 +28,7 @@ static void *load(const char *name, size_t *bytes) {
 static bool begin(void) {
     static _Alignas(16) uint8_t memory[TEXT_ARENA_BYTES_FONTS], lists[24 << 20];
     static TextFont fonts[TEXT_MAX_FONTS];
-    static const char *const NAMES[TEXT_MAX_FONTS] = {"noto-sans", "noto-sans-semibold", "jetbrains-mono", "lucide"};
+    static const char *const NAMES[TEXT_MAX_FONTS] = {"noto-sans", "jetbrains-mono", "noto-sans-semibold", "lucide"};
     for (int i = 0; i < TEXT_MAX_FONTS; i++)
         if (!fonts[i].blob) fonts[i].blob = load(NAMES[i], &fonts[i].bytes);
     Arena text = arena_make(memory, sizeof memory), a = arena_make(lists, sizeof lists);

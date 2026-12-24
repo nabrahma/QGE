@@ -136,6 +136,7 @@ bool doc_item(DocSet *docs, DocBlockKind kind, const DocPart *p, char why[WORLD_
     if (docs->item_count == DOC_ITEM_MAX) return refuse_doc(why, "all documents together have more than 4096 items", NULL);
     DocItem it = {.kind = kind, .x = p->at[0], .y = p->at[1], .w = letters ? p->width : p->size[0], .h = letters ? 0 : p->size[1], .size = letters ? p->letters : 0, .value = p->value,
                   .color = p->color, .edge_color = p->edge_color, .corner = p->corner, .edge = p->edge, .align = p->align, .font = p->font, .underline = p->underline, .page = (uint8_t)(doc->page_count - 1)};
+    if (kind == DOC_FIELD) it.edge_color = RULE;                                // of its line, which has no colour of its own
     if (kind == DOC_LINE) it.w = p->to[0] - it.x, it.h = p->to[1] - it.y, it.size = p->width;
     if (it.x > doc->w) return sticks_out(why, "begins", it.x, doc->w, false);
     if (it.y > doc->h) return sticks_out(why, "begins", it.y, doc->h, true);
