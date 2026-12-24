@@ -1,5 +1,5 @@
--- Never more than two may strike at once from near and one from afar, and two blows never begin together. This bot fights
--- until the last wave is in the room, then it only runs in a circle and counts.
+-- Never more than two may strike at once from near, and two blows never begin together. This bot fights until six husks are in
+-- the room, then it only runs in a circle and counts. Those who strike from afar are watched by win.lua.
 local feel = require "feel"
 local last, who, most, begun = -100, 0, 0, 0
 
@@ -36,8 +36,8 @@ return function(state, tick)
   end
   if near > feel.turns.near then error(near .. " have a turn from near") end
   if far > feel.turns.far then error(far .. " have a turn from afar") end
-  if foes >= 5 then most = math.max(most, near) end
+  if foes >= 6 then most = math.max(most, near) end
   if begun >= 8 and most == feel.turns.near then return "end" end
-  if state.come.wave < 3 or state.come.sent < 5 then return fight() end
+  if state.come.wave < 3 or state.come.sent < 6 then return fight() end
   return ("move %.2f %.2f"):format(qge.sin(tick * 2), qge.cos(tick * 2))
 end

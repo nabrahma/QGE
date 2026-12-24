@@ -2,20 +2,41 @@
 local feel = require "feel"
 local turns = require "turns"
 
+local H, S, W = "husk", "spitter", "warden"
+
 local ROOMS = {
   porch = {
-    waves = {
-      { "husk", "husk" },
-      { "husk", "husk", "spitter", "husk" },
-      { "warden", "husk", "husk", "spitter", "husk" },
-    },
+    name = "The Porch", next = "gallery",
+    waves = { { H, H }, { H, H, H, H }, { H, H, H, H, H, H } },
     places = { { -6.5, -4 }, { 0, -5 }, { 6.5, -4 }, { -7.5, 1 }, { 7.5, 1 }, { -5, 4.5 }, { 5, 4.5 } },
+  },
+  gallery = {
+    name = "The Gallery", next = "cistern",
+    waves = { { S, H }, { H, S, H, H }, { S, H, H, S, H } },
+    places = { { -10, -4 }, { -5.8, 0 }, { 0, -4.5 }, { 5.8, 0 }, { 10, -4 }, { -10, 3.5 }, { 10, 3.5 }, { 0, 4 } },
+  },
+  cistern = {
+    name = "The Cistern", next = "chapel",
+    waves = { { H, H, S, H }, { W }, { W, H, S, H, H } },
+    places = { { 0, -5.5 }, { -8.5, 0 }, { 8.5, 0 }, { -8, -5.8 }, { 8, -5.8 }, { -8, 6 }, { 8, 6 }, { 0, 5 } },
+  },
+  chapel = {
+    name = "The Chapel", next = "hearth",
+    waves = { { H, S, H, S }, { W, H, H, H }, { S, W, H, S, H, H } },
+    places = { { -6.5, -5.5 }, { 6.5, -5.5 }, { -7, 0 }, { 7, 0 }, { 0, -6.4 }, { -6.5, 6 }, { 6.5, 6 } },
+  },
+  hearth = {
+    name = "The Hearth",
+    waves = { { W, H, H }, { S, H, S, H, H }, { W, S, W, H, H } },
+    places = { { 0, -6 }, { -7, -3 }, { 7, -3 }, { -9.5, 1 }, { 9.5, 1 }, { -6, 6 }, { 6, 6 } },
   },
 }
 
 local waves = {}
 
 function waves.new() return { wave = 1, sent = 0, wait = feel.waves.first, over = false } end
+
+function waves.room(state) return ROOMS[state.room] end
 
 -- A place that is neither next to the keeper nor next to one who has just risen.
 local function place(room)

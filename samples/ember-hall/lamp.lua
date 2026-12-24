@@ -26,7 +26,7 @@ local function fly(me, state)
   qge.sparks { at = spark, y = 0, count = 2, speed = 0.5, up = 0.3, gravity = 1, size = 0.08, seconds = 0.5 }
 end
 
-local function catch_fire(me)
+local function catch_fire(me, state)
   me.spark:remove()
   me.spark = nil
   begin(me, "burn")
@@ -37,6 +37,7 @@ local function catch_fire(me)
       tint = i == 1 and "#ffd040" or "#ffa600", glow = i == 1 and 1.8 or 1, shadow = false })
   end
   sound("lamp_catches", me)
+  qge.find("Keeper"):warm_up(state, my)
   qge.shake(0.07, 30)
   qge.spawn("ripple", me.x, me.z, { from = 0.8, to = 9, life = 46, mark_width = 0.5, mark_color = 0xFFB05890 })
   qge.sparks { at = me, y = 1.5, count = 70, speed = 4, up = 7, gravity = 5, seconds = 1.3, size = 0.1 }
@@ -67,7 +68,7 @@ function Lamp.on_tick(me, state)
     if me.time >= my.wait then begin(me, "spark") end
   elseif me.doing == "spark" then
     fly(me, state)
-    if me.time >= my.fly then catch_fire(me) end
+    if me.time >= my.fly then catch_fire(me, state) end
   else
     burn(me)
   end

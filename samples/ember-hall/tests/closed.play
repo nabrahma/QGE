@@ -1,0 +1,10 @@
+# The door is closed as long as somebody is left: he runs against it, and nothing happens.
+2 move 0 -1
+12 move 0.5 -1                                # around the lamp
+45 move -0.2 -1
+70 move 0 -1
+140 expect state.room == "porch"
+140 expect state.open == 0
+140 expect room.Door.solid == true
+140 expect room.Keeper.z > -6.7
+140 expect room.Keeper.z < -5.5

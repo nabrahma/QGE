@@ -2,6 +2,9 @@
 -- Save this file while the game runs, and it has the new numbers. 60 ticks are a second, lengths are metres, angles degrees.
 local feel = {}
 
+-- Where the game begins and with which boons, to try one of them at once: { room = "chapel", boons = { "swift", "wild" } }.
+feel.start = { room = "porch", boons = {} }
+
 feel.keeper = {
   life = 5,                                                -- how many wounds until he falls
   speed = 6.2,                                             -- metres per second. He runs and turns at once
@@ -69,8 +72,17 @@ feel.warden = {
 }
 
 -- The big lamp: ticks from the last fall until a spark flies, how long it flies, how long the room needs to become warm, how far
--- the light reaches, and when the words come.
-feel.lamp = { wait = 50, fly = 46, warm = 110, range = 17, told = 260 }
+-- the light reaches, when the words of the end come, and how many candles burn again.
+feel.lamp = { wait = 50, fly = 46, warm = 110, range = 17, told = 200, heals = 1 }
+
+-- What boons do. Each of these is a hit, like those of the row.
+feel.fire = { burns = 90, pause = 30, damage = 1, push = 0, stop = 0, shake = 0, stun = 10 }                 -- burning steps: ticks
+feel.wild = { damage = 1, push = 0.8, stop = 3, shake = 0.1, stun = 24 }           -- the burst of an ember
+feel.breath = { damage = 0, push = 2.4, stop = 0, shake = 0, stun = 55, heavy = true }
+
+feel.gifts = { after = 150, near = 1.7 }                   -- ticks after the last fall until they come, metres to take one
+feel.door = { sinks = 45 }
+feel.fade = { out = 18, come = 26, told = 130 }            -- ticks: dark when he leaves, light again, and how long a room's name stays
 
 -- How many may strike at once, and how many ticks lie between the beginnings of two blows.
 feel.turns = { near = 2, far = 1, gap = 20 }
