@@ -1,5 +1,5 @@
 // Models made in code, for the tests, the benchmark and tests/room_shots.c, until real ones come from tools/cook. Not part of the engine.
-// A Maker collects corners, parts, joints and clips; maker_blob writes them as a ModelBlob, exactly as cook does.
+// A Maker collects corners, parts, joints and clips; maker_blob writes them as a ModelBlob, exactly as cook does. At the end what finish.hlsl does with light, for tests that compare pixels.
 #ifndef QGE_TEST_MODEL_H
 #define QGE_TEST_MODEL_H
 #include "draw3d/inside.h"
@@ -359,5 +359,17 @@ static inline Handle figure_load(const Outfit *o) {
     Maker *m = maker_new();
     figure_make(m, o);
     return maker_load(m);
+}
+// Light to the bytes of the screen, before the noise: Khronos PBR Neutral, then sRGB.
+static inline void screen_reference(const float light[3], float exposure, float out[3]) {
+    float c[3] = {light[0] * exposure, light[1] * exposure, light[2] * exposure};
+    const float low = min3f(c[0], min3f(c[1], c[2])), away = low < 0.08f ? low - 6.25f * low * low : 0.04f;
+    for (int i = 0; i < 3; i++) c[i] -= away;
+    const float peak = max3f(c[0], max3f(c[1], c[2])), start = 0.76f;
+    if (peak >= start) {
+        const float d = 1 - start, pressed = 1 - d * d / (peak + d - start), g = 1 - 1 / (0.15f * (peak - pressed) + 1);
+        for (int i = 0; i < 3; i++) c[i] = c[i] * pressed / peak * (1 - g) + pressed * g;
+    }
+    for (int i = 0; i < 3; i++) out[i] = 255 * (c[i] <= 0.0031308f ? 12.92f * c[i] : 1.055f * powf(c[i], 1 / 2.4f) - 0.055f);
 }
 #endif

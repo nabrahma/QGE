@@ -11,7 +11,7 @@ static const Prop THING_PROPS[] = {
     {"id", PROP_WHOLE, T(id), 1, 2147483520, 1, {0}, NULL, "thing", "The number of this thing. It never changes and is never used again."},
     {"name", PROP_TEXT, T(name), 0, 0, 0, {0}, NULL, "thing", "What you call it. Other things and the camera can find it by this name."},
     {"kind", PROP_ASSET, T(kind), 0, 0, 0, {0}, "kinds", "thing", "Which Lua kind gives it its rules, such as player or imp. Empty: it is only there."},
-    {"parent", PROP_WHOLE, T(parent), 0, 2147483520, 1, {0}, "things", "thing", "The thing it hangs on. It then moves, turns, scales and disappears with it."},
+    {"parent", PROP_WHOLE, T(parent), 0, 2147483520, 1, {0}, "things", "thing", "The thing it hangs on: in a scene file its number, in Lua the thing itself. It then moves, turns, scales and disappears with it."},
 
     {"at", PROP_THREE, T(at), -WORLD_FAR, WORLD_FAR, 0.25f, {0}, NULL, "place", "Its place in metres: right, up, towards the camera. Measured from the parent if there is one."},
     {"turn", PROP_NUMBER, T(turn), -36000, 36000, 15, {0}, NULL, "place", "Degrees around the upright axis. 0 looks towards the camera, 90 to the right."},
@@ -20,7 +20,7 @@ static const Prop THING_PROPS[] = {
     {"scale", PROP_THREE, T(scale), 0.01f, 100, 0.1f, {1, 1, 1}, NULL, "place", "How many times wider, higher and deeper it is. Its body grows with it."},
     {"hidden", PROP_YES_NO, T(hidden), 0, 1, 1, {0}, NULL, "place", "Not drawn, and its lamp is off. It is still there for the rules."},
 
-    {"model", PROP_ASSET, T(model), 0, 0, 0, {0}, "models", "picture", "A model from assets/models, or a built-in shape: box, sphere, cylinder, cone, capsule, plane, wedge."},
+    {"model", PROP_ASSET, T(model), 0, 0, 0, {0}, "models", "picture", "A model from assets/models, or a built-in shape: box, sphere, cylinder, cone, capsule, plane, wedge. Such a shape is a metre wide, high and deep, only a capsule is half as wide, and it stands on its place."},
     {"sprite", PROP_ASSET, T(sprite), 0, 0, 0, {0}, "images", "picture", "An image from assets/images that stands in the room and faces the camera. For pixel art write images = square into project.qge."},
     {"sprite_way", PROP_CHOICE, T(sprite_way), 0, 1, 1, {0}, "stands|lies", "picture", "Stands on the ground and faces the camera, or lies flat on it, like a carpet or a crack."},
     {"sprite_height", PROP_NUMBER, T(sprite_height), 0.01f, 100, 0.1f, {2}, NULL, "picture", "The height of the sprite in metres. The width follows from the image."},
@@ -36,6 +36,7 @@ static const Prop THING_PROPS[] = {
     {"flash_ticks", PROP_WHOLE, T(flash_ticks), 0, 3600, 1, {0}, NULL, "picture", "Ticks the flash still lasts. It counts down by itself."},
     {"glow", PROP_NUMBER, T(glow), 0, 20, 0.1f, {0}, NULL, "picture", "Light of its own, whatever the lamps do. Above 1 it blooms."},
     {"shadow", PROP_YES_NO, T(shadow), 0, 1, 1, {1}, NULL, "picture", "Throws a shadow in the sun."},
+    {"fade_ticks", PROP_WHOLE, T(fade_ticks), 0, 3600, 1, {0}, NULL, "picture", "Set to 8, it becomes see-through with all that hangs on it, and is removed 8 ticks later. Until then nothing hits or touches it, but its on_tick goes on. Back to 0: it is whole again."},
 
     {"clip", PROP_ASSET, T(clip), 0, 0, 0, {0}, "clips", "animation", "The animation of the model that plays. A new one starts at 0 and blends in."},
     {"clip_time", PROP_NUMBER, T(clip_time), 0, 1e6f, 0.05f, {0}, NULL, "animation", "Seconds since the animation began. Set it to 0 to start again."},
@@ -45,7 +46,7 @@ static const Prop THING_PROPS[] = {
     {"clip_blend", PROP_NUMBER, T(clip_blend), 0, 2, 0.05f, {0.15}, NULL, "animation", "Seconds it takes to go over from one animation to the next."},
     {"joint", PROP_ASSET, T(joint), 0, 0, 0, {0}, "joints", "animation", "The joint of the parent's model that holds it, like a sword in a hand. Only the picture follows it."},
 
-    {"shape", PROP_CHOICE, T(shape), 0, 2, 1, {SHAPE_CIRCLE}, "none|circle|box", "body", "Its shape on the ground. With none, nothing can touch it."},
+    {"shape", PROP_CHOICE, T(shape), 0, 2, 1, {SHAPE_CIRCLE}, "none|circle|box", "body", "Its shape on the ground. With none, nothing can touch it. Every thing has a circle of half a metre until it says something else."},
     {"radius", PROP_NUMBER, T(radius), 0, 100, 0.05f, {0.5}, NULL, "body", "Of the circle, in metres."},
     {"size", PROP_THREE, T(size), 0, 200, 0.25f, {1, 1, 1}, NULL, "body", "Of the box in metres: width, height, depth. The height is only for looking at."},
     {"solid", PROP_YES_NO, T(solid), 0, 1, 1, {0}, NULL, "body", "Other solid things cannot walk through it."},
@@ -61,11 +62,19 @@ static const Prop THING_PROPS[] = {
     {"drag", PROP_NUMBER, T(drag), 0, 100, 0.5f, {0}, NULL, "movement", "How quickly the velocity dies out: with 5, half of it is gone after 0.14 seconds. 0: never."},
     {"bounce", PROP_NUMBER, T(bounce), 0, 1, 0.1f, {0}, NULL, "movement", "How much of the velocity comes back from a wall. 0 slides along it."},
 
-    {"lamp", PROP_COLOR, T(lamp), 0, 0, 0, {0xFFC58FFFu}, NULL, "lamp", "The colour of its light."},
+    {"lamp", PROP_COLOR, T(lamp), 0, 0, 0, {0xFFC58FFFu}, NULL, "lamp", "The colour of its light. 32 lamps shine in a picture at most: those whose light ends nearest to where the camera looks."},
     {"lamp_range", PROP_NUMBER, T(lamp_range), 0, 100, 0.5f, {0}, NULL, "lamp", "How far its light reaches in metres. 0: no lamp."},
     {"lamp_power", PROP_NUMBER, T(lamp_power), 0, 100, 0.1f, {1}, NULL, "lamp", "How bright it is."},
     {"lamp_height", PROP_NUMBER, T(lamp_height), -100, 100, 0.1f, {1}, NULL, "lamp", "Metres above the thing's own place."},
     {"lamp_flicker", PROP_NUMBER, T(lamp_flicker), 0, 1, 0.1f, {0}, NULL, "lamp", "0 is a calm light, 1 a torch in the wind. Only the picture changes."},
+
+    {"mark", PROP_CHOICE, T(mark), 0, 5, 1, {SIGN_NONE}, "|disc|ring|arc|line|spot", "mark", "A sign that lies flat where the thing is and turns with it: a warning, the swing of a sword. A line goes forward from the thing, a spot is soft."},
+    {"mark_radius", PROP_NUMBER, T(mark_radius), 0, 200, 0.1f, {1}, NULL, "mark", "How far it reaches in metres; of a line, how long it is. The scale of the thing does not change it."},
+    {"mark_width", PROP_NUMBER, T(mark_width), 0, 100, 0.01f, {0.1}, NULL, "mark", "Metres that the bright edge of a disc, a ring or an arc is wide; of a line, how wide all of it is."},
+    {"mark_open", PROP_NUMBER, T(mark_open), 0, 360, 15, {90}, NULL, "mark", "Degrees that an arc is wide, half of them on each side of where the thing looks."},
+    {"mark_fill", PROP_NUMBER, T(mark_fill), 0, 1, 0.1f, {1}, NULL, "mark", "How much of it is full, from the middle outwards. Let it grow from 0 to 1, and one sees when the blow comes."},
+    {"mark_color", PROP_COLOR, T(mark_color), 0, 0, 0, {WHITE}, NULL, "mark", "The colour of its mark. The last two digits say how strong it is."},
+    {"mark_glow", PROP_NUMBER, T(mark_glow), 0, 20, 0.1f, {0}, NULL, "mark", "Light of its own, on top of its colour. Above 1 it blooms."},
 };
 
 static const Prop SCENE_PROPS[] = {
@@ -176,6 +185,11 @@ static const char *choice_name(const char *choices, uint32_t n, uint32_t *bytes)
     return choices;
 }
 
+static bool not_a_choice(const Prop *p, char why[WORLD_WHY]) {
+    const bool empty = p->from[0] == '|';                          // the first name may be the empty one
+    return refuse(why, p->name, empty ? " must be empty or one of " : " must be one of ", p->from + empty, NULL);
+}
+
 bool prop_check(const Prop *p, PropValue *v, char why[WORLD_WHY]) {
     if (is_text(p)) {
         while (v->bytes && blank(v->text[0])) v->text++, v->bytes--;
@@ -191,7 +205,7 @@ bool prop_check(const Prop *p, PropValue *v, char why[WORLD_WHY]) {
     }
     if (p->kind == PROP_CHOICE && v->text) {
         int32_t n = choice_find(p->from, v->text, v->bytes);
-        if (n < 0) return refuse(why, p->name, " must be one of ", p->from, NULL);
+        if (n < 0) return not_a_choice(p, why);
         v->n[0] = n;
     }
     double low = p->low, high = p->high;
@@ -199,7 +213,7 @@ bool prop_check(const Prop *p, PropValue *v, char why[WORLD_WHY]) {
     for (uint32_t i = 0; i < numbers_in(p); i++) {
         if (!(v->n[i] >= low && v->n[i] <= high)) {              // also not a number
             if (p->kind == PROP_COLOR) return refuse(why, p->name, " must be a colour, 0xRRGGBBAA", NULL);
-            if (p->kind == PROP_CHOICE) return refuse(why, p->name, " must be one of ", p->from, NULL);
+            if (p->kind == PROP_CHOICE) return not_a_choice(p, why);
             char from[32], to[32];
             text_put_number(from, sizeof from, p->low);
             text_put_number(to, sizeof to, p->high);

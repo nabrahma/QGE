@@ -31,6 +31,7 @@ enum {
 // ---- a thing ----
 enum { SPRITE_STANDS, SPRITE_LIES };                  // Thing.sprite_way
 enum { SHAPE_NONE, SHAPE_CIRCLE, SHAPE_BOX };         // Thing.shape
+enum { SIGN_NONE, SIGN_DISC, SIGN_RING, SIGN_ARC, SIGN_LINE, SIGN_SPOT };              // Thing.mark, in the order of MarkKind3D
 
 typedef struct {
     // what it is
@@ -52,14 +53,19 @@ typedef struct {
     // its lamp
     uint32_t lamp;
     float    lamp_range, lamp_power, lamp_height, lamp_flicker;
+    // its mark on the ground, and its end
+    uint32_t mark_color;
+    float    mark_radius, mark_width, mark_open, mark_fill, mark_glow;
+    int32_t  fade_ticks;
     // yes or no
     bool     hidden, flip, shadow, clip_loop, solid, sensor, fixed, low, flies, ghost;
-    uint8_t  sprite_way, shape;
+    uint8_t  sprite_way, shape, mark;
 
     // Kept by the world, not in the table. While clip_left > 0 the picture is a mix of `clip_was`, which stands still at
     // clip_was_time, and `clip`: the share of the old one is clip_left / clip_blend.
     char     clip_was[THING_NAME];
     float    clip_was_time, clip_left;
+    int32_t  fade_from;                   // what fade_ticks was when somebody set it; 0 = it does not fade. See world_faded
     uint64_t given;                       // bit n: property n was set for this thing, and does not come from its kind
 } Thing;
 
@@ -109,10 +115,12 @@ enum {
     BODY_LOW = 32, BODY_FLIES = 64, BODY_GHOST = 128, BODY_HIDDEN = 256,
     BODY_ROOTED = 512,                    // it or its topmost parent is fixed
     BODY_NEW = 1024,                      // added in this step: it did not come from anywhere
+    BODY_FADES = 2048,                    // it or something it hangs on is on its way out: it has no shape any more, whatever it says
 };
 typedef struct {
     float    at[3], turn, scale[3], was[3], was_turn;    // was: at the start of this step
     float    sine, cosine, half_x, half_z, radius, reach;   // reach: of a circle around all of the shape
+    float    shown, was_shown;            // 1 = whole, 0 = nothing is left of it. Only for the picture, with that of its parents
     uint32_t root, kind, flags;           // root: id of the topmost parent; kind: hash_name
     int32_t  team;
     uint64_t wall;                        // hash of the shape while it is a wall, or 0
@@ -163,6 +171,9 @@ void         world_init(World *w);                               // an empty roo
 uint32_t     world_add(World *w);                                // the id of a new thing with defaults, or 0 when the room is full
 bool         world_remove(World *w, uint32_t id);                // with everything that hangs on it
 uint32_t     world_next(const World *w, uint32_t id);            // the next higher id in the room, 0 = no more
+// The next higher id of a thing that has faded, 0 = no more. world_tick counts fade_ticks down and removes nobody: whoever steps the
+// world does it after every tick, because rules may want to hear of it.
+uint32_t     world_faded(const World *w, uint32_t id);
 uint32_t     world_index(const World *w, uint32_t id);           // its place in `things` and `bodies`, or NO_THING. Good until add, remove or load
 const Thing *world_thing(const World *w, uint32_t id);           // or NULL. Good for as long as the index
 
@@ -196,7 +207,7 @@ size_t scene_write(const World *w, char *out, size_t cap);                      
 
 // ---- a step ----
 bool world_begin(World *w);
-// Speeds, sliding along walls, pushing apart, touches, clip clocks, the camera. A solid thing that is not fixed moves as a
+// Speeds, sliding along walls, pushing apart, touches, clocks, the camera. A solid thing that is not fixed moves as a
 // circle; a box as the largest circle inside it. Fixed things move first. They follow their velocity through everything, and
 // solid ones take along whoever is in their way, however fast they are, also when a script moved them with `at`. Who has no
 // room left between two walls is let through. A wall that turns only pushes out whom it covers in the end.
@@ -242,7 +253,7 @@ void world_flash(World *w, uint32_t color, int32_t ticks);       // over the who
 
 // ---- for drawing ----
 // alpha: the way from the last step to the next one, 0 to 1. 1 is exactly where things are, for the editor.
-typedef struct { float at[3], turn, pitch, roll, scale[3]; bool hidden; } Place;
+typedef struct { float at[3], turn, pitch, roll, scale[3], shown; bool hidden; } Place;      // shown: how much of it a fading thing still has, 1 = all
 typedef struct {
     float    at[3], right, up;            // look at this point, then move the picture by right and up metres (shake)
     float    distance, pitch, turn, angle;   // angle: height of the picture in degrees. pitch: 90 looks straight down

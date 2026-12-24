@@ -37,6 +37,7 @@ static void random_room(Pcg32 *r) {
         if (pcg32_below(r, 2)) set(id, "fixed", "yes");
         if (pcg32_below(r, 4) == 0) set(id, "low", "yes");
         if (i > 3 && pcg32_below(r, 5) == 0) set3(id, "parent", (float)(1 + pcg32_below(r, 3)), 0, 0);
+        if (pcg32_below(r, 8) == 0) set3(id, "fade_ticks", (float)(1 + pcg32_below(r, 9)), 0, 0);
     }
     uint32_t n = 0;
     for (uint32_t i = 0; i < THINGS; i++) {
@@ -68,9 +69,14 @@ static uint32_t root_of(uint32_t i) {
     return i;
 }
 
+static bool fades(uint32_t i) {                                    // nothing finds it any more, and it is no wall
+    while (!w.things[i].fade_ticks && w.things[i].parent) i = w.things[i].parent - 1;
+    return w.things[i].fade_ticks > 0;
+}
+
 static bool allowed(const Ask *a, uint32_t i) {
     const Thing *t = &w.things[i], *root = &w.things[root_of(i)];
-    const bool solid = t->solid && t->shape != SHAPE_NONE, wall = solid && root->fixed;
+    const bool solid = t->solid && t->shape != SHAPE_NONE && !fades(i), wall = solid && root->fixed;
     if (a->kind && strcmp(a->kind, t->kind) != 0) return false;
     if (a->not_team && t->team == a->not_team) return false;
     if (a->except && root_of(i) == root_of(a->except - 1)) return false;
@@ -118,7 +124,7 @@ TEST(world_ask_circle_and_arc) {
                 for (uint32_t p = first_point[i]; p < first_point[i + 1]; p++) most = fmaxf(most, inside_slice(points[p].x - x, points[p].z - z, radius, turn, width));
                 const bool is = has(ids, count, i + 1);
                 asked++;
-                if (!allowed(&ask, i) || most < -1e8f) { CHECK(!is); continue; }
+                if (!allowed(&ask, i) || fades(i) || most < -1e8f) { CHECK(!is); continue; }
                 if (fabsf(most) < NEARLY) { unsure++; continue; }
                 CHECK(is == (most > 0));
                 found += is;
@@ -148,7 +154,7 @@ TEST(world_ask_ray) {
             float sure = 1e9f, maybe = 1e9f;
             bool inside = false;
             for (uint32_t i = 0; i < THINGS; i++) {
-                if (!allowed(&ask, i)) continue;
+                if (!allowed(&ask, i) || fades(i)) continue;
                 for (uint32_t p = first_point[i]; p < first_point[i + 1]; p++) {
                     const float px = points[p].x - x, pz = points[p].z - z, along = px * dx + pz * dz, side = fabsf(px * dz - pz * dx);
                     if (hypotf(px, pz) < radius + NEARLY) inside = true;
@@ -169,7 +175,7 @@ TEST(world_ask_ray) {
             unsure += maybe < 1e8f && sure > 1e8f;
             if (!is) { CHECK(hit.id == 0); continue; }
             hits++;
-            CHECK(allowed(&ask, hit.id - 1) && fabsf(hypotf(hit.x - x, hit.z - z) - hit.distance) < 1e-4f && hit.nx * dx + hit.nz * dz < 0);
+            CHECK(allowed(&ask, hit.id - 1) && !fades(hit.id - 1) && fabsf(hypotf(hit.x - x, hit.z - z) - hit.distance) < 1e-4f && hit.nx * dx + hit.nz * dz < 0);
             float nx, nz;
             CHECK(fabsf(body_gap(&w.bodies[hit.id - 1], hit.x, hit.z, &nx, &nz) - radius) < 1e-4f);
         }
@@ -200,7 +206,7 @@ TEST(world_ask_nearest_and_all) {
                 CHECK(all < count && ids[all] == i + 1);
                 all++;
                 const float away = hypotf(w.bodies[i].at[0] - x, w.bodies[i].at[2] - z);
-                if (away < least) least = away, best = i + 1;
+                if (away < least && !fades(i)) least = away, best = i + 1;
             }
             CHECK_EQ(all, count);
             CHECK_EQ(world_nearest(&w, x, z, within, &ask), best);

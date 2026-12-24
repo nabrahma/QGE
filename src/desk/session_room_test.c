@@ -269,17 +269,30 @@ TEST(session_room_sounds_have_a_place) {
     const InputFrame in = {0};
     AudioPlay p[SOUND_QUEUE];
     CHECK(session_set_scene(s, "one", LEFT_AND_RIGHT, strlen(LEFT_AND_RIGHT)));
-    CHECK(one_script(s, GAME("", "for i, x in ipairs { 0, 4, -4, 100, 400 } do qge.play('s' .. i, { x = x, z = 0, volume = 0.5, pitch = 0.75, vary = 0.2 }) end qge.play('s6', { x = 0, z = 12 }) qge.play('s7')")) && session_start(s, 1) && rules.step(s, &in));
-    CHECK_EQ(session_take_plays(s, p, SOUND_QUEUE), 7);
+    CHECK(one_script(s, GAME("", "for i, x in ipairs { 0, 4, -4, 70, 400 } do qge.play('s' .. i, { x = x, z = 0, volume = 0.5, pitch = 0.75, vary = 0.2 }) end qge.play('s6', { x = 0, z = 12 }) qge.play('s7')")) && session_start(s, 1) && rules.step(s, &in));
+    CHECK_EQ(session_take_plays(s, p, SOUND_QUEUE), 6);            // the fifth is 400 metres away
     CHECK(p[0].name == hash_name("s1") && p[0].side == 0 && p[0].volume == 0.5f && p[0].pitch == 0.75f && p[0].vary == 0.2f);
     CHECK(p[1].side > 0.3f && p[1].side < 0.6f && p[2].side == -p[1].side && p[1].volume < 0.5f && p[1].volume > 0.4f && p[2].volume == p[1].volume);
-    CHECK(p[3].side == 0.8f && p[3].volume < 0.02f && p[4].volume == 0);
-    CHECK(p[5].side == 0 && p[5].volume == 0.5f && p[6].side == 0 && p[6].volume == 1);
+    CHECK(p[3].side == 0.8f && p[3].volume < 0.02f && p[3].volume > 0);
+    CHECK(p[4].side == 0 && p[4].volume == 0.5f && p[5].side == 0 && p[5].volume == 1);
     CHECK_EQ(session_take_plays(s, p, SOUND_QUEUE), 0);
 
     // The camera is turned by a quarter: what was in front of it is at its side now.
     CHECK(one_script(s, GAME("", "qge.room().camera_turn = 90 qge.play('a', { x = 0, z = -4 }) qge.play('b', { x = 4, z = 0 })")) && rules.step(s, &in));
     CHECK(session_take_plays(s, p, SOUND_QUEUE) == 2 && p[0].side > 0.3f && p[1].side < 1e-4f && p[1].side > -1e-4f);
+
+    // Twice in one tick is heard once: the one that is louder where the camera is, and with its side, whichever came first.
+    static const char *const ORDERS[] = {"qge.play('a', { x = 0, z = 0, volume = 0.9 }) qge.play('a', { x = 60, z = 0 })", "qge.play('a', { x = 60, z = 0 }) qge.play('a', { x = 0, z = 0, volume = 0.9 })"};
+    for (int i = 0; i < 2; i++) {
+        CHECK(session_start(s, 1) && one_script(s, GAME("", "")));
+        char code[1024];
+        snprintf(code, sizeof code, "local imp = { hp = 3 } local g = { scene = 'one', kinds = { imp = imp } } function g.new_state() return { n = 0 } end function g.on_tick(state, input) %s end return g", ORDERS[i]);
+        CHECK(one_script(s, code) && rules.step(s, &in));
+        CHECK(session_take_plays(s, p, SOUND_QUEUE) == 1 && p[0].volume == 0.9f && p[0].side == 0);
+    }
+    // One that nobody can hear takes no place from one that somebody can.
+    CHECK(one_script(s, GAME("", "for i = 1, 99 do qge.play('n' .. i, { x = 500, z = 0 }) end qge.play('a')")) && rules.step(s, &in));
+    CHECK(session_take_plays(s, p, SOUND_QUEUE) == 1 && p[0].name == hash_name("a"));
 
     // Twice in one tick is heard once, as the louder one. In the next tick it is heard again. More than fit are not heard.
     CHECK(one_script(s, GAME("", "qge.play('a', { volume = 0.5 }) qge.play('a', { volume = 0.75, pitch = 2 }) qge.play('b') qge.play('a')  qge.play('a', { volume = 0.1 }) if state.many then for i = 1, 99 do qge.play('n' .. i) end end state.many = true")));
@@ -297,6 +310,24 @@ TEST(session_room_sounds_have_a_place) {
     uint32_t fade;
     CHECK(!rules.step(s, &in) && sim_hash(&rules) == before && strcmp(session_music(s, &volume, &fade), "a") == 0 && volume == 0.5f);
     CHECK(session_take_plays(s, p, SOUND_QUEUE) == 1 && p[0].name == hash_name("a"));
+    free_session(s);
+}
+
+// A door that is heard in the tick in which it leads to the next room is heard where it was.
+TEST(session_room_sounds_before_the_next_room) {
+    static const char HERE[] = "qge scene 1\n[scene]\ncamera_follow = hero\n[thing]\nid = 1\nkind = hero\n",
+                      THERE[] = "qge scene 1\n[scene]\ncamera_follow = hero\n[thing]\nid = 1\nkind = hero\nat = 60 0 60\n";
+    Session *s = new_session();
+    SimRules rules = session_rules(s);
+    const InputFrame in = {0};
+    AudioPlay p[SOUND_QUEUE];
+    CHECK(session_set_scene(s, "one", HERE, strlen(HERE)) && session_set_scene(s, "two", THERE, strlen(THERE)));
+    CHECK(one_script(s, "local hero = {} local g = { scene = 'one', kinds = { hero = hero } } function g.new_state() return { n = 0 } end "
+                        "function hero.on_tick(me, state) state.n = state.n + 1 qge.play('step', { x = me.x, z = me.z }) if state.n == 3 then qge.load_scene('two') end end return g") && session_start(s, 1));
+    for (int i = 1; i <= 5; i++) {
+        CHECK(rules.step(s, &in) && session_take_plays(s, p, SOUND_QUEUE) == 1 && p[0].volume == 1 && p[0].side == 0);
+        CHECK((world_next(session_world(s), 0) && world_thing(session_world(s), 1)->at[0] == 60) == (i >= 3));
+    }
     free_session(s);
 }
 
@@ -347,6 +378,52 @@ TEST(session_room_sparks_end_with_the_room) {
     }
     free_session(s);
     free(memory);
+}
+
+// Things fade at every moment of the game, with signs, in freezes, and one of them is made whole. One session goes straight on. The
+// other plays three ticks ahead from everywhere and is put back, as F9 does it, or goes over into a new session. Then a replay.
+TEST(session_room_fades_the_same) {
+    static const char SCENE[] = "qge scene 1\n[thing]\nid = 1\nkind = imp\nat = 1 0 2\nmark = ring\n[thing]\nid = 2\nparent = 1\nmark = disc\n";
+    static const char CODE[] = GAME("function imp.on_tick(me, state) me.turn = me.turn + 7 me.mark_fill = 1 - me.fade_ticks / 24 if me.fade_ticks == 3 and me.id % 4 == 1 then me.fade_ticks = 0 me.saved = true end end "
+                                    "function imp.on_remove(me, state) state.n = state.n * 31 % 1000003 + me.id end",
+                                    "state.t = (state.t or 0) + 1 local mine = qge.things('imp') "
+                                    "if state.t % 3 == 0 then qge.spawn('imp', qge.random(9), 1, { mark = 'arc', fade_ticks = 5 + qge.random(20) }) end "
+                                    "if state.t % 5 == 0 then qge.spawn('', 3, qge.random(9), { mark = 'line', mark_color = 0xFF2010C0, fade_ticks = qge.random(9), parent = mine[1] }) end "
+                                    "if state.t % 37 == 0 then qge.freeze(4) end if state.t % 50 == 0 and mine[1] then mine[1].fade_ticks = 6 end");
+    Session *s = new_session(), *other = new_session(), *spare = new_session();
+    SimRules straight = session_rules(s), broken = session_rules(other), third = session_rules(spare);
+    Session *const all[] = {s, other, spare};
+    for (int i = 0; i < 3; i++) CHECK(session_set_scene(all[i], "one", SCENE, strlen(SCENE)) && one_script(all[i], CODE) && session_start(all[i], 9) && good(all[i]));
+    uint8_t *file = malloc(REPLAY_CAP);
+    ReplayWriter w;
+    replay_begin(&w, file, REPLAY_CAP);
+    CHECK(replay_segment(&w, &straight, 9));
+    uint32_t fading = 0, whole = 0;
+    for (uint32_t t = 0; t < 600; t++) {
+        const InputFrame in = {.cursor_x = (int16_t)(t * 7 % 1920 * 16)};
+        const size_t bytes = broken.save(other, save, sizeof save);
+        CHECK(bytes > 0);
+        for (int ahead = 0; ahead < 3; ahead++) CHECK((broken.step(other, &in) & good(other)));
+        if (t % 7 == 0) {
+            CHECK(third.load(spare, save, bytes) && one_script(spare, CODE));
+            Session *was = other;
+            other = spare, spare = was;
+            broken = session_rules(other), third = session_rules(spare);
+        } else CHECK(broken.load(other, save, bytes));
+        CHECK(straight.step(s, &in) && good(s) && broken.step(other, &in) && good(other) && replay_tick(&w, &straight, &in));
+        if (sim_hash(&straight) != sim_hash(&broken)) { printf("  tick %u\n", t); CHECK(!"the same game"); break; }
+        const World *room = session_world(s);
+        for (uint32_t i = 0; i < room->count; i++) fading += room->things[i].fade_ticks > 0, whole += !room->things[i].fade_ticks && room->things[i].kind[0];
+    }
+    printf("  %u things on average, %u of them fading\n", (fading + whole) / 600, fading / 600);
+    CHECK(fading > 600 && whole > 600 && session_world(s)->count < 100);
+    const size_t bytes = replay_end(&w, &straight);
+    const ReplayResult r = replay_verify(file, bytes, &third);
+    if (!r.ok) printf("  %s\n", r.message);
+    CHECK(r.ok && r.ticks == 600);
+    test_digest("session_room_fades", sim_hash(&straight));
+    free(file);
+    free_session(s), free_session(other), free_session(spare);
 }
 
 TEST(session_room_starts) {

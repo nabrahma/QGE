@@ -80,19 +80,6 @@ static void light_reference(const Look3D *k, const Lamp3D *lamps, uint32_t lamp_
     }
 }
 
-// Light to the bytes of the screen, before the noise: Khronos PBR Neutral, then sRGB.
-static void screen_reference(const float light[3], float exposure, float out[3]) {
-    float c[3] = {light[0] * exposure, light[1] * exposure, light[2] * exposure};
-    const float low = min3f(c[0], min3f(c[1], c[2])), away = low < 0.08f ? low - 6.25f * low * low : 0.04f;
-    for (int i = 0; i < 3; i++) c[i] -= away;
-    const float peak = max3f(c[0], max3f(c[1], c[2])), start = 0.76f;
-    if (peak >= start) {
-        const float d = 1 - start, pressed = 1 - d * d / (peak + d - start), g = 1 - 1 / (0.15f * (peak - pressed) + 1);
-        for (int i = 0; i < 3; i++) c[i] = c[i] * pressed / peak * (1 - g) + pressed * g;
-    }
-    for (int i = 0; i < 3; i++) out[i] = 255 * (c[i] <= 0.0031308f ? 12.92f * c[i] : 1.055f * powf(c[i], 1 / 2.4f) - 0.055f);
-}
-
 static float worst_channel(const uint8_t *got, const float want[3]) {
     float worst = 0;
     for (int i = 0; i < 3; i++) worst = max3f(worst, fabsf((float)got[i] - want[i]));

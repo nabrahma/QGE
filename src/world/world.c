@@ -37,6 +37,12 @@ uint32_t world_next(const World *w, uint32_t id) {
     return low < w->count ? w->ids[low] : 0;
 }
 
+uint32_t world_faded(const World *w, uint32_t id) {
+    for (uint32_t i = 0; i < w->count; i++)
+        if (w->bodies[i].flags & BODY_FADES && w->ids[i] > id && w->things[i].fade_from && !w->things[i].fade_ticks) return w->ids[i];
+    return 0;
+}
+
 // ---- bodies ----
 float world_turn_to(float dx, float dz) { return eng_atan2f(dx, dz) * 57.29577951f; }
 
@@ -68,6 +74,13 @@ const char *parents_wrong(const World *w, uint32_t index) {
     return NULL;
 }
 
+// How much is left of a thing that fades. The picture goes from what it was to what it is, so the last tick in which the thing is
+// there has to end with nothing, or it would go out with a jump.
+static float shown(const Thing *t) {
+    if (t->fade_from < 2) return 1;                                // it does not fade, or it is gone at once
+    return t->fade_ticks > 1 ? (float)(t->fade_ticks - 1) / (float)(t->fade_from - 1) : 0;
+}
+
 // Scales multiply and places add up over 16 parents, so both are kept where floats still count in millimetres.
 static void place_of(const World *w, uint32_t index, Body *b) {
     const Thing *t = &w->things[index];
@@ -77,7 +90,8 @@ static void place_of(const World *w, uint32_t index, Body *b) {
         memcpy(b->scale, t->scale, sizeof b->scale);
         b->turn = t->turn;
         b->root = t->id;
-        b->flags = (b->flags & BODY_NEW) | (t->fixed ? BODY_ROOTED : 0) | (t->hidden ? BODY_HIDDEN : 0);
+        b->shown = shown(t);
+        b->flags = (b->flags & BODY_NEW) | (t->fixed ? BODY_ROOTED : 0) | (t->hidden ? BODY_HIDDEN : 0) | (t->fade_from ? BODY_FADES : 0);
         return;
     }
     place_of(w, up, b);                                            // 16 deep at most, see parents_wrong
@@ -88,7 +102,8 @@ static void place_of(const World *w, uint32_t index, Body *b) {
     b->at[2] = clampf(b->at[2] + z * c - x * s, -4 * WORLD_FAR, 4 * WORLD_FAR);
     b->turn += t->turn;
     for (int i = 0; i < 3; i++) b->scale[i] = clampf(b->scale[i] * t->scale[i], 0.0001f, 1000);
-    b->flags |= BODY_STILL | (t->hidden ? BODY_HIDDEN : 0);
+    b->shown *= shown(t);
+    b->flags |= BODY_STILL | (t->hidden ? BODY_HIDDEN : 0) | (t->fade_from ? BODY_FADES : 0);
 }
 
 static uint64_t wall_hash(uint32_t id, const Body *b) {
@@ -133,16 +148,17 @@ static void wall_changed(World *w, uint32_t index) {
 static void stand_still(Body *b) {                               // it came here without a way
     memcpy(b->was, b->at, sizeof b->was);
     b->was_turn = b->turn;
+    b->was_shown = b->shown;
 }
 
 static void refresh_one(World *w, uint32_t index) {
     const Thing *t = &w->things[index];
     Body *b = &w->bodies[index];
     place_of(w, index, b);
-    const bool solid = t->solid && t->shape != SHAPE_NONE;
-    if (t->shape != SHAPE_NONE) b->flags |= BODY_SHAPE;
+    const bool there = t->shape != SHAPE_NONE && !(b->flags & BODY_FADES), solid = t->solid && there;
+    if (there) b->flags |= BODY_SHAPE;
     if (solid) b->flags |= BODY_SOLID;
-    else if (t->sensor && t->shape != SHAPE_NONE) b->flags |= BODY_SENSOR;
+    else if (t->sensor && there) b->flags |= BODY_SENSOR;
     if (t->fixed) b->flags |= BODY_STILL;
     if (solid && b->flags & BODY_ROOTED) b->flags |= BODY_WALL | (t->low ? BODY_LOW : 0);
     if (t->flies) b->flags |= BODY_FLIES;
@@ -188,6 +204,10 @@ void refresh_all(World *w) {
 void body_moved(World *w, uint32_t index) {
     memcpy(w->bodies[index].at, w->things[index].at, sizeof w->bodies[index].at);
     if (w->bodies[index].wall) wall_changed(w, index);
+}
+
+void body_faded(World *w, uint32_t index) {
+    if (!w->things[index].parent) w->bodies[index].shown = shown(&w->things[index]);
 }
 
 // ---- adding and removing ----
@@ -308,13 +328,14 @@ static bool set(World *w, uint32_t id, uint32_t prop, const PropValue *value, bo
         t->clip_time = 0;
         if (t->clip_left == 0) memset(t->clip_was, 0, sizeof t->clip_was), t->clip_was_time = 0;
     }
+    if (p->at == offsetof(Thing, fade_ticks)) t->fade_from = (int32_t)v.n[0];
     prop_store(p, t, &v);
     *given |= (uint64_t)!from_kind << prop;
 
     // Only what the body is made of. A tint or a clip changes often and touches nothing on the ground.
     static const uint16_t BODY_PROPS[] = {offsetof(Thing, kind), offsetof(Thing, parent), offsetof(Thing, at), offsetof(Thing, turn),
         offsetof(Thing, scale), offsetof(Thing, hidden), offsetof(Thing, shape), offsetof(Thing, radius), offsetof(Thing, size), offsetof(Thing, solid),
-        offsetof(Thing, sensor), offsetof(Thing, fixed), offsetof(Thing, low), offsetof(Thing, flies), offsetof(Thing, ghost), offsetof(Thing, team)};
+        offsetof(Thing, sensor), offsetof(Thing, fixed), offsetof(Thing, low), offsetof(Thing, flies), offsetof(Thing, ghost), offsetof(Thing, team), offsetof(Thing, fade_ticks)};
     for (uint32_t i = 0; i < sizeof BODY_PROPS / sizeof *BODY_PROPS; i++)
         if (BODY_PROPS[i] == p->at) { refresh(w, index); break; }
     if (p->at != offsetof(Thing, at) && p->at != offsetof(Thing, parent)) return true;
@@ -535,7 +556,7 @@ Place world_place(const World *w, uint32_t index, float alpha) {
     float by = b->turn - b->was_turn;
     by -= 360 * (float)(int32_t)(by / 360);                        // the short way round
     by = by > 180 ? by - 360 : by < -180 ? by + 360 : by;
-    Place p = {.turn = alpha >= 1 ? b->turn : b->was_turn + by * alpha, .pitch = t->pitch, .roll = t->roll, .hidden = b->flags & BODY_HIDDEN};
+    Place p = {.turn = alpha >= 1 ? b->turn : b->was_turn + by * alpha, .pitch = t->pitch, .roll = t->roll, .shown = mix(b->was_shown, b->shown, alpha), .hidden = b->flags & BODY_HIDDEN};
     for (int i = 0; i < 3; i++) {
         p.at[i] = mix(b->was[i], b->at[i], alpha);
         p.scale[i] = b->scale[i];

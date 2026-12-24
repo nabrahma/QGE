@@ -10,12 +10,12 @@ function Door.on_tick(me, state)
   if #qge.things("imp") > 0 then return end
   if me.solid then
     me.solid, me.lamp_range = false, 8
-    me.light = qge.spawn("part", me.x, me.z + 2.9, { model = "box", scale = { 1.6, 0.03, 5 }, tint = "#60ffb028" })
+    me.light = qge.spawn("", me.x, me.z + 0.4, { mark = "line", mark_radius = 5, mark_width = 1.6, mark_color = 0x60FFB050 })
     qge.play "ring"
   end
   me.y = math.max(-me.sy - 0.1, me.y - me.sinking / 60)
   me.lamp_height = 1 - me.y                                -- counted from the door, so the light stays in the passage
-  me.light.glow = 0.4 + 0.3 * qge.sin(state.ticks * 4)     -- it breathes, once in 90 ticks
+  me.light.mark_glow = 0.4 + 0.3 * qge.sin(state.ticks * 4)     -- it breathes, once in 90 ticks
   if state.over or qge.find("Hero"):distance(me) > 0.9 then return end
   if me.leads_to then
     state.room = me.leads_to

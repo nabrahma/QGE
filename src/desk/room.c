@@ -6,6 +6,7 @@
 
 #define DEGREE 0.0174532925f
 #define TICK_SECONDS (1.0f / SIM_HZ)
+#define LINE_EDGE 0.06f                             // metres: the bright edge of a mark that is a line
 
 // ---- places ----
 static Place3D placed(const float at[3], float turn, float pitch, float roll, const float scale[3]) {
@@ -84,13 +85,16 @@ static uint32_t flash_of(const Thing *t) {
     return strength << 24 | (solid(t->flash) & 0xFFFFFF);
 }
 
-static void add_model(List3D *l, RoomArt *art, const Thing *t, const Place3D *place, uint32_t flags) {
+// `left` in all of these: how much of a fading thing is still there, 1 = all of it.
+static float see_through(const Thing *t, float left) { return 1 - (float)(t->tint & 255) / 255 * left; }
+
+static void add_model(List3D *l, RoomArt *art, const Thing *t, const Place3D *place, float left, uint32_t flags) {
     Pose3D pose;
-    Model3D m = {.model = model_of(art, t), .place = *place, .tint = solid(t->tint), .fade = 1 - (float)(t->tint & 255) / 255, .glow = t->glow,
+    Model3D m = {.model = model_of(art, t), .place = *place, .tint = solid(t->tint), .fade = see_through(t, left), .glow = t->glow,
                  .flash = flash_of(t), .flags = flags, .id = t->id};
     if (!m.model) {
         if (art) art_missing(art, "model", t->model, "");
-        m.model = MODEL_BOX, m.tint = ART_MISSING_COLOR, m.flags |= UNLIT_3D, m.fade = m.glow = 0;
+        m.model = MODEL_BOX, m.tint = ART_MISSING_COLOR, m.flags |= UNLIT_3D, m.fade = 1 - left, m.glow = 0;
     } else if (m.model > MODEL_SHAPES && pose_of(art, t, m.model, &pose)) {
         m.pose = &pose;
     }
@@ -106,7 +110,7 @@ static void add_sprite(List3D *l, RoomArt *art, const Thing *t, const Place *p, 
     if (!f || !f->handle) {
         if (art) art_missing(art, "image", t->sprite, "");
         const float size = t->sprite_height, scale[3] = {p->scale[0] * size * 0.5f, p->scale[1] * (lies ? 0.05f : size), p->scale[2] * size * 0.5f};
-        add3d_model(l, &(Model3D){.model = MODEL_BOX, .place = placed(at, p->turn, 0, 0, scale), .tint = ART_MISSING_COLOR, .flags = UNLIT_3D | NO_SHADOW_3D, .id = t->id});
+        add3d_model(l, &(Model3D){.model = MODEL_BOX, .place = placed(at, p->turn, 0, 0, scale), .tint = ART_MISSING_COLOR, .fade = 1 - p->shown, .flags = UNLIT_3D | NO_SHADOW_3D, .id = t->id});
         return;
     }
     // A sheet that says in its name how it is cut needs no columns and rows in the scene.
@@ -119,10 +123,23 @@ static void add_sprite(List3D *l, RoomArt *art, const Thing *t, const Place *p, 
     }
     const float aspect = (float)f->w * (float)t->rows / ((float)f->h * (float)t->columns);
     Sprite3D s = {.image = f->handle, .at = {at[0], at[1], at[2]}, .width = t->sprite_height * aspect * p->scale[0], .height = t->sprite_height * p->scale[lies ? 2 : 1],
-                  .turn = (lies ? p->turn : p->roll) * DEGREE, .tint = solid(t->tint), .fade = 1 - (float)(t->tint & 255) / 255, .glow = t->glow, .flash = flash_of(t),
+                  .turn = (lies ? p->turn : p->roll) * DEGREE, .tint = solid(t->tint), .fade = see_through(t, p->shown), .glow = t->glow, .flash = flash_of(t),
                   .flags = flags | (lies ? LYING_3D : 0) | (t->flip ? MIRROR_3D : 0), .id = t->id};
     sheet3d(s.part, (uint32_t)t->columns, (uint32_t)t->rows, (uint32_t)thing_frame(t, p->turn, camera_turn));
     add3d_sprite(l, &s);
+}
+
+// The sign of a thing: flat where the thing is, and turned with it. Its size is its own, so that a warning of two metres is two
+// metres, however large whoever threatens was made.
+static void add_sign(List3D *l, const Thing *t, const Place3D *place, float turn, float left) {
+    Mark3D m = {.kind = (MarkKind3D)(t->mark - SIGN_DISC), .at = {place->m[3], place->m[7], place->m[11]}, .radius = t->mark_radius, .width = t->mark_width,
+                .turn = turn, .open = t->mark_open * DEGREE, .fill = t->mark_fill, .glow = 1 + t->mark_glow};
+    m.color = (uint32_t)((float)(t->mark_color & 255) * left + 0.5f) << 24 | (solid(t->mark_color) & 0xFFFFFF);
+    if (m.kind == MARK_LINE) {
+        m.to[0] = m.at[0] + eng_sinf(turn) * m.radius, m.to[1] = m.at[1], m.to[2] = m.at[2] + eng_cosf(turn) * m.radius;
+        m.radius = t->mark_width / 2, m.width = LINE_EDGE;
+    }
+    add3d_mark(l, &m);
 }
 
 // ---- lamps ----
@@ -138,6 +155,7 @@ static void add_lamps(List3D *l, RoomArt *art, const World *w, float alpha) {
         const Thing *t = &w->things[i];
         if (!(t->lamp_range > 0) || !(t->lamp_power > 0) || (w->bodies[i].flags & BODY_HIDDEN)) continue;
         const Place p = world_place(w, i, alpha);
+        if (p.shown <= 0) continue;
         const float dx = p.at[0] - l->camera.at[0], dz = p.at[2] - l->camera.at[2];
         const NearLamp lamp = {sqrtf(dx * dx + dz * dz) - t->lamp_range, i};
         if (count > LAMPS_3D && !nearer(&lamp, &best[LAMPS_3D])) continue;
@@ -149,10 +167,10 @@ static void add_lamps(List3D *l, RoomArt *art, const World *w, float alpha) {
     for (uint32_t k = 0; k < count && k < LAMPS_3D; k++) {
         const Thing *t = &w->things[best[k].index];
         const Place3D place = place_of(art, w, best[k].index, alpha, 0);
-        const float own = (float)(t->id % 97) * 1.7f, dim = (edge - best[k].far) * 0.5f;
+        const float own = (float)(t->id % 97) * 1.7f, dim = (edge - best[k].far) * 0.5f, left = world_place(w, best[k].index, alpha).shown;
         const float wind = 0.5f + 0.25f * eng_sinf(time * 108 + own) + 0.15f * eng_sinf(time * 226 + own * 2) + 0.1f * eng_sinf(time * 49 + own * 3);     // 0 to 1
         Lamp3D lamp = {.at = {place.m[3], place.m[7] + t->lamp_height, place.m[11]}, .reach = t->lamp_range};
-        light3d(solid(t->lamp), t->lamp_power * (dim < 1 ? dim : 1) * (1 - 0.6f * t->lamp_flicker * wind), lamp.light);
+        light3d(solid(t->lamp), t->lamp_power * left * (dim < 1 ? dim : 1) * (1 - 0.6f * t->lamp_flicker * wind), lamp.light);
         add3d_lamp(l, &lamp);
     }
 }
@@ -197,22 +215,34 @@ void room_picture(List3D *l, const World *w, float alpha, RoomArt *art, const Ca
     list3d_clear(l);
     l->camera = *camera;
     l->look = look_of(&w->scene);
+    uint32_t signs = 0;
+    for (uint32_t i = 0; i < w->count; i++) signs += w->things[i].mark && !(w->bodies[i].flags & BODY_HIDDEN);
     for (uint32_t i = 0; i < w->count; i++) {
         const Thing *t = &w->things[i];
         const Body *b = &w->bodies[i];
         if ((b->flags & BODY_HIDDEN) || (!t->model[0] && !t->sprite[0])) continue;
+        const Place p = world_place(w, i, alpha);
+        if (p.shown <= 0) continue;
         const Place3D place = place_of(art, w, i, alpha, 0);
         const float at[3] = {place.m[3], place.m[7], place.m[11]};
         const bool figure = !(b->flags & BODY_ROOTED) && (t->kind[0] || t->clip[0]);
         const uint32_t flags = (figure ? FIGURE_3D : 0) | (t->shadow ? 0 : NO_SHADOW_3D);
-        if (t->model[0]) add_model(l, art, t, &place, flags);
-        if (t->sprite[0]) {
-            const Place p = world_place(w, i, alpha);
-            add_sprite(l, art, t, &p, at, camera->turn / DEGREE, flags);
+        if (t->model[0]) add_model(l, art, t, &place, p.shown, flags);
+        if (t->sprite[0]) add_sprite(l, art, t, &p, at, camera->turn / DEGREE, flags);
+        // A soft dark spot sets it on the ground, also where the sun does not reach. It gets lighter when somebody jumps. The signs
+        // that the game shows are what a player has to see: in a crowd they keep their place, and spots are missing.
+        if (figure && t->shadow && !t->parent && b->reach > 0 && at[1] < 3 && at[1] > -0.5f) {
+            if (l->mark_count + signs >= MARKS_3D) l->refused++;
+            else add3d_mark(l, &(Mark3D){.kind = MARK_SPOT, .at = {at[0], 0, at[2]}, .radius = b->reach * 1.5f, .color = (uint32_t)(130 * (1 - (at[1] > 0 ? at[1] : 0) / 3) * (float)(t->tint & 255) / 255 * p.shown) << 24});
         }
-        // A soft dark spot sets it on the ground, also where the sun does not reach. It gets lighter when somebody jumps.
-        if (figure && t->shadow && !t->parent && b->reach > 0 && at[1] < 3 && at[1] > -0.5f)
-            add3d_mark(l, &(Mark3D){.kind = MARK_SPOT, .at = {at[0], 0, at[2]}, .radius = b->reach * 1.5f, .color = (uint32_t)(130 * (1 - (at[1] > 0 ? at[1] : 0) / 3) * (float)(t->tint & 255) / 255) << 24});
+    }
+    for (uint32_t i = 0; signs && i < w->count; i++) {             // after the spots, or the dark under a figure would lie over its own sign
+        const Thing *t = &w->things[i];
+        if (!t->mark || (w->bodies[i].flags & BODY_HIDDEN)) continue;
+        const Place p = world_place(w, i, alpha);
+        if (p.shown <= 0) continue;
+        const Place3D place = place_of(art, w, i, alpha, 0);
+        add_sign(l, t, &place, on_joint(w, i) ? eng_atan2f(place.m[2], place.m[10]) : p.turn * DEGREE, p.shown);
     }
     add_lamps(l, art, w, alpha);
 }

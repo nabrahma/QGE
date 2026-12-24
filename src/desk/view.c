@@ -121,12 +121,31 @@ static void draw_desk(const Target *t, float half_w, float half_h) {
     mat->border = MAT_EDGE;
 }
 
+// In the middle or to the right, every line has its own beginning.
+static void draw_lines(const DrawCommand *c, const char *text, const Target *t, uint16_t xform) {
+    const TextRun *all = text_layout(text, (float)c->size, 0);
+    if (!all) return;
+    const float high = all->height / (float)all->line_count;
+    char line[SCRIPT_LINE_MAX + 1];
+    for (uint32_t n = 0; ; n++) {
+        const size_t bytes = strcspn(text, "\n");
+        memcpy(line, text, bytes);                                 // never longer than what api_draw_text let through
+        line[bytes] = 0;
+        const TextRun *run = text_layout(line, (float)c->size, 0);
+        if (run) text_draw(t->list, run, aligned(c, run->width), (float)c->y + (float)n * high, c->color, xform, t->clip, t->mode);
+        if (!text[bytes]) return;
+        text += bytes + 1;
+    }
+}
+
 static void draw_script(const Session *s, const Target *t) {
     draw_depth(t->list, DEPTH_SCRIPT);
     const uint16_t xform = draw_xform(t->list, t->view.x, t->view.y, 0, t->view.scale, 0, 0);
     for (uint32_t i = 0; i < s->command_count; i++) {
         const DrawCommand *c = &s->commands[i];
-        if (c->text < 0) {
+        if (c->align != ALIGN_LEFT) {
+            draw_lines(c, s->command_text + c->text, t, xform);
+        } else if (c->text < 0) {
             draw_inst(t->list, K_RECT, xform, t->clip, (float)c->x, (float)c->y, (float)c->w, (float)c->h, c->color);
         } else {
             const TextRun *run = text_layout(s->command_text + c->text, (float)c->size, 0);

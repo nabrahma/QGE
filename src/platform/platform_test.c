@@ -818,7 +818,11 @@ static void make_sounds(void) {
     CHECK(audio_add_sound(hash_name("loud"), loud, LOUD_FRAMES));
 }
 
-TEST(platform_mix_adds_and_clamps) {
+// What the limiter leaves of the largest number in a sum, see audio.c: up to 26214 all of it.
+static int32_t bent(int64_t peak) { return (int32_t)(peak > 26214 ? 26214 + 6554 * (peak - 26214) / (peak - 26214 + 6554) : peak); }
+static bool near_to(float is, double want) { const double off = (double)is * 32768 - want; return off > -3 && off < 3 && is < 1 && is > -1; }
+
+TEST(platform_mix_adds_and_limits) {
     static const int16_t a[3] = {1000, -2000, 32767}, b[2] = {500, -31000};
     CHECK(audio_init(false));
     CHECK(audio_add_sound(1, a, 3) && audio_add_sound(2, b, 2));
@@ -829,8 +833,11 @@ TEST(platform_mix_adds_and_clamps) {
     float out[10];
     memset(out, 0x7F, sizeof out);
     audio_mix(out, 4);
-    const int32_t want[4] = {1500, -32768, 32767, 0};           // -33000 is clamped
-    for (int i = 0; i < 4; i++) CHECK(out[2 * i] * 32768 == (float)want[i] && out[2 * i + 1] == out[2 * i]);
+    const double least = bent(33000) / 33000.0;                 // it does not let go within a few samples
+    CHECK(out[0] * 32768 == 1500 && near_to(out[2], -bent(33000)) && near_to(out[4], 32767 * least) && out[6] == 0);
+    for (int i = 0; i < 4; i++) CHECK(out[2 * i + 1] == out[2 * i]);
+    audio_shutdown();
+    CHECK(audio_init(false) && audio_add_sound(1, a, 3) && audio_add_sound(2, b, 2));
     CHECK(memcmp(&out[8], "\x7F\x7F\x7F\x7F\x7F\x7F\x7F\x7F", 8) == 0);
     audio_play(2);
     audio_mix(out, 1);
@@ -839,7 +846,9 @@ TEST(platform_mix_adds_and_clamps) {
     audio_mix(out, 1);
     CHECK(out[0] * 32768 == -2000 + 1000);                      // the one that is playing goes on in the new samples
     audio_mix(out, 3);
-    CHECK(out[0] * 32768 == 32767 - 2000 && out[2] * 32768 == 32767 && out[4] == 0);
+    CHECK(near_to(out[0], bent(32767 - 2000)) && near_to(out[2], bent(32767)) && out[4] == 0);
+    audio_shutdown();
+    CHECK(audio_init(false) && audio_add_sound(1, a, 3) && audio_add_sound(2, b, 2));
     for (uint32_t i = 3; i <= MAX_SOUNDS; i++) CHECK(audio_add_sound(i, a, 3));
     CHECK(!audio_add_sound(1000, a, 3));
 
@@ -849,11 +858,11 @@ TEST(platform_mix_adds_and_clamps) {
     CHECK(out[0] * 32768 == 16000);
     CHECK_EQ(audio_refused(), 4);
     audio_mix(out, 4);
-    CHECK(out[0] * 32768 == -32000 && out[2] * 32768 == 32767 && out[4] == 0);   // all of them end together
-    for (int i = 0; i < 70; i++) audio_play(1);                 // the queue holds 64
-    CHECK_EQ(audio_refused(), 4 + 6);
+    CHECK(near_to(out[0], -bent(32000)) && near_to(out[2], bent(16 * 32767)) && out[4] == 0);        // all of them end together
+    for (int i = 0; i < 70; i++) audio_play(1);                 // the queue holds 64, and without a device whoever sends empties it
+    CHECK_EQ(audio_refused(), 4 + 48);
     audio_mix(out, 1);
-    CHECK_EQ(audio_refused(), 4 + 6 + 48);
+    CHECK_EQ(audio_refused(), 4 + 48 + 6);
     audio_shutdown();
     audio_play(1);                                              // ignored, not a crash
     CHECK(audio_init(false));                                   // starts empty
@@ -909,7 +918,7 @@ TEST(platform_mix_to_wav) {
         wav[44 + 2 * i] = (uint8_t)s;
         wav[45 + 2 * i] = (uint8_t)(s >> 8);
     }
-    CHECK_EQ(loudest, 32767);
+    CHECK(loudest >= bent(2 * 32767) - 1000 && loudest < 32767);   // both `loud` at once, twice what speakers can play
     test_digest("platform_mix_samples", hash_bytes(HASH_START, mixed, sizeof mixed));
     test_digest("platform_mix_to_wav", hash_bytes(HASH_START, wav, sizeof wav));
     if (test_option("keep", 0)) {

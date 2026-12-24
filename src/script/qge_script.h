@@ -27,6 +27,15 @@ typedef struct {
     uint32_t color;                                               // 0xRRGGBBAA
 } ScriptSparks;
 
+// One qge.draw_text with everything that was said about it. In the middle or to the right, every line of the text by itself.
+enum { ALIGN_LEFT, ALIGN_MIDDLE, ALIGN_RIGHT };
+typedef struct {
+    const char *text;
+    int32_t     x, y, size;                                       // x is the left end of the text, its middle or its right end
+    uint32_t    color;                                            // 0xRRGGBBAA
+    int32_t     align;
+} ScriptText;
+
 // One qge.play with everything that was said about it. For the ears only: the game never hears of it again.
 typedef struct {
     const char *name;
@@ -54,6 +63,7 @@ typedef struct {
     float       (*clip_seconds)(void *ctx, const char *model, const char *clip);           // 0 = not known. The game depends on it, so it may not depend on what is loaded
     // For every game, and these may be NULL too.
     void        (*play_with)(void *ctx, const ScriptPlay *sound);  // instead of play, which knows only the name
+    void        (*draw_text_with)(void *ctx, const ScriptText *text);     // instead of draw_text, which begins every text at x
     bool        (*has_sound)(void *ctx, const char *name);        // false: the log says once that there is no such sound. The game goes on all the same
     // Where something is in the picture that is being drawn, in whole canvas units: `at` in the room, or counted from where the picture
     // of the thing `id` stands. False: not to be seen there. Only during script_draw, and for games with a room.

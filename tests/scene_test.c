@@ -1206,7 +1206,7 @@ static void pick_value(const char *name, const char *what) {
 // Every property of both tables is changed as a person would do it, and then the file says so. Undone, it is the first file.
 static void every_value(const PropTable *table, bool of_thing) {
     static char first[SCENE_CAP / 4];
-    char name[64], line[128];
+    char name[64], line[128], chosen_word[32];
     int count = 0;
     v->more = v->folds = ~0u, v->folded = 0;               // all groups are open, and all of them show everything
     robot_frames(r, 2);
@@ -1241,8 +1241,9 @@ static void every_value(const PropTable *table, bool of_thing) {
             robot_frames(r, 2);
             robot_move(r, r->in.mouse_x / r->e->scale, r->in.mouse_y / r->e->scale + 14 + 2 + 5 + 12 + (now.n[0] == 1 ? 0 : 24));         // the first or the second line of the list
             robot_button(r, 1, true, 1), robot_button(r, 1, false, 1);
-            value = strcmp(prop->name, "shape") == 0 ? "none" : "lies";
-            if (now.n[0] != 1) value = strcmp(prop->name, "shape") == 0 ? "circle" : "lies";
+            const char *from = now.n[0] == 1 ? prop->from : strchr(prop->from, '|') + 1;     // "none|circle|box"
+            snprintf(chosen_word, sizeof chosen_word, "%.*s", (int)strcspn(from, "|"), from);
+            value = chosen_word;
             break;
         }
         case PROP_TEXT:

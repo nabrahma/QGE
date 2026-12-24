@@ -40,9 +40,23 @@ static void hear(Session *s, Heard h) {
     }
     if (s->sound_count < SOUND_QUEUE) s->sounds[s->sound_count++] = h;
 }
+// Somebody stands where the camera looks and turns with it. The camera is that of the moment in which the sound is made: a tick
+// later there may be another room, and two sounds of one name are compared as they are heard. None of it reaches the state.
+static void from_its_place(const World *w, float x, float z, Heard *h) {
+    const Camera3D c = room_camera(w, 1, CANVAS_W, CANVAS_H);
+    const float dx = x - c.at[0], dz = z - c.at[2], right = dx * eng_cosf(c.turn) - dz * eng_sinf(c.turn), far = (dx * dx + dz * dz) / (12.0f * 12.0f);
+    const float half = (c.angle > 0 ? c.distance * eng_sinf(c.angle / 2) / eng_cosf(c.angle / 2) : c.height / 2) * CANVAS_W / CANVAS_H;       // of the picture, in metres
+    const float side = half > 0 ? right / half : 0;
+    h->side = 0.8f * (side < -1 ? -1 : side > 1 ? 1 : side);     // at the edge the other ear still hears a fifth
+    h->volume /= 1 + far;                                        // half as loud 12 metres away
+    if (h->volume < 0.01f) h->volume = 0;                        // and nothing beyond 120
+}
 static void play(Session *s, const char *sound) { hear(s, (Heard){.name = hash_name(sound), .volume = 1, .pitch = 1}); }
 static void host_play(void *ctx, const ScriptPlay *p) {
-    hear(ctx, (Heard){.name = hash_name(p->name), .volume = p->volume, .pitch = p->pitch, .vary = p->vary, .x = p->x, .z = p->z, .placed = p->placed});
+    Session *s = ctx;
+    Heard h = {.name = hash_name(p->name), .volume = p->volume, .pitch = p->pitch, .vary = p->vary};
+    if (p->placed) from_its_place(&s->world, p->x, p->z, &h);
+    if (h.volume > 0) hear(s, h);                                // one that nobody hears takes no place
 }
 static bool host_has_sound(void *ctx, const char *name) {
     const Session *s = ctx;
@@ -78,14 +92,15 @@ static DrawCommand *command(Session *s, int32_t x, int32_t y, uint32_t rgba, uin
     *c = (DrawCommand){.x = x, .y = y, .text = -1, .color = color};
     return c;
 }
-static void host_draw_text(void *ctx, const char *text, int32_t x, int32_t y, int32_t size, uint32_t rgba) {
+static void host_draw_text(void *ctx, const ScriptText *t) {
     Session *s = ctx;
-    uint32_t bytes = (uint32_t)strlen(text) + 1;
-    DrawCommand *c = command(s, x, y, rgba, bytes);
+    uint32_t bytes = (uint32_t)strlen(t->text) + 1;
+    DrawCommand *c = command(s, t->x, t->y, t->color, bytes);
     if (!c) return;
-    c->size = size;
+    c->size = t->size;
+    c->align = t->align;
     c->text = (int32_t)s->command_bytes;
-    memcpy(s->command_text + s->command_bytes, text, bytes);
+    memcpy(s->command_text + s->command_bytes, t->text, bytes);
     s->command_bytes += bytes;
 }
 static void host_draw_rect(void *ctx, int32_t x, int32_t y, int32_t w, int32_t h, uint32_t rgba) {
@@ -176,7 +191,7 @@ Session *session_create(void *memory, size_t bytes, uint64_t seed, void (*log)(c
     s->why = "";
     const ScriptHost host = {
         .ctx = s, .add_paper = host_add_paper, .slide_paper = host_slide_paper, .remove_paper = host_remove_paper,
-        .set_text = host_set_text, .play_with = host_play, .has_sound = host_has_sound, .log = host_log, .draw_text = host_draw_text,
+        .set_text = host_set_text, .play_with = host_play, .has_sound = host_has_sound, .log = host_log, .draw_text_with = host_draw_text,
         .draw_rect = host_draw_rect, .why = host_why, .scene = host_scene, .sparks = host_sparks, .clip_seconds = host_clip_seconds, .to_screen = host_to_screen,
     };
     s->script = script_create((uint8_t *)memory + script_offset(), SCRIPT_MEMORY, seed, &host);
@@ -372,10 +387,12 @@ size_t session_describe(Session *s, char *dst, size_t cap) { return script_descr
 // Nobody sees what is nearly clear, or stands beside the canvas. Something that covers it is not found here: a picture shows that.
 static bool can_be_seen(const DrawCommand *c, const char *text) {
     enum { CLEAR = 16 };                                           // of 255
-    if (c->color >> 24 < CLEAR || c->x >= CANVAS_W || c->y >= CANVAS_H) return false;
-    if (c->x >= 0 && c->y >= 0) return true;
+    if (c->color >> 24 < CLEAR || c->y >= CANVAS_H || (c->align == ALIGN_LEFT && c->x >= CANVAS_W)) return false;
+    if (c->align == ALIGN_LEFT && c->x >= 0 && c->y >= 0) return true;
     const TextRun *run = text_layout(text, (float)c->size, 0);
-    return !run || ((float)c->x + run->width > 0 && (float)c->y + run->height > 0);
+    if (!run) return true;
+    const float left = aligned(c, run->width);
+    return left < CANVAS_W && left + run->width > 0 && (float)c->y + run->height > 0;
 }
 bool session_drew_text(const Session *s, const char *part) {
     text_make_room();

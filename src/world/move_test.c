@@ -585,6 +585,73 @@ TEST(world_walls_take_along) {
 }
 
 // ---- clocks ----
+// A thing that fades is on its way out: it is gone in the tick that was said, and until then nothing finds or touches it.
+TEST(world_fades) {
+    world_init(&w);
+    const uint32_t imp = add_circle(1, 0, 0.5f, false), sword = world_add(&w), wall = add_wall(0, 3, 4, 1, 0), plate = world_add(&w);
+    set3(sword, "parent", (float)imp, 0, 0);
+    set(sword, "sensor", "yes");
+    set(plate, "sensor", "yes");
+    set3(plate, "at", 1, 0, 0);
+    step();
+    CHECK(touch_of(imp, plate) && w.pair_count == 1 && w.wall_count == 1);
+    const Ask but = {.except = plate};
+    uint32_t ids[8];
+    RayHit hit;
+    CHECK(world_circle(&w, 1, 0, 0.1f, &but, ids, 8) == 2 && world_nearest(&w, 1, 0, 1, &but) == imp && world_ray(&w, -3, 0, 3, 0, 0, &but, &hit) && !world_sees(&w, 0, 0, 0, 6));
+
+    set3(imp, "fade_ticks", 8, 0, 0);
+    set3(wall, "fade_ticks", 3600, 0, 0);
+    CHECK(w.walls_hash == 0 && w.wall_count == 0 && world_sees(&w, 0, 0, 0, 6));
+    CHECK(world_circle(&w, 1, 0, 0.1f, &but, ids, 8) == 0 && world_arc(&w, 0, 0, 3, 90, 60, &but, ids, 8) == 0 && !world_ray(&w, -3, 0, 3, 0, 0, &but, &hit));
+    CHECK(world_nearest(&w, 1, 0, 0.5f, &but) == 0 && world_all(&w, NULL, ids, 8) == 4);   // but it is still in the room
+    float before = 1;
+    for (int tick = 1; tick <= 7; tick++) {
+        if (tick == 4) {                                           // time stands still, and so does the picture
+            world_freeze(&w, 3);
+            for (int i = 0; i < 3; i++) CHECK(!world_begin(&w) && thing(imp)->fade_ticks == 5 && world_place(&w, 0, 0).shown == before && world_place(&w, 0, 0.7f).shown == before);
+        }
+        step();
+        CHECK(tick > 1 ? w.touch_count == 0 : w.touch_count == 1 && !touch_of(imp, plate)->began);
+        const Place from = world_place(&w, 0, 0), to = world_place(&w, 0, 1), held = world_place(&w, 1, 1);
+        CHECK(thing(imp)->fade_ticks == 8 - tick && !world_faded(&w, 0) && from.shown == before && held.shown == to.shown);
+        CHECK(fabsf(to.shown - (float)(7 - tick) / 7) < 1e-6f);
+        before = to.shown;
+    }
+    CHECK(before == 0);                                            // nothing jumps when it goes
+    step();
+    CHECK(world_faded(&w, 0) == imp && world_faded(&w, imp) == 0 && w.count == 4);         // the caller takes it away
+    CHECK(world_remove(&w, imp) && w.count == 2 && !world_faded(&w, 0));
+
+    set3(wall, "fade_ticks", 0, 0, 0);                             // whole again
+    CHECK(w.walls_hash != 0 && w.wall_count == 1 && !world_sees(&w, 0, 0, 0, 6) && world_place(&w, world_index(&w, wall), 1).shown == 1);
+    set3(wall, "fade_ticks", 4, 0, 0);
+    step();
+    set3(wall, "fade_ticks", 4, 0, 0);                             // said again: from the beginning
+    CHECK(world_place(&w, world_index(&w, wall), 1).shown == 1);
+    for (int i = 0; i < 4; i++) CHECK(!world_faded(&w, 0)), step();
+    CHECK(world_faded(&w, 0) == wall);
+    set3(plate, "fade_ticks", 1, 0, 0);
+    step();
+    CHECK(world_faded(&w, wall) == plate);                         // one tick is this one
+}
+
+// Whatever hangs on a thing fades with it, and faster when it fades itself.
+TEST(world_fades_with_its_parent) {
+    world_init(&w);
+    const uint32_t a = world_add(&w), b = world_add(&w), c = world_add(&w);
+    set3(b, "parent", (float)a, 0, 0);
+    set3(c, "parent", (float)b, 0, 0);
+    set3(a, "fade_ticks", 5, 0, 0);
+    set3(c, "fade_ticks", 3, 0, 0);
+    step();
+    const float first = 3.0f / 4, third = first * 0.5f;            // of 5: 3 of 4 steps are left. Of 3: 1 of 2
+    CHECK(world_place(&w, 0, 1).shown == first && world_place(&w, 1, 1).shown == first && world_place(&w, 2, 1).shown == third);
+    CHECK(world_place(&w, 2, 0).shown == 1 && w.bodies[1].flags & BODY_FADES);
+    set3(a, "fade_ticks", 0, 0, 0);
+    CHECK(world_place(&w, 1, 1).shown == 1 && !(w.bodies[1].flags & BODY_FADES) && w.bodies[2].flags & BODY_FADES);
+}
+
 TEST(world_clocks) {
     world_init(&w);
     const uint32_t a = world_add(&w), s = world_add(&w), still = world_add(&w);

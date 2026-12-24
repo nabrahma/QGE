@@ -88,7 +88,7 @@ void         session_notice(Session *s, const char *text);                  // a
 bool         session_paused(const Session *s);                              // a tick or on_start failed; it runs again after a good reload
 const DeskState *session_desk(const Session *s);
 uint32_t     session_take_sounds(Session *s, uint32_t *names, uint32_t cap);   // since the last call
-uint32_t     session_take_plays(Session *s, AudioPlay *plays, uint32_t cap);   // the same with everything that was said about them, ready for audio_play_with
+uint32_t     session_take_plays(Session *s, AudioPlay *plays, uint32_t cap);   // the same with everything that was said about them, as it was heard when it was played, ready for audio_play_with
 const char  *session_music(const Session *s, float *volume, uint32_t *fade_ticks);                 // that should play now, "" = none. See script_music
 // The sounds there are, one name per line: sounds_names. The log then says once which one a script asks for in vain. The game goes on
 // just the same, and without this call every name is fine.

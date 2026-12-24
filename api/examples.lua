@@ -55,6 +55,7 @@ end
 
 function examples.draw_text(state)
   qge.draw_text("Score " .. state.score, 60, 50, 40, 0xE2D8C2FF)
+  qge.draw_text("You fell", 960, 470, 60, 0xFFFFFFFF, "middle")
 end
 
 function examples.draw_rect(state)
@@ -114,6 +115,7 @@ function examples.Thing(me)
   me.x, me.y = me.x + 0.01, 0.5                           -- metres; this goes through walls, me:move does not
   me.vx, me.drag = 6, 5                                   -- a push that dies out
   me.tint, me.glow = 0xFF8040FF, 2
+  me.mark, me.mark_radius = "ring", 1.5                   -- a sign on the ground that goes where it goes
   me.hunger = 100                                         -- a name that is no property is a field of your own, and is saved
 end
 
@@ -126,6 +128,7 @@ end
 function examples.spawn(me)
   local dx, dz = qge.direction(me.turn)
   qge.spawn("imp", me.x + dx, me.z + dz, { hp = 10, vx = dx * 18, vz = dz * 18 })
+  qge.spawn("", me.x, me.z, { turn = me.turn, mark = "arc", mark_radius = 2, fade_ticks = 8 })          -- only to look at, and gone in 8 ticks
 end
 
 function examples.load_scene(me, state)

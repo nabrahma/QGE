@@ -29,6 +29,7 @@ void     refresh(World *w, uint32_t index);                        // the body o
 void     refresh_all(World *w);                                    // after things came from outside; nothing moved
 void     refresh_children(World *w);                               // after things moved
 void     body_moved(World *w, uint32_t index);                     // `at` of a thing without parent is new, nothing else
+void     body_faded(World *w, uint32_t index);                     // its fade_ticks counted down, nothing else. Its children need refresh_children
 const char *parents_wrong(const World *w, uint32_t index);         // NULL = every parent is there, no circles, not too deep
 uint32_t own_first(const World *w, uint32_t owner);                // the first own field of this owner or a later one
 bool     own_insert(World *w, uint32_t before, uint32_t owner, uint8_t what, const char *name, uint32_t name_bytes, const char *value, uint32_t value_bytes);

@@ -8,7 +8,9 @@ enum { SOUND_QUEUE = 32, DRAW_COMMANDS = 1024, DRAW_TEXT_BYTES = 8192, SESSION_E
 typedef struct {                        // one qge.draw_text or qge.draw_rect; text is an offset, -1 = a rectangle
     int32_t  x, y, w, h, size, text;
     uint32_t color;
+    int32_t  align;                     // ALIGN_..., of a text: what of it is at x
 } DrawCommand;
+static inline float aligned(const DrawCommand *c, float width) { return (float)c->x - width * 0.5f * (float)c->align; }       // where it begins
 
 typedef struct {                        // the actions of a room, ACTION_... bits. Four bytes of every save
     uint8_t held;                       // in the last tick
@@ -21,8 +23,7 @@ bool actions_ok(const Actions *a);      // read from a file
 
 typedef struct {                        // one qge.play, or a sound of the desk
     uint32_t name;
-    float    volume, pitch, vary, x, z;
-    bool     placed;                    // it comes from x, z in the room
+    float    volume, side, pitch, vary;                     // volume and side as they are heard, see host_play
 } Heard;
 
 struct Session {
