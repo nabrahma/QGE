@@ -7,14 +7,22 @@ local SOUNDS = {
   hit_light = { { "stamp", 0.75, 1.5, 0.2 } },
   hit_heavy = { { "stamp", 1, 1, 0.1 }, { "stamp", 1, 0.5, 0.05 } },             -- the low one is what one feels
   dash = { { "paper", 0.5, 0.65, 0.1 } },
-  husk_rises = { { "paper", 0.35, 0.5, 0.2 } },
+  throw = { { "paper", 0.6, 1.3, 0.1 } },
+  ember_lands = { { "stamp", 0.4, 1.9, 0.2 } },
+  ember_back = { { "ring", 0.2, 1.8, 0 } },                -- he can throw one more
+  foe_rises = { { "paper", 0.35, 0.5, 0.2 } },
   husk_announces = { { "ring", 0.22, 0.5, 0.1 } },
-  husk_is_sure = { { "ring", 0.3, 1, 0.05 } },             -- too late to stop it
+  foe_is_sure = { { "ring", 0.3, 1, 0.05 } },             -- too late to stop it
   husk_strikes = { { "paper", 0.7, 0.75, 0.15 } },
-  husk_falls = { { "stamp", 0.8, 0.6, 0.1 }, { "paper", 0.6, 0.55, 0.1 } },
+  spitter_announces = { { "ring", 0.25, 0.8, 0.05 } },
+  spitter_shoots = { { "paper", 0.8, 1.1, 0.1 } },
+  warden_announces = { { "ring", 0.45, 0.5, 0 }, { "stamp", 0.6, 0.5, 0 } },
+  warden_strikes = { { "stamp", 1, 0.5, 0 }, { "stamp", 1, 0.7, 0 }, { "paper", 0.9, 0.5, 0 } },
+  foe_falls = { { "stamp", 0.8, 0.6, 0.1 }, { "paper", 0.6, 0.55, 0.1 } },
   hurt = { { "stamp", 1, 0.7, 0 }, { "stamp", 1, 0.5, 0 } },
   fall = { { "stamp", 1, 0.5, 0 }, { "ring", 0.4, 0.5, 0 } },
-  quiet = { { "ring", 0.5, 0.75, 0 } },                    -- the last one fell
+  spark_flies = { { "paper", 0.5, 0.5, 0 } },
+  lamp_catches = { { "ring", 0.6, 0.75, 0 }, { "paper", 1, 0.5, 0 }, { "stamp", 0.7, 0.5, 0 } },
 }
 
 -- Plays it where `at` is, or everywhere without it.
