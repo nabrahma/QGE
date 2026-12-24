@@ -503,13 +503,20 @@ def png(ppm):
 
 
 def slice():
-    """Plays 30 minutes and replays them in another process, replays what people recorded, and draws the game at every size."""
+    """Plays 30 minutes and replays them in another process, and a minute in the test room, replays what people recorded, and draws both games."""
     build(BUILD, need(CLANG_NAMES, 18))
-    session = BUILD / "recorded.replay"
-    session.unlink(missing_ok=True)
-    tests("recording a session", "--filter=desk_session_recording", f"--ticks={30 * 60 * 60}", "--write=1")
-    run([PROGRAM, "replay", ROOT / "game", session], "the 30-minute session does not replay", TEST_TIMEOUT_S)
-    print(f"  30 minutes, recorded by a robot in one process, replay the same in another: {session.stat().st_size} bytes")
+    desk, room = BUILD / "recorded.replay", BUILD / "room.replay"
+
+    def play(replay, game, what, *recording):
+        replay.unlink(missing_ok=True)
+        run([BUILD / ("engine_tests" + EXE), *recording, "--write=1"], f"recording {what} failed", TEST_TIMEOUT_S)
+        run([PROGRAM, "replay", game, replay], f"{what} does not replay", TEST_TIMEOUT_S)
+        return f"  {what}, recorded by a robot in one process, replays the same in another: {replay.stat().st_size} bytes"
+
+    with ThreadPoolExecutor() as pool:                       # side by side: the room is as slow as all the rest
+        for played in [pool.submit(play, desk, ROOT / "game", "a session of 30 minutes", "--filter=desk_session_recording", f"--ticks={30 * 60 * 60}"),
+                       pool.submit(play, room, ROOT / "tests/room", "a minute in the test room", "--filter=session_room_replays_in_a_new_process", "--room_ticks=3600")]:
+            print(played.result())
     recordings = sorted((ROOT / "tests/replays").glob("*/*.replay"))
     for recording in recordings:  # each next to the scripts it was made with
         run([PROGRAM, "replay", recording.parent, recording], f"{recording} does not replay", TEST_TIMEOUT_S)
@@ -519,8 +526,9 @@ def slice():
     if pictures.is_dir():
         shutil.rmtree(pictures)
     pictures.mkdir()
-    output = run([BUILD / ("shots" + EXE), ROOT / "game", pictures], "drawing the game failed", TEST_TIMEOUT_S, validation_env())
-    output += run([BUILD / ("room_shots" + EXE), pictures], "drawing the test room failed", TEST_TIMEOUT_S, validation_env())
+    drawings = [("shots", ROOT / "game", pictures), ("shots", ROOT / "tests/room", pictures, 90, 700), ("room_shots", pictures)]      # the last is no game: it shows all that draw3d can do
+    with ThreadPoolExecutor() as pool:
+        output = "".join(pool.map(lambda words: run([BUILD / (words[0] + EXE), *map(str, words[1:])], f"{words[0]} {words[1]} failed", TEST_TIMEOUT_S, validation_env()), drawings))
     if COMPLAINT.search(output):
         print(output.rstrip())
         raise Fail("Vulkan validation complained while the game was drawn")
