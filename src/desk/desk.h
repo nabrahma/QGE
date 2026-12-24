@@ -154,6 +154,7 @@ size_t       session_look(Session *s, char *dst, size_t cap, bool *cut);     // 
 const DocSet *session_docs(const Session *s);                                // of the scripts that run now
 size_t       session_script_state(Session *s, void *dst, size_t cap);        // `state` alone, for script_restore in another script: a bot
 const char  *session_kind_name(const Session *s, uint32_t nth);             // of the things in its room; NULL after the last one
+const World *session_kinds(const Session *s);                                // what they give to their things, see script_kinds
 void         session_copy_scenes(Session *to, const Session *from);         // so that a second session plays the same game
 bool         session_drew_text(const Session *s, const char *part);          // tests: did on_draw write this in the last frame?
 
