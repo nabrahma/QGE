@@ -102,14 +102,25 @@ local function watch()
   if near > feel.turns.near or far > feel.turns.far then error(("%d have a turn from near and %d from afar"):format(near, far)) end
 end
 
+local ends, asked = 0, false                               -- how often he came to the end, and whether he asked for a new game
+
 return function(state, tick)
-  if AGAIN and tick >= 35900 then return "end" end
+  if asked and state.quiet == 0 then
+    asked = false
+    if state.room ~= feel.start.room or #state.boons > 0 or state.wounds + state.falls > 0 then error("a new game begins with something from the old one") end
+  end
+  if AGAIN and tick >= 36000 then
+    if ends == 0 then error("ten minutes, and he never came to the end") end
+    return "end"
+  end
   watch()
   local keeper = qge.find("Keeper")
   if state.quiet == 0 then return fight(keeper) end
   if not waves.room(state).next then                       -- the last room
     if state.quiet < 320 then return "move 0 0" end
-    return AGAIN and "press use" or "end"
+    if not AGAIN then return "end" end
+    if not asked then ends, asked = ends + 1, true end
+    return "press use"
   end
   local goal = qge.nearest("gift", keeper) or state.open == 1 and qge.find("Door")
   if not goal then return "move 0 0" end

@@ -518,12 +518,13 @@ def slice():
         run([PROGRAM, "replay", game, replay], f"{what} does not replay", TEST_TIMEOUT_S)
         return f"  {what}, recorded by a robot in one process, replays the same in another: {replay.stat().st_size} bytes"
 
-    with ThreadPoolExecutor() as pool:                       # side by side: the room is as slow as all the rest
+    with ThreadPoolExecutor(4) as pool:                      # four at once, and the ten minutes of Ember Hall first, for nothing takes longer
+        hall = ember_hall.start(pool, lambda command, wrong: run(command, f"samples/ember-hall: {wrong}", TEST_TIMEOUT_S), PROGRAM, ROOT / "samples/ember-hall", BUILD / "ember_hall")
         for played in [pool.submit(play, desk, ROOT / "game", "a session of 30 minutes", "--filter=desk_session_recording", f"--ticks={30 * 60 * 60}"),
                        pool.submit(play, room, ROOT / "tests/room", "a minute in the test room", "--filter=session_room_replays_in_a_new_process", "--room_ticks=3600")]:
             print(played.result())
-    for line in ember_hall.check(lambda command, wrong: run(command, f"samples/ember-hall: {wrong}", TEST_TIMEOUT_S), PROGRAM, ROOT / "samples/ember-hall", BUILD / "ember_hall"):
-        print(f"  samples/ember-hall: {line}")
+        for line in hall:
+            print(f"  samples/ember-hall: {line}")
     recordings = sorted((ROOT / "tests/replays").glob("*/*.replay"))
     for recording in recordings:  # each next to the scripts it was made with
         run([PROGRAM, "replay", recording.parent, recording], f"{recording} does not replay", TEST_TIMEOUT_S)
