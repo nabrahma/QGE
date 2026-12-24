@@ -557,7 +557,7 @@ TEST(room_game_with_figures) {
 
     // Without a person in front of it, a game only reads: no file, and every clip lasts half a second.
     if (!open_game()) printf("  %s\n", app_error());
-    CHECK(app_open_graphics(&app, GPU_NULL, NULL, false) && app.art && app.room);
+    CHECK(app_open_graphics(&app, GPU_NULL, NULL) && app.art && app.room);
     app_update(&app, &NO_KEYS);
     CHECK_EQ(clips_file(text, sizeof text), 0);
     session_start(app.session, 1);
@@ -583,7 +583,7 @@ TEST(room_game_with_figures) {
     // Played in a window it writes the file once, and from then on the lengths are part of the game.
     CHECK(open_game());
     app.writes_clips = true;
-    CHECK(app_open_graphics(&app, GPU_NULL, NULL, false));
+    CHECK(app_open_graphics(&app, GPU_NULL, NULL));
     const size_t bytes = clips_file(text, sizeof text);
     CHECK(bytes && strstr(text, "[hero]\nidle = 2\nswing = 0.5\nwalk = 0.7\n\n[imp]\nidle = 2\n"));
     CHECK(clips_find(&app.session->clips, "hero", "walk") == 0.7f);

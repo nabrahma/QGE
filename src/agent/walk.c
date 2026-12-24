@@ -118,7 +118,7 @@ Walk *walk_open(const Options *o, WalkFor purpose) {
 bool walk_graphics(Walk *w, bool draw) {
     const size_t before = w->app.clips_bytes;
     w->app.writes_clips = w->purpose == FOR_CHECK;         // it cooks, so new models come with it. The others only read, or a recording would change under their hands
-    if (app_open_graphics(&w->app, draw ? GPU_OFFSCREEN : GPU_NULL, NULL, false)) {
+    if (app_open_graphics(&w->app, draw ? GPU_OFFSCREEN : GPU_NULL, NULL)) {
         if (w->app.clips_bytes != before) say("clips.txt was written: how long each animation of assets/models is");
         return true;
     }

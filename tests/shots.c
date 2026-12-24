@@ -108,7 +108,7 @@ static bool room_shots(App *a, const GpuTexture *targets, const char *folder, ch
 int main(int argc, char **argv) {
     static App a;
     if (argc < 3) return printf("usage: shots <game folder> <output folder> [scene, or ticks of a room]\n"), 2;
-    if (!plat_init(PLAT_NULL, "shots", 1920, 1080, true) || !app_open(&a, argv[1]) || !app_open_graphics(&a, GPU_OFFSCREEN, NULL, false))
+    if (!plat_init(PLAT_NULL, "shots", 1920, 1080, true) || !app_open(&a, argv[1]) || !app_open_graphics(&a, GPU_OFFSCREEN, NULL))
         return printf("shots: %s %s\n", plat_error(), app_error()), 1;
     GpuTexture targets[SIZE_COUNT];
     for (size_t i = 0; i < SIZE_COUNT; i++) targets[i] = gpu_texture((uint32_t)SIZES[i][0], (uint32_t)SIZES[i][1], 1, GPU_RGBA8, true, "shot");
