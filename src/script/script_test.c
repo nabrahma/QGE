@@ -681,14 +681,14 @@ TEST(script_hidden_state_is_found) {   // group 12
 }
 
 // ---- api/qge.lua ----
-typedef struct { char name[32]; bool is_text, optional; } ApiArgument;
+typedef struct { char name[32]; bool is_text, is_table, optional; } ApiArgument;
 typedef struct { char name[32]; ApiArgument arguments[8]; int count; bool draws, returns; } ApiEntry;
 typedef struct { char owner[32], name[32], type[32]; bool optional; } ApiField;
 typedef struct { ApiEntry functions[32]; ApiField fields[64]; int function_count, field_count; } ApiFile;
 
-// Here: the functions of a desk, which take only texts and whole numbers. script_room_api_matches_contract has the others.
+// Here: the functions of a desk, which take texts, whole numbers and options. script_room_api_matches_contract has the others.
 static bool of_the_desk(const char *name) {
-    static const char *const DESK[] = {"add_paper", "slide_paper", "remove_paper", "set_text", "random", "play", "log", "draw_text", "draw_rect"};
+    static const char *const DESK[] = {"add_paper", "slide_paper", "remove_paper", "set_text", "random", "play", "music", "log", "draw_text", "draw_rect"};
     for (size_t i = 0; i < sizeof DESK / sizeof *DESK; i++)
         if (strcmp(name, DESK[i]) == 0) return true;
     return false;
@@ -711,6 +711,7 @@ static void api_parse(ApiFile *api, char *text) {
             ApiArgument *a = &next.arguments[next.count++];
             a->optional = strchr(name, '?') != NULL;
             a->is_text = strcmp(type, "string") == 0;
+            a->is_table = strcmp(type, "table") == 0;
             snprintf(a->name, sizeof a->name, "%.*s", (int)strcspn(name, "?"), name);
         } else if (sscanf(line, "---@field %31s %31s", name, type) == 2) {
             if (strcmp(type, "number") == 0 || (strcmp(owner, "Input") != 0 && strcmp(owner, "Stamp") != 0)) continue;    // only in a room
@@ -736,7 +737,7 @@ static bool api_try(Host *h, const ApiEntry *f, bool in_draw, int count, int wro
     char call[256], text[2048];
     int n = sprintf(call, "qge.%s(", f->name);
     for (int i = 0; i < count; i++)
-        n += sprintf(call + n, "%s%s", i ? ", " : "", i == wrong ? value : i >= f->count ? "1" : f->arguments[i].is_text ? "'ink'" : "30");
+        n += sprintf(call + n, "%s%s", i ? ", " : "", i == wrong ? value : i >= f->count ? "1" : f->arguments[i].is_text ? "'ink'" : f->arguments[i].is_table ? "{}" : "30");
     strcpy(call + n, ")");
     static const char body[] = "local r = table.pack(%s) if %s then error('wrong result') end";
     char code[512];
@@ -755,7 +756,7 @@ TEST(script_api_matches_contract) {
     char *text = read_file("api/qge.lua", &bytes);
     api_parse(&api, text);
     free(text);
-    CHECK_EQ(api.function_count, 9);
+    CHECK_EQ(api.function_count, 10);
 
     Host *h = host_new(1);
     char message[96];
@@ -766,17 +767,17 @@ TEST(script_api_matches_contract) {
         for (int k = 0; k < f->count; k++) needed += !f->arguments[k].optional;
         CHECK(api_try(h, f, f->draws, f->count, -1, NULL));
         if (script_error(h->s)[0]) printf("  %s\n", script_error(h->s));
-        CHECK(strncmp(h->rec.last, f->name, strlen(f->name)) == 0 || strcmp(f->name, "random") == 0);
+        CHECK(strncmp(h->rec.last, f->name, strlen(f->name)) == 0 || strcmp(f->name, "random") == 0 || strcmp(f->name, "music") == 0);
         CHECK(api_try(h, f, f->draws, needed, -1, NULL));
         CHECK_EQ(api_try(h, f, !f->draws, f->count, -1, NULL), everywhere);
         if (!everywhere) CHECK(says(h->s, f->draws ? "works only in on_draw" : "is not allowed in on_draw"));
         snprintf(message, sizeof message, "qge.%s takes", f->name);
         CHECK(!api_try(h, f, f->draws, f->count + 1, -1, NULL) && says(h->s, message));
-        CHECK(!api_try(h, f, f->draws, needed - 1, -1, NULL) && says(h->s, message));
+        if (needed) CHECK(!api_try(h, f, f->draws, needed - 1, -1, NULL) && says(h->s, message));
         for (int k = 0; k < f->count; k++) {
-            static const char *const no_number[] = {"1.5", "2.0", "'7'", "true", "{}", "1 << 40", "-(1 << 40)"}, *const no_text[] = {"true", "{}", "'\\0'", "'\\xff'", "string.rep('x', 1024)"};
-            const char *const *wrong = f->arguments[k].is_text ? no_text : no_number;
-            size_t kinds = f->arguments[k].is_text ? sizeof no_text / sizeof *no_text : sizeof no_number / sizeof *no_number;
+            static const char *const no_number[] = {"1.5", "2.0", "'7'", "true", "{}", "1 << 40", "-(1 << 40)"}, *const no_text[] = {"true", "{}", "'\\0'", "'\\xff'", "string.rep('x', 1024)"}, *const no_table[] = {"true", "1", "'x'"};
+            const char *const *wrong = f->arguments[k].is_text ? no_text : f->arguments[k].is_table ? no_table : no_number;
+            size_t kinds = f->arguments[k].is_text ? sizeof no_text / sizeof *no_text : f->arguments[k].is_table ? sizeof no_table / sizeof *no_table : sizeof no_number / sizeof *no_number;
             snprintf(message, sizeof message, "main.lua:1: qge.%s: %s ", f->name, f->arguments[k].name);
             for (size_t w = 0; w < kinds; w++) CHECK(!api_try(h, f, f->draws, f->count, k, wrong[w]) && says(h->s, message));
             CHECK_EQ(api_try(h, f, f->draws, f->count, k, "nil"), f->arguments[k].optional);

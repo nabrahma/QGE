@@ -30,6 +30,9 @@ typedef struct {
     int      table;                     // registry reference: [n * KIND_SLOTS + slot + 1] = callback or the kind's own table
 } Kinds;
 
+enum { MUSIC_FULL = 1000, MUSIC_FADE = 30 };                   // volume 1; and the ticks of a fade when nobody says how long
+typedef struct { char name[SCRIPT_NAME_MAX + 1]; uint16_t volume; } Music;               // zeros behind the name; name "" = none, and then the volume is 0
+
 typedef struct {
     const ScriptFile *files;
     uint32_t          count;
@@ -61,6 +64,9 @@ struct Script {
     uint32_t    chain_length;
     DocSet      docs;                // of the version that is being loaded
     char        error[SCRIPT_LINE];
+    Music       music;               // part of the state
+    uint32_t    music_fade;          // ticks, and this is not
+    uint32_t    sounds_missing[32], sounds_missing_count;   // hashes: the log names each one once
 
     // the room
     ScriptRoom  room;                // world is NULL when nobody gave one
@@ -139,7 +145,7 @@ void        things_setup(lua_State *L);                            // once
 int32_t     nearest_word(const char *word, size_t bytes, const char *const *words, uint32_t count);     // the one that was probably meant, or -1
 // A table with named values, as the last argument of many functions. Ask for each one that exists, then options_end refuses the rest.
 typedef struct { lua_State *L; int table; const char *known[16]; uint32_t count; } Options;
-Options     options_begin(lua_State *L, int i);                    // nothing given is fine
+Options     options_begin(lua_State *L, int i, const char *example);                   // nothing given is fine. example: "distance = 1", for the message
 bool        option(Options *o, const char *name);                  // true: its value is on the stack, pop it
 float       option_number(Options *o, const char *name, double fallback, double min, double max);
 bool        option_yes(Options *o, const char *name, bool fallback);

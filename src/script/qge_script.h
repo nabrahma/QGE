@@ -27,6 +27,14 @@ typedef struct {
     uint32_t color;                                               // 0xRRGGBBAA
 } ScriptSparks;
 
+// One qge.play with everything that was said about it. For the ears only: the game never hears of it again.
+typedef struct {
+    const char *name;
+    float       volume, pitch, vary;                              // 0 to 1, 0.5 to 2, 0 to 1
+    bool        placed;                                           // it comes from x, z in the room
+    float       x, z;
+} ScriptPlay;
+
 // What the qge functions do. M4's tests record the calls; the desk makes them real.
 // Arguments are checked before they get here. `false` or 0 means the desk refused, and becomes a Lua error with `why`.
 typedef struct {
@@ -44,6 +52,9 @@ typedef struct {
     bool        (*scene)(void *ctx, const char *name, const char **text, size_t *bytes);   // the text of scenes/<name>.scene
     void        (*sparks)(void *ctx, const ScriptSparks *burst);
     float       (*clip_seconds)(void *ctx, const char *model, const char *clip);           // 0 = not known. The game depends on it, so it may not depend on what is loaded
+    // For every game, and these may be NULL too.
+    void        (*play_with)(void *ctx, const ScriptPlay *sound);  // instead of play, which knows only the name
+    bool        (*has_sound)(void *ctx, const char *name);        // false: the log says once that there is no such sound. The game goes on all the same
 } ScriptHost;
 
 // What input:down(name) and the like know, as bits.
@@ -132,6 +143,10 @@ const char *script_kind_name(const Script *s, uint32_t nth);      // of the vers
 // gives. NULL: the game has no room. Good until the next script_load.
 const World *script_kinds(const Script *s);
 const char *script_first_scene(const Script *s);                  // game.scene; "" = none
+
+// The music that should be heard now, with its volume from 0 to 1; "" = none. It is part of the state: saved, undone and hashed.
+// fade_ticks: how the last change should sound, and that is not. A caller plays what is new since it asked the last time.
+const char *script_music(const Script *s, float *volume, uint32_t *fade_ticks);
 
 size_t      script_memory_peak(const Script *s);                  // the most bytes Lua ever held
 const char *script_api_name(uint32_t i);                          // the functions in the qge table; NULL past the last one

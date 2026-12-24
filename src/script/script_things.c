@@ -466,7 +466,7 @@ static int me_play(lua_State *L) {
     const uint32_t id = me_id(L);
     const char *clip = text_argument(L, 2, "clip", THING_NAME - 1);
     char why[WORLD_WHY];
-    Options o = options_begin(L, 3);
+    Options o = options_begin(L, 3, "loop = false");
     const bool loop = option_yes(&o, "loop", true), again = option_yes(&o, "again", false);
     const float speed = option_number(&o, "speed", 1, 0, 10), blend = option_number(&o, "blend", -1, 0, 2), length = option_number(&o, "length", 0, 0, 3600);
     options_end(&o);
@@ -698,8 +698,8 @@ void remove_thing(lua_State *L, uint32_t id) {
 }
 
 // ---- options ----
-Options options_begin(lua_State *L, int i) {
-    if (!lua_isnoneornil(L, i) && !lua_istable(L, i)) bad_argument(L, "options", lua_pushfstring(L, "must be a table, such as { %s = 1 }, got a %s", "distance", type_name(L, i)));
+Options options_begin(lua_State *L, int i, const char *example) {
+    if (!lua_isnoneornil(L, i) && !lua_istable(L, i)) bad_argument(L, "options", lua_pushfstring(L, "must be a table, such as { %s }, got a %s", example, type_name(L, i)));
     return (Options){.L = L, .table = lua_istable(L, i) ? i : 0};
 }
 
