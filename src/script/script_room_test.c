@@ -276,7 +276,7 @@ TEST(script_room_remarks) {
     static const struct { const char *game, *remark; } GAMES[] = {
         {"local g = { kinds = {} }\nfunction g.on_tik() end\nreturn g", "qge: main.lua:2: nothing ever calls 'on_tik'. Did you mean 'on_tick'?\n"},
         {"local g = { kinds = {} }\ng.on_strat = function() end\nreturn g", "qge: main.lua:2: nothing ever calls 'on_strat'. Did you mean 'on_start'?\n"},
-        {"return {\n  kinds = {},\n  on_update = function() end }", "qge: main.lua:3: nothing ever calls 'on_update'. There are on_start, on_tick, on_stamp and on_draw\n"},
+        {"return {\n  kinds = {},\n  on_update = function() end }", "qge: main.lua:3: nothing ever calls 'on_update'. There are on_start, on_tick, on_stamp, on_draw and on_draw_under\n"},
         {"return { kinds = {},\non_touch = function() end }", "qge: main.lua:2: nothing ever calls 'on_touch' of main.lua. It belongs to a kind\n"},
         {"return { kinds = {},\n\n scenes = 'arena' }", "qge: main.lua:3: QGE does not know 'scenes'. Did you mean 'scene'?\n"},
         {"return { kinds = {}, kind = {}, doc = {}, newState = 1 }", "qge: main.lua:1: QGE does not know 'doc'. Did you mean 'docs'?\nqge: main.lua:1: QGE does not know 'kind'. Did you mean 'kinds'?\n"
@@ -529,7 +529,7 @@ TEST(script_room_functions) {
     for (int methods = 0; methods < 2; methods++) {
         const char *name;
         for (uint32_t i = 0; (name = methods ? script_method_name(i) : script_api_name(i)) != NULL; i++) {
-            static const char *const desk[] = {"add_paper", "slide_paper", "remove_paper", "set_text", "random", "log", "draw_text", "draw_rect"};
+            static const char *const desk[] = {"add_paper", "slide_paper", "remove_paper", "set_text", "hold", "clear_stamps", "random", "log", "draw_text", "draw_rect"};
             static const char LATER[] = "to_screen";               // only in on_draw: below
             bool tested = false, refused = false;
             for (size_t k = 0; !methods && k < sizeof desk / sizeof *desk; k++) tested |= strcmp(name, desk[k]) == 0;

@@ -1,4 +1,4 @@
-// game.docs: every kind of paper as plain tables, checked once per load and copied out of Lua.
+// game.docs and game.stamps: every kind of paper and every stamp as plain tables, checked once per load and copied out of Lua.
 #include "script/script_private.h"
 #include "lauxlib.h"
 #include <stdio.h>
@@ -17,7 +17,7 @@ static void fail(const Reader *r, const char *key, const char *what) {
 }
 
 // `value` is already on the stack; `key` is only for the message.
-static int32_t whole_number(const Reader *r, const char *key, int value, int32_t min, int32_t max) {
+static lua_Integer whole_number(const Reader *r, const char *key, int value, lua_Integer min, lua_Integer max) {
     char what[96];
     if (!lua_isinteger(r->L, value)) {
         if (lua_isnil(r->L, value)) fail(r, key, "is missing");
@@ -27,15 +27,15 @@ static int32_t whole_number(const Reader *r, const char *key, int value, int32_t
     }
     lua_Integer n = lua_tointeger(r->L, value);
     if (n < min || n > max) {
-        snprintf(what, sizeof what, "must be from %d to %d, got %lld", min, max, (long long)n);
+        snprintf(what, sizeof what, "must be from %lld to %lld, got %lld", (long long)min, (long long)max, (long long)n);
         fail(r, key, what);
     }
-    return (int32_t)n;
+    return n;
 }
 
 static int32_t number_field(const Reader *r, int table, const char *key, int32_t min, int32_t max) {
     lua_getfield(r->L, table, key);
-    int32_t n = whole_number(r, key, -1, min, max);
+    int32_t n = (int32_t)whole_number(r, key, -1, min, max);
     lua_pop(r->L, 1);
     return n;
 }
@@ -202,8 +202,96 @@ void docs_read(lua_State *L, int index, const char *file, DocSet *docs) {
     keys_drop(L, names);
 }
 
+// ---- game.stamps ----
+// Prints and saves know a stamp by a number that comes from its name. The two that every game had before keep theirs.
+static uint16_t stamp_number(const char *name) {
+    if (strcmp(name, "connect") == 0) return TOOL_CONNECT;
+    if (strcmp(name, "refuse") == 0) return TOOL_REFUSE;
+    const uint32_t h = hash_name(name);
+    const uint16_t n = (uint16_t)(h ^ h >> 16);
+    return n > TOOL_REFUSE ? n : (uint16_t)(n + TOOL_REFUSE + 1);
+}
+
+static void read_stamp(Reader *r, const Key *name, int table) {
+    static const char *const allowed[] = {"text", "color", "size", "w", "h", "frame", "key", NULL};
+    static const char *const frames[] = {[FRAME_DOUBLE] = "double", [FRAME_SINGLE] = "single", [FRAME_NONE] = "none"};
+    lua_State *L = r->L;
+    DocSet *docs = r->docs;
+    size_t bytes;
+    snprintf(r->at, sizeof r->at, "game.stamps");
+    if (!name->is_text) fail(r, "", "every stamp needs a name, such as { approved = { text = \"APPROVED\" } }");
+    push_key(L, name);
+    const char *text = checked_text(r, "the name of a stamp", -1, true, &bytes);
+    snprintf(r->at, sizeof r->at, "stamp \"%s\"", text);
+    if (!lua_istable(L, table)) fail(r, "", "must be a table");
+    only_these_keys(r, table, allowed);
+    if (docs->stamp_count == STAMP_KINDS) fail(r, "", "game.stamps has more than 32 stamps");
+    StampDef *s = &docs->stamps[docs->stamp_count];
+    *s = (StampDef){.name = keep_text(r, text, bytes), .number = stamp_number(text), .frame = FRAME_SINGLE, .size = STAMP_SIZE, .color = 0x26335CEB};
+    lua_pop(L, 1);
+    for (uint32_t i = 0; i < docs->stamp_count; i++)
+        if (docs->stamps[i].number == s->number) fail(r, "", "please rename it, the engine cannot tell its name from another one");
+    s->text = s->name;
+    if (has(L, table, "text")) {
+        lua_getfield(L, table, "text");
+        text = checked_text(r, "text", -1, true, &bytes);
+        s->text = keep_text(r, text, bytes);
+        lua_pop(L, 1);
+    }
+    if (has(L, table, "color")) {
+        lua_getfield(L, table, "color");
+        s->color = (uint32_t)whole_number(r, "color", -1, 0, UINT32_MAX);
+        lua_pop(L, 1);
+    }
+    if (has(L, table, "size")) s->size = number_field(r, table, "size", 8, TEXT_SIZE_MAX);
+    s->h = has(L, table, "h") ? number_field(r, table, "h", 8, DOC_SIZE_MAX) : s->size * STAMP_HEIGHT / STAMP_SIZE;
+    if (has(L, table, "w")) s->w = number_field(r, table, "w", 8, DOC_SIZE_MAX);
+    if (has(L, table, "frame")) {
+        lua_getfield(L, table, "frame");
+        text = checked_text(r, "frame", -1, true, &bytes);
+        s->frame = 0;
+        for (uint8_t i = FRAME_DOUBLE; i <= FRAME_NONE; i++)
+            if (strcmp(text, frames[i]) == 0) s->frame = i;
+        if (!s->frame) fail(r, "frame", "must be \"single\", \"double\" or \"none\"");
+        lua_pop(L, 1);
+    }
+    if (has(L, table, "key")) s->key = (uint8_t)number_field(r, table, "key", 1, 9);
+    for (uint32_t i = 0; i < docs->stamp_count && s->key; i++)
+        if (docs->stamps[i].key == s->key) fail(r, "key", "is taken by another stamp");
+    docs->stamp_count++;
+}
+
+void stamps_read(lua_State *L, int index, const char *file, DocSet *docs) {
+    Reader r = {.L = L, .file = file, .docs = docs, .at = "game.stamps"};
+    index = lua_absindex(L, index);
+    if (lua_isnil(L, index)) return;
+    luaL_checkstack(L, 16, "game.stamps");
+    if (!lua_istable(L, index)) fail(&r, "", "must be a table, such as { approved = { text = \"APPROVED\" } }");
+    uint32_t count, taken = 0;
+    const Key *names = sorted_keys(L, index, &count);
+    if (!names) fail(&r, "", lua_tostring(L, -1));
+    for (uint32_t i = 0; i < count; i++) {
+        push_key(L, &names[i]);
+        lua_rawget(L, index);
+        read_stamp(&r, &names[i], lua_absindex(L, -1));
+        lua_pop(L, 1);
+    }
+    keys_drop(L, names);
+    for (uint32_t i = 0; i < docs->stamp_count; i++) taken |= 1u << docs->stamps[i].key;
+    for (uint32_t i = 0, key = 1; i < docs->stamp_count; i++) {     // the others get what is free, by name
+        if (docs->stamps[i].key) continue;
+        while (key <= 9 && taken >> key & 1) key++;
+        if (key > 9) break;
+        docs->stamps[i].key = (uint8_t)key++;
+    }
+}
+
 void docs_copy(DocSet *to, const DocSet *from) {
     memcpy(to, from, sizeof *to);
+    for (uint32_t i = 0; i < to->stamp_count; i++) {
+        to->stamps[i].name = to->strings + (from->stamps[i].name - from->strings);
+        to->stamps[i].text = to->strings + (from->stamps[i].text - from->strings);
+    }
     for (uint32_t i = 0; i < to->doc_count; i++) to->docs[i].name = to->strings + (from->docs[i].name - from->strings);
     for (uint32_t i = 0; i < to->item_count; i++) to->items[i].text = to->strings + (from->items[i].text - from->strings);
 }

@@ -19,6 +19,7 @@ typedef struct {
     Desk        desk;
     char        last[256];              // the last call, as text
     const char *refuse;                 // when set, every call is refused with this reason
+    uint32_t    layers;                 // how often on_draw was about to begin
 } Recorder;
 
 static void record(Recorder *r, const char *call) {
@@ -64,6 +65,19 @@ static bool rec_set_text(void *ctx, int32_t id, const char *field, const char *t
     record(ctx, call);
     return !((Recorder *)ctx)->refuse;
 }
+static bool rec_hold(void *ctx, const char *name) {
+    char call[256];
+    snprintf(call, sizeof call, "hold %s", name ? name : "nothing");
+    record(ctx, call);
+    return !((Recorder *)ctx)->refuse;
+}
+static bool rec_clear_stamps(void *ctx, int32_t id) {
+    char call[256];
+    snprintf(call, sizeof call, "clear_stamps %d", id);
+    record(ctx, call);
+    return !((Recorder *)ctx)->refuse;
+}
+static void rec_over_papers(void *ctx) { ((Recorder *)ctx)->layers++; }
 static void rec_play(void *ctx, const char *sound) {
     char call[256];
     snprintf(call, sizeof call, "play %s", sound);
@@ -84,7 +98,8 @@ static const char *rec_why(void *ctx) { return ((Recorder *)ctx)->refuse; }
 
 static ScriptHost recorder_host(Recorder *r) {
     return (ScriptHost){.ctx = r, .add_paper = rec_add_paper, .slide_paper = rec_slide_paper, .remove_paper = rec_remove_paper, .set_text = rec_set_text,
-                        .play = rec_play, .log = rec_log, .draw_text = rec_draw_text, .draw_rect = rec_draw_rect, .why = rec_why};
+                        .play = rec_play, .log = rec_log, .draw_text = rec_draw_text, .draw_rect = rec_draw_rect, .why = rec_why,
+                        .hold_stamp = rec_hold, .clear_stamps = rec_clear_stamps, .over_papers = rec_over_papers};
 }
 
 // ---- helpers ----
@@ -129,9 +144,9 @@ static uint64_t state_hash(Script *s) {
     return random * 31 + state;
 }
 
-#define RULES(state, tick, draw)                                                                                  \
-    "local g = { docs = {} } function g.new_state() return { " state " } end function g.on_start(state) end "     \
-    "function g.on_stamp(state, stamp) end function g.on_draw(state) " draw " end "                               \
+#define RULES(state, tick, draw)                                                                                                     \
+    "local g = { docs = {}, stamps = { ink = {} } } function g.new_state() return { " state " } end function g.on_start(state) end " \
+    "function g.on_stamp(state, stamp) end function g.on_draw(state) " draw " end "                                                  \
     "function g.on_tick(state, input) " tick " end return g"
 #define GAME(tick) RULES("n = 0", tick, "")
 
@@ -688,7 +703,7 @@ typedef struct { ApiEntry functions[32]; ApiField fields[64]; int function_count
 
 // Here: the functions of a desk, which take texts, whole numbers and options. script_room_api_matches_contract has the others.
 static bool of_the_desk(const char *name) {
-    static const char *const DESK[] = {"add_paper", "slide_paper", "remove_paper", "set_text", "random", "play", "music", "log", "draw_text", "draw_rect"};
+    static const char *const DESK[] = {"add_paper", "slide_paper", "remove_paper", "set_text", "hold", "clear_stamps", "random", "play", "music", "log", "draw_text", "draw_rect"};
     for (size_t i = 0; i < sizeof DESK / sizeof *DESK; i++)
         if (strcmp(name, DESK[i]) == 0) return true;
     return false;
@@ -756,7 +771,7 @@ TEST(script_api_matches_contract) {
     char *text = read_file("api/qge.lua", &bytes);
     api_parse(&api, text);
     free(text);
-    CHECK_EQ(api.function_count, 10);
+    CHECK_EQ(api.function_count, 12);
 
     Host *h = host_new(1);
     char message[96];
@@ -798,7 +813,7 @@ TEST(script_api_matches_contract) {
         sprintf(code[o] + strlen(code[o]), " for k in pairs(%s) do if not seen[k] then error(k .. ' is not documented') end end", variables[o]);
     }
     static char game[8192];
-    snprintf(game, sizeof game, "local g = { docs = {} } function g.new_state() return { n = 0 } end function g.on_start(state) end function g.on_draw(state) end "
+    snprintf(game, sizeof game, "local g = { docs = {}, stamps = { ink = {} } } function g.new_state() return { n = 0 } end function g.on_start(state) end function g.on_draw(state) end "
              "function g.on_tick(state, input) %s end function g.on_stamp(state, stamp) %s end return g", code[0], code[1]);
     CHECK(load(h->s, game) && script_start(h->s) && tick(h->s));
     ScriptStamp stamp = {.art = "connect", .doc = "slip", .region = "person", .paper = 3, .value = 7, .x = 1, .y = 2};
@@ -822,6 +837,10 @@ TEST(script_api_limits) {
         {"qge.slide_paper(3, 1000001, 0, 1)", NULL, "x must be from -1000000 to 1000000, got 1000001"},
         {"qge.slide_paper(3, 1, 0, 0)", NULL, "ticks must be from 1 to 65535, got 0"},
         {"qge.slide_paper(3, 11 / 2, 0, 5)", NULL, "x must be a whole number, got 5.5: use // or math.floor"},
+        {"qge.hold('ink')", "hold ink", NULL},
+        {"qge.hold(nil)", "hold nothing", NULL},
+        {"qge.hold()", "hold nothing", NULL},
+        {"qge.clear_stamps(3)", "clear_stamps 3", NULL},
         {"qge.random(0)", NULL, "n must be from 1 to 2147483647, got 0"},
         {"qge.random(1, 6)", NULL, "qge.random takes 1 argument, got 2"},
         {"if qge.random(1) ~= 1 then error('random') end", "", NULL},
@@ -989,6 +1008,76 @@ TEST(script_docs) {
         snprintf(text, sizeof text, LIMITS, limits[i].docs, limits[i].items, limits[i].bytes);
         CHECK_EQ(script_load(s, &(ScriptFile){"main.lua", text, strlen(text)}, 1, &docs), limits[i].error == NULL);
         if (limits[i].error) CHECK(says(s, limits[i].error));
+    }
+    host_free(h);
+}
+
+TEST(script_reads_the_stamps_of_a_game) {
+#define STAMPS(stamps, more) "local g = { docs = {}, " stamps " } function g.new_state() return { n = 0 } end function g.on_start(state) end " more " function g.on_draw(state) end function g.on_tick(state, input) end return g"
+#define ON_STAMP "function g.on_stamp(state, stamp) end"
+    static DocSet docs;
+    Host *h = host_new(3);
+    const char *good = STAMPS("stamps = { yes = {}, connect = { text = 'CONNECT', color = 0x226E42EB, frame = 'double' }, big = { size = 60, key = 1, w = 300 }, refuse = {}, last = { key = 9, h = 40, frame = 'none' } }", ON_STAMP);
+    CHECK(script_load(h->s, &(ScriptFile){"main.lua", good, strlen(good)}, 1, &docs));
+    CHECK_EQ(docs.stamp_count, 5);
+    static const struct { const char *name, *text; int key, w, h, size, frame; uint32_t color; } WANT[] = {   // by name, and the free keys in the same order
+        {"big", "big", 1, 300, 104, 60, FRAME_SINGLE, 0x26335CEB}, {"connect", "CONNECT", 2, 0, 52, 30, FRAME_DOUBLE, 0x226E42EB}, {"last", "last", 9, 0, 40, 30, FRAME_NONE, 0x26335CEB},
+        {"refuse", "refuse", 3, 0, 52, 30, FRAME_SINGLE, 0x26335CEB}, {"yes", "yes", 4, 0, 52, 30, FRAME_SINGLE, 0x26335CEB}};
+    for (uint32_t i = 0; i < docs.stamp_count && i < 5; i++) {
+        const StampDef *s = &docs.stamps[i];
+        CHECK(strcmp(s->name, WANT[i].name) == 0 && strcmp(s->text, WANT[i].text) == 0 && s->key == WANT[i].key && s->w == WANT[i].w && s->h == WANT[i].h);
+        CHECK(s->size == WANT[i].size && s->frame == WANT[i].frame && s->color == WANT[i].color && s->number > 0);
+        CHECK(s->name >= docs.strings && s->name < docs.strings + sizeof docs.strings);      // the copy points into itself
+    }
+    CHECK(docs.stamps[1].number == TOOL_CONNECT && docs.stamps[3].number == TOOL_REFUSE && docs.stamps[0].number > TOOL_REFUSE);     // as older saves have them
+
+    const char *twelve = STAMPS("stamps = (function() local s = {} for i = 1, 12 do s[string.format('s%02d', i)] = {} end return s end)()", ON_STAMP);
+    CHECK(script_load(h->s, &(ScriptFile){"main.lua", twelve, strlen(twelve)}, 1, &docs));
+    for (uint32_t i = 0; i < docs.stamp_count; i++) CHECK_EQ(docs.stamps[i].key, i < 9 ? i + 1 : 0);
+
+    static const struct { const char *text, *error; } bad[] = {
+        {STAMPS("stamps = 5", ON_STAMP), "main.lua: game.stamps: must be a table, such as { approved ="},
+        {STAMPS("stamps = { 'approved' }", ON_STAMP), "game.stamps: every stamp needs a name, such as { approved ="},
+        {STAMPS("stamps = { a = 'x' }", ON_STAMP), "stamp \"a\": must be a table"},
+        {STAMPS("stamps = { a = { colour = 5 } }", ON_STAMP), "stamp \"a\": unknown key \"colour\""},
+        {STAMPS("stamps = { a = { color = -1 } }", ON_STAMP), "stamp \"a\": color must be from 0 to 4294967295, got -1"},
+        {STAMPS("stamps = { a = { key = 10 } }", ON_STAMP), "stamp \"a\": key must be from 1 to 9, got 10"},
+        {STAMPS("stamps = { a = { key = 2 }, b = { key = 2 } }", ON_STAMP), "stamp \"b\": key is taken by another stamp"},
+        {STAMPS("stamps = { a = { frame = 'triple' } }", ON_STAMP), "stamp \"a\": frame must be \"single\", \"double\" or \"none\""},
+        {STAMPS("stamps = { a = { text = '' } }", ON_STAMP), "stamp \"a\": text must not be empty"},
+        {STAMPS("stamps = { a = { size = 7 } }", ON_STAMP), "stamp \"a\": size must be from 8"},
+        {STAMPS("stamps = (function() local s = {} for i = 1, 33 do s['s' .. i] = {} end return s end)()", ON_STAMP), "game.stamps has more than 32 stamps"},
+        {STAMPS("stamps = { a = {} }", ""), "main.lua: function on_stamp is missing"},
+        {STAMPS("on_draw_under = 5", ""), "main.lua: on_draw_under must be a function"},
+    };
+    for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) CHECK(!load(h->s, bad[i].text) && says(h->s, bad[i].error));
+
+    // Without stamps nobody needs on_stamp, and whoever has it hears that it does nothing.
+    h->rec.last[0] = 0;
+    CHECK(load(h->s, STAMPS("x = 1", "")) && !h->rec.last[0]);
+    CHECK(load(h->s, STAMPS("x = 1", "\n" ON_STAMP)));
+    if (!strstr(h->rec.last, "log qge: main.lua:2: nothing ever calls 'on_stamp': this game has no stamps. Give main.lua some, such as")) { printf("  %s\n", h->rec.last); CHECK(!"the log says so"); }
+    host_free(h);
+}
+
+TEST(script_draws_under_the_papers_first) {
+    Host *h = host_new(1);
+    CHECK(load(h->s, RULES("n = 0", "", "assert(state.n == 0) qge.draw_rect(1, 1, 1, 1, 1)")) && script_start(h->s) && script_draw(h->s));
+    CHECK_EQ(h->rec.layers, 1);
+    static const char UNDER[] = "local g = { docs = {} } function g.new_state() return { n = 0 } end function g.on_start(state) end function g.on_tick(state) end "
+                                "function g.on_draw_under(state) qge.draw_text('under', 1, 2, 30) %s end function g.on_draw(state) %s end return g";
+    static const struct { const char *under, *over, *error; } CASES[] = {
+        {"", "", NULL}, {"state.n = 1", "", "state.n was changed by on_draw or on_draw_under"}, {"", "state.n = nil", "state was changed by on_draw or on_draw_under"},
+        {"qge.random(5)", "", "qge.random is not allowed in on_draw"}, {"error('low')", "", "main.lua:1: low"}, {"", "error('high')", "main.lua:1: high"},
+    };
+    for (size_t i = 0; i < sizeof CASES / sizeof *CASES; i++) {
+        char text[1024];
+        snprintf(text, sizeof text, UNDER, CASES[i].under, CASES[i].over);
+        CHECK(load(h->s, text) && script_start(h->s));
+        const uint64_t before = state_hash(h->s);
+        CHECK_EQ(script_draw(h->s), CASES[i].error == NULL);
+        CHECK(state_hash(h->s) == before && (!CASES[i].error || says(h->s, CASES[i].error)));
+        CHECK(strcmp(h->rec.last, "draw_text under 1 2 30 ffffffff") == 0);
     }
     host_free(h);
 }

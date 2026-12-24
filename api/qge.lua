@@ -33,6 +33,14 @@ function qge.remove_paper(id) end
 ---@param text string at most 155 bytes
 function qge.set_text(id, field, text) end
 
+---Puts one of game.stamps into the player's hand. nil: none, and until you hold one again the keys take none and the right button does nothing.
+---@param stamp? string a name from game.stamps
+function qge.hold(stamp) end
+
+---Takes every print of a stamp off a paper.
+---@param id integer
+function qge.clear_stamps(id) end
+
 ---A random whole number from 1 to n. Always use this one: it is saved and replayed with the game.
 ---@param n integer
 ---@return integer
@@ -58,7 +66,7 @@ function qge.music(sound, options) end
 ---@param text string
 function qge.log(text) end
 
----Only inside on_draw. Colours are 0xRRGGBBAA.
+---Only inside on_draw. Or in on_draw_under, which draws below the papers. Colours are 0xRRGGBBAA.
 ---@param text string
 ---@param x integer
 ---@param y integer
@@ -66,7 +74,7 @@ function qge.log(text) end
 ---@param color? integer
 function qge.draw_text(text, x, y, size, color) end
 
----Only inside on_draw.
+---Only inside on_draw. Or in on_draw_under, which draws below the papers.
 ---@param x integer
 ---@param y integer
 ---@param w integer
@@ -191,7 +199,7 @@ function qge.sqrt(n) end
 ---@class Input
 ---@field x integer cursor
 ---@field y integer cursor
----@field pressed boolean left button went down on this tick. For desk games; in a room ask input:pressed("attack")
+---@field pressed boolean the left button went down on this tick. A desk game wants this field: if input.pressed then. In a room ask the function input:pressed("attack")
 ---@field move_x number where the player wants to go: W A S D, the arrows or the left stick. Only in a room. Together with move_z one long at most, and turned with the camera
 ---@field move_z number see move_x
 ---@field aim_x number the point on the ground under the cursor. On a gamepad 5 metres from the one the camera follows, where the right stick points, else where he goes or looks. Only in a room
@@ -214,7 +222,7 @@ function input:down(name) end
 function input:released(name) end
 
 ---@class Stamp
----@field art "connect"|"refuse"
+---@field art string which stamp: a name from game.stamps
 ---@field paper integer id of the paper that was stamped
 ---@field doc string its document name
 ---@field region string? the region under the stamp's centre, if any
@@ -409,7 +417,9 @@ function me:hang_on(other, joint) end
 ---@field new_state fun(): table the starting state: numbers, texts, booleans, things and tables of them. No endless numbers
 ---@field on_start fun(state: table)
 ---@field on_tick fun(state: table, input: Input) 60 times per second, before the things
----@field on_stamp fun(state: table, stamp: Stamp) before on_tick, once per stamp
----@field on_draw fun(state: table) once per frame; may read state and things, never change them
+---@field stamps? table<string, StampKind> what the right button prints on a paper. Without it there are no stamps
+---@field on_stamp? fun(state: table, stamp: Stamp) before on_tick, once per print. A game with stamps has it
+---@field on_draw fun(state: table) once per frame, over the papers; may read state and things, never change them
+---@field on_draw_under? fun(state: table) the same under the papers: on the desk, or in the room
 ---@field kinds? table<string, Kind> the kinds of things in the room, such as { player = require "player" }
 ---@field scene? string the first room, a file in scenes/. With kinds or a scene, everything above may be left out

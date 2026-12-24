@@ -31,6 +31,14 @@ static bool host_set_text(void *ctx, int32_t id, const char *field, const char *
     Session *s = ctx;
     return desk_set_text(&s->desk, &s->docs, id, field, text, &s->why);
 }
+static bool host_hold_stamp(void *ctx, const char *name) {
+    Session *s = ctx;
+    return desk_hold(&s->desk, &s->docs, name, &s->why);
+}
+static bool host_clear_stamps(void *ctx, int32_t id) {
+    Session *s = ctx;
+    return desk_clear_stamps(&s->desk, id, &s->why);
+}
 // Two of the same in one tick would only be one that is twice as loud: the louder one stays. What finds no room is not heard.
 static void hear(Session *s, Heard h) {
     for (uint32_t i = s->sounds_before; i < s->sound_count; i++) {
@@ -87,9 +95,7 @@ static DrawCommand *command(Session *s, int32_t x, int32_t y, uint32_t rgba, uin
         return NULL;
     }
     DrawCommand *c = &s->commands[s->command_count++];
-    // Scripts write 0xRRGGBBAA, instances keep red in the low byte.
-    uint32_t color = rgba >> 24 | (rgba >> 8 & 0xFF00) | (rgba << 8 & 0xFF0000) | rgba << 24;
-    *c = (DrawCommand){.x = x, .y = y, .text = -1, .color = color};
+    *c = (DrawCommand){.x = x, .y = y, .text = -1, .color = script_color(rgba)};
     return c;
 }
 static void host_draw_text(void *ctx, const char *text, int32_t x, int32_t y, int32_t size, uint32_t rgba) {
@@ -108,6 +114,7 @@ static void host_draw_rect(void *ctx, int32_t x, int32_t y, int32_t w, int32_t h
     c->w = w;
     c->h = h;
 }
+static void host_over_papers(void *ctx) { ((Session *)ctx)->under_count = ((Session *)ctx)->command_count; }
 // With the camera of the very picture that on_draw belongs to, and with things where that picture shows them: between two ticks.
 static bool host_to_screen(void *ctx, uint32_t id, const float at[3], int32_t place[2]) {
     enum { FAR_OUT = 100000 };                                     // canvas units; a script may still add to it and draw there
@@ -192,6 +199,7 @@ Session *session_create(void *memory, size_t bytes, uint64_t seed, void (*log)(c
         .ctx = s, .add_paper = host_add_paper, .slide_paper = host_slide_paper, .remove_paper = host_remove_paper,
         .set_text = host_set_text, .play_with = host_play, .has_sound = host_has_sound, .log = host_log, .draw_text = host_draw_text,
         .draw_rect = host_draw_rect, .why = host_why, .scene = host_scene, .sparks = host_sparks, .clip_seconds = host_clip_seconds, .to_screen = host_to_screen,
+        .hold_stamp = host_hold_stamp, .clear_stamps = host_clear_stamps, .over_papers = host_over_papers,
     };
     s->script = script_create((uint8_t *)memory + script_offset(), SCRIPT_MEMORY, seed, &host);
     s->work = world_work_init((uint8_t *)memory + work_offset(), world_work_bytes());
@@ -227,6 +235,8 @@ bool session_load_scripts(Session *s, const ScriptFile *files, uint32_t count) {
 bool session_start(Session *s, uint64_t seed) {
     assert(s->has_scripts);
     desk_reset(&s->desk);
+    const StampDef *first = desk_first_stamp(&s->docs);
+    if (first) s->desk.tool = first->number;
     s->sound_count = s->sounds_before = 0;
     s->seed = seed;
     script_seed(s->script, seed);

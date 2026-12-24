@@ -216,7 +216,7 @@ int shot_command(const Options *o);                        // shot.c
 
 // ---- scan.c: mistakes in Lua files that only show when their line runs, or never ----
 typedef enum { SCAN_ALL, SCAN_LOCALS } ScanFor;            // SCAN_LOCALS: only variables that are changed outside of `state`
-typedef struct { const char *docs, *kinds, *scenes, *sounds; } Known;                   // names, as "\npaper\ncard\n". NULL: nobody knows them, so nobody can be wrong
+typedef struct { const char *docs, *kinds, *scenes, *sounds, *stamps; } Known;          // names, as "\npaper\ncard\n". NULL: nobody knows them, so nobody can be wrong
 bool scan_files(const ScriptFile *files, uint32_t count, const Known *known, ScanFor what, Arena *a);  // says each as a mistake or a warning. False: no memory. SCAN_ALL needs the api
 void scan_assigned(const ScriptFile *files, uint32_t count, const char *field, char *out, size_t cap);
 bool api_load(void);                                       // help.c: from api/ in the program

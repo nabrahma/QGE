@@ -1,6 +1,6 @@
 local data = require "shift_data"
 
-local game = { docs = require "docs" }
+local game = { docs = require "docs", stamps = { connect = { text = "CONNECT", color = 0x226E42EB, frame = "double" }, refuse = { text = "REFUSE", color = 0xB02620EB } } }
 
 function game.new_state()
   return { phase = "call", call = 0, slip = 0, wait = 0, answers = {} }

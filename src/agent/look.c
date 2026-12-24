@@ -84,7 +84,7 @@ char *look_at_fields(Look *l, char *text, size_t depth_of_top, const char *top, 
 static void look_at_desk(Look *l, const Session *s) {
     const DeskState *d = session_desk(s);
     const DocSet *docs = session_docs(s);
-    static const char *const TOOLS[] = {"nil", "\"connect\"", "\"refuse\""};
+    const StampDef *in_hand = desk_in_hand(d, docs);
     char path[160];
     look_add(l, "desk", "{}")->table = true;
     LookLine *papers = look_add(l, "desk.papers", "{}");
@@ -114,7 +114,8 @@ static void look_at_desk(Look *l, const Session *s) {
         for (uint32_t k = 0, number = 1; k < d->stamp_count; k++) {
             const StampRec *stamp = &d->stamps[k];
             if (stamp->paper_id != p->id) continue;
-            look_add(l, PAPER("desk.papers[%u].stamps[%u].art", p->id, number), "%s", TOOLS[stamp->art_id <= 2 ? stamp->art_id : 0]);
+            const StampDef *art = desk_stamp(docs, stamp->art_id);
+            look_add(l, PAPER("desk.papers[%u].stamps[%u].art", p->id, number), art ? "\"%s\"" : "nil", art ? art->name : "");
             look_add(l, PAPER("desk.papers[%u].stamps[%u].x", p->id, number), "%d", stamp->x / STAMP_ONE);
             look_add(l, PAPER("desk.papers[%u].stamps[%u].y", p->id, number), "%d", stamp->y / STAMP_ONE);
             number++;
@@ -122,7 +123,7 @@ static void look_at_desk(Look *l, const Session *s) {
     }
 #undef PAPER
     if (d->held >= 0) look_add(l, "desk.held", "%u", d->papers[d->held].id);
-    look_add(l, "desk.tool", "%s", TOOLS[d->tool <= 2 ? d->tool : 0]);
+    if (docs->stamp_count) look_add(l, "desk.tool", in_hand ? "\"%s\"" : "nil", in_hand ? in_hand->name : "");
 }
 
 void look_at(Look *l, Session *s, char *scratch, size_t scratch_bytes) {

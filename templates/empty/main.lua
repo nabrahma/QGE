@@ -15,6 +15,9 @@ game.docs = {
   },
 }
 
+-- What the player's right button prints. Several of them are taken with the keys 1 to 9.
+game.stamps = { answer = { text = "MY ANSWER", color = 0x26335CEB } }
+
 -- Everything the game must remember goes in here. It is saved, and it survives a change of the code.
 function game.new_state()
   return { card = 0, answer = "" }
@@ -35,7 +38,7 @@ function game.on_stamp(state, stamp)
   if stamp.region then state.answer = stamp.region end
 end
 
--- On top of the papers. Never changes the state.
+-- On top of the papers; game.on_draw_under draws below them. Never changes the state.
 function game.on_draw(state)
   local text = "Stamp YES or NO with the right button."
   if state.answer ~= "" then text = "You said " .. state.answer .. "." end

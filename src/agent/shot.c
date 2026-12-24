@@ -16,6 +16,7 @@ static struct {
     uint32_t   target_w, target_h;                         // larger than w and h when a part of a room is cut out
     uint32_t   w, h;                                       // of one picture
     uint32_t   columns, rows, count, step;                 // of the sheet; count 0 = no sheet
+    uint32_t   drawn, ticks[CELLS_MAX];                    // so many pictures are in it, and when they were taken
     uint32_t   sheet_w, sheet_h;
     PlatView   view;
     uint8_t   *whole, *cell, *sheet, *png;                 // whole: NULL when nothing has to be cut
@@ -58,13 +59,22 @@ static bool draw_cell(Walk *w) {
 static uint32_t cell_x(uint32_t i) { return i % S.columns * (S.w + GAP); }
 static uint32_t cell_y(uint32_t i) { return i / S.columns * (S.h + LABEL_H + GAP); }
 
-bool shot_visit(Walk *w) {
-    if (!S.count || w->tick < w->o->from || (w->tick - w->o->from) % S.step != 0) return true;
-    uint32_t i = (w->tick - w->o->from) / S.step;
-    if (i >= S.count) return true;
+static bool add_cell(Walk *w) {
     if (!draw_cell(w)) { S.failed = gpu_error(); return false; }
+    const uint32_t i = S.drawn++;
+    S.ticks[i] = w->tick;
     for (uint32_t y = 0; y < S.h; y++)
         memcpy(S.sheet + ((size_t)(cell_y(i) + LABEL_H + y) * S.sheet_w + cell_x(i)) * 4, S.cell + (size_t)y * S.w * 4, (size_t)S.w * 4);
+    return true;
+}
+bool shot_visit(Walk *w) { return S.drawn == S.count || w->tick != w->o->from + S.drawn * S.step || add_cell(w); }
+
+// The game was over before the last picture that was asked for: the end is what one wants to see, and the empty rows go.
+static bool ends_early(Walk *w) {
+    if (S.drawn == S.count) return true;
+    if (w->tick > w->o->from && S.ticks[S.drawn - 1] != w->tick && !add_cell(w)) return false;
+    S.rows = (S.drawn + S.columns - 1) / S.columns;
+    S.sheet_h = S.rows * (S.h + LABEL_H) + (S.rows - 1) * GAP;
     return true;
 }
 
@@ -74,8 +84,8 @@ static void draw_labels(Walk *w) {                         // the tick above eac
     char text[32];
     text_sources(&sources);
     draw_list_clear(l);
-    for (uint32_t i = 0; i < S.count; i++) {
-        snprintf(text, sizeof text, "tick %u", w->o->from + i * S.step);
+    for (uint32_t i = 0; i < S.drawn; i++) {
+        snprintf(text, sizeof text, "tick %u", S.ticks[i]);
         text_draw(l, text_layout(text, 16, 0), (float)cell_x(i) + 6, (float)cell_y(i), LABEL, 0, 0, TEXT_AUTO);
     }
     draw_list_finish(l);
@@ -195,7 +205,10 @@ int shot_command(const Options *o) {
     } else if (!walk_run(w)) {
         if (S.failed) mistake("the picture was not drawn: %s", S.failed);
         end_fail("it ended in tick %u, so there is no picture", w->tick);
-    } else if (!S.count && !draw_cell(w)) {
+    } else if (S.count && w->tick < o->from) {
+        mistake("%s ended in tick %u, and the first picture was asked for in tick %u", w->name, w->tick, o->from);
+        end_fail("no picture was made");
+    } else if (S.count ? !ends_early(w) : !draw_cell(w)) {
         mistake("the picture was not drawn: %s", gpu_error());
         end_fail("no picture was made");
     } else {
@@ -209,7 +222,8 @@ int shot_command(const Options *o) {
             say("%s", path.text);
             uint32_t tokens = ((S.sheet_w + 27) / 28) * ((S.sheet_h + 27) / 28);        // what an agent pays for looking
             if (!S.count) code = end_ok("tick %u, %ux%u, about %u tokens", w->tick, S.sheet_w, S.sheet_h, tokens);
-            else code = end_ok("%u ticks from %u to %u, %ux%u, about %u tokens", S.count, o->from, o->from + (S.count - 1) * S.step, S.sheet_w, S.sheet_h, tokens);
+            else code = end_ok("%u tick%s from %u to %u%s, %ux%u, about %u tokens", S.drawn, S.drawn == 1 ? "" : "s", o->from, S.ticks[S.drawn - 1],
+                               w->tick < o->from + (S.count - 1) * S.step ? ", where it ended" : "", S.sheet_w, S.sheet_h, tokens);
         }
     }
     walk_close(w);

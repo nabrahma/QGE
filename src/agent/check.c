@@ -278,19 +278,20 @@ int check_command(const Options *o) {
     void *lock = NULL;
     const bool cooked = check_assets(w, &lock);            // first: it cooks, and then there are the sounds that the scripts ask for
     walk_fits(o);                                          // counts what was cooked, too
-    static NameList docs, kinds, scenes;
+    static NameList docs, kinds, scenes, stamps;
     static char sounds[1 + SOUND_NAMES_BYTES] = "\n";
-    docs = kinds = scenes = (NameList){.text = "\n"};
+    docs = kinds = scenes = stamps = (NameList){.text = "\n"};
     if (cooked) sounds_names(o->folder, sounds + 1, plat_log);
     session_set_sounds(a->session, sounds + 1);
     for (uint32_t i = 0; i < session_docs(a->session)->doc_count; i++) name_add(&docs, session_docs(a->session)->docs[i].name);
+    for (uint32_t i = 0; i < session_docs(a->session)->stamp_count; i++) name_add(&stamps, session_docs(a->session)->stamps[i].name);
     for (uint32_t i = 0; session_kind_name(a->session, i); i++) name_add(&kinds, session_kind_name(a->session, i));
     for (uint32_t i = 0; i < a->scene_count; i++) {
         char name[ASSET_NAME];
         snprintf(name, sizeof name, "%.*s", (int)strcspn(a->scenes[i], "."), a->scenes[i]);
         name_add(&scenes, name);
     }
-    const Known known = {.docs = w->loaded ? docs.text : NULL, .kinds = w->loaded && session_has_room(a->session) ? kinds.text : NULL, .scenes = scenes.text, .sounds = cooked ? sounds : NULL};
+    const Known known = {.docs = w->loaded ? docs.text : NULL, .kinds = w->loaded && session_has_room(a->session) ? kinds.text : NULL, .scenes = scenes.text, .sounds = cooked ? sounds : NULL, .stamps = w->loaded ? stamps.text : NULL};
     if (!api_load()) mistake("the help is missing from the program");
     else if (!scan_files(a->scripts, a->script_count, &known, SCAN_ALL, &w->arena)) mistake("not enough memory");
     const uint32_t scene_count = check_scenes(w, known.kinds);

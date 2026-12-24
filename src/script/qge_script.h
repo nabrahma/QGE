@@ -58,6 +58,9 @@ typedef struct {
     // Where something is in the picture that is being drawn, in whole canvas units: `at` in the room, or counted from where the picture
     // of the thing `id` stands. False: not to be seen there. Only during script_draw, and for games with a room.
     bool        (*to_screen)(void *ctx, uint32_t id, const float at[3], int32_t place[2]);
+    bool        (*hold_stamp)(void *ctx, const char *name);       // NULL = none, and the keys take none either
+    bool        (*clear_stamps)(void *ctx, int32_t id);
+    void        (*over_papers)(void *ctx);                        // during script_draw: what was drawn so far lies under the papers, what comes now over them
 } ScriptHost;
 
 // What input:down(name) and the like know, as bits.
@@ -75,7 +78,20 @@ typedef struct {
     int32_t     paper, value, x, y;                               // value counts only with a region
 } ScriptStamp;
 
-// game.docs, copied out of Lua. Names and texts point into `strings`.
+// One of game.stamps: what the player's right button prints.
+enum { STAMP_KINDS = 32, STAMP_SIZE = 30, STAMP_HEIGHT = 52, STAMP_WIDTH = 176 };   // the last three are what a stamp gets when it does not say
+enum { TOOL_CONNECT = 1, TOOL_REFUSE = 2 };                       // the numbers of the names "connect" and "refuse": older saves have them
+typedef enum { FRAME_DOUBLE = 1, FRAME_SINGLE, FRAME_NONE } StampFrame;   // the first two as the shader calls them
+typedef struct {
+    const char *name, *text;
+    uint16_t    number;                                           // made from the name, so that a print stays the same when others come and go. Never 0
+    uint8_t     key;                                              // 1 to 9 takes it, 0 = no key does
+    uint8_t     frame;
+    int32_t     w, h, size;                                       // w 0 = as wide as the text
+    uint32_t    color;                                            // 0xRRGGBBAA
+} StampDef;
+
+// game.docs and game.stamps, copied out of Lua. Names and texts point into `strings`.
 enum { DOC_MAX = 32, DOC_ITEM_MAX = 1024, DOC_STRINGS = 64 * 1024 };
 typedef enum { DOC_TEXT, DOC_FIELD, DOC_REGION } DocItemKind;
 typedef struct {
@@ -88,8 +104,9 @@ typedef struct { const char *name; uint32_t hash; int32_t w, h; uint32_t first_i
 typedef struct {
     DocDef   docs[DOC_MAX];              // sorted by name
     DocItem  items[DOC_ITEM_MAX];
+    StampDef stamps[STAMP_KINDS];        // sorted by name
     char     strings[DOC_STRINGS];
-    uint32_t doc_count, item_count, string_bytes;
+    uint32_t doc_count, item_count, stamp_count, string_bytes;
 } DocSet;
 
 typedef struct { const char *name; const char *text; size_t len; } ScriptFile;   // name without folder: "main.lua"
@@ -123,13 +140,13 @@ bool        script_load(Script *s, const ScriptFile *files, uint32_t count, DocS
 // in the text, also in comments, so a file that does not exist is no mistake yet: script_load knows better.
 bool        script_next_require(const ScriptFile *file, size_t *at, char name[SCRIPT_NAME_MAX + 1]);
 bool        script_start(Script *s);                              // fresh state, the first room, then on_start
-bool        script_stamp(Script *s, const ScriptStamp *stamp);    // on_stamp
+bool        script_stamp(Script *s, const ScriptStamp *stamp);    // on_stamp, which a game with stamps has
 bool        script_tick(Script *s, const ScriptInput *in);        // on_tick
 // The rest of a tick in a game with a room, after world_begin and script_tick: on_tick of every thing, world_tick, on_touch and
 // on_leave, and the next room if qge.load_scene asked for one. Things with an id of `born` or more came in this tick and wait
 // for the next one: pass world->next_id from before the tick. frozen: world_begin said no, so only the next room is left to do.
 bool        script_room_tick(Script *s, const ScriptInput *in, uint32_t born, bool frozen);
-bool        script_draw(Script *s);                               // on_draw may not change state; if it does, the change is undone
+bool        script_draw(Script *s);                               // on_draw_under, then on_draw. They may not change state; if they do, the change is undone
 size_t      script_save(Script *s, void *dst, size_t cap);        // random generator and state; 0 on error
 bool        script_restore(Script *s, const void *src, size_t len);   // false on malformed input, then nothing has changed
 void        script_hash(Script *s, uint64_t *random, uint64_t *state);

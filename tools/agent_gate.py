@@ -329,7 +329,6 @@ function game.on_tick(state, input)
   state.ticks = state.ticks + 1
   if input.pressed then state.clicks = state.clicks + 1 end
 end
-function game.on_stamp(state, stamp) end
 function game.on_draw(state) qge.draw_text("ticks " .. state.ticks, 100, 100, 40) end
 return game
 """
