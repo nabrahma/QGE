@@ -1219,6 +1219,22 @@ TEST(scene_boxes_and_names) {                              // room_box, room_art
     end();
 }
 // ---- the inspector ----
+static void print_difference(const World *text, const World *shown) {                  // where two rooms begin to differ, for whoever has to find out why
+    const uint8_t *a = (const uint8_t *)text, *b = (const uint8_t *)shown;
+    size_t at = 0;
+    while (at < sizeof *text && a[at] == b[at]) at++;
+    printf("  byte %zu of %zu differs. %u things in the text, %u in the room\n", at, sizeof *text, text->count, shown->count);
+    for (uint32_t i = 0; i < text->count && i < shown->count; i++)
+        for (uint32_t p = 0; p < THING_TABLE.count; p++) {
+            const uint32_t id = text->things[i].id;
+            if (shown->things[i].id != id) { printf("  thing %u is %u\n", id, shown->things[i].id); return; }
+            const PropValue x = world_get(text, id, p), y = world_get(shown, id, p);
+            const bool words = x.bytes != y.bytes || (x.bytes && memcmp(x.text, y.text, x.bytes) != 0), given = world_given(text, id, p) != world_given(shown, id, p);
+            if (words || given || memcmp(x.n, y.n, sizeof x.n) != 0)
+                printf("  thing %u, %s: %.*s %g %g %g, and in the room %.*s %g %g %g%s\n", id, THING_TABLE.props[p].name, (int)x.bytes, x.bytes ? x.text : "", x.n[0], x.n[1], x.n[2], (int)y.bytes, y.bytes ? y.text : "", y.n[0], y.n[1], y.n[2], given ? ", given only in one" : "");
+        }
+}
+
 static bool to_value(const char *name) {                   // scrolls until it can be clicked
     Editor *e = r->e;
     Rect at;
@@ -1883,6 +1899,56 @@ static void somebody_writes(Pcg32 *random, uint32_t number) {        // another 
     robot_wait(r, 1.1f);
 }
 
+static bool as_its_text(void) {                            // what one sees is what the text says, to the last byte
+    static World fresh;
+    SceneError error;
+    if (!scene_read(&fresh, v->work, tab_text(), ed_tab(r->e)->doc.length, &error)) return false;
+    ed_give_kinds(r->e, &fresh);
+    if (memcmp(&fresh, room(), sizeof fresh) == 0) return true;
+    print_difference(&fresh, room());
+    return false;
+}
+
+TEST(scene_there_and_back) {                               // a value that is dragged away and home again changes no text, and the room must be as before, too
+    if (!open_room("there and back")) return;
+    Editor *e = r->e;
+    static const uint32_t WHO[] = {1, 2, 8, 13};           // the hero, the floor, a pillar, a torch
+    ed_scene_begin(e);
+    CHECK(world_set_own(v->world, 1, "hp", "5", NULL) && world_set_own(v->world, 8, "note", "a stone", NULL) && ed_scene_done(e, "own fields"));
+    for (size_t k = 0; k < sizeof WHO / sizeof *WHO; k++) {
+        for (uint32_t p = 1; p < THING_TABLE.count; p++) {
+            const Prop *prop = &THING_TABLE.props[p];
+            const uint32_t id = WHO[k];
+            const PropValue now = world_get(room(), id, p);
+            const bool given = world_given(room(), id, p);
+            char words[OWN_VALUE];
+            PropValue other = now, back = now;
+            snprintf(words, sizeof words, "%.*s", (int)now.bytes, now.bytes ? now.text : "");      // the world's own text moves
+            if (prop->kind == PROP_TEXT || prop->kind == PROP_ASSET) other.text = "imp", other.bytes = 3, back.text = words;
+            else if (strcmp(prop->name, "parent") == 0) other.n[0] = id == 10 ? 9 : 10;
+            else for (int i = 0; i < 3; i++) other.n[i] = now.n[i] == prop->low ? fmin(prop->high, prop->low + 1) : prop->low > -1e6f ? prop->low : now.n[i] - 2;
+            ed_scene_begin(e);
+            if (!world_set(v->world, id, p, &other, NULL)) { ed_scene_cancel(e); continue; }
+            if (given) CHECK(world_set(v->world, id, p, &back, NULL));
+            else world_reset(v->world, id, p);
+            CHECK(ed_scene_done(e, "there and back"));
+            const bool same = as_its_text() && steps() == 1;
+            if (!same) printf("  after %s of thing %u\n", prop->name, id);
+            CHECK(same);
+        }
+    }
+
+    // With the keyboard: back to what the kind says, although nobody has said anything else.
+    ed_choose(e, 1, false);
+    robot_frames(r, 2);
+    robot_press(r, "scale x", 1);
+    robot_frame(r);
+    robot_key(r, UK_BACKSPACE, UI_ALT);
+    robot_frames(r, 2);
+    CHECK(as_its_text() && steps() == 1 && fabsf(world_thing(room(), 1)->scale[0] - 0.8f) < 0.001f);
+    end();
+}
+
 TEST(scene_monkey) {                                       // --scene_monkey=20000 for the whole gate, --scene_seed=2 for another one
     static World fresh, world, new_world;                  // 2 MB each: comparing is faster than hashing
     if (!open_room("monkey in a room")) return;           // tests run side by side, each in a folder of its own
@@ -1913,7 +1979,7 @@ TEST(scene_monkey) {                                       // --scene_monkey=200
         if (is_room() && v->hand == HAND_FREE && !v->editing) {                                  // what one sees is what the text says
             SceneError error;
             if (!scene_read(&fresh, v->work, tab_text(), ed_tab(e)->doc.length, &error)) wrong = "the text has a mistake";
-            else if (ed_give_kinds(e, &fresh), memcmp(&fresh, room(), sizeof fresh) != 0) wrong = "the room is not what its text says";
+            else if (ed_give_kinds(e, &fresh), memcmp(&fresh, room(), sizeof fresh) != 0) wrong = "the room is not what its text says", print_difference(&fresh, room());
         }
         if (!wrong && was_room && is_room() && strcmp(path, ed_tab(e)->path) == 0 && !outside && v->hand == HAND_FREE) {
             const uint64_t new_text = text_hash();

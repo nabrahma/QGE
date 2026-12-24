@@ -278,7 +278,11 @@ bool ed_scene_done(Editor *e, const char *format, ...) {
     for (size_t n = strlen(what); n && (what[n - 1] & 0x80); n--)                 // a name that was cut in the middle of a letter
         if ((what[n - 1] & 0xC0) == 0xC0) what[n - 1] = 0;
     const size_t n = scene_write(s->world, s->text, SCENE_CAP);
-    if (n && n == t->doc.length && memcmp(s->text, t->doc.text, n) == 0) return true;            // it came back to where it was
+    if (n && n == t->doc.length && memcmp(s->text, t->doc.text, n) == 0) {                       // it came back to where it was: no step
+        s->path[0] = 0;                                    // but the room is not the same one: a value that was reset has lost what its kind says
+        ed_scene_world(e);
+        return true;
+    }
     if (!n || !ed_replace_text(&t->doc, s->text, (uint32_t)n)) {
         ed_scene_cancel(e);
         ed_status(e, SAY_BAD, "Not changed: the file of this scene would be larger than 1 MiB");
