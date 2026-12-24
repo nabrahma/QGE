@@ -235,7 +235,7 @@ static bool read_block(Reading *r, const TextLine *line) {
 
 static bool no_such_property(Reading *r, const TextLine *line) {
     const DocBlock *b = &DOC_BLOCK[r->block];
-    const char *names[DOC_PROPS_MAX];
+    const char *names[DOC_PROPS_MAX] = {0};
     char name[40], all[WORLD_WHY];
     size_t used = 0;
     uint32_t bytes = 0;

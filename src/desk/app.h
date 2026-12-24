@@ -8,7 +8,7 @@
 #include "gpu/gpu.h"
 #include "platform/platform.h"
 
-enum { SCRIPT_BYTES = 64 * 1024, SCRIPT_NAMES_BYTES = 16 * 1024, APP_PATH = 1024 };
+enum { SCRIPT_BYTES = 64 * 1024, SCRIPT_NAMES_BYTES = 16 * 1024, SCENE_NAMES_BYTES = 4096, APP_PATH = 1024 };
 enum { REPLAY_BYTES = 16 * 1024 * 1024 };
 
 typedef enum { SCRIPTS_IDLE, SCRIPTS_LISTING, SCRIPTS_READING } ScriptsState;
@@ -43,7 +43,7 @@ typedef struct {
     Watcher     *scene_watcher;                            // file n of it is scene n
     char         scenes[SESSION_SCENES][ASSET_NAME];       // as the files are called: "arena.scene"
     uint32_t     scene_count;
-    char         scene_names[SCRIPT_NAMES_BYTES];          // the newest list
+    char         scene_names[SCENE_NAMES_BYTES];           // the newest list
     char        *scene_text;                               // SESSION_SCENE_BYTES, for one that is being read
     int32_t      scene_list_request, scene_request;        // -1 = none. scene_request reads the last one in `scenes`
     uint64_t     scenes_listed_ns;

@@ -221,7 +221,7 @@ static void read_items(Reader *r, const DocDef *doc, const char *title, int tabl
 static void read_doc(Reader *r, const Key *name, int table) {
     lua_State *L = r->L;
     static const char *const more[] = {"items", "pages", NULL}, *const of_page[] = {"items", NULL};
-    char title[SCRIPT_NAME_MAX + 16], side[SCRIPT_NAME_MAX + 32], why[WORLD_WHY];
+    char title[SCRIPT_NAME_MAX + 16], side[SCRIPT_NAME_MAX + 48], why[WORLD_WHY];
     DocPart part;
     size_t bytes;
     snprintf(r->at, sizeof r->at, "game.docs");

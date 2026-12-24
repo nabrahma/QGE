@@ -310,20 +310,20 @@ TEST(editor_e05_documents_are_part_of_the_game) {
     if (!begin("e05doc") || !make_project("papers")) return;
     Editor *e = r->e;
     Play *p = &e->play;
-    static const char HEAD[] = "qge document 1\n[paper]\nsize = ";
+    static const char FIRST[] = "qge document 1\n[paper]\nsize = ";
     char text[128], full[ED_PATH];
     ed_full_path(e, "documents", full);
     CHECK(plat_make_folder(full));
-    snprintf(text, sizeof text, "%s300 200\n", HEAD);
+    snprintf(text, sizeof text, "%s300 200\n", FIRST);
     write_file("documents/visa.doc", text);
     robot_key(r, UK_F1 + 4, 0);
     robot_wait(r, 1);
     CHECK(p->started && !p->broken && session_docs(p->session)->doc_count == 1 && session_docs(p->session)->docs[0].w == 300);
-    snprintf(text, sizeof text, "%s500 200\n", HEAD);
+    snprintf(text, sizeof text, "%s500 200\n", FIRST);
     write_file("documents/visa.doc", text);
     robot_wait(r, 1.2f);
     CHECK(!p->broken && session_docs(p->session)->docs[0].w == 500 && e->problem_count == 0);
-    snprintf(text, sizeof text, "%s500\n", HEAD);
+    snprintf(text, sizeof text, "%s500\n", FIRST);
     write_file("documents/visa.doc", text);                    // a mistake: told once with its line, and the game goes on with the old one
     robot_wait(r, 1.2f);
     CHECK(!p->broken && session_docs(p->session)->docs[0].w == 500);
