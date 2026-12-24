@@ -1,5 +1,5 @@
 ---@meta
--- What stands in game.docs: { letter = Doc, bill = Doc }. The engine refuses every other key, with the place of the mistake.
+-- What stands in game.docs: { letter = Doc, bill = Doc }, and in game.stamps. The engine refuses every other key, with the place of the mistake.
 -- Places are whole units from the paper's top left corner. On the desk one unit of a paper is one unit of the canvas.
 
 ---One kind of paper: game.docs.letter = { w = 600, h = 800, items = { ... } }. qge.add_paper("letter", x, y) puts one on the desk.
@@ -23,6 +23,18 @@
 ---@field y integer
 ---@field size integer
 ---@field width? integer lines break here
+
+---One stamp: game.stamps = { approved = { text = "APPROVED", color = 0x226E42EB }, denied = { text = "DENIED" } }.
+---The keys 1 to 9 take them, by name or as `key` says, and the right button prints. The first one is in the hand at the start, see qge.hold.
+---A game without game.stamps has no stamps, and on_stamp is never called.
+---@class StampKind
+---@field text? string what it prints; its name when left out
+---@field color? integer 0xRRGGBBAA, dark blue
+---@field size? integer of the letters, 30
+---@field w? integer width of the frame; as wide as the text needs
+---@field h? integer height of the frame, 52
+---@field frame? "single"|"double"|"none" the line around it, "single"
+---@field key? integer 1 to 9: the key that takes it
 
 ---An invisible area that knows when a stamp hits it: on_stamp then gets stamp.region = "yes" and stamp.value = 1.
 ---@class DocRegion

@@ -16,7 +16,7 @@ Runs the game's Lua. What a game may write: `api/qge.lua`. What the engine may c
 | `qge_script.c` | loading, calling, committing, saving; the functions for papers |
 | `script_things.c` | `me`: properties, own fields, methods |
 | `script_room.c` | kinds, the tick of a room, `qge.spawn` and all that ask or change the room, `input` |
-| `script_docs.c` | `game.docs` |
+| `script_docs.c` | `game.docs` and `game.stamps` |
 | `heap.c` | the memory of Lua: one block, a limit, a clean error when it is full |
 | `hidden_state.c` | finds data that a script keeps outside of the state |
 
@@ -26,7 +26,7 @@ Runs the game's Lua. What a game may write: `api/qge.lua`. What the engine may c
 2. `on_stamp`, slides, `on_tick(state, input)` of main.lua.
 3. `on_tick(me, state, input)` of every thing by rising id. Who came in this tick waits for the next one.
 4. `world_tick`, then `on_touch` and `on_leave` in the order it happened, for those who are both still there.
-5. Those whose `fade_ticks` are over go, with `on_remove`. Last, so that a touch can still make them whole.
+5. Those whose `fade_ticks` are over go, with `on_remove`, each with a limit of steps of its own. Last, so that a touch can still make them whole.
 6. The next room, if `qge.load_scene` asked for one. Things of the old room go without `on_remove`.
 
 An error anywhere undoes all of it, world included: the caller puts the world back **first**, then calls `script_rollback`.
@@ -37,7 +37,8 @@ An error anywhere undoes all of it, world included: the caller puts the world ba
 - **A thing without a kind,** `qge.spawn("", ...)`, has no shape unless its fields name one. That is not a given value: when it gets a kind later, it gets the body of that kind. Things without a kind in a scene file are walls and floors and keep their body.
 - **Fractions** may stand in the state. Endless and not-a-number are errors with the path of the field.
 - **Order.** `pairs` over a thing gives own fields sorted by name. Lists of things are sorted by id.
-- **`on_draw` reads only.** `me` refuses to be written there. `qge.to_screen` works only there, for where something is on the screen is no part of the rules.
+- **`on_draw` and `on_draw_under` read only.** `me` refuses to be written there. `qge.to_screen` works only there, for where something is on the screen is no part of the rules.
+- **`on_stamp` without `game.stamps`** is a remark, for nothing would ever call it. With stamps and without `on_stamp` it is an error.
 - **Music is state:** `Script.music`, in the save under the tag `M` and only while a piece plays, so that saves without music did not change.
 - **How long a clip lasts** is asked from the host once, when the clip or the model of a thing changes, and then stands in the thing. It comes from `clips.txt`, see `session.md`, never from a model that happens to be loaded.
 - **A name that is one letter off** is an error with the right name for functions, options, actions and kinds. For an own field it is a remark, because `mode` and `death` are good names: once in the log with the line, not at all when a kind gives the name a value and some file reads it. Names in the table of main.lua are treated the same, and a function `on_...` that nobody can ever call.

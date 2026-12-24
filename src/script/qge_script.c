@@ -232,6 +232,18 @@ static int api_set_text(lua_State *L) {
     return host->set_text(host->ctx, id, field, text) ? 0 : refused(L);
 }
 
+static int api_hold(lua_State *L) {
+    const ScriptHost *host = &self(L)->host;
+    const char *name = lua_isnoneornil(L, 1) ? NULL : text_argument(L, 1, "stamp", SCRIPT_NAME_MAX);
+    return host->hold_stamp && host->hold_stamp(host->ctx, name) ? 0 : refused(L);
+}
+
+static int api_clear_stamps(lua_State *L) {
+    const ScriptHost *host = &self(L)->host;
+    const int32_t id = whole(L, 1, "id", 0, INT32_MAX);
+    return host->clear_stamps && host->clear_stamps(host->ctx, id) ? 0 : refused(L);
+}
+
 static int api_random(lua_State *L) {
     lua_pushinteger(L, (lua_Integer)pcg32_below(&self(L)->random, (uint32_t)whole(L, 1, "n", 1, INT32_MAX)) + 1);
     return 1;
@@ -330,6 +342,8 @@ static const ApiFunction API[] = {   // api/qge.lua is the contract; script_api_
     {"slide_paper", api_slide_paper, 4, 4, IN_RULES},
     {"remove_paper", api_remove_paper, 1, 1, IN_RULES},
     {"set_text", api_set_text, 3, 3, IN_RULES},
+    {"hold", api_hold, 0, 1, IN_RULES},
+    {"clear_stamps", api_clear_stamps, 1, 1, IN_RULES},
     {"random", api_random, 1, 1, IN_RULES | IN_NEW_STATE},
     {"play", api_play, 1, 2, IN_RULES},
     {"music", api_music, 0, 2, IN_RULES},
@@ -387,6 +401,7 @@ static int safe_format(lua_State *L) {   // upvalue 1 = the original string.form
 static int safe_pcall(lua_State *L) {
     Script *s = self(L);
     const uint32_t keys = s->key_count, chain = s->chain_length, leaving = s->leaving_count, coming = s->coming_count;
+    const char *callback = s->callback, *callback_kind = s->callback_kind;
     luaL_checkany(L, 1);
     int status = lua_pcall(L, lua_gettop(L) - 1, LUA_MULTRET, 0);
     if (status != LUA_OK) {
@@ -395,6 +410,8 @@ static int safe_pcall(lua_State *L) {
         s->leaving_count = leaving;
         while (s->coming_count > coming) drop_thing(L, s->coming[--s->coming_count]);
         if (status == LUA_ERRMEM || s->steps > STEP_LIMIT) return lua_error(L);
+        s->callback = callback;
+        s->callback_kind = callback_kind;
     }
     lua_pushboolean(L, status == LUA_OK);
     lua_insert(L, 1);
@@ -469,15 +486,16 @@ static void state_error(lua_State *L, const Out *out, const Path *at, const char
     luaL_error(L, "%s %s", path, what);
 }
 
+static const char *changed_by(lua_State *L) { return lua_pushfstring(L, "was changed by %s: change it in on_tick", self(L)->draws); }
 static void put(lua_State *L, Out *out, const Path *at, const void *data, size_t bytes) {
-    if (out->cap - out->count < bytes) state_error(L, out, at, out->compare ? "was changed by on_draw: change it in on_tick" : "does not fit into the buffer for the save");
+    if (out->cap - out->count < bytes) state_error(L, out, at, out->compare ? changed_by(L) : "does not fit into the buffer for the save");
     if (!out->compare && out->count + bytes > out->limit) {
         _Static_assert(SCRIPT_STATE_CAP == 256 * 1024 && SCRIPT_FIELDS_CAP == 512 * 1024, "the messages below name them");
         state_error(L, out, at, out->limit == SCRIPT_STATE_CAP ? "does not fit any more: the state is larger than 256 KiB" :
                                 "does not fit any more: the own fields of all things are larger than 512 KiB");
     }
     if (!out->compare) memcpy(out->bytes + out->count, data, bytes);
-    else if (memcmp(out->bytes + out->count, data, bytes) != 0) state_error(L, out, at, "was changed by on_draw: change it in on_tick");
+    else if (memcmp(out->bytes + out->count, data, bytes) != 0) state_error(L, out, at, changed_by(L));
     out->count += bytes;
 }
 
@@ -1177,7 +1195,8 @@ bool read_by_anybody(const Load *load, const char *name) {
 
 // Names in the table of main.lua that look as if QGE were meant to know them. Others are the game's own.
 static void remark_unknown(lua_State *L, int game) {
-    static const char *const KNOWN[] = {"new_state", "on_start", "on_tick", "on_stamp", "on_draw", "scene", "kinds", "docs"};
+    static const char *const KNOWN[] = {"new_state", "on_start", "on_tick", "on_stamp", "on_draw", "on_draw_under", "scene", "kinds", "docs", "stamps"};
+    enum { CALLBACKS = 6 };                                        // so many of them are functions
     static const char *const OF_KINDS[] = {"on_spawn", "on_touch", "on_leave", "on_remove"};
     enum { KNOWN_COUNT = sizeof KNOWN / sizeof *KNOWN };
     uint32_t count;
@@ -1199,10 +1218,10 @@ static void remark_unknown(lua_State *L, int game) {
         const bool callback = lua_rawget(L, game) == LUA_TFUNCTION && strncmp(name, "on_", 3) == 0;
         if ((right || callback) && !read_by_anybody(self(L)->load, name)) {
             const char *place = place_of(L, "main.lua", name);
-            const int32_t near = callback && !right ? nearest_word(name, keys[i].bytes, KNOWN, 5) : -1;
+            const int32_t near = callback && !right ? nearest_word(name, keys[i].bytes, KNOWN, CALLBACKS) : -1;
             if (near >= 0) right = KNOWN[near];
             if (of_kinds) remark(L, place, "nothing ever calls '%s' of main.lua. It belongs to a kind", name);
-            else if (callback) remark(L, place, right ? "nothing ever calls '%s'. Did you mean '%s'?" : "nothing ever calls '%s'. There are on_start, on_tick, on_stamp and on_draw", name, right);
+            else if (callback) remark(L, place, right ? "nothing ever calls '%s'. Did you mean '%s'?" : "nothing ever calls '%s'. There are on_start, on_tick, on_stamp, on_draw and on_draw_under", name, right);
             else remark(L, place, "QGE does not know '%s'. Did you mean '%s'?", name, right);
             lua_pop(L, 1);
         }
@@ -1433,17 +1452,25 @@ static int p_load(lua_State *L) {
     if (!lua_istable(L, game)) return luaL_error(L, "main.lua must return a table");
     kinds_read(L, game, &load->kinds);
     const bool has_room = load->kinds.has_room;                    // then a game says only what it needs
-    static const char *const functions[] = {"new_state", "on_start", "on_tick", "on_stamp", "on_draw"};
+    const bool has_stamps = lua_getfield(L, game, "stamps") != LUA_TNIL;
+    lua_pop(L, 1);
+    static const struct { const char *name; bool stamps, may_miss; } functions[] = {
+        {"new_state", false, false}, {"on_start", false, false}, {"on_tick", false, false}, {"on_stamp", true, false}, {"on_draw", false, false}, {"on_draw_under", false, true}};
     for (size_t i = 0; i < sizeof functions / sizeof *functions; i++) {
-        const int type = lua_getfield(L, game, functions[i]);
-        if (type != LUA_TFUNCTION && !(has_room && type == LUA_TNIL))
-            return luaL_error(L, type == LUA_TNIL ? "main.lua: function %s is missing" : "main.lua: %s must be a function", functions[i]);
+        const int type = lua_getfield(L, game, functions[i].name);
+        const bool may_miss = functions[i].may_miss || (functions[i].stamps ? !has_stamps : has_room);
+        if (type != LUA_TFUNCTION && !(may_miss && type == LUA_TNIL))
+            return luaL_error(L, type == LUA_TNIL ? "main.lua: function %s is missing" : "main.lua: %s must be a function", functions[i].name);
+        if (type == LUA_TFUNCTION && functions[i].stamps && !has_stamps)
+            remark(L, place_of(L, "main.lua", "on_stamp"), "nothing ever calls 'on_stamp': this game has no stamps. Give main.lua some, such as game.stamps = { yes = { text = \"YES\" } }"), lua_pop(L, 1);
         lua_pop(L, 1);
     }
     remark_unknown(L, game);
     if (lua_getfield(L, game, "docs") == LUA_TNIL && has_room) lua_newtable(L), lua_replace(L, -2);
     docs_read(L, -1, "main.lua", &s->docs);
-    lua_pop(L, 1);
+    lua_getfield(L, game, "stamps");
+    stamps_read(L, -1, "main.lua", &s->docs);
+    lua_pop(L, 2);
 
     s->where = IN_NEW_STATE;
     push_new_state(L, game);
@@ -1607,9 +1634,15 @@ bool script_stamp(Script *s, const ScriptStamp *stamp) {
 }
 
 static int p_draw(lua_State *L) {
-    if (!push_callback(L, "on_draw")) return 0;
-    self(L)->where = IN_DRAW;
-    lua_call(L, 1, 0);
+    static const char *const LAYERS[] = {"on_draw_under", "on_draw"};
+    for (int i = 0; i < 2; i++) {
+        const ScriptHost *host = &self(L)->host;
+        if (i && host->over_papers) host->over_papers(host->ctx);
+        if (!push_callback(L, LAYERS[i])) continue;
+        if (!i) self(L)->draws = "on_draw or on_draw_under";       // whom to blame for a changed state
+        self(L)->where = IN_DRAW;
+        lua_call(L, 1, 0);
+    }
     return 0;
 }
 
@@ -1621,9 +1654,12 @@ bool script_draw(Script *s) {
         before = s->work;
     }
     Out same = {.bytes = (uint8_t *)before, .cap = bytes, .compare = true, .kinds = &s->kinds};
+    s->draws = "on_draw";
     if (script_guarded(s, p_draw, NULL) && script_guarded(s, p_write, &same)) {
         if (same.count == bytes) return true;
-        set_error(s, "state was changed by on_draw: change it in on_tick");
+        char message[96];
+        snprintf(message, sizeof message, "state was changed by %s: change it in on_tick", s->draws);
+        set_error(s, message);
     }
     replace_state(s, before, bytes);
     return false;

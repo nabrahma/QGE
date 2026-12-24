@@ -20,6 +20,9 @@ static void make_docs(void) {
     docs.docs[0] = (DocDef){"page", hash_name("page"), 880, 980, 0, 3};
     docs.docs[1] = (DocDef){"slip", hash_name("slip"), 620, 300, 3, 2};
     docs.doc_count = 2;
+    docs.stamps[0] = (StampDef){.name = "connect", .text = "CONNECT", .number = TOOL_CONNECT, .key = 1, .frame = FRAME_DOUBLE, .h = 52, .size = 30};
+    docs.stamps[1] = (StampDef){.name = "refuse", .text = "REFUSE", .number = TOOL_REFUSE, .key = 2, .frame = FRAME_SINGLE, .h = 52, .size = 30};
+    docs.stamp_count = 2;
 }
 
 static DeskState d;
@@ -108,6 +111,35 @@ TEST(desk_keys_choose_the_stamp) {
     act(960, 540, BUTTON_RIGHT, 0, 0);                       // still held from the last click
     CHECK_EQ(d.stamp_count, 2);
     CHECK(!click_stamp(100, 100, 0));                        // the bare desk takes no ink
+    CHECK_EQ(d.stamp_count, 2);
+}
+
+// A game's own stamps: none in the hand means none, whatever the keys say, and a print keeps its stamp when others come and go.
+TEST(desk_stamps_of_the_game) {
+    fresh();
+    const int slip = add("slip", 960, 540, 0), other = add("slip", 300, 200, 0);
+    CHECK(desk_hold(&d, &docs, NULL, &why) && !desk_in_hand(&d, &docs));
+    CHECK(!click_stamp(960, 540, KEY_REFUSE) && d.stamp_count == 0 && d.tool == 0);
+    CHECK(!desk_hold(&d, &docs, "seal", &why) && strstr(why, "no stamp with this name") && d.tool == 0);
+    docs.stamps[2] = (StampDef){.name = "seal", .text = "SEAL", .number = 4711, .key = 3, .frame = FRAME_NONE, .h = 52, .size = 30};
+    docs.stamp_count = 3;
+    CHECK(desk_hold(&d, &docs, "seal", &why) && desk_in_hand(&d, &docs) == &docs.stamps[2]);
+    CHECK(click_stamp(960, 540, 0) && strcmp(heard.art, "seal") == 0 && heard.paper == slip && d.stamps[0].art_id == 4711);
+    CHECK(click_stamp(960, 540, KEY_REFUSE) && strcmp(heard.art, "refuse") == 0);
+    CHECK(click_stamp(960, 540, KEY_THIRD | KEY_REFUSE) && strcmp(heard.art, "refuse") == 0);      // of two keys the lower one
+    CHECK(click_stamp(300, 200, KEY_THIRD) && strcmp(heard.art, "seal") == 0 && heard.paper == other);
+    static uint8_t bytes[32768];
+    static DeskState loaded;
+    CHECK(desk_load(&loaded, bytes, desk_save(&d, bytes, sizeof bytes)) && loaded.stamps[0].art_id == 4711 && loaded.tool == 4711);
+
+    CHECK(desk_clear_stamps(&d, slip, &why) && d.stamp_count == 1 && d.stamps[0].paper_id == (uint32_t)other);
+    CHECK(!desk_clear_stamps(&d, 77, &why) && strstr(why, "no paper"));
+
+    docs.stamp_count = 2;                                    // a reload takes the seal away: the first stamp takes its place in the hand
+    CHECK(!desk_stamp(&docs, d.stamps[0].art_id) && desk_in_hand(&d, &docs) == &docs.stamps[0]);
+    CHECK(click_stamp(960, 540, KEY_THIRD) && strcmp(heard.art, "connect") == 0);
+    docs.stamp_count = 0;
+    CHECK(!desk_in_hand(&d, &docs) && !click_stamp(960, 540, KEY_CONNECT));
     CHECK_EQ(d.stamp_count, 2);
 }
 
@@ -334,7 +366,8 @@ TEST(desk_load_refuses_impossible_desks) {
     REFUSED(bad.papers[1].id = 3);                           // not handed out yet
     REFUSED(bad.held = 2);
     REFUSED(bad.stamps[0].paper_id = 9);
-    REFUSED(bad.stamps[0].art_id = 3);
+    REFUSED(bad.stamps[0].art_id = 0);
+    REFUSED(bad.tool = 65536);
     REFUSED(bad.fields[0].paper_id = 9);
     REFUSED(bad.fields[0].text[5] = 'h');                    // hidden behind the end of the text
     REFUSED(memset(bad.fields[0].text, 'x', FIELD_TEXT_BYTES));

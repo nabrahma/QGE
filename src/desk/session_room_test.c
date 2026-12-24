@@ -403,7 +403,7 @@ TEST(session_room_fades_the_same) {
         const InputFrame in = {.cursor_x = (int16_t)(t * 7 % 1920 * 16)};
         const size_t bytes = broken.save(other, save, sizeof save);
         CHECK(bytes > 0);
-        for (int ahead = 0; ahead < 3; ahead++) CHECK((broken.step(other, &in) & good(other)));
+        for (int ahead = 0; ahead < 3; ahead++) CHECK(broken.step(other, &in) && good(other));
         if (t % 7 == 0) {
             CHECK(third.load(spare, save, bytes) && one_script(spare, CODE));
             Session *was = other;

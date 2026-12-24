@@ -5,6 +5,9 @@
 
 enum { SOUND_QUEUE = 32, DRAW_COMMANDS = 1024, DRAW_TEXT_BYTES = 8192, SESSION_ERROR_BYTES = 512 };
 
+// Scripts write 0xRRGGBBAA, instances keep red in the low byte.
+static inline uint32_t script_color(uint32_t rgba) { return rgba >> 24 | (rgba >> 8 & 0xFF00) | (rgba << 8 & 0xFF0000) | rgba << 24; }
+
 typedef struct {                        // one qge.draw_text or qge.draw_rect; text is an offset, -1 = a rectangle
     int32_t  x, y, w, h, size, text;
     uint32_t color;
@@ -42,7 +45,7 @@ struct Session {
     bool        knows_sounds;
     DrawCommand commands[DRAW_COMMANDS];
     char        command_text[DRAW_TEXT_BYTES];
-    uint32_t    command_count, command_bytes;
+    uint32_t    command_count, command_bytes, under_count;  // under_count: so many of them lie under the papers
     bool        has_scripts, paused;
     bool        unstarted;              // on_start failed: the next good reload starts again, with the same seed
     bool        said_too_much;          // on_draw drew more than fits, and the log says so once per reload

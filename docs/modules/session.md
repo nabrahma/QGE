@@ -6,7 +6,7 @@ Joins desk, room and scripts into one game that can be stepped, undone, saved, r
 
 | File | Holds |
 |---|---|
-| `desk.c` | papers, stamps, the lens, in whole numbers |
+| `desk.c` | papers, prints of stamps, what is in the hand, the lens, in whole numbers |
 | `session.c` | a tick, undo, saves, hashes, scenes, what the scripts' functions do |
 | `actions.c` | from mouse, keys and sticks to `attack`, `dash`, a way to go and a point to aim at |
 | `view.c` | desk, papers, `on_draw` and messages in 2D |
@@ -31,11 +31,13 @@ Joins desk, room and scripts into one game that can be stepped, undone, saved, r
 - **`room_box`** says that a thing with nothing but a mark has no picture. The editor then shows it as a small box.
 - **Texts in the middle.** `DrawCommand.align` says what of a text is at x. `draw_lines` in `view.c` gives every line its own beginning, `can_be_seen` in `session.c` uses the widest one, both through `aligned()`.
 - **Lamps.** The 32 whose light ends nearest to what the camera looks at. The last ones of them are dim, so that none goes out with a jump.
+- **Stamps belong to the game.** `game.stamps` is read by `script_docs.c` into `DocSet.stamps`; the desk only knows their numbers. The number comes from the name, so a stamp keeps its prints when others are added or renamed around it; "connect" and "refuse" are 1 and 2, as in the saves of v0.1. `DeskState.tool` is the one in the hand and 0 is none. A game without stamps has none in its hand and none can be printed. Whose stamp is gone from main.lua after a reload shows its old prints as a dark frame with a question mark.
+- **Three layers on a desk:** `on_draw_under`, the papers, `on_draw`. `Session.under_count` says how many of the drawn things lie under the papers.
 - **What is state:** papers, `state`, things, actions that wait, and which music plays with its volume and fade. **What is not:** where in its piece the music is, sounds, sparks, everything of the picture. `sound.md` has the table for sounds.
 - **`qge.to_screen`** uses the camera of the very picture that `on_draw` belongs to: `session_draw` notes its size, its place on the screen and how far between two ticks it is (`Session.picture`), and `session_draw_room` has to be called with the same numbers. With a thing it takes the place where the picture shows the thing; `me.x` in `on_draw` is still that of the last tick. A thing in somebody's hand counts from the holder's place, not from the hand: only the picture knows the pose. The answer is whole units of the canvas, so at 4K a bar may be one pixel off.
 - **Pixel art.** `art.c` reads `images = square` from the `project.qge` that belongs to `.qge/cooked`, also when it changes, and tells `draw3d_square`. The editor's rooms get it by the same way.
 - **Sparks** are only the numbers of a burst. Where each spark is follows from them and the tick, so nothing is stepped, and nothing of it is saved. A burst belongs to its room and ends with it.
-- **Order of drawing:** the room, `qge.flash`, papers if there are any, `on_draw`, messages. Above 2560 x 1440 pixels the room is drawn coarser, texts and papers are not.
+- **Order of drawing:** the room, `qge.flash`, `on_draw_under`, papers if there are any, `on_draw`, messages. Above 2560 x 1440 pixels the room is drawn coarser, texts and papers are not.
 - **draw3d takes memory only for a game with a room**: 0.57 GB instead of 0.32 for the program on this PC. A game that gets its first room while it runs has to be started again to be seen; the log says so.
 
 ## clips.txt

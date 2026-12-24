@@ -276,7 +276,7 @@ TEST(script_room_remarks) {
     static const struct { const char *game, *remark; } GAMES[] = {
         {"local g = { kinds = {} }\nfunction g.on_tik() end\nreturn g", "qge: main.lua:2: nothing ever calls 'on_tik'. Did you mean 'on_tick'?\n"},
         {"local g = { kinds = {} }\ng.on_strat = function() end\nreturn g", "qge: main.lua:2: nothing ever calls 'on_strat'. Did you mean 'on_start'?\n"},
-        {"return {\n  kinds = {},\n  on_update = function() end }", "qge: main.lua:3: nothing ever calls 'on_update'. There are on_start, on_tick, on_stamp and on_draw\n"},
+        {"return {\n  kinds = {},\n  on_update = function() end }", "qge: main.lua:3: nothing ever calls 'on_update'. There are on_start, on_tick, on_stamp, on_draw and on_draw_under\n"},
         {"return { kinds = {},\non_touch = function() end }", "qge: main.lua:2: nothing ever calls 'on_touch' of main.lua. It belongs to a kind\n"},
         {"return { kinds = {},\n\n scenes = 'arena' }", "qge: main.lua:3: QGE does not know 'scenes'. Did you mean 'scene'?\n"},
         {"return { kinds = {}, kind = {}, doc = {}, newState = 1 }", "qge: main.lua:1: QGE does not know 'doc'. Did you mean 'docs'?\nqge: main.lua:1: QGE does not know 'kind'. Did you mean 'kinds'?\n"
@@ -530,7 +530,7 @@ TEST(script_room_functions) {
     for (int methods = 0; methods < 2; methods++) {
         const char *name;
         for (uint32_t i = 0; (name = methods ? script_method_name(i) : script_api_name(i)) != NULL; i++) {
-            static const char *const desk[] = {"add_paper", "slide_paper", "remove_paper", "set_text", "random", "log", "draw_text", "draw_rect"};
+            static const char *const desk[] = {"add_paper", "slide_paper", "remove_paper", "set_text", "hold", "clear_stamps", "random", "log", "draw_text", "draw_rect"};
             static const char LATER[] = "to_screen";               // only in on_draw: below
             bool tested = false, refused = false;
             for (size_t k = 0; !methods && k < sizeof desk / sizeof *desk; k++) tested |= strcmp(name, desk[k]) == 0;
@@ -623,6 +623,57 @@ TEST(script_room_fades) {
     }
     CHECK(!world_thing(&st->world, 2) && world_thing(&st->world, 3));
     stage_free(st);
+}
+
+// Those whose time is over go after everything else in the tick, and each of them is a callback of its own.
+TEST(script_room_fades_with_its_own_callback) {
+    // Nothing but on_remove, in a tick in which no other callback of a thing runs.
+    Stage *st = stage_new(1);
+    CHECK(load_text(st, ROOM("function imp.on_remove(me, state) state.last = qge.spawn('', me.x, me.z, { mark = 'disc', fade_ticks = 5 }) qge.play('hit') end",
+                             "state.n = state.n + 1 if state.n == 1 then one.fade_ticks = 3 end")) && start(st));
+    for (int i = 0; i < 3; i++) CHECK(st->plays == 0 && tick(st));
+    CHECK(st->plays == 1 && !world_thing(&st->world, 2) && world_thing(&st->world, 6)->mark == SIGN_DISC && world_thing(&st->world, 6)->fade_ticks == 5);
+    for (int i = 0; i < 5; i++) CHECK(world_thing(&st->world, 6) && tick(st));
+    CHECK(!world_thing(&st->world, 6) && st->plays == 1);
+
+    // 400 at once, and each may take as long as any other callback.
+    static const char MANY[] = ROOM("function imp.on_remove(me, state) local sum = 0 for i = 1, %d do sum = sum + i end state.n = state.n + 1 end",
+                                    "if state.log == '' then for i = 1, 400 do qge.spawn('imp', i %% 20, i // 20, { fade_ticks = 2 }) end state.log = 'on' end");
+    char text[sizeof MANY + 16];
+    snprintf(text, sizeof text, MANY, 20000);
+    CHECK(load_text(st, text) && start(st) && tick(st) && st->world.count == 405 && tick(st) && st->world.count == 5);
+    snprintf(text, sizeof text, MANY, 2000000);                    // one of them alone is too much
+    CHECK(load_text(st, text) && start(st) && tick(st) && !step(st, &IDLE) && says(st, "main.lua:2: script ran too long"));
+
+    // Who fills the memory is named, also when it goes with somebody else, and in every way to go.
+#define FILL "local t = {} for i = 1, 1e9 do t[i] = { i, i, i } end"
+    static const char *const full[] = {
+        ROOM("function imp.on_remove(me, state) " FILL " end", "one.fade_ticks = 1"),
+        ROOM("function imp.on_remove(me, state) " FILL " end", "me.fade_ticks = 1 one:hang_on(me)"),
+        ROOM("function imp.on_remove(me, state) " FILL " end", "one:remove()"),
+        ROOM("function hero.on_tick(me, state) qge.things('imp')[1]:remove() end function imp.on_remove(me, state) " FILL " end", ""),
+    };
+    for (size_t i = 0; i < sizeof full / sizeof *full; i++) CHECK(load_text(st, full[i]) && start(st) && !step(st, &IDLE) && says(st, "imp: on_remove ran out of memory"));
+    // And when it is over, however it ended, the one who asked for it is running again.
+    CHECK(load_text(st, ROOM("function imp.on_remove(me, state) if me.id == 3 then error('no') end end\n"
+                             "function hero.on_tick(me, state) local it = qge.things('imp') it[1]:remove() assert(not pcall(it[2].remove, it[2])) " FILL " end", "")));
+    CHECK(start(st) && !step(st, &IDLE) && says(st, "hero: on_tick ran out of memory"));
+#undef FILL
+    stage_free(st);
+}
+
+TEST(script_room_fades_only_sooner) {
+    // The line everybody writes: said again in every tick, it still ends.
+    CHECK(runs(ROOM("function imp.on_tick(me, state)\n    if me.hp <= 0 then me.fade_ticks = 20 end\nend function imp.on_remove(me, state) state.log = state.log .. me.id .. '@' .. state.n .. ' ' end",
+                    "state.n = state.n + 1\n"
+                    "if state.n == 1 then one.hp = 0 end\n"
+                    "if state.n == 10 then two.fade_ticks = 9 end if state.n == 12 then assert(two.fade_ticks == 7) two.fade_ticks = 7 two.fade_ticks = 3600 assert(two.fade_ticks == 7) two.fade_ticks = 3 assert(two.fade_ticks == 3) end\n"
+                    "if state.n == 40 then assert(state.log == '3@14 2@20 ', state.log) end"), 40));
+    // 0 first starts anew, in the same tick. What is said before anything was counted holds, also over what the kind says.
+    CHECK(runs(ROOM("imp.fade_ticks = 3", "state.n = state.n + 1\n"
+                    "if state.n == 1 then one.fade_ticks = 20 state.new = qge.spawn('imp', 0, 0, { fade_ticks = 6 }) assert(state.new.fade_ticks == 6 and two.fade_ticks == 3) end\n"
+                    "if state.n == 5 then assert(two == nil or two == state.new) assert(one.fade_ticks == 16) one.fade_ticks = 0 one.fade_ticks = 20 assert(one.fade_ticks == 20) state.one = one end\n"
+                    "if state.n > 5 then assert(state.new.gone == (state.n > 6) and state.one.gone == (state.n > 24), state.n) end"), 40));
 }
 
 // ---- sounds ----

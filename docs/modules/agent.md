@@ -69,6 +69,8 @@ Next to the code: `api/examples.lua` has an example for every function (a test r
 
 ## Pictures
 
+`--sheet` ends where the game ends: then its last picture is the last tick, empty rows are left out, and the OK line says `where it ended`. When the game ended before the first picture there is no file, and that is an error.
+
 `shot` calls `app_draw`, as the window does, into a texture, and reads it back. Without a graphics card, or with `--cpu`, the slow reference of `src/draw2d` draws papers and texts to the same picture. A room has no such reference: then it is missing in the picture, and a WARNING says so.
 
 A room is always drawn whole, because the camera belongs to the whole picture, and `--crop` cuts out of that. So a part of a room is at most twice as large as on the canvas. A part of a desk is drawn new at any size.

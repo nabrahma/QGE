@@ -627,9 +627,9 @@ TEST(world_fades) {
     CHECK(w.walls_hash != 0 && w.wall_count == 1 && !world_sees(&w, 0, 0, 0, 6) && world_place(&w, world_index(&w, wall), 1).shown == 1);
     set3(wall, "fade_ticks", 4, 0, 0);
     step();
-    set3(wall, "fade_ticks", 4, 0, 0);                             // said again: from the beginning
-    CHECK(world_place(&w, world_index(&w, wall), 1).shown == 1);
-    for (int i = 0; i < 4; i++) CHECK(!world_faded(&w, 0)), step();
+    set3(wall, "fade_ticks", 4, 0, 0);                             // said again: it goes on
+    CHECK(thing(wall)->fade_ticks == 3 && world_place(&w, world_index(&w, wall), 1).shown == 2.0f / 3);
+    for (int i = 0; i < 3; i++) CHECK(!world_faded(&w, 0)), step();
     CHECK(world_faded(&w, 0) == wall);
     set3(plate, "fade_ticks", 1, 0, 0);
     step();
@@ -637,6 +637,48 @@ TEST(world_fades) {
 }
 
 // Whatever hangs on a thing fades with it, and faster when it fades itself.
+// A rule may say `fade_ticks = 20` in every tick, or a second blow may ask for it. Every whole, moment and new number.
+TEST(world_fades_only_sooner) {
+    for (int whole = 1; whole <= 12; whole++)
+        for (int gone = 0; gone <= whole; gone++)
+            for (int now = 0; now <= 14; now++) {
+                world_init(&w);
+                const uint32_t a = world_add(&w);
+                set3(a, "fade_ticks", 5, 0, 0);
+                set3(a, "fade_ticks", (float)whole, 0, 0);         // nothing was counted yet, so the last word is the one that holds
+                for (int i = 0; i < gone; i++) step();
+                const int left = whole - gone;
+                const World before = w;
+                float seen = world_place(&w, 0, 1).shown;
+                set3(a, "fade_ticks", (float)now, 0, 0);
+                if (now == 0) {
+                    CHECK(world_place(&w, 0, 1).shown == 1 && !(w.bodies[0].flags & BODY_FADES) && thing(a)->fade_from == 0);
+                    set3(a, "fade_ticks", 14, 0, 0);               // from the beginning, in the same tick
+                    CHECK(thing(a)->fade_ticks == 14 && world_place(&w, 0, 1).shown == 1);
+                    continue;
+                }
+                if (gone && now >= left) CHECK(memcmp(&w, &before, sizeof w) == 0);
+                const int last = gone && now >= left ? left : now;
+                CHECK(thing(a)->fade_ticks == last);
+                if (!gone) seen = world_place(&w, 0, 1).shown;
+                for (int i = 0; i < last; i++) {
+                    CHECK(!world_faded(&w, 0) && world_place(&w, 0, 1).shown <= seen);         // never clearer again
+                    seen = world_place(&w, 0, 1).shown;
+                    step();
+                }
+                CHECK(world_faded(&w, 0) == a && (whole == 1 || last == 1 || seen == 0));
+            }
+
+    world_init(&w);                                                // 20 of 40 left, now 5: from half to nothing in even steps
+    const uint32_t a = world_add(&w);
+    set3(a, "fade_ticks", 41, 0, 0);
+    for (int i = 0; i < 20; i++) step();
+    CHECK(world_place(&w, 0, 1).shown == 0.5f);
+    set3(a, "fade_ticks", 5, 0, 0);
+    for (int i = 4; i >= 0; i--) { CHECK(world_place(&w, 0, 1).shown == (float)i / 8); step(); }
+    CHECK(world_faded(&w, 0) == a);
+}
+
 TEST(world_fades_with_its_parent) {
     world_init(&w);
     const uint32_t a = world_add(&w), b = world_add(&w), c = world_add(&w);
