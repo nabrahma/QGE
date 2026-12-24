@@ -28,7 +28,7 @@ end
 
 -- The last one of a room fell: the camera comes near and time is slow.
 function moment.last(state)
-  moment.stop(state, feel.husk.last_stop)
+  moment.stop(state, feel.camera.last_stop)
   moment.slow(state, feel.camera.last_slow)
   state.now.close = feel.camera.close_ticks
 end

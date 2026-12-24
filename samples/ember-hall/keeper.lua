@@ -11,6 +11,7 @@ local Keeper = {
   wish = "", wish_left = 0,                                -- what was pressed, and how long it still counts
   row = 0, open = 0,                                       -- the last hit of the row, and how long the row can go on
   tired = 0, safe = 0,                                     -- ticks until he can dash, and until he can be hurt
+  most = feel.ember.most, embers = feel.ember.most, warm = 0,                        -- embers, and hits since the last one came back
   swing = 0,                                               -- counts his hits, so that one hit hurts nobody twice
   reel = 0,                                                -- ticks that he still leans back from a wound
   steps = 0,                                               -- how far he ran, for the bobbing and the dust
@@ -59,9 +60,9 @@ end
 -- ---- the three hits ----
 
 -- Towards the nearest foe who is almost where the player aims. Nobody can aim as exactly as he means it.
-local function help_aim(me)
-  local nearest, best = nil, feel.keeper.help_reach + 1
-  for _, foe in ipairs(qge.hit(me, { distance = feel.keeper.help_reach, width = 2 * feel.keeper.help, team = 2 })) do
+local function help_aim(me, help)
+  local nearest, best = nil, help.help_reach + 1
+  for _, foe in ipairs(qge.hit(me, { distance = help.help_reach, width = 2 * help.help, team = 2 })) do
     local far = me:distance(foe)
     if far < best then nearest, best = foe, far end
   end
@@ -70,7 +71,7 @@ end
 
 local function begin_hit(me, input)
   me:look_at(input.aim_x, input.aim_z)
-  help_aim(me)
+  help_aim(me, feel.keeper)
   me.row = me.open > 0 and me.row % #feel.hits + 1 or 1
   me.swing = me.swing + 1
   begin(me, "hit")
@@ -82,6 +83,11 @@ local function reach(me, hit, state)
     if not foe.gone and foe.hurt and foe.swing ~= me.swing and me:sees(foe) then
       foe.swing = me.swing
       foe:hurt(hit, me, state)
+      if me.embers < me.most then me.warm = me.warm + 1 end
+      if me.warm >= feel.ember.back then
+        me.warm, me.embers = 0, me.embers + 1
+        sound("ember_back", me)
+      end
     end
   end
 end
@@ -145,6 +151,22 @@ local function strike(me, state)
   end
 end
 
+-- ---- a thrown ember ----
+local function throw(me)
+  local ember = feel.ember
+  if me.time == ember.windup + 1 then
+    local x, z = qge.direction(me.turn)
+    qge.spawn("ember", me.x + x * 0.7, me.z + z * 0.7, { turn = me.turn, vx = x * ember.speed, vz = z * ember.speed })
+    me.embers = me.embers - 1
+    sound("throw", me)
+    qge.sparks { at = me, turn = me.turn, width = 50, count = 10, speed = 5, up = 1 }
+  end
+  local out = look.out((me.time - ember.windup) / 4)
+  me.staff_turn, me.staff_pitch, me.grip = 10, look.mix(-35, 72, out), look.mix(0.8, 0.6, out)       -- he flings it off the staff
+  look.pose_keeper(me, look.mix(-12, 20, out), 1, me.staff_turn, me.staff_pitch, me.grip)
+  if me.time >= ember.windup + ember.recover then begin(me, "walk") end
+end
+
 -- ---- what the player wants ----
 
 -- A press is a wish. It is remembered for a moment and comes true as soon as it can, or he would seem deaf.
@@ -152,6 +174,7 @@ local function remember(me, input)
   me.wish_left = me.wish_left - 1
   if me.wish_left < 0 then me.wish = "" end
   if input:pressed("attack") then me.wish, me.wish_left = "attack", feel.keeper.early end
+  if input:pressed("special") and me.embers > 0 then me.wish, me.wish_left = "throw", feel.keeper.early end
   if input:pressed("dash") then me.wish, me.wish_left = "dash", feel.keeper.early end
   if me.wish == "" and input:down("attack") then me.wish, me.wish_left = "attack", 0 end       -- holding it goes on hitting
 end
@@ -159,6 +182,7 @@ end
 -- Whether he may leave what he does for this. A dash saves him from everything but the moment in which the heavy hit comes down.
 local function may(me, wish)
   if me.doing == "walk" then return wish ~= "dash" or me.tired <= 0 end
+  if me.doing == "throw" then return wish == "dash" and me.tired <= 0 end
   if me.doing ~= "hit" then return false end
   local hit = feel.hits[me.row]
   local swung = me.time - hit.windup
@@ -172,7 +196,7 @@ function Keeper.on_tick(me, state, input)
   if me.hp <= 0 then
     local down = look.out(me.time / 26)
     look.pose_keeper(me, 86 * down, 1 - 0.25 * down, 70, look.mix(10, 92, down), 0.12)
-    me.fire.glow, me.fire.lamp_power = look.mix(2.6, 0.2, me.time / 70), look.mix(6, 0.6, me.time / 70)
+    me.fire.glow, me.fire.lamp_power = look.mix(2, 0.2, me.time / 70), look.mix(6, 0.6, me.time / 70)
     return
   end
   remember(me, input)
@@ -188,12 +212,20 @@ function Keeper.on_tick(me, state, input)
   elseif me.wish == "attack" and may(me, "attack") then
     begin_hit(me, input)
     me.time, me.wish = 1, ""
+  elseif me.wish == "throw" and may(me, "throw") then
+    me:look_at(input.aim_x, input.aim_z)
+    help_aim(me, feel.ember)
+    begin(me, "throw")
+    me.time, me.wish = 1, ""
   elseif me.doing == "hit" and moving and may(me, "walk") then
     me.open = feel.keeper.open
     begin(me, "walk")
   end
   me.ghost = me.doing == "dash"                            -- through foes, but not through walls
-  if me.doing == "dash" then dash(me) elseif me.doing == "hit" then strike(me, state) else walk(me, input) end
+  if me.doing == "dash" then dash(me)
+  elseif me.doing == "hit" then strike(me, state)
+  elseif me.doing == "throw" then throw(me)
+  else walk(me, input) end
 end
 
 -- Whoever hits him calls this: keeper:hurt(1, me, state).

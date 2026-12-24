@@ -1,33 +1,43 @@
--- Never more than two may strike at once, and two blows never begin together. This bot kills until six are in the room, then
--- it only runs in a circle and counts.
+-- Never more than two may strike at once from near and one from afar, and two blows never begin together. This bot fights
+-- until the last wave is in the room, then it only runs in a circle and counts.
 local feel = require "feel"
-local last, most, begun = -100, 0, 0
+local last, who, most, begun = -100, 0, 0, 0
 
 -- Hits whoever is near, and runs when somebody lifts an arm. A bot cannot take this from win.lua next to it.
 local function fight()
-  local keeper = qge.find("Keeper")
-  local husk = qge.nearest("husk", keeper)
-  if not husk then return "move 0 0" end
-  local dx, dz, far = husk.x - keeper.x, husk.z - keeper.z, husk:distance(keeper)
-  if husk.doing == "announce" and far < 3 then return ("move %.2f %.2f; press dash"):format(-dz / far, dx / far) end
-  if far < 2.2 then return ("move 0 0; aim %.2f %.2f; press attack"):format(husk.x, husk.z) end
-  dx, dz = keeper:way_to(husk)
+  local keeper, foe, far = qge.find("Keeper"), nil, 99
+  for _, kind in ipairs { "husk", "spitter" } do
+    local one = qge.nearest(kind, keeper)
+    if one and one:distance(keeper) < far then foe, far = one, one:distance(keeper) end
+  end
+  if not foe then return "move 0 0" end
+  local dx, dz = foe.x - keeper.x, foe.z - keeper.z
+  if foe.kind == "husk" and foe.doing == "announce" and far < 3 then return ("move %.2f %.2f; press dash"):format(-dz / far, dx / far) end
+  if far < 2.2 then return ("move 0 0; aim %.2f %.2f; press attack"):format(foe.x, foe.z) end
+  dx, dz = keeper:way_to(foe)
   return ("move %.2f %.2f"):format(dx or 0, dz or 0)
 end
 
 return function(state, tick)
-  local husks, mine = qge.things("husk"), 0
-  for _, husk in ipairs(husks) do
-    if husk.turn_of == "near" then mine = mine + 1 end
-    if (husk.doing == "announce" or husk.doing == "strike") and husk.turn_of ~= "near" then error("husk " .. husk.id .. " strikes without a turn") end
-    if husk.doing == "announce" and husk.time == 0 then    -- it began in the tick before this one
-      if state.ticks - last < feel.turns.gap then error(("two blows begin %d ticks apart"):format(state.ticks - last)) end
-      last, begun = state.ticks, begun + 1
+  local foes, near, far = 0, 0, 0
+  for _, kind in ipairs { "husk", "spitter", "warden" } do
+    for _, foe in ipairs(qge.things(kind)) do
+      foes = foes + 1
+      if foe.turn_of == "near" then near = near + 1 elseif foe.turn_of == "far" then far = far + 1 end
+      if foe.doing == "announce" or foe.doing == "strike" then
+        if foe.turn_of ~= (kind == "spitter" and "far" or "near") then error(kind .. " " .. foe.id .. " strikes without a turn") end
+      end
+      -- It began in the tick before this one. While time stands still, the same beginning is seen again.
+      if foe.doing == "announce" and foe.time == 0 and not (foe.id == who and state.ticks == last) then
+        if state.ticks - last < feel.turns.gap then error(("two blows begin %d ticks apart"):format(state.ticks - last)) end
+        last, who, begun = state.ticks, foe.id, begun + 1
+      end
     end
   end
-  if mine > feel.turns.near then error(mine .. " have a turn") end
-  if #husks == 6 then most = math.max(most, mine) end
+  if near > feel.turns.near then error(near .. " have a turn from near") end
+  if far > feel.turns.far then error(far .. " have a turn from afar") end
+  if foes >= 5 then most = math.max(most, near) end
   if begun >= 8 and most == feel.turns.near then return "end" end
-  if state.come.wave < 3 or state.come.sent < 6 then return fight() end
+  if state.come.wave < 3 or state.come.sent < 5 then return fight() end
   return ("move %.2f %.2f"):format(qge.sin(tick * 2), qge.cos(tick * 2))
 end

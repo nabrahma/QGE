@@ -1,6 +1,6 @@
 # 013: Papers of your own
 
-**Owner:** engine-programmer. **Modules:** `src/desk`, `src/script/script_docs.c`, `api/qge.lua`. **State:** being built since 2026-12-24. **Needs:** 005 merged (both change the session and the view). Comes before 008.
+**Owner:** engine-programmer. **Modules:** `src/desk`, `src/script/script_docs.c`, `api/qge.lua`. **State:** being built since 2026-12-24, in five steps; steps 1 and 2 are built. **Needs:** 005 merged (both change the session and the view). Comes before 008.
 
 ## Goal
 The desk of v0.1 can do what the first game needed: cream sheets with text, two fixed stamps. A game like Papers, Please needs passports with a photo, coloured permits, booklets with pages, stamps of its own, a counter where papers are handed over, and a person at the window. After this order all of that is made with files and Lua, and the desk game still plays exactly as before.
@@ -78,6 +78,17 @@ The Document screen (008). Typing text in a game, folding, tearing, writing by h
 - `on_drop` and `on_click` come before `on_tick`, like `on_stamp`, and are undone with the tick after an error.
 
 ---
+
+## The five steps, and where they are
+Written by the technical director on 2026-12-24, because the first builder could not be woken again.
+
+| Step | State |
+|---|---|
+| 1. Stamps of a game's own, `qge.hold`, `qge.clear_stamps`, `on_draw_under`, keys 3 to 9 | merged (ceb12ce), `ready` passed |
+| 2. What the hand does: `on_click`, `on_drop`, `qge.paper`, `qge.papers`, `qge.raise`, `qge.lock`, `game.desk` with areas and `small`, 64 papers and 256 fields | 639964c, tests pass; `ready` and planted faults still to do |
+| 3. Documents as files, one table of properties for file, inspector and help, new properties for `game.docs` too, a fuzzer | half done: `src/script/doc_file.c` has the tables, reading and writing, `doc_test.c` its tests. Next was loading them in `p_load`, the reload while running, and the pages of the desk |
+| 4. Pictures on papers, in fields and on the screen: `qge.set_picture`, `qge.draw_image`, `picture =` for papers, stamps and the desk. Pages and `qge.set_page` | to do |
+| 5. The second desk in `tests/border/` with its robot, pictures at three sizes and through the lens, guides, examples, report | to do |
 
 ## Report
 Filled in by the owner.
