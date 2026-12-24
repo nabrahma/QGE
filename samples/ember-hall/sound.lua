@@ -9,6 +9,7 @@ local SOUNDS = {
   dash = { { "paper", 0.5, 0.65, 0.1 } },
   husk_rises = { { "paper", 0.35, 0.5, 0.2 } },
   husk_announces = { { "ring", 0.22, 0.5, 0.1 } },
+  husk_is_sure = { { "ring", 0.3, 1, 0.05 } },             -- too late to stop it
   husk_strikes = { { "paper", 0.7, 0.75, 0.15 } },
   husk_falls = { { "stamp", 0.8, 0.6, 0.1 }, { "paper", 0.6, 0.55, 0.1 } },
   hurt = { { "stamp", 1, 0.7, 0 }, { "stamp", 1, 0.5, 0 } },

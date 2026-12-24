@@ -183,7 +183,8 @@ function Keeper.on_tick(me, state, input)
     begin(me, "dash")
     me.time, me.wish = 1, ""
     sound("dash", me)
-    qge.sparks { at = me, y = 0.1, turn = me.turn + 180, width = 80, count = 9, speed = 2.5, up = 1, gravity = 1, size = 0.22, seconds = 0.45, color = 0x8C96A8B0, cover = 1, glow = 0 }
+    qge.sparks { at = me, y = 0.1, turn = me.turn + 180, width = 80, count = 9, speed = 2.5, up = 1, gravity = 1,
+      size = 0.22, seconds = 0.45, color = 0x8C96A8B0, cover = 1, glow = 0 }
   elseif me.wish == "attack" and may(me, "attack") then
     begin_hit(me, input)
     me.time, me.wish = 1, ""

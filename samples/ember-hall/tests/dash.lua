@@ -5,7 +5,7 @@ local blows, hp, dashed = 0, feel.keeper.life, false
 
 return function(state, tick)
   local keeper = qge.find("Keeper")
-  if dashed and keeper.hp < hp then error("he was hurt in the dash") end
+  if (dashed or keeper.doing == "dash") and keeper.hp < hp then error("he was hurt in the dash") end
   hp, dashed = keeper.hp, keeper.doing == "dash"
   if keeper.hp <= 0 then error("he fell after only " .. blows .. " blows") end
   for _, husk in ipairs(qge.things("husk")) do

@@ -53,7 +53,7 @@ end
 local function walk(me, keeper, state)
   local far = me:distance(keeper)
   local sees = me:sees(keeper)
-  if me.turn_of == "" and far < my.ring + 1.5 and me.time > 20 and sees then turns.ask(me, "near") end
+  if me.turn_of == "" and far < my.ring + 1.5 and me.time > my.think and sees then turns.ask(me, "near") end
   local mine = me.turn_of ~= ""
   if mine and me.time > my.patience then turns.give_back(me) begin(me, "walk") mine = false end
   me:look_at(keeper)
@@ -88,6 +88,11 @@ local function announce(me, keeper)
   end
   me.sign.x, me.sign.z, me.sign.turn = me.x, me.z, me.turn
   me.sign.mark_fill = me.time / my.announce
+  if me.time == my.announce - my.sure + 1 then             -- from now on only a heavy hit stops it, and one can see it
+    me.sign.mark_glow, me.sign.mark_width = 1.6, 0.13
+    qge.sparks { at = me.claw, y = 0, count = 12, speed = 3, up = 1, size = 0.06, color = 0xFF7A30FF }
+    sound("husk_is_sure", me)
+  end
   local up = look.out(me.time / 12)
   local heat = look.mix(0.3, 1, me.time / my.announce)
   look.pose_husk(me, look.mix(27, -16, up), 0, look.mix(160, -28, up), heat)
@@ -144,10 +149,14 @@ end
 -- Whoever hits it calls this with one of feel.hits.
 function Husk.hurt(me, hit, from, state)
   me.hp = me.hp - hit.damage
-  drop_sign(me)
-  turns.give_back(me)
+  local sure = me.doing == "strike" and me.time <= my.active or me.doing == "announce" and me.time > my.announce - my.sure
+  sure = sure and me.hp > 0 and not hit.heavy              -- it is hurt, but its blow comes all the same
+  if not sure then
+    drop_sign(me)
+    turns.give_back(me)
+    me:look_at(from)                                       -- it falls back, so it looks at him
+  end
   me.y = 0
-  me:look_at(from)                                         -- it falls back, so it looks at him
   me.vx, me.vz = qge.direction(from.turn)
   me.vx, me.vz = me.vx * hit.push * me.drag, me.vz * hit.push * me.drag
   look.flash_husk(me, 4)
@@ -157,6 +166,7 @@ function Husk.hurt(me, hit, from, state)
     speed = hit.heavy and 9 or 7, up = 2, seconds = 0.35 }
   if me.hp > 0 then
     moment.stop(state, hit.stop)
+    if sure then return end
     me.stun = hit.stun
     begin(me, "hurt")
     stunned(me)

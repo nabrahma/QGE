@@ -3,7 +3,11 @@ local feel = require "feel"
 
 local ROOMS = {
   porch = {
-    waves = { { "husk", "husk" }, { "husk", "husk", "husk" }, { "husk", "husk", "husk", "husk", "husk" } },
+    waves = {
+      { "husk", "husk" },
+      { "husk", "husk", "husk", "husk" },
+      { "husk", "husk", "husk", "husk", "husk", "husk" },
+    },
     places = { { -6.5, -4 }, { 0, -5 }, { 6.5, -4 }, { -7.5, 1 }, { 7.5, 1 }, { -5, 4.5 }, { 5, 4.5 } },
   },
 }

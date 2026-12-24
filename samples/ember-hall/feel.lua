@@ -29,13 +29,15 @@ feel.hits = {
 
 feel.husk = {
   life = 4,                                                -- one whole row of hits
-  speed = 3.4, stroll = 1.9,                               -- metres per second: when it is its turn, and while it waits for it
+  speed = 4.2, stroll = 2,                                 -- metres per second: when it is its turn, and while it waits for it
   ring = 3.8,                                              -- those who wait walk around him at this distance
   near = 1.75,                                             -- from here it strikes
   arrive = 40,                                             -- ticks in which it rises from the ash
   announce = 30, aim = 12,                                 -- ticks with the arm up. In the first ones it still turns after him
+  sure = 16,                                               -- in the last ones a light hit cannot stop it any more
   active = 3, reach = 2.3, wide = 95, lunge = 0.7,         -- the blow: exactly the light on the ground
   rest = 42,                                               -- ticks after the blow. Now is the time to hit it
+  think = 20,                                              -- ticks until it asks for its turn again
   patience = 150,                                          -- ticks that it keeps its turn without coming near
   fall_stop = 6, last_stop = 14,                           -- time stands still when one falls, and when the last one falls
 }
