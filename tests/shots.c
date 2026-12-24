@@ -1,6 +1,9 @@
 // Draws fixed scenes of the game without a window, for people to look at and for ./check slice.
 //   shots <game folder> <output folder> [scene]
+// A game with a room is played by a robot instead, and drawn at the ticks that are asked for:
+//   shots <game folder> <output folder> [tick ...]
 #include "desk/app.h"
+#include "desk/robot.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -68,29 +71,61 @@ static bool write_ppm(const char *path, const uint8_t *rgba, int w, int h) {
     return fclose(f) == 0;
 }
 
+enum { SIZE_COUNT = sizeof SIZES / sizeof *SIZES };
+static bool take_picture(App *a, GpuTexture target, size_t size, int x, int y, const char *folder, const char *name, uint8_t *pixels) {
+    const int w = SIZES[size][0], h = SIZES[size][1];
+    if (!gpu_begin(NULL, NULL)) return printf("shots: %s\n", gpu_error()), false;
+    app_draw(a, 1, plat_view(w, h), w, h, (int16_t)x, (int16_t)y, target);
+    gpu_end();
+    char path[512];
+    snprintf(path, sizeof path, "%s/%s-%dx%d.ppm", folder, name, w, h);
+    return (gpu_readback(target, pixels, (size_t)w * (size_t)h * 4) && write_ppm(path, pixels, w, h)) || (printf("shots: cannot write %s\n", path), false);
+}
+
+static bool room_shots(App *a, const GpuTexture *targets, const char *folder, char **ticks, int count, uint8_t *pixels) {
+    static char *usual[] = {"2", "400"};
+    if (!count) ticks = usual, count = 2;
+    session_start(a->session, 1);
+    Robot r = new_robot(1);
+    uint32_t tick = 0;
+    for (int k = 0; k < count; k++) {
+        const uint32_t until = (uint32_t)strtoul(ticks[k], NULL, 10);
+        InputFrame in = {.cursor_x = r.in.cursor_x, .cursor_y = r.in.cursor_y};
+        for (; tick < until; tick++) {
+            in = robot(&r, tick);
+            a->rules.step(a->session, &in);
+        }
+        char name[32];
+        snprintf(name, sizeof name, "room-%05u", tick);
+        for (size_t i = 0; i < SIZE_COUNT; i += 4)                   // the smallest, and 4K, which is drawn with fewer pixels
+            if (!take_picture(a, targets[i], i, in.cursor_x, in.cursor_y, folder, name, pixels)) return false;
+        printf("%s: %u things, %u lamps, %u marks, %u sparks, %u did not fit\n", name, a->room->item_count, a->room->lamp_count, a->room->mark_count, a->room->spark_count,
+               a->room->refused);
+    }
+    return true;
+}
+
 int main(int argc, char **argv) {
     static App a;
-    if (argc < 3) return printf("usage: shots <game folder> <output folder> [scene]\n"), 2;
+    if (argc < 3) return printf("usage: shots <game folder> <output folder> [scene, or ticks of a room]\n"), 2;
     if (!plat_init(PLAT_NULL, "shots", 1920, 1080, true) || !app_open(&a, argv[1]) || !app_open_graphics(&a, GPU_OFFSCREEN, NULL, false))
         return printf("shots: %s %s\n", plat_error(), app_error()), 1;
-    enum { SIZE_COUNT = sizeof SIZES / sizeof *SIZES };
     GpuTexture targets[SIZE_COUNT];
     for (size_t i = 0; i < SIZE_COUNT; i++) targets[i] = gpu_texture((uint32_t)SIZES[i][0], (uint32_t)SIZES[i][1], 1, GPU_RGBA8, true, "shot");
     gpu_seal();
     uint8_t *pixels = malloc((size_t)3840 * 2160 * 4);
+    if (session_has_room(a.session)) {
+        const bool ok = room_shots(&a, targets, argv[2], argv + 3, argc - 3, pixels);
+        free(pixels);
+        app_close(&a);
+        return ok ? 0 : 1;
+    }
     for (size_t k = 0; k < sizeof SCENES / sizeof *SCENES; k++) {
         const Shot *scene = &SCENES[k];
         if (argc > 3 && strcmp(argv[3], scene->name) != 0) continue;
         for (size_t i = 0; i < SIZE_COUNT; i++) {
-            int w = SIZES[i][0], h = SIZES[i][1];
-            GpuTexture target = targets[i];
             prepare(&a, scene);
-            if (!gpu_begin(NULL, NULL)) return printf("shots: %s\n", gpu_error()), 1;
-            app_draw(&a, 1, plat_view(w, h), w, h, (int16_t)(scene->x * 16), (int16_t)(scene->y * 16), target);
-            gpu_end();
-            char path[512];
-            snprintf(path, sizeof path, "%s/%s-%dx%d.ppm", argv[2], scene->name, w, h);
-            if (!gpu_readback(target, pixels, (size_t)w * (size_t)h * 4) || !write_ppm(path, pixels, w, h)) return printf("shots: cannot write %s\n", path), 1;
+            if (!take_picture(&a, targets[i], i, scene->x * 16, scene->y * 16, argv[2], scene->name, pixels)) return 1;
         }
         printf("%s: %u instances, %u in the lens, %u did not fit\n", scene->name, a.desk.inst_count, a.lens.inst_count, a.desk.refused + a.lens.refused);
     }

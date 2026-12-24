@@ -237,6 +237,10 @@ TEST(session_room_undoes_a_failed_tick) {
     uint32_t sound;
     CHECK_EQ(session_take_sounds(s, &sound, 1), 0);
     CHECK(one_script(s, GAME("", "")) && rules.step(s, &in) && session_world(s)->tick == 4);
+
+    // Sparks are no part of the game, but those of a tick that never was are not shown either.
+    CHECK(one_script(s, GAME("", "qge.sparks { x = 1, z = 2, count = 5 }")) && rules.step(s, &in) && s->sparks.next == 1);
+    CHECK(one_script(s, GAME("", "qge.sparks { x = 1, z = 2 } local x = nil + 1")) && !rules.step(s, &in) && s->sparks.next == 1);
     free_session(s);
 }
 

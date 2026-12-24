@@ -66,6 +66,15 @@ static void host_draw_rect(void *ctx, int32_t x, int32_t y, int32_t w, int32_t h
     c->h = h;
 }
 static const char *host_why(void *ctx) { return ((Session *)ctx)->why; }
+static void host_sparks(void *ctx, const ScriptSparks *burst) {
+    Session *s = ctx;
+    sparks_start(&s->sparks, burst, s->desk.tick);
+}
+static float host_clip_seconds(void *ctx, const char *model, const char *clip) { return clips_find(&((Session *)ctx)->clips, model, clip); }
+void session_set_clips(Session *s, const char *text, size_t bytes) {
+    memset(&s->clips, 0, sizeof s->clips);
+    clips_read(&s->clips, text, bytes);
+}
 
 // ---- scenes ----
 static uint32_t find_scene(const Session *s, const char *name, size_t bytes) {
@@ -122,7 +131,7 @@ Session *session_create(void *memory, size_t bytes, uint64_t seed, void (*log)(c
     const ScriptHost host = {
         .ctx = s, .add_paper = host_add_paper, .slide_paper = host_slide_paper, .remove_paper = host_remove_paper,
         .set_text = host_set_text, .play = host_play, .log = host_log, .draw_text = host_draw_text,
-        .draw_rect = host_draw_rect, .why = host_why, .scene = host_scene,
+        .draw_rect = host_draw_rect, .why = host_why, .scene = host_scene, .sparks = host_sparks, .clip_seconds = host_clip_seconds,
     };
     s->script = script_create((uint8_t *)memory + script_offset(), SCRIPT_MEMORY, seed, &host);
     s->work = world_work_init((uint8_t *)memory + work_offset(), world_work_bytes());
@@ -162,6 +171,7 @@ bool session_start(Session *s, uint64_t seed) {
     s->seed = seed;
     script_seed(s->script, seed);
     s->actions = (Actions){0};
+    s->sparks.next = 0;
     if (s->has_room) s->good_world = s->world;
     bool ok = script_start(s->script);
     if (ok) {
@@ -185,7 +195,7 @@ static bool step(void *state, const InputFrame *in) {
     if (s->paused) return false;
     s->good = s->desk;
     if (s->has_room) s->good_world = s->world, s->good_actions = s->actions;
-    const uint32_t sounds = s->sound_count, born = s->world.next_id;
+    const uint32_t sounds = s->sound_count, born = s->world.next_id, sparks = s->sparks.next;
     const bool frozen = s->has_room && !world_begin(&s->world);
 
     s->desk.tick++;
@@ -211,6 +221,7 @@ static bool step(void *state, const InputFrame *in) {
         script_rollback(s->script);
         s->desk = s->good;
         s->sound_count = sounds;
+        s->sparks.next = sparks;
         s->paused = true;
         return false;
     }
@@ -264,6 +275,7 @@ static bool load(void *state, const void *src, size_t len) {
     }
     s->desk = s->loading;
     s->actions = actions;
+    s->sparks.next = 0;
     s->sound_count = 0;
     s->paused = s->unstarted = false;
     s->error[0] = 0;
