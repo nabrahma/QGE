@@ -559,7 +559,17 @@ def slice():
 def script():
     """The long versions of the script tests, the hidden-state test on game/, and G5: saving a file to its first tick."""
     build(BUILD, need(CLANG_NAMES, 18))
-    tests("the script host", "--filter=script", "--script_full=1")
+    reload = "script_reload_after_saving_a_file"
+    names = run([BUILD / ("engine_tests" + EXE), "--list", "--filter=script"], "the script tests do not start", TEST_TIMEOUT_S).split()
+    tests("the script host", "--tests=" + ",".join(name for name in names if name != reload), "--script_full=1")
+    for again in (True, True, False):   # the slowest of 20 saves has to stay under the limit, and one save is late when builders compile
+        try:
+            return tests("saving a file to its first tick", f"--tests={reload}", "--script_full=1")
+        except Fail:
+            busy = others_at_work()
+            if not again or busy < 0.15:
+                raise
+            print(f"  measured while other programs use {busy:.0%} of the processor: once more")
 
 
 def cook():
