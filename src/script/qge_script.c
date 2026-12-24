@@ -401,6 +401,7 @@ static int safe_format(lua_State *L) {   // upvalue 1 = the original string.form
 static int safe_pcall(lua_State *L) {
     Script *s = self(L);
     const uint32_t keys = s->key_count, chain = s->chain_length, leaving = s->leaving_count, coming = s->coming_count;
+    const char *callback = s->callback, *callback_kind = s->callback_kind;
     luaL_checkany(L, 1);
     int status = lua_pcall(L, lua_gettop(L) - 1, LUA_MULTRET, 0);
     if (status != LUA_OK) {
@@ -409,6 +410,8 @@ static int safe_pcall(lua_State *L) {
         s->leaving_count = leaving;
         while (s->coming_count > coming) drop_thing(L, s->coming[--s->coming_count]);
         if (status == LUA_ERRMEM || s->steps > STEP_LIMIT) return lua_error(L);
+        s->callback = callback;
+        s->callback_kind = callback_kind;
     }
     lua_pushboolean(L, status == LUA_OK);
     lua_insert(L, 1);

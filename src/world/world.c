@@ -328,7 +328,17 @@ static bool set(World *w, uint32_t id, uint32_t prop, const PropValue *value, bo
         t->clip_time = 0;
         if (t->clip_left == 0) memset(t->clip_was, 0, sizeof t->clip_was), t->clip_was_time = 0;
     }
-    if (p->at == offsetof(Thing, fade_ticks)) t->fade_from = (int32_t)v.n[0];
+    if (p->at == offsetof(Thing, fade_ticks)) {
+        const int32_t now = (int32_t)v.n[0], left = t->fade_ticks, whole = t->fade_from;
+        if (now == 0 || left == whole) {                           // whole again, or nothing was counted yet
+            t->fade_from = now;
+        } else if (now >= left) {                                  // a rule may say it in every tick, and still the thing goes
+            return true;
+        } else {                                                   // sooner, from what one sees now: rounded so that it never gets clearer
+            const int32_t steps = ((now - 1) * (whole - 1) + left - 2) / (left - 1);
+            t->fade_from = 1 + (steps > 1 ? steps : 1);
+        }
+    }
     prop_store(p, t, &v);
     *given |= (uint64_t)!from_kind << prop;
 

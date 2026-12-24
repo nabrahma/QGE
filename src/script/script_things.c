@@ -687,10 +687,15 @@ void remove_thing(lua_State *L, uint32_t id) {
         const int32_t kind = kind_of(&s->kinds, w, s->leaving[at]);
         if (s->told[at] || kind < 0 || !(s->kinds.has[kind] & 1 << ON_REMOVE)) continue;
         s->told[at] = true;
+        const char *callback = s->callback, *callback_kind = s->callback_kind;         // me:remove() goes on with its own afterwards
+        s->callback = "on_remove";
+        s->callback_kind = s->kinds.names[kind];
         push_kind_slot(L, kind, ON_REMOVE);
         push_thing(L, s->leaving[at]);
         push_state(L);
         lua_call(L, 2, 0);
+        s->callback = callback;
+        s->callback_kind = callback_kind;
     }
     if (outer) return;                                             // that one is in its on_remove now, and when it goes these go with it
     const uint32_t end = s->leaving_count;
