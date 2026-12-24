@@ -430,6 +430,7 @@ bool ui_choice(Rect r, const char *name, const char *const *options, uint32_t co
         for (uint32_t i = 0; i < count; i++) {
             ui_push_number(i);
             Rect row = ui_cut_top(&all, 24);
+            ui_note(options[i], row);
             UiMouse o = ui_mouse(ui_id("option"), row);
             if (o.over) ui_fill(row, UI_HOVER, 4);
             row.x += 8, row.w -= 8;

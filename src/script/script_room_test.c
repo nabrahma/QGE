@@ -881,11 +881,14 @@ TEST(script_look_shows_what_kinds_give) {
                         "imp.__index = imp imp.hurt = function() end imp.deep = { hurt = imp.hurt, back = imp, on = true }\n"
                         "local g = { kinds = { imp = imp, door = {} } } function g.new_state() return { long = string.rep('x', 300) .. 'end' } end\n"
                         "function g.on_start() qge.spawn('imp', 0, 0, { mood = string.rep('y', 200) }) end return g"));
+    CHECK(script_look(st->s, less, sizeof less, &cut) > 0 && !cut && strncmp(less, "0\tkinds\t\n1\tdoor\t\n", 17) == 0);       // nobody plays it yet
+    CHECK(script_describe(st->s, text, sizeof text) == 0);
     CHECK(start(st));
     const size_t bytes = script_look(st->s, text, sizeof text, &cut);
     CHECK(bytes == strlen(text) && !cut);
     CHECK(strstr(text, "xxend\"\n0\tthings\t\n1\timp 1\t\n2\tmood\t\"yyy") != NULL);
     const char *kinds = strstr(text, "0\tkinds\t\n");
+    CHECK(kinds && strcmp(kinds, less) == 0);
     CHECK(kinds && strcmp(kinds, "0\tkinds\t\n1\tdoor\t\n1\timp\t\n2\tdeep\t\n3\ton\ttrue\n2\thp\t3\n2\todd\t\n2\tone\t\n3\tdeep\t\n4\t[1]\t1\n4\t[2]\t2\n2\tspeed\t2.5\n2\tword\t\"a b c\"\n") == 0);
     if (kinds && strstr(kinds, "two")) printf("%s", kinds);
 

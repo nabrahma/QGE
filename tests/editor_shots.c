@@ -162,6 +162,17 @@ static void draw_scenes(const Size *s, const char *settings, const char *project
     robot_wait(r, 0.4f);
     shot(r, s, "4j-a-mark");
     robot_key(r, 'z', UI_CTRL);
+    ed_add_thing(e, "kind=imp\nscale=1.2 2.2 1.2\n", "", (const float[3]){-2, 0, 0.5f});                       // a big, slow one: no code
+    robot_event(r, EVENT_WHEEL)->y = 100;
+    robot_wait(r, 0.4f);
+    press(r, "own pace");
+    robot_key(r, 'a', UI_CTRL);
+    robot_type(r, "0.5\n");
+    press(r, "pace?");
+    robot_wait(r, 0.2f);
+    shot(r, s, "4k-a-big-imp");
+    robot_key(r, UK_ESCAPE, 0);
+    robot_key(r, 'z', UI_CTRL);
     press(r, "From above");
     robot_wait(r, 0.3f);
     shot(r, s, "42-from-above");

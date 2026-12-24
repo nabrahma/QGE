@@ -1339,18 +1339,20 @@ static void describe(lua_State *L, Lines *l, int value, const Key *key, int dept
 }
 static int p_describe(lua_State *L) {
     Script *s = self(L);
-    if (s->state == LUA_NOREF) return 0;
-    lua_rawgeti(L, LUA_REGISTRYINDEX, s->state);
-    describe(L, lua_touserdata(L, 1), -1, &(Key){.is_text = true, .text = "state", .bytes = 5}, 0);
-    if (s->music.name[0]) {
+    const bool started = s->state != LUA_NOREF;                    // an editor asks for the kinds of a game that nobody plays
+    if (started) {
+        lua_rawgeti(L, LUA_REGISTRYINDEX, s->state);
+        describe(L, lua_touserdata(L, 1), -1, &(Key){.is_text = true, .text = "state", .bytes = 5}, 0);
+    }
+    if (started && s->music.name[0]) {
         lua_pushstring(L, s->music.name);
         describe(L, lua_touserdata(L, 1), -1, &(Key){.is_text = true, .text = "music", .bytes = 5}, 0);
         lua_pop(L, 1);
     }
     if (!s->kinds.has_room) return 0;
     lua_newtable(L);                                               // only for its line
-    describe(L, lua_touserdata(L, 1), -1, &(Key){.is_text = true, .text = "things", .bytes = 6}, 0);
-    for (uint32_t id = 0, more = 1; more; id = more = world_next(s->room.world, id)) {
+    if (started) describe(L, lua_touserdata(L, 1), -1, &(Key){.is_text = true, .text = "things", .bytes = 6}, 0);
+    for (uint32_t id = 0, more = started; more; id = more = world_next(s->room.world, id)) {
         char label[64];
         if (!push_own(L, id, false)) continue;
         thing_label(s, id, label, sizeof label);

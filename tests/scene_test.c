@@ -1275,11 +1275,10 @@ static void every_value(const PropTable *table, bool of_thing) {
             const PropValue now = world_get(room(), 1, p);
             if (to_value(prop->name)) robot_press(r, prop->name, 1);
             robot_frames(r, 2);
-            robot_move(r, r->in.mouse_x / r->e->scale, r->in.mouse_y / r->e->scale + 14 + 2 + 5 + 12 + (now.n[0] == 1 ? 0 : 24));         // the first or the second line of the list
-            robot_button(r, 1, true, 1), robot_button(r, 1, false, 1);
             const char *from = now.n[0] == 1 ? prop->from : strchr(prop->from, '|') + 1;     // "none|circle|box"
             snprintf(chosen_word, sizeof chosen_word, "%.*s", (int)strcspn(from, "|"), from);
             value = chosen_word;
+            robot_press(r, chosen_word, 1);                // the list opens upwards when there is no room below
             break;
         }
         case PROP_TEXT:
@@ -1468,6 +1467,89 @@ TEST(scene_inspector_goes_in_steps) {
     CHECK(room()->scene.camera_pitch == 33 && strstr(tab_text(), "camera_pitch = 33\n"));
     for (int i = 0; i < 60; i++) robot_key(r, 'z', UI_CTRL);
     CHECK(strcmp(tab_text(), first) == 0);
+    end();
+}
+
+static bool line_is(const char *name) { Rect at; return ui_find(name, &at); }
+TEST(scene_what_a_kind_says) {                             // hp and speed of a kind, and another value for one thing: a big imp without code
+    if (!open_room("kind says")) return;
+    Editor *e = r->e;
+    replace_in("imp.lua", "reach = 0.9,", "reach = 0.9, angry = false, mood = \"calm\", loot = { \"gold\" }, [\"a b\"] = 3,");
+    robot_wait(r, 2.5f);
+    static const char ROOM[] = "qge scene 1\n[thing]\nid = 1\nkind = imp\n\n[thing]\nid = 2\nkind = imp\nat = 3 0 0\nhp = 9\n\n[thing]\nid = 3\nkind = hero\nat = -3 0 0\n";
+    if (!open_scene("scenes/imps.scene", ROOM)) return;
+    const char *value;
+    CHECK(strcmp(ed_kind_field(e, "imp", 0, &value), "angry") == 0 && strcmp(value, "false") == 0);
+    CHECK(strcmp(ed_kind_field(e, "imp", 1, &value), "mood") == 0 && strcmp(value, "calm") == 0);
+    CHECK(strcmp(ed_kind_field(e, "imp", 2, &value), "pace") == 0 && strcmp(value, "1") == 0);
+    CHECK(strcmp(ed_kind_field(e, "imp", 3, &value), "reach") == 0 && strcmp(value, "0.9") == 0);
+    CHECK(!ed_kind_field(e, "imp", 4, &value) && !ed_kind_field(e, "nobody", 0, &value) && !ed_kind_field(e, "", 0, &value));        // no tables, no properties, no functions
+
+    ed_choose(e, 1, false);
+    robot_frames(r, 2);
+    type_value("own pace", "2");
+    CHECK(steps() == 1 && strstr(tab_text(), "[thing]\nid = 1\nkind = imp\npace = 2\n"));
+    type_value("own mood", "very bad");
+    CHECK(steps() == 2 && strstr(tab_text(), "\nmood = very bad\n"));
+    CHECK(to_value("own angry") && robot_press(r, "own angry", 1));
+    robot_frames(r, 2);
+    CHECK(steps() == 3 && strstr(tab_text(), "\nangry = yes\n"));
+    Rect at;
+    CHECK(to_value("own reach") && ui_find("own reach", &at));                          // dragged: the room at once, one step at the end
+    robot_move(r, at.x + 20, at.y + 10);
+    robot_button(r, 1, true, 1);
+    for (int i = 1; i <= 5; i++) robot_move(r, at.x + 20 + (float)i * 4, at.y + 10);
+    CHECK(steps() == 3 && !strstr(tab_text(), "reach"));
+    robot_button(r, 1, false, 1);
+    robot_frames(r, 2);
+    CHECK(steps() == 4 && strstr(tab_text(), "\nreach = 1.3\n"));
+    type_value("own reach", "1.3");                        // the same again is no step
+    CHECK(steps() == 4);
+
+    // Back to what the kind says, with the menu of the name; and a text by leaving nothing.
+    CHECK(to_value("pace?") && robot_press(r, "pace?", 1));
+    robot_frames(r, 2);
+    CHECK(robot_press(r, "Back to that value", 1));
+    robot_frames(r, 2);
+    CHECK(steps() == 5 && !strstr(tab_text(), "pace") && line_is("own pace"));
+    type_value("own mood", "");
+    CHECK(steps() == 6 && !strstr(tab_text(), "mood"));
+
+    // Two of one kind: the line stands for both. hp is only in one of them and in no kind.
+    ed_choose(e, 1, false), ed_choose(e, 2, true);
+    robot_frames(r, 2);
+    type_value("own pace", "3");
+    CHECK(steps() == 7 && strstr(tab_text(), "id = 1\nkind = imp\n") && strstr(strstr(tab_text(), "pace = 3\n") + 1, "pace = 3\n"));
+    CHECK(to_value("own hp"));
+    ed_choose(e, 3, true);                                 // a hero among them: nothing that only imps have
+    robot_frames(r, 2);
+    CHECK(to_value("new field") && !line_is("own mood"));
+
+    // The script says something else now: what nobody typed goes along, what somebody typed stays.
+    ed_choose(e, 1, false);
+    replace_in("imp.lua", "mood = \"calm\"", "mood = \"wild\", speed = 7.25");
+    robot_wait(r, 2.5f);
+    CHECK(strcmp(ed_kind_field(e, "imp", 4, &value), "speed") == 0 && strcmp(value, "7.25") == 0);
+    CHECK(strcmp(ed_kind_field(e, "imp", 1, &value), "mood") == 0 && strcmp(value, "wild") == 0);
+    CHECK(to_value("own speed") && strstr(tab_text(), "pace = 3\n"));
+    replace_in("imp.lua", "local Imp", "local = Imp");     // a mistake: the last good values stay
+    robot_wait(r, 2.5f);
+    CHECK(line_is("own speed") && v->script_error[0]);
+    for (int i = 0; i < 20; i++) robot_key(r, 'z', UI_CTRL);
+    CHECK(strcmp(tab_text(), ROOM) == 0);
+
+    // And the game hears it: this one imp runs, the other walks as before.
+    write_file("scenes/imps.scene", "qge scene 1\n[thing]\nid = 1\nkind = imp\nat = 6 0 -4\n\n[thing]\nid = 2\nkind = imp\nat = 6 0 4\n\n[thing]\nid = 3\nkind = hero\nat = -6 0 0\n");
+    replace_in("imp.lua", "local = Imp", "local Imp");
+    robot_wait(r, 2.5f);
+    ed_choose(e, 1, false);
+    robot_frames(r, 2);
+    type_value("own pace", "4");
+    robot_key(r, UK_F1 + 4, 0);
+    robot_wait(r, 1);
+    const World *w = session_world(e->play.session);
+    CHECK(e->play.started && w && world_thing(w, 1) && world_thing(w, 2));
+    if (w && world_thing(w, 1) && world_thing(w, 2)) CHECK(world_thing(w, 2)->at[0] < 5 && 6 - world_thing(w, 1)->at[0] > 3 * (6 - world_thing(w, 2)->at[0]));
     end();
 }
 
