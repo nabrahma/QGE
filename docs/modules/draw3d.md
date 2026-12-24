@@ -32,6 +32,8 @@ All in linear light. `n` is the normal, `v` points to the eye, `smooth(a, b, x)`
 - Lamp at distance `d`: `light * warm(smooth(-0.3, width, n.l)) * (1 - (d / reach)^4)^2 / (1 + d^2)`. No shadow.
 - Rim, figures only: `rim * smooth(0.35, 1, 1 - n.v) * (0.3 + 0.7 n.y) * (sky + sun * 0.5 * shadow)`, added and not multiplied with the colour.
 - Order: colour x light, rim, glow of the material, flash, fog.
+- Fog at distance `d`: `lerp(colour, fog, smooth(fog_from, fog_to, d) * (1 - fog_thin))`. Where nothing is: `lerp(fog, behind, fog_thin)`.
+- A square texel: `uv' = (seam + clamp((t - seam) / fwidth(t), -0.5, 0.5)) / size`, with `t = uv * size` and the nearest `seam` between two texels, read smoothly and with the gradients of `uv`.
 - `glow` of a model or sprite is light of its own: `colour * (light + glow)`, whatever the lamps do. 0 draws the same bytes as before it existed. Above 1 it blooms; 1 to 4 is for eyes, blades and shots, and the more, the whiter.
 
 Sources: the warped light is after Team Fortress 2, the glow after Jimenez, the tone curve is Khronos PBR Neutral, the smoothing after the idea of FXAA; see `docs/research/v0.2.md`. All written anew from the descriptions.
@@ -42,6 +44,7 @@ Sources: the warped light is after Team Fortress 2, the glow after Jimenez, the 
 - **A faded model** is drawn twice, first only its depth. So one sees what is behind it and not its own inside. Below half it throws no shadow.
 - **Every pixel looks at every lamp.** With 32 lamps that is fast enough on the built-in Radeon. If a number ever asks for more: one mask of lamps per tile of the screen.
 - **Nothing is left out for being off screen.** Same reason.
+- **Pixel art is not read with a sampler for whole texels.** At 3.4 pixels per texel some would be 3 wide and some 4, and they would crawl under a moving camera; from afar they would flicker. The shader mixes only the last pixel between two texels and takes the smaller levels as always. Shadows of sprites do take whole texels.
 - `MARK_SPOT` and the smoothing of edges were not in the order. They came from looking at the pictures: figures floated at night, and edges were stairs. `View3D.stairs` switches the smoothing off for pixel art.
 
 - **Light ends at 64 times white** (`shaders/held.hlsli`). Glow carries whatever is in the picture of light over the whole screen, so every shader that writes there or into the glow ends with `held`: what is no number becomes 0, the rest ends at 64. Guarding every read instead cost half a millisecond on the Radeon. Before that, `add3d_` refuses and counts such numbers, and a wrong number in `Look3D` takes its usual value.
