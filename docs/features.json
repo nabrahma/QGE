@@ -23,6 +23,7 @@
   {"id": "L01", "area": "lua", "does": "Kinds with on_spawn, on_tick and on_touch; own fields are saved", "passes": true, "proof": "script_room_kinds, script_room_touches, script_room_save, script_room_reload, script_hidden_state_in_a_room (20,000 ticks)"},
   {"id": "L02", "area": "lua", "does": "Every function in api/qge.lua exists and is tested, and every existing one is documented", "passes": true, "proof": "script_room_api_matches_contract, script_room_api_properties; wrong arguments: script_room_mistakes_are_named, script_room_functions"},
   {"id": "L03", "area": "lua", "does": "Keyboard, mouse and gamepad arrive as actions", "passes": true, "proof": "desk_actions_have_their_keys, desk_actions_go_where_the_camera_looks, sim_input_loses_no_press, platform_gamepad with SDL's virtual gamepad; a real one was not tried"},
+  {"id": "L04", "area": "lua", "does": "The project's own sounds and music play, fade and vary, and a bar can be drawn over a head", "passes": false, "proof": ""},
   {"id": "I01", "area": "import", "does": "A .glb from Blender with skeleton and animations works without settings", "passes": false, "proof": ""},
   {"id": "I02", "area": "import", "does": "Images, sheets of images and sounds are imported by themselves when they appear in the project", "passes": false, "proof": ""},
   {"id": "S01", "area": "scene", "does": "Things are placed, moved, turned and scaled with the mouse and by number, with undo for all of it", "passes": false, "proof": ""},
