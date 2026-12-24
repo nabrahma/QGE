@@ -1,0 +1,152 @@
+qge scene 1
+
+# By evening. One comes at once, the others later.
+[scene]
+sun = 1.1 0.8 0.6
+sun_turn = -50
+sun_height = 40
+sky = 0.22 0.22 0.34
+ground = 0.12 0.1 0.1
+background = #0c0a12
+camera_follow = Hero
+camera_distance = 18.5
+camera_pitch = 55
+camera_low = -2.5 0 -1.5
+camera_high = 2.5 0 0.5
+bloom = 0.25
+vignette = 0.35
+
+[thing]
+id = 1
+name = Hero
+kind = hero
+at = 0 0 4
+turn = 180
+
+# The enemies. `wait` says after how many ticks one begins to come.
+[thing]
+kind = imp
+at = -6 0 -3
+
+[thing]
+kind = imp
+at = 6 0 -3
+wait = 150
+
+[thing]
+kind = imp
+at = 0 0 -4.5
+wait = 300
+
+[thing]
+kind = imp
+at = -7 0 2
+wait = 400
+
+[thing]
+kind = imp
+at = 7.5 0 3
+wait = 520
+
+# The way out, in the far wall.
+[thing]
+kind = door
+at = 0 0 -6.4
+scale = 2.6 2.4 0.7
+leads_to = crypt
+
+# The floor, and a path that leads to the door.
+[thing]
+at = 0 -0.1 0
+model = box
+scale = 20 0.1 14
+tint = #6e6660
+shape = none
+
+[thing]
+at = 0 -0.08 0
+model = box
+scale = 2.6 0.1 14
+tint = #857868
+shape = none
+
+# The walls. The one that is nearest to the camera is low, or it would hide the hero.
+[thing]
+at = -5.65 0 -6.5
+model = box
+scale = 8.7 2.6 1
+tint = #5c5468
+shape = box
+solid = yes
+fixed = yes
+
+[thing]
+at = 5.65 0 -6.5
+model = box
+scale = 8.7 2.6 1
+tint = #5c5468
+shape = box
+solid = yes
+fixed = yes
+
+[thing]
+at = -9.5 0 0
+model = box
+scale = 1 1.6 12
+tint = #5c5468
+shape = box
+solid = yes
+fixed = yes
+
+[thing]
+at = 9.5 0 0
+model = box
+scale = 1 1.6 12
+tint = #5c5468
+shape = box
+solid = yes
+fixed = yes
+
+[thing]
+at = 0 0 6.5
+model = box
+scale = 20 0.4 1
+tint = #5c5468
+shape = box
+solid = yes
+fixed = yes
+
+# Something to walk around.
+[thing]
+at = -4 0 -0.5
+model = box
+scale = 3 1.1 0.7
+tint = #6a6070
+shape = box
+solid = yes
+fixed = yes
+
+[thing]
+at = 4 0 -0.5
+model = box
+scale = 3 1.1 0.7
+tint = #6a6070
+shape = box
+solid = yes
+fixed = yes
+
+[thing]
+kind = torch
+at = -8.4 0 -5.4
+
+[thing]
+kind = torch
+at = 8.4 0 -5.4
+
+[thing]
+kind = torch
+at = -8.4 0 5.4
+
+[thing]
+kind = torch
+at = 8.4 0 5.4

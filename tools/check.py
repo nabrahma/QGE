@@ -610,7 +610,7 @@ def carried(program, folder, root=ROOT):
     inside = {path.relative_to(folder).as_posix(): path for name in ("templates", "api") for path in (folder / name).rglob("*") if path.is_file()}
     wrong = [f"{name} is missing" for name in wanted.keys() - inside.keys()] + [f"{name} has no source" for name in inside.keys() - wanted.keys()]
     wrong += [f"{name} is not the one of the project" for name in wanted.keys() & inside.keys() if wanted[name].read_bytes() != inside[name].read_bytes()]
-    if wrong or not all(any(name.startswith(start) for name in inside) for start in ("api/qge.lua", "templates/empty/", "templates/desk/")):
+    if wrong or not all(any(name.startswith(start) for name in inside) for start in ("api/qge.lua", "templates/empty/", "templates/desk/", "templates/room/")):
         raise Fail(f"in {Path(program).name}: {', '.join(sorted(wrong)) or 'a template or the help is missing'}")
     return sorted(inside)
 
@@ -657,6 +657,9 @@ def portable():
             raise Fail(f"alone: {packed}. In the build folder: {original}")
         print(f"  it plays the project, and its own template as in the build folder: {packed}")
         play(program, "pack:/templates/empty", alone)
+        packed, original = play(program, "pack:/templates/room", alone), play(PROGRAM, ROOT / "templates/room", ROOT)
+        if packed != original:
+            raise Fail(f"the room alone: {packed}. In the build folder: {original}")
         rest = sorted(path.name for path in alone.iterdir())
         if rest != sorted([program.name, project.name]):
             raise Fail(f"it left something behind: {rest}")
@@ -770,7 +773,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     return 0;
 }
 '''
-# On Linux the real `full` must catch the memory bugs. Windows has no `full`, so it runs that step alone.
+# On Linux the real `full` must catch a memory bug, once: it builds five times. Windows has no `full`, so it runs that step alone.
 MEMORY_CHECK = "_sanitizers" if WINDOWS else "full"
 TWO_DRAWS = '''#include "base/base.h"
 #include "base/test.h"
@@ -793,7 +796,7 @@ FAULTS = [  # name, command that must catch it, planted file, its text, what the
     ("open order", "fast", "src/base/planted_test.c", TWO_DRAWS, ["src/base/planted_test.c:5: two random numbers in one expression"]),
     ("failing test", "fast", "src/base/planted_test.c", FAILING_TEST, ["src/base/planted_test.c:4: failed: one + one == 3"]),
     ("heap overflow", MEMORY_CHECK, "src/base/planted_test.c", HEAP_OVERFLOW, ["heap-buffer-overflow", "planted_test.c:6"]),
-    ("integer overflow", MEMORY_CHECK, "src/base/planted_test.c", INT_OVERFLOW, ["signed integer overflow", "planted_test.c:5"]),
+    ("integer overflow", "_sanitizers", "src/base/planted_test.c", INT_OVERFLOW, ["signed integer overflow", "planted_test.c:5"]),
 ]
 if not WINDOWS:
     FAULTS.append(("compilers that disagree", "full", "src/base/planted_test.c", DIFFERENT, ["planted is 0000000000000002 in gcc-O0"]))
@@ -865,6 +868,10 @@ def try_copy(command, planted=None, text="", then=None):
         for name in ("shaders", "third_party", "assets", "game", "api", "templates"):
             if (ROOT / name).is_dir():
                 shutil.copytree(ROOT / name, copy / name)
+        for known in ("build/test-times.json", "build/sanitize/test-times.json"):      # or all long tests may land in the same process
+            if (ROOT / known).is_file():
+                (copy / known).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy(ROOT / known, copy / known)
         done = subprocess.run([sys.executable, copy / "tools/check.py", command], env=dict(os.environ, QGE_DEPS=str(DEPS), QGE_QUICK="1"), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                               stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", timeout=600)
         if then and done.returncode == 0:

@@ -145,7 +145,7 @@ TEST(agent_knows_a_wrong_command) {
         {"shot @ --size 4000x4000", "ERROR --size takes width x height in pixels, such as 960x540, not 4000x4000\nFAIL nothing was done, because the command is not right\n"},
         {"play @ one two", "ERROR qge play does not know what to do with two\nFAIL nothing was done, because the command is not right\n"},
         {"new", "ERROR qge new needs a name for the folder, such as `qge new my-game`\nFAIL nothing was done, because the command is not right\n"},
-        {"new @/x --template hades", "ERROR there is no template hades. There is desk, empty\nFAIL nothing was done, because the command is not right\n"},
+        {"new @/x --template hades", "ERROR there is no template hades. There is desk, empty, room\nFAIL nothing was done, because the command is not right\n"},
         {"help nothing", "ERROR there is no help about nothing. `qge help` lists the commands\nFAIL nothing was done, because the command is not right\n"},
         {"export @", "FAIL qge export does not exist yet: it comes with a later version. Until then `qge run <folder>` plays the game in a window\n"},
     };

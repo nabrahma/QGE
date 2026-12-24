@@ -198,9 +198,9 @@ static bool hides_nothing(uint32_t ticks, uint32_t every, char *why, size_t why_
 
 TEST(script_hidden_state_in_a_room) {
     char why[256] = "";
-    const uint32_t ticks = test_option("script_full", 0) ? 20000 : 1200;
+    const uint32_t ticks = test_option("script_full", 0) ? 20000 : (uint32_t)test_rounds(1200);
     if (!hides_nothing(ticks, 100, why, sizeof why)) printf("  tests/room: %s\n", why);
-    CHECK(why[0] == 0 && hides_nothing(700, 7, why, sizeof why));
+    CHECK(why[0] == 0 && hides_nothing((uint32_t)test_rounds(700), 7, why, sizeof why));
 
     // An imp that counts in a file-level local, as somebody would write it.
     static char wrong[FILE_CAP];
