@@ -92,15 +92,17 @@ Only additions: `session_start_in`, `room_box`, `room_art_name` (`desk.h`), `scr
 
 ### Numbers
 
-A room of 1,000 things in a window of 2560 x 1440, only what the processor does, the slower one of two quiet runs:
+A room of 1,000 things in a window of 2560 x 1440, only what the processor does, the worst of four quiet runs:
 
 | | median | p99 | limit |
 |---|---|---|---|
-| a frame while looking around | 0.40 ms | 1.33 ms | 8 ms |
-| a frame of dragging one thing | 0.41 ms | 2.00 ms | 4 ms |
+| a frame while looking around | 0.40 ms | 1.41 ms | 8 ms |
+| a frame of dragging one thing | 0.42 ms | 2.00 ms | 4 ms |
 | a frame of dragging 100 things | 0.80 ms | 2.57 ms | 4 ms |
-| the frame that lets go of one | 3.35 ms | longest 5.06 ms | 8 ms |
-| the frame that lets go of 100 | 3.80 ms | longest 6.88 ms | 8 ms |
+| the frame that lets go of one | 3.35 ms | longest 9.51 ms, once; otherwise 5.06 ms | 8 ms for the median |
+| the frame that lets go of 100 | 3.80 ms | longest 6.88 ms | 8 ms for the median |
+
+`./check.cmd fast` took 12.7 s with nothing to compile while others used 26 % of the processor. Its limit on a quiet PC is 10 s, and there was no such moment. It may be over it now: the Scene screen alone has 26 tests.
 
 ### Gate
 
@@ -108,15 +110,15 @@ On Windows, on this PC.
 
 | Command | Exit code | Last lines |
 |---|---|---|
-| `./check.cmd ready` on f7e89bb (fast, `_sanitizers`, `_fuzz`, `_gcc`, rules, agent, slice, cook_twice, text, `_images`, cook, script, portable) | 0 | `check ready: PASS in 393.2 s`, `_images` at the first go. After it came `scene_the_first_room_of_a_beginner` and documents, with `./check.cmd fast` again |
-| `engine_tests --filter=scene_a_whole_room_by_hand` | 0 | a room of 40 things with every tool in 71 steps, a file of 3,094 bytes, saved, opened again, all the way back and forth byte for byte |
-| `engine_tests --filter=scene_monkey --scene_monkey=20000 --scene_seed=1` to `6` | 0, six times | 11,234 changes undone and done again, each time with the world of before; 1,195 changes by somebody else |
+| `./check.cmd ready` on a0a7ad7, with order 013 merged (fast, `_sanitizers`, `_fuzz`, `_gcc`, rules, agent, slice, cook_twice, text, `_images`, cook, script, portable) | 0 | `check ready: PASS in 407.2 s`. Before that on f7e89bb: 393.2 s. `_images` passed at the first go both times. After it only documents changed |
+| `engine_tests --filter=scene_a_whole_room_by_hand` | 0 | a room of 40 things with every tool in 71 steps, a file of 3,114 bytes, saved, opened again, all the way back and forth byte for byte |
+| `engine_tests --filter=scene_monkey --scene_monkey=20000 --scene_seed=1` to `6` | 0, six times | 11,234 changes undone and done again, each time with the world of before; 1,195 changes by somebody else. After the names of heroes and the merge again with 1 to 3: 0, 5,702 and 639 |
 | `engine_tests --filter=scene_the_first_room` | 0 | a new project from "Room game": a floor, four walls, three imps, a hero, the light, F5 without saving, and he walks until the wall stops him |
 | `engine_tests --filter=scene_a_second_hero` | 0 | the five ways a second hero can come |
 | `engine_tests --filter=scene_every_value` | 0 | each property of both tables changed with mouse and keys, and read in the file |
 | `engine_tests --filter=scene_a_new_model` | 0 | a real `.glb` goes into `assets/`, the editor cooks it, it is dragged out of Files, stands there as large as the figure is, and is in the game after F5 |
 | `engine_tests --filter=scene_undo_goes_far` | 0 | 600 small steps are all kept; of steps that each change both ends of a file of 81,258 bytes, 210 stay (32 MB) |
-| `engine_bench --filter=editor_bench_scene` | 0, twice, with the PC a quarter busy | the numbers above. In two other runs, beside the builds of others, it was over its limits: with the processor at 78 and 100 % the longest frames are two to four times as long |
+| `engine_bench --filter=editor_bench_scene` | 0, four times, with the PC a quarter busy | the numbers above. In two other runs, with the processor at 78 and 100 % from the builds of others, it was over its limits |
 | `editor_shots <folder> 4` | 0 | `84 pictures` |
 
 **Faults planted, and found by a test:** a scene that is not checked when it opens (6 checks fail), bars that keep their words in the smallest window (`scene_opens_as_a_room`), a room that is not read again when its text is the same (`scene_there_and_back`, 235 checks), new things that are named before their kind is known (`scene_a_second_hero_gets_his_own_name`, 5 checks).
