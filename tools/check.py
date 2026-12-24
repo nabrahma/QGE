@@ -869,9 +869,11 @@ def try_copy(command, planted=None, text="", then=None):
         for name in ("src", "tests", "tools"):
             shutil.copytree(ROOT / name, copy / name, ignore=shutil.ignore_patterns("__pycache__"))
         shutil.copy(ROOT / "CMakeLists.txt", copy)
-        if planted:
-            for parser in (copy / "src").glob("*/*_fuzz.c"):  # only the planted one, the real ones take a minute
-                parser.unlink()
+        if planted:  # only the planted one, for the real ones take minutes in each build. That they pass is what the copies without a fault show
+            others = [*(copy / "src").glob("*/*_fuzz.c"), *(copy / "tests").glob("*_test.c"), *(copy / "src").glob("*/*_test.c")]
+            for path in others:
+                if path.parent.name != "base":
+                    path.unlink()
             (copy / planted).write_text(text, encoding="utf-8")
         for name in ("shaders", "third_party", "assets", "game", "api", "templates"):
             if (ROOT / name).is_dir():
