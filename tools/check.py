@@ -418,11 +418,21 @@ def validation_env():
 
 
 def image_tests():
-    """Runs every test with "gpu" in its name under Vulkan's validation. On Linux the driver is lavapipe, so no GPU is needed."""
+    """Runs every test with "gpu" in its name under Vulkan's validation. On Linux the driver is lavapipe, so no GPU is needed.
+    Each test has a process of its own, as a game has: when one process opened and closed the driver forty times on a busy PC, a thread
+    inside NVIDIA's driver crashed three times in some thirty runs, with none of our functions on its stack (decision 13)."""
     env = validation_env()
     tests = BUILD / ("engine_tests" + EXE)
+    names = run([tests, "--list", "--filter=gpu"], "the image tests do not start", TEST_TIMEOUT_S, env).split()
 
-    output = run([tests, "--filter=gpu", "--gpu=1", "--swap_ms=20000"], "image tests failed", TEST_TIMEOUT_S, env)
+    def one(name):
+        return run([tests, f"--tests={name}", "--gpu=1", "--swap_ms=20000"], f"image test {name} failed", TEST_TIMEOUT_S, env)
+
+    with ThreadPoolExecutor(max(1, min(4, (os.cpu_count() or 2) // 2))) as pool:
+        outputs = list(pool.map(one, names))
+    if not all(output.rstrip().endswith("\n1 tests passed") for output in outputs):
+        raise Fail("an image test ended without a verdict")
+    output = "\n".join(outputs)
     if COMPLAINT.search(output):
         print(output.rstrip())
         raise Fail("Vulkan validation complained during the image tests")
@@ -439,7 +449,7 @@ def image_tests():
     if not COMPLAINT.search(planted):
         print(planted.rstrip())
         raise Fail("Vulkan validation missed a planted binding bug, so the image tests prove nothing")
-    print(f"  image tests: {output.strip().splitlines()[-1]}, validation silent, planted binding bug reported")
+    print(f"  image tests: {len(names)} passed, validation silent, planted binding bug reported")
 
 
 def fuzz_parsers():
