@@ -451,6 +451,7 @@ static const struct { const char *command, *text; } PAGES[] = {
              "Several things in one tick: \"mouse 1 1; key 1\". What it expects is looked at after them, at the end of the tick.\n"
              "It is not asked during a drag, nor in the tick after a click or press.\n"
              "It may keep locals of its own from tick to tick, and error(\"stuck at the door\") makes it fail with your words.\n"
+             "It can require the files of the game, and others of tests/: require \"tests/walk\". One that returns a table is not played by itself.\n"
              "It can use what only looks: qge.papers and qge.paper on a desk, qge.find, qge.nearest and the like in a room. It must say end within 36000 ticks."},
     {"shot", "qge shot [folder]                       a picture of tick 60, 960 x 540\n"
              "  --at <tick>                another tick\n"

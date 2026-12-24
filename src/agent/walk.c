@@ -247,10 +247,13 @@ static bool is_lua(const char *file) {
 
 bool walk_hands(Walk *w, const char *input, const char *bot) {
     w->hands = HANDS_NOBODY;                               // nobody has no lines either, whoever played before
+    w->helps = false;
     w->name[0] = 0;
     w->line_count = w->next_line = w->last = 0;
     if (!input && !bot) return true;
-    return find_input(w, input ? input : bot, bot || is_lua(input));    // --input takes a bot too
+    if (find_input(w, input ? input : bot, bot || is_lua(input))) return true;           // --input takes a bot too
+    if (w->helps) mistake("%s: this file returns a table, so it only has something for the bots that require it. A bot ends with: return function(state, tick) ... end", w->name);
+    return false;
 }
 
 static bool take_input(Walk *w, const Path *file, bool bot) {

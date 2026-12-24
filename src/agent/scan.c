@@ -198,39 +198,63 @@ static void look_at_callbacks(const Tokens *main, const Tokens *all, uint32_t co
     }
 }
 
-// A variable of the file that a function changes lives outside `state`, so saving, loading and reloading lose it.
+// Where a name begins to be somebody of its own: `local a, b <const>, name`, `for i, name in`, `function a.b:c(d, name)`, `local function name`.
+// The word it begins with, or NULL when the name only is used here.
+static const Token *begins(const Token *t) {
+    enum { NAMES = 256 };                                  // Lua itself allows 200 in one function
+    const Token *from = t - 1;
+    if (is(from, "function")) return is(from - 1, "local") || is(from - 1, "global") ? from : NULL;
+    if (is(from, ".") && is(from - 1, "..")) from -= 2;    // function(...name)
+    for (int n = 0; is(from, ","); n++) {
+        from--;
+        if (is(from, ">") && is(from - 2, "<")) from -= 3;
+        if (from->kind != TOKEN_NAME || n == NAMES) return NULL;
+        from--;
+    }
+    if (is(from, ">") && is(from - 2, "<")) from -= 3;     // local <const> a, b
+    if (is(from, "local") || is(from, "global") || is(from, "for")) return from;
+    if (!is(from, "(")) return NULL;
+    from--;
+    while (!is(from, "function") && from->kind == TOKEN_NAME && (is(from - 1, ".") || is(from - 1, ":"))) from -= 2;
+    if (!is(from, "function")) from--;
+    return is(from, "function") ? from : NULL;
+}
+
+// A variable of the file that a function changes lives outside `state`, so saving, loading and reloading lose it. Only what is certain is
+// said: a name that also means something else anywhere in a function is left alone.
 static void look_at_locals(const Tokens *f, bool room) {
     enum { BLOCKS = 256, LOCALS = 200 };
-    bool function[BLOCKS] = {false};
+    enum { BLOCK, FUNCTION, TABLE } inside[BLOCKS] = {BLOCK};
     uint32_t depth = 0, functions = 0, count = 0;
     struct { const Token *name; bool shadowed, said; } locals[LOCALS];
     for (int round = 0; round < 2; round++) {              // first who is there, then who is changed
         depth = functions = 0;
         for (uint32_t i = 0; i < f->count; i++) {
             const Token *t = &f->t[i];
-            if (is(t, "function") || is(t, "if") || is(t, "do") || is(t, "repeat")) {
-                if (depth < BLOCKS) function[depth] = is(t, "function");
-                functions += is(t, "function");
+            if (is(t, "function") || is(t, "if") || is(t, "do") || is(t, "repeat") || is(t, "{")) {
+                if (depth < BLOCKS) inside[depth] = is(t, "function") ? FUNCTION : is(t, "{") ? TABLE : BLOCK;
+                functions += depth < BLOCKS && is(t, "function");
                 depth++;
-            } else if ((is(t, "end") || is(t, "until")) && depth) {
+            } else if ((is(t, "end") || is(t, "until") || is(t, "}")) && depth) {
                 depth--;
-                if (depth < BLOCKS && function[depth]) functions--;
+                if (depth < BLOCKS && inside[depth] == FUNCTION) functions--;
             }
             if (t->kind != TOKEN_NAME) continue;
-            bool declares = is(t - 1, "local") || (is(t - 1, ",") && is(t - 3, "local"));
-            if (round == 0 && depth == 0 && declares && !is(t, "function") && count < LOCALS) {
+            const Token *start = round == 0 ? begins(t) : NULL;
+            if (depth == 0 && start && is(start, "local") && !is(t, "function") && count < LOCALS) {
                 locals[count].name = t;
                 locals[count].shadowed = locals[count].said = false;
                 count++;
             }
             if (!functions) continue;
+            const bool field = depth > BLOCKS || inside[depth - 1] == TABLE;            // { waves = 1 } names a field and changes nothing
             for (uint32_t k = 0; k < count; k++) {
-                if (locals[k].said || !same(locals[k].name, t) || is(t - 1, ".") || is(t - 1, ":")) continue;
-                bool argument = (is(t - 1, "(") || is(t - 1, ",")) && (is(t + 1, ")") || is(t + 1, ","));
-                if (round == 0) {                          // the same name inside: `local n` or function(n). A call f(n) looks alike, and then nothing is said
-                    locals[k].shadowed |= declares || (argument && (is(t - 2, "function") || is(t - 3, "function") || is(t - 1, ",")));
+                if (locals[k].said || !same(locals[k].name, t)) continue;
+                if (round == 0) {
+                    locals[k].shadowed |= start != NULL;
                     continue;
                 }
+                if (is(t - 1, ".") || is(t - 1, ":")) continue;
                 const Token *after = t + 1;
                 while (after->kind != TOKEN_END && (is(after, ".") || is(after, "["))) {                                  // cards[i].x
                     if (is(after, ".")) { after += 2; continue; }
@@ -241,7 +265,7 @@ static void look_at_locals(const Tokens *f, bool room) {
                     } while (open > 0 && after->kind != TOKEN_END);
                 }
                 bool list = is(t - 1, "(") && is(t - 3, ".") && is(t - 4, "table") && (is(t - 2, "insert") || is(t - 2, "remove") || is(t - 2, "sort"));
-                if (locals[k].shadowed || (!is(after, "=") && !list)) continue;
+                if (locals[k].shadowed || !(list || (is(after, "=") && !field))) continue;
                 locals[k].said = true;
                 warning("%s:%u: `%.*s` is a local of the file (line %u) and changes during the game, so it is lost when the game is saved or a script is loaded again. Keep it in state%s",
                         f->file, t->line, (int)t->bytes, t->at, locals[k].name->line, room ? " or in the thing" : "");

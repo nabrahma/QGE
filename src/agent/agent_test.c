@@ -392,6 +392,62 @@ TEST(agent_bot_plays) {
     end();
 }
 
+TEST(agent_bot_requires_others) {
+    if (!begin("bot_requires")) return;
+    write_file("main.lua", GAME);
+    write_file("numbers.lua", "return { 3, 5 }\n");
+    write_file("tests/way.lua", "local more = require \"tests/more\"\nreturn { last = require(\"numbers\")[1] + more.n }\n");
+    write_file("tests/more.lua", "return { n = 4 }\n");
+    write_file("tests/win.lua", "local way = require \"tests/way\"\nreturn function(state, tick) if tick == way.last then return \"end\" end end\n");
+    write_file("tests/again.lua", "-- not require \"tests/gone\"\nlocal win = require \"tests/win\"\nreturn function(state, tick) return win(state, tick) end\n");
+    CHECK_EQ(qge("play @"), 0);
+    CHECK(says("passed @/tests/again.lua: 7 ticks, ") && says("passed @/tests/win.lua: 7 ticks, "));
+    CHECK(says("not played @/tests/way.lua: it returns a table, for the bots that require it\n") && says("\nOK 2 tests\n"));
+    CHECK_EQ(qge("check @"), 0);
+    CHECK(says(", 2 tests written,"));
+    CHECK_EQ(qge("play @ --bot way.lua"), 1);
+    CHECK(says("ERROR @/tests/way.lua: this file returns a table, so it only has something for the bots that require it. A bot ends with: return function(state, tick) ... end\n"));
+
+    static const struct { const char *bot, *text; } WRONG[] = {
+        {"return require \"tests/gone\"\n", "ERROR tests/bot.lua:1: there is no tests/gone.lua in the game folder\n"},
+        {"return require \"tests/Way\"\n", "ERROR tests/bot.lua:1: there is no tests/Way.lua in the game folder\n"},      // on every system
+        {"return require \"tests/bot\"\n", "files cannot require each other in a circle"},
+        {"return function() local a = require(\"tests/\" .. \"way\") end\n", "ERROR tests/bot.lua:1: there is no tests/way.lua in the game folder\n"},         // only known when it runs
+    };
+    for (size_t i = 0; i < sizeof WRONG / sizeof *WRONG; i++) {
+        write_file("tests/bot.lua", WRONG[i].bot);
+        CHECK_EQ(qge("play @ --bot bot.lua"), 1);
+        CHECK(says(WRONG[i].text));
+    }
+    write_file("tests/bot.lua", "return function(state, tick) if tick == require(\"num\" .. \"bers\")[1] then return \"end\" end end\n");
+    CHECK_EQ(qge("play @ --bot bot.lua"), 0);
+    CHECK(says("OK @/tests/bot.lua: 3 ticks"));
+    write_file("tests/bot.lua", "return function() return \"end\" end\n");
+    char name[32];
+    for (int i = 0; i < 30; i++) {                         // as many files as a game may have. The bot takes those that it needs
+        snprintf(name, sizeof name, "f%d.lua", i);
+        write_file(name, "return 1\n");
+    }
+    CHECK_EQ(qge("play @"), 0);
+    char all[2048] = "return function() return \"end\" end, 0";
+    for (int i = 0; i < 30; i++) snprintf(all + strlen(all), sizeof all - strlen(all), ", require \"f%d\"", i);
+    write_file("tests/bot.lua", all);
+    CHECK_EQ(qge("play @ --bot bot.lua"), 0);
+    snprintf(all + strlen(all), sizeof all - strlen(all), ", require \"numbers\"");
+    write_file("tests/bot.lua", all);
+    CHECK_EQ(qge("play @ --bot bot.lua"), 1);
+    CHECK(says("ERROR @/tests/bot.lua: the bot, what it requires and the game have more than 31 .lua files\n"));
+    for (int i = 0; i < 30; i++) {
+        snprintf(name, sizeof name, "/f%d.lua", i);
+        plat_delete(path_join(home, name, "").text);
+    }
+
+    write_file("numbers.lua", "return require \"tests/way\"\n");
+    CHECK_EQ(qge("play @"), 1);
+    CHECK(says("ERROR numbers.lua:1: a game cannot require tests/way.lua: what is in tests/ is for bots alone, and whoever gets the finished game does not get it\n"));
+    end();
+}
+
 TEST(agent_state_and_what_changed) {
     if (!begin("state")) return;
     write_file("main.lua", GAME);
@@ -695,6 +751,27 @@ TEST(agent_finds_names_that_do_not_exist) {
     CHECK(scan_says("local cards = {}\nfunction game.on_tick(state) state.n = { 1 } cards[state.n[1]].x = 1 end", wanted));
     CHECK(scan_says("local cards = {}\ncards[1] = 5\nfor i = 1, 3 do cards[i] = i end\nlocal function f(cards) cards = 1 end\nlocal function g() return cards[1] == 5 end", ""));
     CHECK(scan_says("local n = 1\nfunction game.on_tick(state) local n = 2 n = 3 end", ""));
+    // A field in a table is no local, and a name that begins anew inside of a function is somebody else.
+    static const char *const OTHERS[] = {
+        "function game.new_state()\nreturn { n = 0, waves = waves.new() } end", "function f() return { waves = 1, { waves = 2; waves = 3 }, waves == 4 } end",
+        "function f() for waves = 1, 3 do end end", "function f() for i, waves in pairs(state) do waves = i end end", "function game.f(waves) waves = 1 end",
+        "function a.b:c(d, e, waves, ...) waves = 1 end", "function f() local a, b, waves = 1, 2, 3 waves = 4 end", "function f() local a <const>, waves = 1, 2 waves = 3 end",
+        "function f() local function waves() end waves = 1 end", "function f() local x = function(d, waves) waves = d end end"};
+    for (size_t i = 0; i < sizeof OTHERS / sizeof *OTHERS; i++) {
+        char text[256];
+        snprintf(text, sizeof text, "local waves = require \"waves\"\n%s", OTHERS[i]);
+        CHECK(scan_says(text, ""));
+    }
+    static const char *const CHANGES[] = {
+        "function f() waves = waves.new() end", "function f() return { n = 0, f = function() waves = 1 end } end", "function f() local t = { waves = 1 } waves = t end",
+        "function f() waves.now = 3 end", "function f() return { n = table.remove(waves) } end", "function f() g(1, waves) waves = 2 end"};
+    snprintf(wanted, sizeof wanted, "WARNING main.lua:2: `waves%s", LOST);
+    for (size_t i = 0; i < sizeof CHANGES / sizeof *CHANGES; i++) {
+        char text[256];
+        snprintf(text, sizeof text, "local waves = require \"waves\"\n%s", CHANGES[i]);
+        CHECK(scan_says(text, wanted));
+    }
+    CHECK(scan_says("local a, b, waves = 1, 2, 3\nfunction f() waves = 1 end", wanted));
     // Whoever sets a field, however it is written, has set it.
     static const char *const SETS[] = {"state.score = 1", "state.a, state.score = 1, 2", "state.score, me.a[1], b = 1, 2", "return { a = 1, score = 2 }", "s[\"score\"] = 1", "function me.score() end"};
     for (size_t i = 0; i < sizeof SETS / sizeof *SETS; i++) {
