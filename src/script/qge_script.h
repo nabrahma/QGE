@@ -148,8 +148,8 @@ void doc_part_start(DocPart *part, DocBlockKind kind);                    // the
 
 // game.docs, game.stamps, game.desk and the files, checked. Names and texts point into `strings`.
 typedef struct {
-    DocBlockKind kind;
     const char  *text;                   // the text, or the name of the field or region
+    DocBlockKind kind;
     int32_t      x, y, w, h;             // w of a text or field: where its lines break, 0 = nowhere. Of a line: how far its end is from its beginning, also below 0
     int32_t      size, value;            // of the letters, or how wide a line is; the region's value
     uint32_t     color, edge_color;      // 0xRRGGBBAA
@@ -253,6 +253,7 @@ bool        script_check(Script *s, const ScriptFile *file);
 size_t      script_describe(Script *s, char *dst, size_t cap);
 // The same for tests, which compare: names and texts are whole, and "kinds" follows, with what a thing finds in the table of its kind
 // when it has no such field of its own. A table that is there twice comes once. cut: something did not fit.
+// Before script_start there are only the kinds.
 size_t      script_look(Script *s, char *dst, size_t cap, bool *cut);
 
 const char *script_kind_name(const Script *s, uint32_t nth);      // of the version that is loaded; NULL after the last one

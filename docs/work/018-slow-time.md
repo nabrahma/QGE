@@ -21,6 +21,7 @@ The last enemy of a room falls slowly, and it looks smooth on a screen of 144 pi
 7. **`input.gamepad`**: true from the last press on a gamepad until the next one of a key or the mouse. `KEY_PAD` in `src/sim/sim.h` already knows it and is recorded; only Lua does not hear it. Our own key hints use it, too, if they do not yet.
 8. **`qge play . --times`** adds one line: `36000 ticks, p99 0.40 ms, worst 2.8 ms in tick 14196`. Only the ticks, without drawing and without the second play. It says when other programs use more than 15 % of the processor, for then the numbers mean little.
 9. **`qge play` with long games:** 9,900 ticks take 1.4 s to play and 7 s with all its tests. The second play with scripts loaded anew and the drawing of every tick stop after 3,600 ticks each; `--all` does them to the end. The line that `play` prints says so.
+10. **`qge.sin` and `qge.cos` take every finite number.** Today a counter that turns something ends the game after 25 minutes: `degrees must be from -1000000 to 1000000`. Go round the circle exactly (`%` for whole numbers, `fmod` for the others: both are exact on every machine) before our own sine is asked. The same for every other angle that Lua gives: `turn`, `pitch`, `roll`, papers. Infinity and not-a-number stay mistakes. The digests of today's angles stay as they are.
 
 ## Out
 Time that is slow for some things only. Slower sounds. Physics of leaning bodies.

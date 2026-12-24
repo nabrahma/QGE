@@ -257,7 +257,8 @@ def unit_tests(folder, env=None, quick=False):
     program, notes = folder / ("engine_tests" + EXE), folder / "test-times.json"
     names = run([program, "--list"], f"the tests in {where} do not start", TEST_TIMEOUT_S, env).split()
     took = json.loads(notes.read_text(encoding="utf-8")) if notes.is_file() else {}
-    groups = [[0, []] for _ in range(min(12, max(2, (os.cpu_count() or 2) * 3 // 4)))]
+    workers = min(12, max(2, (os.cpu_count() or 2) * 3 // 4))
+    groups = [[0, []] for _ in range(workers * 4)]      # small ones: whoever is done takes the next, and a slow machine has the whole time limit for each
     for name in sorted(names, key=lambda name: -took.get(name, 100)):   # the longest first, each to whoever has least to do
         least = min(groups, key=lambda group: group[0])
         least[0] += took.get(name, 100) + 1
@@ -267,7 +268,7 @@ def unit_tests(folder, env=None, quick=False):
         return run([program, "--tests=" + ",".join(group[1]), f"--shard={groups.index(group)}", *(["--quick=1"] if quick else [])], f"unit tests failed in {where}", TEST_TIMEOUT_S, env)
 
     groups = [group for group in groups if group[1]]
-    with ThreadPoolExecutor(len(groups)) as pool:
+    with ThreadPoolExecutor(workers) as pool:
         outputs = list(pool.map(one, groups))
     notes.write_text(json.dumps({name: int(ms) for name, ms in re.findall(r"^time (\S+) (\d+)$", "\n".join(outputs), re.M)}), encoding="utf-8")
     passed = [re.search(r"^(\d+) tests passed$", output.strip().splitlines()[-1]) for output in outputs]
@@ -936,7 +937,9 @@ def selftest():
         sdl(sanitize)     # and build it there
     with ThreadPoolExecutor(max_workers=3) as pool:
         # Without the faults the copy must pass. Otherwise "it failed" would prove nothing.
-        clean = {command: pool.submit(try_copy, command, then=then) for command, then in (("fast", try_moves), ("_sanitizers", None))}
+        # On Linux `full` runs all tests with the sanitizers next to this, in a fresh checkout. There the copy has the planted test alone, without its fault.
+        harmless = () if WINDOWS else ("src/base/planted_test.c", FAILING_TEST.replace("== 3", "== 2"))
+        clean = {"fast": pool.submit(try_copy, "fast", then=try_moves), "_sanitizers": pool.submit(try_copy, "_sanitizers", *harmless)}
         faults = [(fault, pool.submit(try_copy, *fault[1:4])) for fault in FAULTS]
         problems = []
         for command, job in clean.items():
@@ -1014,8 +1017,35 @@ def in_linux(name, text, **variables):
     return found
 
 
+def gaps():
+    """No struct that is compared byte by byte may have a gap between its members: what lies there is up to the compiler, and differs."""
+    tidy = shutil.which("clang-tidy")
+    if not tidy:
+        print("  clang-tidy not found: nobody looks for gaps in structs that are compared")
+        return
+    build(BUILD, need(CLANG_NAMES, 18))
+    known = {Path(entry["file"]) for entry in json.loads((BUILD / "compile_commands.json").read_text(encoding="utf-8"))}
+    files = [path for path in sorted((ROOT / "src").glob("*/*.c")) + sorted((ROOT / "tests").glob("*.c")) if path in known and "memcmp(" in path.read_text(encoding="utf-8")]
+
+    def one(path):
+        return subprocess.run([tidy, "-p", BUILD, "--quiet", "--checks=-*,bugprone-suspicious-memory-comparison,clang-diagnostic-padded", "--extra-arg=-Wpadded", "--extra-arg=-Wno-error",
+                               "--header-filter=.*", path], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, errors="replace", timeout=TEST_TIMEOUT_S).stdout
+
+    with ThreadPoolExecutor(max(1, (os.cpu_count() or 2) // 2)) as pool:
+        said = "\n".join(pool.map(one, files))
+    if "padding struct" not in said or "object representation" not in said:
+        raise Fail("clang-tidy says nothing, not even about structs that are known to it")
+    gap = set(re.findall(r"padding struct '(\w+)'", said)) | set(re.findall(r"padding size of '(\w+)'", said))
+    wrong = sorted(set(line for line in re.findall(r"^(.*comparing object representation of type '\w+')", said, re.M) if re.search(r"'(\w+)'$", line)[1] in gap))
+    if wrong:
+        print("\n".join("  " + line for line in wrong))
+        raise Fail("a struct with gaps is compared byte by byte: compare its members, or give the gap a name such as pad[3]")
+    print(f"  no struct with a gap is compared byte by byte, in {len(files)} files")
+
+
 def gcc():
     """Compiles every C file with gcc, without linking. On Windows through WSL: what Linux refuses is known before GitHub says it."""
+    gaps()
     errors = [line for line in in_linux("gcc.sh", GCC_SCRIPT).splitlines() if "error" in line]
     if errors:
         print("\n".join("  " + line[:240] for line in errors[:20]))

@@ -64,6 +64,7 @@ typedef struct {
     // Kept by the world, not in the table. While clip_left > 0 the picture is a mix of `clip_was`, which stands still at
     // clip_was_time, and `clip`: the share of the old one is clip_left / clip_blend.
     char     clip_was[THING_NAME];
+    uint8_t  pad[3];                      // named, so it is zero in every copy: worlds are compared as they lie in memory
     float    clip_was_time, clip_left;
     int32_t  fade_from;                   // fade_ticks is what is left of this many steps; 0 = it does not fade. See world_faded
     uint64_t given;                       // bit n: property n was set for this thing, and does not come from its kind
@@ -77,6 +78,7 @@ typedef struct {
     float    camera_at[3], camera_distance, camera_pitch, camera_turn, camera_angle, camera_soft, camera_low[3], camera_high[3];
     char     camera_follow[THING_NAME];
     bool     camera_flat;
+    uint8_t  pad[3];
     uint64_t given;
 } Scene;
 

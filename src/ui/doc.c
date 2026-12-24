@@ -119,9 +119,9 @@ void doc_step(TextDoc *d) {
     d->typing = false;
 }
 
-// Forgets the older half of the steps.
+// Forgets the oldest eighth of the steps.
 static void make_room(TextDoc *d) {
-    uint32_t drop = d->step_now / 2 + 1;
+    uint32_t drop = d->step_now / 8 + 1;
     if (drop > d->step_now) drop = d->step_now;
     while (drop < d->step_now && d->steps[drop].group == d->steps[drop - 1].group) drop++;
     uint32_t bytes = drop < d->step_now ? d->steps[drop].bytes : d->journal_used;
