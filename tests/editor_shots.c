@@ -1,7 +1,10 @@
 // Draws the main states of the editor without a window, for people to look at. A robot brings it there with mouse and keys.
 //   editor_shots <empty output folder> [state]
-#include "editor/robot.h"
+// Run it in the main folder of the repository: the pictures of rooms, from 30 on, are made with tests/room. "3" draws only those.
 #include <stdlib.h>
+#define CHECK(ok) ((ok) ? (void)0 : (printf("editor_shots: failed: %s\n", #ok), exit(1)))
+#include "cooked.h"
+#include "editor/robot.h"
 
 typedef struct { int w, h; float scale; const char *name; } Size;
 static const Size SIZES[] = {{1280, 720, 1, "1280x720"}, {1920, 1080, 1, "1920x1080"}, {2560, 1440, 1.5f, "2560x1440"}, {1280, 720, 1.5f, "1280x720-at-150"}};       // the last one is about the smallest window
@@ -13,7 +16,7 @@ static int taken;
 
 static void shot(Robot *r, const Size *s, const char *name) {
     char path[600];
-    if (only && strcmp(only, name) != 0) return;
+    if (only && strncmp(only, name, strlen(only)) != 0) return;
     snprintf(path, sizeof path, "%s/%s-%s.ppm", out_folder, name, s->name);
     FILE *f = fopen(path, "wb");
     bool ok = f && gpu_readback(r->target, pixels, (size_t)s->w * (size_t)s->h * 4);
@@ -42,20 +45,59 @@ static void put_caret(Robot *r, const char *before) {      // behind these words
     robot_frames(r, 30);
 }
 
-static void draw_all(const Size *s, GpuTexture target, const char *settings, const char *projects) {
-    Editor *e = NULL;
+static Editor *open_editor(Robot *r, const Size *s, const char *settings, const char *projects) {
+    Editor *e = editor_open(GPU_OFFSCREEN, NULL, settings);
+    if (!e) printf("editor_shots: %s\n", editor_error()), exit(1);
+    for (int i = 0; i < SIZE_COUNT; i++) targets[i] = gpu_texture((uint32_t)SIZES[i].w, (uint32_t)SIZES[i].h, 1, GPU_RGBA8, true, "shot");
+    gpu_seal();
+    robot_start(r, e, s->w, s->h, s->scale);
+    r->target = targets[s - SIZES];
+    ed_copy(e->projects_folder, sizeof e->projects_folder, projects);
+    robot_frames(r, 3);
+    return e;
+}
+
+static void close_editor(Editor *e, const char *settings) {
+    char path[600];
+    snprintf(path, sizeof path, "%s/editor.txt", settings);
+    editor_close(e);
+    remove(path);                                          // the next size starts from nothing, too
+}
+
+// ---- rooms ----
+static void copy_room(const char *folder) {
+    static const char *const FILES[] = {"main.lua", "hero.lua", "imp.lua", "arrow.lua", "torch.lua", "scenes/arena.scene", "scenes/cellar.scene"};
+    char from[ED_PATH], to[ED_PATH];
+    CHECK(ed_join(to, sizeof to, folder, "/scenes", "") && plat_make_folder(to));
+    CHECK(ed_join(to, sizeof to, folder, "/.qge/cooked/models", "") && plat_make_folder(to));
+    for (size_t i = 0; i < sizeof FILES / sizeof *FILES; i++)
+        CHECK(ed_join(from, sizeof from, "tests/room/", FILES[i], "") && ed_join(to, sizeof to, folder, "/", FILES[i]) && plat_copy_file(from, to));
+}
+
+static void draw_rooms(const Size *s, const char *settings, const char *projects) {
+    Robot robot, *r = &robot;
+    char folder[600];
+    Editor *e = open_editor(r, s, settings, projects);
+    snprintf(folder, sizeof folder, "%s/Ember hall", projects);
+    copy_room(folder);
+    CHECK(editor_project(e, folder));
+    robot_key(r, UK_F1 + 4, 0);
+    robot_move(r, e->play.shown.x + e->play.shown.w * 0.55f, e->play.shown.y + e->play.shown.h * 0.4f);
+    r->in.in.frame.move_x = 90;
+    robot_wait(r, 1.5f);
+    shot(r, s, "30-room-playing");
+    r->in.in.frame.move_x = 0;
+    robot_key(r, UK_F1 + 2, 0);
+    robot_wait(r, 0.5f);
+    shot(r, s, "31-code-beside-the-room");
+    close_editor(e, settings);
+}
+
+static void draw_all(const Size *s, const char *settings, const char *projects) {
     Robot robot, *r = &robot;
     char path[600];
     // ---- the first start ----
-    e = editor_open(GPU_OFFSCREEN, NULL, settings);
-    if (!e) printf("editor_shots: %s\n", editor_error()), exit(1);
-    for (int i = 0; i < SIZE_COUNT; i++) targets[i] = gpu_texture((uint32_t)SIZES[i].w, (uint32_t)SIZES[i].h, 1, GPU_RGBA8, true, "shot");
-    target = targets[s - SIZES];
-    gpu_seal();
-    robot_start(r, e, s->w, s->h, s->scale);
-    r->target = target;
-    ed_copy(e->projects_folder, sizeof e->projects_folder, projects);
-    robot_frames(r, 3);
+    Editor *e = open_editor(r, s, settings, projects);
     shot(r, s, "01-first-start");
     press(r, "New project");
     robot_key(r, 'a', UI_CTRL);
@@ -162,9 +204,7 @@ static void draw_all(const Size *s, GpuTexture target, const char *settings, con
     robot_wait(r, 0.2f);
     robot_move(r, s->w / s->scale * 0.6f, s->h / s->scale * 0.5f);
     shot(r, s, "19-projects");
-    snprintf(path, sizeof path, "%s/editor.txt", settings);
-    editor_close(e);
-    remove(path);                                          // the next size starts from nothing, too
+    close_editor(e, settings);
 }
 
 int main(int argc, char **argv) {
@@ -179,7 +219,8 @@ int main(int argc, char **argv) {
         snprintf(settings, sizeof settings, "%.400s/settings/", full);
         snprintf(projects, sizeof projects, "%.400s/projects-%s", full, SIZES[i].name);
         if (!plat_make_folder(settings)) return printf("editor_shots: %s\n", plat_error()), 1;
-        draw_all(&SIZES[i], targets[i], settings, projects);
+        if (!only || only[0] < '3') draw_all(&SIZES[i], settings, projects);
+        if (!only || only[0] >= '3') draw_rooms(&SIZES[i], settings, projects);
     }
     free(pixels);
     plat_shutdown();
