@@ -1,32 +1,49 @@
 // `qge shot`: a picture of one tick, or of up to twelve in one, because looking costs by the size of a picture and not by what is in it.
+// A room is always drawn as a window would show it, and then the part that was asked for is cut out of that.
 #include "agent/inner.h"
+#include "draw3d/draw3d.h"
 #include "text/text.h"
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
-enum { CELLS_MAX = 12, SHEET_W = 1536, GAP = 4, LABEL_H = 22, SHOT_W = 960, SHOT_H = 540, SHOT_MAX_W = 1920, SHOT_MAX_H = 1080 };
+enum { CELLS_MAX = 12, SHEET_W = 1536, GAP = 4, LABEL_H = 22, SHOT_W = 960, SHOT_H = 540, SHOT_MAX_W = 1920, SHOT_MAX_H = 1080, ROOM_MAX_SCALE = 2 };
 static const uint32_t PAPER = 0xFF1C1814, LABEL = 0xFFC2D8E2;                          // red in the low byte
 
 static struct {
     bool       gpu;
     GpuTexture target;
+    uint32_t   target_w, target_h;                         // larger than w and h when a part of a room is cut out
     uint32_t   w, h;                                       // of one picture
     uint32_t   columns, rows, count, step;                 // of the sheet; count 0 = no sheet
     uint32_t   sheet_w, sheet_h;
     PlatView   view;
-    uint8_t   *cell, *sheet, *png;
+    uint8_t   *whole, *cell, *sheet, *png;                 // whole: NULL when nothing has to be cut
     const char *failed;
 } S;
 
+static void cut_out(void) {
+    const int32_t left = (int32_t)lroundf(-S.view.x), top = (int32_t)lroundf(-S.view.y);
+    for (int32_t y = 0; y < (int32_t)S.h; y++)
+        for (int32_t x = 0; x < (int32_t)S.w; x++) {
+            const int32_t from_x = left + x, from_y = top + y;
+            const bool there = from_x >= 0 && from_y >= 0 && from_x < (int32_t)S.target_w && from_y < (int32_t)S.target_h;
+            memcpy(S.cell + ((size_t)y * S.w + (size_t)x) * 4, there ? S.whole + ((size_t)from_y * S.target_w + (size_t)from_x) * 4 : (const uint8_t[4]){0, 0, 0, 255}, 4);
+        }
+}
+
 static bool draw_cell(Walk *w) {
     App *a = &w->app;
-    const int width = (int)S.w, height = (int)S.h;
+    const int width = (int)S.target_w, height = (int)S.target_h;
     const int16_t x = w->frame.cursor_x, y = w->frame.cursor_y;
     if (S.gpu) {
         if (!gpu_begin(NULL, NULL)) return false;
-        app_draw(a, 1, S.view, width, height, x, y, S.target);
+        app_draw(a, 1, S.whole ? plat_view(width, height) : S.view, width, height, x, y, S.target);
         gpu_end();
-        return gpu_readback(S.target, S.cell, (size_t)S.w * S.h * 4);
+        if (!S.whole) return gpu_readback(S.target, S.cell, (size_t)S.w * S.h * 4);
+        if (!gpu_readback(S.target, S.whole, (size_t)S.target_w * S.target_h * 4)) return false;
+        cut_out();
+        return true;
     }
     // Without a graphics card the slow reference of src/draw2d makes the same picture.
     DrawSources sources = {0};
@@ -65,9 +82,23 @@ static void draw_labels(Walk *w) {                         // the tick above eac
     draw2d_raster(l, &sources, S.sheet, S.sheet_w, S.sheet_h);
 }
 
-// How large everything becomes. False: the command is not right, and that was said.
+static uint32_t part_width(const Options *o) { return o->crop[2] ? (uint32_t)o->crop[2] : CANVAS_W; }
+static uint32_t part_height(const Options *o) { return o->crop[2] ? (uint32_t)o->crop[3] : CANVAS_H; }
+
+// Everything that follows from the size of one picture.
+static void lay_out(const Options *o) {
+    const float part_w = (float)part_width(o), part_h = (float)part_height(o), sx = (float)S.w / part_w, sy = (float)S.h / part_h;
+    S.sheet_w = o->sheet ? S.columns * S.w + (S.columns - 1) * GAP : S.w;
+    S.sheet_h = o->sheet ? S.rows * (S.h + LABEL_H) + (S.rows - 1) * GAP : S.h;
+    S.view.scale = sx < sy ? sx : sy;
+    S.view.x = ((float)S.w - part_w * S.view.scale) * 0.5f - (float)o->crop[0] * S.view.scale;
+    S.view.y = ((float)S.h - part_h * S.view.scale) * 0.5f - (float)o->crop[1] * S.view.scale;
+    S.target_w = S.w, S.target_h = S.h;
+}
+
+// How large the picture becomes. False: the command is not right, and that was said.
 static bool plan(const Options *o) {
-    const uint32_t part_w = o->crop[2] ? (uint32_t)o->crop[2] : CANVAS_W, part_h = o->crop[2] ? (uint32_t)o->crop[3] : CANVAS_H;
+    const uint32_t part_w = part_width(o), part_h = part_height(o);
     memset(&S, 0, sizeof S);
     if (o->sheet) {
         uint32_t ticks = o->to - o->from;
@@ -92,18 +123,13 @@ static bool plan(const Options *o) {
         S.w = S.h * part_w / part_h;
     }
     if (S.w > SHOT_MAX_W || S.w < 16 || S.h < 16) { wrong_use("this picture would be %u x %u pixels. From 64 x 64 to 1920 x 1080 is possible", S.w, S.h); return false; }
-    S.sheet_w = o->sheet ? S.columns * S.w + (S.columns - 1) * GAP : S.w;
-    S.sheet_h = o->sheet ? S.rows * (S.h + LABEL_H) + (S.rows - 1) * GAP : S.h;
-    float sx = (float)S.w / (float)part_w, sy = (float)S.h / (float)part_h;
-    S.view.scale = sx < sy ? sx : sy;
-    S.view.x = ((float)S.w - (float)part_w * S.view.scale) * 0.5f - (float)o->crop[0] * S.view.scale;
-    S.view.y = ((float)S.h - (float)part_h * S.view.scale) * 0.5f - (float)o->crop[1] * S.view.scale;
+    lay_out(o);
     return true;
 }
 
 static Path picture_path(const Walk *w) {
     char name[128], what[64];
-    if (w->o->out) return path_join(w->o->out, "", "");
+    if (w->o->out) return path_out(w->o->out);
     snprintf(name, sizeof name, "%.*s", 60, w->name[0] ? path_name(w->name) : "nobody");
     char *dot = strrchr(name, '.');
     if (dot && dot != name) *dot = 0;
@@ -114,33 +140,54 @@ static Path picture_path(const Walk *w) {
     return path_join(folder.text, name, path_join(what, w->o->crop[2] ? "-crop" : "", ".png").text);
 }
 
+// A room is drawn whole, so a small part of it that is shown large would need a picture without end.
+static void lay_out_room(Walk *w) {
+    const Options *o = w->o;
+    if (o->crop[2]) {
+        if (S.view.scale > ROOM_MAX_SCALE) {
+            const float less = ROOM_MAX_SCALE / S.view.scale;
+            S.w = (uint32_t)lroundf((float)S.w * less), S.h = (uint32_t)lroundf((float)S.h * less);
+            lay_out(o);
+            say("a part of a room is shown at most %d times as large as on the canvas, which is %u x %u pixels here", ROOM_MAX_SCALE, S.w, S.h);
+        }
+        S.target_w = (uint32_t)lroundf(CANVAS_W * S.view.scale), S.target_h = (uint32_t)lroundf(CANVAS_H * S.view.scale);
+        S.whole = arena_push(&w->arena, (size_t)S.target_w * S.target_h * 4, 16);
+    }
+    const uint32_t need_w = S.target_w > w->app.room_w ? S.target_w : w->app.room_w, need_h = S.target_h > w->app.room_h ? S.target_h : w->app.room_h;
+    if (need_w > w->app.room_w || need_h > w->app.room_h) draw3d_resize(need_w, need_h);     // without the memory for it the picture is coarser
+}
+
 static bool open_pictures(Walk *w) {
     Arena *a = &w->arena;
+    const bool room = session_has_room(w->app.session);
     S.gpu = !w->o->cpu && walk_graphics(w, true);
     if (S.gpu) {
-        S.target = gpu_texture(S.w, S.h, 1, GPU_RGBA8, true, "shot");
+        if (room) lay_out_room(w);
+        S.target = gpu_texture(S.target_w, S.target_h, 1, GPU_RGBA8, true, "shot");
     } else {
         gpu_shutdown();
         if (!walk_graphics(w, false)) return false;
-        if (!w->o->cpu) say("there is no graphics card that can be used here, so this was drawn the slow way. It looks the same");
+        const char *why = w->o->cpu ? "--cpu draws only papers and what on_draw writes" : "there is no graphics card that can be used here, so this shows only papers and what on_draw writes";
+        if (room) warning("%s. The room is missing in the picture. `qge state --path room` says where everything is", why);
+        else if (!w->o->cpu) say("there is no graphics card that can be used here, so this was drawn the slow way. It looks the same");
     }
-    if (session_has_room(w->app.session)) warning("the things of a room are not drawn yet, only papers and what on_draw writes. `qge state --path room` says where they are");
     gpu_seal();
     S.cell = arena_push(a, (size_t)S.w * S.h * 4, 16);
     S.sheet = S.count ? arena_push(a, (size_t)S.sheet_w * S.sheet_h * 4, 16) : S.cell;
     S.png = arena_push(a, png_room(S.sheet_w, S.sheet_h), 16);
-    if (!S.cell || !S.sheet || !S.png) { mistake("not enough memory for the picture"); return false; }
+    if (!S.cell || !S.sheet || !S.png || (S.target_w != S.w && !S.whole)) { mistake("not enough memory for the picture"); return false; }
     for (size_t i = 0; S.count && i < (size_t)S.sheet_w * S.sheet_h; i++) memcpy(S.sheet + i * 4, &PAPER, 4);
     return true;
 }
 
 int shot_command(const Options *o) {
+    if (o->input && o->bot) return wrong_use("either --input or --bot, not both");
     if (!plan(o)) return 2;
     if (o->out && (strlen(o->out) < 5 || strcmp(o->out + strlen(o->out) - 4, ".png") != 0)) return wrong_use("--out %s: a picture is a .png file", o->out);
     Walk *w = walk_open(o, FOR_SHOT);
     if (!w) return end_fail("the game does not load");
     int code = 1;
-    if (!walk_hands(w, o->input, NULL) || !open_pictures(w)) {
+    if (!walk_hands(w, o->input, o->bot) || !open_pictures(w)) {
         end_fail("no picture was made");
     } else if (!walk_to(w, S.count ? o->from + (S.count - 1) * S.step : o->at)) {
         end_fail("no picture was made");

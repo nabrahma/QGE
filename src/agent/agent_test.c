@@ -8,7 +8,7 @@ static char home[512], printed[256 * 1024];
 // Everything that a test or a command puts there, folder by folder. plat_remove would fill the recycle bin of whoever runs the
 // tests, and takes 0.6 s each time.
 static bool clean(void) {
-    static const char *const FOLDERS[] = {"/game/.qge/replays", "/game/.qge", "/game/tests", "/game", "/full", "/nothing yet", "/.qge/replays", "/.qge/shots", "/.qge", "/tests", "/scenes", ""};
+    static const char *const FOLDERS[] = {"/game/.qge/replays", "/game/.qge", "/game/tests", "/game", "/full", "/nothing yet", "/new", "/.qge/replays", "/.qge/shots", "/.qge", "/tests", "/scenes", ""};
     static char names[16 * 1024];
     for (size_t i = 0; i < sizeof FOLDERS / sizeof *FOLDERS; i++) {
         const Path folder = path_join(home, FOLDERS[i], "");
@@ -137,7 +137,7 @@ TEST(agent_knows_a_wrong_command) {
         {"chek @", "ERROR there is no command chek. Did you mean check? `qge help` lists them\nFAIL nothing was done, because the command is not right\n"},
         {"check @/nowhere", "ERROR @/nowhere: there is no such folder. `qge new @/nowhere` makes a game there\nFAIL nothing was done, because the command is not right\n"},
         {"check @", "ERROR @: this folder has no main.lua, so it is not a game\nFAIL nothing was done, because the command is not right\n"},
-        {"shot @ --ticks 5", "ERROR qge shot has no option --ticks. It has --input, --seed, --at, --sheet, --crop, --size, --cpu, --out, --all\nFAIL nothing was done, because the command is not right\n"},
+        {"shot @ --ticks 5", "ERROR qge shot has no option --ticks. It has --input, --bot, --seed, --at, --sheet, --crop, --size, --cpu, --out, --all\nFAIL nothing was done, because the command is not right\n"},
         {"shot @ --at", "ERROR --at needs something after it. See qge help shot\nFAIL nothing was done, because the command is not right\n"},
         {"shot @ --at 1.5", "ERROR --at takes a tick from 0 to 1000000, not 1.5\nFAIL nothing was done, because the command is not right\n"},
         {"shot @ --sheet 5:5", "ERROR --sheet takes from:to:step in ticks, such as 0:600:50, not 5:5\nFAIL nothing was done, because the command is not right\n"},
@@ -565,6 +565,39 @@ TEST(agent_checks_a_room) {
     end();
 }
 
+// clips.txt is part of the rules, also in the second game that is saved and loaded all the time.
+TEST(agent_knows_how_long_animations_are) {
+    if (!begin("clips")) return;
+    write_room();
+    write_file("hero.lua", "return { model = \"box\", on_spawn = function(me) me.done = 0 me:play(\"swing\", { loop = false }) end,\n"
+                           "  on_tick = function(me) if me:clip_done() then me.done = me.done + 1 end end }\n");
+    CHECK_EQ(qge("check @"), 0);
+    CHECK(says("WARNING nobody knows how long the clip 'swing' of the model 'box' is. It counts as half a second\n"));
+    CHECK_EQ(qge("state @ --at 50 --path room.Zoe.done"), 0);
+    CHECK(says("room.Zoe.done = 20\n") || says("room.Zoe.done = 21\n"));
+    write_file("clips.txt", "[box]\nswing = 0.25\n");
+    CHECK_EQ(qge("check @"), 0);
+    CHECK(says_only("OK 2 .lua files, 1 scene, 0 tests written, 60 ticks without input\n"));
+    CHECK_EQ(qge("state @ --at 50 --path room.Zoe.done"), 0);
+    CHECK(says("room.Zoe.done = 35\n") || says("room.Zoe.done = 36\n"));
+    end();
+}
+
+TEST(agent_names_a_model_that_nobody_has) {
+    if (!begin("models")) return;
+    write_room();
+    write_file("scenes/arena.scene", "qge scene 1\n[scene]\ncamera_follow = Zoe\n[thing]\nname = Zoe\nkind = hero\nat = 0 0 2\nmodel = tree\n[thing]\nsprite = leaf\n");
+    CHECK_EQ(qge("check @"), 0);
+    CHECK(says("WARNING there is no model 'tree' in assets/models, or it was not cooked yet. A pink box stands there. Without a file there are box, sphere, cylinder, cone, capsule, plane and wedge\n"
+               "WARNING there is no image 'leaf' in assets/images, or it was not cooked yet. A pink box stands there\nOK "));
+    CHECK_EQ(qge("play @ --ticks 5"), 0);
+    CHECK(says("A pink box stands there. `qge check` cooks\n"));
+    CHECK_EQ(qge("shot @ --cpu"), 0);
+    CHECK(says_only("WARNING --cpu draws only papers and what on_draw writes. The room is missing in the picture. `qge state --path room` says where everything is\n"
+                    "@/.qge/shots/nobody-60.png\nOK tick 60, 960x540, about 700 tokens\n"));
+    end();
+}
+
 // ---- reading Lua without running it ----
 static bool scan_says(const char *text, const char *wanted) {
     static uint8_t block[4 * 1024 * 1024];
@@ -826,6 +859,14 @@ TEST(agent_takes_pictures) {
     CHECK_EQ(qge("shot @ --cpu --input a.play --sheet 0:100"), 2);
     CHECK(says("ERROR @/tests/a.play is over after tick 40, and tick 99 was asked for. The line `99 end` makes it longer\n"));
     CHECK_EQ(qge("shot @ --cpu --out @/crop.jpg"), 2);
+    write_file("tests/b.lua", "return function(state, tick) return tick >= 30 and \"end\" or \"click 5 5\" end\n");
+    CHECK_EQ(qge("shot @ --cpu --bot b.lua --out @/new/bot.png"), 0);                                                         // a folder that is not there
+    CHECK(says_only("@/new/bot.png\nOK tick 31, 960x540, about 700 tokens\n"));
+    CHECK_EQ(qge("shot @ --cpu --input tests/b.lua --at 32"), 1);
+    CHECK(says_only("ERROR @/tests/b.lua said \"end\" in tick 31, and tick 32 was asked for\nFAIL it ended in tick 31, so there is no picture\n"));
+    CHECK_EQ(qge("state @ --bot b.lua --path state.clicks"), 0);
+    CHECK(says_only("state.clicks = 15\nOK tick 31, 1 value\n"));
+    CHECK_EQ(qge("state @ --bot b.lua --input a.play"), 2);
     end();
 }
 

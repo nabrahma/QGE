@@ -391,17 +391,18 @@ static const struct { const char *command, *text; } PAGES[] = {
              "In a room it can use qge.find, qge.nearest, qge.things and the rest that only looks. It must say end within 36000 ticks."},
     {"shot", "qge shot [folder]                       a picture of tick 60, 960 x 540\n"
              "  --at <tick>                another tick\n"
-             "  --input <file>             played with this script or recording until then. Without --at: to its end\n"
+             "  --input <file>             played with this script, bot or recording until then. Without --at: to its end\n"
              "  --sheet 0:600:50           one picture of many: from tick 0 up to 600, one every 50 ticks, at most 12\n"
              "  --crop 400,300,480,270     only this part: x, y, width, height on the screen of 1920 x 1080. Drawn new, so small text is sharp\n"
              "  --size 1920x1080           larger or smaller. A larger picture costs more to look at: width x height / 750 tokens\n"
              "  --out <file.png>           where it goes, .qge/shots/ otherwise\n"
-             "  --cpu                      draw without the graphics card. It looks the same\n"
+             "  --cpu                      draw without the graphics card. It looks the same, but the things of a room are missing\n"
              "  --seed <n>                 other random numbers\n"
-             "It prints the name of the picture. Look at it with the tool that shows you pictures."},
+             "It prints the name of the picture. Look at it with the tool that shows you pictures.\n"
+             "A room is drawn as in the window. A bright pink box: this model or image is not there, or `qge cook` was not called yet."},
     {"state", "qge state [folder]                      what the game remembers after tick 60: state, desk with the papers on it, and room\n"
               "  --at <tick>                another tick\n"
-              "  --input <file>             played with this script or recording until then. Without --at: to its end\n"
+              "  --input <file>             played with this script, bot or recording until then. Without --at: to its end\n"
               "  --path state.letters       only this, and what is in it. --path room.imp: all things of a kind, room.Zoe: one of them\n"
               "  --diff <tick>              only what changed since this earlier tick\n"
               "  --seed <n>                 other random numbers\n"
