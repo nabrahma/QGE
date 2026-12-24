@@ -7,7 +7,8 @@
 | Order | Who | Where | State |
 |---|---|---|---|
 | [016 marks and fading](work/016-marks-and-fading.md) | engine-programmer | merged | [reviewed](work/016-review.md) and repaired 2026-12-24. The template became 295 lines |
-| [010 Ember Hall](work/010-ember-hall.md) | gameplay-programmer | a worktree of its own | being built since 2026-12-24 19:10, in 4 steps; the director plays step 1 before the rest is built on it |
+| [010 Ember Hall](work/010-ember-hall.md) | gameplay-programmer | worktree `agent-ab53afec9a4f7649e` | step 1 merged 2026-12-24 (one room, the keeper, husks, 8 tests) and given to the director: `D:\For coding\QGE\play`, `.\qge.exe run ember-hall`. Its questions to them stand below. Step 2 (Spitter, Warden, embers) is being built |
+| [018 slow time](work/018-slow-time.md) | engine-programmer | | ordered; starts when 007 has reported |
 | [007 Scene screen](work/007-scene-screen.md) | tools-programmer | worktree `agent-a1ee60a87d6633db7` | nearly done: rooms play in the editor with the timeline; scenes in tabs with camera, tree, choosing, undo; moving, turning, scaling, adding, copying, the inspector; F5 plays the open scene; assets make themselves ready; files are dragged into the room; a robot builds 40 things with every tool and undoes all of it, a monkey does 20,000 things. Left: marks in the inspector and under the mouse, a kind's own numbers in the inspector, the bench with 1,000 things, documents, report. Then review, `ui-designer`, `qa-tester` |
 | [015 room template](work/015-room-template.md) | gameplay-programmer | merged | done: 313 lines of Lua, the bot wins in 2,294 ticks, who does nothing falls. Its wishes became [016](work/016-marks-and-fading.md), its two engine faults went to 009 and 007 |
 | [017 a stranger makes a game](work/017-stranger-test.md) | the technical director | `D:\For coding\QGE\stranger\desk` and `room` | **round 1 passed 2026-12-24:** two agents that knew nothing made two whole games in 6 and 14 minutes. What stood in their way is repaired or stands in 013 and 016. Round 2 with new agents and new wishes after those two |
@@ -36,6 +37,7 @@ Worktrees are in `.claude/worktrees/`, the technical director's own is `agent-a7
 
 ## Questions for the director
 
+0. **Play Ember Hall, the first room** (`cd "D:\For coding\QGE\play"`, `.\qge.exe run ember-hall`): does a hit feel good? Is it fair when a husk strikes although you just hit it? Does the camera that leans towards the mouse help or annoy? Is it too dark? Do the sounds annoy?
 1. **Open the editor** (`edit.cmd`), make a project from "desk", change a line while it plays, drag the time back. What feels wrong?
 2. **Play the desk game for ten minutes** (`.\build\qge.exe run game`): does handling the paper feel good?
 3. Look at `build\pictures` after `.\check.cmd slice`: is the text sharp at every size?
