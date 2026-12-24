@@ -7,6 +7,7 @@
 const char *const ED_TEMPLATES[][3] = {
     {"desk", "Desk game", "Papers, stamps and a lens. A whole shift to start from."},
     {"empty", "Empty", "One script with every function a game needs."},
+    {"room", "Room game", "Walk, dash and strike. A fight in two rooms."},
 };
 
 // Every project gets a colour and two letters, so that one finds it without reading.
@@ -150,7 +151,7 @@ void ed_new_dialog(Editor *e) {
     if (ui_key(UK_UP, 0) || ui_key(UK_DOWN, 0)) e->ask_kind = (e->ask_kind + 1) % TEMPLATE_COUNT;
     if (ui_key('o', UI_CTRL)) e->folder_for = FOLDER_NEW, plat_ask_folder();
     Rect cards = ui_cut_top(&r, 158), buttons = ui_cut_bottom(&r, 32);
-    const float w = (cards.w - 12) / TEMPLATE_COUNT;
+    const float w = (cards.w - 12 * (TEMPLATE_COUNT - 1)) / TEMPLATE_COUNT;
     for (uint32_t i = 0; i < TEMPLATE_COUNT; i++) {
         Rect card = {cards.x + (float)i * (w + 12), cards.y, w, cards.h}, picture = {card.x, card.y, w, 92};
         UiMouse m = ui_mouse(ui_id(ED_TEMPLATES[i][0]), card);

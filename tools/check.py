@@ -592,7 +592,7 @@ def carried(program, folder, root=ROOT):
     inside = {path.relative_to(folder).as_posix(): path for name in ("templates", "api") for path in (folder / name).rglob("*") if path.is_file()}
     wrong = [f"{name} is missing" for name in wanted.keys() - inside.keys()] + [f"{name} has no source" for name in inside.keys() - wanted.keys()]
     wrong += [f"{name} is not the one of the project" for name in wanted.keys() & inside.keys() if wanted[name].read_bytes() != inside[name].read_bytes()]
-    if wrong or not all(any(name.startswith(start) for name in inside) for start in ("api/qge.lua", "templates/empty/", "templates/desk/")):
+    if wrong or not all(any(name.startswith(start) for name in inside) for start in ("api/qge.lua", "templates/empty/", "templates/desk/", "templates/room/")):
         raise Fail(f"in {Path(program).name}: {', '.join(sorted(wrong)) or 'a template or the help is missing'}")
     return sorted(inside)
 
@@ -639,6 +639,9 @@ def portable():
             raise Fail(f"alone: {packed}. In the build folder: {original}")
         print(f"  it plays the project, and its own template as in the build folder: {packed}")
         play(program, "pack:/templates/empty", alone)
+        packed, original = play(program, "pack:/templates/room", alone), play(PROGRAM, ROOT / "templates/room", ROOT)
+        if packed != original:
+            raise Fail(f"the room alone: {packed}. In the build folder: {original}")
         rest = sorted(path.name for path in alone.iterdir())
         if rest != sorted([program.name, project.name]):
             raise Fail(f"it left something behind: {rest}")

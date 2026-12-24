@@ -216,6 +216,40 @@ def try_shells(qge, name, guide):
     return ["cmd" if isinstance(way, str) else Path(way[0]).stem for way in ways]
 
 
+def play_fight(qge):
+    """The template with a room: its bot wins, whoever does nothing falls, and a fight that was recorded ends in the same way again."""
+    name = "fight"
+    text = qge(f"new {name} --template room")
+    folder = qge.folder / name
+    made = {path.relative_to(folder).as_posix() for path in folder.rglob("*") if path.is_file()}
+    wanted = {".qge/.gitignore", ".qge/program", "AGENTS.md", "CLAUDE.md", "project.qge", "main.lua", "scenes/hall.scene", "tests/start.play", "tests/idle.play", "tests/win.lua"}
+    expect(wanted <= made and all(f"  {file}" in text for file in made if not file.startswith(".qge/")), f"it made {sorted(made)}")
+    guide = try_guide(qge, name)[1]
+    empty = (qge.folder / "empty/AGENTS.md").read_text(encoding="utf-8").splitlines()
+    lines = set(guide.splitlines())
+    for start in ("Its full path", "2. ", "3. ", "4. ", "5. ", "The last line", "- `tests/", "- Everything that", "- `qge.random", "- `on_draw`", "- `qge check` and"):
+        same_lines = [line for line in empty if line.startswith(start)]
+        expect(len(same_lines) == 1 and same_lines[0] in lines, f"the guide for a room says it in other words: {start}")
+    text = qge(f"play {name}")
+    played = dict(re.findall(rf"^passed {name}/tests/([\w.]+): (\d+ ticks), .*", text, re.M))
+    expect(played.keys() == {"start.play", "idle.play", "win.lua"} and text.endswith("OK 3 tests\n"), text)
+    hash_ = re.search(r"win\.lua: .*, hash (\w+)", text)[1]
+    same(qge(f"play {name}"), text, "the fight played twice")
+    again = qge(f"play {name} --input .qge/replays/win.replay")
+    expect(f"{played['win.lua']}, 0 expectations, hash {hash_}\n" in again, "the recorded fight ends in another way: " + again)
+    end = qge(f"state {name} --input tests/win.lua --path state")
+    expect("state.over = true\n" in end and "state.falls = 0\n" in end, "the bot does not win: " + end)
+    script = folder / "tests/idle.play"                      # and would it notice a hero who cannot fall?
+    imp = folder / "imp.lua"
+    whole = imp.read_text(encoding="utf-8")
+    expect("  windup = " in whole, "imp.lua has no windup")
+    imp.write_text(re.sub(r"\bspeed = [\d.]+", "speed = 0", whole, count=1), encoding="utf-8", newline="\n")
+    expect("tick 1500: expect state.falls >= 1" in qge(f"play {name} --input {script.relative_to(folder).as_posix()}", 1), "enemies that do not walk are not noticed")
+    imp.write_text(whole, encoding="utf-8", newline="\n")
+    expect(qge(f"check {name}").startswith("OK "), "it is not whole again")
+    return played["win.lua"]
+
+
 def play_room(qge, sample, commands):
     shutil.copytree(sample, qge.folder / "room", ignore=shutil.ignore_patterns(".qge"))
     expect(re.match(r"OK \d+ \.lua files, 2 scenes, 0 tests written, 60 ticks without input\n", qge("check room")), "tests/room is not right")
@@ -301,6 +335,7 @@ def check(program, folder, sample_room):
     guides = [set((folder / name / "AGENTS.md").read_text(encoding="utf-8").splitlines()) for name in ("empty", "desk")]
     expect(len(guides[0] ^ guides[1]) == 2, f"the guides differ in more than their own files: {guides[0] ^ guides[1]}")
     same(qge("new empty", 1).splitlines()[-1], "FAIL no game was made. Choose another name", "a folder that is full")
+    print(f"  room: the bot wins in {play_fight(qge)}, whoever does nothing falls, and the recording ends in the same way")
     seen = play_room(qge, sample_room, named)
     before = sorted(folder.rglob("*"))
     same(qge("export empty", 2), "FAIL qge export does not exist yet: it comes with a later version. Until then `qge run <folder>` plays the game in a window\n", "export")
