@@ -250,8 +250,7 @@ float ui_mouse_x(void) { return ui.in.x; }
 float ui_mouse_y(void) { return ui.in.y; }
 bool  ui_held(int button) { return (ui.held >> button & 1) != 0; }
 uint8_t ui_mods(void) {
-    for (uint32_t i = ui.in.count; i-- > 0;) return ui.in.events[i].mods;
-    return 0;
+    return ui.in.count ? ui.in.events[ui.in.count - 1].mods : ui.in.mods;
 }
 
 float ui_wheel(Rect r) {

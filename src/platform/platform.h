@@ -42,6 +42,7 @@ typedef struct {
 } PlatEvent;
 uint32_t    plat_events(const PlatEvent **events);         // valid until the next plat_poll
 void        plat_mouse(float *x, float *y);                // now, in pixels
+uint8_t     plat_mods(void);                               // MOD_ bits that are held now: Shift alone is no event
 float       plat_ui_scale(void);                           // how large the person wants things: 1, 1.25, 1.5, 2
 void        plat_set_title(const char *title);
 void        plat_place_window(int width, int height, bool maximised);             // when it opens again as it was closed; shows a hidden one. 0 = as it is

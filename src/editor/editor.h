@@ -10,6 +10,7 @@ typedef struct {
     const PlatEvent *events;
     uint32_t         event_count;
     float            mouse_x, mouse_y;                     // pixels
+    uint8_t          mods;                                 // Shift, Ctrl and Alt that are held now
     int              width, height;
     float            scale;                                // of the system
     uint64_t         now_ns;

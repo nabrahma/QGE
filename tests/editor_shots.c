@@ -1,6 +1,6 @@
 // Draws the main states of the editor without a window, for people to look at. A robot brings it there with mouse and keys.
 //   editor_shots <empty output folder> [state]
-// Run it in the main folder of the repository: the pictures of rooms, from 30 on, are made with tests/room. "3" draws only those.
+// Run it in the main folder of the repository: the pictures of rooms, from 30 on, are made with tests/room. "3" draws only the running game, "4" only the Scene screen.
 #include <stdlib.h>
 #define CHECK(ok) ((ok) ? (void)0 : (printf("editor_shots: failed: %s\n", #ok), exit(1)))
 #include "cooked.h"
@@ -72,6 +72,42 @@ static void copy_room(const char *folder) {
     CHECK(ed_join(to, sizeof to, folder, "/.qge/cooked/models", "") && plat_make_folder(to));
     for (size_t i = 0; i < sizeof FILES / sizeof *FILES; i++)
         CHECK(ed_join(from, sizeof from, "tests/room/", FILES[i], "") && ed_join(to, sizeof to, folder, "/", FILES[i]) && plat_copy_file(from, to));
+}
+
+static void draw_scenes(const Size *s, const char *settings, const char *projects) {               // the Scene screen
+    Robot robot, *r = &robot;
+    char folder[600];
+    Editor *e = open_editor(r, s, settings, projects);
+    SceneView *v = &e->scene;
+    snprintf(folder, sizeof folder, "%s/Ember scene", projects);
+    copy_room(folder);
+    CHECK(editor_project(e, folder));
+    robot_key(r, UK_F1, 0);
+    robot_wait(r, 0.3f);
+    shot(r, s, "40-scene");
+    ed_choose(e, 1, false);
+    robot_key(r, 'f', 0);
+    robot_wait(r, 0.4f);
+    shot(r, s, "41-hero-chosen");
+    press(r, "From above");
+    robot_wait(r, 0.3f);
+    shot(r, s, "42-from-above");
+    press(r, "As the game sees it");
+    robot_wait(r, 0.3f);
+    shot(r, s, "43-as-the-game");
+    CHECK(v->visible);
+    static const char MISTAKE[] = "qge scene 1\n\n[scene]\ncamera_distance = far\n";
+    ed_join(folder, sizeof folder, e->folder, "scenes/", "cellar.scene");
+    plat_write_file(folder, MISTAKE, sizeof MISTAKE - 1);
+    ed_visit(e, "scenes/cellar.scene");
+    robot_wait(r, 0.6f);
+    shot(r, s, "44-mistake");
+    ed_ask_create(e, "scenes", 2);
+    robot_type(r, "attic");
+    robot_key(r, UK_ENTER, 0);
+    robot_wait(r, 0.6f);
+    shot(r, s, "45-empty-room");
+    close_editor(e, settings);
 }
 
 static void draw_rooms(const Size *s, const char *settings, const char *projects) {
@@ -220,7 +256,8 @@ int main(int argc, char **argv) {
         snprintf(projects, sizeof projects, "%.400s/projects-%s", full, SIZES[i].name);
         if (!plat_make_folder(settings)) return printf("editor_shots: %s\n", plat_error()), 1;
         if (!only || only[0] < '3') draw_all(&SIZES[i], settings, projects);
-        if (!only || only[0] >= '3') draw_rooms(&SIZES[i], settings, projects);
+        if (!only || only[0] == '3') draw_rooms(&SIZES[i], settings, projects);
+        if (!only || only[0] == '4') draw_scenes(&SIZES[i], settings, projects);
     }
     free(pixels);
     plat_shutdown();

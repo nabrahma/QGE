@@ -146,6 +146,8 @@ static void check_all(Editor *e) {
     const char *why;
     uint32_t count = ed_scripts(e, files, &hash, &why);
     ed_no_problems(e, FROM_CHECK, NULL);
+    for (int i = 0; i < e->tab_count; i++)
+        if (e->tabs[i].scene) ed_check(e, e->tabs[i].path, e->tabs[i].doc.text, e->tabs[i].doc.length);
     for (int i = 0; i < e->tab_count; i++)                 // a script with changes that are not saved is checked even if its folder is gone
         if (!count && ed_ends_with(e->tabs[i].path, ".lua")) ed_check(e, e->tabs[i].path, e->tabs[i].doc.text, e->tabs[i].doc.length);
     for (uint32_t i = 0; i < count; i++) {
@@ -169,6 +171,7 @@ void ed_scripts_changed(Editor *e) {
     look_at_scripts(e, &e->scripts_seen);
     check_all(e);
     ed_play_scripts(e);
+    ed_scene_scripts(e);
 }
 
 void ed_files_frame(Editor *e) {
@@ -210,8 +213,9 @@ static void folder_of(const Entry *f, char out[PATH_IN]) {
 }
 
 void ed_files_dock(Editor *e, Rect r) {
-    Rect inside = ed_panel(r, "FILES"), tools = {r.x + r.w - 60, r.y + 3, 56, 26};
+    Rect inside = ed_panel(r, "FILES"), tools = {r.x + r.w - 86, r.y + 3, 82, 26};
     if (ui_icon_button(ui_cut_right(&tools, 26), ICON_FOLDER_PLUS, "New folder", false)) ed_ask_create(e, "", 1);
+    if (ui_icon_button(ui_cut_right(&tools, 26), ICON_CLAPPERBOARD, "New scene", false)) ed_do(e, DO_NEW_SCENE);
     if (ui_icon_button(ui_cut_right(&tools, 26), ICON_FILE_PLUS, "New script (Ctrl+N)", false)) ed_ask_create(e, "", 0);
     ui_push("files", 5);
     const float row_h = 24;
@@ -227,11 +231,11 @@ void ed_files_dock(Editor *e, Rect r) {
         uint32_t color;
         ed_look_of(f, &icon, &color);
         bool chosen = strcmp(e->chosen_file, f->path) == 0;
-        if (chosen && e->screen != SCREEN_CODE) ui_fill(line, UI_RAISED, 4), chosen = false;                // brass only where the file is what one works on
+        if (chosen && e->screen != SCREEN_CODE && e->screen != SCREEN_SCENE) ui_fill(line, UI_RAISED, 4), chosen = false;                // brass only where the file is what one works on
         UiRow row = ui_row(line, f->path, (float)f->depth * 16, icon, color, ed_file_name(f->path), chosen, f->folder ? f->open : folders ? -1 : -2);
         if (row.clicked || row.right) ed_copy(e->chosen_file, sizeof e->chosen_file, f->path);
         if (row.toggled || (row.clicked && f->folder)) toggle(e, f->path), changed = true;
-        else if (row.clicked && is_text(f->path)) ed_open_file(e, f->path, 0), ed_screen(e, SCREEN_CODE);
+        else if (row.clicked && is_text(f->path)) ed_visit(e, f->path);
         if (row.right) on_row = true, ui_open("file menu", ui_mouse_x(), ui_mouse_y());
     }
     ui_scroll_end();
@@ -245,11 +249,12 @@ void ed_files_dock(Editor *e, Rect r) {
     for (uint32_t i = 0; i < e->entry_count; i++)
         if (strcmp(e->entries[i].path, e->chosen_file) == 0) menu_for = e->entries[i];
     Rect menu;
-    if (ui_popup("file menu", 220, 7 * UI_ROW + 28, &menu)) {
+    if (ui_popup("file menu", 220, 8 * UI_ROW + 28, &menu)) {
         char folder[PATH_IN];
         bool one = menu_for.path[0] != 0;
         folder_of(&menu_for, folder);
         if (ui_item(&menu, ICON_FILE_PLUS, "New script...", "Ctrl+N", true)) ed_ask_create(e, "", 0);
+        if (ui_item(&menu, ICON_CLAPPERBOARD, "New scene...", "", true)) ed_do(e, DO_NEW_SCENE);
         if (ui_item(&menu, ICON_FOLDER_PLUS, "New folder...", "", true)) ed_ask_create(e, folder, 1);
         ui_item_line(&menu);
         if (ui_item(&menu, ICON_PENCIL, "Rename...", "", one)) ed_ask_rename(e, menu_for.path);
@@ -294,27 +299,29 @@ static const char LONG_SCRIPT[] = "The name of a script has at most 63 letters, 
 bool ed_create(Editor *e) {
     char path[PATH_IN], full[ED_PATH];
     if (!good_name(e->ask_name)) return refuse(e, BAD_NAME);
-    bool script = e->ask_kind == 0;
-    const char *ending = script && !ed_ends_with(e->ask_name, ".lua") ? ".lua" : "";
+    const bool script = e->ask_kind == 0, scene = e->ask_kind == 2;
+    const char *ending = script && !ed_ends_with(e->ask_name, ".lua") ? ".lua" : scene && !ed_is_scene(e->ask_name) ? ".scene" : "";
     char name[PATH_IN + 8];
     ed_text(name, sizeof name, "%s%s", e->ask_name, ending);
     if (script && !good_script_name(name)) return refuse(e, LONG_SCRIPT);
     if (!ed_join(path, sizeof path, e->ask_path, e->ask_path[0] ? "/" : "", name)) return refuse(e, "The name is too long");
     ed_full_path(e, path, full);
-    if (!script) {
+    if (!script && !scene) {
         if (plat_is_folder(full)) return refuse(e, "There is already a folder with this name");
         if (!plat_make_folder(full)) return refuse(e, "The folder could not be made. Is the name too long, or the disk write protected?");
         if (e->ask_path[0] && !is_open(e, e->ask_path)) toggle(e, e->ask_path);
     } else {
-        static const char TEXT[] = "local M = {}\n\n\nreturn M\n";
+        const char *text = script ? "local M = {}\n\n\nreturn M\n" : "qge scene 1\n\n[scene]\n";
         uint64_t seen = NOT_SEEN;
         const char *why;
-        Trouble now = ed_write(e, path, &seen, TEXT, sizeof TEXT - 1, (LineEnds){0}, &why);
+        char folder[ED_PATH];
+        ed_full_path(e, e->ask_path, folder);
+        if (scene && plat_is_folder(e->folder)) plat_make_folder(folder);         // a desk game had none until now
+        Trouble now = ed_write(e, path, &seen, text, strlen(text), (LineEnds){0}, &why);
         if (now == TROUBLE_CHANGED || now == TROUBLE_LARGE || (now == TROUBLE_LOCKED && !*why)) return refuse(e, "There is already a file with this name");
         if (now) return refuse(e, *why ? why : "The project's folder is not there any more");
-        ed_open_file(e, path, 2);
-        ed_screen(e, SCREEN_CODE);
-        ed_scripts_changed(e);
+        if (script) ed_open_file(e, path, 2), ed_screen(e, SCREEN_CODE), ed_scripts_changed(e);
+        else ed_visit(e, path);
     }
     ed_copy(e->chosen_file, sizeof e->chosen_file, path);
     ed_look_at_folder(e);
@@ -367,7 +374,7 @@ bool ed_delete(Editor *e) {
 static void show_version(Editor *e) {
     int64_t bytes = e->version_at < e->version_count ? ed_read_version(e, e->ask_path, e->versions[e->version_at]) : -1;
     size_t n = bytes > 0 ? ed_plain(e->buffer, (size_t)bytes) : 0;
-    bool text = bytes >= 0 && n <= TAB_CAP && !memchr(e->buffer, 0, n);
+    bool text = bytes >= 0 && n <= ed_text_cap(e->ask_path) && !memchr(e->buffer, 0, n);
     static const char NO[] = "This version is too large to be shown here. It is in .qge/history.";
     doc_set(&e->preview, text ? e->buffer : NO, text ? (uint32_t)n : sizeof NO - 1);
     e->ask_kind = text;
@@ -411,14 +418,14 @@ void ed_history_dialog(Editor *e) {
     bool back = e->version_count && e->ask_kind && ui_button_main(ui_cut_right(&buttons, 120), "Bring it back"), done = false;
     if (back) ui_cut_right(&buttons, 8);
     if (back && plat_is_folder(e->folder)) {
-        static char text[TAB_CAP + 1];                     // opening a file uses the buffers
+        static char text[SCENE_CAP + 1];                   // opening a file uses the buffers
         uint32_t n = e->preview.length;
         memcpy(text, e->preview.text, n + 1);
         int64_t bytes;
         if (ed_disk(e, e->ask_path, NOT_SEEN, &bytes) == TROUBLE_GONE) done = ed_write(e, e->ask_path, &(uint64_t){NOT_SEEN}, text, n, (LineEnds){0}, &(const char *){NULL}) == TROUBLE_NONE && ed_open_file(e, e->ask_path, 0) >= 0;
         else done = ed_open_file(e, e->ask_path, 0) >= 0 && ed_put_text(e, ed_tab(e), text, n);
         ed_status(e, done ? SAY_GOOD : SAY_BAD, done ? "Back again. Save it if it is the one you want" : "It could not be brought back");
-        if (done) ed_screen(e, SCREEN_CODE);
+        if (done) ed_show_tab(e);
     }
     if (ui_button(ui_cut_right(&buttons, 92), "Close") || ui_key(UK_ESCAPE, 0) || done) e->ask = ASK_NOTHING, e->focus_code = true;
     ui_popup_end();
@@ -508,7 +515,7 @@ bool ed_open_project(Editor *e, const char *folder) {
     ed_remember_tabs(e);
     if (!e->tab_count) ed_open_file(e, "main.lua", 0);
     ed_scripts_changed(e);
-    ed_screen(e, SCREEN_CODE);
+    ed_show_tab(e);
     ed_say(e, SAY_NOTE, "%s is open", e->name);
     ed_say_tip(e, e->folder);
     return true;
@@ -519,6 +526,7 @@ void ed_close_project(Editor *e) {                         // whoever calls this
     ed_keep_tabs(e);
     ed_stop(e);
     ed_close_tabs(e);
+    ed_scene_close(e);
     ed_room_close_art(e);
     ed_no_problems(e, FROM_CHECK, NULL);
     e->has_project = false;

@@ -370,7 +370,7 @@ void ed_check_drafts(Editor *e, const char *path) {
     for (uint32_t i = e->draft_count; i-- > 0;) {
         if (path && strcmp(e->drafts[i].path, path) != 0) continue;
         int64_t n = read_draft(e, e->drafts[i].name, folder, own, &text), bytes;
-        if (n < 0 || n > TAB_CAP) continue;
+        if (n < 0 || n > ed_text_cap(own)) continue;
         memcpy(e->out, text, (size_t)n);
         Trouble now = ed_disk(e, own, NOT_SEEN, &bytes);
         if (now == TROUBLE_CHANGED && ed_plain(e->buffer, (size_t)bytes) == (size_t)n && memcmp(e->buffer, e->out, (size_t)n) == 0) draft_decided(e, &e->drafts[i], true);
@@ -397,7 +397,7 @@ bool ed_take_draft(Editor *e, Tab *t) {                    // yes: its text come
     Draft *d = ed_draft_of(e, t->path);
     char folder[ED_PATH], path[PATH_IN], *text;
     int64_t n = d ? read_draft(e, d->name, folder, path, &text) : -1;
-    if (n < 0 || n > TAB_CAP) return false;
+    if (n < 0 || n > ed_text_cap(path)) return false;
     memcpy(e->draft, text, (size_t)n);                     // ed_put_text uses the buffer
     ed_wait_for_draft(e);
     if (!ed_put_text(e, t, e->draft, (uint32_t)n)) return false;
@@ -432,7 +432,7 @@ void ed_moved_beside(Editor *e, const char *from, const char *to) {             
         if (strncmp(d->path, from, n) != 0 || (d->path[n] && d->path[n] != '/')) continue;
         char moved[PATH_IN], file[ED_PATH];
         int64_t bytes = ed_join(moved, sizeof moved, to, d->path + n, "") ? read_draft(e, d->name, folder, path, &text) : -1;
-        if (bytes < 0 || bytes > TAB_CAP || !draft_file(e, d->name, file)) continue;
+        if (bytes < 0 || bytes > ed_text_cap(path) || !draft_file(e, d->name, file)) continue;
         ed_wait_for_draft(e);
         if (plat_write_file(file, e->draft, draft_text(e, moved, text, (size_t)bytes))) ed_copy(d->path, sizeof d->path, moved);
     }
