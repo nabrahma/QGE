@@ -41,6 +41,7 @@ void say_game_error(const char *text) {
         {"compare nil with number", NIL},
         {"index a nil value\n", NOBODY},
         {"must be a thing, got a nil", NOBODY},
+        {"call a nil value (method", "`qge api` lists what a thing can do"},
         {"(field 'random')", "Use qge.random(n)"},
         {"main.lua must return a table", "Its last line is `return game`"},
         {"main.lua: function", "A game needs new_state, on_start, on_tick, on_stamp and on_draw, also when they do nothing"},

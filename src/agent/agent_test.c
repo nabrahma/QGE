@@ -552,6 +552,7 @@ TEST(agent_checks_a_room) {
         {"main.lua", ROOM_MAIN, "\"arena\"", "\"arnea\"", "ERROR there is no scenes/arnea.scene\n"},
         {"main.lua", ROOM_MAIN, "state.ticks + 1", "state.ticks + qge.find(\"imp\").x", "ERROR main.lua:5: "},
         {"main.lua", ROOM_MAIN, "state.ticks + 1", "state.ticks + 1 qge.find(\"Zoe\"):distance(qge.find(\"Tom\"))", "got a nil. Something is not there: qge.find and qge.nearest give nil when there is nobody\n"},
+        {"main.lua", ROOM_MAIN, "state.ticks + 1", "state.ticks + 1 qge.find(\"Zoe\"):walk(1, 0)", "(method 'walk'). `qge api` lists what a thing can do\n"},
         {"scenes/arena.scene", ARENA, "at = 0 0 2", "at = 0 0 2\nradus = 1", "ERROR scenes/arena.scene:10: a thing has no radus. Did you mean radius?\n"},
     };
     for (size_t i = 0; i < sizeof MISTAKES / sizeof *MISTAKES; i++) {
