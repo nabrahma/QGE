@@ -553,7 +553,6 @@ TEST(agent_checks_a_room) {
         {"main.lua", ROOM_MAIN, "state.ticks + 1", "state.ticks + qge.find(\"imp\").x", "ERROR main.lua:5: "},
         {"main.lua", ROOM_MAIN, "state.ticks + 1", "state.ticks + 1 qge.find(\"Zoe\"):distance(qge.find(\"Tom\"))", "got a nil. Something is not there: qge.find and qge.nearest give nil when there is nobody\n"},
         {"main.lua", ROOM_MAIN, "state.ticks + 1", "state.ticks + 1 qge.find(\"Zoe\"):walk(1, 0)", "(method 'walk'). `qge api` lists what a thing can do\n"},
-        {"scenes/arena.scene", ARENA, "at = 0 0 2", "at = 0 0 2\nradus = 1", "ERROR scenes/arena.scene:10: a thing has no radus. Did you mean radius?\n"},
     };
     for (size_t i = 0; i < sizeof MISTAKES / sizeof *MISTAKES; i++) {
         char text[sizeof HERO + sizeof ROOM_MAIN];
@@ -564,6 +563,18 @@ TEST(agent_checks_a_room) {
         CHECK(says(MISTAKES[i].text));
         write_file(MISTAKES[i].file, MISTAKES[i].whole);
     }
+
+    // A name of the game's own is allowed. When it looks like a slip, it is said once, and not at all when a script uses the name.
+    char scene[sizeof ARENA + 32], hero[sizeof HERO + 32];
+    const char *at = strstr(ARENA, "at = 0 0 2");
+    snprintf(scene, sizeof scene, "%.*sradus = 1\n%s", (int)(at - ARENA), ARENA, at);
+    write_file("scenes/arena.scene", scene);
+    CHECK_EQ(qge("check @"), 0);
+    CHECK(says_only("WARNING scenes/arena.scene:9: a thing has no radus. Did you mean radius?\nOK 2 .lua files, 1 scene, 0 tests written, 60 ticks without input\n"));
+    snprintf(hero, sizeof hero, "%s-- radus\n", HERO);
+    write_file("hero.lua", hero);
+    CHECK_EQ(qge("check @"), 0);
+    CHECK(!strstr(printed, "a thing has no radus"));
     end();
 }
 

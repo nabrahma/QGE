@@ -11,6 +11,7 @@ static Walk W;
 
 // ---- what the game says ----
 static void engine_says(const char *text) {                // about something that is not right
+    if (W.purpose == FOR_CHECK && strncmp(text, "scenes/", 7) == 0 && strstr(text, " is an own field. Did you mean ")) return;        // check_own_fields says it with its line
     const bool model = strncmp(text, "there is no model '", 19) == 0, elsewhere = W.purpose != FOR_CHECK;
     const char *cook = elsewhere && strstr(text, "not cooked yet") ? ". `qge check` cooks" : elsewhere && strncmp(text, "nobody knows how long", 21) == 0 ? ". `qge check` looks into the models" : "";
     warning("%s%s%s", text, cook, model ? ". Without a file there are box, sphere, cylinder, cone, capsule, plane and wedge" : "");
