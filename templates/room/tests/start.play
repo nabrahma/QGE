@@ -1,0 +1,13 @@
+# The first moments of the game. The number is the tick, 60 ticks are a second. `qge help play` shows all words.
+1 expect count room.imp == 5
+1 expect drawn "5 left"
+2 move 0 -1                   # walks away from the camera
+30 expect room.Hero.z < 3
+30 move 0 0
+31 press attack
+44 press attack               # a little too early, and it still counts
+52 expect room.Hero.doing == "strike"
+53 move 1 -1                  # around the imp in the middle, to the door. It is closed
+110 move -0.6 -1
+200 expect room.Hero.z < -4
+200 expect state.room == "hall"

@@ -332,12 +332,18 @@ void plat_sleep_ns(uint64_t ns) { SDL_DelayNS(ns); }
 // ---- the rest of the system ----
 enum { PAGE = 4096 };
 
+static SDL_AtomicInt blocks;
+int plat_blocks(void) { return SDL_GetAtomicInt(&blocks); }
 void *plat_allocate(size_t bytes) {
     void *block = SDL_aligned_alloc(PAGE, bytes);
     if (!block) { plat_fail("out of memory", SDL_GetError()); return NULL; }
+    SDL_AddAtomicInt(&blocks, 1);
     return memset(block, 0, bytes);                           // also brings in every page now and not during the game
 }
-void plat_free(void *block) { SDL_aligned_free(block); }
+void plat_free(void *block) {
+    if (block) SDL_AddAtomicInt(&blocks, -1);
+    SDL_aligned_free(block);
+}
 
 static void (*log_reader)(const char *text);
 void plat_log(const char *text) {

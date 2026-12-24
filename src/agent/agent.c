@@ -3,6 +3,7 @@
 #include <assert.h>
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 // ---- printing ----
@@ -162,6 +163,17 @@ Path path_join(const char *a, const char *b, const char *c) {
     int n = snprintf(p.text, sizeof p.text, "%s%s%s", a, b, c);
     if (n < 0 || (size_t)n >= sizeof p.text) p.text[0] = 0;
     return p;
+}
+bool may_write(const char *file, const char *ending, const char *what) {
+    const size_t n = strlen(file), m = strlen(ending);
+    if (n <= m || strcmp(file + n - m, ending) != 0 || file[n - m - 1] == '/') { wrong_use("--out %s: %s is a %s file", file, what, ending); return false; }
+    const int64_t bytes = plat_file_size(file);
+    if (bytes < 0 && !plat_is_folder(file)) return true;
+    uint8_t *old = bytes > 0 && bytes < REPLAY_BYTES ? malloc((size_t)bytes) : NULL;
+    const bool ours = old && plat_read_file(file, old, (size_t)bytes) == bytes && (strcmp(ending, ".png") == 0 ? png_is_ours(old, (size_t)bytes) : bytes >= 4 && memcmp(old, "QGER", 4) == 0);
+    free(old);
+    if (!ours) wrong_use("--out %s: this is there already, and it is not %s that qge has made. Choose another name", file, what);
+    return ours;
 }
 Path path_out(const char *file) {
     const Path path = path_join(file, "", "");

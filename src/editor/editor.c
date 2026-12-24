@@ -1073,6 +1073,7 @@ void editor_close(Editor *e) {
     if (!e) return;
     if (e->checker) ed_wait_for_draft(e);                  // the file thread reads from this memory
     if (e->has_project) ed_close_project(e);
+    for (int i = 0; i < e->tab_count; i++) ed_scene_forget(e, &e->tabs[i]);                // a scene has memory of its own, also when the project went another way
     if (e->checker) ed_save_settings(e);                   // only when everything was opened
     ed_play_close(e);
     ed_scene_close(e);

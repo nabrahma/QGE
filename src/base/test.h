@@ -109,8 +109,10 @@ int main(int argc, char **argv) {
         printf("%s\n", t->name);
         test_failures = 0;
         double start = test_ms();
+        const int blocks = TEST_BLOCKS;
         t->fn();
         printf("time %s %.0f\n", t->name, test_ms() - start);   // ./check spreads the tests by it
+        if (TEST_BLOCKS > blocks) printf("  %d blocks of memory were not given back\n", TEST_BLOCKS - blocks), test_check(false, __FILE__, __LINE__, t->name);
         if (test_failures) { failed++; printf("%s FAILED, %d failed checks\n", t->name, test_failures); }
     }
     if (ran == 0) { printf("no test matches \"%s\"\n", filter); return 1; }   // a typo in a filter is not a pass

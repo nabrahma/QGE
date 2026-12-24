@@ -81,6 +81,13 @@ static uint8_t *put_chunk(uint8_t *to, const char *name, size_t bytes) {        
     return to + 12 + bytes;
 }
 
+// Behind the header it says who made it, so that `shot --out` knows which pictures it may replace.
+static const char MADE_BY[] = "Software\0qge shot";
+enum { MADE_BY_AT = 8 + 12 + 13, MADE_BY_BYTES = sizeof MADE_BY - 1 };
+bool png_is_ours(const uint8_t *file, size_t bytes) {
+    return bytes > MADE_BY_AT + 8 + MADE_BY_BYTES && memcmp(file + 1, "PNG", 3) == 0 && memcmp(file + MADE_BY_AT + 4, "tEXt", 4) == 0 && memcmp(file + MADE_BY_AT + 8, MADE_BY, MADE_BY_BYTES) == 0;
+}
+
 // Behind the picture: its rows, as deflate gets them. Nine bits is the longest code of one byte.
 static size_t rows_bytes(uint32_t w, uint32_t h) { return ((size_t)w * 3 + 1) * h; }
 size_t png_room(uint32_t w, uint32_t h) { return 128 + rows_bytes(w, h) * 9 / 8 + rows_bytes(w, h); }
@@ -108,6 +115,8 @@ size_t png_write(const uint8_t *rgba, uint32_t w, uint32_t h, uint8_t *out) {
     put_u32(at + 12, h);
     memcpy(at + 16, (const uint8_t[5]){8, 2, 0, 0, 0}, 5); // eight bits, red green blue
     at = put_chunk(at, "IHDR", 13);
+    memcpy(at + 8, MADE_BY, MADE_BY_BYTES);
+    at = put_chunk(at, "tEXt", MADE_BY_BYTES);
     at[8] = 0x78;
     at[9] = 0x01;
     size_t packed = deflate(rows, bytes, at + 10);

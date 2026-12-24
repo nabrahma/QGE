@@ -64,9 +64,9 @@ A room is always drawn whole, because the camera belongs to the whole picture, a
 - `scan.c` and `input.c` are fuzz targets. They must not open files or start SDL: `check.c` hands them what they need.
 - The memory of a walk is 128 MB from `malloc`, not from `plat_allocate`, which touches every page and made short commands slow.
 - Tests that need a folder use `begin(name)` and `clean()`. `plat_remove` sends folders to the recycle bin on Windows, 0.6 s each.
-- A new word for scripts: the table in `input.c`, `help.c`, a case in `agent_reads_what_a_player_does`. Guides must keep to one line of difference; `./check agent` compares them and runs every command they name.
+- A new word for scripts: the table in `input.c`, `help.c`, a case in `agent_reads_what_a_player_does`. The guides of `empty` and `desk` keep to one line of difference, that of `room` says what they have in common in the same words; `./check agent` compares them and runs every command they name.
 
 ## Checks
 
-`./check agent` makes a project of each template, breaks it in 16 ways, plays, replays, draws, reads, tries the guide's commands and the shells, then plays and draws `tests/room`. It decodes the pictures with zlib and not with our code. Without a graphics card it leaves out the room's picture and says so.
+`./check agent` makes a project of `empty` and of `desk`, breaks it in 16 ways, plays, replays, draws, reads, tries the guide's commands and the shells. Then the bot of the template `room` has to win, and it plays and draws `tests/room`. It decodes the pictures with zlib and not with our code. Without a graphics card it leaves out the room's picture and says so.
 `./build/engine_tests --filter=agent` has the 23 small tests, `./check _fuzz` the two parsers.

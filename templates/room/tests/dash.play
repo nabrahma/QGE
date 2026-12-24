@@ -1,0 +1,6 @@
+# The first imp strikes in tick 242. Whoever is dashing then cannot be hurt, though he is still inside of its light.
+241 expect count room.mark == 1
+241 press dash
+242 expect count room.mark == 0
+242 expect room.Hero.doing == "dash"
+250 expect room.Hero.hp == 5

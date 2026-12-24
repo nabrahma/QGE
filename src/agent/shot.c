@@ -183,7 +183,7 @@ static bool open_pictures(Walk *w) {
 int shot_command(const Options *o) {
     if (o->input && o->bot) return wrong_use("either --input or --bot, not both");
     if (!plan(o)) return 2;
-    if (o->out && (strlen(o->out) < 5 || strcmp(o->out + strlen(o->out) - 4, ".png") != 0)) return wrong_use("--out %s: a picture is a .png file", o->out);
+    if (o->out && !may_write(o->out, ".png", "a picture")) return 2;
     Walk *w = walk_open(o, FOR_SHOT);
     if (!w) return end_fail("the game does not load");
     int code = 1;

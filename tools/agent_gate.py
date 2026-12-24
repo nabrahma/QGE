@@ -158,7 +158,7 @@ def play_it(qge, name):
     other = qge(f"play {name} --ticks {ticks} --seed 2")
     expect(f"{ticks} ticks" in other, other)
 
-    same(qge(f"shot {name} --cpu --input start.play --at 60"), f"{name}/.qge/shots/start-60.png\nOK tick 60, 960x540, about 700 tokens\n", "a picture")
+    same(qge(f"shot {name} --cpu --input start.play --at 60"), f"played by {name}/tests/start.play\n{name}/.qge/shots/start-60.png\nOK tick 60, 960x540, about 700 tokens\n", "a picture")
     width, height, rows = pixels(qge.folder / name / ".qge/shots/start-60.png")
     expect((width, height) == (960, 540) and colours(rows) > 20, f"the picture is {width} x {height} with {colours(rows)} colours")
     qge(f"shot {name} --cpu --sheet 0:120:10 --out sheet.png")
@@ -216,6 +216,40 @@ def try_shells(qge, name, guide):
     return ["cmd" if isinstance(way, str) else Path(way[0]).stem for way in ways]
 
 
+def play_fight(qge):
+    """The template with a room: its bot wins, whoever does nothing falls, and a fight that was recorded ends in the same way again."""
+    name = "fight"
+    text = qge(f"new {name} --template room")
+    folder = qge.folder / name
+    made = {path.relative_to(folder).as_posix() for path in folder.rglob("*") if path.is_file()}
+    wanted = {".qge/.gitignore", ".qge/program", "AGENTS.md", "CLAUDE.md", "project.qge", "main.lua", "scenes/hall.scene", "tests/start.play", "tests/dash.play", "tests/idle.play", "tests/win.lua"}
+    expect(wanted <= made and all(f"  {file}" in text for file in made if not file.startswith(".qge/")), f"it made {sorted(made)}")
+    guide = try_guide(qge, name)[1]
+    empty = (qge.folder / "empty/AGENTS.md").read_text(encoding="utf-8").splitlines()
+    lines = set(guide.splitlines())
+    for start in ("Its full path", "2. ", "3. ", "4. ", "5. ", "The last line", "- `tests/", "- Everything that", "- `qge.random", "- `on_draw`", "- `qge check` and"):
+        same_lines = [line for line in empty if line.startswith(start)]
+        expect(len(same_lines) == 1 and same_lines[0] in lines, f"the guide for a room says it in other words: {start}")
+    text = qge(f"play {name}")
+    played = dict(re.findall(rf"^passed {name}/tests/([\w.]+): (\d+ ticks), .*", text, re.M))
+    expect(played.keys() == {"start.play", "dash.play", "idle.play", "win.lua"} and text.endswith("OK 4 tests\n"), text)
+    hash_ = re.search(r"win\.lua: .*, hash (\w+)", text)[1]
+    same(qge(f"play {name}"), text, "the fight played twice")
+    again = qge(f"play {name} --input .qge/replays/win.replay")
+    expect(f"{played['win.lua']}, 0 expectations, hash {hash_}\n" in again, "the recorded fight ends in another way: " + again)
+    end = qge(f"state {name} --input tests/win.lua --path state")
+    expect("state.over = true\n" in end and "state.falls = 0\n" in end, "the bot does not win: " + end)
+    script = folder / "tests/idle.play"                      # and would it notice a hero who cannot fall?
+    imp = folder / "imp.lua"
+    whole = imp.read_text(encoding="utf-8")
+    expect("  windup = " in whole, "imp.lua has no windup")
+    imp.write_text(re.sub(r"\bspeed = [\d.]+", "speed = 0", whole, count=1), encoding="utf-8", newline="\n")
+    expect("tick 1500: expect state.falls >= 1" in qge(f"play {name} --input {script.relative_to(folder).as_posix()}", 1), "enemies that do not walk are not noticed")
+    imp.write_text(whole, encoding="utf-8", newline="\n")
+    expect(qge(f"check {name}").startswith("OK "), "it is not whole again")
+    return played["win.lua"]
+
+
 def play_room(qge, sample, commands):
     shutil.copytree(sample, qge.folder / "room", ignore=shutil.ignore_patterns(".qge"))
     expect(re.match(r"OK \d+ \.lua files, 2 scenes, 0 tests written, 60 ticks without input\n", qge("check room")), "tests/room is not right")
@@ -253,7 +287,7 @@ def look_at_room(qge):
     text = qge(f"{shot} --size 1920x1080 --out look/room.png")
     if "there is no graphics card" in text:
         return "no picture of it was looked at, for there is no graphics card here"
-    same(text, "look/room.png\nOK tick 40, 1920x1080, about 2691 tokens\n", "a picture of a room")
+    same(text, "played by room/tests/walk.play\nlook/room.png\nOK tick 40, 1920x1080, about 2691 tokens\n", "a picture of a room")
     whole = pixels(qge.folder / "look/room.png")[2]
     expect(colours(whole) > 500, f"the room has only {colours(whole)} colours")
     qge(f"{shot} --crop 0,540,960,540 --out look/part.png")  # with the bar that on_draw makes
@@ -262,7 +296,7 @@ def look_at_room(qge):
     text = qge(f"{shot} --crop 912,492,96,96 --out look/small.png")
     expect("at most 2 times" in text and pixels(qge.folder / "look/small.png")[:2] == (192, 192), text)
     text = qge(f"{shot} --cpu --out look/slow.png")
-    expect(text.startswith("WARNING --cpu draws only papers") and colours(pixels(qge.folder / "look/slow.png")[2]) < 200, text)
+    expect("\nWARNING --cpu draws only papers" in text and colours(pixels(qge.folder / "look/slow.png")[2]) < 200, text)
 
     def much_of(is_it):                                      # what part of the picture around Zoe, whom the camera follows
         qge(f"{shot} --crop 480,270,960,540 --size 320x180 --out look/near.png")
@@ -284,6 +318,119 @@ def look_at_room(qge):
     return "its picture shows the same at every size, and an image of its own"
 
 
+# ---- the faults that the review of order 009 found, by their number there (docs/work/009-review.md) ----
+SMALL = """local game = {}
+game.docs = { card = { w = 400, h = 300, items = { { text = "HERE", x = 20, y = 20, size = 30 } } } }
+function game.new_state() return { ticks = 0, clicks = 0 } end
+function game.on_start(state) end
+function game.on_tick(state, input)
+  state.ticks = state.ticks + 1
+  if input.pressed then state.clicks = state.clicks + 1 end
+end
+function game.on_stamp(state, stamp) end
+function game.on_draw(state) qge.draw_text("ticks " .. state.ticks, 100, 100, 40) end
+return game
+"""
+
+
+def small_game(qge, name, **files):
+    """A game with nothing in it but what the test needs. main_lua="..." and tests_a_play="..." are its files."""
+    folder = qge.folder / name
+    for file, text in {"main_lua": SMALL, **files}.items():
+        parts = file.rsplit("_", 1)
+        path = folder / (parts[0].replace("_", "/") + "." + parts[1])
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if isinstance(text, str):
+            text = text.encode("utf-8")
+        path.write_bytes(text)
+    return folder
+
+
+def fault_1(qge):
+    """The tests of the project, whatever lies in the folder where somebody stands."""
+    here = small_game(qge, "here", tests_start_play="5 expect state.ticks == 5\n")
+    small_game(qge, "there", tests_start_play="5 expect state.ticks == 6\n")
+    text = qge("play ../there", 1, folder=here)
+    expect(text.startswith("ERROR ../there/tests/start.play:1: tick 5: expect state.ticks == 6: it is 5\n"), text)
+    (qge.folder / "there/tests/start.play").write_text("5 clik 1 1\n")
+    expect("ERROR ../there/tests/start.play:1: " in qge("check ../there", 1, folder=here), "check reads the test of another game")
+    (qge.folder / "there/tests/start.play").write_text("7 end\n")
+    text = qge("state ../there --input tests/start.play --path state.ticks", folder=here)      # from here comes first, and it says so
+    same(text, "played by tests/start.play\nstate.ticks = 5\nOK tick 5, 1 value\n", "state says who played")
+    text = qge("state ../there --input start.play --path state.ticks", folder=here)
+    same(text, "played by ../there/tests/start.play\nstate.ticks = 7\nOK tick 7, 1 value\n", "state says who played")
+
+
+def fault_2(qge):
+    """Saving and loading is tried with everything that was played, also with a recording."""
+    late = SMALL.replace("local game = {}", "local game = {}\nlocal lost = 0").replace("  if input.pressed", "  lost = lost + 1\n  if state.ticks > 4000 then state.seen = lost end\n  if input.pressed")
+    small_game(qge, "late", main_lua=late, tests_long_play="4100 end\n")
+    text = qge("play late", 1)
+    expect("ERROR the game is not the same after saving and loading: script state differs at tick 4001 " in text, text)
+    clicked = SMALL.replace("local game = {}", "local game = {}\nlocal lost = 0").replace("state.clicks = state.clicks + 1", "state.clicks = state.clicks + 1 lost = lost + 1 state.seen = lost")
+    folder = small_game(qge, "clicked", main_lua=clicked, tests_click_play="20 click 5 5\n40 click 5 5\n60 end\n")
+    qge("play clicked", 1)
+    recording = next(folder.rglob("*.replay")).relative_to(folder).as_posix()
+    text = qge(f"play clicked --input {recording}", 1)
+    expect("ERROR the game is not the same after saving and loading: script state differs at tick 40 " in text, "a recording is not tried: " + text)
+
+
+def fault_3(qge):
+    """Every test is played, or somebody says that they are too many."""
+    folder = small_game(qge, "many", tests_first_play="2 expect state.ticks == 3\n")
+    for i in range(110):                                     # more than 16 KB of names
+        (folder / f"tests/{'x' * 190}{i}.play").write_text("1 end\n")
+    (folder / "tests/bot.lua").write_text('return function() return "end" end\n')
+    text = qge("play many --all", 1)
+    expect(text.endswith("FAIL 1 of 112 tests did not pass\n"), text[-300:])
+    for i in range(110, 330):
+        (folder / f"tests/{'x' * 190}{i}.play").write_text("1 end\n")
+    wrong = "ERROR many/tests: there are more .play files than QGE can list: their names together may have 65535 bytes. Move some of them away, or make the names shorter\n"
+    same(qge("play many", 1), wrong + "FAIL nothing was played\n", "too many tests")
+    expect(qge("check many", 1).startswith(wrong), "check says nothing about too many tests")
+    folder = small_game(qge, "rooms")
+    (folder / "scenes").mkdir()
+    for i in range(65):
+        (folder / f"scenes/r{i}.scene").write_text("qge scene 1\n")
+    wrong = "ERROR scenes has 65 files, with 640 bytes of names, and the game does not see all of them: 64 files and 4095 bytes are the most\n"
+    same(qge("state rooms", 1), wrong + "FAIL the game does not load\n", "too many scenes")
+    expect(qge("check rooms", 1).startswith(wrong), "check says nothing about too many scenes")
+    (folder / "scenes/r64.scene").rename(folder / f"scenes/{'y' * 60}.scene")
+    (folder / "scenes/r63.scene").unlink()
+    expect(f"ERROR scenes/{'y' * 60}.scene: this name is too long. 57 letters are the most\n" in qge("check rooms", 1), "a long name is not seen")
+    shutil.rmtree(folder / "scenes")
+    cooked = folder / ".qge/cooked/models"
+    cooked.mkdir(parents=True)
+    for i in range(257):
+        (cooked / f"m{i}.blob").write_bytes(b"")
+    expect("ERROR assets/models has 257 files, " in qge("play rooms --ticks 2", 1), "too many models")
+
+
+def fault_4(qge):
+    """--out writes over nothing that qge has not made itself."""
+    folder = small_game(qge, "out", tests_start_play="5 end\n", assets_images_face_png=png(16, 16, (1, 2, 3)), notes_replay="not a recording")
+    before = {path: path.read_bytes() for path in folder.rglob("*") if path.is_file()}
+    for words in ("play out --ticks 5 --out out/main.lua", "play out --ticks 5 --out out/tests/start.play", "play out --ticks 5 --out out/notes.replay", "play out --ticks 5 --out out/assets",
+                  "shot out --cpu --out out/main.lua", "shot out --cpu --out out/assets/images/face.png", "shot out --cpu --out out/.png"):
+        text = qge(words, 2)
+        expect(text.startswith("ERROR --out ") and text.count("\n") == 2, text)
+    expect({path: path.read_bytes() for path in before} == before, "a file was replaced")
+    for words, file in (("play out --ticks {} --out out/mine/a.replay", "a.replay"), ("shot out --cpu --at {} --out out/mine/a.png", "a.png")):
+        qge(words.format(5))
+        first = (folder / "mine" / file).read_bytes()
+        qge(words.format(9))                                 # its own it may replace
+        expect((folder / "mine" / file).read_bytes() != first, f"{file} was not replaced")
+
+
+def fault_13(qge):
+    """A second of the game without input is without input."""
+    small_game(qge, "touchy", main_lua=SMALL.replace("state.clicks = state.clicks + 1", "error(\"touched\")"), tests_z_play="3 click 5 5\n9 end\n")
+    same(qge("check touchy"), "OK 1 .lua file, 1 test written, 60 ticks without input\n", "check plays a test")
+
+
+FAULTS = [fault_1, fault_2, fault_3, fault_4, fault_13]
+
+
 def check(program, folder, sample_room):
     qge = Shell(program, folder)
     named = set()
@@ -301,7 +448,11 @@ def check(program, folder, sample_room):
     guides = [set((folder / name / "AGENTS.md").read_text(encoding="utf-8").splitlines()) for name in ("empty", "desk")]
     expect(len(guides[0] ^ guides[1]) == 2, f"the guides differ in more than their own files: {guides[0] ^ guides[1]}")
     same(qge("new empty", 1).splitlines()[-1], "FAIL no game was made. Choose another name", "a folder that is full")
+    print(f"  room: the bot wins in {play_fight(qge)}, whoever does nothing falls, and the recording ends in the same way")
     seen = play_room(qge, sample_room, named)
+    for fault in FAULTS:
+        fault(qge)
+    print(f"  {len(FAULTS)} faults of the review do not come back")
     before = sorted(folder.rglob("*"))
     same(qge("export empty", 2), "FAIL qge export does not exist yet: it comes with a later version. Until then `qge run <folder>` plays the game in a window\n", "export")
     expect(sorted(folder.rglob("*")) == before, "export left something behind")
