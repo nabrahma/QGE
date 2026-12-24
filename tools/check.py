@@ -391,6 +391,8 @@ def sanitizer_env(clang):
 def sanitizers():
     clang = need(CLANG_NAMES, 18)
     fuzz = [] if WINDOWS else ["-DQGE_FUZZ=ON"]
+    if any((ROOT / "tests").glob("*_test.c")):
+        build(BUILD, clang, target="qge")    # these start the program, and this build has none of its own
     build(BUILD / "sanitize", clang, "-DQGE_SANITIZE=ON", cook_program(), *fuzz)
     print("  sanitizer build ok")
     unit_tests(BUILD / "sanitize", sanitizer_env(clang))
