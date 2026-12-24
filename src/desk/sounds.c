@@ -342,23 +342,11 @@ void sounds_update(SoundBank *b) {
 }
 
 // ---- what a session wants to be heard ----
-// Somebody stands where the camera looks and turns with it.
-static void from_its_place(const World *w, const Heard *h, AudioPlay *play) {
-    const Camera3D c = room_camera(w, 1, CANVAS_W, CANVAS_H);
-    const float dx = h->x - c.at[0], dz = h->z - c.at[2], right = dx * eng_cosf(c.turn) - dz * eng_sinf(c.turn), far = (dx * dx + dz * dz) / (12.0f * 12.0f);
-    const float half = (c.angle > 0 ? c.distance * eng_sinf(c.angle / 2) / eng_cosf(c.angle / 2) : c.height / 2) * CANVAS_W / CANVAS_H;       // of the picture, in metres
-    const float side = half > 0 ? right / half : 0;
-    play->side = 0.8f * (side < -1 ? -1 : side > 1 ? 1 : side);  // at the edge the other ear still hears a fifth
-    play->volume /= 1 + far;                                     // half as loud 12 metres away
-    if (play->volume < 0.01f) play->volume = 0;                  // and nothing beyond 120
-}
-
 uint32_t session_take_plays(Session *s, AudioPlay *plays, uint32_t cap) {
     const uint32_t n = s->sound_count < cap ? s->sound_count : cap;
     for (uint32_t i = 0; i < n; i++) {
         const Heard *h = &s->sounds[i];
-        plays[i] = (AudioPlay){.name = h->name, .volume = h->volume, .pitch = h->pitch, .vary = h->vary};
-        if (h->placed) from_its_place(&s->world, h, &plays[i]);
+        plays[i] = (AudioPlay){.name = h->name, .volume = h->volume, .pitch = h->pitch, .side = h->side, .vary = h->vary};
     }
     s->sound_count = s->sounds_before = 0;
     return n;

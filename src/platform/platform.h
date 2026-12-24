@@ -130,7 +130,7 @@ void        plat_file_finish(void);                        // blocks until all r
 // ---- sound: the simulation says what to play as data, the audio thread mixes ----
 enum { MAX_SOUNDS = 256, AUDIO_HZ = 48000 };
 bool        audio_init(bool with_device);                  // false for with_device: only audio_mix works
-                                                           // no speakers found is not an error: true, and plat_error says why
+                                                           // no speakers found is not an error: true, and plat_error says why. The queue is then never full
 void        audio_shutdown(void);
 bool        audio_add_sound(uint32_t name, const int16_t *mono, uint32_t frames);     // hash_name("ring"); samples must stay alive
 // Other samples for a sound that is there, at any time: what is playing goes on in them at the same place. Gives a ticket, 0 = not now, ask again.
@@ -148,6 +148,6 @@ void        audio_play(uint32_t name);                     // as it was recorded
 // The one loop that plays, 0 = none. What played before fades out while this one fades in; one of the same length goes on at the same
 // moment of the piece. Asking for the piece that plays only changes its volume. false: the queue is full, ask again.
 bool        audio_music(uint32_t name, float volume, uint32_t fade_ticks);
-void        audio_mix(float *stereo, uint32_t frames);     // what the device callback runs; tests call it directly
+void        audio_mix(float *stereo, uint32_t frames);     // what the device callback runs; tests call it directly. Never reaches 1.0: a sum above 0.8 makes all of it softer for a moment
 uint32_t    audio_refused(void);                           // plays that found 16 sounds already playing, or a full queue
 #endif

@@ -8,7 +8,9 @@
 enum { MAX_VOICES = 16, MUSIC_VOICES = 2, AUDIO_QUEUE = 64, MIX_BLOCK = 256 };
 enum { FULL = 1 << 15,                           // volume 1
        FINE = 1 << 15,                           // a fade counts in parts of a volume step, or a slow one would not move at all
-       HURRY = AUDIO_HZ / 100 };                 // 10 ms: the shortest time in which music ends without a click
+       HURRY = AUDIO_HZ / 100,                   // 10 ms: the shortest time in which music ends without a click
+       LOUD = FULL * 8 / 10,                     // sums up to here are played as they are, see limited
+       WHOLE = 1 << 30 };                        // the limiter does nothing
 #define ONE (1ull << 32)                         // one sample, for places between two of them
 
 typedef struct { uint32_t name, frames; const int16_t *samples; } Sound;             // never without a sample: audio_add_sound and audio_change_sound refuse that
@@ -31,12 +33,14 @@ static struct {
     uint32_t voice_count;
     Loop     music[MUSIC_VOICES];                // the one that plays and the one that is ending
     Piece    next;                               // waits until one of the two is free; no samples = nothing waits
+    int32_t  softer;                             // what the limiter leaves of everything, in WHOLE
 } audio;
 
 static void start(void) {
     assert(!audio.on);
     memset(&audio, 0, sizeof audio);
     pcg32_seed(&audio.chance, 1, 1);
+    audio.softer = WHOLE;
     audio.on = true;
 }
 
@@ -74,9 +78,12 @@ bool audio_add_sound(uint32_t name, const int16_t *mono, uint32_t frames) {
 static void refuse(void) { atomic_fetch_add_explicit(&audio.refused, 1, memory_order_relaxed); }
 uint32_t    audio_refused(void) { return atomic_load_explicit(&audio.refused, memory_order_relaxed); }
 
+static void take_commands(void);
+
 // The number of the command, counted from 1; 0 = the queue is full.
 static uint32_t send(const Command *command) {
     uint32_t sent = atomic_load_explicit(&audio.sent, memory_order_relaxed);
+    if (!audio.device && sent - atomic_load_explicit(&audio.taken, memory_order_relaxed) == AUDIO_QUEUE) take_commands();    // nobody else would
     if (sent - atomic_load_explicit(&audio.taken, memory_order_acquire) == AUDIO_QUEUE) return 0;
     audio.queue[sent % AUDIO_QUEUE] = *command;
     atomic_store_explicit(&audio.sent, sent + 1, memory_order_release);
@@ -117,8 +124,6 @@ bool audio_music(uint32_t name, float volume, uint32_t fade_ticks) {
 }
 
 // Other samples under the same name, while everything sounds.
-static void take_commands(void);
-
 uint32_t audio_change_sound(uint32_t name, const int16_t *mono, uint32_t frames) {
     Sound *sound = audio.on ? find(name) : NULL;
     if (!sound || !mono || frames == 0 || frames > INT32_MAX) return 0;
@@ -154,8 +159,14 @@ static void start_music(const Piece *piece) {
     }
     uint32_t fade = piece->fade > HURRY ? piece->fade : HURRY;
     audio.next = (Piece){0};
-    for (int i = 0; i < MUSIC_VOICES; i++)       // whatever else sounds ends
-        if (audio.music[i].on && &audio.music[i] != same) end_music(&audio.music[i], fade);
+    for (int i = 0; i < MUSIC_VOICES; i++) {     // whatever else sounds ends
+        Loop *m = &audio.music[i];
+        if (!m->on || m == same) continue;
+        const int32_t step = m->ending ? m->step : 0;
+        if (step && same) continue;              // something is asked of the one that goes on: that is nothing to the one that ends
+        end_music(m, fade);
+        if (m->step < step) m->step = step;      // and no other wish makes it end later
+    }
     if (!piece->sound.samples) return;
     if (same) {                                  // also one that was already ending: it turns round
         same->ending = false;
@@ -223,6 +234,25 @@ static bool mix_music(Loop *m, int32_t *sum, uint32_t frames) {
     return true;
 }
 
+// Many loud sounds add up to more than speakers can play. Cutting that off crackles, so everything together gets softer instead,
+// at once and for both ears alike: a peak above LOUD is bent so that it stays below FULL. Afterwards it lets go by 13 decibels in
+// a second, so slowly that nobody hears the music swell between two blows. What stays below LOUD is not touched.
+static void limit(int32_t *left, int32_t *right) {
+    const int32_t l = *left < 0 ? -*left : *left, r = *right < 0 ? -*right : *right, peak = l > r ? l : r;
+    if (audio.softer < WHOLE) {
+        const int32_t more = (audio.softer >> 15) + 1;
+        audio.softer = WHOLE - audio.softer > more ? audio.softer + more : WHOLE;
+    }
+    if (peak > LOUD) {
+        const int64_t over = peak - LOUD, stays = LOUD + (FULL - LOUD) * over / (over + FULL - LOUD);
+        const int32_t softer = (int32_t)(stays * WHOLE / peak);
+        if (softer < audio.softer) audio.softer = softer;
+    }
+    if (audio.softer == WHOLE) return;
+    *left = (int32_t)((int64_t)*left * audio.softer / WHOLE);
+    *right = (int32_t)((int64_t)*right * audio.softer / WHOLE);
+}
+
 void audio_mix(float *stereo, uint32_t frames) {
     take_commands();
     while (frames > 0) {
@@ -238,9 +268,10 @@ void audio_mix(float *stereo, uint32_t frames) {
             Piece next = audio.next;
             start_music(&next);
         }
-        for (uint32_t i = 0; i < 2 * block; i++) {
-            int32_t s = sum[i] < -32768 ? -32768 : sum[i] > 32767 ? 32767 : sum[i];
-            stereo[i] = (float)s / 32768.0f;     // exact
+        for (uint32_t i = 0; i < 2 * block; i += 2) {
+            limit(&sum[i], &sum[i + 1]);
+            stereo[i] = (float)sum[i] / 32768.0f;                    // exact
+            stereo[i + 1] = (float)sum[i + 1] / 32768.0f;
         }
         stereo += 2 * block;
         frames -= block;

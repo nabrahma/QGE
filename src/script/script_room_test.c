@@ -718,7 +718,7 @@ TEST(script_room_save) {
     static uint8_t save[SCRIPT_SAVE_CAP], again[SCRIPT_SAVE_CAP];
     static const char GAME[] = ROOM("function imp.on_tick(me, state) me.seen = (me.seen or 0) + 0.1 me:move(qge.random(3) * 0.01, 0) if qge.random(40) == 1 then me:remove() end end\n"
                                     "function hero.on_tick(me, state) if qge.random(20) == 1 then state.last = qge.spawn('imp', -3, 3, { boss = me, list = { 1.5, { deep = true } } }) end end",
-                                    "qge.room().wave = (qge.room().wave or 0) + 1 if state.last and not state.last.gone then state.last.mark = state.last end if state.n == 300 then qge.load_scene('arena') end state.n = state.n + 1");
+                                    "qge.room().wave = (qge.room().wave or 0) + 1 if state.last and not state.last.gone then state.last.mine = state.last end if state.n == 300 then qge.load_scene('arena') end state.n = state.n + 1");
     Stage *st = stage_new(1), *other = stage_new(99);
     CHECK(load_text(st, GAME) && start(st) && load_text(other, GAME) && start(other));
     for (int i = 0; i < 600; i++) {

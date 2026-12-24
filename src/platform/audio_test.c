@@ -129,7 +129,7 @@ TEST(audio_vary_is_a_little_different_each_time) {
 
 TEST(audio_music_has_no_seam) {
     static int16_t samples[4801];                               // no multiple of any block
-    sine(samples, 4801, 40, 30000);
+    sine(samples, 4801, 40, 26000);
     CHECK(audio_init(false) && audio_add_sound(1, samples, 4801));
     CHECK(audio_music(1, 1, 0));
     mix(3 * SECOND);
@@ -191,7 +191,7 @@ TEST(audio_music_fades_and_is_never_louder) {
 TEST(audio_music_goes_on_at_the_same_moment) {
     static int16_t calm[10000], fight[10000], other[7000];
     for (int i = 0; i < 10000; i++) calm[i] = (int16_t)(i + 1), fight[i] = (int16_t)(-i - 1);
-    for (int i = 0; i < 7000; i++) other[i] = (int16_t)(20000 + i);
+    for (int i = 0; i < 7000; i++) other[i] = (int16_t)(19000 + i);        // all of it below where the limiter begins
     CHECK(audio_init(false) && audio_add_sound(1, calm, 10000) && audio_add_sound(2, fight, 10000) && audio_add_sound(3, other, 7000));
     CHECK(audio_music(1, 1, 0));
     mix(12345);
@@ -202,14 +202,14 @@ TEST(audio_music_goes_on_at_the_same_moment) {
     CHECK(audio_music(3, 1, 10));                               // another length: from its beginning
     mix(10 * TICK);
     mix(10);
-    CHECK_EQ(left(5), 20000 + (10 * TICK + 5) % 7000);
+    CHECK_EQ(left(5), 19000 + (10 * TICK + 5) % 7000);
 
     CHECK(audio_music(1, 1, 600));                              // back again before it is over
     mix(5 * SECOND / 2);
     CHECK(audio_music(3, 1, 6));
     mix(6 * TICK + 10);
     mix(1);
-    CHECK_EQ(left(0), 20000 + (10 * TICK + 10 + 5 * SECOND / 2 + 6 * TICK + 10) % 7000);   // it never stopped
+    CHECK_EQ(left(0), 19000 + (10 * TICK + 10 + 5 * SECOND / 2 + 6 * TICK + 10) % 7000);   // it never stopped
 
     // A third piece while the first two change over: the softer one makes room, and nothing jumps.
     fill(calm, 10000, 10000);
@@ -248,11 +248,117 @@ TEST(audio_music_has_its_own_voices) {
     mix(100);
     CHECK_EQ(left(50), 11600);
     CHECK_EQ(audio_refused(), 4);
-    for (int i = 0; i < 64; i++) CHECK(audio_music(2, 1, 0));
-    CHECK(!audio_music(0, 1, 0));                               // the queue is full: the caller asks again
-    CHECK_EQ(audio_change_sound(1, piece, SECOND), 0);
     audio_shutdown();
     CHECK(audio_music(2, 1, 0) && audio_done(5));               // no sound at all is no reason to ask forever
+}
+
+// Without speakers nobody mixes, so nobody else takes the commands: whoever sends one does it, and none is ever refused.
+TEST(audio_without_speakers_never_gets_stuck) {
+    static int16_t a[100], b[100];
+    fill(a, 100, 1000);
+    fill(b, 100, 2000);
+    CHECK(audio_init(false) && audio_add_sound(1, a, 100));
+    for (int i = 0; i < 100; i++) {
+        for (int k = 0; k < 70; k++) audio_play(1);                 // more than the queue holds
+        const uint32_t ticket = audio_change_sound(1, i % 2 ? a : b, 100);
+        CHECK(ticket && audio_done(ticket));
+        for (int k = 0; k < 70; k++) CHECK(audio_music(1, 1, (uint32_t)k));
+    }
+    audio_shutdown();
+}
+
+// With speakers the queue fills when somebody sends faster than they take. The caller hears of it, and asks again.
+TEST(audio_queue_is_full_for_a_moment) {
+    static int16_t piece[1000];
+    fill(piece, 1000, 100);
+    CHECK(audio_init_silent() && audio_add_sound(1, piece, 1000));
+    uint32_t sent = 0;
+    while (sent < 10000000 && audio_music(1, 1, 0)) sent++;
+    CHECK(sent >= 64 && sent < 10000000);
+    bool again = false;
+    for (int i = 0; i < 500 && !again; i++, plat_sleep_ns(2000000)) again = audio_change_sound(1, piece, 999) != 0;
+    CHECK(again);
+    audio_shutdown();
+}
+
+// A piece that ends keeps its own fade, whatever is asked of the new one meanwhile: another volume in every tick, or at once.
+TEST(audio_music_that_ends_keeps_its_fade) {
+    static int16_t old[6000], none[6000];
+    fill(old, 6000, 10000);
+    for (int slow = 0; slow < 3; slow++) {
+        CHECK(audio_init(false) && audio_add_sound(1, old, 6000) && audio_add_sound(2, none, 6000));
+        CHECK(audio_music(1, 1, 0) && (mix(TICK), true) && audio_music(2, 0.5f, 30));
+        for (int tick = 1; tick <= 40; tick++) {
+            mix(TICK);
+            const int32_t want = tick < 30 ? 10000 - tick * 10000 / 30 : 0;
+            CHECK(abs(left(TICK - 1) - want) < 20);
+            if (slow) CHECK(audio_music(2, 0.5f + 0.01f * (float)(tick % 2), slow == 1 ? 30 : 0));
+        }
+        audio_shutdown();
+    }
+    // Silence is asked of everybody: what was ending slowly ends with the rest.
+    CHECK(audio_init(false) && audio_add_sound(1, old, 6000) && audio_add_sound(2, none, 6000));
+    CHECK(audio_music(1, 1, 0) && (mix(TICK), true) && audio_music(2, 1, 600) && (mix(TICK), true) && audio_music(0, 0, 6));
+    mix(7 * TICK);
+    CHECK(left(3 * TICK) > 4000 && left(7 * TICK - 1) == 0);
+    CHECK(audio_music(1, 1, 0) && (mix(TICK), true) && audio_music(2, 1, 30) && (mix(15 * TICK), true) && audio_music(0, 0, 600));
+    mix(16 * TICK);
+    CHECK(left(5 * TICK) > 2000 && left(16 * TICK - 1) == 0);      // and what was ending soon still ends soon
+    audio_shutdown();
+}
+
+// ---- the limiter ----
+// The same in fractions: how loud a peak may stay, and the whole of it softer until it has let go again.
+static double bent(double peak) { return peak <= 26214 ? peak : 26214 + 6554 * (peak - 26214) / (peak - 26214 + 6554); }
+
+TEST(audio_loud_is_softer_and_never_cut) {
+    static int16_t samples[SECOND], quiet[SECOND];
+    sine(samples, SECOND, 200, 32000);
+    sine(quiet, SECOND, 440, 1500);
+    CHECK(audio_init(false) && audio_add_sound(1, samples, SECOND) && audio_add_sound(2, quiet, SECOND));
+    for (int i = 0; i < 16; i++) audio_play_with(&(AudioPlay){.name = 1, .volume = 1, .pitch = 1, .side = i < 8 ? 0 : 0.5f});
+    mix(SECOND);
+    double gain = 1, worst = 0, off = 0;
+    for (uint32_t i = 0; i < SECOND; i++) {
+        const double r = 16 * samples[i], l = 8 * samples[i] + 8 * (samples[i] / 2), peak = fabs(r);
+        gain = fmin(1, gain * (1 + 1.0 / 32768));
+        gain = fmin(gain, peak > 0 ? bent(peak) / peak : 1);
+        worst = fmax(worst, fmax(fabs(l * gain - left(i)), fabs(r * gain - right(i))));
+        CHECK(abs(left(i)) < 32768 && abs(right(i)) < 32768 && heard[2 * i] < 1 && heard[2 * i + 1] > -1);
+        // After its first swing it is a clean sine again, only softer. What was cut off had flat tops and corners.
+        if (i > SECOND / 200) off = fmax(off, fabs(right(i) - 32700 * (double)samples[i] / 32000) / 32700);
+    }
+    CHECK(worst < 20 && off < 0.02);
+    printf("  16 full sounds: at most %.1f away from the slow limiter, %.1f %% from a clean sine\n", worst, off * 100);
+
+    // It lets go slowly: no sixtieth of a second is much louder than the one before, and in the end it is out of the way.
+    CHECK(audio_music(2, 1, 0));
+    mix(4 * SECOND);
+    int32_t before = 0;
+    for (uint32_t tick = 1; tick < 240; tick++) {
+        int32_t most = 0;
+        for (uint32_t i = tick * TICK; i < (tick + 1) * TICK; i++) most = abs(left(i)) > most ? abs(left(i)) : most;
+        if (before) CHECK(most * 100 <= before * 104 + 200 && most + 30 >= before);
+        before = most;
+    }
+    CHECK_EQ(left(4 * SECOND - 109), quiet[SECOND - 109]);
+    audio_shutdown();
+}
+
+// Whatever stays below 0.8 comes out as it went in, bit for bit, however much there is of it.
+TEST(audio_quiet_is_not_touched) {
+    static int16_t samples[SECOND];
+    Pcg32 r;
+    pcg32_seed(&r, 3, 3);
+    for (int i = 0; i < SECOND; i++) samples[i] = (int16_t)(((int32_t)pcg32_below(&r, 2 * 1638 + 1) - 1638));
+    samples[7] = 1638;                                          // 16 times this is 26208, the most that is still quiet
+    CHECK(audio_init(false) && audio_add_sound(1, samples, SECOND));
+    for (int i = 0; i < 16; i++) audio_play(1);
+    mix(SECOND);
+    uint32_t wrong = 0;
+    for (uint32_t i = 0; i < SECOND; i++) wrong += left(i) != 16 * samples[i] || right(i) != left(i);
+    CHECK_EQ(wrong, 0);
+    audio_shutdown();
 }
 
 // The samples lie in memory of exactly their size, and it is given back as soon as the mixer allows it: the sanitizers see every step too far.

@@ -73,7 +73,8 @@ TEST(world_props_refuse_and_change_nothing) {
     static const struct { const char *name, *text, *says; } BAD[] = {
         {"turn", "", "needs a number"}, {"turn", "fast", "needs a number"}, {"turn", "1 2", "nothing else"}, {"turn", "36001", "from -36000 to 36000"},
         {"turn", "1x", "needs a number"}, {"at", "1 2", "three numbers"}, {"at", "1 2 3 4", "three numbers and nothing else"}, {"at", "0 0 1000.1", "from -1000 to 1000"},
-        {"solid", "maybe", "yes or no"}, {"shape", "ball", "none|circle|box"}, {"tint", "ff0000", "needs a colour"}, {"tint", "#ff00zz", "needs a colour"},
+        {"solid", "maybe", "yes or no"}, {"shape", "ball", "must be one of none|circle|box"}, {"mark", "cross", "must be empty or one of disc|ring|arc|line|spot"},
+        {"fade_ticks", "-1", "whole number"}, {"fade_ticks", "3601", "from 0 to 3600"}, {"tint", "ff0000", "needs a colour"}, {"tint", "#ff00zz", "needs a colour"},
         {"columns", "1.5", "whole number"}, {"columns", "0", "from 1 to 64"}, {"columns", "-1", "whole number"}, {"id", "7", "never changes"},
         {"model", "../secret", "inside the project"}, {"model", "/etc/passwd", "inside the project"}, {"model", "c:evil", "inside the project"},
         {"model", "a\\b", "inside the project"}, {"model", "a//b", "inside the project"}, {"name", "0123456789012345678901234567890123", "too long: at most 31"},

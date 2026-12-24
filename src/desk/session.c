@@ -40,9 +40,23 @@ static void hear(Session *s, Heard h) {
     }
     if (s->sound_count < SOUND_QUEUE) s->sounds[s->sound_count++] = h;
 }
+// Somebody stands where the camera looks and turns with it. The camera is that of the moment in which the sound is made: a tick
+// later there may be another room, and two sounds of one name are compared as they are heard. None of it reaches the state.
+static void from_its_place(const World *w, float x, float z, Heard *h) {
+    const Camera3D c = room_camera(w, 1, CANVAS_W, CANVAS_H);
+    const float dx = x - c.at[0], dz = z - c.at[2], right = dx * eng_cosf(c.turn) - dz * eng_sinf(c.turn), far = (dx * dx + dz * dz) / (12.0f * 12.0f);
+    const float half = (c.angle > 0 ? c.distance * eng_sinf(c.angle / 2) / eng_cosf(c.angle / 2) : c.height / 2) * CANVAS_W / CANVAS_H;       // of the picture, in metres
+    const float side = half > 0 ? right / half : 0;
+    h->side = 0.8f * (side < -1 ? -1 : side > 1 ? 1 : side);     // at the edge the other ear still hears a fifth
+    h->volume /= 1 + far;                                        // half as loud 12 metres away
+    if (h->volume < 0.01f) h->volume = 0;                        // and nothing beyond 120
+}
 static void play(Session *s, const char *sound) { hear(s, (Heard){.name = hash_name(sound), .volume = 1, .pitch = 1}); }
 static void host_play(void *ctx, const ScriptPlay *p) {
-    hear(ctx, (Heard){.name = hash_name(p->name), .volume = p->volume, .pitch = p->pitch, .vary = p->vary, .x = p->x, .z = p->z, .placed = p->placed});
+    Session *s = ctx;
+    Heard h = {.name = hash_name(p->name), .volume = p->volume, .pitch = p->pitch, .vary = p->vary};
+    if (p->placed) from_its_place(&s->world, p->x, p->z, &h);
+    if (h.volume > 0) hear(s, h);                                // one that nobody hears takes no place
 }
 static bool host_has_sound(void *ctx, const char *name) {
     const Session *s = ctx;

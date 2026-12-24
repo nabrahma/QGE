@@ -1,0 +1,37 @@
+qge scene 1
+
+[thing]
+id = 1
+name = Zoe
+at = 1 0 2
+turn = 30
+mark = arc
+mark_radius = 2.1
+mark_width = 0.06
+mark_open = 200
+mark_fill = 0.5
+mark_color = #d8e8ff70
+mark_glow = 0.4
+fade_ticks = 8
+
+[thing]
+id = 2
+parent = 1
+mark = line
+fade_ticks = 3600
+
+[thing]
+id = 3
+mark =
+fade_ticks = 0
+
+[thing]
+mark = disc
+
+[thing]
+mark = ring
+fade_ticks = 1
+
+[thing]
+mark = spot
+mark_color = #000000

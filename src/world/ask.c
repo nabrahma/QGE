@@ -46,7 +46,7 @@ uint32_t world_nearest(const World *w, float x, float z, float within, const Ask
     uint32_t found = 0;
     for (uint32_t i = 0; i < w->count; i++) {
         const float dx = w->bodies[i].at[0] - x, dz = w->bodies[i].at[2] - z, square = dx * dx + dz * dz;
-        if (square > best || (square == best && found) || !wanted(w, &q, i)) continue;   // the older one wins a tie
+        if (square > best || (square == best && found) || w->bodies[i].flags & BODY_FADES || !wanted(w, &q, i)) continue;   // the older one wins a tie
         best = square;
         found = w->ids[i];
     }
