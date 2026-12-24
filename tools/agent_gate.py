@@ -456,7 +456,7 @@ def fault_5(qge):
     small_game(qge, "clear", main_lua=wrong)
     text = qge("check clear")
     clear = "this colour cannot be seen. Colours are 0xRRGGBBAA, and the last two digits, 00, are how solid it is: write 0xFFCC00FF"
-    expect(f"WARNING main.lua:1: PALE = 0xFFCC00: {clear}\nWARNING main.lua:11: 0xFFCC00: {clear}\nOK " in text, text)
+    expect(f"WARNING main.lua:1: PALE = 0xFFCC00: {clear}\nWARNING main.lua:10: 0xFFCC00: {clear}\nOK " in text, text)
 
 
 def fault_6(qge):
@@ -534,7 +534,7 @@ def fault_10(qge):
     folder = small_game(qge, "loud", main_lua="".join(f"local C{i} <const> = 0xFFCC00\n" for i in range(12))
                         + SMALL.replace("on_draw(state)", "on_draw(state) " + " ".join(f"qge.draw_rect(1, 1, 5, 5, C{i})" for i in range(12)) + ' if state.ticks > 100 then qge.play "bing" end'))
     lines = qge("check loud", 1).splitlines()
-    expect(lines[0].startswith('ERROR main.lua:22: there is no sound "bing"') and all(line.startswith("WARNING main.lua:") for line in lines[1:9]) and lines[9:] == ["... 4 more, use --all", "FAIL 1 mistake in 1 .lua file and 0 tests"], "\n".join(lines))
+    expect(lines[0].startswith('ERROR main.lua:21: there is no sound "bing"') and all(line.startswith("WARNING main.lua:") for line in lines[1:9]) and lines[9:] == ["... 4 more, use --all", "FAIL 1 mistake in 1 .lua file and 0 tests"], "\n".join(lines))
     lines = qge("check loud --all", 1).splitlines()
     expect(len(lines) == 14 and lines[0].startswith("ERROR ") and lines[12].startswith("WARNING "), "\n".join(lines))
     (folder / "main.lua").write_text((folder / "main.lua").read_text().replace("return game", 'function game.more() ' + "qge.nothing() " * 9 + " end\nreturn game"))
