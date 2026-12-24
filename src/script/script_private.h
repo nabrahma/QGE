@@ -165,6 +165,14 @@ void        enter_room(lua_State *L, const char *scene);           // "" = an em
 void        push_input(lua_State *L, const ScriptInput *in);
 void        input_setup(lua_State *L);
 
+// ---- doc_file.c: filling a DocSet, from both sides. `why` names no place ----
+#define DOC_STRINGS_FULL "all documents together hold more than 256 KiB of text"
+void        doc_part_start(DocPart *part, DocBlockKind kind);      // everything as when nobody said anything
+const char *docs_keep(DocSet *docs, const char *text, size_t bytes);                     // NULL: no room
+bool        doc_begin(DocSet *docs, const char *name, bool in_lua, const DocPart *paper, char why[WORLD_WHY]);
+bool        doc_page(DocSet *docs, bool first, const DocPart *page, char why[WORLD_WHY]);        // of the newest document
+bool        doc_item(DocSet *docs, DocBlockKind kind, const DocPart *part, char why[WORLD_WHY]);  // on its newest page
+
 // ---- script_docs.c ----
 // Checks the table at `index` and fills *docs. A mistake is a Lua error that names the document and the item.
 void       docs_read(lua_State *L, int index, const char *file, DocSet *docs);

@@ -344,14 +344,16 @@ static uint32_t put_whole(char *out, double whole) {
 }
 
 uint32_t prop_to_text(const Prop *p, const PropValue *v, char *out, uint32_t cap) {
-    char text[ASSET_NAME] = {0};
+    char numbers[ASSET_NAME] = {0};
+    const char *from = numbers;
+    char *text = numbers;
     uint32_t at = 0;
     switch (p->kind) {
     case PROP_NUMBER:
     case PROP_THREE:
         for (uint32_t i = 0; i < numbers_in(p); i++) {
             if (i) text[at++] = ' ';
-            text_put_number(text + at, (uint32_t)sizeof text - at, (float)v->n[i]);
+            text_put_number(text + at, (uint32_t)sizeof numbers - at, (float)v->n[i]);
             at += (uint32_t)strlen(text + at);
         }
         break;
@@ -371,13 +373,13 @@ uint32_t prop_to_text(const Prop *p, const PropValue *v, char *out, uint32_t cap
     case PROP_CHOICE:
     case PROP_TEXT:
     case PROP_ASSET:
-        at = v->bytes < sizeof text ? v->bytes : (uint32_t)sizeof text - 1;
-        if (at) memcpy(text, v->text, at);
+        at = v->bytes;
+        from = v->text;
         break;
     }
     if (cap == 0) return 0;
     if (at > cap - 1) at = cap - 1;
-    memcpy(out, text, at);
+    if (at) memcpy(out, from, at);
     out[at] = 0;
     return at;
 }
