@@ -11,7 +11,7 @@ struct View {                                       // GpuView in src/draw3d/dra
     float4 forward, right, up;
     float4 sun_way;                                 // towards the sun; w: metres per texel of the shadow map, 0 = no shadow
     float4 sun;                                     // w: how wide the end of light is, see `lit`
-    float4 sky, ground;                             // sky.w: rim
+    float4 sky, ground;                             // w: rim; how thick the fog gets, 0 to 1
     float4 fog;                                     // w: 1 / the metres it takes to become full, 0 = no fog
     float4 more;                                    // where fog begins, number of lamps, 1 / size of the shadow map, its size
     Lamp   lamps[32];
@@ -63,7 +63,7 @@ float fog_at(uint view, float3 p) {
     float3 d = p - views[view].eye.xyz;
     float away = views[view].eye.w > 0 ? dot(d, views[view].forward.xyz) : length(d);
     float t = saturate((away - views[view].more.x) * views[view].fog.w);
-    return t * t * (3 - 2 * t);
+    return t * t * (3 - 2 * t) * views[view].ground.w;
 }
 
 float3 to_eye(uint view, float3 p) {

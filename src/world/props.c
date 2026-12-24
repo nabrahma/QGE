@@ -79,9 +79,9 @@ static const Prop SCENE_PROPS[] = {
     {"rim", PROP_NUMBER, S(rim), 0, 4, 0.1f, {0.6}, NULL, "light", "The bright edge that lifts figures off the ground."},
 
     {"background", PROP_COLOR, S(background), 0, 0, 0, {0x14121AFFu}, NULL, "air", "What one sees where nothing is."},
-    {"fog", PROP_COLOR, S(fog), 0, 0, 0, {0x2A2836FFu}, NULL, "air", "The colour of the fog. The last two digits say how thick it can get."},
+    {"fog", PROP_COLOR, S(fog), 0, 0, 0, {0x2A2836FFu}, NULL, "air", "The colour of the fog. The last two digits say how thick it can get: with FF it hides everything at fog_end, with 80 half of it."},
     {"fog_start", PROP_NUMBER, S(fog_start), 0, 2000, 1, {25}, NULL, "air", "Metres from the camera where the fog begins."},
-    {"fog_end", PROP_NUMBER, S(fog_end), 0, 2000, 1, {0}, NULL, "air", "Metres from the camera where nothing else is left. 0: no fog."},
+    {"fog_end", PROP_NUMBER, S(fog_end), 0, 2000, 1, {0}, NULL, "air", "Metres from the camera where the fog is as thick as it gets. 0: no fog."},
 
     {"exposure", PROP_NUMBER, S(exposure), 0.05f, 20, 0.1f, {1}, NULL, "film", "Brightness of the whole picture."},
     {"bloom", PROP_NUMBER, S(bloom), 0, 2, 0.05f, {0.15}, NULL, "film", "How far bright light spreads."},

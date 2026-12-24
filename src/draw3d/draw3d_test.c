@@ -651,7 +651,9 @@ TEST(draw3d_gpu_fog_by_distance) {
     if (!on_gpu()) return;
     float worst = 0;
     for (int flat = 0; flat < 2; flat++) for (int d = 1; d <= 13; d += 2) {
+        const float thin = d % 4 == 1 ? 0 : 0.25f;  // how much shows through
         plain_look(&list);
+        list.look.fog_thin = thin, list.look.behind[0] = 0.9f;                    // this one is behind the ground and counts for nothing
         list.look.fog[0] = 0.1f, list.look.fog[1] = 0.2f, list.look.fog[2] = 0.4f, list.look.fog_from = 3, list.look.fog_to = 11;
         list.camera.distance = (float)d;
         if (flat) list.camera.angle = 0, list.camera.height = 5;
@@ -661,7 +663,7 @@ TEST(draw3d_gpu_fog_by_distance) {
             float from[3], way[3], light[3], want[3], px, py;
             camera3d_ray(&list.camera, (float)x + 0.5f, 256.5f, (float)W, (float)H, from, way);
             camera3d_pixel(&list.camera, from, 1, 1, &px, &py);
-            const float t = smooth(3, 11, flat ? (float)d : -from[1] / way[1]);       // a flat camera measures straight ahead
+            const float t = smooth(3, 11, flat ? (float)d : -from[1] / way[1]) * (1 - thin);     // a flat camera measures straight ahead
             light3d(0xFF4080FF, 1, light);
             for (int i = 0; i < 3; i++) light[i] += (list.look.fog[i] - light[i]) * t;
             screen_reference(light, 1, want);
@@ -673,6 +675,16 @@ TEST(draw3d_gpu_fog_by_distance) {
     list3d_clear(&list);                            // nothing there: the colour of the fog
     shoot(&list, 1, false);
     float want[3];
+    screen_reference(list.look.fog, 1, want);
+    CHECK(worst_channel(pixel(5, 5), want) <= 1.6f);                             // the last one was thick, as d was 13
+    float mixed[3];                                 // through thin fog: a part of what is behind it
+    list.look.fog_thin = 0.5f, list.look.behind[1] = 0.6f;
+    for (int i = 0; i < 3; i++) mixed[i] = (list.look.fog[i] + list.look.behind[i]) / 2;
+    shoot(&list, 1, false);
+    screen_reference(mixed, 1, want);
+    CHECK(worst_channel(pixel(5, 5), want) <= 1.6f);
+    list.look.fog_to = 0;                           // no fog: `fog` alone is what one sees where nothing is
+    shoot(&list, 1, false);
     screen_reference(list.look.fog, 1, want);
     CHECK(worst_channel(pixel(5, 5), want) <= 1.6f);
     close_all();

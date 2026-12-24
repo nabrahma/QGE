@@ -361,9 +361,9 @@ function me:hang_on(other, joint) end
 ---@field light_edge number The step from light to dark on a figure: 0 is soft, 1 is hard like a drawing.
 ---@field rim number The bright edge that lifts figures off the ground.
 ---@field background integer What one sees where nothing is.
----@field fog integer The colour of the fog. The last two digits say how thick it can get.
+---@field fog integer The colour of the fog. The last two digits say how thick it can get: with FF it hides everything at fog_end, with 80 half of it.
 ---@field fog_start number Metres from the camera where the fog begins.
----@field fog_end number Metres from the camera where nothing else is left. 0: no fog.
+---@field fog_end number Metres from the camera where the fog is as thick as it gets. 0: no fog.
 ---@field exposure number Brightness of the whole picture.
 ---@field bloom number How far bright light spreads.
 ---@field vignette number Darkens the corners. 0: off.

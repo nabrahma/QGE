@@ -258,6 +258,15 @@ TEST(room_picture_shows_the_world) {
     CHECK(ghost->sprite && near(ghost->gpu.part[0], 0.75f, 1e-6f) && near(ghost->gpu.part[2], 1, 1e-6f));     // the fourth picture of the sheet, from the name of its file
     CHECK(near(sqrtf(dot3(ghost->gpu.row[0], ghost->gpu.row[0])), 0.75f, 1e-5f));                             // half as wide as high
     CHECK(near(list.look.fog[0], 1, 1e-5f) && list.look.fog[1] == 0 && list.look.fog_to == 0);
+    float light[3];                                                 // blue fog, half as thick as it could be, before the red background
+    set(0, "fog", "#0000ff80"), set(0, "fog_end", "60");
+    show(art);
+    light3d(0xFFFF0000, 1, light);
+    CHECK(memcmp(list.look.fog, light, sizeof light) == 0 && near(list.look.behind[0], 1, 1e-5f) && list.look.behind[2] == 0 && near(list.look.fog_thin, 0.498f, 1e-3f) && list.look.fog_to == 60);
+    set(0, "fog", "#0000ff");
+    show(art);
+    CHECK(list.look.fog_thin == 0);
+    set(0, "fog_end", "0");
     CHECK(times("no model 'nothing' in assets/models") == 1 && times("no image 'nothing' in assets/images") == 1);
     for (int i = 0; i < 100; i++) show(art);
     CHECK_EQ(times("\n"), 2);                                       // said once and not in every picture

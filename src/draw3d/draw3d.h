@@ -63,6 +63,8 @@ typedef struct {
     float bloom;                    // 0 to 1: how much of the picture is its own glow; 0 = off, 0.05 is normal
     float exposure;                 // all light times this
     float vignette;                 // 0 to 1: how dark the corners get; 0 = off
+    float fog_thin;                 // 0 to 1: how much still shows through the thickest fog. 0 = nothing, as said above
+    float behind[3];                // what shows through thin fog where nothing is. Without fog_thin nobody sees it
 } Look3D;
 Look3D look3d_default(void);        // a warm afternoon; change what you need
 
