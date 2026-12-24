@@ -12,7 +12,7 @@ game.kinds = {
 }
 game.scene = "hall"                                        -- the first room is scenes/hall.scene. Its door knows the next one
 
-local LIES = 120                                           -- ticks from a fall to the next try. 60 ticks are a second
+local AGAIN = 120                                          -- ticks from a fall to the next try. 60 ticks are a second
 
 -- What has to outlive a room. All the rest belongs to the things in the room and goes with them.
 function game.new_state()
@@ -32,7 +32,7 @@ function game.on_tick(state, input)
   state.struck = state.struck or input:pressed("attack")
   state.dashed = state.dashed or input:pressed("dash")
   local hero = qge.find("Hero")
-  if hero.hp <= 0 and hero.time == LIES then
+  if hero.hp <= 0 and hero.time == AGAIN then
     state.falls = state.falls + 1
     qge.load_scene(state.room)                             -- the same room, from its beginning
   end
