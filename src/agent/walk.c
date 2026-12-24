@@ -1,12 +1,13 @@
 // A game, tick by tick, exactly as the window plays it: the same Session, the same rules, the same drawing after every tick.
 // Only the hands are different.
 #include "agent/inner.h"
+#include "draw3d/draw3d.h"
 #include "text/text.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-enum { ARENA_BYTES = 128 * 1024 * 1024, VIEW_W = 960, VIEW_H = 540, ART_EVERY = 10 };
+enum { ARENA_BYTES = 192 * 1024 * 1024, VIEW_W = 960, VIEW_H = 540, ART_EVERY = 10 };
 static Walk W;
 
 // ---- what the game says ----
@@ -80,6 +81,38 @@ static bool stopped(Walk *w) {
 }
 
 // ---- opening ----
+// The names in one folder. Less than 0: there are more than fit, and it is said. A folder that is not there has none.
+static int64_t names_in(const Path *folder, const char *shown, const char *ending, char *names, size_t cap) {
+    const int64_t bytes = plat_list_files(folder->text, ending, names, cap);
+    if (bytes >= 0) return bytes;
+    names[0] = 0;
+    if (!plat_is_folder(folder->text)) return 0;
+    mistake("%s: there are more %s files than QGE can list: their names together may have %u bytes. Move some of them away, or make the names shorter", shown, ending, (uint32_t)cap - 1);
+    return -1;
+}
+
+// The engine takes as many files as it has places for, and says nothing about the others. Whoever looks for them in vain has to know.
+static bool everything_fits(const Options *o) {
+    static const struct { const char *folder, *shown, *ending; uint32_t files, bytes; } LISTS[] = {
+        {"/scenes", "scenes", ".scene", SESSION_SCENES, SCRIPT_NAMES_BYTES - 1},
+        {"/.qge/cooked/models", "assets/models", ".blob", MODELS_3D, 32 * 1024 - 1},    // ART_NAMES in src/desk/art.c
+        {"/.qge/cooked/images", "assets/images", ".blob", IMAGES_3D, 32 * 1024 - 1},
+    };
+    static char names[256 * 1024];
+    const uint32_t before = mistakes();
+    for (size_t i = 0; i < sizeof LISTS / sizeof *LISTS; i++) {
+        const Path folder = path_join(o->folder, LISTS[i].folder, "");
+        const int64_t bytes = names_in(&folder, LISTS[i].shown, LISTS[i].ending, names, sizeof names);
+        const size_t ending = i ? strlen(LISTS[i].ending) : 0;                          // a scene is remembered with its ending
+        uint32_t files = 0;
+        for (const char *at = names, *end; (end = strchr(at, '\n')) != NULL; at = end + 1, files++)
+            if ((size_t)(end - at) - ending >= ASSET_NAME) mistake("%s/%.*s: this name is too long. %d letters are the most", LISTS[i].shown, (int)((size_t)(end - at) - ending), at, i ? ASSET_NAME - 1 : ASSET_NAME - 7);
+        if (files > LISTS[i].files || bytes > LISTS[i].bytes)
+            mistake("%s has %u files, with %u bytes of names, and the game does not see all of them: %u files and %u bytes are the most", LISTS[i].shown, files, (uint32_t)bytes, LISTS[i].files, LISTS[i].bytes);
+    }
+    return mistakes() == before;
+}
+
 void walk_close(Walk *w) {
     bot_close(w);
     text_init(&w->arena, "", 0);                           // refused, which makes it forget the font in the block that app_close gives back
@@ -96,6 +129,7 @@ Walk *walk_open(const Options *o, WalkFor purpose) {
     w->seed = o->seed;
     plat_log_into(on_log);
     if (!plat_init(PLAT_NULL, "QGE", VIEW_W, VIEW_H, true)) { mistake("%s", plat_error()); plat_log_into(NULL); return NULL; }
+    if (!everything_fits(o) && purpose != FOR_CHECK) { walk_close(w); return NULL; }
     w->loaded = app_open(&w->app, o->folder);
     if (!w->loaded && purpose != FOR_CHECK) {              // `check` says more about it
         say_game_error(app_error());
@@ -127,23 +161,30 @@ bool walk_graphics(Walk *w, bool draw) {
 }
 
 // ---- hands ----
-// A file is meant as seen from here, or from inside of the game, or from its folder tests.
-static char *read_input(Walk *w, const char *file, size_t *bytes) {
+static bool take_input(Walk *w, const Path *file, bool bot);
+
+// What --input and --bot say is meant as seen from here, or from inside of the game, or from its folder tests.
+static bool find_input(Walk *w, const char *file, bool bot) {
     const char *const places[] = {"", w->o->folder, w->o->folder}, *const between[] = {"", "/", "/tests/"};
     for (int i = 0; i < 3; i++) {
-        Path p = path_join(places[i], between[i], file);
-        int64_t size = p.text[0] ? plat_file_size(p.text) : -1;
-        if (size < 0) continue;
-        snprintf(w->name, sizeof w->name, "%s", p.text);
-        char *text = size < REPLAY_BYTES ? arena_push(&w->arena, (size_t)size + 1, 16) : NULL;
-        const int64_t n = text ? plat_read_file(p.text, text, (size_t)size) : -1;
-        if (n < 0) { mistake("%s: this file cannot be read, or it is too large", p.text); return NULL; }
-        text[n] = 0;
-        *bytes = (size_t)n;
-        return text;
+        const Path p = path_join(places[i], between[i], file);
+        if (!p.text[0] || plat_file_size(p.text) < 0) continue;
+        if (w->purpose == FOR_STATE || w->purpose == FOR_SHOT) say("played by %s", p.text);               // `play` says it in its last line
+        return take_input(w, &p, bot);
     }
     mistake("%s: there is no such file, neither here nor in %s", file, w->o->folder);
-    return NULL;
+    return false;
+}
+
+static char *read_input(Walk *w, const Path *file, size_t *bytes) {
+    const int64_t size = plat_file_size(file->text);
+    snprintf(w->name, sizeof w->name, "%s", file->text);
+    char *text = size >= 0 && size < REPLAY_BYTES ? arena_push(&w->arena, (size_t)size + 1, 16) : NULL;
+    const int64_t n = text ? plat_read_file(file->text, text, (size_t)size) : -1;
+    if (n < 0) { mistake("%s: this file cannot be read, or it is too large", file->text); return NULL; }
+    text[n] = 0;
+    *bytes = (size_t)n;
+    return text;
 }
 
 static bool fits_game(const Walk *w, const InputLine *l, char *why) {
@@ -184,12 +225,16 @@ static bool is_lua(const char *file) {
 }
 
 bool walk_hands(Walk *w, const char *input, const char *bot) {
-    if (input && !bot && is_lua(input)) bot = input, input = NULL;      // --input takes a bot too
-    w->hands = HANDS_NOBODY;
+    w->hands = HANDS_NOBODY;                               // nobody has no lines either, whoever played before
     w->name[0] = 0;
+    w->line_count = w->next_line = w->last = 0;
     if (!input && !bot) return true;
+    return find_input(w, input ? input : bot, bot || is_lua(input));    // --input takes a bot too
+}
+
+static bool take_input(Walk *w, const Path *file, bool bot) {
     size_t n = 0;
-    const char *text = read_input(w, input ? input : bot, &n);
+    const char *text = read_input(w, file, &n);
     if (!text) return false;
     if (bot) {
         w->hands = HANDS_BOT;
@@ -208,17 +253,17 @@ bool walk_hands(Walk *w, const char *input, const char *bot) {
     return read_script(w, text, n);
 }
 
-int64_t walk_tests(const Options *o, char *names, size_t cap) {
+int64_t walk_tests(const Options *o, char names[TEST_NAMES]) {
     const Path folder = path_join(o->folder, "/tests", "");
-    names[0] = 0;
-    if (plat_list_files(folder.text, ".play", names, cap) < 0) names[0] = 0;
-    const size_t scripts = strlen(names);
-    if (plat_list_files(folder.text, ".lua", names + scripts, cap - scripts) < 0) names[scripts] = 0;
-    return (int64_t)strlen(names);
+    const int64_t scripts = names_in(&folder, folder.text, ".play", names, TEST_NAMES);
+    if (scripts < 0) return -1;
+    const int64_t bots = names_in(&folder, folder.text, ".lua", names + scripts, TEST_NAMES - (size_t)scripts);
+    return bots < 0 ? -1 : scripts + bots;
 }
-bool walk_test(Walk *w, const char *name) {
-    const Path file = path_join("tests/", name, "");
-    return walk_hands(w, file.text, NULL);
+bool walk_test(Walk *w, const char *name) {                // this file and no other: one with the same name may lie where the command was called
+    const Path file = path_join(w->o->folder, "/tests/", name);
+    walk_hands(w, NULL, NULL);
+    return take_input(w, &file, is_lua(name));
 }
 
 bool walk_to(Walk *w, uint32_t tick) {
@@ -267,12 +312,22 @@ static bool visit(Walk *w) {
     return true;
 }
 
+// What survives_reload plays again: the input of every tick, and how each part of it began.
+static void keep_start(Walk *w, uint64_t seed, const void *save, size_t save_bytes) {
+    w->parts_full |= w->part_count == PARTS_KEPT;
+    if (!w->parts_full && w->kept == w->tick) w->parts[w->part_count++] = (WalkPart){seed, save, save_bytes, w->tick};
+}
+static void keep_frame(Walk *w) {
+    if (w->kept + 1 == w->tick && w->kept < FRAMES_KEPT && !w->parts_full) w->frames[w->kept++] = w->frame;             // without a gap
+}
+
 // A replay goes through sim's own reader, which compares the state with the recording every second. These rules are the game's, and the visitor sees each tick.
-static void replay_init(void *state, uint64_t seed) { Walk *w = state; w->app.rules.init(w->app.session, seed); }
+static void replay_init(void *state, uint64_t seed) { Walk *w = state; w->part_seed = seed; w->app.rules.init(w->app.session, seed); }
 static size_t replay_save(void *state, void *dst, size_t cap) { Walk *w = state; return w->app.rules.save(w->app.session, dst, cap); }
 static uint32_t replay_sections(void *state, SimSection out[SIM_MAX_SECTIONS]) { Walk *w = state; return w->app.rules.sections(w->app.session, out); }
 static bool replay_load(void *state, const void *src, size_t len) {
     Walk *w = state;
+    keep_start(w, w->part_seed, src, len);                 // it lies in the file, which stays
     return w->app.rules.load(w->app.session, src, len) && (w->tick > 0 || visit(w));
 }
 static bool replay_step(void *state, const InputFrame *in) {
@@ -280,6 +335,7 @@ static bool replay_step(void *state, const InputFrame *in) {
     if (w->enough || w->tick == w->last) { w->enough = true; return false; }
     w->tick++;
     w->frame = *in;
+    keep_frame(w);
     if (!w->app.rules.step(w->app.session, in)) return stopped(w);
     return visit(w);
 }
@@ -299,12 +355,13 @@ static bool run_replay(Walk *w) {
 
 bool walk_run(Walk *w) {
     App *a = &w->app;
-    w->tick = w->first_line = w->next_line = w->expected = w->missed = 0;
-    w->enough = w->finished = false;
+    w->tick = w->first_line = w->next_line = w->expected = w->missed = w->kept = w->part_count = 0;
+    w->enough = w->finished = w->parts_full = false;
     w->running = true;
     w->frame = (InputFrame){.cursor_x = CANVAS_W / 2 * 16, .cursor_y = CANVAS_H / 2 * 16};
     if (w->hands == HANDS_REPLAY) return run_replay(w);
     if (!session_start(a->session, w->seed)) return stopped(w);
+    keep_start(w, w->seed, NULL, 0);
     hand_start(&w->hand);
     if (w->writer.buf) replay_segment(&w->writer, &a->rules, w->seed);
     if (!take_lines(w, 0) || !visit(w)) return false;
@@ -312,7 +369,7 @@ bool walk_run(Walk *w) {
         if (!take_lines(w, w->tick + 1)) return false;
         w->frame = hand_frame(&w->hand, session_has_room(a->session) ? session_world(a->session) : NULL, w->tick + 1);
         w->tick++;
-        if (w->tick <= FRAMES_KEPT) w->frames[w->tick - 1] = w->frame;
+        keep_frame(w);
         if (!a->rules.step(a->session, &w->frame)) return stopped(w);
         if (w->writer.buf) replay_tick(&w->writer, &a->rules, &w->frame);
         if (!visit(w)) return false;
@@ -326,25 +383,43 @@ bool walk_run(Walk *w) {
 }
 
 // ---- saving, reloading, loading ----
-static Walk *reloading;
-static bool reload_again(void *state) { return session_load_scripts(state, reloading->app.scripts, reloading->app.script_count); }
+// A game that begins as a part of a recording did: these are the rules of its session, only the start is another one.
+typedef struct { SimRules rules; const WalkPart *part; const App *app; } Started;
+static void started_init(void *state, uint64_t seed) {
+    Started *s = state;
+    s->rules.init(s->rules.state, seed);
+    if (s->part->save) s->rules.load(s->rules.state, s->part->save, s->part->save_bytes);                 // it has worked once
+}
+static bool started_step(void *state, const InputFrame *in) { Started *s = state; return s->rules.step(s->rules.state, in); }
+static size_t started_save(void *state, void *dst, size_t cap) { Started *s = state; return s->rules.save(s->rules.state, dst, cap); }
+static bool started_load(void *state, const void *src, size_t len) { Started *s = state; return s->rules.load(s->rules.state, src, len); }
+static uint32_t started_sections(void *state, SimSection out[SIM_MAX_SECTIONS]) { Started *s = state; return s->rules.sections(s->rules.state, out); }
+static bool started_reload(void *state) { Started *s = state; return session_load_scripts(s->rules.state, s->app->scripts, s->app->script_count); }
+static SimRules started_rules(Started *s) {
+    return (SimRules){.state = s, .init = started_init, .step = started_step, .save = started_save, .load = started_load, .sections = started_sections};
+}
 
 bool survives_reload(Walk *w, char why[WHY_BYTES]) {
     why[0] = 0;
-    uint32_t ticks = w->tick < FRAMES_KEPT ? w->tick : FRAMES_KEPT;
     void *memory = plat_allocate(session_bytes());
     Session *second = memory ? session_create(memory, session_bytes(), w->seed, plat_log) : NULL;
     if (!second) { snprintf(why, WHY_BYTES, "not enough memory for a second game"); plat_free(memory); return false; }
     session_copy_scenes(second, w->app.session);
     session_set_clips(second, w->app.clips, w->app.clips_bytes);
     w->quiet = true;                                       // it was all said before
-    reloading = w;
-    SimRules rules = session_rules(second);
-    const HiddenStateTest test = {.straight = &w->app.rules, .reloaded = &rules, .reload = reload_again, .buffer = w->scratch, .buffer_bytes = SCRATCH_BYTES};
-    bool ok = reload_again(second) && reload_again(w->app.session) && script_hidden_state(&test, w->seed, w->frames, ticks, ticks < 300 ? 10 : 60, why, WHY_BYTES);
-    if (!ok && *session_error(second)) {                   // the second game stopped. What stopped it says more than that it did
-        if (w->tick == 0) snprintf(why, WHY_BYTES, "a second game does not start: %s", session_error(second));
-        else snprintf(why, WHY_BYTES, "it stops with %.*s", (int)strcspn(session_error(second), "\n"), session_error(second));
+    bool ok = true;
+    for (uint32_t i = 0; i < w->part_count && ok; i++) {
+        const uint32_t first = w->parts[i].first, end = i + 1 < w->part_count ? w->parts[i + 1].first : w->kept;
+        Started a = {w->app.rules, &w->parts[i], &w->app}, b = {session_rules(second), &w->parts[i], &w->app};
+        const SimRules straight = started_rules(&a), reloaded = started_rules(&b);
+        const HiddenStateTest test = {.straight = &straight, .reloaded = &reloaded, .reload = started_reload, .buffer = w->scratch, .buffer_bytes = SCRATCH_BYTES};
+        ok = started_reload(&b) && started_reload(&a) && script_hidden_state(&test, w->parts[i].seed, w->frames + first, end - first, end - first < 300 ? 10 : 60, why, WHY_BYTES);
+        if (!ok && *session_error(second)) {               // the second game stopped. What stopped it says more than that it did
+            if (w->tick == 0) snprintf(why, WHY_BYTES, "a second game does not start: %s", session_error(second));
+            else snprintf(why, WHY_BYTES, "it stops with %.*s", (int)strcspn(session_error(second), "\n"), session_error(second));
+        }
+        const size_t used = strlen(why);
+        if (!ok && first) snprintf(why + used, WHY_BYTES - used, ". These ticks count from tick %u of the recording", first);
     }
     session_destroy(second);
     plat_free(memory);

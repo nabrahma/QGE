@@ -133,9 +133,9 @@ static void name_add(NameList *l, const char *name) {
 }
 
 static uint32_t check_tests(Walk *w) {
-    char names[16 * 1024];
+    static char names[TEST_NAMES];
     uint32_t count = 0;
-    if (walk_tests(w->o, names, sizeof names) <= 0) return 0;
+    if (walk_tests(w->o, names) <= 0) return 0;
     size_t start = w->arena.pos;
     for (char *at = names, *end; (end = strchr(at, '\n')) != NULL; at = end + 1, count++) {
         *end = 0;
