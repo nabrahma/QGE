@@ -1,6 +1,6 @@
 # 014: Sounds, music and places on the screen
 
-**Owner:** engine-programmer, who built 005. **Module:** M9, M15, `src/desk`, `src/platform`, `src/draw3d`, `src/script`. **State:** ordered. **Needs:** the repairs after the review of 005. **For:** 010 and 011, which cannot be finished without it.
+**Owner:** engine-programmer, who built 005. **Module:** M9, M15, `src/desk`, `src/platform`, `src/draw3d`, `src/script`. **State:** being built since 2026-12-24. **Needs:** the repairs after the review of 005. **For:** 010 and 011, which cannot be finished without it.
 
 ## Goal
 A maker puts `fight.wav` into the project and the game plays it, fades from calm music to fight music, strikes with a sound that is a little different each time, and draws a bar over the head of an enemy.

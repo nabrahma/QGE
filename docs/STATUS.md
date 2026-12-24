@@ -6,27 +6,28 @@
 
 | Order | Who | Where | State |
 |---|---|---|---|
-| [005 world in Lua](work/005-world-in-lua.md) | engine-programmer | worktree `agent-aa564ecaa70adbaae` | built and in `main`: kinds, `me`, rooms, actions, gamepads, the picture of a room. [Reviewed](work/005-review.md): 12 faults, the builder repairs them and then goes on with [014 sounds, music, places on the screen](work/014-sound-and-screen.md) |
-| [007 Scene screen](work/007-scene-screen.md) | tools-programmer | a new worktree, see `git worktree list` | started 2026-12-24 |
-| [009 commands for agents](work/009-agent-commands.md) | engine-programmer | worktree `agent-abd2d4501aaac34c7` | in `main`: all commands but `export`, rooms, `./check agent`, repairs after making a game by the guide alone. Left: `shot` of a room, documents, report |
+| [014 sounds, music, places on the screen](work/014-sound-and-screen.md) | engine-programmer | worktree `agent-aa564ecaa70adbaae` | started 2026-12-24, first with the black window at the start. The same builder made 005 and repaired its [12 faults](work/005-review.md), all merged |
+| [007 Scene screen](work/007-scene-screen.md) | tools-programmer | worktree `agent-a1ee60a87d6633db7` | step 1 merged: rooms play in the editor, with the timeline. Now step 2, scenes as tabs. Agreed: the text of a scene is the truth, the world a view of it (changes decision 7); `session_start_in`, `script_kinds`, `room_box`, `room_art_name` are added; step 4 starts `qge cook` when a file in `assets/` changes, and calls `agent_note_program` for new and opened projects |
+| [015 room template](work/015-room-template.md) | gameplay-programmer | a new worktree, see `git worktree list` | started 2026-12-24 |
+| [009 commands for agents](work/009-agent-commands.md) | built by an engine-programmer, worktree `agent-abd2d4501aaac34c7` | merged | a `reviewer` looks at it |
 
 Worktrees are in `.claude/worktrees/`, the technical director's own is `agent-a79394d0990ed5ac5`. GitHub has only `main`; builders do not push, they send one line per green step and the technical director merges.
 
 ## Next
 
-1. **Look at the newest run on GitHub first.** Windows is green since d6ccc49; on Linux `full` passes and `selftest` ran out of time, repaired by quick rounds in its copies (0b16df7). When a run is green, the director's folder follows (`git -C <folder> merge --ff-only origin/main`).
-2. When 009 reports: `reviewer`, then its real test: a fresh agent gets only a folder made by `qge new` and a wish for a small game; count the calls that failed.
+1. **Look at the newest run on GitHub first.** Windows is green since d6ccc49; on Linux `full` passes and `selftest` ran out of time, repaired by quick rounds in its copies (0b16df7). In run 51497961508 `full` failed on memory that was read before it was reserved; repaired, and `_sanitizers` on Windows sees that kind now too. When a run is green, the director's folder follows (`git -C <folder> merge --ff-only origin/main`).
+2. When the review of 009 is repaired and 015 is merged: the real test of 009. Fresh agents get only a folder made by `qge new` and a wish for a small game, one for a desk and one for a room; count the calls that failed.
 3. After 014 and 009: the sample game [010 Ember Hall](work/010-ember-hall.md) with [011 its look](work/011-ember-hall-look.md). After 007: [013 papers of your own](work/013-papers.md), then [008 Document screen](work/008-document-screen.md). Then [012 export](work/012-export.md) (written).
 4. Small: the editor's tests open the editor about 50 times, 1 to 2 s each. Make opening cheaper before `fast` reaches its limit of 10 s again. `fast` measures 7.6 to 8.2 s on a quiet PC on mains power; while builders compile it takes longer, that is no fault.
 
 ## Done in v0.2
 
 - **rooms in Lua** (order 005, merged, in review): a hero, imps and arrows in forty lines, played with mouse, keys or gamepad, undone, saved and replayed. `tests/room`; draw it with `build/shots tests/room <folder>`.
-- **commands for agents** (order 009, merged but for its end): `qge new, check, play, shot, state, api, help`.
+- **commands for agents** (order 009, merged, in review): `qge new, check, play, shot, state, api, help`.
 - **editor** (order 001, merged): projects, files, code with help and undo, play with a timeline one can drag back, messages, earlier versions of every file. A robot looks for lost texts. `qge.exe` with a double click, or `edit.cmd`.
 - **one file, import** (order 004, merged): `qge.exe` is 13 MB with everything inside, no installer. `qge cook` imports `.glb`, `.png`, `.jpg`, sheets, `.wav`, `.ogg`.
 - **world** (order 003, merged): things, scene files, movement, touches, questions, ways, camera, saves. 200 enemies in 0.43 ms per tick. Equal in four builds on Linux.
-- **draw3d** (order 002, merged): models, sprites, sun and shadow, lamps, fog, sparks, bloom, poses, picking. 100 figures with 32 lamps at 1920x1080: 3.3 ms on the RTX 3060, 7.6 ms on the Radeon. `docs/images/room.png`. Green on Linux.
+- **draw3d** (order 002, merged; since 2026-12-24 floors no longer shade themselves in rings): models, sprites, sun and shadow, lamps, fog, sparks, bloom, poses, picking. 100 figures with 32 lamps at 1920x1080: 3.3 ms on the RTX 3060, 7.6 ms on the Radeon. `docs/images/room.png`. Green on Linux.
 - Fonts: several at once, with a code font and icons. `src/ui`: widgets, menus, a code field with undo and completion, tested by a robot.
 - `platform`: keys, letters, clipboard, folders, dialogs, child processes. `base`: our own text files.
 
