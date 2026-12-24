@@ -12,7 +12,7 @@ static const char *in_project(const char *folder, const char *name, const char *
     static char path[4][400];
     static int next;
     next = (next + 1) % 4;
-    snprintf(path[next], sizeof path[next], "%s%s%s%s", project, folder, name, ending);
+    snprintf(path[next], sizeof path[next], "%s%.80s%.80s%.8s", project, folder, name, ending);
     return path[next];
 }
 static const char *cooked(const char *name) { return in_project(".qge/cooked/sounds/", name, ".blob"); }
