@@ -10,5 +10,9 @@ Buttons, fields, lists, menus and the code field, drawn with `draw2d`. Immediate
 - Ctrl and Alt together are AltGr and write letters. They are no shortcut.
 - `doc_edit` is the only place that changes a text, so undo cannot miss anything.
 - Icons: a box of 16, then 8, then the word. Radius 4 for fields, rows and buttons, 8 for panels and dialogs. Text on panels is `UI_TEXT`, `UI_DIM` or `UI_FAINT`; `UI_OFF` only for what cannot be used.
+- **Dragging between lists:** `ui_drag(kind, ...)` where it starts, `ui_drop` where it may end, `ui_dragging(kind)` for a place that wants to show something on the way. Esc ends a drag. A row says `clicked` when the button goes down and `let_go` when it comes up again without a drag: take the second one where a row can also be dragged.
+- `ui_show_as` says how the next widgets show their value: given, quiet or mixed. A mixed number shows "mixed", one of three numbers a dash, and typing the same number again still counts as a change.
+- `steady` of `ui_number` and the colours is true while the mouse still holds the value. Change the thing at once, make the step of undo when it is false.
+- Choosing from many: `ui_pick` is the button, `ui_pick_list` the list with a search, and it says which pictures are seen so that somebody else can draw them.
 - A button that has to look different gets a `UiLook` and no function of its own. A path uses `ui_text_end` and `ui_field_path`: its end says more than its start.
 - The tip for arguments goes below the line when the line above has a mark.
