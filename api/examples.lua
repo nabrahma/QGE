@@ -41,7 +41,12 @@ function examples.random(state)
 end
 
 function examples.play(state)
-  if state.wait == 0 then qge.play "ring" end
+  if state.wait == 0 then qge.play("ring", { volume = 0.5, vary = 0.2 }) end   -- a little different each time
+end
+
+function examples.music(state)
+  if state.wait == 5 then qge.music("ring", { fade = 60, volume = 0.4 }) end   -- over and over, until the next qge.music
+  if state.wait == 60 then qge.music(nil, { fade = 90 }) end
 end
 
 function examples.log(state)
@@ -175,6 +180,17 @@ end
 
 function examples.sparks(me)
   qge.sparks { at = me, turn = me.turn, width = 90, count = 20, color = 0xFF6040FF }
+end
+
+-- A bar over the head of every imp. Called from on_draw.
+function examples.to_screen()
+  for _, imp in ipairs(qge.things("imp")) do
+    local x, y, seen = qge.to_screen(imp, 1.2)
+    if seen then
+      qge.draw_rect(x - 30, y, 60, 6, 0x201818C0)
+      qge.draw_rect(x - 30, y, 60 * imp.hp // 25, 6, 0xD04030FF)
+    end
+  end
 end
 
 function examples.sin(me, state)

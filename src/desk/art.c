@@ -13,7 +13,8 @@ struct RoomArt {
     void      (*log)(const char *text);
     char        folder[ART_PATH];                                   // ends with '/'
     uint32_t    count;
-    ArtFile     files[ART_FILES];                                   // file n of the watcher is entry n
+    ArtFile     files[ART_FILES];                                   // entry n is file n of the watcher, or n + 1 when it has a project
+    bool        has_project;                                        // file 0 of the watcher is project.qge
     uint16_t    slots[ART_SLOTS];                                   // entry + 1 by name, 0 = empty
     uint32_t    said[ART_SAID], said_count;
     Arena       watch_arena;                                        // the paths, and room for the file that is being read
@@ -76,12 +77,16 @@ static ArtFile *add_name(RoomArt *art, const char *name, size_t bytes, bool imag
     return f;
 }
 
-void art_missing(RoomArt *art, const char *what, const char *name, const char *model) {
+static bool first_time(RoomArt *art, const char *what, const char *name, const char *model) {        // that this is said
     const uint32_t key = (hash_name(name) * 31 + hash_name(what)) * 31 + hash_name(model);
     for (uint32_t i = 0; i < art->said_count; i++)
-        if (art->said[i] == key) return;
-    if (art->said_count == ART_SAID) return;
+        if (art->said[i] == key) return false;
+    if (art->said_count == ART_SAID) return false;
     art->said[art->said_count++] = key;
+    return true;
+}
+void art_missing(RoomArt *art, const char *what, const char *name, const char *model) {
+    if (!first_time(art, what, name, model)) return;
     if (model[0]) SAY(art, "qge: the model '", model, "' has no ", what, " '", name, "'");
     else SAY(art, "qge: there is no ", what, " '", name, "' in assets/", what, "s, or it was not cooked yet. A pink box stands there");
 }
@@ -105,6 +110,26 @@ static bool take(RoomArt *art, uint32_t index, const void *blob, size_t bytes) {
     }
     if (!ok) SAY(art, "qge: ", FOLDERS[f->image], "/", f->name, " cannot be used: ", why);
     return ok;
+}
+
+// `images = square` in project.qge is for pixel art. Everything else there belongs to the editor.
+static void read_project(RoomArt *art, const char *text, size_t bytes) {
+    bool square = false;
+    const char *const end = text + bytes;
+    for (TextLine line = {0}; text_line(&text, end, &line);) {
+        if (!line.key || !text_is(line.key, line.key_bytes, "images")) continue;
+        square = text_is(line.value, line.value_bytes, "square");
+        if (!square && !text_is(line.value, line.value_bytes, "smooth")) SAY(art, "qge: project.qge: images is square or smooth, and nothing else");
+    }
+    draw3d_square(square);
+}
+static bool project_of(const char *folder, char path[ART_PATH]) {     // the project.qge that belongs to <project>/.qge/cooked/
+    static const char COOKED[] = ".qge/cooked/", NAME[] = "project.qge";
+    const size_t length = strlen(folder), cooked = sizeof COOKED - 1;
+    if (length < cooked || strcmp(folder + length - cooked, COOKED) != 0 || (length > cooked && folder[length - cooked - 1] != '/')) return false;
+    memcpy(path, folder, length - cooked);
+    memcpy(path + length - cooked, NAME, sizeof NAME);               // shorter than what it takes the place of
+    return true;
 }
 
 // Cuts the next name out of a list, without its ending. False: that was the last one.
@@ -135,7 +160,7 @@ static size_t largest_file(const char *folder, char names[ART_NAMES]) {
 }
 
 // The watcher takes twice the size of the first file that is larger than its buffer, so there is room for the largest one
-// after a smaller one, and for paths. A file that comes later and is larger than all this is not seen before the next start.
+// after a smaller one, and for paths. For a file that comes later and is larger than all this there is no room, and the log says so.
 static size_t watch_bytes(size_t largest) { return 4 * (largest > SMALLEST_BUFFER / 2 ? largest : SMALLEST_BUFFER / 2) + 1024 * 1024; }
 size_t room_art_bytes(const char *cooked_folder) {
     static char names[ART_NAMES];
@@ -155,11 +180,17 @@ RoomArt *room_art_open(Arena *a, const char *cooked_folder, void (*log)(const ch
     void *watching = arena_push(a, watch_bytes(largest), 16);
     if (!watching) return NULL;
     art->watch_arena = arena_make(watching, watch_bytes(largest));
-    art->watcher = watcher_create(&art->watch_arena, ART_FILES);
+    art->watcher = watcher_create(&art->watch_arena, ART_FILES + 1);
     const size_t before = a->pos;
     char path[ART_PATH];
     void *buffer = arena_push(a, largest + 1, BLOB_ALIGN);
     if (!art->watcher || !buffer) return NULL;
+    draw3d_square(false);
+    if (project_of(art->folder, path)) {
+        const int64_t size = plat_read_file(path, art->names, sizeof art->names);
+        art->has_project = watcher_add_loaded(art->watcher, path, size >= 0 ? art->names : NULL, size >= 0 ? (size_t)size : 0) == 0;
+        if (size > 0) read_project(art, art->names, (size_t)size);
+    }
     for (int image = 0; image < 2; image++) {
         if (!path_of(art->folder, image, "", "", path)) return NULL;
         const int64_t listed = plat_list_files(path, ENDING, art->names, sizeof art->names);
@@ -184,8 +215,14 @@ bool room_art_update(RoomArt *art) {
     bool new_art = false;
     if (watcher_poll(art->watcher, now, &changed, 1)) {
         size_t bytes;
-        const void *blob = watcher_content(art->watcher, &bytes);
-        new_art = take(art, (uint32_t)changed, blob, bytes);
+        const void *content = watcher_content(art->watcher, &bytes);
+        if (art->has_project && changed == 0) read_project(art, content, bytes);
+        else new_art = take(art, (uint32_t)(changed - art->has_project), content, bytes);
+    }
+    const int32_t refused = watcher_refused(art->watcher);
+    if (refused >= art->has_project) {
+        const ArtFile *f = &art->files[refused - art->has_project];
+        if (first_time(art, "room", f->name, FOLDERS[f->image])) SAY(art, "qge: there is no room for the new ", FOLDERS[f->image], "/", f->name, " while the game runs. Start it again");
     }
     if (art->list_request >= 0) {
         const FileState state = plat_file_poll(art->list_request).state;

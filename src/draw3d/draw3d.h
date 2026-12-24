@@ -63,6 +63,8 @@ typedef struct {
     float bloom;                    // 0 to 1: how much of the picture is its own glow; 0 = off, 0.05 is normal
     float exposure;                 // all light times this
     float vignette;                 // 0 to 1: how dark the corners get; 0 = off
+    float fog_thin;                 // 0 to 1: how much still shows through the thickest fog. 0 = nothing, as said above
+    float behind[3];                // what shows through thin fog where nothing is. Without fog_thin nobody sees it
 } Look3D;
 Look3D look3d_default(void);        // a warm afternoon; change what you need
 
@@ -97,6 +99,7 @@ Handle draw3d_model(const void *blob, size_t bytes);
 bool   draw3d_model_replace(Handle model, const void *blob, size_t bytes);       // false: the old one stays
 Handle draw3d_image(const uint8_t *rgba, uint32_t w, uint32_t h, uint32_t flags);        // sRGB, not premultiplied, as in ImageBlob
 bool   draw3d_image_replace(Handle image, const uint8_t *rgba, uint32_t w, uint32_t h, uint32_t flags);
+void   draw3d_square(bool on);      // as if every image had IMAGE_NEAREST, also those of models. Off after draw3d_init and draw3d_forget
 void   draw3d_forget(void);         // all loaded models and images, when another project is opened. The shapes stay
 
 typedef struct {

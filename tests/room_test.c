@@ -214,6 +214,47 @@ TEST(room_art_loads_and_reloads) {
     const uint64_t since = plat_now_ns();
     while (!times("models/hero cannot be used") && plat_now_ns() - since < 5000000000u) room_art_update(art), plat_sleep_ns(2000000);
     CHECK(times("models/hero cannot be used") == 1 && hero->handle == was && draw3d_model_info(was, &after));
+
+    // One that is larger than the memory for changes is not taken, and that is said once. The others still come.
+    const size_t large = 20 * 1024 * 1024;
+    void *zeros = calloc(1, large);
+    CHECK(plat_write_file(FOLDER "art/images/ghost.blob", zeros, large));
+    free(zeros);
+    const uint64_t then = plat_now_ns();
+    while (!times("no room for the new images/ghost while the game runs") && plat_now_ns() - then < 5000000000u) room_art_update(art), plat_sleep_ns(2000000);
+    cook_model(FOLDER "art/models/hero.blob", figure(&IMP_OUTFIT));
+    const uint64_t last = plat_now_ns();
+    for (after.joints = 0; after.joints == 0 && plat_now_ns() - last < 5000000000u; plat_sleep_ns(2000000)) room_art_update(art), draw3d_model_info(was, &after);
+    CHECK(times("no room for the new images/ghost while the game runs") == 1 && after.joints == FIGURE_JOINTS && ghost->h == 64);
+    close_art();
+}
+
+// `images = square` in project.qge, at the start and when the file changes. Only the folder of a project has such a file.
+static bool square_after(RoomArt *art, const char *text) {
+    CHECK(plat_write_file(FOLDER "pixels/project.qge", text, strlen(text)));
+    const bool was = image_nearest(0);
+    const uint64_t start = plat_now_ns();
+    while (image_nearest(0) == was && plat_now_ns() - start < 1500000000u) room_art_update(art), plat_sleep_ns(2000000);
+    return image_nearest(0);
+}
+TEST(room_images_of_a_project_are_square_or_smooth) {
+    static const char COOKED[] = FOLDER "pixels/.qge/cooked/", SQUARE[] = "# A QGE project.\nname = Pixels\nimages = square\n";
+    cook_figures(COOKED);
+    CHECK(plat_write_file(FOLDER "pixels/project.qge", SQUARE, strlen(SQUARE)));
+    RoomArt *art = open_art(COOKED);
+    CHECK(image_nearest(0) && !image_nearest(-1) && art_find(art, "hero", false)->handle && art_find(art, "ghost", true)->handle);
+    CHECK(!square_after(art, "name = Pixels\nimages = smooth\n"));
+    CHECK(square_after(art, "images = square\nname = Pixels\n"));
+    CHECK(!said[0] && !square_after(art, "name = Pixels\nimages = sqare\n"));
+    CHECK(times("project.qge: images is square or smooth") == 1);
+    CHECK(square_after(art, SQUARE) && !square_after(art, "name = Pixels\n"));                  // smooth is the rule
+    cook_image(FOLDER "pixels/.qge/cooked/images/ghost.blob", 32, 64, 1, 2);                    // and the images still come
+    const uint64_t start = plat_now_ns();
+    while (art_find(art, "ghost", true)->h != 64 && plat_now_ns() - start < 5000000000u) room_art_update(art), plat_sleep_ns(2000000);
+    CHECK(art_find(art, "ghost", true)->h == 64 && square_after(art, SQUARE));
+    close_art();
+    open_art(FOLDER "art/");
+    CHECK(!image_nearest(0));
     close_art();
 }
 
@@ -246,6 +287,15 @@ TEST(room_picture_shows_the_world) {
     CHECK(ghost->sprite && near(ghost->gpu.part[0], 0.75f, 1e-6f) && near(ghost->gpu.part[2], 1, 1e-6f));     // the fourth picture of the sheet, from the name of its file
     CHECK(near(sqrtf(dot3(ghost->gpu.row[0], ghost->gpu.row[0])), 0.75f, 1e-5f));                             // half as wide as high
     CHECK(near(list.look.fog[0], 1, 1e-5f) && list.look.fog[1] == 0 && list.look.fog_to == 0);
+    float light[3];                                                 // blue fog, half as thick as it could be, before the red background
+    set(0, "fog", "#0000ff80"), set(0, "fog_end", "60");
+    show(art);
+    light3d(0xFFFF0000, 1, light);
+    CHECK(memcmp(list.look.fog, light, sizeof light) == 0 && near(list.look.behind[0], 1, 1e-5f) && list.look.behind[2] == 0 && near(list.look.fog_thin, 0.498f, 1e-3f) && list.look.fog_to == 60);
+    set(0, "fog", "#0000ff");
+    show(art);
+    CHECK(list.look.fog_thin == 0);
+    set(0, "fog_end", "0");
     CHECK(times("no model 'nothing' in assets/models") == 1 && times("no image 'nothing' in assets/images") == 1);
     for (int i = 0; i < 100; i++) show(art);
     CHECK_EQ(times("\n"), 2);                                       // said once and not in every picture
@@ -431,6 +481,73 @@ TEST(room_camera_agrees_with_aiming) {
     CHECK(worst < 0.1f);
 }
 
+// Drawn between two ticks, at every shape of window: a bar over a head is where the picture has the head, and not where it was at the
+// last tick. The room is as restless as it gets: everybody runs, the camera follows softly, turns and shakes.
+TEST(room_to_screen_sticks_to_what_is_drawn) {
+    static const char SCENE[] = "qge scene 1\n[scene]\ncamera_follow = hero\ncamera_soft = 0.2\ncamera_distance = 14\n"
+        "[thing]\nid = 1\nkind = hero\nat = 0 0 0\n[thing]\nid = 2\nkind = imp\nat = 3 0 -2\n[thing]\nid = 3\nkind = imp\nat = -4 0.5 2\n"
+        "[thing]\nid = 4\nmodel = box\nparent = 2\nat = 0.5 1 0\n[thing]\nid = 5\nmodel = box\nat = 1 0 -5\n";
+    static const char SCRIPT[] = "local hero, imp = { model = 'box' }, { model = 'cone' }\n"
+        "function hero.on_tick(me, state) state.n = state.n + 1 me.x = 6 * qge.sin(state.n * 3) me.z = me.z - 0.05 qge.room().camera_turn = state.n qge.shake(0.2, 9) end\n"
+        "function imp.on_tick(me, state) me.x, me.y, me.turn = me.x + 0.12, 1 + qge.sin(state.n * 9), state.n * 5 end\n"
+        "local g = { scene = 'one', kinds = { hero = hero, imp = imp } }\n"
+        "function g.new_state() return { n = 0 } end\n"
+        "local function dot(size, x, y, seen) qge.draw_rect(x, y, size, seen and 2 or 1, 0xFF0000FF) end\n"
+        "function g.on_draw(state)\n"
+        "  for _, t in ipairs(qge.things()) do dot(t.id, qge.to_screen(t, 1.25)) end\n"
+        "  local t = qge.things('imp')[1]\n"
+        "  dot(10, qge.to_screen(t.x, t.y + 1.25, t.z)) dot(11, qge.to_screen(1, 0, -5)) dot(12, qge.to_screen(900, 0, -900))\n"
+        "end\nreturn g\n";
+    static const int WINDOWS[][2] = {{1920, 1080}, {1280, 720}, {3840, 2160}, {1280, 800}, {3440, 1440}, {700, 900}};
+    static const float ALPHAS[] = {0.5f, 0, 0.1f, 0.9f, 1};
+    open_art(NULL);                                                // there are the built-in shapes
+    static DrawList desk, lens;
+    void *own = malloc(session_bytes());
+    Session *s = session_create(own, session_bytes(), 1, hear);
+    CHECK(s && draw_list_init(&desk, &memory, 4096, 64, 64) && draw_list_init(&lens, &memory, 4096, 64, 64));
+    CHECK(session_set_scene(s, "one", SCENE, strlen(SCENE)) && session_load_scripts(s, &(ScriptFile){"main.lua", SCRIPT, strlen(SCRIPT)}, 1) && session_start(s, 1));
+    SimRules rules = session_rules(s);
+    const InputFrame in = {0};
+    float worst = 0, trembles = 0;
+    int compared = 0, hidden = 0, behind = 0;
+    for (int tick = 0; tick < 240; tick++) {
+        CHECK(rules.step(s, &in));
+        const int w = WINDOWS[tick % 6][0], h = WINDOWS[tick % 6][1];
+        const float alpha = ALPHAS[tick % 5];
+        const PlatView view = plat_view(w, h);
+        session_draw(s, alpha, view, w, h, 0, 0, &desk, &lens);
+        session_draw_room(s, alpha, &list, NULL, (uint32_t)w, (uint32_t)h);
+        if (*session_error(s)) { printf("  %s\n", session_error(s)); break; }
+        CHECK_EQ(s->command_count, 8);
+        for (uint32_t i = 0; i < s->command_count; i++) {
+            const DrawCommand *c = &s->commands[i];
+            const Item3D *of = item(c->w == 10 ? 2 : c->w == 11 ? 5 : (uint32_t)c->w);
+            if (!of) { CHECK(c->w > 11); continue; }
+            float x, y;
+            if (!camera3d_pixel(&list.camera, (const float[3]){of->gpu.row[0][3], of->gpu.row[1][3] + (c->w == 11 ? 0 : 1.25f), of->gpu.row[2][3]}, (float)w, (float)h, &x, &y)) {
+                CHECK(c->x == -100000 && c->y == -100000 && c->h == 1);
+                behind++;
+                continue;
+            }
+            if (fabsf(x) > 9e4f * view.scale || fabsf(y) > 9e4f * view.scale) { CHECK(c->h == 1); continue; }        // so far out, 100000 is the end
+            const float off = max3f(fabsf(x - (view.x + (float)c->x * view.scale)), fabsf(y - (view.y + (float)c->y * view.scale)));     // pixels of this window
+            if (c->w == 10) trembles = alpha < 1 && c->h == 2 ? max3f(trembles, off) : trembles;
+            else worst = max3f(worst, off), compared++;
+            if (c->w == 10) continue;
+            CHECK(off <= 0.5f * view.scale + 0.01f);               // rounded to a whole unit of the canvas, and nothing else
+            if (x > 1 && y > 1 && x < (float)w - 1 && y < (float)h - 1) CHECK_EQ(c->h, 2);
+            if (x < -1 || y < -1 || x > (float)w + 1 || y > (float)h + 1) CHECK_EQ(c->h, 1), hidden++;
+        }
+        const DrawCommand *far = &s->commands[7];                  // 900 metres away: in front of the camera or behind it, but never to be seen
+        CHECK(far->w == 12 && far->h == 1 && far->x >= -100000 && far->x <= 100000 && far->y >= -100000 && far->y <= 100000);
+    }
+    printf("  %d places are at most %.2f pixels off; with the numbers of the last tick it would be %.1f. %d were outside, %d behind the camera\n", compared, (double)worst, (double)trembles, hidden, behind);
+    CHECK(compared > 1000 && behind > 50 && trembles > 5 && hidden > 50);
+    session_destroy(s);
+    free(own);
+    close_art();
+}
+
 // ---- sparks ----
 TEST(room_sparks_repeat) {
     open_art(NULL);
@@ -557,7 +674,7 @@ TEST(room_game_with_figures) {
 
     // Without a person in front of it, a game only reads: no file, and every clip lasts half a second.
     if (!open_game()) printf("  %s\n", app_error());
-    CHECK(app_open_graphics(&app, GPU_NULL, NULL, false) && app.art && app.room);
+    CHECK(app_open_graphics(&app, GPU_NULL, NULL) && app.art && app.room);
     app_update(&app, &NO_KEYS);
     CHECK_EQ(clips_file(text, sizeof text), 0);
     session_start(app.session, 1);
@@ -583,7 +700,7 @@ TEST(room_game_with_figures) {
     // Played in a window it writes the file once, and from then on the lengths are part of the game.
     CHECK(open_game());
     app.writes_clips = true;
-    CHECK(app_open_graphics(&app, GPU_NULL, NULL, false));
+    CHECK(app_open_graphics(&app, GPU_NULL, NULL));
     const size_t bytes = clips_file(text, sizeof text);
     CHECK(bytes && strstr(text, "[hero]\nidle = 2\nswing = 0.5\nwalk = 0.7\n\n[imp]\nidle = 2\n"));
     CHECK(clips_find(&app.session->clips, "hero", "walk") == 0.7f);

@@ -11,7 +11,7 @@ struct View {                                       // GpuView in src/draw3d/dra
     float4 forward, right, up;
     float4 sun_way;                                 // towards the sun; w: metres per texel of the shadow map, 0 = no shadow
     float4 sun;                                     // w: how wide the end of light is, see `lit`
-    float4 sky, ground;                             // sky.w: rim
+    float4 sky, ground;                             // w: rim; how thick the fog gets, 0 to 1
     float4 fog;                                     // w: 1 / the metres it takes to become full, 0 = no fog
     float4 more;                                    // where fog begins, number of lamps, 1 / size of the shadow map, its size
     Lamp   lamps[32];
@@ -36,6 +36,14 @@ static const uint FIGURE = 1, UNLIT = 2, LYING = 8;     // Item.flags, as in dra
 float3 unit(float3 v) {
     float n = dot(v, v);
     return n > 1e-30 ? v / sqrt(n) : float3(0, 1, 0);
+}
+
+// Pixel art: where a texel is larger than a pixel it is a square of one colour, and only the last pixel before the next one is mixed.
+// Taking whole texels alone would make them of unequal width, and they would crawl when the camera moves. The gradients have to be
+// those of the uv from before: when texels are smaller than pixels, the smaller levels of the image count as always.
+float2 squared(float2 uv, float2 size) {
+    float2 t = uv * size, seam = floor(t + 0.5);
+    return (seam + clamp((t - seam) / max(fwidth(t), 1e-6), -0.5, 0.5)) / size;
 }
 
 float4 to_clip(uint view, float3 p) {
@@ -63,7 +71,7 @@ float fog_at(uint view, float3 p) {
     float3 d = p - views[view].eye.xyz;
     float away = views[view].eye.w > 0 ? dot(d, views[view].forward.xyz) : length(d);
     float t = saturate((away - views[view].more.x) * views[view].fog.w);
-    return t * t * (3 - 2 * t);
+    return t * t * (3 - 2 * t) * views[view].ground.w;
 }
 
 float3 to_eye(uint view, float3 p) {

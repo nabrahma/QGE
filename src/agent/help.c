@@ -211,7 +211,7 @@ static void say_entry(const ApiEntry *e) {
         if (plat_list_files("pack:/assets/sounds", ".blob", names, sizeof names) < 0) names[0] = 0;
         for (char *at = names, *end; (end = strstr(at, ".blob\n")) != NULL && used < sizeof list - 80; at = end + 6)
             used += (size_t)snprintf(list + used, sizeof list - used, "%s%.*s", used ? ", " : "", (int)(end - at < 64 ? end - at : 64), at);
-        say("  The sounds are: %s", list);
+        say("  Every game has the sounds %s, and those in its assets/sounds, .wav or .ogg", list);
     }
     if (!first) say_example(e);
 }
@@ -363,7 +363,7 @@ static const struct { const char *command, *text; } PAGES[] = {
              "qge play [folder] --input <file>        one script, or a recording (.replay)\n"
              "qge play [folder] --bot <file.lua>      a program plays\n"
              "qge play [folder] --ticks <n>           nobody plays\n"
-             "  --seed <n>  other random numbers      --out <file>  where the recording goes, .qge/replays/ otherwise\n"
+             "  --seed <n>  other random numbers      --out <file.replay>  where the recording goes, .qge/replays/ otherwise\n"
              "A script (tests/<name>.play) has one thing in each line, with the tick in front. 60 ticks are a second, the first tick is 1.\n"
              "  30 click 960 540             press and let go. `right` at the end for the right button\n"
              "  40 drag 960 540 300 700 20   take, move for 20 ticks, let go\n"
@@ -408,7 +408,8 @@ static const struct { const char *command, *text; } PAGES[] = {
               "  --diff <tick>              only what changed since this earlier tick\n"
               "  --seed <n>                 other random numbers\n"
               "  --all                      every line, also when there are more than 40\n"
-              "The names it prints are those that `expect` takes in a script."},
+              "The names it prints are those that `expect` takes in a script. (kind) behind a value: the thing has it from the table of its\n"
+              "kind, because it has not changed it yet. `expect` finds it there too."},
     {"api", "qge api [name]\n"
             "Without a name: every function and table in one line each. With a name: all about it, and an example.\n"
             "  qge api add_paper      qge api Input      qge api Doc      qge api radius"},

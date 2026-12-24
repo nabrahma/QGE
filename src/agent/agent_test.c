@@ -341,9 +341,9 @@ TEST(agent_records_and_plays_again) {
     CHECK(printed_hash() == hash);
     test_digest("agent_recorded_game", hash);
     CHECK_EQ(qge("state @ --input kept.replay --at 63 --path state.signed"), 0);
-    CHECK(says_only("state.signed = 7\nOK tick 63, 1 value\n"));
+    CHECK(says_only("played by @/kept.replay\nstate.signed = 7\nOK tick 63, 1 value\n"));
     CHECK_EQ(qge("state @ --input kept.replay --path state.ticks"), 0);
-    CHECK(says_only("state.ticks = 130\nOK tick 130, 1 value\n"));
+    CHECK(says_only("played by @/kept.replay\nstate.ticks = 130\nOK tick 130, 1 value\n"));
     CHECK_EQ(qge("state @ --input kept.replay --at 131"), 1);
     CHECK(says("ERROR @/kept.replay is over after tick 130, and tick 131 was asked for\n"));
     CHECK_EQ(qge("state @ --input a.play --at 131"), 2);
@@ -456,9 +456,9 @@ TEST(agent_plays_in_a_room) {
     CHECK_EQ(qge("state @ --input walk.play --at 40 --diff 20"), 0);
     CHECK(says("room.Zoe.power = 70, was 100\n") && says("count room.imp = 0, was 3\n") && says("room.imp[7] is gone\n"));
     CHECK_EQ(qge("state @ --input walk.play --at 40 --diff 20 --path room.hero"), 0);
-    CHECK(says_only("room.Zoe.power = 70, was 100\nOK from tick 20 to tick 40, 1 change\n"));
+    CHECK(says_only("played by @/tests/walk.play\nroom.Zoe.power = 70, was 100\nOK from tick 20 to tick 40, 1 change\n"));
     CHECK_EQ(qge("state @ --at 3 --path room.hero"), 0);
-    CHECK(says("count room.hero = 1\nroom.Zoe = { x = 0, z = 2, power = 100"));
+    CHECK(says("count room.hero = 1 (kind: speed = 3)\nroom.Zoe = { x = 0, z = 2, power = 100"));
     write_file("tests/walk.play", "1 expect room.Zoe.powr == 1\n1 expect count room.ipm == 0\n1 expect room.Tom.x == 0\n");
     CHECK_EQ(qge("play @ --input walk.play"), 1);
     CHECK(says("walk.play:1: tick 1: expect room.Zoe.powr == 1: room.Zoe.powr does not exist in this tick. Did you mean room.Zoe.power?\n"));
@@ -702,7 +702,7 @@ TEST(agent_api_examples_are_true) {
         "local examples = require \"examples\"\nlocal game = { docs = examples.Doc() }\n"
         "function game.new_state() return { score = 0, wait = 0 } end\nfunction game.on_start(state) examples.add_paper(state) end\n"
         "function game.on_stamp(state, stamp) examples.Stamp(state, stamp) end\nfunction game.on_draw(state) examples.draw_rect(state) examples.draw_text(state) end\n"
-        "function game.on_tick(state, input)\n  examples.Input(state, input)\n  examples.play(state)\n  state.wait = state.wait + 1\n"
+        "function game.on_tick(state, input)\n  examples.Input(state, input)\n  examples.play(state)\n  examples.music(state)\n  state.wait = state.wait + 1\n"
         "  if state.wait == 2 then examples.slide_paper(state) examples.set_text(state) end\n"
         "  if state.wait == 3 then examples.random(state) examples.log(state) end\n"
         "  if state.wait == 90 then examples.remove_paper(state) end\nend\nreturn game\n";
@@ -717,6 +717,7 @@ TEST(agent_api_examples_are_true) {
         "  local name = calls[state.wait]\n  if name then examples[name](me, state, input) qge.log(name) else examples.me_remove(me) end\nend\n"
         "local game = examples.Game(hero, examples.Kind())\n"
         "function game.on_tick(state) if qge.find(\"end\") then return end if #qge.things(\"hero\") == 0 then state.score = 10 examples.load_scene(nil, state) end end\n"
+        "local draw = game.on_draw\nfunction game.on_draw(state) draw(state) examples.to_screen() end\n"
         "return game\n";
     uint32_t count = 0;
     for (const char *at = examples; (at = strstr(at, "\nfunction examples.")) != NULL; count++) {
@@ -731,7 +732,7 @@ TEST(agent_api_examples_are_true) {
         CHECK_EQ(qge(words), 0);                           // and all are about something that exists, and are shown
         CHECK(says("Example:\n"));
     }
-    CHECK_EQ(count, 46);
+    CHECK_EQ(count, 48);
     write_file("examples.lua", examples);
     write_file("main.lua", MAIN);
     write_file("tests/all.play", "3 expect state.name ~= nil\n40 click 700 450\n41 expect state.score == 1\n41 expect drawn \"Score 1\"\n45 expect drawn \"Ada Finch, Mill Lane\"\n"
@@ -804,14 +805,17 @@ static uint32_t get_u32(const uint8_t *p) { return (uint32_t)p[0] << 24 | (uint3
 static uint8_t file[4 * 1024 * 1024], rows[8 * 1024 * 1024];
 // Its pixels as red, green, blue. NULL: this is no picture.
 static const uint8_t *read_png(const uint8_t *png, size_t bytes, uint32_t *w, uint32_t *h) {
-    if (bytes < 60 || memcmp(png, "\x89PNG\r\n\x1a\n", 8) != 0 || memcmp(png + 12, "IHDR", 4) != 0 || memcmp(png + 37, "IDAT", 4) != 0) return NULL;
+    if (bytes < 60 || memcmp(png, "\x89PNG\r\n\x1a\n", 8) != 0 || memcmp(png + 12, "IHDR", 4) != 0) return NULL;
+    size_t data = 33;                                      // behind the header may stand other things, such as who made it
+    while (data + 20 < bytes && memcmp(png + data + 4, "IDAT", 4) != 0) data += 12 + get_u32(png + data);
+    if (data + 20 >= bytes) return NULL;
     *w = get_u32(png + 16);
     *h = get_u32(png + 20);
     size_t stride = (size_t)*w * 3 + 1;
-    if (stride * *h > sizeof rows || inflate_fixed(png + 43, rows, sizeof rows) != stride * *h || memcmp(png + bytes - 8, "IEND", 4) != 0) return NULL;
+    if (stride * *h > sizeof rows || inflate_fixed(png + data + 10, rows, sizeof rows) != stride * *h || memcmp(png + bytes - 8, "IEND", 4) != 0) return NULL;
     uint32_t low = 1, high = 0;
     for (size_t i = 0; i < stride * *h; i++) low = (low + rows[i]) % 65521, high = (high + low) % 65521;
-    if (get_u32(png + 41 + get_u32(png + 33) - 4) != (high << 16 | low)) return NULL;
+    if (get_u32(png + data + 8 + get_u32(png + data) - 4) != (high << 16 | low)) return NULL;
     for (uint32_t y = 0; y < *h; y++) {
         uint8_t filter = rows[y * stride];
         if (filter != 0 && (filter != 2 || y == 0)) return NULL;
@@ -842,6 +846,7 @@ TEST(agent_png_keeps_every_pixel) {
         CHECK(rgb && got_w == w && got_h == h);
         for (size_t i = 0; rgb && i < (size_t)w * h * 3; i++) different += rgb[i] != rgba[i / 3 * 4 + i % 3];
         CHECK_EQ(different, 0);
+        CHECK(png_is_ours(file, bytes) && !png_is_ours(file, 50) && !png_is_ours(rgba, sizeof rgba));
         if (round == 11) test_digest("agent_png", hash_bytes(HASH_START, file, bytes));
     }
 }
@@ -862,12 +867,12 @@ TEST(agent_takes_pictures) {
     CHECK(rgb && w == 960 && h == 540);
     if (rgb) CHECK(rgb[(230 * 960 + 250) * 3] > 200 && rgb[(400 * 960 + 800) * 3] < 100);                                   // paper, and the desk beside it
     CHECK_EQ(qge("shot @ --cpu --input a.play --crop 300,350,400,300 --out @/crop.png"), 0);
-    CHECK(says_only("@/crop.png\nOK tick 40, 960x720, about 910 tokens\n"));
+    CHECK(says_only("played by @/tests/a.play\n@/crop.png\nOK tick 40, 960x720, about 910 tokens\n"));
     rgb = picture("crop.png", &w, &h);
     CHECK(rgb && w == 960 && h == 720);
     for (uint32_t i = 0; rgb && i < 4; i++) CHECK(rgb[((i / 2 * 700 + 10) * 960 + i % 2 * 900 + 30) * 3] > 200);         // nothing but the card
     CHECK_EQ(qge("shot @ --cpu --input a.play --sheet 0:41:10"), 0);
-    CHECK(says_only("@/.qge/shots/a-0-41.png\nOK 5 ticks from 0 to 40, 1535x620, about 1265 tokens\n"));
+    CHECK(says_only("played by @/tests/a.play\n@/.qge/shots/a-0-41.png\nOK 5 ticks from 0 to 40, 1535x620, about 1265 tokens\n"));
     CHECK(picture(".qge/shots/a-0-41.png", &w, &h) && w == 1535 && h == 620);
     CHECK_EQ(qge("shot @ --cpu --sheet 0:600:10"), 2);
     CHECK(says("ERROR --sheet 0:600:10 would be 60 pictures, and 12 fit. With a step of 50 they do\n"));
@@ -876,11 +881,11 @@ TEST(agent_takes_pictures) {
     CHECK_EQ(qge("shot @ --cpu --out @/crop.jpg"), 2);
     write_file("tests/b.lua", "return function(state, tick) return tick >= 30 and \"end\" or \"click 5 5\" end\n");
     CHECK_EQ(qge("shot @ --cpu --bot b.lua --out @/new/bot.png"), 0);                                                         // a folder that is not there
-    CHECK(says_only("@/new/bot.png\nOK tick 31, 960x540, about 700 tokens\n"));
+    CHECK(says_only("played by @/tests/b.lua\n@/new/bot.png\nOK tick 31, 960x540, about 700 tokens\n"));
     CHECK_EQ(qge("shot @ --cpu --input tests/b.lua --at 32"), 1);
-    CHECK(says_only("ERROR @/tests/b.lua said \"end\" in tick 31, and tick 32 was asked for\nFAIL it ended in tick 31, so there is no picture\n"));
+    CHECK(says_only("played by @/tests/b.lua\nERROR @/tests/b.lua said \"end\" in tick 31, and tick 32 was asked for\nFAIL it ended in tick 31, so there is no picture\n"));
     CHECK_EQ(qge("state @ --bot b.lua --path state.clicks"), 0);
-    CHECK(says_only("state.clicks = 15\nOK tick 31, 1 value\n"));
+    CHECK(says_only("played by @/tests/b.lua\nstate.clicks = 15\nOK tick 31, 1 value\n"));
     CHECK_EQ(qge("state @ --bot b.lua --input a.play"), 2);
     end();
 }

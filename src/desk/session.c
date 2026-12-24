@@ -1,6 +1,8 @@
 // The desk and the game's Lua code as one world: stepped, undone, saved and hashed together.
 #include "desk/session.h"
+#include "text/text.h"
 #include <assert.h>
+#include <math.h>
 #include <string.h>
 
 enum { SAVE_DESK = 0x31534751, SAVE_ROOM = 0x32534751 };   // "QGS1", and "QGS2" for a game with a room
@@ -29,17 +31,44 @@ static bool host_set_text(void *ctx, int32_t id, const char *field, const char *
     Session *s = ctx;
     return desk_set_text(&s->desk, &s->docs, id, field, text, &s->why);
 }
-static void play(Session *s, const char *sound) {
-    if (s->sound_count < SOUND_QUEUE) s->sounds[s->sound_count++] = hash_name(sound);
+// Two of the same in one tick would only be one that is twice as loud: the louder one stays. What finds no room is not heard.
+static void hear(Session *s, Heard h) {
+    for (uint32_t i = s->sounds_before; i < s->sound_count; i++) {
+        if (s->sounds[i].name != h.name) continue;
+        if (h.volume > s->sounds[i].volume) s->sounds[i] = h;
+        return;
+    }
+    if (s->sound_count < SOUND_QUEUE) s->sounds[s->sound_count++] = h;
 }
-static void host_play(void *ctx, const char *sound) { play(ctx, sound); }
+static void play(Session *s, const char *sound) { hear(s, (Heard){.name = hash_name(sound), .volume = 1, .pitch = 1}); }
+static void host_play(void *ctx, const ScriptPlay *p) {
+    hear(ctx, (Heard){.name = hash_name(p->name), .volume = p->volume, .pitch = p->pitch, .vary = p->vary, .x = p->x, .z = p->z, .placed = p->placed});
+}
+static bool host_has_sound(void *ctx, const char *name) {
+    const Session *s = ctx;
+    const uint32_t hash = hash_name(name);
+    bool known = !s->knows_sounds;
+    for (uint32_t i = 0; i < s->known_count; i++) known |= s->known_sounds[i] == hash;
+    return known;
+}
+void session_set_sounds(Session *s, const char *names) {
+    s->knows_sounds = true;
+    s->known_count = 0;
+    for (const char *at = names, *end; (end = strchr(at, '\n')) != NULL && s->known_count < MAX_SOUNDS; at = end + 1) {
+        char name[ASSET_NAME] = {0};
+        if ((size_t)(end - at) >= sizeof name) continue;
+        memcpy(name, at, (size_t)(end - at));
+        s->known_sounds[s->known_count++] = hash_name(name);
+    }
+}
 static void host_log(void *ctx, const char *text) {
     Session *s = ctx;
     if (s->log) s->log(text);
 }
+_Static_assert(DRAW_COMMANDS == 1024 && DRAW_TEXT_BYTES == 8192, "the text below says so");
 static DrawCommand *command(Session *s, int32_t x, int32_t y, uint32_t rgba, uint32_t text_bytes) {   // NULL when it does not fit
     if (s->command_count == DRAW_COMMANDS || text_bytes > DRAW_TEXT_BYTES - s->command_bytes) {
-        if (!s->said_too_much && s->log) s->log("qge: on_draw drew more than 128 things or 8 KiB of text, and the rest is missing");
+        if (!s->said_too_much && s->log) s->log("qge: on_draw drew more than 1024 things or 8 KiB of text, and the rest is missing");
         s->said_too_much = true;
         return NULL;
     }
@@ -64,6 +93,23 @@ static void host_draw_rect(void *ctx, int32_t x, int32_t y, int32_t w, int32_t h
     if (!c) return;
     c->w = w;
     c->h = h;
+}
+// With the camera of the very picture that on_draw belongs to, and with things where that picture shows them: between two ticks.
+static bool host_to_screen(void *ctx, uint32_t id, const float at[3], int32_t place[2]) {
+    enum { FAR_OUT = 100000 };                                     // canvas units; a script may still add to it and draw there
+    const Session *s = ctx;
+    const float w = (float)s->picture.width, h = (float)s->picture.height;
+    float where[3] = {at[0], at[1], at[2]}, px, py;
+    if (id) {
+        const Place p = world_place(&s->world, world_index(&s->world, id), s->picture.alpha);
+        for (int i = 0; i < 3; i++) where[i] += p.at[i];
+    }
+    const Camera3D camera = room_camera(&s->world, s->picture.alpha, (uint32_t)s->picture.width, (uint32_t)s->picture.height);
+    place[0] = place[1] = -FAR_OUT;
+    if (!camera3d_pixel(&camera, where, w, h, &px, &py)) return false;                // behind the eye it has no place
+    const float canvas[2] = {(px - s->picture.view.x) / s->picture.view.scale, (py - s->picture.view.y) / s->picture.view.scale};
+    for (int i = 0; i < 2; i++) place[i] = canvas[i] < -FAR_OUT ? -FAR_OUT : canvas[i] > FAR_OUT ? FAR_OUT : (int32_t)floorf(canvas[i] + 0.5f);
+    return px >= 0 && py >= 0 && px < w && py < h;
 }
 static const char *host_why(void *ctx) { return ((Session *)ctx)->why; }
 static void host_sparks(void *ctx, const ScriptSparks *burst) {
@@ -130,8 +176,8 @@ Session *session_create(void *memory, size_t bytes, uint64_t seed, void (*log)(c
     s->why = "";
     const ScriptHost host = {
         .ctx = s, .add_paper = host_add_paper, .slide_paper = host_slide_paper, .remove_paper = host_remove_paper,
-        .set_text = host_set_text, .play = host_play, .log = host_log, .draw_text = host_draw_text,
-        .draw_rect = host_draw_rect, .why = host_why, .scene = host_scene, .sparks = host_sparks, .clip_seconds = host_clip_seconds,
+        .set_text = host_set_text, .play_with = host_play, .has_sound = host_has_sound, .log = host_log, .draw_text = host_draw_text,
+        .draw_rect = host_draw_rect, .why = host_why, .scene = host_scene, .sparks = host_sparks, .clip_seconds = host_clip_seconds, .to_screen = host_to_screen,
     };
     s->script = script_create((uint8_t *)memory + script_offset(), SCRIPT_MEMORY, seed, &host);
     s->work = world_work_init((uint8_t *)memory + work_offset(), world_work_bytes());
@@ -167,7 +213,7 @@ bool session_load_scripts(Session *s, const ScriptFile *files, uint32_t count) {
 bool session_start(Session *s, uint64_t seed) {
     assert(s->has_scripts);
     desk_reset(&s->desk);
-    s->sound_count = 0;
+    s->sound_count = s->sounds_before = 0;
     s->seed = seed;
     script_seed(s->script, seed);
     s->actions = (Actions){0};
@@ -181,7 +227,7 @@ bool session_start(Session *s, uint64_t seed) {
         if (s->has_room) s->world = s->good_world;     // it belongs to what the rollback gives back
         script_rollback(s->script);
         desk_reset(&s->desk);
-        s->sound_count = 0;
+        s->sound_count = s->sounds_before = 0;
     }
     s->paused = s->unstarted = !ok;
     settle(s);
@@ -195,7 +241,7 @@ static bool step(void *state, const InputFrame *in) {
     if (s->paused) return false;
     s->good = s->desk;
     if (s->has_room) s->good_world = s->world, s->good_actions = s->actions;
-    const uint32_t sounds = s->sound_count, born = s->world.next_id, sparks = s->sparks.next;
+    const uint32_t sounds = s->sounds_before = s->sound_count, born = s->world.next_id, sparks = s->sparks.next;
     const bool frozen = s->has_room && !world_begin(&s->world);
 
     s->desk.tick++;
@@ -276,7 +322,7 @@ static bool load(void *state, const void *src, size_t len) {
     s->desk = s->loading;
     s->actions = actions;
     s->sparks.next = 0;
-    s->sound_count = 0;
+    s->sound_count = s->sounds_before = 0;
     s->paused = s->unstarted = false;
     s->error[0] = 0;
     settle(s);
@@ -310,21 +356,33 @@ const World *session_world(const Session *s) { return &s->world; }
 
 uint32_t session_take_sounds(Session *s, uint32_t *names, uint32_t cap) {
     uint32_t n = s->sound_count < cap ? s->sound_count : cap;
-    memcpy(names, s->sounds, n * sizeof *names);
-    s->sound_count = 0;
+    for (uint32_t i = 0; i < n; i++) names[i] = s->sounds[i].name;
+    s->sound_count = s->sounds_before = 0;
     return n;
 }
 
+const char *session_music(const Session *s, float *volume, uint32_t *fade_ticks) { return script_music(s->script, volume, fade_ticks); }
+
 size_t session_describe(Session *s, char *dst, size_t cap) { return script_describe(s->script, dst, cap); }
 
+// Nobody sees what is nearly clear, or stands beside the canvas. Something that covers it is not found here: a picture shows that.
+static bool can_be_seen(const DrawCommand *c, const char *text) {
+    enum { CLEAR = 16 };                                           // of 255
+    if (c->color >> 24 < CLEAR || c->x >= CANVAS_W || c->y >= CANVAS_H) return false;
+    if (c->x >= 0 && c->y >= 0) return true;
+    const TextRun *run = text_layout(text, (float)c->size, 0);
+    return !run || ((float)c->x + run->width > 0 && (float)c->y + run->height > 0);
+}
 bool session_drew_text(const Session *s, const char *part) {
+    text_make_room();
     for (uint32_t i = 0; i < s->command_count; i++)
-        if (s->commands[i].text >= 0 && strstr(s->command_text + s->commands[i].text, part)) return true;
+        if (s->commands[i].text >= 0 && strstr(s->command_text + s->commands[i].text, part) && can_be_seen(&s->commands[i], s->command_text + s->commands[i].text)) return true;
     return false;
 }
 
 // ---- for src/agent: what a command can look at ----
 const DocSet *session_docs(const Session *s) { return &s->docs; }
+size_t session_look(Session *s, char *dst, size_t cap, bool *cut) { return script_look(s->script, dst, cap, cut); }
 size_t session_script_state(Session *s, void *dst, size_t cap) { return script_save(s->script, dst, cap); }
 const char *session_kind_name(const Session *s, uint32_t nth) { return script_kind_name(s->script, nth); }
 void session_copy_scenes(Session *to, const Session *from) {

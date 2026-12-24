@@ -1,32 +1,54 @@
 // The mixer. It adds up whole numbers and divides once at the end, so every compiler makes the same sound.
+// The main thread only writes commands into a queue; the audio thread takes them out and owns everything that sounds.
 #include "platform/internal.h"
 #include <assert.h>
 #include <stdatomic.h>
 #include <string.h>
 
-enum { MAX_VOICES = 16, PLAY_QUEUE = 64, MIX_BLOCK = 256 };
-typedef struct { uint32_t name, frames; const int16_t *samples; } Sound;
-typedef struct { const int16_t *at; uint32_t left; } Voice;
+enum { MAX_VOICES = 16, MUSIC_VOICES = 2, AUDIO_QUEUE = 64, MIX_BLOCK = 256 };
+enum { FULL = 1 << 15,                           // volume 1
+       FINE = 1 << 15,                           // a fade counts in parts of a volume step, or a slow one would not move at all
+       HURRY = AUDIO_HZ / 100 };                 // 10 ms: the shortest time in which music ends without a click
+#define ONE (1ull << 32)                         // one sample, for places between two of them
+
+typedef struct { uint32_t name, frames; const int16_t *samples; } Sound;             // never without a sample: audio_add_sound and audio_change_sound refuse that
+typedef struct { Sound sound; uint64_t at, step; int32_t left, right; } Voice;       // at and step in samples * ONE, left and right in FULL
+typedef struct { Sound sound; int32_t volume; uint32_t fade; } Piece;                // fade in samples
+typedef struct { bool on, ending; Sound sound; uint32_t at; int32_t level, target, step; } Loop;   // levels in FULL * FINE, step per sample
+typedef struct { enum { START_VOICE, START_MUSIC, NEW_SAMPLES } kind; Voice voice; Piece piece; const int16_t *old; } Command;
 
 static struct {
     bool     on, device;
     Sound    sounds[MAX_SOUNDS];                 // main thread
     uint32_t sound_count;
+    Pcg32    chance;                             // what `vary` draws from; the game has its own and never sees this one
 
-    Voice            queue[PLAY_QUEUE];          // from the main thread to the audio thread, without a lock
-    _Atomic uint32_t played, taken;              // each written by one side only
+    Command          queue[AUDIO_QUEUE];         // from the main thread to the audio thread, without a lock
+    _Atomic uint32_t sent, taken;                // each written by one side only
     _Atomic uint32_t refused;
 
     Voice    voices[MAX_VOICES];                 // audio thread
     uint32_t voice_count;
+    Loop     music[MUSIC_VOICES];                // the one that plays and the one that is ending
+    Piece    next;                               // waits until one of the two is free; no samples = nothing waits
 } audio;
 
-bool audio_init(bool with_device) {
+static void start(void) {
     assert(!audio.on);
     memset(&audio, 0, sizeof audio);
+    pcg32_seed(&audio.chance, 1, 1);
     audio.on = true;
+}
+
+bool audio_init(bool with_device) {
+    start();
     audio.device = with_device && speakers_open(false);   // without speakers the game goes on; plat_error says why
     return true;
+}
+
+bool audio_init_silent(void) {
+    start();
+    return audio.device = speakers_open(true);
 }
 
 void audio_shutdown(void) {
@@ -34,62 +56,191 @@ void audio_shutdown(void) {
     audio.on = audio.device = false;
 }
 
+static Sound *find(uint32_t name) {
+    for (uint32_t i = 0; i < audio.sound_count; i++)
+        if (audio.sounds[i].name == name) return &audio.sounds[i];
+    return NULL;
+}
+
 bool audio_add_sound(uint32_t name, const int16_t *mono, uint32_t frames) {
     assert(audio.on);
-    if (!mono || frames == 0) return plat_fail("sound", "no samples");
+    if (!mono || frames == 0 || frames > INT32_MAX) return plat_fail("sound", "no samples");
     if (audio.sound_count == MAX_SOUNDS) return plat_fail("sound", "no room for more sounds");
-    for (uint32_t i = 0; i < audio.sound_count; i++)
-        if (audio.sounds[i].name == name) return plat_fail("sound", "the name is taken");
+    if (find(name)) return plat_fail("sound", "the name is taken");
     audio.sounds[audio.sound_count++] = (Sound){name, frames, mono};
     return true;
 }
 
-void audio_change_sound(uint32_t name, const int16_t *mono, uint32_t frames) {
-    if (!mono || frames == 0) return;
-    for (uint32_t i = 0; i < audio.sound_count; i++)
-        if (audio.sounds[i].name == name) audio.sounds[i] = (Sound){name, frames, mono};
+static void refuse(void) { atomic_fetch_add_explicit(&audio.refused, 1, memory_order_relaxed); }
+uint32_t    audio_refused(void) { return atomic_load_explicit(&audio.refused, memory_order_relaxed); }
+
+// The number of the command, counted from 1; 0 = the queue is full.
+static uint32_t send(const Command *command) {
+    uint32_t sent = atomic_load_explicit(&audio.sent, memory_order_relaxed);
+    if (sent - atomic_load_explicit(&audio.taken, memory_order_acquire) == AUDIO_QUEUE) return 0;
+    audio.queue[sent % AUDIO_QUEUE] = *command;
+    atomic_store_explicit(&audio.sent, sent + 1, memory_order_release);
+    return sent + 1;
 }
 
-static void refuse(void) { atomic_fetch_add_explicit(&audio.refused, 1, memory_order_relaxed); }
-uint32_t audio_refused(void) { return atomic_load_explicit(&audio.refused, memory_order_relaxed); }
+// Anything that is no number becomes the lowest.
+static float   between(float v, float low, float high) { return !(v > low) ? low : v > high ? high : v; }
+static int32_t volume_of(float v) { return (int32_t)(between(v, 0, 1) * FULL + 0.5f); }
+static float   by_chance(void) { return (float)pcg32_below(&audio.chance, 65537) / 65536.0f; }   // 0 to 1
 
-void audio_play(uint32_t name) {
-    if (!audio.on) return;
-    for (uint32_t i = 0; i < audio.sound_count; i++) {
-        if (audio.sounds[i].name != name) continue;
-        uint32_t played = atomic_load_explicit(&audio.played, memory_order_relaxed);
-        if (played - atomic_load_explicit(&audio.taken, memory_order_acquire) == PLAY_QUEUE) { refuse(); return; }
-        audio.queue[played % PLAY_QUEUE] = (Voice){audio.sounds[i].samples, audio.sounds[i].frames};
-        atomic_store_explicit(&audio.played, played + 1, memory_order_release);
-        return;
+void audio_play_with(const AudioPlay *play) {
+    const Sound *sound = audio.on ? find(play->name) : NULL;
+    if (!sound) return;
+    float pitch = between(play->pitch, 0.25f, 4), volume = between(play->volume, 0, 1), side = between(play->side, -1, 1), vary = between(play->vary, 0, 1);
+    if (vary > 0) {
+        float higher = by_chance() * 2 - 1;
+        float softer = by_chance();
+        pitch *= 1 + 0.25f * vary * higher;
+        volume *= 1 - 0.5f * vary * softer;
+    }
+    Command c = {.kind = START_VOICE, .voice = {.sound = *sound, .step = (uint64_t)((double)pitch * (double)ONE)}};
+    c.voice.left = volume_of(volume * (side > 0 ? 1 - side : 1));     // in the middle both ears hear all of it
+    c.voice.right = volume_of(volume * (side < 0 ? 1 + side : 1));
+    if ((c.voice.left || c.voice.right) && !send(&c)) refuse();       // one that nobody hears takes no voice
+}
+
+void audio_play(uint32_t name) { audio_play_with(&(AudioPlay){.name = name, .volume = 1, .pitch = 1}); }
+
+bool audio_music(uint32_t name, float volume, uint32_t fade_ticks) {
+    enum { LONGEST = 10 * 60 * 60 };             // ten minutes, so that the samples fit into 32 bits
+    if (!audio.on) return true;
+    const Sound *sound = name ? find(name) : NULL;                    // one that is not there is silence
+    uint32_t ticks = fade_ticks < LONGEST ? fade_ticks : LONGEST;
+    Command c = {.kind = START_MUSIC, .piece = {.volume = volume_of(volume), .fade = ticks * (AUDIO_HZ / 60)}};
+    if (sound) c.piece.sound = *sound;
+    return send(&c) != 0;
+}
+
+// Other samples under the same name, while everything sounds.
+static void take_commands(void);
+
+uint32_t audio_change_sound(uint32_t name, const int16_t *mono, uint32_t frames) {
+    Sound *sound = audio.on ? find(name) : NULL;
+    if (!sound || !mono || frames == 0 || frames > INT32_MAX) return 0;
+    Command c = {.kind = NEW_SAMPLES, .old = sound->samples, .piece.sound = {name, frames, mono}};
+    uint32_t ticket = send(&c);
+    if (!ticket) return 0;
+    *sound = c.piece.sound;
+    if (!audio.device) take_commands();          // nobody else would
+    return ticket;
+}
+
+bool audio_done(uint32_t ticket) { return !audio.on || (int32_t)(atomic_load_explicit(&audio.taken, memory_order_acquire) - ticket) >= 0; }
+
+// ---- the audio thread: no lock, no allocation, no system call ----
+static void fade_to(Loop *m, int32_t volume, uint32_t frames) {
+    m->target = volume * FINE;                   // 1 << 30 at most
+    int32_t way = m->target > m->level ? m->target - m->level : m->level - m->target;
+    m->step = way / (int32_t)frames + 1;
+}
+
+static void end_music(Loop *m, uint32_t frames) {
+    fade_to(m, 0, frames);
+    m->ending = true;                            // volume 0 is something else: such a piece goes on, and nobody hears it
+}
+
+static void start_music(const Piece *piece) {
+    Loop *same = NULL, *empty = NULL, *other = NULL;
+    for (int i = 0; i < MUSIC_VOICES; i++) {
+        Loop *m = &audio.music[i];
+        if (!m->on) empty = m;
+        else if (m->sound.samples == piece->sound.samples) same = m;
+        else if (!other || m->target > other->target || (m->target == other->target && m->level > other->level)) other = m;
+    }
+    uint32_t fade = piece->fade > HURRY ? piece->fade : HURRY;
+    audio.next = (Piece){0};
+    for (int i = 0; i < MUSIC_VOICES; i++)       // whatever else sounds ends
+        if (audio.music[i].on && &audio.music[i] != same) end_music(&audio.music[i], fade);
+    if (!piece->sound.samples) return;
+    if (same) {                                  // also one that was already ending: it turns round
+        same->ending = false;
+        fade_to(same, piece->volume, fade);
+    } else if (empty) {
+        *empty = (Loop){.on = true, .sound = piece->sound};
+        if (other && other->sound.frames == piece->sound.frames) empty->at = other->at;
+        fade_to(empty, piece->volume, fade);
+        if (!other && piece->fade == 0) empty->level = empty->target;  // nothing clicks when it starts at its own beginning
+    } else {                                     // a third one: the softer of the two makes room for it at once
+        audio.next = *piece;
+        end_music(other == &audio.music[0] ? &audio.music[1] : &audio.music[0], HURRY);
     }
 }
 
-// Runs on the audio thread: no lock, no allocation, no system call.
-void audio_mix(float *stereo, uint32_t frames) {
+// A voice keeps its place. Whether there is still a sample at that place is asked at every step below.
+static void new_samples(const int16_t *old, const Sound *sound) {
+    for (uint32_t v = 0; v < audio.voice_count; v++)
+        if (audio.voices[v].sound.samples == old) audio.voices[v].sound = *sound;
+    for (int i = 0; i < MUSIC_VOICES; i++)
+        if (audio.music[i].sound.samples == old) audio.music[i].sound = *sound;
+    if (audio.next.sound.samples == old) audio.next.sound = *sound;
+}
+
+static void take_commands(void) {
     uint32_t taken = atomic_load_explicit(&audio.taken, memory_order_relaxed);
-    uint32_t played = atomic_load_explicit(&audio.played, memory_order_acquire);
-    for (; taken != played; taken++) {
-        if (audio.voice_count < MAX_VOICES) audio.voices[audio.voice_count++] = audio.queue[taken % PLAY_QUEUE];
-        else refuse();
+    uint32_t sent = atomic_load_explicit(&audio.sent, memory_order_acquire);
+    for (; taken != sent; taken++) {
+        const Command *c = &audio.queue[taken % AUDIO_QUEUE];
+        switch (c->kind) {
+        case START_VOICE:
+            if (audio.voice_count < MAX_VOICES) audio.voices[audio.voice_count++] = c->voice;
+            else refuse();
+            break;
+        case START_MUSIC: start_music(&c->piece); break;
+        case NEW_SAMPLES: new_samples(c->old, &c->piece.sound); break;
+        }
     }
     atomic_store_explicit(&audio.taken, taken, memory_order_release);
+}
 
+// false: it is over
+static bool mix_voice(Voice *voice, int32_t *sum, uint32_t frames) {
+    uint64_t end = voice->sound.frames * ONE;
+    for (uint32_t i = 0; i < frames && voice->at < end; i++, voice->at += voice->step) {
+        uint32_t at = (uint32_t)(voice->at / ONE), part = (uint32_t)(voice->at % ONE / (ONE / FULL));
+        int32_t s = voice->sound.samples[at], following = at + 1 < voice->sound.frames ? voice->sound.samples[at + 1] : 0;
+        s += (following - s) * (int32_t)part / FULL;
+        sum[2 * i] += s * voice->left / FULL;
+        sum[2 * i + 1] += s * voice->right / FULL;
+    }
+    return voice->at < end;
+}
+
+static bool mix_music(Loop *m, int32_t *sum, uint32_t frames) {
+    for (uint32_t i = 0; i < frames; i++) {
+        if (m->at >= m->sound.frames) m->at = 0;
+        int32_t s = m->sound.samples[m->at++] * ((m->level + FINE / 2) / FINE) / FULL;
+        sum[2 * i] += s;
+        sum[2 * i + 1] += s;
+        if (m->level < m->target) m->level = m->target - m->level > m->step ? m->level + m->step : m->target;
+        else if (m->level > m->target) m->level = m->level - m->target > m->step ? m->level - m->step : m->target;
+        else if (m->ending) return false;
+    }
+    return true;
+}
+
+void audio_mix(float *stereo, uint32_t frames) {
+    take_commands();
     while (frames > 0) {
-        int32_t sum[MIX_BLOCK] = {0};            // 16 voices of 16 bits need 20
+        int32_t sum[2 * MIX_BLOCK] = {0};        // 18 voices of 16 bits need 21
         uint32_t block = frames < MIX_BLOCK ? frames : MIX_BLOCK;
         for (uint32_t v = 0; v < audio.voice_count;) {
-            Voice *voice = &audio.voices[v];
-            uint32_t n = voice->left < block ? voice->left : block;
-            for (uint32_t i = 0; i < n; i++) sum[i] += voice->at[i];
-            voice->at += n;
-            voice->left -= n;
-            if (voice->left == 0) *voice = audio.voices[--audio.voice_count];
-            else v++;
+            if (mix_voice(&audio.voices[v], sum, block)) v++;
+            else audio.voices[v] = audio.voices[--audio.voice_count];
         }
-        for (uint32_t i = 0; i < block; i++) {
+        for (int i = 0; i < MUSIC_VOICES; i++)
+            if (audio.music[i].on && !mix_music(&audio.music[i], sum, block)) audio.music[i] = (Loop){0};
+        if (audio.next.sound.samples && !(audio.music[0].on && audio.music[1].on)) {
+            Piece next = audio.next;
+            start_music(&next);
+        }
+        for (uint32_t i = 0; i < 2 * block; i++) {
             int32_t s = sum[i] < -32768 ? -32768 : sum[i] > 32767 ? 32767 : sum[i];
-            stereo[2 * i] = stereo[2 * i + 1] = (float)s / 32768.0f;   // exact
+            stereo[i] = (float)s / 32768.0f;     // exact
         }
         stereo += 2 * block;
         frames -= block;

@@ -302,35 +302,19 @@ bool app_open(App *a, const char *folder) {
     if (!a->text || !a->save_buffer || !a->watcher || !a->scene_watcher || !a->scene_text || !a->clips_watcher || !a->clips || !a->new_clips || !a->session) return fail("not enough memory for the session");
     a->rules = session_rules(a->session);
     load_clips_now(a);
+    static char sounds[SOUND_NAMES_BYTES];
+    sounds_names(a->folder, sounds, NULL);
+    session_set_sounds(a->session, sounds);
     return load_scenes_now(a) && load_scripts_now(a);
 }
 
-static const int16_t *sound_samples(Handle h, uint32_t *frames) {
-    size_t bytes;
-    const BlobHeader *blob = asset_get(h, &bytes);
-    *frames = 0;
-    if (!blob) return NULL;
-    *frames = ((const SoundBlob *)(blob + 1))->frames;
-    return (const int16_t *)((const uint8_t *)blob + blob->gpu_offset);
-}
-
-// Everything in assets/sounds, so a script can play a new file by its name.
-static void load_sounds(App *a) {
-    char folder[APP_PATH], path[APP_PATH], names[4096];
-    if (!join(folder, sizeof folder, plat_exe_folder(), "assets/sounds", "") || plat_list_files(folder, ".blob", names, sizeof names) < 0) return;
-    for (char *at = names, *end; (end = strstr(at, ".blob\n")) != NULL; at = end + sizeof ".blob\n" - 1) {
-        *end = 0;
-        uint32_t frames;
-        Handle blob = join(path, sizeof path, "sounds/", at, "") ? asset_load(path, BLOB_SOUND) : 0;
-        const int16_t *samples = sound_samples(blob, &frames);
-        if (!samples || a->sound_count == MAX_SOUNDS || !audio_add_sound(hash_name(at), samples, frames)) {
-            plat_log("qge: a sound was left out:");
-            plat_log(at);
-            continue;
-        }
-        a->sounds[a->sound_count].blob = blob;
-        a->sounds[a->sound_count++].name = hash_name(at);
-    }
+// After audio_init. A missing sound or a missing sound card is no reason to stop.
+static void open_sounds(App *a) {
+    const size_t bytes = sounds_bytes(a->folder);
+    a->sound_block = plat_allocate(bytes);
+    if (!a->sound_block) { plat_log("qge: not enough memory for the sounds"); return; }
+    Arena all = arena_make(a->sound_block, bytes);
+    a->sounds = sounds_open(&all, a->folder, plat_log);
 }
 
 // What draws the room. A desk game does without: it is a third of a gigabyte on the graphics card.
@@ -359,7 +343,7 @@ static bool open_room(App *a) {
     return a->art || fail("not enough memory for the models and images");
 }
 
-bool app_open_graphics(App *a, GpuBackend backend, void *window, bool sound) {
+bool app_open_graphics(App *a, GpuBackend backend, void *window) {
     Arena *p = &a->memory.permanent;
     char path[APP_PATH];
     if (!join(path, sizeof path, plat_exe_folder(), "shaders/", "")) return fail("the path of the program is too long");
@@ -376,7 +360,6 @@ bool app_open_graphics(App *a, GpuBackend backend, void *window, bool sound) {
         return fail("not enough memory to draw");
     if (session_has_room(a->session) && !open_room(a)) return false;
     if (a->art && a->writes_clips) write_clips_now(a);
-    if (sound && audio_init(true)) load_sounds(a);           // a missing sound or a missing sound card is no reason to stop
     return true;
 }
 
@@ -387,7 +370,8 @@ void app_close(App *a) {
     plat_shutdown();                                         // ends the file thread first: it writes into this block
     plat_free(a->block);
     plat_free(a->room_block);
-    a->block = a->room_block = NULL;
+    plat_free(a->sound_block);
+    a->block = a->room_block = a->sound_block = NULL;
 }
 
 // ---- a frame ----
@@ -473,13 +457,8 @@ void app_update(App *a, const PlatInput *in) {
             draw3d_resize(a->room_w, a->room_h);             // without the memory for it the picture is coarser
         }
     }
-    if (assets_update() == 0) return;
-    for (uint32_t i = 0; i < a->sound_count; i++) {
-        uint32_t frames;
-        if (!asset_changed(a->sounds[i].blob)) continue;
-        const int16_t *samples = sound_samples(a->sounds[i].blob, &frames);
-        audio_change_sound(a->sounds[i].name, samples, frames);
-    }
+    if (a->sounds) sounds_update(a->sounds);
+    assets_update();
 }
 
 static bool draw_frame(App *a, float alpha, const InputFrame *in) {
@@ -497,7 +476,7 @@ static void show_window(App *a) {
     draw_frame(a, 1, &nobody);
     plat_place_window(0, 0, false);
     draw_frame(a, 1, &nobody);                               // some systems throw away what was drawn into a hidden window
-    if (audio_init(true)) load_sounds(a);                    // a missing sound or a missing sound card is no reason to stop
+    if (audio_init(true)) open_sounds(a);
 }
 
 static void play(App *a) {
@@ -523,8 +502,7 @@ static void play(App *a) {
             InputFrame frame = input_take(&input, tick++);
             if (a->rules.step(a->session, &frame) && a->record_path) replay_tick(&a->replay, &a->rules, &frame);
         }
-        uint32_t names[16], sounds = session_take_sounds(a->session, names, 16);
-        for (uint32_t i = 0; i < sounds; i++) audio_play(names[i]);
+        if (a->sounds) sounds_hear(a->sounds, a->session);
 
         memory_next_frame(&a->memory);
         if (!draw_frame(a, alpha, &in.frame)) plat_sleep_ns(10000000);
@@ -546,7 +524,7 @@ static int run_game(const char *folder, const char *record) {
     static App a;
     if (!app_open(&a, folder)) return stop("qge: cannot load the game");
     a.writes_clips = true;
-    if (!app_open_graphics(&a, GPU_SDL3, plat_window(), false)) return stop("qge: cannot start the graphics");
+    if (!app_open_graphics(&a, GPU_SDL3, plat_window())) return stop("qge: cannot start the graphics");
     gpu_seal();
     if (!join(a.save_path, sizeof a.save_path, plat_save_folder(), "save.qgs", "")) return stop("qge: no place for saved games");
 
@@ -587,10 +565,10 @@ static int run_ticks(const char *folder, uint32_t ticks) {
     if (!app_open(&a, folder)) return stop("qge: cannot load the game");
     bool draws = gpu_init(GPU_OFFSCREEN, NULL, "");
     gpu_shutdown();
-    if (!app_open_graphics(&a, draws ? GPU_OFFSCREEN : GPU_NULL, NULL, false)) return stop("qge: cannot start the graphics");
+    if (!app_open_graphics(&a, draws ? GPU_OFFSCREEN : GPU_NULL, NULL)) return stop("qge: cannot start the graphics");
     gpu_seal();
     audio_init(false);
-    load_sounds(&a);
+    open_sounds(&a);
     session_start(a.session, 1);
     for (uint32_t i = 0; i < ticks; i++) a.rules.step(a.session, &(InputFrame){.tick = i, .cursor_x = W / 2, .cursor_y = H / 2});
     bool ok = !*session_error(a.session);
@@ -609,7 +587,7 @@ static int run_ticks(const char *folder, uint32_t ticks) {
         memcpy(end, ", its picture is ", sizeof ", its picture is ");
         put_hex(end + strlen(end), hash_bytes(HASH_START, pixels, W * H * 4));
     }
-    if (a.sound_count == 0) ok = fail("there are no sounds");
+    if (!a.sounds || sounds_count(a.sounds) == 0) ok = fail("there are no sounds");
     if (ok) plat_log(line);
     int code = ok ? 0 : stop("qge: the game stopped");
     app_close(&a);

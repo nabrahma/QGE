@@ -87,6 +87,11 @@ void         session_notice(Session *s, const char *text);                  // a
 bool         session_paused(const Session *s);                              // a tick or on_start failed; it runs again after a good reload
 const DeskState *session_desk(const Session *s);
 uint32_t     session_take_sounds(Session *s, uint32_t *names, uint32_t cap);   // since the last call
+uint32_t     session_take_plays(Session *s, AudioPlay *plays, uint32_t cap);   // the same with everything that was said about them, ready for audio_play_with
+const char  *session_music(const Session *s, float *volume, uint32_t *fade_ticks);                 // that should play now, "" = none. See script_music
+// The sounds there are, one name per line: sounds_names. The log then says once which one a script asks for in vain. The game goes on
+// just the same, and without this call every name is fine.
+void         session_set_sounds(Session *s, const char *names);
 
 // ---- drawing ----
 // Fills both lists. `alpha` is the way from the last tick to the next one. The cursor is the newest one, in 1/16
@@ -101,6 +106,7 @@ void         session_draw(Session *s, float alpha, PlatView view, int width, int
 // ask for any. For another project: gpu_wait, draw3d_forget, the arena back to where it was, and open again.
 typedef struct RoomArt RoomArt;
 size_t       room_art_bytes(const char *cooked_folder);                      // what room_art_open takes from the arena. It looks at the files, so: loading time
+// When the folder is <project>/.qge/cooked, `images = square` in project.qge keeps the texels of all images square, also when it changes.
 RoomArt     *room_art_open(Arena *a, const char *cooked_folder, void (*log)(const char *text));      // loading time. A folder that is not there is an empty one; NULL = no memory
 bool         room_art_update(RoomArt *art);                                  // once per frame, between frames: new and changed files. True: something came
 // What clips.txt has to say, after the models that are loaded: the length of every clip, sorted. Lines for other models stay. 0 = `old` says
@@ -126,7 +132,25 @@ void         session_draw_room(Session *s, float alpha, List3D *list, RoomArt *a
 // place of the one before. Nothing asks a model, for a replay has to work where nobody ever cooked it. An unknown clip lasts half a second.
 void         session_set_clips(Session *s, const char *text, size_t bytes);
 
+// ---- sounds ----
+// What a project can play: the .wav and .ogg files of <project>/assets/sounds, which `qge cook` turned into <project>/.qge/cooked/sounds,
+// and the engine's own in assets/sounds next to the program. A file of the project goes before one of the engine with the same name.
+// One sound has ten minutes at most, as in the cook tool, all together SOUND_MINUTES, and there are 256.
+enum { SOUND_MINUTES = 20, SOUND_NAMES_BYTES = MAX_SOUNDS * ASSET_NAME + 1 };
+// Their names, one per line, sorted. Returns how many. log, or NULL: hears what is left out and why, and what is not cooked yet.
+uint32_t     sounds_names(const char *project, char names[SOUND_NAMES_BYTES], void (*log)(const char *text));
+
+// All of them in memory, known to the mixer and loaded again when a file changes. It needs no App: open it after audio_init, call
+// sounds_update and sounds_hear once per frame, and end it with audio_shutdown before its memory goes.
+typedef struct SoundBank SoundBank;
+size_t       sounds_bytes(const char *project);                              // what sounds_open takes from the arena. It looks at the files, so: loading time
+SoundBank   *sounds_open(Arena *a, const char *project, void (*log)(const char *text));              // loading time; the log hears what sounds_names has to say. NULL = no memory
+void         sounds_update(SoundBank *bank);                                 // new and changed files
+void         sounds_hear(SoundBank *bank, Session *s);                       // hands on what the game wants to play since the last call, and its music. NULL = no game runs: the music ends
+uint32_t     sounds_count(const SoundBank *bank);
+
 size_t       session_describe(Session *s, char *dst, size_t cap);           // the script's state as lines, see script_describe
+size_t       session_look(Session *s, char *dst, size_t cap, bool *cut);     // the same whole, see script_look
 const DocSet *session_docs(const Session *s);                                // of the scripts that run now
 size_t       session_script_state(Session *s, void *dst, size_t cap);        // `state` alone, for script_restore in another script: a bot
 const char  *session_kind_name(const Session *s, uint32_t nth);             // of the things in its room; NULL after the last one

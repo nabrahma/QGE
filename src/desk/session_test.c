@@ -345,7 +345,7 @@ TEST(desk_session_draws_new_texts_for_hours) {
     CHECK_EQ(text_stats().refused, 0);
 
     log_lines = 0;                                                 // more than fits is said once, not every frame
-    CHECK(one_script(s, DRAWN_GAME("", "", "", "for i = 1, 200 do qge.draw_rect(i, i, 10, 10, 0xFF0000FF) end")));
+    CHECK(one_script(s, DRAWN_GAME("", "", "", "for i = 1, 1200 do qge.draw_rect(i, i, 10, 10, 0xFF0000FF) end")));
     for (int i = 0; i < 3; i++) drawn(s, "");
     CHECK_EQ(log_lines, 1);
     CHECK(one_script(s, DRAWN_GAME("", "", "", "qge.draw_text(string.rep('a ', 400), 0, 0, 30) for i = 1, 20 do qge.draw_text(string.rep('b ', 400), 0, 0, 30) end")));
