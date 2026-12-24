@@ -125,18 +125,32 @@ bool ui_tab(Rect r, const char *icon, const char *label, bool on);
 bool ui_tab_color(Rect r, const char *icon, const char *label, bool on, uint32_t color);        // of icon and label; 0 = as usual
 bool ui_check(Rect r, const char *label, bool *value);     // these return true when they changed the value
 bool ui_choice(Rect r, const char *name, const char *const *options, uint32_t count, uint32_t *value);
-bool ui_colour(Rect r, const char *name, float rgb[3]);
+bool ui_colour(Rect r, const char *name, float rgb[3], bool *steady);                  // a light: it may be brighter than white. steady: as for ui_number, may be NULL
+bool ui_colour_hex(Rect r, const char *name, uint32_t *rgba, bool *steady);            // 0xRRGGBBAA: a patch that opens the mixer, and its hex to type
 bool ui_slider(Rect r, const char *name, float *value, float low, float high);
 typedef enum { UI_SAME, UI_CHANGED, UI_DONE, UI_GIVEN_UP } UiEdit;                     // done: Enter, or the keyboard went elsewhere
 UiEdit ui_field(Rect r, const char *name, char *text, uint32_t cap, const char *hint);
 UiEdit ui_field_path(Rect r, const char *name, char *text, uint32_t cap, const char *hint);     // without the keyboard, the end of the path shows
 // A number that can be typed, or dragged sideways. `steady` is true from the first change to letting go: one step for undo.
 bool ui_number(Rect r, const char *name, const char *label, uint32_t label_color, float *value, float step, float low, float high, bool *steady);
+// How the widgets from here on show their value, for lists of settings: as one that somebody has set; dim, because it is only the
+// usual one; or "mixed", because it stands for several things that differ. A new frame starts with the first.
+typedef enum { UI_GIVEN, UI_QUIET, UI_MIXED } UiShown;
+void ui_show_as(UiShown how);
+// A choice out of many, with small pictures and a search. ui_pick is the button, and true while its list is open: only then the
+// items are needed, for ui_pick_list right after it. That returns the item somebody took, or -1. The list leaves room for the
+// pictures and says where: `picture` is the whole place, `seen` the part of it that is not scrolled away, w = 0 when none is.
+typedef struct { const char *name, *note, *icon; uint32_t color; Rect picture, seen; } UiPick;
+bool ui_pick(Rect r, const char *name, const char *icon, uint32_t color, const char *text, const char *hint);
+int  ui_pick_list(Rect r, const char *name, UiPick *items, uint32_t count, int now, float picture);   // now: the item that is taken now, -1 = none. picture: the side of a picture, 0 = the icons do
+
 void ui_focus(const char *name);                           // gives a field the keyboard, with its text chosen
 bool ui_has_focus(const char *name);
+bool ui_focus_inside(Rect r);                              // the widget with the keyboard lies there, as of the last time it was drawn
 void ui_caret_to_end(void);                                // of the field that has just got the keyboard: nothing in it is chosen any more
 void ui_unfocus(void);
 void ui_header(Rect r, const char *label);                 // the title of a panel
+bool ui_fold(Rect r, const char *label, const char *note, bool *open);                 // the title of a group that can be closed; the note stands at its right end
 
 typedef struct { bool clicked, twice, right, toggled, dragged; } UiRow;
 UiRow ui_row(Rect r, const char *name, float indent, const char *icon, uint32_t icon_color, const char *label, bool chosen, int open);   // open: -1 has nothing inside, 0 closed, 1 open; -2 no line of this list has, so there is no room for arrows

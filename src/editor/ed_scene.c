@@ -98,6 +98,7 @@ void ed_scene_scripts(Editor *e) {
     s->script_error[0] = 0;
     if (count && !script_load(s->script, files, count, &docs)) why = script_error(s->script), ed_copy(s->script_error, sizeof s->script_error, why);
     s->path[0] = 0;                                        // make the room again
+    ed_small_forget(e);
 }
 
 static int32_t kind_number(const Script *script, const char *kind) {
@@ -107,7 +108,8 @@ static int32_t kind_number(const Script *script, const char *kind) {
     return -1;
 }
 
-static void give_kinds(const SceneView *s, World *w) {     // as the game does it when it enters a room: only what the scene does not say itself
+void ed_give_kinds(const Editor *e, World *w) {            // as the game does it when it enters a room
+    const SceneView *s = &e->scene;
     const World *gives = s->script ? script_kinds(s->script) : NULL;
     if (!gives) return;
     char last[THING_NAME] = "";
@@ -162,8 +164,9 @@ World *ed_scene_world(Editor *e) {
         s->hand = HAND_FREE;                               // whatever the mouse was holding is another thing now
         s->move.grab = GRAB_NONE;
         s->move.turned = 0;
+        s->editing = false;
         s->broken = !scene_read(s->world, s->work, t->doc.text, t->doc.length, &s->error);
-        if (!s->broken) give_kinds(s, s->world), drop_gone(t->scene, s->world);
+        if (!s->broken) ed_give_kinds(e, s->world), drop_gone(t->scene, s->world);
     }
     return s->broken ? NULL : s->world;
 }
@@ -505,6 +508,7 @@ static void keys(Editor *e) {                              // whatever no field,
     if (ui_key('v', UI_CTRL)) ed_paste_things(e);
     if (ui_key('h', 0)) ed_hide_things(e, 0);
     if (ui_key(UK_F1 + 1, 0)) ed_want_rename(e);
+    if (ui_key(UK_ENTER, 0)) s->first_field = true;
     if (ui_key('n', 0)) e->snap = !e->snap;
     if (ui_key('g', 0)) s->aids = !s->aids;
     static const struct { uint16_t key; float right, up, away; } ARROWS[] = {{UK_LEFT, -1, 0, 0}, {UK_RIGHT, 1, 0, 0}, {UK_UP, 0, 0, 1}, {UK_DOWN, 0, 0, -1}, {UK_PAGE_UP, 0, 1, 0}, {UK_PAGE_DOWN, 0, -1, 0}};

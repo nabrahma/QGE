@@ -128,6 +128,22 @@ typedef struct {
     float       clips_in;                                  // seconds until clips.txt is looked at, 0 = nothing to do
 } Room;
 
+// ---- small pictures for lists, see ed_small.c ----
+enum { SMALL_PLACES = 256, SMALL_SHOWN = 32 };
+typedef enum { SMALL_WAITS, SMALL_DRAWN, SMALL_NOTHING } SmallState;
+typedef struct { uint64_t key; SmallState state; } SmallPlace;       // key: hash of what it shows
+typedef struct { Rect whole, seen; uint32_t place; } SmallShown;
+typedef struct {
+    GpuTexture  one, all;                                  // the one that is made in this frame; where all of them wait
+    List3D      list;
+    SmallPlace  places[SMALL_PLACES];
+    uint32_t    count, pixels;                             // how large they are drawn
+    int         making;                                    // the place of the one in this frame, -1 = none
+    char        prop[8], wanted[ASSET_NAME];               // model, sprite or kind, and its name
+    SmallShown  shown[SMALL_SHOWN];                        // in this frame
+    uint32_t    shown_count;
+} Small;
+
 // ---- the Scene screen: the one scene that is on it ----
 typedef enum { HAND_FREE, HAND_LOOK, HAND_PUSH, HAND_ORBIT, HAND_PRESS, HAND_BOX, HAND_HOLD } Hand;           // PRESS: on a thing, and nothing has moved yet. HOLD: see Move
 typedef enum { TOOL_MOVE, TOOL_TURN, TOOL_SCALE, TOOL_COUNT } Tool;
@@ -183,6 +199,17 @@ typedef struct {
     float       add_x, add_y;
     char        add_text[64];
     uint32_t    add_at;                                    // the line that Enter takes
+
+    // the inspector
+    bool        editing;                                   // a value is being dragged: the world is ahead of the text
+    char        edited[OWN_NAME];                          // its name
+    uint32_t    folds, folded, more;                       // a bit for each group: somebody opened or closed it; it is closed; it shows everything
+    bool        typing;                                    // one of its fields has the keyboard, and `typed` is what stands in it
+    char        typed_name[OWN_NAME + 8], typed[OWN_VALUE + OWN_NAME];
+    uint32_t    typed_for;                                 // the thing it is about; 0 = the room
+    char        menu_prop[OWN_NAME];                       // whose menu is open
+    bool        menu_own, first_field;                     // it is an own field; the first field gets the keyboard in the next frame
+    int         later;                                     // a command that waits until the field has said what was typed; -1 = none
 } SceneView;
 
 extern const float ED_SPEEDS[];
@@ -274,6 +301,7 @@ struct Editor {
 
     Play        play;
     Room        room;
+    Small       small;
     SceneView   scene;
     float       things_h;                                  // of the tree above the files, 0 = nobody has chosen
     bool        snap;                                      // things go in steps of so many metres and degrees
@@ -387,6 +415,7 @@ void  ed_scene_scripts(Editor *e);                         // they changed: what
 World *ed_scene_world(Editor *e);                          // of the scene in front, as its text is now. NULL: no scene, or it has a mistake
 SceneTab *ed_scene(Editor *e);                             // the same for who is chosen and where the camera is
 bool  ed_scene_first(Editor *e, char path[PATH_IN]);       // the scene the game begins with, or any. False: the project has none
+void  ed_give_kinds(const Editor *e, World *w);            // to every thing what its kind gives and it does not say itself
 void  ed_scene_check(Editor *e, const char *path, const char *text, size_t bytes);
 bool  ed_chosen(const SceneTab *s, uint32_t id);
 void  ed_choose(Editor *e, uint32_t id, bool add);         // 0 = nobody. add: the others stay, and one that was chosen is not any more
@@ -425,6 +454,19 @@ void  ed_want_add(Editor *e);                              // the menus open at 
 void  ed_add_menu(Editor *e);
 void  ed_thing_menu(Editor *e);
 void  ed_want_rename(Editor *e);                           // the last chosen one, in the tree
+
+// ---- ed_inspect.c ----
+void  ed_inspect_dock(Editor *e, Rect r);                  // the values of the chosen things, or of the room. Drawn before the rest of the screen: a field that loses the keyboard still means who was chosen
+bool  ed_inspect_waits(Editor *e, Command command);        // true: what is typed is taken first, and the command comes in the next frame
+
+// ---- ed_small.c ----
+bool  ed_small_init(Editor *e, Arena *a);
+void  ed_small_forget(Editor *e);
+void  ed_small_show(Editor *e, const char *prop, const char *name, Rect whole, Rect seen);
+void  ed_small_frame(Editor *e);
+bool  ed_small_view(const Editor *e, View3D *view);
+void  ed_small_keep(Editor *e);
+void  ed_small_draw(Editor *e, int width, int height);
 
 // ---- ed_handles.c ----
 Grab  ed_handles_under(const Editor *e, const World *w, const SceneTab *t);              // the mouse

@@ -9,7 +9,7 @@ enum { DEPTH_STEP = 16, DEPTH_DRAG = 4000, DEPTH_TIP = 4001 };
 
 typedef struct { Rect r; uint16_t index; } ClipEntry;
 typedef struct { UiId id; float x, y; bool seen, dialog; Rect r; int clips; } Open;       // r: where it was in the last frame
-typedef struct { Rect view; UiId id; float content_h; } Scroll;
+typedef struct { Rect view; UiId id; float content_h; int layer; } Scroll;
 typedef struct { UiId id; float target, now; } Kept;                                      // scroll positions
 
 typedef struct {
@@ -25,6 +25,7 @@ typedef struct {
     Kept        kept[MAX_KEPT];
 
     UiId        active, focus, focus_next;                    // pressed; has the keyboard; gets it when it is drawn
+    Rect        focus_at;                                     // where that widget is
     bool        focus_seen;                                   // a widget that is not drawn any more loses the keyboard
     uint8_t     held;                                         // bit per button
     bool        pressed[4], released[4];                      // in this frame, index 1 to 3
@@ -65,6 +66,8 @@ typedef struct {
     struct { uint32_t kind; char what[DRAG_BYTES], label[64]; const char *icon; bool live; } drag;
     float       hsv[3];                                       // of the open colour field
     UiId        hsv_id;
+    UiShown     shown;
+    struct { char text[64]; uint32_t at; bool fresh; } pick;  // of the open list
 } Ui;
 extern Ui ui_state;
 
