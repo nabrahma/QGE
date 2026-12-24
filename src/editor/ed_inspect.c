@@ -77,7 +77,7 @@ static bool one_of(const char *name, const char *list) {   // words with a space
 static bool usual(const Sheet *s, const char *name) {
     const Thing *t = s->thing;
     if (!t) return !one_of(name, "sun_shadow light_edge rim camera_at camera_flat camera_soft camera_low camera_high ");
-    if (one_of(name, "name kind parent at turn scale hidden shape velocity drag bounce lamp lamp_range lamp_power lamp_height lamp_flicker clip clip_speed clip_loop ")) return true;
+    if (one_of(name, "name kind parent at turn scale hidden shape velocity drag bounce lamp lamp_range lamp_power lamp_height lamp_flicker clip clip_speed clip_loop mark ")) return true;
     if (one_of(name, "model ")) return !t->sprite[0] || t->model[0];
     if (one_of(name, "sprite ")) return !t->model[0];
     if (one_of(name, "tint glow shadow ")) return t->model[0] || t->sprite[0];
@@ -90,6 +90,9 @@ static bool usual(const Sheet *s, const char *name) {
     if (one_of(name, "low ")) return t->solid && t->fixed;
     if (one_of(name, "weight ")) return t->solid && !t->fixed;
     if (one_of(name, "team ")) return t->sensor;
+    if (one_of(name, "mark_radius mark_fill mark_color ")) return t->mark != SIGN_NONE;
+    if (one_of(name, "mark_width ")) return t->mark != SIGN_NONE && t->mark != SIGN_SPOT;
+    if (one_of(name, "mark_open ")) return t->mark == SIGN_ARC;
     return false;
 }
 static bool starts_open(const Sheet *s, const char *group) {
@@ -98,6 +101,7 @@ static bool starts_open(const Sheet *s, const char *group) {
     if (one_of(group, "animation ")) return t->clip[0] || t->joint[0];
     if (one_of(group, "movement ")) return t->velocity[0] != 0 || t->velocity[1] != 0 || t->velocity[2] != 0 || t->drag != 0;
     if (one_of(group, "lamp ")) return t->lamp_range > 0;
+    if (one_of(group, "mark ")) return t->mark != SIGN_NONE;
     return true;
 }
 
@@ -160,7 +164,7 @@ static uint32_t make_lines(const Sheet *s) {
 // ---- widgets ----
 static void label_of(const Prop *p, char *out, size_t cap) {             // lamp_range in the group lamp is "range"
     const size_t n = strlen(p->group);
-    if (strcmp(p->name, "lamp") == 0) ed_copy(out, cap, "colour");
+    if (strcmp(p->name, "lamp") == 0 || strcmp(p->name, "mark_color") == 0) ed_copy(out, cap, "colour");
     else ed_copy(out, cap, strncmp(p->name, p->group, n) == 0 && p->name[n] == '_' ? p->name + n + 1 : p->name);
     for (char *c = out; *c; c++)
         if (*c == '_') *c = ' ';
@@ -344,6 +348,7 @@ static void value_of(const Sheet *s, Rect r, uint32_t prop) {
             options[count] = w;
             w = strchr(w, '|');
             if (w) *w++ = 0;
+            if (!options[count][0]) options[count] = "none";
         }
         if (ui_choice(r, p->name, options, count, &at)) set_number(p->name, at);
         break;

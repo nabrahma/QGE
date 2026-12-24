@@ -292,6 +292,25 @@ static void twice(float x, float y) {
     robot_frame(r);
 }
 
+static float metres_wide(float x, float y, float z) {      // one unit of the screen, there; the camera looks along an axis
+    float a = 0, b = 0, h = 0;
+    CHECK(pixel(x - 0.5f, y, z, &a, &h) && pixel(x + 0.5f, y, z, &b, &h));
+    return 1 / hypotf(b - a, 0);
+}
+static void hold(const float from[3], const float to[3]) { // the button goes down at one place of the room and stays down at the other
+    float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+    CHECK(pixel(from[0], from[1], from[2], &x0, &y0) && pixel(to[0], to[1], to[2], &x1, &y1));
+    robot_move(r, x0, y0);
+    robot_button(r, 1, true, 1);
+    for (int i = 1; i <= 6; i++) robot_move(r, x0 + (x1 - x0) * (float)i / 6, y0 + (y1 - y0) * (float)i / 6);
+}
+static void let_go(void) {
+    robot_button(r, 1, false, 1);
+    robot_frame(r);
+}
+static bool near3(const float a[3], float x, float y, float z) { return fabsf(a[0] - x) < 0.002f && fabsf(a[1] - y) < 0.002f && fabsf(a[2] - z) < 0.002f; }
+#define P3(x, y, z) ((const float[3]){x, y, z})
+
 TEST(scene_opens_as_a_room) {
     if (!open_room("a room")) return;
     Editor *e = r->e;
@@ -539,6 +558,41 @@ TEST(scene_chooses_with_the_mouse) {
     end();
 }
 
+TEST(scene_marks_are_clicked) {                            // a thing that is only a mark on the ground is found where one sees the mark
+    if (!open_room("marks")) return;
+    if (!open_scene("scenes/signs.scene",
+                    "qge scene 1\n\n[thing]\nid = 1\nname = floor\nat = 0 -0.1 0\nscale = 20 0.1 20\nmodel = box\nshape = none\n"
+                    "\n[thing]\nid = 2\nat = -5 0 -3\nshape = none\nmark = disc\nmark_radius = 2\n"
+                    "\n[thing]\nid = 3\nat = 0 0 -3\nshape = none\nmark = ring\nmark_radius = 2\nmark_width = 0.2\n"
+                    "\n[thing]\nid = 4\nat = 5 0 -3\nturn = 90\nscale = 3 3 3\nshape = none\nmark = arc\nmark_radius = 2\nmark_open = 90\n"
+                    "\n[thing]\nid = 5\nat = -5 0 3\nturn = 90\nshape = none\nmark = line\nmark_radius = 4\nmark_width = 0.5\n"
+                    "\n[thing]\nid = 6\nat = 5 0 3\nmodel = box\nmark = disc\nmark_radius = 3\n")) return;
+    robot_key(r, 'f', 0);
+    robot_wait(r, 0.4f);
+    static const struct { float x, z; uint32_t who; } CLICKS[] = {
+        {-5, -3, 2}, {-6.2f, -4.2f, 2}, {-6.7f, -4.7f, 1},                  // inside and beside it, where its box would still be
+        {0, -3, 1}, {1.9f, -3, 3}, {0, -4.9f, 3},                           // a ring is only its line
+        {6.5f, -3, 4}, {5.5f, -4.5f, 1}, {3.5f, -3, 1},                     // to the right, 45 degrees to each side; its scale does not count
+        {-3, 3, 5}, {-1.2f, 3.1f, 5}, {-0.5f, 3, 1}, {-3, 4, 1}, {-6, 3, 1},
+        {5, 3, 6}, {5, 5, 1},                                               // it has a picture: that is what one takes it by
+    };
+    for (size_t i = 0; i < sizeof CLICKS / sizeof *CLICKS; i++) {
+        ed_choose(r->e, 0, false);
+        click_place(CLICKS[i].x, 0, CLICKS[i].z, 1);
+        if (chosen() != CLICKS[i].who) printf("a click at %g %g chose %u, not %u\n", (double)CLICKS[i].x, (double)CLICKS[i].z, chosen(), CLICKS[i].who);
+        CHECK_EQ(chosen(), CLICKS[i].who);
+    }
+    click_place(-5, 0, -3, 1);                             // again and again at the same place: the floor behind it, and back
+    CHECK_EQ(chosen(), 2);
+    click_place(-5, 0, -3, 1);
+    CHECK_EQ(chosen(), 1);
+    ed_choose(r->e, 0, false);
+    hold(P3(-5, 0, -3), P3(-4, 0, -2));                    // and it is dragged like everything else
+    let_go();
+    CHECK(near3(world_thing(room(), 2)->at, -4, 0, -2) && chosen() == 2);
+    end();
+}
+
 TEST(scene_camera_moves) {
     if (!open_room("camera")) return;
     Editor *e = r->e;
@@ -632,24 +686,6 @@ TEST(scene_camera_moves) {
 }
 
 // ---- moving, turning, scaling ----
-static float metres_wide(float x, float y, float z) {      // one unit of the screen, there; the camera looks along an axis
-    float a = 0, b = 0, h = 0;
-    CHECK(pixel(x - 0.5f, y, z, &a, &h) && pixel(x + 0.5f, y, z, &b, &h));
-    return 1 / hypotf(b - a, 0);
-}
-static void hold(const float from[3], const float to[3]) { // the button goes down at one place of the room and stays down at the other
-    float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
-    CHECK(pixel(from[0], from[1], from[2], &x0, &y0) && pixel(to[0], to[1], to[2], &x1, &y1));
-    robot_move(r, x0, y0);
-    robot_button(r, 1, true, 1);
-    for (int i = 1; i <= 6; i++) robot_move(r, x0 + (x1 - x0) * (float)i / 6, y0 + (y1 - y0) * (float)i / 6);
-}
-static void let_go(void) {
-    robot_button(r, 1, false, 1);
-    robot_frame(r);
-}
-static bool near3(const float a[3], float x, float y, float z) { return fabsf(a[0] - x) < 0.002f && fabsf(a[1] - y) < 0.002f && fabsf(a[2] - z) < 0.002f; }
-#define P3(x, y, z) ((const float[3]){x, y, z})
 
 TEST(scene_moves_turns_and_scales) {
     if (!open_room("moving")) return;

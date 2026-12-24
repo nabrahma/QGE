@@ -285,7 +285,7 @@ void ed_scene_undo(Editor *e, bool redo) {
 // ---- how a thing is called and what it looks like ----
 void ed_thing_name(const World *w, uint32_t index, char *out, size_t cap) {
     const Thing *t = &w->things[index];
-    const char *what = t->kind[0] ? t->kind : t->model[0] ? t->model : t->sprite[0] ? t->sprite : t->lamp_range > 0 ? "lamp" : t->shape != SHAPE_NONE && (t->solid || t->sensor) ? "zone" : "empty";
+    const char *what = t->kind[0] ? t->kind : t->model[0] ? t->model : t->sprite[0] ? t->sprite : t->lamp_range > 0 ? "lamp" : t->mark != SIGN_NONE ? "mark" : t->shape != SHAPE_NONE && (t->solid || t->sensor) ? "zone" : "empty";
     if (t->name[0]) ed_copy(out, cap, t->name);
     else ed_text(out, cap, "%s %u", ed_file_name(what), t->id);
 }
@@ -297,6 +297,7 @@ void ed_thing_look(const World *w, uint32_t index, const char **icon, uint32_t *
     else if (t->kind[0]) *icon = ICON_USER, *color = UI_BLUE;
     else if (t->sprite[0]) *icon = ICON_IMAGE, *color = UI_GREEN;
     else if (t->model[0]) *icon = ICON_BOX, *color = flags & BODY_WALL ? UI_DIM : UI_FAINT;
+    else if (t->mark != SIGN_NONE) *icon = ICON_CIRCLE, *color = UI_DIM;
     else *icon = ICON_SQUARE_DASHED, *color = flags & BODY_SHAPE && t->sensor ? UI_GREEN : UI_FAINT;
 }
 

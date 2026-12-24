@@ -156,6 +156,12 @@ static void draw_scenes(const Size *s, const char *settings, const char *project
         robot_key(r, UK_ESCAPE, 0);
         robot_button(r, 1, false, 1);
     }
+    ed_add_thing(e, "shape=none\nmark=arc\nmark_radius=3\nmark_open=120\nmark_fill=0.6\nmark_color=#ff7040d0\n", "", (const float[3]){-2, 0, 0.5f});
+    robot_move(r, e->ui.w - 60, 300);
+    robot_event(r, EVENT_WHEEL)->y = -20;
+    robot_wait(r, 0.4f);
+    shot(r, s, "4j-a-mark");
+    robot_key(r, 'z', UI_CTRL);
     press(r, "From above");
     robot_wait(r, 0.3f);
     shot(r, s, "42-from-above");
