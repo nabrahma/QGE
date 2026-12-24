@@ -482,7 +482,26 @@ void app_update(App *a, const PlatInput *in) {
     }
 }
 
+static bool draw_frame(App *a, float alpha, const InputFrame *in) {
+    uint32_t w, h;
+    if (!gpu_begin(&w, &h)) return false;                    // minimised
+    app_draw(a, alpha, plat_view((int)w, (int)h), (int)w, (int)h, in->cursor_x, in->cursor_y, (GpuTexture){0});
+    gpu_end();
+    return true;
+}
+
+// The driver of a graphics card takes one to three seconds to wake up, and nothing makes that shorter. Until then there is no
+// window rather than a black one. What can wait, waits until the picture is there: opening the speakers takes 0.1 to 0.4 s.
+static void show_window(App *a) {
+    const InputFrame nobody = {0};
+    draw_frame(a, 1, &nobody);
+    plat_place_window(0, 0, false);
+    draw_frame(a, 1, &nobody);                               // some systems throw away what was drawn into a hidden window
+    if (audio_init(true)) load_sounds(a);                    // a missing sound or a missing sound card is no reason to stop
+}
+
 static void play(App *a) {
+    show_window(a);
     SimClock clock = {0};
     uint64_t last = plat_now_ns();
     InputQueue input = {0};                                  // frames and ticks do not line up
@@ -508,13 +527,7 @@ static void play(App *a) {
         for (uint32_t i = 0; i < sounds; i++) audio_play(names[i]);
 
         memory_next_frame(&a->memory);
-        uint32_t w, h;
-        if (!gpu_begin(&w, &h)) {                            // minimised
-            plat_sleep_ns(10000000);
-            continue;
-        }
-        app_draw(a, alpha, plat_view((int)w, (int)h), (int)w, (int)h, in.frame.cursor_x, in.frame.cursor_y, (GpuTexture){0});
-        gpu_end();
+        if (!draw_frame(a, alpha, &in.frame)) plat_sleep_ns(10000000);
     }
 }
 
@@ -526,14 +539,14 @@ static int stop(const char *what) {
 }
 
 static int run_game(const char *folder, const char *record) {
-    if (!plat_init(PLAT_SDL3, "QGE", 1600, 900, false)) {
+    if (!plat_init(PLAT_SDL3, "QGE", 1600, 900, true)) {     // hidden: show_window
         fail(plat_error());
         return stop("qge: cannot open a window");
     }
     static App a;
     if (!app_open(&a, folder)) return stop("qge: cannot load the game");
     a.writes_clips = true;
-    if (!app_open_graphics(&a, GPU_SDL3, plat_window(), true)) return stop("qge: cannot start the graphics");
+    if (!app_open_graphics(&a, GPU_SDL3, plat_window(), false)) return stop("qge: cannot start the graphics");
     gpu_seal();
     if (!join(a.save_path, sizeof a.save_path, plat_save_folder(), "save.qgs", "")) return stop("qge: no place for saved games");
 

@@ -61,9 +61,20 @@ static uint32_t line_of(const char *text, const char *end, const char *key, cons
     return 1;
 }
 
-// `solidd = yes` is a field of the game's own, and the engine takes one that is a slip of the pen as a mistake when the room is
-// entered. So the same is said here, for rooms that nobody has entered yet.
-static void check_own_fields(const World *room, uint32_t id, const char *name, const char *text, const char *end) {
+static bool in_word(char c) { return c == '_' || (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); }
+static bool in_a_script(const Walk *w, const char *word) {
+    const size_t n = strlen(word);
+    for (uint32_t i = 0; i < w->app.script_count; i++) {
+        const char *text = w->app.scripts[i].text, *end = text + w->app.scripts[i].len;
+        for (const char *at = text; at + n <= end; at++) {
+            if (memcmp(at, word, n) == 0 && (at == text || !in_word(at[-1])) && (at + n == end || !in_word(at[n]))) return true;
+        }
+    }
+    return false;
+}
+// `solidd = yes` is a field of the thing's own and allowed. The engine remarks on it when the room is entered; here it is said for all
+// rooms, with the line. The settings of a room have a fixed meaning, and one that is nearly right does nothing: that is a mistake.
+static void check_own_fields(const Walk *w, const World *room, uint32_t id, const char *name, const char *text, const char *end) {
     const PropTable *table = id ? &THING_TABLE : &SCENE_TABLE;
     OwnField own;
     for (uint32_t n = 0; world_own(room, id, n, &own); n++) {
@@ -72,7 +83,9 @@ static void check_own_fields(const World *room, uint32_t id, const char *name, c
             const char *right = table->props[p].name;
             const size_t n_right = strlen(right);
             if (n_right < 5 || word_distance(own.name, bytes, right, n_right) != 1 || (bytes == n_right + 1 && memcmp(own.name, right, n_right) == 0)) continue;
-            mistake("scenes/%s:%u: %s has no %s. Did you mean %s?", name, line_of(text, end, own.name, own.value), id ? "a thing" : "a room", own.name, right);
+            const uint32_t line = line_of(text, end, own.name, own.value);
+            if (!id) mistake("scenes/%s:%u: a room has no %s. Did you mean %s?", name, line, own.name, right);
+            else if (!in_a_script(w, own.name)) warning("scenes/%s:%u: a thing has no %s. Did you mean %s?", name, line, own.name, right);      // else the game knows this name
             break;
         }
     }
@@ -93,7 +106,7 @@ static uint32_t check_scenes(Walk *w, const char *kinds) {
         if (bytes < 0) { mistake("scenes/%s: %s", name, plat_error()); continue; }
         world_init(room);
         if (!scene_read(room, work, text, (size_t)bytes, &error)) { mistake("scenes/%s:%u: %s", name, error.line, error.message); continue; }
-        for (uint32_t k = 0; k <= room->count; k++) check_own_fields(room, k ? room->things[k - 1].id : 0, name, text, text + bytes);
+        for (uint32_t k = 0; k <= room->count; k++) check_own_fields(w, room, k ? room->things[k - 1].id : 0, name, text, text + bytes);
         for (uint32_t k = 0; k < room->count && kinds; k++) {
             char wanted[THING_NAME + 3];
             const char *kind = room->things[k].kind;

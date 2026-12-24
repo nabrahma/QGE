@@ -303,6 +303,23 @@ def bless():
         shutil.copyfile(image, GOLDENS / image.name)
 
 
+def others_at_work():
+    """How much of the processor is used while this program does nothing, as a part of 1. Asked right after a measurement: builders compile side by side here."""
+    if not WINDOWS:
+        return 0.0
+    import ctypes
+
+    def times():
+        idle, kernel, user = ctypes.c_uint64(), ctypes.c_uint64(), ctypes.c_uint64()      # the kernel's time contains the idle time
+        ctypes.windll.kernel32.GetSystemTimes(ctypes.byref(idle), ctypes.byref(kernel), ctypes.byref(user))
+        return idle.value, kernel.value + user.value
+
+    before = times()
+    time.sleep(1.5)
+    after = times()
+    return 1 - (after[0] - before[0]) / max(1, after[1] - before[1])
+
+
 def on_battery():
     """A laptop on battery takes twice as long for the same work."""
     if not WINDOWS:
@@ -324,9 +341,10 @@ def fast():
     took = time.monotonic() - start
     if not compiled and took > FAST_LIMIT_S:
         slow = f"took {took:.1f} s with nothing to compile, the limit is {FAST_LIMIT_S} s"
-        if not on_battery():
+        busy = others_at_work()
+        if not on_battery() and busy < 0.15:
             raise Fail(slow)
-        print(f"  {slow}. On battery that says nothing: measure again on mains power")
+        print(f"  {slow}. That says nothing " + (f"while other programs use {busy:.0%} of the processor" if busy >= 0.15 else "on battery") + ": measure again on a quiet PC, on mains power")
 
 
 def cook_program():
@@ -960,10 +978,33 @@ def gcc_fuzz():
         raise Fail("a parser found a bad input, or did not build")
 
 
+def ready():
+    """Everything that has to be true before a push, with one answer. On Linux that is `full`. On Windows: every check that works here."""
+    if not WINDOWS:
+        return full()
+    logs = BUILD / "ready"
+    logs.mkdir(parents=True, exist_ok=True)
+
+    def one(name):
+        start = time.monotonic()
+        with open(logs / f"{name}.log", "w", encoding="utf-8") as log:
+            code = subprocess.run([sys.executable, ROOT / "tools/check.py", name], cwd=ROOT, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT).returncode
+        print(f"  {name.strip('_'):<11}{'ok' if code == 0 else 'FAILED, see build/ready/' + name + '.log':<8}{time.monotonic() - start:5.0f} s")
+        return [name] if code else []
+
+    failed = one("fast")                                 # alone: it builds what the others use, and its time is measured
+    if not failed:
+        rows = (("_sanitizers", "_fuzz"), ("rules", "agent", "slice", "portable"), ("_gcc",))        # side by side; within a row they share files or the processor
+        with ThreadPoolExecutor(len(rows)) as pool:
+            failed = [name for row in pool.map(lambda row: [name for step in row for name in one(step)], rows) for name in row]
+    if failed:
+        raise Fail(", ".join(failed) + ": do not push")
+
+
 COMMANDS = {
     "setup": setup, "fast": fast, "full": full, "selftest": selftest, "rules": rules, "script": script, "text": text,
     "cook": cook, "cook_twice": cook_twice, "portable": portable, "bless": bless, "bench": bench, "slice": slice,
-    "agent": agent,
+    "agent": agent, "ready": ready,
 }
 STEPS = {"_gcc": gcc, "_sanitizers": sanitizers, "_images": lambda: (fast(), image_tests()), "_fuzz": gcc_fuzz if WINDOWS else lambda: (sanitizers(), fuzz_parsers())}  # single steps
 

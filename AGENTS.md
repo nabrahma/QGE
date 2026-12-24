@@ -5,7 +5,7 @@ QGE is a C17 engine with its own editor, for two kinds of game: desk games like 
 `docs/README.md` says where everything is written. `docs/STATUS.md` says where we are. Your work order is in `docs/work/`. Open `PRD.md` and `docs/blueprint.md` only at the section you need.
 
 ## Commands
-- `./check fast` after every change (on Windows `.\check.cmd fast`), `./check full` before finishing on Linux. One test: `./build/engine_tests --filter=<name>`.
+- `./check fast` after every change (on Windows `.\check.cmd fast`), `./check ready` before a push (two minutes, one answer; on Linux it is `./check full`). One test: `./build/engine_tests --filter=<name>`.
 - In a worktree, first `export QGE_DEPS=<path of the main folder>/.deps`, or SDL is built a second time.
 - `./build/qge run game` plays, `./build/qge edit` opens the editor. `./build/shots game <folder>` draws pictures without a window.
 

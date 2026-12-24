@@ -43,25 +43,23 @@ void kind_known(lua_State *L, const char *kind) {
     luaL_error(L, "%s", lua_tostring(L, -1));
 }
 
-// "imp.lua: imp" when a file returned this table, so that a mistake can be found.
-static const char *push_kind_label(lua_State *L, int kind_table, const char *name) {
+// The file that returned this table, so that a mistake can be found. main.lua when none did.
+static const char *kind_file(lua_State *L, int kind_table) {
     const Load *load = self(L)->load;
+    const char *file = "main.lua";
     lua_rawgeti(L, LUA_REGISTRYINDEX, load->results);
     for (uint32_t i = 0; i < load->count; i++) {
         lua_getfield(L, -1, load->files[i].name);
-        const bool this_one = lua_rawequal(L, -1, kind_table);
+        if (lua_rawequal(L, -1, kind_table)) file = load->files[i].name;
         lua_pop(L, 1);
-        if (!this_one) continue;
-        lua_pop(L, 1);
-        return lua_pushfstring(L, "%s: %s", load->files[i].name, name);
     }
     lua_pop(L, 1);
-    return lua_pushfstring(L, "main.lua: %s", name);
+    return file;
 }
 
 static void read_kind(lua_State *L, Kinds *out, uint32_t n, int table, int slots) {
     luaL_checkstack(L, 12, "kinds");
-    const char *who = push_kind_label(L, table, out->names[n]);
+    const char *who = lua_pushfstring(L, "%s: %s", kind_file(L, table), out->names[n]);
     uint32_t count;
     const Key *keys = sorted_keys(L, table, &count);
     if (!keys) luaL_error(L, "%s: %s", who, lua_tostring(L, -1));
@@ -71,9 +69,15 @@ static void read_kind(lua_State *L, Kinds *out, uint32_t n, int table, int slots
         lua_pushvalue(L, key);
         const int type = lua_rawget(L, table);
         if (!keys[i].is_text) luaL_error(L, "%s: its fields have names, got [%I]", who, (LUAI_UACINT)keys[i].number);
-        if (strncmp(keys[i].text, "on_", 3) == 0 && type == LUA_TFUNCTION) {
-            int slot = 0;
-            while (slot < KIND_CALLBACKS && strcmp(CALLBACKS[slot], keys[i].text) != 0) slot++;
+        int slot = 0;
+        while (slot < KIND_CALLBACKS && strcmp(CALLBACKS[slot], keys[i].text) != 0) slot++;
+        if (slot < KIND_CALLBACKS && type != LUA_TFUNCTION) {
+            const char *file = kind_file(L, table);
+            const char *place = place_of(L, file, keys[i].text);
+            luaL_error(L, "%s%s: %s must be a function, got a %s", place, out->names[n], keys[i].text, type_name(L, value));
+        }
+        // A function that the game calls by itself, as in other:on_hit(), is an own field like any other.
+        if (slot < KIND_CALLBACKS || (strncmp(keys[i].text, "on_", 3) == 0 && type == LUA_TFUNCTION && !read_by_anybody(self(L)->load, keys[i].text))) {
             if (slot == KIND_CALLBACKS) {
                 const int32_t near = nearest_word(keys[i].text, keys[i].bytes, CALLBACKS, KIND_CALLBACKS);
                 luaL_error(L, "%s: nothing ever calls '%s'. Did you mean '%s'?", who, keys[i].text, CALLBACKS[near < 0 ? ON_TICK : near]);
@@ -171,8 +175,16 @@ void kind_given(Script *s, uint32_t id, const Kinds *old, int32_t was) {
 }
 
 void kinds_changed(Script *s, const Kinds *old) {
-    if (!s->kinds.has_room || !old->has_room) return;              // a game that has only now got a room is started again
     World *w = s->room.world;
+    if (old->has_room && !s->kinds.has_room && s->room_number)
+        remark(s->L, "", "main.lua has no kinds and no scene any more, so the room and everything in it is gone");
+    if (!s->kinds.has_room || !old->has_room) return;              // a game that has only now got a room is started again
+    for (uint32_t k = 0; k < old->count; k++) {
+        uint32_t count = 0;
+        for (uint32_t i = 0; i < w->count; i++) count += kind_of(old, w, w->ids[i]) == (int32_t)k && kind_of(&s->kinds, w, w->ids[i]) < 0;
+        if (count == 1) remark(s->L, "", "main.lua has no kind '%s' any more. 1 thing is of this kind, and it stands still now", old->names[k]);
+        if (count > 1) remark(s->L, "", "main.lua has no kind '%s' any more. %d things are of this kind, and they stand still now", old->names[k], (int)count);
+    }
     for (uint32_t id = 0; (id = world_next(w, id)) != 0;) {
         const int32_t was = kind_of(old, w, id);
         kind_given(s, id, old, was);
@@ -336,8 +348,10 @@ static int api_spawn(lua_State *L) {
     const PropValue at = {.n = {metres(L, 2, "x"), 0, metres(L, 3, "z")}};
     if (!kind.bytes) return bad_argument(L, "kind", "is empty");
     if (!lua_isnil(L, 4) && !lua_istable(L, 4)) return bad_argument(L, "fields", lua_pushfstring(L, "must be a table, such as { hp = 30 }, got a %s", type_name(L, 4)));
+    if (s->coming_count == SPAWN_DEPTH) return luaL_error(L, "%s: %d things are being made inside of each other", running(L), SPAWN_DEPTH);
     const uint32_t id = world_add(w);
     if (!id) return luaL_error(L, "%s: the room is full, it holds %d things. Take away with me:remove() what is not needed any more", running(L), MAX_THINGS);
+    s->coming[s->coming_count++] = id;                             // until its on_spawn is over: safe_pcall takes away what was only begun
     world_set(w, id, (uint32_t)prop_find(&THING_TABLE, "at", 2), &at, NULL);
     world_set(w, id, (uint32_t)prop_find(&THING_TABLE, "kind", 4), &kind, NULL);
     if (lua_isnil(L, 4)) {
@@ -369,6 +383,7 @@ static int api_spawn(lua_State *L) {
         keys_drop(L, keys);
     }
     call_spawn(L, id);
+    s->coming_count--;
     push_thing(L, id);
     return 1;
 }

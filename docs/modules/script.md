@@ -32,12 +32,16 @@ An error anywhere undoes all of it, world included: the caller puts the world ba
 
 ## Rules worth knowing
 
-- **Reload.** New files are compiled aside and swapped in together. Kinds are given to all things again; own fields stay, and what a kind newly brings is filled in. A save keeps what the kind gave when it was written.
+- **Reload.** New files are compiled aside and swapped in together. Kinds are given to all things again; own fields stay, and what a kind newly brings is filled in. When a kind is gone its things stand still, and the log says how many. A save keeps what the kind gave when it was written.
 - **Fractions** may stand in the state. Endless and not-a-number are errors with the path of the field.
 - **Order.** `pairs` over a thing gives own fields sorted by name. Lists of things are sorted by id.
 - **`on_draw` reads only.** `me` refuses to be written there.
 - **How long a clip lasts** is asked from the host once, when the clip or the model of a thing changes, and then stands in the thing. It comes from `clips.txt`, see `session.md`, never from a model that happens to be loaded.
-- **A name that is one letter off** is an error with the right name: for properties, functions, options, actions and kinds.
+- **A name that is one letter off** is an error with the right name for functions, options, actions and kinds. For an own field it is a remark, because `mode` and `death` are good names: once in the log with the line, not at all when a kind gives the name a value and some file reads it. Names in the table of main.lua are treated the same, and a function `on_...` that nobody can ever call.
+- **A remark** (`remark()`) is a line in the log that begins with `qge: `. `qge check` shows such lines as warnings.
+- **References.** What a file keeps in a local outlives F9 and undone ticks, the room does not. A reference to a thing that the room has not had yet is refused when it would be saved, with the name of the field. One whose id was given to another thing since cannot be told apart: `script_hidden_state` finds such scripts.
+- **What a `pcall` catches has not happened** as far as the room goes: a thing whose fields or `on_spawn` failed is taken away again, a removal that failed in `on_remove` left everybody there and can be tried again. `safe_pcall` puts back every counter that a call holds while it runs: `key_count`, `chain_length`, `leaving_count`, `coming_count`. A new one belongs there too.
+- **`on_remove`** runs once for each thing, also when a child removes its parent in it or something new comes to hang on a thing that goes. All of them are there until the last one is told.
 - **Properties in the contract** are made from the tables: `./build/engine_tests --filter=script_room_api_properties --write=1`. A test says when that is due, another one compares every function with `api/qge.lua`.
 - **Limits.** 16 MB for Lua (17 with the own fields), 256 KB of state, 512 KB of own fields, 256 kinds, 32 files. 1,024 things with ten own fields take 2.4 MB, and 218 KB in the save.
 

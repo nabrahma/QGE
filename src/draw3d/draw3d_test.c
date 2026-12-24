@@ -714,6 +714,29 @@ TEST(draw3d_gpu_shadow_edge) {
     close_all();
 }
 
+// An empty floor in a slanted sun has nothing that could shade it, so it is one even colour. The edge of a shadow is wide, and a floor
+// that is compared with one depth only shades itself in rings.
+TEST(draw3d_gpu_floor_does_not_shade_itself) {
+    if (!on_gpu()) return;
+    for (int step = 0; step < 12; step++) {
+        plain_look(&list);
+        const float sun[3] = {0.6f, 0.6f, 0.6f}, height = 0.35f + 0.1f * (float)step, turn = 0.7f * (float)step;
+        memcpy(list.look.sun, sun, sizeof sun);
+        const float way[3] = {eng_cosf(height) * eng_sinf(turn), -eng_sinf(height), eng_cosf(height) * eng_cosf(turn)};     // where the light goes
+        memcpy(list.look.sun_way, way, sizeof way);
+        list.camera = (Camera3D){.at = {0.3f, 0, 0.2f}, .distance = 18, .tilt = 0.96f, .turn = 0.3f * (float)step, .angle = 0.5f};
+        add3d_model(&list, &(Model3D){.model = MODEL_PLANE, .place = place3d((const float[3]){0, 0, 0}, 0, (const float[3]){40, 1, 40})});       // unlike `ground` it throws a shadow
+        shoot(&list, 1, true);
+        float light[3], want[3], worst = 0;
+        light_reference(&list.look, NULL, 0, (const float[3]){0}, (const float[3]){0, 1, 0}, 1, light);
+        screen_reference(light, 1, want);
+        for (uint32_t y = 0; y < H; y += 3) for (uint32_t x = 0; x < W; x++) worst = max3f(worst, worst_channel(pixel(x, y), want));
+        if (worst > 1.6f) printf("  sun %.2f above the floor, turned by %.2f: %.1f of 255\n", (double)height, (double)turn, (double)worst);
+        CHECK(worst <= 1.6f);                       // half a step of noise, half of rounding, and the texture of light has 11 bits
+    }
+    close_all();
+}
+
 // Boxes of a posed figure and stretched shapes, lit: each pixel has the light of the normal that the ray finds.
 TEST(draw3d_gpu_normals_follow_the_pose) {
     if (!on_gpu()) return;

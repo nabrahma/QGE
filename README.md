@@ -49,7 +49,7 @@ On Linux, use `./check` and `./build/qge`.
    | `check rules` | You changed `game/` |
    | `check fast` | After every engine change |
    | `check slice` | You changed how the game plays or looks |
-   | `check full` | Before you push engine code. Linux or WSL only |
+   | `check ready` | Before every push. It runs everything and says yes or no |
 
 3. Write commits as `module: what changed`, with a short reason below.
 4. Keep CI green on Linux and Windows.

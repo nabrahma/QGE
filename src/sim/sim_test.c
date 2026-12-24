@@ -449,10 +449,39 @@ TEST(sim_input_survives_frames_without_ticks) {
     CHECK_EQ(input_wheel(&in), 127);                            // the most one tick can hold
 }
 
+// Whose hand is it? The one that pressed, and without a press the last one that moved.
+TEST(sim_input_knows_whose_hand_it_is) {
+    static const InputFrame PAD = {.keys = KEY_PAD, .aim_x = 90}, PAD_ATTACK = {.keys = KEY_PAD | KEY_ATTACK}, MOUSE = {.cursor_x = 7}, CLICK = {.cursor_x = 7, .buttons = BUTTON_LEFT};
+    InputQueue q = {0};
+    input_add(&q, &PAD);
+    CHECK_EQ(input_take(&q, 0).keys, KEY_PAD);
+    CHECK_EQ(input_take(&q, 0).keys, KEY_PAD);                  // a tick without a new frame
+    input_add(&q, &CLICK);                                      // the very first click aims at the cursor
+    InputFrame in = input_take(&q, 0);
+    CHECK(in.buttons == BUTTON_LEFT && in.keys == 0 && in.cursor_x == 7);
+    input_add(&q, &MOUSE);
+    CHECK_EQ(input_take(&q, 0).keys, 0);
+    CHECK_EQ(input_take(&q, 0).buttons, 0);
+
+    input_add(&q, &CLICK);                                      // a click, and the stick is pushed before the tick comes
+    input_add(&q, &PAD);
+    in = input_take(&q, 0);
+    CHECK(in.buttons == BUTTON_LEFT && in.keys == 0);
+    in = input_take(&q, 0);
+    CHECK(in.buttons == 0 && in.keys == KEY_PAD);
+    input_add(&q, &PAD_ATTACK);                                 // and the other way round
+    input_add(&q, &MOUSE);
+    CHECK_EQ(input_take(&q, 0).keys, KEY_PAD | KEY_ATTACK);
+    CHECK_EQ(input_take(&q, 0).keys, 0);
+    input_add(&q, &PAD);                                        // nobody presses anything
+    input_add(&q, &MOUSE);
+    CHECK_EQ(input_take(&q, 0).keys, 0);
+}
+
 // Frames and ticks in any order: every press is seen as one press, a stick is never pushed for nothing, and all is up at the end.
 TEST(sim_input_loses_no_press) {
-    enum { ROUNDS = 3000, CONTROLS = 10 };
-    static const uint16_t KEYS[CONTROLS - 2] = {KEY_CONNECT, KEY_REFUSE, KEY_LENS, KEY_USE, KEY_MENU, KEY_ATTACK, KEY_SPECIAL, KEY_PAD};
+    enum { ROUNDS = 3000, CONTROLS = 9 };
+    static const uint16_t KEYS[CONTROLS - 2] = {KEY_CONNECT, KEY_REFUSE, KEY_LENS, KEY_USE, KEY_MENU, KEY_ATTACK, KEY_SPECIAL};
     Pcg32 r;
     pcg32_seed(&r, 5, 9);
     InputQueue q = {0};
