@@ -71,9 +71,19 @@ feel.warden = {
   rest = 80, think = 25,                                   -- now one can hit it
 }
 
+feel.elder = {
+  life = 44, tall = 4.2, light = 0, pieces = 34, arrive = 100, fall_stop = 14, flash = 2,
+  speed = 2.2, angry = 3,                                  -- metres per second, whole and broken
+  near = 3, announce = 60, quick = 46, active = 3, reach = 4.3, rest = 75,           -- the shield, whole and broken
+  far = 5, announce_run = 48, aim = 30, run = 17, run_way = 11, dazed = 95,          -- the run, and how long a wall costs it
+  think = 25,
+  call = 75, calls = 3, calm = 900,                        -- ticks that it calls, how many come, ticks until it calls again
+}
+feel.ring = { speed = 8, to = 13, wide = 0.7 }             -- metres per second, metres
+
 -- The big lamp: ticks from the last fall until a spark flies, how long it flies, how long the room needs to become warm, how far
--- the light reaches, when the words of the end come, and how many candles burn again.
-feel.lamp = { wait = 50, fly = 46, warm = 110, range = 17, told = 200, heals = 1 }
+-- the light reaches, when the words of the end come, how many candles burn again, and after how many ticks each pillar follows.
+feel.lamp = { wait = 50, fly = 46, warm = 110, range = 17, told = 200, heals = 1, each = 14 }
 
 -- What boons do. Each of these is a hit, like those of the row.
 feel.fire = { burns = 90, pause = 30, damage = 1, push = 0, stop = 0, shake = 0, stun = 10 }                 -- burning steps: ticks
@@ -93,7 +103,8 @@ feel.camera = {
   distance = 17,
   lean = 0.14, lean_most = 1.5,                            -- it looks this much towards the aim, and never farther
   kick = 8, kick_fades = 0.75,                             -- a hit pushes the picture along: how strongly, what is left each tick
-  close = 13, close_ticks = 70,                          -- how near it comes when the last one falls, and for how long
+  whole = 23,                                              -- how far it goes back at the end, to show the warm hall
+  close = 13, close_ticks = 70,                            -- how near it comes when the last one falls, and for how long
   last_stop = 14,                                          -- ticks that time stands still then
   last_slow = 44,                                          -- ticks of slow time after that
 }

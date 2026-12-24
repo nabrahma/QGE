@@ -56,6 +56,12 @@ local function burn(me)
   if me.time % 7 == 0 then
     qge.sparks { at = me, y = 2, count = 2, speed = 0.7, up = 2.4, gravity = -0.5, seconds = 1.4, size = 0.07 }
   end
+  local pillar = me.time % my.each == 0 and qge.things("pillar")[me.time // my.each]
+  if pillar then                                           -- the fire goes on from pillar to pillar
+    qge.spawn("flame", pillar.x, pillar.z, { y = pillar.sy, high = 1.1, scale = { 0.55, 0.01, 0.55 }, lamp = "#ffa04c", lamp_range = 7, lamp_power = 7 })
+    qge.sparks { at = pillar, y = pillar.sy + 0.2, count = 14, speed = 2, up = 4, gravity = 4, seconds = 0.8 }
+    sound("pillar_catches", pillar)
+  end
   if me.time > my.warm then return end
   local warm, room = look.mix(0, 1, me.time / my.warm), qge.room()
   for name, value in pairs(WARM) do room[name] = look.mix(me.cold[name], value, warm) end

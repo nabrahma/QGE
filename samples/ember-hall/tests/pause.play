@@ -1,0 +1,16 @@
+# Escape stops everything and shows the keys. What was pressed meanwhile is not done afterwards.
+80 press menu
+81 expect state.paused == true
+81 expect drawn "Gamepad"
+81 expect count room.husk == 1
+90 press attack
+95 press dash
+200 expect count room.husk == 1               # nobody came while it stood still
+200 expect room.Keeper.x == 0
+201 press menu
+203 expect state.paused == false
+203 expect not drawn "Gamepad"
+205 expect room.Keeper.doing == "walk"
+230 expect count room.husk == 2               # and now it goes on
+235 press attack
+235 expect room.Keeper.doing == "hit"

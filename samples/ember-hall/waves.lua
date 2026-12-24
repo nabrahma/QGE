@@ -2,7 +2,7 @@
 local feel = require "feel"
 local turns = require "turns"
 
-local H, S, W = "husk", "spitter", "warden"
+local H, S, W, E = "husk", "spitter", "warden", "elder"
 
 local ROOMS = {
   porch = {
@@ -26,8 +26,8 @@ local ROOMS = {
     places = { { -6.5, -5.5 }, { 6.5, -5.5 }, { -7, 0 }, { 7, 0 }, { 0, -6.4 }, { -6.5, 6 }, { 6.5, 6 } },
   },
   hearth = {
-    name = "The Hearth",
-    waves = { { W, H, H }, { S, H, S, H, H }, { W, S, W, H, H } },
+    name = "The Hearth", far = 20,                         -- metres from the camera, for somebody large is in it
+    waves = { { H, S, H, H }, { E } },
     places = { { 0, -6 }, { -7, -3 }, { 7, -3 }, { -9.5, 1 }, { 9.5, 1 }, { -6, 6 }, { 6, 6 } },
   },
 }
@@ -50,6 +50,13 @@ local function place(room)
   return free[qge.random(#free)]
 end
 
+-- Somebody more, who does not stand in the table. Says whether there was a place.
+function waves.come(state, kind)
+  local at = place(state.room)
+  if at then qge.spawn(kind, at[1], at[2]) end
+  return at ~= nil
+end
+
 function waves.left() return #turns.foes() end
 
 -- True in the tick in which the last one of the last wave is gone.
@@ -61,10 +68,8 @@ function waves.tick(state)
   now.wait = now.wait - 1
   if now.sent < #wave then
     if now.wait > 0 then return false end
-    local at = place(state.room)
-    if not at then return false end
+    if not waves.come(state, wave[now.sent + 1]) then return false end
     now.sent, now.wait = now.sent + 1, feel.waves.each
-    qge.spawn(wave[now.sent], at[1], at[2])
   elseif waves.left() == 0 then
     if now.wave == #all then
       now.over = true

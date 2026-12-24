@@ -10,7 +10,7 @@ local Gift = {
 }
 
 function Gift.on_spawn(me, state)
-  me.tongue = qge.spawn("", me.x, me.z, { y = 0.5, model = "cone", scale = { 0.42, 0.01, 0.42 }, tint = "#ffc830", glow = 1.3, shadow = false })
+  me.tongue = qge.spawn("flame", me.x, me.z, { y = 0.5 })
   qge.spawn("ripple", me.x, me.z, { to = 1.5 })
   sound("gift_comes", me)
 end
@@ -24,9 +24,7 @@ end
 function Gift.on_tick(me, state, input)
   me.time = me.time + 1
   local mine = Gift.nearest() == me
-  local tall = (mine and 1.4 or 0.9) * math.min(1, me.time / 12)
-  me.tongue.sy = tall * (1 + 0.12 * qge.sin(me.time * 15 + me.x * 40))
-  me.tongue.roll = 7 * qge.sin(me.time * 8 + me.x * 60)
+  me.tongue.high = mine and 1.4 or 0.9
   if mine and me.time > 20 and state.open == 0 and input:pressed("use") then
     local keeper = qge.find("Keeper")
     state.boons[#state.boons + 1] = me.boon

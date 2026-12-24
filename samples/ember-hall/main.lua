@@ -5,6 +5,7 @@ local feel = require "feel"
 local hud = require "hud"
 local look = require "look"
 local moment = require "moment"
+local pause = require "pause"
 local stone = require "stone"
 local turns = require "turns"
 local waves = require "waves"
@@ -13,10 +14,10 @@ local game = {}
 
 game.kinds = {
   keeper = require "keeper", ember = ember { team = 1 }, fire = require "fire",
-  husk = require "husk", spitter = require "spitter", warden = require "warden",
+  husk = require "husk", spitter = require "spitter", warden = require "warden", elder = require "elder", ring = require "ring",
   spit = ember { team = 2, tint = "#ff5200", lamp = "#ff5a20", left = 150 },
   lamp = require "lamp", gift = require "gift", door = require "door",
-  shard = require "shard", ripple = require "ripple",
+  shard = require "shard", ripple = require "ripple", flame = require "flame",
   wall = stone.wall, pillar = stone.pillar, bench = stone.bench, pit = stone.pit, edge = stone.edge,
   plate = stone.plate, foot = stone.foot, rubble = stone.rubble, banner = stone.banner,
 }
@@ -24,7 +25,7 @@ game.scene = feel.start.room
 
 -- What begins anew with every room.
 local function fresh(state)
-  state.now, state.come = moment.new(), waves.new()
+  state.now, state.come = moment.new(waves.room(state).far), waves.new()
   state.last_blow = state.ticks - 100                      -- when a foe last began to strike, see turns.lua
   state.fell_x, state.fell_z = 0, 0                        -- where the last foe fell
   state.quiet = 0                                          -- ticks since then
@@ -36,6 +37,7 @@ function game.new_state()
   local state = {
     room = feel.start.room, ticks = 0, wounds = 0, falls = 0,
     boons = { table.unpack(feel.start.boons) },            -- what he has chosen. It goes with him from room to room, as do these:
+    paused = false, deaf = false,                          -- deaf: presses from before this moment do not count
     walked = false, struck = false, dashed = false, threw = false,                   -- which keys need no telling any more
   }
   state.hp, state.embers = boons.life(state), boons.embers(state)
@@ -67,6 +69,8 @@ local function after_the_fight(state, input, keeper)
     end
   elseif waves.room(state).next then
     if state.quiet == feel.gifts.after then offer(state) end
+  elseif state.quiet == feel.gifts.after then
+    state.now.whole = true
   elseif state.quiet > feel.lamp.told and input:pressed("use") then
     for name, value in pairs(game.new_state()) do state[name] = value end
     qge.load_scene(state.room)
@@ -74,6 +78,7 @@ local function after_the_fight(state, input, keeper)
 end
 
 function game.on_tick(state, input)
+  if pause.tick(state, input) then return end
   local still = moment.tick(state, input)
   local keeper = qge.find("Keeper")
   state.walked = state.walked or input.move_x ~= 0 or input.move_z ~= 0
@@ -95,6 +100,8 @@ function game.on_tick(state, input)
   end
 end
 
-function game.on_draw(state) hud.draw(state) end
+function game.on_draw(state)
+  if state.paused then pause.draw(state) else hud.draw(state) end
+end
 
 return game

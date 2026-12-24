@@ -59,6 +59,17 @@ local function band(y, large, small)
   qge.draw_text(small, 960, y + 116, 38, 0xE8ECF4FF, "middle")
 end
 
+-- How much life the oldest warden has, at the top, with a line at the half where it breaks.
+local function elder()
+  local one = qge.things("elder")[1]
+  if not one or one.doing == "arrive" then return end
+  local part = math.max(0, one.hp) / feel.elder.life
+  qge.draw_text("The oldest warden", 960, 34, 36, 0xE8ECF4FF, "middle")
+  qge.draw_rect(556, 86, 808, 26, 0x05070CD0)
+  qge.draw_rect(560, 90, math.floor(800 * part), 18, one.broken and 0xFF6A28FF or 0xC3CED8FF)
+  qge.draw_rect(959, 86, 3, 26, 0x05070CFF)
+end
+
 local function gifts()
   local mine = gift.nearest()
   for _, one in ipairs(qge.things("gift")) do
@@ -67,9 +78,9 @@ local function gifts()
   end
   if mine then
     local boon = boons.get(mine.boon)
-    band(800, boon.name, boon.says .. ".   E: take it")
+    band(700, boon.name, boon.says .. ".   E: take it")
   elseif #qge.things("gift") > 0 then
-    band(800, "Choose one", "Walk to a flame and press E")
+    band(700, "Choose one", "Walk to a flame and press E")
   end
 end
 
@@ -82,6 +93,7 @@ function hud.draw(state)
   status(state, keeper)
   keys(state)
   gifts()
+  elder()
 
   local room = waves.room(state)
   if state.age < feel.fade.told then
@@ -89,7 +101,9 @@ function hud.draw(state)
     qge.draw_text(room.name, 960, 90, 84, 0xE8ECF400 + math.floor(seen * 255), "middle")
   end
   if not room.next and state.quiet > feel.lamp.told then
-    band(400, "The hall is warm again", ("%d:%02d minutes, %d wounds, %d falls.   E: once more"):format(state.ticks // 3600, state.ticks // 60 % 60, state.wounds, state.falls))
+    local function count(n, one) return n .. " " .. one .. (n == 1 and "" or "s") end
+    band(140, "The hall is warm again", ("%d:%02d minutes, %s, %s.   E: once more"):format(state.ticks // 3600, state.ticks // 60 % 60,
+      count(state.wounds, "wound"), count(state.falls, "fall")))
   end
   local dark = math.max(1 - state.age / feel.fade.come, state.leaving / feel.fade.out, keeper.hp <= 0 and (keeper.time - feel.keeper.again + 15) / 15 or 0)
   if dark > 0 then qge.draw_rect(0, 0, 1920, 1080, math.floor(math.min(1, dark) * 255)) end        -- black, and how much of it

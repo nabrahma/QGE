@@ -33,6 +33,11 @@ def check(run, program, hall, work):
         run([program, "play", game, "--bot", game / "tests/boons.lua"], f"the boon {name} does not do what it says")
         return None
 
+    def last_fight():
+        game = copy_with(hall, work / "last_fight", ("feel.lua", 'room = "porch"', 'room = "hearth"'), ("feel.lua", "  life = 5,", "  life = 99,"))
+        run([program, "play", game, "--bot", game / "tests/elder.lua"], "the last fight breaks one of its rules")
+        return "the last fight keeps its rules"
+
     def seed(n):
         text = run([program, "play", hall, "--bot", hall / "tests/win.lua", "--seed", str(n), "--out", work / f"seed{n}.replay"], f"the bot does not come to the end with seed {n}")
         return int(re.search(r"(\d+) ticks", text)[1])
@@ -46,6 +51,6 @@ def check(run, program, hall, work):
 
     work.mkdir(parents=True, exist_ok=True)
     with ThreadPoolExecutor(4) as pool:
-        long, first = pool.submit(ten_minutes), pool.submit(tests)
+        long, first, last = pool.submit(ten_minutes), pool.submit(tests), pool.submit(last_fight)
         alone, seeds = list(pool.map(boon, boons)), list(pool.map(seed, range(1, 6)))
-        return [first.result(), f"{len(alone)} boons do what they say", f"five seeds from the first room to the end: {', '.join(map(str, seeds))} ticks", long.result()]
+        return [first.result(), f"{len(alone)} boons do what they say", last.result(), f"five seeds from the first room to the end: {', '.join(map(str, seeds))} ticks", long.result()]

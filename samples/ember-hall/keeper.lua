@@ -88,7 +88,11 @@ end
 -- ---- what the player wants ----
 
 -- A press is a wish. It is remembered for a moment and comes true as soon as it can, or he would seem deaf.
-local function remember(me, input)
+local function remember(me, input, state)
+  if state.deaf then
+    state.deaf = false
+    return
+  end
   me.wish_left = me.wish_left - 1
   if me.wish_left < 0 then me.wish = "" end
   if input:pressed("attack") then me.wish, me.wish_left = "attack", feel.keeper.early end
@@ -117,7 +121,7 @@ function Keeper.on_tick(me, state, input)
     me.fire.glow, me.fire.lamp_power = look.mix(2, 0.2, me.time / 70), look.mix(6, 0.6, me.time / 70)
     return
   end
-  remember(me, input)
+  remember(me, input, state)
   local moving = input.move_x ~= 0 or input.move_z ~= 0
   if me.wish == "dash" and may(me, "dash") then
     if moving then me:look_at(me.x + input.move_x, me.z + input.move_z) end
