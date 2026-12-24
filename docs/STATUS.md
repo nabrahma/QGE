@@ -6,7 +6,7 @@
 
 | Order | Who | Where | State |
 |---|---|---|---|
-| [005 world in Lua](work/005-world-in-lua.md) | engine-programmer | worktree `agent-aa564ecaa70adbaae` | built and in `main`: kinds, `me`, rooms, actions, gamepads, the picture of a room. A `reviewer` looks at it. The same builder then repairs, and goes on with [014 sounds, music, places on the screen](work/014-sound-and-screen.md) |
+| [005 world in Lua](work/005-world-in-lua.md) | engine-programmer | worktree `agent-aa564ecaa70adbaae` | built and in `main`: kinds, `me`, rooms, actions, gamepads, the picture of a room. [Reviewed](work/005-review.md): 12 faults, the builder repairs them and then goes on with [014 sounds, music, places on the screen](work/014-sound-and-screen.md) |
 | [007 Scene screen](work/007-scene-screen.md) | tools-programmer | a new worktree, see `git worktree list` | started 2026-12-24 |
 | [009 commands for agents](work/009-agent-commands.md) | engine-programmer | worktree `agent-abd2d4501aaac34c7` | in `main`: all commands but `export`, rooms, `./check agent`, repairs after making a game by the guide alone. Left: `shot` of a room, documents, report |
 
