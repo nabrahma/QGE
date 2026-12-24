@@ -1,15 +1,27 @@
--- A bot that plays like somebody who has understood the game: it steps out of the light before the blow falls, out of the way of
--- embers, throws its own at those who keep away, and hits whoever stands nearest. It is asked in every tick, may look at
--- everything and changes nothing.
+-- A bot that plays like somebody who has understood the game, from the first room to the end: it steps out of the light before
+-- the blow falls, out of the way of embers, throws its own at those who keep away, hits whoever stands nearest, chooses a boon
+-- and goes on. It is asked in every tick, may look at everything and changes nothing. While it plays it watches who strikes.
 local feel = require "feel"
+local waves = require "waves"
+local AGAIN = false                                        -- tools/ember_hall.py says true: then it plays for ten minutes
 
--- Away from (x, z), but not into a wall: then along it.
+local function go(dx, dz, more) return ("move %.2f %.2f"):format(dx, dz) .. (more or "") end
+
+-- How far it is to the walls, for the rooms are not equally large.
+local function free(x, z)
+  return not qge.ray(x[1], x[2], x[1] + z[1] * 2.5, x[2] + z[2] * 2.5, { radius = 0.4, walls = true })
+end
+
+-- Away from (x, z). When a wall or a pit is there: along it, to the side with more room.
 local function away(keeper, x, z, late)
   local dx, dz = keeper.x - x, keeper.z - z
   local far = math.max(0.1, qge.sqrt(dx * dx + dz * dz))
   dx, dz = dx / far, dz / far
-  if math.abs(keeper.x + dx * 3) > 9 or math.abs(keeper.z + dz * 3) > 6 then dx, dz = -dz, dx end
-  return ("move %.2f %.2f"):format(dx, dz) .. (late and "; press dash" or "")
+  local here = { keeper.x, keeper.z }
+  for _, way in ipairs { { dx, dz }, { dx * 0.7 - dz * 0.7, dz * 0.7 + dx * 0.7 }, { dx * 0.7 + dz * 0.7, dz * 0.7 - dx * 0.7 }, { -dz, dx }, { dz, -dx } } do
+    if free(here, way) then return go(way[1], way[2], late and "; press dash") end
+  end
+  return go(-dx, -dz, "; press dash")                      -- through it, for there is no other way
 end
 
 -- What to do about the danger that is nearest in time, or nil.
@@ -20,7 +32,8 @@ local function dodge(keeper)
     local ahead, beside = dx * x + dz * z, dx * z - dz * x
     if ahead > 0 and ahead < 3.5 and math.abs(beside) < 0.9 then
       local side = beside > 0 and 1 or -1
-      return ("move %.2f %.2f"):format(z * side, -x * side) .. (ahead < 1.6 and "; press dash" or "")
+      if not free({ keeper.x, keeper.z }, { z * side, -x * side }) then side = -side end
+      return go(z * side, -x * side, ahead < 1.6 and "; press dash")
     end
   end
   for _, sort in ipairs { { "husk", feel.husk, 14, 7 }, { "warden", feel.warden, 34, 10 } } do
@@ -33,9 +46,7 @@ local function dodge(keeper)
   end
 end
 
-return function(state, tick)
-  if state.quiet > 300 then return "end" end
-  local keeper = qge.find("Keeper")
+local function fight(keeper)
   local step = dodge(keeper)
   if step then return step end
   local spitter = qge.nearest("spitter", keeper, 9)
@@ -50,5 +61,32 @@ return function(state, tick)
   if not near then return "move 0 0" end
   if best < 2 then return ("move 0 0; aim %.2f %.2f; press attack"):format(near.x, near.z) end
   local dx, dz = keeper:way_to(near)
-  return ("move %.2f %.2f"):format(dx or 0, dz or 0)
+  return go(dx or 0, dz or 0)
+end
+
+local function watch()
+  local near, far = 0, 0
+  for _, kind in ipairs { "husk", "spitter", "warden" } do
+    for _, foe in ipairs(qge.things(kind)) do
+      if foe.turn_of == "near" then near = near + 1 elseif foe.turn_of == "far" then far = far + 1 end
+    end
+  end
+  if near > feel.turns.near or far > feel.turns.far then error(("%d have a turn from near and %d from afar"):format(near, far)) end
+end
+
+return function(state, tick)
+  if AGAIN and tick >= 35900 then return "end" end
+  watch()
+  local keeper = qge.find("Keeper")
+  if state.quiet == 0 then return fight(keeper) end
+  if not waves.room(state).next then                       -- the last room
+    if state.quiet < 320 then return "move 0 0" end
+    return AGAIN and "press use" or "end"
+  end
+  local goal = qge.nearest("gift", keeper) or state.open == 1 and qge.find("Door")
+  if not goal then return "move 0 0" end
+  if goal.kind == "gift" and goal:distance(keeper) < feel.gifts.near - 0.2 then return "move 0 0; press use" end
+  local dx, dz = keeper:way_to(goal)
+  if not dx then dx, dz = qge.direction(qge.turn_to(goal.x - keeper.x, goal.z - keeper.z)) end
+  return go(dx, dz)
 end

@@ -18,6 +18,7 @@ function foe.kind(more)
     swing = 0,                                             -- the last hit of the keeper that hurt it
     stun = 0,                                              -- ticks that the last hit stops it
     side = 1, steps = 0,
+    burnt = 0,                                             -- until then no other flame hurts it
   }
   for name, value in pairs(more) do kind[name] = value end
   return kind

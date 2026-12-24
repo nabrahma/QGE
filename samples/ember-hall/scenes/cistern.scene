@@ -1,0 +1,465 @@
+qge scene 1
+
+# The third room: four pits around the lamp. Whoever dashes gets across.
+[scene]
+sun = 0.5 0.7 0.86
+sun_turn = 165
+sun_height = 42
+sun_shadow = 0.85
+sky = 0.2 0.23 0.31
+ground = 0.05 0.06 0.09
+background = #05070c
+camera_follow = Keeper
+camera_at = 0 0 0
+camera_distance = 17
+camera_pitch = 53
+camera_soft = 0.28
+camera_low = -4.5 0 -3.7
+camera_high = 4.5 0 3.1
+bloom = 0.28
+vignette = 0.42
+exposure = 1.3
+rim = 0.9
+
+[thing]
+id = 1
+name = Keeper
+kind = keeper
+at = 0 0 4.3
+turn = 180
+
+# The floor, and single plates 5 mm above it.
+[thing]
+at = 0 -0.2 0
+model = box
+scale = 22 0.2 16
+tint = #39424f
+shape = none
+
+[thing]
+kind = plate
+at = 1 -0.045 -4
+scale = 1.94 0.05 1.94
+tint = #3d4654
+
+[thing]
+kind = plate
+at = 9 -0.045 -4
+scale = 1.94 0.05 1.94
+tint = #333b48
+
+[thing]
+kind = plate
+at = -3 -0.045 -6
+scale = 1.94 0.05 1.94
+tint = #333b48
+
+[thing]
+kind = plate
+at = 1 -0.045 4
+scale = 1.94 0.05 1.94
+tint = #424c5b
+
+[thing]
+kind = plate
+at = -9 -0.045 -6
+scale = 1.94 0.05 1.94
+tint = #333b48
+
+[thing]
+kind = plate
+at = -7 -0.045 0
+scale = 1.94 0.05 1.94
+tint = #424c5b
+
+[thing]
+kind = plate
+at = 9 -0.045 3
+scale = 1.94 0.05 3.94
+tint = #424c5b
+
+[thing]
+kind = plate
+at = 7 -0.045 6
+scale = 1.94 0.05 1.94
+tint = #465161
+
+[thing]
+kind = plate
+at = 9 -0.045 0
+scale = 1.94 0.05 1.94
+tint = #465161
+
+[thing]
+kind = plate
+at = 7 -0.045 -6
+scale = 1.94 0.05 1.94
+tint = #424c5b
+
+[thing]
+kind = plate
+at = -3 -0.045 6
+scale = 1.94 0.05 1.94
+tint = #3d4654
+
+[thing]
+kind = plate
+at = 1 -0.045 6
+scale = 1.94 0.05 1.94
+tint = #3d4654
+
+[thing]
+kind = plate
+at = 1 -0.045 -2
+scale = 1.94 0.05 1.94
+tint = #333b48
+
+[thing]
+kind = plate
+at = -9 -0.045 0
+scale = 1.94 0.05 1.94
+tint = #465161
+
+[thing]
+kind = plate
+at = -9 -0.045 3
+scale = 1.94 0.05 3.94
+tint = #465161
+
+[thing]
+kind = plate
+at = 9 -0.045 -6
+scale = 1.94 0.05 1.94
+tint = #333b48
+
+[thing]
+kind = plate
+at = -5 -0.045 -6
+scale = 1.94 0.05 1.94
+tint = #424c5b
+
+[thing]
+kind = plate
+at = -1 -0.045 0
+scale = 1.94 0.05 1.94
+tint = #465161
+
+[thing]
+kind = plate
+at = -9 -0.045 -2
+scale = 1.94 0.05 1.94
+tint = #3d4654
+
+[thing]
+kind = plate
+at = -9 -0.045 -4
+scale = 1.94 0.05 1.94
+tint = #3d4654
+
+[thing]
+kind = plate
+at = -1 -0.045 5
+scale = 1.94 0.05 3.94
+tint = #465161
+
+[thing]
+kind = plate
+at = -5 -0.045 0
+scale = 1.94 0.05 1.94
+tint = #424c5b
+
+[thing]
+kind = plate
+at = -1 -0.045 -2
+scale = 1.94 0.05 1.94
+tint = #465161
+
+[thing]
+kind = plate
+at = -1 -0.045 2
+scale = 1.94 0.05 1.94
+tint = #424c5b
+
+[thing]
+kind = plate
+at = 3 -0.045 0
+scale = 1.94 0.05 1.94
+tint = #3d4654
+
+[thing]
+kind = plate
+at = 3 -0.045 6
+scale = 1.94 0.05 1.94
+tint = #3d4654
+
+# The walls. The one that is nearest to the camera is low, or it would hide the keeper.
+[thing]
+kind = wall
+at = -6.4 0 -8
+scale = 10.2 3 1
+
+[thing]
+kind = wall
+at = 6.4 0 -8
+scale = 10.2 3 1
+
+[thing]
+kind = wall
+at = -11 0 0
+scale = 1 2.2 17
+
+[thing]
+kind = wall
+at = 11 0 0
+scale = 1 2.2 17
+
+[thing]
+kind = wall
+at = 0 0 8
+scale = 23 0.35 1
+
+# The way out, and the dark behind it.
+[thing]
+name = Door
+kind = door
+at = 0 0 -7.7
+scale = 2.7 2.4 0.4
+
+[thing]
+kind = wall
+at = 0 0 -9.6
+scale = 4 3 1
+tint = #0a0c12
+
+[thing]
+kind = plate
+at = 0 -0.2 -8.5
+scale = 2.6 0.2 2
+tint = #2b3240
+
+# Pits. Nobody walks over them, but a dash does, and so do embers.
+[thing]
+kind = pit
+at = -5 -0.095 -2.6
+scale = 3.6 0.1 2.4
+
+[thing]
+kind = edge
+at = -5 0 -3.86
+scale = 3.84 0.07 0.12
+
+[thing]
+kind = edge
+at = -5 0 -1.34
+scale = 3.84 0.07 0.12
+
+[thing]
+kind = edge
+at = -6.86 0 -2.6
+scale = 0.12 0.07 2.4
+
+[thing]
+kind = edge
+at = -3.14 0 -2.6
+scale = 0.12 0.07 2.4
+
+[thing]
+kind = pit
+at = 5 -0.095 -2.6
+scale = 3.6 0.1 2.4
+
+[thing]
+kind = edge
+at = 5 0 -3.86
+scale = 3.84 0.07 0.12
+
+[thing]
+kind = edge
+at = 5 0 -1.34
+scale = 3.84 0.07 0.12
+
+[thing]
+kind = edge
+at = 3.14 0 -2.6
+scale = 0.12 0.07 2.4
+
+[thing]
+kind = edge
+at = 6.86 0 -2.6
+scale = 0.12 0.07 2.4
+
+[thing]
+kind = pit
+at = -5 -0.095 3
+scale = 3.6 0.1 2.4
+
+[thing]
+kind = edge
+at = -5 0 1.74
+scale = 3.84 0.07 0.12
+
+[thing]
+kind = edge
+at = -5 0 4.26
+scale = 3.84 0.07 0.12
+
+[thing]
+kind = edge
+at = -6.86 0 3
+scale = 0.12 0.07 2.4
+
+[thing]
+kind = edge
+at = -3.14 0 3
+scale = 0.12 0.07 2.4
+
+[thing]
+kind = pit
+at = 5 -0.095 3
+scale = 3.6 0.1 2.4
+
+[thing]
+kind = edge
+at = 5 0 1.74
+scale = 3.84 0.07 0.12
+
+[thing]
+kind = edge
+at = 5 0 4.26
+scale = 3.84 0.07 0.12
+
+[thing]
+kind = edge
+at = 3.14 0 3
+scale = 0.12 0.07 2.4
+
+[thing]
+kind = edge
+at = 6.86 0 3
+scale = 0.12 0.07 2.4
+
+# The big lamp. It is cold until the last foe has fallen.
+[thing]
+name = Lamp
+kind = lamp
+at = 0 0 0
+model = cylinder
+scale = 1.5 0.5 1.5
+tint = #4a5464
+shape = circle
+radius = 0.55
+solid = yes
+fixed = yes
+low = yes
+
+[thing]
+kind = foot
+at = 0 0.5 0
+model = cylinder
+scale = 0.5 0.5 0.5
+
+[thing]
+kind = foot
+at = 0 1 0
+model = cylinder
+scale = 1.3 0.28 1.3
+tint = #59657a
+
+[thing]
+kind = foot
+at = 0 1.2 0
+model = sphere
+scale = 0.95 0.5 0.95
+tint = #0c0e14
+
+# Rags that once were banners.
+[thing]
+kind = banner
+at = 3 0.9 -7.46
+scale = 1.1 1.9 0.06
+
+[thing]
+kind = banner
+at = -3 0.9 -7.46
+scale = 1.1 1.9 0.06
+
+[thing]
+kind = banner
+at = 7.2 1.15 -7.46
+scale = 1.1 1.65 0.06
+
+[thing]
+kind = banner
+at = -7.2 1.15 -7.46
+scale = 1.1 1.65 0.06
+
+# Rubble along the walls.
+[thing]
+kind = rubble
+at = 9.8 0 1.587
+turn = 15
+model = box
+scale = 0.44 0.31 0.53
+
+[thing]
+kind = rubble
+at = -9.8 0 -5.567
+turn = 45
+model = wedge
+scale = 0.7 0.37 0.84
+
+[thing]
+kind = rubble
+at = 4.194 0 -6.9
+turn = 39
+model = box
+scale = 0.52 0.42 0.62
+
+[thing]
+kind = rubble
+at = -2.554 0 -6.9
+turn = 3
+model = box
+scale = 0.68 0.47 0.82
+
+[thing]
+kind = rubble
+at = 9.8 0 -0.56
+turn = 41
+model = box
+scale = 0.57 0.5 0.68
+
+[thing]
+kind = rubble
+at = 9.8 0 4.534
+turn = 88
+model = wedge
+scale = 0.35 0.22 0.42
+
+[thing]
+kind = rubble
+at = 9.8 0 -4.389
+turn = 59
+model = wedge
+scale = 0.61 0.45 0.73
+
+[thing]
+kind = rubble
+at = 9.8 0 3.711
+turn = 6
+model = box
+scale = 0.77 0.51 0.92
+
+[thing]
+kind = rubble
+at = 3.607 0 -6.9
+turn = 56
+model = box
+scale = 0.7 0.62 0.84
+
+[thing]
+kind = rubble
+at = -2.846 0 -6.9
+turn = 2
+model = wedge
+scale = 0.63 0.51 0.76

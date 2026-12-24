@@ -22,6 +22,9 @@ local SOUNDS = {
   hurt = { { "stamp", 1, 0.7, 0 }, { "stamp", 1, 0.5, 0 } },
   fall = { { "stamp", 1, 0.5, 0 }, { "ring", 0.4, 0.5, 0 } },
   spark_flies = { { "paper", 0.5, 0.5, 0 } },
+  gift_comes = { { "ring", 0.25, 1.4, 0.1 } },
+  gift_taken = { { "ring", 0.6, 1.2, 0 }, { "paper", 0.7, 0.7, 0 } },
+  door = { { "stamp", 0.9, 0.5, 0 }, { "paper", 0.8, 0.5, 0 } },
   lamp_catches = { { "ring", 0.6, 0.75, 0 }, { "paper", 1, 0.5, 0 }, { "stamp", 0.7, 0.5, 0 } },
 }
 
