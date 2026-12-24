@@ -1433,3 +1433,205 @@ TEST(scene_inspector_goes_in_steps) {
     CHECK(strcmp(tab_text(), first) == 0);
     end();
 }
+
+// ---- a whole room by hand, and all the way back ----
+enum { MOST_MARKS = 400 };
+static struct { uint64_t text, world; } marks[MOST_MARKS];  // after each step that can be undone
+static uint32_t marked;
+static uint64_t text_hash(void) { return hash_bytes(HASH_START, ed_tab(r->e)->doc.text, ed_tab(r->e)->doc.length); }
+static void mark(void) {                                   // exactly one step more than the last time
+    CHECK(marked + 1 < MOST_MARKS);
+    if (steps() != marked + 1) printf("step %u: the scene counts %u (%s)\n", marked + 1, steps(), steps() ? ed_scene(r->e)->changes[(steps() - 1) % MAX_CHANGES].what : "none");
+    CHECK_EQ(steps(), marked + 1);
+    marked++;
+    marks[marked].text = text_hash(), marks[marked].world = room_hash();
+    CHECK(marks[marked].text != marks[marked - 1].text);
+}
+static void set_value(const char *name, const char *text) {
+    const uint64_t before = text_hash();
+    type_value(name, text);
+    if (text_hash() != before) mark();
+    else CHECK_EQ(steps(), marked);                        // it had this value: no step
+}
+static uint32_t put(const char *letters) {                 // with the menu; it is the chosen one then
+    add_by_name(letters), mark();
+    return chosen();
+}
+static void pull(float dx, float dz, float far) {          // one of the two arrows on the ground, of what is chosen
+    const float *at = room()->bodies[world_index(room(), chosen())].at;
+    const float x = at[0], y = at[1], z = at[2], arm = 50 * metres_wide(x, y, z);
+    hold(P3(x + dx * arm, y, z + dz * arm), P3(x + dx * (arm + far), y, z + dz * (arm + far)));
+    CHECK_EQ(v->move.grab, dx != 0 ? GRAB_X : GRAB_Z);
+    let_go(), mark();
+}
+
+TEST(scene_a_whole_room_by_hand) {
+    static char first[SCENE_CAP / 4], built[SCENE_CAP / 4];
+    char full[ED_PATH];
+    float x, y;
+    if (!open_room("by hand")) return;
+    Editor *e = r->e;
+    marked = 0;
+    ed_full_path(e, ".qge/cooked/images", full);
+    CHECK(plat_make_folder(full));
+    ed_full_path(e, ".qge/cooked/images/ghost.blob", full);
+    cooked_image(full, 64, 32, 4, 2);
+    CHECK(editor_project(e, e->recent[0]));
+    for (int i = 0; i < 400 && !has_art("ghost", true); i++) robot_frame(r), plat_sleep_ns(5000000);
+    robot_press(r, "New scene", 1);
+    robot_type(r, "hall\n");
+    robot_frames(r, 2);
+    if (!room() || room()->count) { CHECK(!"an empty scene"); return; }
+    ed_copy(first, sizeof first, tab_text());
+    marks[0].text = text_hash(), marks[0].world = room_hash();
+
+    // The floor with the mouse alone, and four walls: a value, an arrow, the ring, a copy.
+    robot_press(r, "Add", 1);
+    robot_frames(r, 2);
+    robot_press(r, "Floor", 1);
+    robot_frames(r, 2);
+    mark();
+    set_value("scale x", "16"), set_value("scale z", "12");
+    CHECK(put("wall") == 2);
+    set_value("scale x", "16"), set_value("at x", "0"), set_value("at z", "-6");
+    robot_key(r, 'd', UI_CTRL), mark();
+    set_value("at x", "0"), set_value("at z", "6");
+    ed_choose(e, 0, false);                                // all of it into the picture
+    robot_key(r, 'f', 0);
+    robot_wait(r, 0.4f);
+    CHECK(put("wall") == 4);
+    pull(1, 0, 2);
+    set_value("scale x", "12"), set_value("at x", "8"), set_value("at z", "0");
+    robot_key(r, 'e', 0);
+    const float unit = metres_wide(8, 0, 0) * 74;
+    hold(P3(8, 0, unit), P3(8 - unit, 0, 0.02f));
+    CHECK_EQ(v->move.grab, GRAB_RING);
+    let_go(), mark();
+    CHECK(fabsf(world_thing(room(), 4)->turn) == 90);
+    robot_key(r, 'w', 0);
+    robot_key(r, 'd', UI_CTRL), mark();
+    set_value("at x", "-8"), set_value("at z", "0");
+    CHECK_EQ(room()->count, 5);
+
+    // Every shape, a lamp that hangs on a pillar, a zone.
+    const uint32_t pillar = put("cyl");
+    set_value("at x", "4"), set_value("at z", "-3"), set_value("scale y", "3");
+    const uint32_t lamp = put("lamp");
+    pull(1, 0, 1.5f);
+    pull(0, 1, 1);
+    set_value("lamp", "#ff8040ff");
+    robot_wait(r, 0.4f);
+    char name[ASSET_NAME + 16], onto[ASSET_NAME + 16];
+    ed_thing_name(room(), world_index(room(), lamp), name, sizeof name), ed_thing_name(room(), world_index(room(), pillar), onto, sizeof onto);
+    drag_row(name, onto), mark();
+    CHECK_EQ(world_thing(room(), lamp)->parent, pillar);
+    set_value("at x", "0"), set_value("at z", "0");        // on top of it: it is measured from there now
+    const uint32_t ball = put("sphere");
+    set_value("at x", "-4"), set_value("at z", "-3");
+    robot_key(r, 'r', 0);
+    CHECK(pixel(-4, 0, -3, &x, &y));
+    robot_drag(r, x, y, x + 50, y, 1), mark();             // the cube in the middle: all of it
+    CHECK(world_thing(room(), ball)->scale[0] > 1 && world_thing(room(), ball)->scale[0] == world_thing(room(), ball)->scale[1]);
+    robot_key(r, 'w', 0);
+    const uint32_t ghost = put("sprite");
+    CHECK(strcmp(world_thing(room(), ghost)->sprite, "ghost") == 0);
+    robot_key(r, 'h', 0), mark();
+    CHECK(put("empty") == ghost + 1);
+    robot_key(r, UK_F1 + 1, 0);
+    robot_frames(r, 2);
+    robot_type(r, "Start\n"), mark();
+    for (int i = 0; i < 3; i++) robot_key(r, UK_LEFT, 0), mark();
+    set_value("at z", "-5");
+    CHECK(strcmp(world_thing(room(), ghost + 1)->name, "Start") == 0);
+
+    // The hero from the menu, imps out of the list of files, one of them stronger than the others.
+    const uint32_t hero = put("hero");
+    set_value("name", "Ada");
+    set_value("at x", "0"), set_value("at z", "3");
+    static const float IMPS[3][2] = {{-2, 0}, {0, -1}, {2, 0}};
+    for (int i = 0; i < 3; i++) {
+        CHECK(pixel(IMPS[i][0], 0, IMPS[i][1], &x, &y) && take_file("imp.lua", x, y));
+        robot_button(r, 1, false, 1), robot_frame(r), mark();
+        CHECK(near3(world_thing(room(), hero + 1 + (uint32_t)i)->at, IMPS[i][0], 0, IMPS[i][1]));
+    }
+    set_value("new field", "hp = 90");
+    set_value("tint", "#4060ff");
+
+    // A box around the three, and a crowd out of them.
+    CHECK(pixel(3, 0, 1.2f, &x, &y));
+    float x0, y0;
+    CHECK(pixel(-3, 1.6f, -1.6f, &x0, &y0));
+    robot_drag(r, x0, y0, x, y, 1);
+    CHECK_EQ(how_many(), 3);
+    robot_key(r, 'c', UI_CTRL);
+    for (int i = 0; i < 5; i++) robot_key(r, 'v', UI_CTRL), mark();
+    robot_key(r, UK_DOWN, 0), mark();
+    const uint32_t crowd = room()->count;
+    robot_key(r, UK_DELETE, 0), mark();
+    CHECK_EQ(room()->count, crowd - 3);
+
+    // Four torches out of another room, and the light of this one.
+    ed_visit(e, "scenes/arena.scene");
+    robot_frames(r, 3);
+    ed_choose(e, 0, false);
+    for (uint32_t i = 0; i < room()->count; i++)
+        if (strcmp(room()->things[i].kind, "torch") == 0) ed_choose(e, room()->things[i].id, true);
+    CHECK_EQ(how_many(), 4);
+    robot_key(r, 'c', UI_CTRL);
+    ed_visit(e, "scenes/hall.scene");
+    robot_frames(r, 3);
+    robot_key(r, 'v', UI_CTRL), mark();
+    ed_choose(e, 0, false);
+    robot_frames(r, 2);
+    set_value("sun_turn", "60"), set_value("sky b", "0.9"), set_value("camera_pitch", "62");
+    pick_value("camera_follow", "ada"), mark();
+    CHECK(strcmp(room()->scene.camera_follow, "Ada") == 0);
+    ed_choose(e, ball, false);
+    while (room()->count < 40 && marked + 2 < MOST_MARKS) robot_key(r, 'd', UI_CTRL), mark();
+    CHECK_EQ(room()->count, 40);
+
+    // Saved, left and seen again; then back to the first file, step by step, and forwards again.
+    ed_copy(built, sizeof built, tab_text());
+    robot_key(r, 's', UI_CTRL);
+    robot_frames(r, 2);
+    CHECK(strcmp(file_text("scenes/hall.scene"), built) == 0 && !ed_unsaved(e));
+    ed_visit(e, "scenes/cellar.scene");
+    robot_frames(r, 3);
+    ed_visit(e, "scenes/hall.scene");
+    robot_frames(r, 3);
+    CHECK(room_hash() == marks[marked].world);
+    printf("  a room of %u things in %u steps, a file of %u bytes\n", room()->count, marked, ed_tab(e)->doc.length);
+    uint32_t wrong = 0;
+    for (uint32_t i = marked; i-- > 0;) {
+        robot_key(r, 'z', UI_CTRL);
+        wrong += text_hash() != marks[i].text || room_hash() != marks[i].world;
+    }
+    CHECK_EQ(wrong, 0);
+    CHECK(strcmp(tab_text(), first) == 0 && ed_tab(e)->doc.step_now == 0);
+    robot_key(r, 's', UI_CTRL);
+    robot_frames(r, 2);
+    CHECK(strcmp(file_text("scenes/hall.scene"), first) == 0);
+    for (uint32_t i = 1; i <= marked; i++) {
+        robot_key(r, 'y', UI_CTRL);
+        wrong += text_hash() != marks[i].text || room_hash() != marks[i].world;
+    }
+    CHECK_EQ(wrong, 0);
+    robot_key(r, 's', UI_CTRL);
+    robot_frames(r, 2);
+    robot_key(r, 'w', UI_CTRL);                            // closed, and opened from the disk
+    robot_frames(r, 2);
+    ed_visit(e, "scenes/hall.scene");
+    robot_frames(r, 3);
+    CHECK(strcmp(tab_text(), built) == 0 && room_hash() == marks[marked].world && ed_tab(e)->doc.step_now == 0);
+
+    // And one walks around in it.
+    robot_key(r, UK_F1 + 4, 0);
+    robot_frames(r, 5);
+    CHECK(e->play.started && !e->play.broken);
+    const float before = found(session_world(e->play.session), "Ada")->at[0];
+    r->in.in.frame.move_x = 100;
+    robot_frames(r, 30);
+    CHECK(found(session_world(e->play.session), "Ada")->at[0] > before + 0.5f);
+    r->in.in.frame.move_x = 0;
+    end();
+}
