@@ -469,7 +469,7 @@ TEST(room_gpu_signs) {
     for (int way = 0; way < 3; way++) for (size_t n = 0; n < sizeof SIGNS / sizeof *SIGNS; n++) {
         // Alone. Or on something that stands, turns and is twice as large. Or alone, and half of it is gone.
         room("qge scene 1\n[scene]\nbackground = #000000\nvignette = 0\nbloom = 0\nfog_end = 0\n[thing]\nid = 1\nat = 0.4 0 -0.3\nturn = 50\nscale = 2 2 2\n"
-             "[thing]\nid = 2\nat = 0.3 0 -0.2\nturn = -200\nmark_color = #ffffffcc\n");
+             "[thing]\nid = 2\nat = 0.3 0 -0.2\nturn = -200\nscale = 1.5 1 0.7\nmark_color = #ffffffcc\n");
         if (way == 1) set(2, "parent", "1");
         set(2, "mark", SIGNS[n].kind), set(2, "mark_radius", SIGNS[n].radius), set(2, "mark_width", SIGNS[n].width), set(2, "mark_open", SIGNS[n].open), set(2, "mark_fill", SIGNS[n].fill);
         if (way == 2) set(2, "fade_ticks", "5"), ticks(2);
