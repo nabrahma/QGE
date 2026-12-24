@@ -43,6 +43,11 @@ kind = imp
 at = -7 0 2
 wait = 400
 
+[thing]
+kind = imp
+at = 7.5 0 3
+wait = 520
+
 # The way out, in the far wall.
 [thing]
 kind = door
@@ -67,7 +72,7 @@ shape = none
 
 # The walls. The one that is nearest to the camera is low, or it would hide the hero.
 [thing]
-at = -5.6499999999999995 0 -6.5
+at = -5.65 0 -6.5
 model = box
 scale = 8.7 2.6 1
 tint = #5c5468
@@ -76,7 +81,7 @@ solid = yes
 fixed = yes
 
 [thing]
-at = 5.6499999999999995 0 -6.5
+at = 5.65 0 -6.5
 model = box
 scale = 8.7 2.6 1
 tint = #5c5468

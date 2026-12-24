@@ -2,9 +2,9 @@ qge scene 1
 
 # By night, and somebody big.
 [scene]
-sun = 0.35 0.42 0.7
+sun = 0.5 0.5 0.66
 sun_turn = 40
-sky = 0.2 0.24 0.36
+sky = 0.2 0.21 0.3
 ground = 0.1 0.1 0.14
 background = #06060a
 camera_follow = Hero
@@ -33,8 +33,8 @@ tint = #8a2be0
 heavy = yes
 speed = 2.2
 reach = 3
-blow = 2.2
-windup = 55
+blow = 2.7
+windup = 44
 
 [thing]
 kind = imp
@@ -48,8 +48,13 @@ wait = 320
 
 [thing]
 kind = imp
-at = 7 0 4
-wait = 600
+at = 7.5 0 4
+wait = 480
+
+[thing]
+kind = imp
+at = -7.5 0 5
+wait = 700
 
 # The way out, in the far wall.
 [thing]
@@ -62,31 +67,31 @@ scale = 2.6 2.4 0.7
 at = 0 -0.1 0
 model = box
 scale = 20 0.1 16
-tint = #565c68
+tint = #5c5a5e
 shape = none
 
 [thing]
 at = 0 -0.08 0
 model = box
 scale = 2.6 0.1 16
-tint = #666c78
+tint = #74706e
 shape = none
 
 # The walls. The one that is nearest to the camera is low, or it would hide the hero.
 [thing]
-at = -5.6499999999999995 0 -7.5
+at = -5.65 0 -7.5
 model = box
 scale = 8.7 2.6 1
-tint = #454c60
+tint = #4a4650
 shape = box
 solid = yes
 fixed = yes
 
 [thing]
-at = 5.6499999999999995 0 -7.5
+at = 5.65 0 -7.5
 model = box
 scale = 8.7 2.6 1
-tint = #454c60
+tint = #4a4650
 shape = box
 solid = yes
 fixed = yes
@@ -95,7 +100,7 @@ fixed = yes
 at = -9.5 0 0
 model = box
 scale = 1 1.6 14
-tint = #454c60
+tint = #4a4650
 shape = box
 solid = yes
 fixed = yes
@@ -104,7 +109,7 @@ fixed = yes
 at = 9.5 0 0
 model = box
 scale = 1 1.6 14
-tint = #454c60
+tint = #4a4650
 shape = box
 solid = yes
 fixed = yes
@@ -113,7 +118,7 @@ fixed = yes
 at = 0 0 7.5
 model = box
 scale = 20 0.4 1
-tint = #454c60
+tint = #4a4650
 shape = box
 solid = yes
 fixed = yes
@@ -123,7 +128,7 @@ fixed = yes
 at = -4.5 0 1.5
 model = box
 scale = 1.2 1.1 3
-tint = #4c5468
+tint = #565060
 shape = box
 solid = yes
 fixed = yes
@@ -132,7 +137,7 @@ fixed = yes
 at = 4.5 0 -1.5
 model = box
 scale = 1.2 1.1 3
-tint = #4c5468
+tint = #565060
 shape = box
 solid = yes
 fixed = yes

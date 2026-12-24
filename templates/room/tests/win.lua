@@ -8,7 +8,7 @@ return function(state, tick)
   if state.over then return "expect state.falls == 0; end" end
   local hero = qge.find("Hero")
   local mark, imp = qge.nearest("mark", hero, 2.6), qge.nearest("imp", hero)
-  if mark and hero:distance(mark) < mark.size_of_blow + 0.5 then
+  if mark and hero:distance(mark) < mark.reach + 0.5 then
     local dx, dz = hero.x - mark.x, hero.z - mark.z
     local far = math.max(0.1, qge.sqrt(dx * dx + dz * dz))
     return walk(dx / far, dz / far) .. (mark.left < 8 and "; press dash" or "")
