@@ -20,3 +20,29 @@ By a `reviewer` who did not build it, at c67d379. 1 to 8 and 10 to 12 were repea
 **Held:** 5,000 ticks with random saves, reloads and 1,267 failing ticks equal to the straight run; 1,800 damaged saves under the sanitizers; 40 damaged recordings; endless loops, recursive spawning, cycles, functions in fields, huge numbers; 1,024 things with lamps and 100,000 sparks per tick.
 
 **Not looked at:** the real window, a gamepad, unplugging and focus (read only), pictures, missing models on the screen, Linux, the editor, timings.
+
+## What was done, 2026-12-24
+
+Every fault was repeated with the reviewer's games first, and each repair was taken out once to see its test fail.
+
+| # | Now | Test |
+|---|---|---|
+| 1 | `state.target is a thing that this room does not know: ...`, the tick is undone, and the state that can be loaded stays | `script_room_references` |
+| 2 | `state.i is a table of QGE, such as input: keep what you need of it` | `script_room_mistakes_are_named` |
+| 3 | the same words as `tostring` | `script_room_mistakes_are_named` |
+| 4 | what an error leaves behind is put back by `safe_pcall`. A removal that failed can be tried again | `script_room_pcall_leaves_nothing` |
+| 5 | once for each thing. The parent, and what else goes with it, waits until the child's `on_remove` is over. What comes to hang on a thing that goes is told as well | `script_room_on_remove_runs_once` |
+| 6, 7 | one line in the log that begins with `qge: `, which `qge check` shows as a warning. `on_tick = 5` in a kind is an error with its line | `script_room_remarks`, `script_room_kinds` |
+| 8 | `main.lua has no kind 'imp' any more. 2 things are of this kind, and they stand still now` | `script_room_reload` |
+| 9 | 7849 and 8689 of 32767, the aim beyond half | `platform_gamepad`, `platform_stick_has_a_middle_and_an_end` |
+| 10 | the thing is taken away again, also when its `on_spawn` failed | `script_room_pcall_leaves_nothing` |
+| 11 | a burst knows its room. Those that `on_spawn` makes in the new room stay | `session_room_sparks_end_with_the_room` |
+| 12 | `KEY_PAD` is what it was at the press | `sim_input_knows_whose_hand_it_is` |
+
+**Two things are finer than the decisions.** In 6, a value in the kind keeps the remark away only when some file reads the field: `raduis = 0.4` in a kind is the most likely place for this mistake. In 7, a name is not remarked when some file reads it: `game.scenes[2]` and `other:on_hit()` are the game's own. A kind may therefore have `on_hit` now, which was an error before.
+
+**More of the same kind as 1 and 4, found and repaired:** a main.lua that lost its kinds and its scene while the state still held a thing reached the same assert at the next mistake (now refused when it is loaded); `me:hang_on` with a wrong joint had already changed the parent, and `me:play` with a wrong clip the blend, when a `pcall` caught it.
+
+**Stays:** a file-level local whose id was given to another thing after F9 means that other thing. It cannot be told apart by looking; `qge check` finds such scripts, because it plays them with and without loading.
+
+**Tests that changed on purpose:** near names (`me.raduis`, `imp.raduis`, `raduis` in a scene and in `qge.spawn`) were expected to be errors and are remarks now; `state.keep = input` was expected to work and is refused; `KEY_PAD` is no longer among the presses of `sim_input_loses_no_press`; the numbers of the stick are those of the new zones.

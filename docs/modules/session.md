@@ -21,11 +21,11 @@ Joins desk, room and scripts into one game that can be stepped, undone, saved, r
 
 - **A game has a room** when its main.lua gives `kinds` or a `scene`. A game without one behaves, hashes and saves as in v0.1 (`QGS1`); with one the save is `QGS2` and there are eight sections of hashes instead of six. The section "script state" also holds the actions that are waiting for the kinds.
 - **Undo** is a copy of `World` before each tick. After an error the game stands still, shows file and line, and goes on when a good script is saved.
-- **Input.** One bit of `keys` is one control, so replays do not know devices. A press between two ticks or during a freeze is told once, later. Space is the lens on a desk and the dash in a room. Aiming uses the camera without its shake.
+- **Input.** One bit of `keys` is one control, so replays do not know devices. A press between two ticks or during a freeze is told once, later. Space is the lens on a desk and the dash in a room. Aiming uses the camera without its shake. Whose hand it is, `KEY_PAD`, is no press: a tick with a press in it aims as the one who pressed. A stick rests up to 0.24 (left) and 0.265 (right) of its way, as XInput advises, and takes the aim from the mouse only beyond half.
 - **`room_picture` needs no Session**: a World, the art and any camera. The picture may never reach the rules, so it may do what they may not. Clips stand in whole ticks; only places glide between ticks.
 - **What is missing** is a pink box, and its name stands once in the log. A cooked model goes before a built-in shape of the same name.
 - **Lamps.** The 32 whose light ends nearest to what the camera looks at. The last ones of them are dim, so that none goes out with a jump.
-- **Sparks** are only the numbers of a burst. Where each spark is follows from them and the tick, so nothing is stepped, and nothing of it is saved.
+- **Sparks** are only the numbers of a burst. Where each spark is follows from them and the tick, so nothing is stepped, and nothing of it is saved. A burst belongs to its room and ends with it.
 - **Order of drawing:** the room, `qge.flash`, papers if there are any, `on_draw`, messages. Above 2560 x 1440 pixels the room is drawn coarser, texts and papers are not.
 - **draw3d takes memory only for a game with a room**: 0.57 GB instead of 0.32 for the program on this PC. A game that gets its first room while it runs has to be started again to be seen; the log says so.
 
