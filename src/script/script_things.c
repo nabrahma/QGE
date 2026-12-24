@@ -234,6 +234,7 @@ FieldKind field_kind(lua_State *L, const char *who, int key, const Prop **prop) 
 static void push_value(lua_State *L, const Prop *p, const PropValue *v, uint32_t part) {
     switch (p->kind) {
     case PROP_NUMBER:
+    case PROP_PAIR:                                                // no thing has one
     case PROP_THREE: lua_pushnumber(L, v->n[part]); break;
     case PROP_WHOLE:
         if (p->from) push_thing(L, (uint32_t)v->n[0]);             // parent
@@ -260,6 +261,7 @@ static PropValue value_in(lua_State *L, const Prop *p, const char *who, int i) {
     size_t bytes;
     switch (p->kind) {
     case PROP_NUMBER: v.n[0] = number_in(L, who, p->name, i); break;
+    case PROP_PAIR: break;                                         // no thing has one
     case PROP_THREE:
         if (!lua_istable(L, i)) luaL_error(L, "%s.%s must be a list of three numbers, such as { 1, 2, 1 }, got a %s", who, p->name, type_name(L, i));
         for (int k = 0; k < 3; k++) {

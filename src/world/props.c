@@ -165,7 +165,7 @@ static bool blank(char c) { return c == ' ' || c == '\t'; }
 
 // ---- one value ----
 static bool is_text(const Prop *p) { return p->kind == PROP_TEXT || p->kind == PROP_ASSET; }
-static uint32_t numbers_in(const Prop *p) { return is_text(p) ? 0 : p->kind == PROP_THREE ? 3 : 1; }
+static uint32_t numbers_in(const Prop *p) { return is_text(p) ? 0 : p->kind == PROP_THREE ? 3 : p->kind == PROP_PAIR ? 2 : 1; }
 
 static int32_t choice_find(const char *choices, const char *text, uint32_t bytes) {
     for (int32_t n = 0; choices; n++) {
@@ -210,6 +210,7 @@ bool prop_check(const Prop *p, PropValue *v, char why[WORLD_WHY]) {
     }
     double low = p->low, high = p->high;
     if (p->kind == PROP_COLOR) low = 0, high = WHITE;
+    if ((p->kind == PROP_WHOLE || p->kind == PROP_PAIR) && high > INT32_MAX) high = INT32_MAX;       // a float cannot say it
     for (uint32_t i = 0; i < numbers_in(p); i++) {
         if (!(v->n[i] >= low && v->n[i] <= high)) {              // also not a number
             if (p->kind == PROP_COLOR) return refuse(why, p->name, " must be a colour, 0xRRGGBBAA", NULL);
@@ -239,10 +240,16 @@ void prop_store(const Prop *p, void *owner, const PropValue *v) {
         break;
     case PROP_WHOLE:
     case PROP_COLOR: {
-        uint32_t u = (uint32_t)v->n[0];                          // no whole number in the tables goes below 0
+        uint32_t u = (uint32_t)(int64_t)v->n[0];                 // one that may go below 0 is an int32_t there
         memcpy(to, &u, sizeof u);
         break;
     }
+    case PROP_PAIR:
+        for (uint32_t i = 0; i < 2; i++) {
+            const int32_t whole = (int32_t)v->n[i];
+            memcpy(to + i * sizeof whole, &whole, sizeof whole);
+        }
+        break;
     case PROP_YES_NO:
     case PROP_CHOICE: *to = (char)(v->n[0] != 0 && p->kind == PROP_YES_NO ? 1 : (int)v->n[0]); break;
     case PROP_TEXT:
@@ -269,9 +276,16 @@ PropValue prop_load(const Prop *p, const void *owner) {
     case PROP_COLOR: {
         uint32_t u;
         memcpy(&u, from, sizeof u);
-        v.n[0] = u;
+        v.n[0] = p->kind == PROP_WHOLE && p->low < 0 ? (double)(int32_t)u : (double)u;
         break;
     }
+    case PROP_PAIR:
+        for (uint32_t i = 0; i < 2; i++) {
+            int32_t whole;
+            memcpy(&whole, from + i * sizeof whole, sizeof whole);
+            v.n[i] = whole;
+        }
+        break;
     case PROP_YES_NO: v.n[0] = *(const uint8_t *)from; break;
     case PROP_CHOICE:
         v.n[0] = *(const uint8_t *)from;
@@ -287,7 +301,7 @@ PropValue prop_load(const Prop *p, const void *owner) {
 }
 
 // ---- defaults ----
-static void fill(const PropTable *table, void *owner) {
+void prop_defaults(const PropTable *table, void *owner) {
     for (uint32_t i = 0; i < table->count; i++) {
         const Prop *p = &table->props[i];
         const PropValue v = {.n = {p->def[0], p->def[1], p->def[2]}};
@@ -298,7 +312,7 @@ static void fill(const PropTable *table, void *owner) {
 const Thing *thing_default(void) {
     static _Thread_local Thing t;
     static _Thread_local bool ready;
-    if (!ready) fill(&THING_TABLE, &t);
+    if (!ready) prop_defaults(&THING_TABLE, &t);
     ready = true;
     return &t;
 }
@@ -306,7 +320,7 @@ const Thing *thing_default(void) {
 const Scene *scene_default(void) {
     static _Thread_local Scene s;
     static _Thread_local bool ready;
-    if (!ready) fill(&SCENE_TABLE, &s);
+    if (!ready) prop_defaults(&SCENE_TABLE, &s);
     ready = true;
     return &s;
 }
@@ -320,12 +334,13 @@ int32_t prop_find(const PropTable *table, const char *name, uint32_t bytes) {
     return -1;
 }
 
-static uint32_t put_whole(char *out, uint32_t n) {
+static uint32_t put_whole(char *out, double whole) {
     char digits[10];
-    uint32_t count = 0;
+    uint32_t count = 0, sign = whole < 0, n = (uint32_t)(int64_t)(sign ? -whole : whole);
+    if (sign) out[0] = '-';
     do digits[count++] = (char)('0' + n % 10); while (n /= 10);
-    for (uint32_t i = 0; i < count; i++) out[i] = digits[count - 1 - i];
-    return count;
+    for (uint32_t i = 0; i < count; i++) out[sign + i] = digits[count - 1 - i];
+    return sign + count;
 }
 
 uint32_t prop_to_text(const Prop *p, const PropValue *v, char *out, uint32_t cap) {
@@ -340,7 +355,12 @@ uint32_t prop_to_text(const Prop *p, const PropValue *v, char *out, uint32_t cap
             at += (uint32_t)strlen(text + at);
         }
         break;
-    case PROP_WHOLE: at = put_whole(text, (uint32_t)v->n[0]); break;
+    case PROP_WHOLE: at = put_whole(text, v->n[0]); break;
+    case PROP_PAIR:
+        at = put_whole(text, v->n[0]);
+        text[at++] = ' ';
+        at += put_whole(text + at, v->n[1]);
+        break;
     case PROP_COLOR: {
         uint32_t color = (uint32_t)v->n[0], digits = (color & 255) == 255 ? 6 : 8;
         text[at++] = '#';
@@ -362,13 +382,15 @@ uint32_t prop_to_text(const Prop *p, const PropValue *v, char *out, uint32_t cap
     return at;
 }
 
-static bool read_whole(const char *text, uint32_t bytes, double *out) {
+static bool read_whole(const char *text, uint32_t bytes, bool below_0, double *out) {
+    const bool minus = below_0 && bytes && *text == '-';
     double n = 0;
+    if (minus) text++, bytes--;
     for (uint32_t i = 0; i < bytes; i++) {
         if (text[i] < '0' || text[i] > '9') return false;
         n = n * 10 + (text[i] - '0');
     }
-    *out = n;
+    *out = minus ? -n : n;
     return bytes > 0 && bytes < 12;
 }
 
@@ -403,8 +425,16 @@ bool prop_from_text(const Prop *p, const char *text, uint32_t bytes, PropValue *
         break;
     }
     case PROP_WHOLE:
-        if (!read_whole(text, bytes, v.n)) return refuse(why, p->name, " needs a whole number, like 3", NULL);
+        if (!read_whole(text, bytes, p->low < 0, v.n)) return refuse(why, p->name, " needs a whole number, like 3", NULL);
         break;
+    case PROP_PAIR: {
+        uint32_t first = 0, second;
+        while (first < bytes && !blank(text[first])) first++;
+        for (second = first; second < bytes && blank(text[second]);) second++;
+        if (!read_whole(text, first, p->low < 0, &v.n[0]) || !read_whole(text + second, bytes - second, p->low < 0, &v.n[1]))
+            return refuse(why, p->name, " needs two whole numbers, like 40 60", NULL);
+        break;
+    }
     case PROP_COLOR:
         if (!read_color(text, bytes, v.n)) return refuse(why, p->name, " needs a colour, like #ff8800, or #ff880080 for half see-through", NULL);
         break;

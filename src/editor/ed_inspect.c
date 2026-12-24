@@ -295,6 +295,7 @@ static void value_of(const Sheet *s, Rect r, uint32_t prop) {
         if (ui_number(r, p->name, NULL, 0, &n, p->step, p->low, p->high, &steady)) set_number(p->name, p->kind == PROP_WHOLE ? round((double)n) : (double)n);
         break;
     }
+    case PROP_PAIR: break;                                 // only documents have such a one
     case PROP_THREE: {
         const bool light = strcmp(p->group, "light") == 0;
         if (light) {

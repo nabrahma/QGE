@@ -17,9 +17,6 @@ bool refuse(char why[WORLD_WHY], ...);                             // always fal
 // ---- props.c ----
 const Thing *thing_default(void);
 const Scene *scene_default(void);
-void      prop_store(const Prop *p, void *owner, const PropValue *v);      // a checked value
-PropValue prop_load(const Prop *p, const void *owner);
-bool      prop_check(const Prop *p, PropValue *v, char why[WORLD_WHY]);    // cleans it too: no minus zero, no blanks around a text
 bool      text_ok(const char *text, size_t bytes);                         // UTF-8 without control characters
 bool      line_ok(const char *text, size_t bytes);                         // the same with tabs, for remarks and own fields
 bool      name_ok(const char *text, size_t bytes);                         // letters, digits, _
