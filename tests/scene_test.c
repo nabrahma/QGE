@@ -590,6 +590,146 @@ TEST(scene_moves_turns_and_scales) {
     end();
 }
 
+// ---- adding, copying, hanging, naming ----
+static void add_by_name(const char *letters) {             // Shift+A, a few letters, Enter
+    robot_key(r, 'a', UI_SHIFT);
+    robot_frames(r, 2);
+    robot_type(r, letters);
+    robot_key(r, UK_ENTER, 0);
+    robot_frames(r, 2);
+}
+static void drag_row(const char *name, const char *onto) { // in the tree. onto NULL: out of its family
+    Rect a = {0}, b = {0};
+    CHECK(ui_find(name, &a));
+    robot_move(r, a.x + 60, a.y + a.h * 0.5f);
+    robot_button(r, 1, true, 1);
+    robot_move(r, a.x + 66, a.y + a.h * 0.5f + 5);
+    robot_frames(r, 2);
+    CHECK(ui_find(onto ? onto : "On its own in the room", &b));
+    robot_move(r, b.x + 40, b.y + b.h * 0.5f);
+    robot_button(r, 1, false, 1);
+    robot_frames(r, 2);
+}
+
+TEST(scene_adds_copies_and_hangs) {
+    if (!open_room("adding")) return;
+    Editor *e = r->e;
+    robot_press(r, "New scene", 1);
+    robot_type(r, "yard\n");
+    robot_frames(r, 2);
+    CHECK(room() && room()->count == 0);
+    static char first[4096];
+    ed_copy(first, sizeof first, tab_text());
+
+    // Everything the menu has, with the mouse and with letters. New things come where the picture looks, and not into each other.
+    robot_press(r, "Add", 1);
+    robot_frames(r, 2);
+    robot_press(r, "Floor", 1);
+    robot_frames(r, 2);
+    CHECK(room()->count == 1 && chosen() == 1 && strcmp(room()->things[0].name, "floor") == 0 && !ui_wants_keys());
+    add_by_name("box");
+    add_by_name("BOX");
+    CHECK(room()->count == 3 && near3(room()->things[1].at, 0, 0, 0) && near3(room()->things[2].at, 1, 0, 0));
+    CHECK(room()->bodies[1].flags & BODY_WALL);
+    static const char *const NAMES[] = {"sphere", "cyl", "wall", "lamp", "empty"};
+    for (size_t i = 0; i < sizeof NAMES / sizeof *NAMES; i++) add_by_name(NAMES[i]);
+    CHECK_EQ(room()->count, 8);
+    add_by_name("sprite");                                 // there is no image: nothing happens, and the menu says why
+    CHECK_EQ(room()->count, 8);
+    robot_key(r, UK_ESCAPE, 0);
+    CHECK(strcmp(room()->things[3].model, "sphere") == 0 && strcmp(room()->things[4].model, "cylinder") == 0 && room()->things[6].lamp_range > 0);
+    add_by_name("imp");
+    CHECK(room()->count == 9 && strcmp(room()->things[8].kind, "imp") == 0 && room()->things[8].model[0]);
+    CHECK(strstr(tab_text(), "[thing]\nid = 9\nkind = imp\nat = "));
+    CHECK(strstr(tab_text(), "[thing]\nid = 2\nat = 0 0 0\nmodel = box\n"));
+
+    // F2 in the tree. An empty name is none.
+    robot_key(r, UK_F1 + 1, 0);
+    robot_frames(r, 2);
+    robot_type(r, "Gate 7");
+    robot_key(r, UK_ENTER, 0);
+    CHECK(strcmp(room()->things[8].name, "Gate 7") == 0 && e->screen == SCREEN_SCENE);
+    robot_key(r, UK_F1 + 1, 0);
+    robot_frames(r, 2);
+    robot_type(r, "wrong");
+    robot_key(r, UK_ESCAPE, 0);
+    CHECK(strcmp(room()->things[8].name, "Gate 7") == 0 && !ui_wants_text());
+
+    // Copies: another name, a little aside, and chosen.
+    robot_key(r, 'd', UI_CTRL);
+    CHECK(room()->count == 10 && chosen() == 10 && strcmp(room()->things[9].name, "Gate 8") == 0 && strcmp(room()->things[9].kind, "imp") == 0);
+    CHECK(fabsf(room()->things[9].at[0] - room()->things[8].at[0] - 0.5f) < 0.001f);
+
+    // Hanging one on another in the tree. It stays where it is, and comes along from then on.
+    const World *w = room();
+    robot_wait(r, 0.5f);
+    ed_choose(e, 2, false);
+    ed_scene(e)->camera.turn = 0;
+    robot_key(r, UK_RIGHT, 0);
+    drag_row("box 3", "box 2");
+    CHECK(w->things[2].parent == 2 && near3(w->things[2].at, 0.75f, 0, 0) && near3(w->bodies[2].at, 1, 0, 0) && strstr(tab_text(), "parent = 2"));
+    ed_choose(e, 2, false);
+    robot_key(r, UK_RIGHT, 0);
+    CHECK(near3(w->bodies[2].at, 1.25f, 0, 0));
+    drag_row("box 2", "box 3");                            // a circle: refused, and said
+    CHECK(w->things[1].parent == 0 && strstr(e->status, "circle"));
+    robot_key(r, 'd', UI_CTRL);                            // with its family
+    CHECK(w->count == 12 && w->things[11].parent == 11 && near3(w->bodies[11].at, 1.75f, 0, 0.5f) && chosen() == 11);
+    robot_wait(r, 0.3f);
+    drag_row("box 3", NULL);
+    CHECK(w->things[2].parent == 0 && near3(w->bodies[2].at, 1.25f, 0, 0) && !strstr(tab_text(), "id = 3\nparent"));
+
+    // Ctrl+C is a scene file of its own: into another scene, whole families, with new numbers.
+    ed_choose(e, 11, false), ed_choose(e, 10, true);
+    robot_key(r, 'c', UI_CTRL);
+    CHECK(strncmp(plat_paste_text(), "qge scene 1\n\n[thing]\n", 21) == 0);
+    ed_visit(e, "scenes/arena.scene");
+    robot_frames(r, 3);
+    ed_choose(e, 1, false);
+    robot_key(r, 'v', UI_CTRL);
+    w = room();
+    CHECK(w->count == 19 && how_many() == 2 && near3(w->things[17].at, 1, 0, 0.5f) + near3(w->things[18].at, 1, 0, 0.5f) + near3(w->things[16].at, 1, 0, 0.5f) == 1);
+    robot_key(r, 'v', UI_CTRL);                            // once more: beside the first ones
+    CHECK(w->count == 22 && strstr(e->status, "pasted") == NULL);
+    robot_key(r, 'z', UI_CTRL), robot_key(r, 'z', UI_CTRL);
+    CHECK(w->count == 16 && chosen() == 1 && !ed_tab_changed(ed_tab(e)));
+    robot_key(r, 'x', UI_CTRL);
+    CHECK(w->count == 15 && !world_thing(w, 1));
+    robot_key(r, 'v', UI_CTRL);
+    CHECK(w->count == 16 && strcmp(w->things[15].name, "Zoe") == 0);
+    plat_copy_text("some words");                          // no scene: said, and nothing changes
+    robot_key(r, 'v', UI_CTRL);
+    plat_copy_text("[thing]\nat = 1 2\n");
+    robot_key(r, 'v', UI_CTRL);
+    CHECK(w->count == 16 && strstr(e->status, "Not pasted"));
+    plat_copy_text("[thing]\r\nname = Bob\r\nhp = 12\r\n");                                   // a part of a file, from another editor
+    robot_key(r, 'v', UI_CTRL);
+    CHECK(w->count == 17 && strstr(tab_text(), "name = Bob\nhp = 12\n"));
+    robot_key(r, 'd', UI_CTRL);
+    CHECK(strstr(tab_text(), "name = Bob 2\nat = 0.5 0 0.5\nhp = 12\n"));
+
+    // The menu of the right button, over the picture and in the tree.
+    ed_choose(e, 0, false);
+    click_place(8, 3, 4, 2);
+    robot_frames(r, 2);
+    CHECK(chosen() == 10);
+    robot_press(r, "Hide", 1);
+    CHECK(world_thing(w, 10)->hidden);
+    robot_key(r, 'h', 0);
+    CHECK(!world_thing(w, 10)->hidden);
+    robot_press(r, "box 9", 2);
+    robot_frames(r, 2);
+    robot_press(r, "Delete", 1);
+    CHECK(!world_thing(w, 9) && world_thing(w, 10));
+
+    // All the way back.
+    ed_visit(e, "scenes/yard.scene");
+    robot_frames(r, 2);
+    for (int i = 0; i < 40; i++) robot_key(r, 'z', UI_CTRL);
+    CHECK(strcmp(tab_text(), first) == 0 && !ed_tab_changed(ed_tab(e)));
+    end();
+}
+
 TEST(scene_is_kept_like_every_file) {
     if (!open_room("kept")) return;
     Editor *e = r->e;

@@ -1,0 +1,456 @@
+// What one can do with the things of a scene: adding, copying, deleting, renaming, hanging one on another. Every function here
+// is one step of undo, and works with the mouse, with the keyboard and from a menu.
+#include "editor/ed.h"
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static const float ASIDE = 0.5f;                           // metres: a copy that lies exactly on the other one cannot be seen
+
+static const char *whom(const World *w, const uint32_t *ids, uint32_t count, char *out, size_t cap) {
+    if (count == 1) ed_thing_name(w, world_index(w, ids[0]), out, cap);
+    else ed_text(out, cap, "%u things", count);
+    return out;
+}
+static uint32_t family_of(const World *w, const uint32_t *tops, uint32_t count, uint32_t out[MAX_THINGS]) {              // they, and whatever hangs on them, by rising id
+    static bool in[MAX_THINGS];
+    uint32_t found = 0;
+    memset(in, 0, sizeof in);
+    for (uint32_t i = 0; i < count; i++) in[world_index(w, tops[i])] = true;
+    for (uint32_t i = 0; i < w->count; i++) {
+        for (uint32_t up = i; !in[i] && w->things[up].parent;) {
+            up = world_index(w, w->things[up].parent);
+            in[i] = in[up];
+        }
+        if (in[i]) out[found++] = w->things[i].id;
+    }
+    return found;
+}
+
+// ---- copies ----
+static uint32_t copy_of[MAX_THINGS];                       // the new id of who[i]
+
+// Copies these things, everything that was given to them and their own fields, into `to`: another room, or the same one. Whose
+// parent stays behind keeps it in the same room, and stands in another one where it stood in the first.
+static bool copy_things(const World *from, const uint32_t *who, uint32_t count, World *to) {
+    static const PropValue NOBODY = {{0}, NULL, 0};
+    const uint32_t parent = (uint32_t)prop_find(&THING_TABLE, "parent", 6), first_new = to->next_id;
+    if (to->count + count > MAX_THINGS) return false;
+    for (uint32_t i = 0; i < count; i++) copy_of[i] = world_add(to);
+    for (uint32_t i = 0; i < count; i++) {
+        for (uint32_t p = 1; p < THING_TABLE.count; p++) { // 0 is the id
+            if (p == parent || !world_given(from, who[i], p)) continue;
+            const PropValue v = world_get(from, who[i], p);
+            world_set(to, copy_of[i], p, &v, NULL);
+        }
+        OwnField field;
+        for (uint32_t n = 0; world_own(from, who[i], n, &field); n++) {
+            char name[OWN_NAME], value[OWN_VALUE];         // `from` may be `to`, whose texts move
+            ed_copy(name, sizeof name, field.name);
+            ed_copy(value, sizeof value, field.value);
+            world_set_own(to, copy_of[i], name, value, NULL);
+        }
+    }
+    for (uint32_t i = 0; i < count; i++) {                 // now that everybody is there
+        const uint32_t up = world_thing(from, who[i])->parent;
+        if (!up) continue;
+        PropValue v = NOBODY;
+        for (uint32_t k = 0; k < count; k++)
+            if (who[k] == up) v.n[0] = copy_of[k];
+        if (v.n[0] == 0 && from == to) v.n[0] = up;
+        if (v.n[0] != 0) world_set(to, copy_of[i], parent, &v, NULL);
+        else {
+            const Body *b = &from->bodies[world_index(from, who[i])];
+            ed_set(to, copy_of[i], "at", (double)b->at[0], (double)b->at[1], (double)b->at[2]);
+            ed_set(to, copy_of[i], "turn", (double)b->turn, 0, 0);
+            ed_set(to, copy_of[i], "scale", (double)b->scale[0], (double)b->scale[1], (double)b->scale[2]);
+        }
+    }
+    return to->next_id >= first_new;
+}
+
+static void own_name(World *w, uint32_t id) {              // two things of one name: qge.find would only ever see the first
+    const Thing *t = world_thing(w, id);
+    if (!t->name[0]) return;
+    char base[THING_NAME], name[THING_NAME];
+    ed_copy(base, sizeof base, t->name);
+    size_t n = strlen(base);
+    uint32_t number = 2;
+    while (n > 1 && base[n - 1] >= '0' && base[n - 1] <= '9') n--;                               // "door 2" becomes "door 3"
+    const bool counted = n > 1 && n < strlen(base) && base[n - 1] == ' ';
+    if (counted) number = (uint32_t)strtoul(base + n, NULL, 10) % 100000 + 1, base[n - 1] = 0;
+    ed_copy(name, sizeof name, t->name);
+    for (;; number++) {
+        bool taken = false;
+        for (uint32_t i = 0; i < w->count; i++) taken |= w->things[i].id != id && strcmp(w->things[i].name, name) == 0;
+        if (!taken) break;
+        char end[16];
+        ed_text(end, sizeof end, " %u", number);
+        ed_copy(name, sizeof name - strlen(end), base);
+        ed_join(name, sizeof name, name, end, "");
+    }
+    if (strcmp(name, t->name) != 0) world_set_text(w, id, "name", name, NULL);
+}
+
+static void aside(World *w, const uint32_t *tops, uint32_t count, float by) {
+    for (uint32_t i = 0; i < count; i++) {
+        const uint32_t index = world_index(w, tops[i]);
+        const float *now = w->bodies[index].at, room[3] = {now[0] + by, now[1], now[2] + by};
+        float at[3];
+        ed_place_in(w, w->things[index].parent, room, at);
+        ed_set(w, tops[i], "at", (double)at[0], (double)at[1], (double)at[2]);
+    }
+}
+static void choose_only(Editor *e, const uint32_t *ids, uint32_t count) {
+    ed_choose(e, 0, false);
+    for (uint32_t i = 0; i < count; i++) ed_choose(e, ids[i], true);
+}
+static bool room_full(Editor *e) {
+    ed_status(e, SAY_BAD, "This room is full: a scene has at most 1,024 things");
+    return false;
+}
+
+void ed_duplicate(Editor *e) {
+    static uint32_t tops[MAX_THINGS], who[MAX_THINGS];
+    const SceneTab *t = ed_scene(e);
+    char name[ASSET_NAME + 16];
+    if (!t->chosen_count) return;
+    ed_scene_begin(e);
+    World *w = e->scene.world;
+    const uint32_t count = ed_tops(w, t, tops), all = family_of(w, tops, count, who);
+    whom(w, tops, count, name, sizeof name);
+    if (!copy_things(w, who, all, w)) {
+        ed_scene_cancel(e);
+        room_full(e);
+        return;
+    }
+    for (uint32_t i = 0; i < count; i++)
+        for (uint32_t k = 0; k < all; k++)
+            if (who[k] == tops[i]) { tops[i] = copy_of[k]; break; }
+    for (uint32_t i = 0; i < all; i++) own_name(w, copy_of[i]);
+    aside(w, tops, count, ASIDE);
+    choose_only(e, tops, count);
+    ed_scene_done(e, "duplicated %s", name);
+}
+
+// Into the clipboard as a scene file of its own: it can be pasted into another scene, into a text, or sent to somebody.
+bool ed_copy_things(Editor *e) {
+    static uint32_t tops[MAX_THINGS], who[MAX_THINGS];
+    SceneView *s = &e->scene;
+    const SceneTab *t = ed_scene(e);
+    char name[ASSET_NAME + 16], text[ASSET_NAME + 32];
+    if (!t->chosen_count) return false;
+    const uint32_t count = ed_tops(s->world, t, tops), all = family_of(s->world, tops, count, who);
+    world_init(s->spare);
+    copy_things(s->world, who, all, s->spare);
+    const size_t n = scene_write(s->spare, s->text, SCENE_CAP - 1);
+    if (!n) return false;
+    s->text[n] = 0;
+    plat_copy_text(s->text);
+    ed_text(text, sizeof text, "Copied %s", whom(s->world, tops, count, name, sizeof name));
+    ed_status(e, SAY_NOTE, text);
+    return true;
+}
+
+void ed_paste_things(Editor *e) {
+    static uint32_t who[MAX_THINGS], tops[MAX_THINGS];
+    static const char HEAD_LINE[] = "qge scene 1\n\n";
+    SceneView *s = &e->scene;
+    SceneError error;
+    char why[MESSAGE_BYTES], name[ASSET_NAME + 16];
+    const char *text = plat_paste_text();
+    size_t n = text ? strlen(text) : 0;
+    if (!n) return;
+    if (n + sizeof HEAD_LINE > SCENE_CAP) n = 0;
+    const char *thing = n ? strstr(text, "[thing]") : NULL;                                      // a part of a scene file may have no first line
+    const bool whole = n && strncmp(text, "qge scene", 9) == 0;
+    size_t at = 0;
+    if (thing && !whole) memcpy(s->text, HEAD_LINE, at = sizeof HEAD_LINE - 1);
+    if (thing) memcpy(s->text + at, text, n), n = ed_plain(s->text, at + n);
+    if (!thing || !scene_read(s->spare, s->work, s->text, n, &error)) {
+        if (thing) ed_text(why, sizeof why, "Not pasted: %s", error.message);
+        ed_status(e, SAY_BAD, thing ? why : "There are no things in the clipboard");
+        return;
+    }
+    ed_scene_begin(e);
+    World *w = s->world;
+    uint32_t count = 0;
+    for (uint32_t i = 0; i < s->spare->count; i++) who[i] = s->spare->things[i].id;
+    if (!copy_things(s->spare, who, s->spare->count, w)) {
+        ed_scene_cancel(e);
+        room_full(e);
+        return;
+    }
+    for (uint32_t i = 0; i < s->spare->count; i++) {
+        own_name(w, copy_of[i]);
+        if (!s->spare->things[i].parent) tops[count++] = copy_of[i];
+    }
+    for (int tries = 0; tries < 64; tries++) {             // back into the same room: not exactly on the first ones
+        const float *now = w->bodies[world_index(w, tops[0])].at;
+        bool clear = true;
+        for (uint32_t i = 0; i < w->count && clear; i++) {
+            if (w->things[i].id >= copy_of[0]) break;      // only those that were there before
+            clear = hypotf(w->bodies[i].at[0] - now[0], w->bodies[i].at[2] - now[2]) > 0.01f || strcmp(w->things[i].model, world_thing(w, tops[0])->model) != 0;
+        }
+        if (clear) break;
+        aside(w, tops, count, ASIDE);
+    }
+    choose_only(e, tops, count);
+    ed_scene_done(e, "pasted %s", whom(w, tops, count, name, sizeof name));
+}
+
+void ed_delete_things(Editor *e) {
+    static uint32_t tops[MAX_THINGS];
+    const SceneTab *t = ed_scene(e);
+    if (!t->chosen_count) return;
+    char name[ASSET_NAME + 16];
+    ed_scene_begin(e);
+    World *w = e->scene.world;
+    const uint32_t count = ed_tops(w, t, tops);
+    whom(w, tops, count, name, sizeof name);
+    for (uint32_t i = 0; i < count; i++) world_remove(w, tops[i]);
+    ed_scene_done(e, "deleted %s", name);
+}
+
+void ed_hide_things(Editor *e, uint32_t id) {              // this one, or all that are chosen (0): as the last of them is not
+    const SceneTab *t = ed_scene(e);
+    const uint32_t first = id ? id : t->chosen_count ? t->chosen[t->chosen_count - 1] : 0;
+    if (!first) return;
+    char name[ASSET_NAME + 16];
+    ed_scene_begin(e);
+    World *w = e->scene.world;
+    const bool hide = !world_thing(w, first)->hidden;
+    if (id) ed_set(w, id, "hidden", hide, 0, 0);
+    else for (uint32_t i = 0; i < t->chosen_count; i++) ed_set(w, t->chosen[i], "hidden", hide, 0, 0);
+    ed_scene_done(e, hide ? "hid %s" : "showed %s", whom(w, id ? &id : t->chosen, id ? 1 : t->chosen_count, name, sizeof name));
+}
+
+// Hangs things on another one, or on nobody (0). They stay where they are.
+bool ed_hang(Editor *e, const uint32_t *ids, uint32_t count, uint32_t parent) {
+    static uint32_t mine[MAX_THINGS];
+    char why[WORLD_WHY] = "", name[ASSET_NAME + 16], to[ASSET_NAME + 16], text[WORLD_WHY + 40];
+    ed_scene_begin(e);
+    World *w = e->scene.world;
+    const uint32_t p = (uint32_t)prop_find(&THING_TABLE, "parent", 6);
+    memcpy(mine, ids, count * sizeof *ids);                // the caller's may be the list of chosen ones
+    for (uint32_t i = 0; i < count; i++) {
+        const uint32_t index = world_index(w, mine[i]);
+        const Body b = w->bodies[index];
+        if (mine[i] == parent || w->things[index].parent == parent) continue;
+        if (!world_set(w, mine[i], p, &(PropValue){.n = {parent}}, why)) {
+            ed_scene_cancel(e);
+            ed_text(text, sizeof text, "Not moved: %s", why[0] ? why : "that is not possible");
+            ed_status(e, SAY_BAD, text);
+            return false;
+        }
+        const uint32_t up = parent ? world_index(w, parent) : NO_THING;
+        float at[3], size[3], turn = b.turn;
+        ed_place_in(w, parent, b.at, at);
+        memcpy(size, b.scale, sizeof size);
+        if (up != NO_THING) {
+            turn -= w->bodies[up].turn;
+            for (int k = 0; k < 3; k++) size[k] = roundf(size[k] / w->bodies[up].scale[k] * 1000) / 1000;
+        }
+        ed_set(w, mine[i], "at", (double)at[0], (double)at[1], (double)at[2]);
+        if (turn != w->things[index].turn) ed_set(w, mine[i], "turn", (double)turn, 0, 0);       // what is as it was needs no line in the file
+        if (memcmp(size, w->things[index].scale, sizeof size) != 0) ed_set(w, mine[i], "scale", (double)size[0], (double)size[1], (double)size[2]);
+        if (!parent) world_reset(w, mine[i], p);
+    }
+    whom(w, mine, count, name, sizeof name);
+    if (parent) ed_thing_name(w, world_index(w, parent), to, sizeof to);
+    return parent ? ed_scene_done(e, "hung %.20s on %.20s", name, to) : ed_scene_done(e, "took %s off", name);
+}
+
+void ed_rename_thing(Editor *e, uint32_t id, const char *name) {
+    char why[WORLD_WHY], text[WORLD_WHY + 40], old[ASSET_NAME + 16];
+    ed_scene_begin(e);
+    World *w = e->scene.world;
+    const uint32_t p = (uint32_t)prop_find(&THING_TABLE, "name", 4), index = world_index(w, id);
+    if (index == NO_THING) return;
+    ed_thing_name(w, index, old, sizeof old);
+    if (!name[0]) world_reset(w, id, p);
+    else if (!world_set(w, id, p, &(PropValue){.text = name, .bytes = (uint32_t)strlen(name)}, why)) {
+        ed_scene_cancel(e);
+        ed_text(text, sizeof text, "Not renamed: %s", why);
+        ed_status(e, SAY_BAD, text);
+        return;
+    }
+    ed_scene_done(e, "renamed %s", old);
+}
+
+// ---- adding ----
+// What a new thing is, in the words of a scene file. Built-in shapes are a metre large and stand on the ground.
+typedef struct { const char *name, *icon, *what; uint32_t color; } Recipe;
+static const Recipe RECIPES[] = {
+    {"Box", ICON_BOX, "model=box\nshape=box\nsolid=yes\nfixed=yes\ntint=#a89d8f\n", 0},
+    {"Sphere", ICON_CIRCLE, "model=sphere\nsolid=yes\nfixed=yes\ntint=#a89d8f\n", 0},
+    {"Cylinder", ICON_CYLINDER, "model=cylinder\nsolid=yes\nfixed=yes\ntint=#a89d8f\n", 0},
+    {"Floor", ICON_GRID_3X3, "name=floor\nmodel=plane\nscale=10 1 10\nshape=none\ntint=#8d8577\n", 0},
+    {"Wall", ICON_FRAME, "model=box\nscale=4 2.5 0.5\nshape=box\nsolid=yes\nfixed=yes\ntint=#6b6470\n", 0},
+    {"Sprite", ICON_IMAGE, "shape=none\n", UI_GREEN},
+    {"Lamp", ICON_LIGHTBULB, "shape=none\nlamp_range=6\nlamp_power=2\nlamp_height=2\n", UI_ACCENT},
+    {"Empty", ICON_SQUARE_DASHED, "shape=none\n", 0},
+};
+enum { RECIPE_COUNT = sizeof RECIPES / sizeof *RECIPES, SPRITE_RECIPE = 5 };
+
+static void set_all(World *w, uint32_t id, const char *what) {
+    for (const char *end; (end = strchr(what, '\n')) != NULL; what = end + 1) {
+        char name[OWN_NAME], value[ASSET_NAME];
+        const char *is = strchr(what, '=');
+        ed_text(name, sizeof name, "%.*s", (int)(is - what), what);
+        ed_text(value, sizeof value, "%.*s", (int)(end - is - 1), is + 1);
+        world_set_text(w, id, name, value, NULL);
+    }
+}
+
+static void free_place(const World *w, uint32_t id, float at[3]) {          // beside whoever stands there already
+    static const float WAYS[8][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {-1, 1}, {1, -1}, {-1, -1}};
+    const float x = at[0], z = at[2];
+    for (int n = 0; n < 80; n++) {
+        uint32_t there;
+        if (!world_circle(w, at[0], at[2], 0.45f, &(Ask){.except = id}, &there, 1)) return;
+        const float far = (float)(n / 8 + 1);
+        at[0] = x + WAYS[n % 8][0] * far, at[2] = z + WAYS[n % 8][1] * far;
+    }
+    at[0] = x, at[2] = z;
+}
+
+uint32_t ed_add_thing(Editor *e, const char *what, const char *kind, const float *place) {       // `what` as above, or a kind. place NULL: where the picture looks
+    char name[ASSET_NAME + 16];
+    float at[3];
+    ed_scene_begin(e);
+    World *w = e->scene.world;
+    const uint32_t id = world_add(w);
+    if (!id) return ed_scene_cancel(e), room_full(e), 0;
+    if (place) memcpy(at, place, sizeof at);
+    else ed_view_middle(e, at);
+    for (int i = 0; i < 3; i += 2) at[i] = e->snap ? roundf(at[i] / e->snap_by) * e->snap_by : roundf(at[i] * 100) / 100;
+    if (kind[0]) world_set_text(w, id, "kind", kind, NULL);
+    set_all(w, id, what);
+    if (!place && !strstr(what, "model=plane")) free_place(w, id, at);
+    ed_set(w, id, "at", (double)at[0], (double)at[1], (double)at[2]);
+    own_name(w, id);
+    ed_choose(e, id, false);
+    ed_thing_name(w, world_index(w, id), name, sizeof name);
+    if (!ed_scene_done(e, "added %s", name)) return 0;
+    e->scene.tool = TOOL_MOVE;
+    return id;
+}
+
+typedef struct { const char *name, *icon; uint32_t color; int recipe; } Choice;                  // recipe -1: a kind of the game
+enum { MOST_CHOICES = 256, SEEN_CHOICES = 15 };
+
+static uint32_t choices(const Editor *e, Choice out[MOST_CHOICES]) {
+    const SceneView *s = &e->scene;
+    uint32_t count = 0;
+    for (int i = 0; i < RECIPE_COUNT; i++)
+        if (ed_has_letters(RECIPES[i].name, s->add_text)) out[count++] = (Choice){RECIPES[i].name, RECIPES[i].icon, RECIPES[i].color ? RECIPES[i].color : UI_DIM, i};
+    const uint32_t shapes = count;
+    const char *name;
+    for (uint32_t n = 0; s->script && count < MOST_CHOICES && (name = script_kind_name(s->script, n)) != NULL; n++)
+        if (ed_has_letters(name, s->add_text)) out[count++] = (Choice){name, ICON_USER, UI_BLUE, -1};
+    for (uint32_t i = 0; count == shapes && s->script_error[0] && i < s->world->count && count < MOST_CHOICES; i++) {        // the scripts have a mistake: then those that stand here
+        bool known = !s->world->things[i].kind[0] || !ed_has_letters(s->world->things[i].kind, s->add_text);
+        for (uint32_t k = shapes; k < count; k++) known |= strcmp(out[k].name, s->world->things[i].kind) == 0;
+        if (!known) out[count++] = (Choice){s->world->things[i].kind, ICON_USER, UI_BLUE, -1};
+    }
+    return count;
+}
+
+void ed_add_menu(Editor *e) {
+    static Choice list[MOST_CHOICES];
+    SceneView *s = &e->scene;
+    const bool fresh = s->add_wanted;
+    if (fresh) {
+        ui_unfocus();
+        ui_open("add", s->add_x, s->add_y);
+        s->add_text[0] = 0;
+        s->add_at = 0;
+        s->add_wanted = false;
+    }
+    if (!ui_is_open("add")) return;
+    uint32_t count = choices(e, list);
+    Rect in;
+    if (!ui_popup("add", 250, 10 + 36 + (float)(count ? count < SEEN_CHOICES ? count : SEEN_CHOICES : 1) * LINE + 2, &in)) return;
+    if (fresh) ui_focus("add what");
+    if (ui_key(UK_DOWN, 0) && count) s->add_at = (s->add_at + 1) % count;
+    if (ui_key(UK_UP, 0) && count) s->add_at = (s->add_at + count - 1) % count;
+    if (ui_field(ui_inset(ui_cut_top(&in, 32), 1), "add what", s->add_text, sizeof s->add_text, "Add: a shape, a lamp, or a kind") == UI_CHANGED) s->add_at = 0, count = choices(e, list);
+    ui_cut_top(&in, 4);
+    if (s->add_at >= count) s->add_at = 0;
+    int wanted = ed_pressed(e, UK_ENTER) && count ? (int)s->add_at : -1;
+    if (!count) ui_text((Rect){in.x + 8, in.y, in.w - 8, LINE}, "Nothing has these letters", UI_FAINT, UI_LEFT);
+    if (ed_pressed(e, UK_UP) || ed_pressed(e, UK_DOWN)) ui_scroll_to("choices", (float)s->add_at * LINE, LINE);
+    Rect rows = ui_scroll(in, "choices", (float)count * LINE);
+    const bool images = room_art_name(e->room.art, true, 0, NULL) != NULL;
+    for (uint32_t i = 0; i < count; i++) {
+        Rect row = {rows.x, rows.y + (float)i * LINE, rows.w, LINE};
+        const bool off = list[i].recipe == SPRITE_RECIPE && !images;
+        ui_push_number(i);
+        const UiMouse m = ui_mouse(ui_id("choice"), row);
+        if (off) ui_tip(ui_id("choice"), row, "This project has no image yet. Put one into assets/images");
+        ui_pop();
+        ui_note(list[i].name, row);
+        if (i == s->add_at) ui_fill(row, UI_CHOSEN, 4);
+        else if (m.over) ui_fill(row, ui_fade(UI_HOVER, 0.6f), 4);
+        if (m.clicked) wanted = (int)i;
+        ui_cut_left(&row, 8);
+        ui_icon(ui_cut_left(&row, 24), list[i].icon, 15, off ? UI_LINE : list[i].color);
+        ui_text(row, list[i].name, off ? UI_OFF : UI_TEXT, UI_LEFT);
+        if (list[i].recipe < 0) ui_cut_right(&row, 10), ui_text(row, "kind", UI_FAINT, UI_RIGHT);
+    }
+    ui_scroll_end();
+    if (wanted >= 0 && !(list[wanted].recipe == SPRITE_RECIPE && !images)) {
+        const Choice c = list[wanted];
+        char what[ASSET_NAME + 32] = "";
+        ui_close();
+        ui_unfocus();
+        if (c.recipe == SPRITE_RECIPE) ed_text(what, sizeof what, "sprite=%s\nshape=none\n", room_art_name(e->room.art, true, 0, NULL));
+        ed_add_thing(e, what[0] ? what : c.recipe >= 0 ? RECIPES[c.recipe].what : "", c.recipe < 0 ? c.name : "", NULL);
+    }
+    ui_popup_end();
+}
+
+// ---- the menu of a thing ----
+void ed_thing_menu(Editor *e) {
+    SceneView *s = &e->scene;
+    const SceneTab *t = ed_scene(e);
+    if (s->menu_wanted) ui_open("thing menu", e->ui.x, e->ui.y);
+    s->menu_wanted = false;
+    if (!ui_is_open("thing menu")) return;
+    const Thing *one = t->chosen_count ? world_thing(s->world, t->chosen[t->chosen_count - 1]) : NULL;
+    bool hangs = false;
+    for (uint32_t i = 0; i < t->chosen_count; i++) hangs |= world_thing(s->world, t->chosen[i])->parent != 0;
+    Rect menu;
+    if (!ui_popup("thing menu", 236, 9 * UI_ROW + 3 * 9 + 10, &menu)) return;
+    if (ui_item(&menu, ICON_PLUS, "Add...", "Shift+A", true)) ed_want_add(e);
+    if (ui_item(&menu, ICON_DOWNLOAD, "Paste", "Ctrl+V", true)) ed_paste_things(e);
+    ui_item_line(&menu);
+    if (ui_item(&menu, ICON_SCAN_SEARCH, "Show in the picture", "F", one != NULL)) ed_view_show(e);
+    if (ui_item(&menu, ICON_PENCIL, "Rename", "F2", one != NULL)) ed_want_rename(e);
+    if (ui_item(&menu, one && one->hidden ? ICON_EYE : ICON_EYE_OFF, one && one->hidden ? "Show" : "Hide", "H", one != NULL)) ed_hide_things(e, 0);
+    ui_item_line(&menu);
+    if (ui_item(&menu, ICON_COPY, "Copy", "Ctrl+C", one != NULL)) ed_copy_things(e);
+    if (ui_item(&menu, ICON_LAYERS, "Duplicate", "Ctrl+D", one != NULL)) ed_duplicate(e);
+    if (ui_item(&menu, ICON_LOCK_OPEN, "Take off its parent", "", hangs)) ed_hang(e, t->chosen, t->chosen_count, 0);
+    ui_item_line(&menu);
+    if (ui_item(&menu, ICON_TRASH_2, "Delete", "Del", one != NULL)) ed_delete_things(e);
+    ui_popup_end();
+}
+
+void ed_want_add(Editor *e) {                              // at the mouse, when it is over the picture
+    SceneView *s = &e->scene;
+    const bool over = ui_inside(s->shown, e->ui.x, e->ui.y);
+    s->add_x = over ? e->ui.x : s->shown.x + 8, s->add_y = over ? e->ui.y : s->shown.y + 48;
+    s->add_wanted = true;
+}
+void ed_want_rename(Editor *e) {
+    SceneView *s = &e->scene;
+    const SceneTab *t = ed_scene(e);
+    if (!t->chosen_count) { ed_status(e, SAY_NOTE, "Choose a thing first, then F2 gives it a name"); return; }
+    s->rename = s->show_row = t->chosen[t->chosen_count - 1];
+    s->rename_frames = 0;
+    s->filter[0] = 0;
+    ed_copy(s->rename_text, sizeof s->rename_text, world_thing(s->world, s->rename)->name);
+}

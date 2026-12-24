@@ -26,7 +26,7 @@ static struct {
     uint32_t     text_used;
     SDL_Cursor  *cursors[CURSOR_COUNT];
     PlatCursor   cursor;
-    char        *pasted;
+    char        *pasted, *copied;
     SDL_Process *process;
     char        *output;                              // of the process so far
     size_t       output_bytes;
@@ -172,9 +172,16 @@ void plat_cursor(PlatCursor cursor) {
     D.cursor = cursor;
 }
 
-bool plat_copy_text(const char *text) { return SDL_SetClipboardText(text) || plat_fail("the clipboard", SDL_GetError()); }
+// Without a window, as in the tests, or while another program holds the clipboard, a copy still works inside this one.
+bool plat_copy_text(const char *text) {
+    char *old = D.copied;                                  // text may lie in it
+    D.copied = SDL_SetClipboardText(text) ? NULL : SDL_strdup(text);
+    SDL_free(old);
+    return !D.copied || plat_fail("the clipboard", SDL_GetError());
+}
 
 const char *plat_paste_text(void) {
+    if (D.copied) return D.copied;
     SDL_free(D.pasted);
     D.pasted = SDL_GetClipboardText();
     return D.pasted ? D.pasted : "";
@@ -531,6 +538,7 @@ void desktop_stop(void) {
     for (int i = 0; i < CURSOR_COUNT; i++)
         if (D.cursors[i]) SDL_DestroyCursor(D.cursors[i]);
     SDL_free(D.pasted);
+    SDL_free(D.copied);
     SDL_free(D.output);
     if (D.answer_lock) SDL_DestroyMutex(D.answer_lock);
     SDL_zero(D);

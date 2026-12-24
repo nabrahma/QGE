@@ -155,8 +155,10 @@ void ed_do(Editor *e, Command command) {
 static void shortcuts(Editor *e) {
     if (e->ask || e->palette) return;
     if (ui_key('+', UI_CTRL) || ui_key('=', UI_CTRL | UI_SHIFT) || ui_key('+', UI_CTRL | UI_SHIFT)) ed_do(e, DO_LARGER);   // where + is depends on the keyboard
+    const Tab *t = e->screen == SCREEN_SCENE ? ed_tab(e) : NULL;
+    const bool renames = t && ed_as_room(t) && e->scene.world;               // F2 is for the things of a room, as it is everywhere
     for (int i = 0; i < COMMAND_COUNT; i++)
-        if (COMMANDS[i].key && (e->has_project || !COMMANDS[i].project) && ui_key(COMMANDS[i].key, COMMANDS[i].mods)) ed_do(e, (Command)i);
+        if (COMMANDS[i].key && !(renames && i == DO_PAPER) && (e->has_project || !COMMANDS[i].project) && ui_key(COMMANDS[i].key, COMMANDS[i].mods)) ed_do(e, (Command)i);
 }
 
 bool ed_pressed(const Editor *e, uint16_t key) {
@@ -713,7 +715,7 @@ static void delete_dialog(Editor *e) {
 }
 
 static void keys_dialog(Editor *e) {
-    typedef struct { const char *title, *extra[7][2]; Command commands[13]; } Group;                // COMMAND_COUNT ends a list
+    typedef struct { const char *title, *extra[13][2]; Command commands[13]; } Group;                // COMMAND_COUNT ends a list
     static const Group GROUPS[] = {
         {"FILES", {{NULL}}, {DO_FILES, DO_SAVE, DO_SAVE_ALL, DO_CLOSE_TAB, DO_NEXT_TAB, DO_LAST_TAB, DO_NEW_SCRIPT, DO_NEW_PROJECT, DO_OPEN_PROJECT, COMMAND_COUNT}},
         {"WINDOW", {{NULL}}, {DO_SCENE, DO_PAPER, DO_CODE, DO_GAME, DO_BOTTOM, DO_LARGER, DO_SMALLER, DO_USUAL_SIZE, DO_COMMANDS, DO_KEYS, DO_QUIT, COMMAND_COUNT}},
@@ -721,18 +723,24 @@ static void keys_dialog(Editor *e) {
          {DO_PLAY, DO_PAUSE, DO_STEP, DO_STOP, DO_RESTART, DO_SLOWER, DO_FASTER, DO_BIG_PICTURE, COMMAND_COUNT}},
         {"WRITING", {{"Complete a word", "Ctrl+Space"}, {"Undo, redo", "Ctrl+Z, Ctrl+Y"}, {"Double a line", "Ctrl+D"}, {"Move lines", "Alt+Up, Alt+Down"}, {"Indent, and back", "Tab, Shift+Tab"}, {NULL}},
          {DO_FIND, DO_REPLACE, DO_GO_TO_LINE, DO_COMMENT, COMMAND_COUNT}},
+        {"BUILDING A ROOM",
+         {{"Move, turn, scale", "W, E, R"}, {"Push the chosen things a step", "Arrows, PageUp, PageDown"}, {"Snap on or off; not for once", "N; hold Ctrl"}, {"Add something", "Shift+A"}, {"Name", "F2"},
+          {"Duplicate", "Ctrl+D"}, {"Copy, cut, paste", "Ctrl+C, X, V"}, {"Delete", "Del"}, {"Hide, and show again", "H"}, {"Choose more, or all", "Shift+click, Ctrl+A"}, {"Choose the next, the last", "Tab, Shift+Tab"}, {NULL}},
+         {COMMAND_COUNT}},
+        {"THE VIEW OF A ROOM",
+         {{"Look around", "Right button"}, {"Fly", "Right button + W, A, S, D"}, {"Fly up, down", "Right button + E, Q"}, {"Around the middle", "Alt + left button"}, {"Push", "Middle button"}, {"Nearer, farther", "Wheel"}, {"Show the chosen things, or all", "F"}, {"Lines and shapes", "G"}, {NULL}},
+         {COMMAND_COUNT}},
     };
-    enum { ROW = 22, TITLE = 24, BREAK = 2, HIGH = 2 * (TITLE + 10) + 20 * ROW };         // the second column starts with group 2
-    Rect r, columns[2];
-    if (!ui_dialog("Keys", 780, HIGH + 130, &r)) return;
+    enum { GROUP_COUNT = sizeof GROUPS / sizeof *GROUPS, ROW = 22, TITLE = 24, HIGH = 2 * (TITLE + 10) + 20 * ROW, COLUMNS = 3, WIDE = 330, BETWEEN = 36 };
+    Rect r, columns[COLUMNS];
+    if (!ui_dialog("Keys", COLUMNS * WIDE + (COLUMNS - 1) * BETWEEN + 40, HIGH + 130, &r)) return;
     Rect buttons = ui_cut_bottom(&r, 30);
     ui_cut_bottom(&r, 12);
     r = ui_scroll(r, "keys", HIGH);                         // a small window shows a part
-    columns[0] = ui_cut_left(&r, (r.w - 40) * 0.5f);
-    ui_cut_left(&r, 40);
-    columns[1] = r;
-    for (int g = 0; g < 4; g++) {
-        Rect *column = &columns[g >= BREAK], title = ui_cut_top(column, TITLE);
+    const float wide = (r.w - (COLUMNS - 1) * BETWEEN) / COLUMNS;
+    for (int i = 0; i < COLUMNS; i++) columns[i] = (Rect){roundf(r.x + (float)i * (wide + BETWEEN)), r.y, floorf(wide), r.h};
+    for (int g = 0; g < GROUP_COUNT; g++) {
+        Rect *column = &columns[g / 2], title = ui_cut_top(column, TITLE);
         ui_text_font(title, FONT_BOLD, 12, GROUPS[g].title, UI_FAINT, UI_LEFT);
         for (int i = 0; GROUPS[g].commands[i] != COMMAND_COUNT; i++) {
             Rect row = ui_cut_top(column, ROW);

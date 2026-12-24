@@ -169,7 +169,7 @@ static void fly(Editor *e, SceneTab *t) {                  // the keys, while th
         if (!at) continue;
         const uint8_t bit = (uint8_t)(1u << (at - FLY_KEYS));
         if (v->kind == UI_KEY_UP) s->fly &= (uint8_t)~bit;
-        else if (s->hand == HAND_LOOK) s->fly |= bit, v->used = true;
+        else if (s->hand == HAND_LOOK) s->fly |= bit, s->flown = v->used = true;
     }
     if (s->hand != HAND_LOOK) s->fly = 0;
     if (!s->fly) return;
@@ -367,6 +367,7 @@ static void mouse(Editor *e, const World *w, SceneTab *t, bool covered) {
         else if (m.pressed || m.right || (m.over && went_down(e, 3))) {
             look_around(e, t);
             s->hand = m.right ? HAND_LOOK : m.pressed ? HAND_ORBIT : HAND_PUSH;
+            s->flown = false;
             s->press_x = e->ui.x, s->press_y = e->ui.y;
             s->moved = false;
         }
@@ -379,7 +380,14 @@ static void mouse(Editor *e, const World *w, SceneTab *t, bool covered) {
             along(pivot, c->at, b, c->distance);           // the eye stays
             turn_camera(c, pivot, dx * TURN_PER_UNIT, dy * TURN_PER_UNIT);
         }
-        if (!ui_held(2)) s->hand = HAND_FREE;
+        if (ui_held(2)) break;
+        s->hand = HAND_FREE;
+        if (!s->moved && !s->flown) {                      // only a click: the menu of what is there
+            uint32_t hits[MAX_HITS];
+            if (!under(e, w, e->ui.x, e->ui.y, hits)) ed_choose(e, 0, false);
+            else if (!ed_chosen(t, hits[0])) ed_choose(e, hits[0], false);
+            s->menu_wanted = true;
+        }
         break;
     case HAND_ORBIT:
         ui_set_cursor(UI_CURSOR_MOVE);
@@ -680,6 +688,14 @@ static void bar(Rect r) {
     ui_frame(r, UI_RGBA(255, 255, 255, 14), ROUND, 1);
 }
 
+void ed_view_middle(const Editor *e, float out[3]) {
+    const SceneView *s = &e->scene;
+    float from[3], way[3];
+    ed_view_ray(e, s->shown.x + s->shown.w * 0.5f, s->shown.y + s->shown.h * 0.5f, from, way);
+    if (!on_ground(from, way, 0, out) || hypotf(out[0] - from[0], out[2] - from[2]) > 200) along(out, from, way, 10);     // it looks at the sky
+    out[1] = 0;
+}
+
 static void view_bar(Editor *e, SceneTab *t, Rect r) {
     SceneView *s = &e->scene;
     bar(r);
@@ -708,12 +724,14 @@ static void snap_menu(Editor *e) {                         // how far one step g
     ui_popup_end();
 }
 
-enum { TOOLS_W = 3 * 28 + 6 + 28 + 66 + 6 };
+enum { TOOLS_W = 74 + 6 + 3 * 28 + 6 + 28 + 66 + 6 };
 static void tool_bar(Editor *e, Rect r) {
     SceneView *s = &e->scene;
     static const char *const ICONS[TOOL_COUNT] = {ICON_MOVE, ICON_ROTATE_CW, ICON_SCALING}, *const TIPS[TOOL_COUNT] = {"Move (W)", "Turn (E)", "Scale (R)"};
     bar(r);
     r = ui_inset(r, 3);
+    if (ui_button_icon(ui_cut_left(&r, 74), ICON_PLUS, "Add", false)) ed_want_add(e), s->add_x = r.x - 77, s->add_y = r.y + r.h + 8;
+    ui_cut_left(&r, 6);
     for (int i = 0; i < TOOL_COUNT; i++)
         if (ed_tool(ui_cut_left(&r, 28), ICONS[i], TIPS[i], s->tool == (Tool)i, true)) s->tool = (Tool)i;
     ui_cut_left(&r, 6);
@@ -773,9 +791,13 @@ void ed_view(Editor *e, Rect r) {
     }
     compass(s);
     if (!w->count) {
-        const Rect hint = ui_middle(s->shown, 300, 24);
-        ui_text((Rect){hint.x + 1, hint.y + 1, hint.w, hint.h}, "This room is empty", UI_RGBA(0, 0, 0, 160), UI_CENTRE);
-        ui_text(hint, "This room is empty", UI_DIM, UI_CENTRE);
+        const Rect card = ui_middle(s->shown, 330, 92);     // above the point where the lines of the ground cross
+        Rect in = {card.x, roundf(s->shown.y + s->shown.h * 0.3f - 46), card.w, card.h};
+        ui_fill(in, UI_RGBA(0x17, 0x15, 0x1A, 225), ROUND);
+        ui_cut_top(&in, 14);
+        ui_text_font(ui_cut_top(&in, 20), FONT_BOLD, 14, "This room is empty", UI_TEXT, UI_CENTRE);
+        ui_text(ui_cut_top(&in, 20), "Press Shift+A, and take a Floor first.", UI_DIM, UI_CENTRE);
+        ui_text(ui_cut_top(&in, 20), "Everything comes where the view looks.", UI_FAINT, UI_CENTRE);
     }
     ed_handles_text(e);
     tool_bar(e, left);

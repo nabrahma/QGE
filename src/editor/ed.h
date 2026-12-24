@@ -36,6 +36,7 @@ typedef struct { char name[DRAFT_NAME], path[PATH_IN]; } Draft;                 
 // read again. So saving, drafts, earlier versions, "Open as text" and undoing back to the first byte need nothing of their own.
 enum { SCENE_JOURNAL = 32 << 20, MAX_CHANGES = 1024, CHANGE_IDS = 64 * 1024, CHANGE_NAME = 48 };
 typedef struct { uint32_t group, at, before, after; char what[CHANGE_NAME]; } Change;     // a step of undo, and who was chosen before it and after it: so many ids, from `at` on
+enum { DRAG_THING = 1, DRAG_FILE };                         // what ui_drag carries
 typedef enum { VIEW_FREE, VIEW_ABOVE, VIEW_GAME } ViewFrom;
 typedef struct {                                           // what an open scene has beside its text
     Camera3D camera, glide_from, glide_to;
@@ -164,7 +165,7 @@ typedef struct {
     Tool        tool;
     Grab        hot;                                       // the part of the handles under the mouse
     Move        move;
-    bool        moved, adds;                               // since the button went down; Shift was held then
+    bool        moved, adds, flown;                        // since the button went down; Shift was held then; a key has flown
     float       last_x, last_y;                            // of the mouse in the last frame
     float       press_x, press_y, click_x, click_y;        // where the button went down; and where somebody was chosen last
     uint32_t    pressed;                                   // who was under it, 0 = nobody
@@ -175,6 +176,13 @@ typedef struct {
     char        filter[64];
     bool        focus_filter;
     uint32_t    show_row;                                  // the tree scrolls to this thing, 0 = it stays
+    uint32_t    rename, rename_frames;                     // whose name is a field in the tree, 0 = nobody's; for how many frames
+    uint32_t    dragged, row_press;                        // who is on the way to another parent; one of several that was pressed: a drag takes all, a click chooses only this one
+    char        rename_text[THING_NAME];
+    bool        add_wanted, menu_wanted;                   // a menu opens at the end of this frame
+    float       add_x, add_y;
+    char        add_text[64];
+    uint32_t    add_at;                                    // the line that Enter takes
 } SceneView;
 
 extern const float ED_SPEEDS[];
@@ -386,6 +394,7 @@ void  ed_scene_begin(Editor *e);                           // the world is about
 bool  ed_scene_done(Editor *e, const char *format, ...) __attribute__((format(printf, 2, 3)));   // one step of undo with this name. False: it does not fit, and nothing has changed
 void  ed_scene_cancel(Editor *e);                          // as it was at ed_scene_begin
 void  ed_scene_undo(Editor *e, bool redo);
+bool  ed_has_letters(const char *text, const char *part);  // without looking at capitals
 void  ed_thing_name(const World *w, uint32_t index, char *out, size_t cap);
 void  ed_thing_look(const World *w, uint32_t index, const char **icon, uint32_t *color);
 void  ed_scene_screen(Editor *e, Rect r);
@@ -400,6 +409,22 @@ bool  ed_view_moves(const Editor *e);                      // it changes by itse
 
 bool  ed_view_spot(const Editor *e, const float at[3], float *x, float *y);              // a place of the room in the window, in units. False: it is behind the eye
 void  ed_view_ray(const Editor *e, float x, float y, float from[3], float way[3]);       // and back, for a place in units
+
+void  ed_view_middle(const Editor *e, float out[3]);       // the place on the ground that the picture looks at
+
+// ---- ed_change.c ----
+void  ed_duplicate(Editor *e);                             // the chosen things, with all that hangs on them
+bool  ed_copy_things(Editor *e);                           // into the clipboard. False: nobody is chosen
+void  ed_paste_things(Editor *e);
+void  ed_delete_things(Editor *e);
+void  ed_hide_things(Editor *e, uint32_t id);              // or shows them; 0 = the chosen ones
+bool  ed_hang(Editor *e, const uint32_t *ids, uint32_t count, uint32_t parent);          // parent 0 = on nobody. They stay where they are
+void  ed_rename_thing(Editor *e, uint32_t id, const char *name);
+uint32_t ed_add_thing(Editor *e, const char *what, const char *kind, const float *place);                      // `what`: lines "name=value". place NULL: where the picture looks. 0: the room is full
+void  ed_want_add(Editor *e);                              // the menus open at the end of the frame
+void  ed_add_menu(Editor *e);
+void  ed_thing_menu(Editor *e);
+void  ed_want_rename(Editor *e);                           // the last chosen one, in the tree
 
 // ---- ed_handles.c ----
 Grab  ed_handles_under(const Editor *e, const World *w, const SceneTab *t);              // the mouse
