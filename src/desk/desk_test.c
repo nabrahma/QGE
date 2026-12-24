@@ -496,7 +496,10 @@ static void random_play(const char *name) {
     for (int i = 0; i < 20000; i++) {
         play(&r);
         if (hand == HAND_CLICK) clicks++, digest = hash_bytes(digest, &clicked.x, 8);
-        if (hand == HAND_DROP) drops++, digest = hash_bytes(digest, &dropped.id, 7 * sizeof(int32_t));
+        if (hand == HAND_DROP) {                             // value by value: what lies between the last members and the end of the struct is anything
+            const int32_t told[] = {dropped.id, dropped.x, dropped.y, dropped.angle, dropped.over, dropped.above, dropped.held, dropped.locked};
+            drops++, digest = hash_bytes(digest, told, sizeof told);
+        }
         if (i % 97) continue;
         size_t n = desk_save(&d, a, sizeof a);
         static DeskState loaded;
