@@ -1843,3 +1843,37 @@ TEST(scene_monkey) {                                       // --scene_monkey=200
     r->lost = NULL;
     end();
 }
+
+TEST(scene_undo_goes_far) {                                // 500 steps at least, or 32 MB; then the oldest go first and the others stay right
+    static char text[SCENE_CAP / 4], first[SCENE_CAP / 4];
+    static uint64_t seen[1200];
+    if (!open_room("many steps")) return;
+    Editor *e = r->e;
+    ed_copy(first, sizeof first, tab_text());
+    ed_choose(e, 10, false);
+    for (int i = 0; i < 600; i++) ed_nudge(e, i % 40 < 20 ? 1 : -1, 0, 0);
+    CHECK_EQ(steps(), 600);
+    CHECK(near3(world_thing(room(), 10)->at, 8, 0, 4));
+    uint32_t back = 0;
+    for (; ed_tab(e)->doc.step_now > 0 && back < 1000; back++) ed_scene_undo(e, false);
+    CHECK_EQ(back, 600);
+    CHECK(strcmp(tab_text(), first) == 0);
+
+    // Each step moves the first and the last thing of a long file, so it holds nearly all of it twice.
+    size_t n = (size_t)snprintf(text, sizeof text, "qge scene 1\n");
+    for (uint32_t i = 1; i <= 1000; i++) n += (size_t)snprintf(text + n, sizeof text - n, "\n[thing]\nid = %u\nmodel = box\nshape = box\nsolid = yes\ntint = #a89d8f\nat = %u 0 %u\n", i, i % 40, i / 40);
+    if (!open_scene("scenes/long.scene", text)) return;
+    ed_choose(e, 1, false), ed_choose(e, 1000, true);
+    enum { MANY = 330 };
+    for (uint32_t i = 0; i < MANY; i++) seen[i] = text_hash(), ed_nudge(e, 1, 0, 0);
+    CHECK_EQ(steps(), MANY);
+    uint32_t wrong = 0;
+    for (back = 0; ed_tab(e)->doc.step_now > 0; back++) {
+        ed_scene_undo(e, false);
+        wrong += back + 1 > MANY || text_hash() != seen[MANY - back - 1];
+    }
+    printf("  a file of %u bytes that is changed at both ends: %u steps of %u are kept\n", ed_tab(e)->doc.length, back, (uint32_t)MANY);
+    CHECK_EQ(wrong, 0);
+    CHECK(back >= 32u * 1024 * 1024 / (2 * ed_tab(e)->doc.length + 64) - 2 || back == MANY);
+    end();
+}

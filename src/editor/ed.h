@@ -34,7 +34,8 @@ typedef struct { char name[DRAFT_NAME], path[PATH_IN]; } Draft;                 
 // ---- a scene ----
 // Its text in the tab is the truth, and a World is a view of it. Every finished change is written as text, one step of undo, and
 // read again. So saving, drafts, earlier versions, "Open as text" and undoing back to the first byte need nothing of their own.
-enum { SCENE_JOURNAL = 32 << 20, MAX_CHANGES = 1024, CHANGE_IDS = 64 * 1024, CHANGE_NAME = 48 };
+enum { SCENE_JOURNAL = 37 << 20,                           // when it is full an eighth of it goes, so 32 MB always stay
+        MAX_CHANGES = 1024, CHANGE_IDS = 64 * 1024, CHANGE_NAME = 48 };
 typedef struct { uint32_t group, at, before, after; char what[CHANGE_NAME]; } Change;     // a step of undo, and who was chosen before it and after it: so many ids, from `at` on
 enum { DRAG_THING = 1, DRAG_FILE };                         // what ui_drag carries
 typedef enum { VIEW_FREE, VIEW_ABOVE, VIEW_GAME } ViewFrom;
