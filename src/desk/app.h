@@ -15,7 +15,7 @@ typedef enum { SCRIPTS_IDLE, SCRIPTS_LISTING, SCRIPTS_READING } ScriptsState;
 typedef enum { WANT_NOTHING, WANT_SAVE, WANT_LOAD } Wanted;
 typedef struct {
     Memory       memory;
-    void        *block;                                    // the one allocation of the whole program, but for room_block
+    void        *block;                                    // the one allocation of the whole program, but for room_block and sound_block
     Session     *session;
     SimRules     rules;
     DrawList     desk, lens;
@@ -65,8 +65,8 @@ typedef struct {
     int32_t      clips_request;                            // -1 = none
     bool         writes_clips, clips_dirty;                // set by whoever plays in a window, before app_open_graphics: clips.txt follows the models
 
-    struct { Handle blob; uint32_t name; } sounds[MAX_SOUNDS];
-    uint32_t     sound_count;
+    void        *sound_block;                              // memory of the sounds
+    SoundBank   *sounds;                                   // NULL while nobody opened them
 
     const char  *record_path;                              // NULL = not recording
     uint8_t     *replay_buffer;
@@ -74,8 +74,8 @@ typedef struct {
 } App;
 
 const char *app_error(void);
-bool app_open(App *a, const char *folder);                 // memory, session, scripts; nothing is started yet
-bool app_open_graphics(App *a, GpuBackend backend, void *window, bool sound);   // the caller ends loading with gpu_seal
+bool app_open(App *a, const char *folder);                 // memory, session, scripts, the names of the sounds; nothing is started yet
+bool app_open_graphics(App *a, GpuBackend backend, void *window);               // the caller ends loading with gpu_seal
 void app_close(App *a);                                    // also the platform, whose file thread may still be writing into this memory
 void app_update(App *a, const PlatInput *in);              // once per frame: saving, loading, changed scripts and assets
 bool app_saving(const App *a);                             // quitting waits for this

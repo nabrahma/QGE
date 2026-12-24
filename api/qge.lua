@@ -38,8 +38,21 @@ function qge.set_text(id, field, text) end
 ---@return integer
 function qge.random(n) end
 
+---Plays a sound once. The game never hears it, so nothing about it may matter to the rules.
+---    qge.play("ring")
+---    qge.play("hit", { vary = 0.3, x = me.x, z = me.z })
 ---@param sound string a file name in assets/sounds, without the ending
-function qge.play(sound) end
+---@param options? table volume (0 to 1, 1), pitch (0.5 to 2, 1), vary (0 to 1, 0: how much of both is left to chance each time), x and z (a place in the room: heard from its side of the picture, and softer when it is far away)
+function qge.play(sound, options) end
+
+---Lets a piece of music play over and over. The one before fades out. Nothing at all lets the music end.
+---    qge.music("fight", { fade = 90 })
+---    qge.music()
+---When two pieces are equally long, the new one goes on at the same moment: so a calm and a wild version stay in step.
+---Asking again for the piece that plays already changes only its volume. Which one plays is saved with the game.
+---@param sound? string a file name in assets/sounds, without the ending
+---@param options? table fade (ticks, 30), volume (0 to 1, 1)
+function qge.music(sound, options) end
 
 ---Prints to the console. Never affects the game.
 ---@param text string

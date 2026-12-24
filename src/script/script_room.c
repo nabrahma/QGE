@@ -428,7 +428,7 @@ static int api_hit(lua_State *L) {
     const World *w = self(L)->room.world;
     const uint32_t me = thing_argument(L, 1, "me");
     const Body *b = body_at(L, me);
-    Options o = options_begin(L, 2);
+    Options o = options_begin(L, 2, "distance = 1");
     const float distance = option_number(&o, "distance", 1.5, 0, WORLD_FAR), width = option_number(&o, "width", 360, 0, 360);
     const float turn = option_number(&o, "turn", b->turn, -1e6, 1e6);
     const float x = option_number(&o, "x", b->at[0], -WORLD_FAR, WORLD_FAR), z = option_number(&o, "z", b->at[2], -WORLD_FAR, WORLD_FAR);
@@ -452,7 +452,7 @@ static int api_hit(lua_State *L) {
 
 static int api_ray(lua_State *L) {
     const float x = metres(L, 1, "x"), z = metres(L, 2, "z"), to_x = metres(L, 3, "to_x"), to_z = metres(L, 4, "to_z");
-    Options o = options_begin(L, 5);
+    Options o = options_begin(L, 5, "radius = 0.3");
     const float radius = option_number(&o, "radius", 0, 0, 100);
     Ask ask = {.only = option_yes(&o, "walls", false) ? ASK_WALLS : ASK_TALL};
     if (option(&o, "except")) ask.except = thing_argument(L, lua_gettop(L), "except");
@@ -511,7 +511,7 @@ static int api_flash(lua_State *L) {
 
 static int api_sparks(lua_State *L) {
     const Script *s = self(L);
-    Options o = options_begin(L, 1);
+    Options o = options_begin(L, 1, "at = me");
     ScriptSparks b = {.color = 0xFFB050FFu};
     const bool at = option(&o, "at");
     const Body *place = at ? body_at(L, thing_argument(L, lua_gettop(L), "at")) : NULL;

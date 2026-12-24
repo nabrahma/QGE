@@ -12,7 +12,9 @@ typedef struct {
     char          said[512], remark[1024], scene_name[ASSET_NAME];        // remark: every line that begins with "qge: "
     const char   *scene;                 // the text of every scene that is asked for; NULL = there is none
     ScriptSparks  burst;
-    uint32_t      bursts, clips_asked;
+    ScriptPlay    played;                // its name points into Lua, and is not looked at later
+    char          played_name[64];
+    uint32_t      bursts, clips_asked, plays;
 } Stage;
 
 static void st_log(void *ctx, const char *text) {
@@ -21,7 +23,13 @@ static void st_log(void *ctx, const char *text) {
     const size_t used = strlen(st->remark);
     if (strncmp(text, "qge: ", 5) == 0) snprintf(st->remark + used, sizeof st->remark - used, "%s\n", text);
 }
-static void st_play(void *ctx, const char *sound) { (void)ctx, (void)sound; }
+static void st_play(void *ctx, const ScriptPlay *sound) {
+    Stage *st = ctx;
+    st->played = *sound;
+    snprintf(st->played_name, sizeof st->played_name, "%s", sound->name);
+    st->plays++;
+}
+static bool st_has_sound(void *ctx, const char *name) { (void)ctx; return strcmp(name, "hit") == 0 || strcmp(name, "calm") == 0 || strcmp(name, "fight") == 0; }
 static void st_text(void *ctx, const char *text, int32_t x, int32_t y, int32_t size, uint32_t rgba) { (void)x, (void)y, (void)size, (void)rgba, st_log(ctx, text); }
 static void st_rect(void *ctx, int32_t x, int32_t y, int32_t w, int32_t h, uint32_t rgba) { (void)ctx, (void)x, (void)y, (void)w, (void)h, (void)rgba; }
 static bool st_scene(void *ctx, const char *name, const char **text, size_t *bytes) {
@@ -57,7 +65,7 @@ static Stage *stage_new(uint64_t seed) {
     st->work_memory = calloc(1, world_work_bytes() + 16);
     st->work = world_work_init((void *)(((uintptr_t)st->work_memory + 15) & ~(uintptr_t)15), world_work_bytes());
     st->scene = ARENA;
-    const ScriptHost host = {.ctx = st, .play = st_play, .log = st_log, .draw_text = st_text, .draw_rect = st_rect, .scene = st_scene, .sparks = st_sparks, .clip_seconds = st_clip};
+    const ScriptHost host = {.ctx = st, .play_with = st_play, .has_sound = st_has_sound, .log = st_log, .draw_text = st_text, .draw_rect = st_rect, .scene = st_scene, .sparks = st_sparks, .clip_seconds = st_clip};
     st->s = script_create(st->memory, SCRIPT_MEMORY, seed, &host);
     script_use_room(st->s, &(ScriptRoom){&st->world, st->work, {&st->kinds[0], &st->kinds[1]}});
     return st;
@@ -450,6 +458,8 @@ TEST(script_room_functions) {
         "local x, z = qge.direction(90) assert(x == 1 and z == 0 and qge.turn_to(1, 0) == 90 and qge.turn_to(0, 1) == 0)",
         "qge.load_scene('empty') assert(#qge.things() == 5)",
         "local r = qge.room() assert(r == qge.room())",
+        "qge.play('hit') qge.play('hit', nil) qge.play('hit', {}) qge.play('hit', { volume = 0, pitch = 2, vary = 1, x = me.x, z = -1000 })",
+        "qge.music() qge.music(nil) qge.music('calm') qge.music('fight', { fade = 0, volume = 0.5 }) qge.music(nil, { fade = 90 }) qge.music(qge.room().wave)",
     };
     static const struct { const char *code, *error; } bad[] = {
         {"me:move(1)", "me:move takes 2 arguments, got 1"}, {"me:move(1, 'x')", "me:move: dz must be a number, got a string"}, {"me:move(1, 1 / 0)", "me:move: dz must be from"},
@@ -481,6 +491,12 @@ TEST(script_room_functions) {
         {"qge.freeze('x')", "qge.freeze: ticks must be a whole number, got a string"}, {"qge.freeze(-1)", "qge.freeze: ticks must be from 0"}, {"qge.flash(-1, 5)", "qge.flash: color must be from 0"}, {"qge.flash(1, {})", "qge.flash: ticks must be"},
         {"qge.sparks {}", "qge.sparks: say where: { at = me } or { x = ..., z = ... }"}, {"qge.sparks { at = me, cuont = 5 }", "qge.sparks: there is no option 'cuont'. Did you mean 'count'?"}, {"qge.sparks { at = 5 }", "qge.sparks: at must be a thing"},
         {"qge.sparks { at = me, count = 5000 }", "qge.sparks: count must be from 0 to 1000"}, {"qge.sparks(me)", "qge.sparks: options must be a table"},
+        {"qge.play()", "qge.play takes 1 or 2 arguments, got 0"}, {"qge.play('hit', 0.5)", "qge.play: options must be a table, such as { volume = 0.5 }, got a number"}, {"qge.play('hit', { volume = 1.1 })", "qge.play: volume must be from 0 to 1"},
+        {"qge.play('hit', { pitch = 0.4 })", "qge.play: pitch must be from 0.5 to 2"}, {"qge.play('hit', { vary = '1' })", "qge.play: vary must be a number, got a string"}, {"qge.play('hit', { x = 1 })", "qge.play: x and z belong together: { x = me.x, z = me.z }"},
+        {"qge.play('hit', { x = 1, z = 1e9 })", "qge.play: z must be from -1000 to 1000"}, {"qge.play('hit', { x = 1, z = true })", "qge.play: z must be a number, got a boolean"}, {"qge.play('hit', { pithc = 1 })", "qge.play: there is no option 'pithc'. Did you mean 'pitch'?"},
+        {"qge.play(me)", "qge.play: sound must be a text, got a thing"}, {"qge.music('')", "qge.music: sound is empty. qge.music() without anything lets the music end"}, {"qge.music(5 > 3)", "qge.music: sound must be a text, got a boolean"},
+        {"qge.music('calm', { fade = 1.5 })", "qge.music: fade must be a whole number"}, {"qge.music('calm', { fade = -1 })", "qge.music: fade must be from 0 to 3600"}, {"qge.music('calm', { volume = 2 })", "qge.music: volume must be from 0 to 1"},
+        {"qge.music('calm', { pitch = 2 })", "qge.music: there is no option 'pitch'"}, {"qge.music('calm', 60)", "qge.music: options must be a table, such as { fade = 60 }, got a number"},
         {"qge.sin('x')", "qge.sin: degrees must be a number"}, {"qge.cos({})", "qge.cos: degrees must be a number"}, {"qge.turn_to(1)", "qge.turn_to takes 2 arguments, got 1"}, {"qge.turn_to(1, 'x')", "qge.turn_to: dz must be a number"},
         {"qge.direction()", "qge.direction takes 1 argument, got 0"}, {"qge.direction(0 / 0)", "qge.direction: turn must be from"}, {"qge.sqrt(-1)", "qge.sqrt: n must be from 0"}, {"qge.sqrt('4')", "qge.sqrt: n must be a number, got a string"},
     };
@@ -503,7 +519,7 @@ TEST(script_room_functions) {
     for (int methods = 0; methods < 2; methods++) {
         const char *name;
         for (uint32_t i = 0; (name = methods ? script_method_name(i) : script_api_name(i)) != NULL; i++) {
-            static const char *const desk[] = {"add_paper", "slide_paper", "remove_paper", "set_text", "random", "play", "log", "draw_text", "draw_rect"};
+            static const char *const desk[] = {"add_paper", "slide_paper", "remove_paper", "set_text", "random", "log", "draw_text", "draw_rect"};
             bool tested = false, refused = false;
             for (size_t k = 0; !methods && k < sizeof desk / sizeof *desk; k++) tested |= strcmp(name, desk[k]) == 0;
             if (tested) continue;                                  // script_api_limits has them
@@ -537,6 +553,64 @@ TEST(script_room_functions) {
     // A desk game has no room, and is told so.
     CHECK(load_text(st, "local g = { docs = {} } function g.new_state() return {} end function g.on_start() end function g.on_stamp() end function g.on_draw() end function g.on_tick() qge.spawn('imp', 1, 1) end return g"));
     CHECK(start(st) && !script_tick(st->s, &IDLE) && says(st, "qge.spawn: this game has no room. Give main.lua a `scene` or `kinds`"));
+    stage_free(st);
+}
+
+// ---- sounds ----
+static bool music_is(const Stage *st, const char *want, float want_volume, uint32_t want_fade) {
+    float volume;
+    uint32_t fade;
+    const char *name = script_music(st->s, &volume, &fade);
+    const bool ok = strcmp(name, want) == 0 && volume == want_volume && fade == want_fade;
+    if (!ok) printf("  '%s' %g %u\n", name, volume, fade);
+    return ok;
+}
+
+TEST(script_room_plays_and_music) {
+    Stage *st = stage_new(1);
+    CHECK(load_text(st, ROOM("", "qge.play('hit', { volume = 0.5, pitch = 1.5, vary = 0.25, x = one.x, z = two.z })")) && start(st) && tick(st));
+    CHECK(st->plays == 1 && strcmp(st->played_name, "hit") == 0 && st->played.volume == 0.5f && st->played.pitch == 1.5f && st->played.vary == 0.25f && st->played.placed && st->played.x == 3 && st->played.z == 4);
+    CHECK(load_text(st, ROOM("", "qge.play('hit')")) && start(st) && tick(st));
+    CHECK(st->plays == 2 && st->played.volume == 1 && st->played.pitch == 1 && st->played.vary == 0 && !st->played.placed);
+
+    // Which piece plays is state: undone, saved, hashed, and gone in a new game. How it fades is not.
+    static const char GAME[] = ROOM("", "state.n = state.n + 1 if state.n == 2 then qge.music('calm') elseif state.n == 4 then qge.music('fight', { fade = 90, volume = 0.25 }) elseif state.n == 6 then qge.music(nil, { fade = 7 }) error('x') end");
+    static uint8_t silent[4096], calm[4096], fight[4096];
+    size_t bytes[3];
+    CHECK(load_text(st, GAME) && start(st) && tick(st) && music_is(st, "", 0, 30));
+    bytes[0] = script_save(st->s, silent, sizeof silent);
+    CHECK(tick(st) && music_is(st, "calm", 1, 30));
+    bytes[1] = script_save(st->s, calm, sizeof calm);
+    CHECK_EQ(bytes[1], bytes[0] + 1 + 2 + 5 + 4);                  // a silent game is saved as it always was
+    CHECK(tick(st) && music_is(st, "calm", 1, 30));
+    CHECK(tick(st) && music_is(st, "fight", 0.25f, 90));
+    CHECK(tick(st));
+    bytes[2] = script_save(st->s, fight, sizeof fight);
+    const uint64_t before = all_hash(st);
+    CHECK(!step(st, &IDLE) && music_is(st, "fight", 0.25f, 30) && all_hash(st) == before);       // the tick that failed never ended it
+    CHECK(script_restore(st->s, calm, bytes[1]) && music_is(st, "calm", 1, 30) && all_hash(st) != before);
+    CHECK(script_restore(st->s, silent, bytes[0]) && music_is(st, "", 0, 30));
+    CHECK(script_restore(st->s, fight, bytes[2]) && music_is(st, "fight", 0.25f, 30) && all_hash(st) == before);
+    CHECK(load_text(st, GAME) && music_is(st, "fight", 0.25f, 30) && all_hash(st) == before);    // also over a live reload
+    char lines[1024];
+    script_describe(st->s, lines, sizeof lines);
+    CHECK(strstr(lines, "0\tmusic\t\"fight\"\n") != NULL);
+    for (size_t i = 0; i < bytes[2]; i++) {                        // cut anywhere, or another byte anywhere: refused, or something that can be saved again
+        uint8_t damaged[4096], again[4096];
+        memcpy(damaged, fight, bytes[2]);
+        CHECK(!script_restore(st->s, damaged, i));
+        damaged[i] ^= 0x40;
+        if (script_restore(st->s, damaged, bytes[2])) CHECK(script_save(st->s, again, sizeof again) == bytes[2] && memcmp(again, damaged, bytes[2]) == 0);
+    }
+    CHECK(start(st) && music_is(st, "", 0, 30));
+
+    // A name that nobody has: said once, with the place, and again after the next reload.
+    st->remark[0] = 0;
+    CHECK(load_text(st, ROOM("", "qge.play('hti')\nqge.play('hti') qge.music('hti')\nqge.play('hit') qge.music('drums')")) && start(st) && tick(st) && tick(st));
+    static const char SAID[] = "qge: main.lua:5: there is no sound 'hti' in assets/sounds, or it was not cooked yet\nqge: main.lua:7: there is no sound 'drums' in assets/sounds, or it was not cooked yet\n";
+    CHECK(same_text(st->remark, SAID));
+    CHECK(load_text(st, ROOM("", "qge.play('hti') for i = 1, 100 do qge.play('x' .. i) end")) && tick(st) && tick(st));
+    CHECK(strstr(st->remark + strlen(SAID), "main.lua:5: there is no sound 'hti'") && strstr(st->remark, "'x5'"));
     stage_free(st);
 }
 

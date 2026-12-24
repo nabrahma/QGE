@@ -29,10 +29,36 @@ static bool host_set_text(void *ctx, int32_t id, const char *field, const char *
     Session *s = ctx;
     return desk_set_text(&s->desk, &s->docs, id, field, text, &s->why);
 }
-static void play(Session *s, const char *sound) {
-    if (s->sound_count < SOUND_QUEUE) s->sounds[s->sound_count++] = hash_name(sound);
+// Two of the same in one tick would only be one that is twice as loud: the louder one stays. What finds no room is not heard.
+static void hear(Session *s, Heard h) {
+    for (uint32_t i = s->sounds_before; i < s->sound_count; i++) {
+        if (s->sounds[i].name != h.name) continue;
+        if (h.volume > s->sounds[i].volume) s->sounds[i] = h;
+        return;
+    }
+    if (s->sound_count < SOUND_QUEUE) s->sounds[s->sound_count++] = h;
 }
-static void host_play(void *ctx, const char *sound) { play(ctx, sound); }
+static void play(Session *s, const char *sound) { hear(s, (Heard){.name = hash_name(sound), .volume = 1, .pitch = 1}); }
+static void host_play(void *ctx, const ScriptPlay *p) {
+    hear(ctx, (Heard){.name = hash_name(p->name), .volume = p->volume, .pitch = p->pitch, .vary = p->vary, .x = p->x, .z = p->z, .placed = p->placed});
+}
+static bool host_has_sound(void *ctx, const char *name) {
+    const Session *s = ctx;
+    const uint32_t hash = hash_name(name);
+    bool known = !s->knows_sounds;
+    for (uint32_t i = 0; i < s->known_count; i++) known |= s->known_sounds[i] == hash;
+    return known;
+}
+void session_set_sounds(Session *s, const char *names) {
+    s->knows_sounds = true;
+    s->known_count = 0;
+    for (const char *at = names, *end; (end = strchr(at, '\n')) != NULL && s->known_count < MAX_SOUNDS; at = end + 1) {
+        char name[ASSET_NAME] = {0};
+        if ((size_t)(end - at) >= sizeof name) continue;
+        memcpy(name, at, (size_t)(end - at));
+        s->known_sounds[s->known_count++] = hash_name(name);
+    }
+}
 static void host_log(void *ctx, const char *text) {
     Session *s = ctx;
     if (s->log) s->log(text);
@@ -130,7 +156,7 @@ Session *session_create(void *memory, size_t bytes, uint64_t seed, void (*log)(c
     s->why = "";
     const ScriptHost host = {
         .ctx = s, .add_paper = host_add_paper, .slide_paper = host_slide_paper, .remove_paper = host_remove_paper,
-        .set_text = host_set_text, .play = host_play, .log = host_log, .draw_text = host_draw_text,
+        .set_text = host_set_text, .play_with = host_play, .has_sound = host_has_sound, .log = host_log, .draw_text = host_draw_text,
         .draw_rect = host_draw_rect, .why = host_why, .scene = host_scene, .sparks = host_sparks, .clip_seconds = host_clip_seconds,
     };
     s->script = script_create((uint8_t *)memory + script_offset(), SCRIPT_MEMORY, seed, &host);
@@ -167,7 +193,7 @@ bool session_load_scripts(Session *s, const ScriptFile *files, uint32_t count) {
 bool session_start(Session *s, uint64_t seed) {
     assert(s->has_scripts);
     desk_reset(&s->desk);
-    s->sound_count = 0;
+    s->sound_count = s->sounds_before = 0;
     s->seed = seed;
     script_seed(s->script, seed);
     s->actions = (Actions){0};
@@ -181,7 +207,7 @@ bool session_start(Session *s, uint64_t seed) {
         if (s->has_room) s->world = s->good_world;     // it belongs to what the rollback gives back
         script_rollback(s->script);
         desk_reset(&s->desk);
-        s->sound_count = 0;
+        s->sound_count = s->sounds_before = 0;
     }
     s->paused = s->unstarted = !ok;
     settle(s);
@@ -195,7 +221,7 @@ static bool step(void *state, const InputFrame *in) {
     if (s->paused) return false;
     s->good = s->desk;
     if (s->has_room) s->good_world = s->world, s->good_actions = s->actions;
-    const uint32_t sounds = s->sound_count, born = s->world.next_id, sparks = s->sparks.next;
+    const uint32_t sounds = s->sounds_before = s->sound_count, born = s->world.next_id, sparks = s->sparks.next;
     const bool frozen = s->has_room && !world_begin(&s->world);
 
     s->desk.tick++;
@@ -276,7 +302,7 @@ static bool load(void *state, const void *src, size_t len) {
     s->desk = s->loading;
     s->actions = actions;
     s->sparks.next = 0;
-    s->sound_count = 0;
+    s->sound_count = s->sounds_before = 0;
     s->paused = s->unstarted = false;
     s->error[0] = 0;
     settle(s);
@@ -310,10 +336,12 @@ const World *session_world(const Session *s) { return &s->world; }
 
 uint32_t session_take_sounds(Session *s, uint32_t *names, uint32_t cap) {
     uint32_t n = s->sound_count < cap ? s->sound_count : cap;
-    memcpy(names, s->sounds, n * sizeof *names);
-    s->sound_count = 0;
+    for (uint32_t i = 0; i < n; i++) names[i] = s->sounds[i].name;
+    s->sound_count = s->sounds_before = 0;
     return n;
 }
+
+const char *session_music(const Session *s, float *volume, uint32_t *fade_ticks) { return script_music(s->script, volume, fade_ticks); }
 
 size_t session_describe(Session *s, char *dst, size_t cap) { return script_describe(s->script, dst, cap); }
 

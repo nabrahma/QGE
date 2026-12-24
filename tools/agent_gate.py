@@ -266,7 +266,7 @@ def play_room(qge, sample, commands):
     expect("clips.txt was written: how long each animation of assets/models is\n" in text and
            "\n[doll]\nStrike = 0.5\nWalk = 1\n" in (qge.folder / "room/clips.txt").read_text(encoding="utf-8"), "nobody knows how long the animations are: " + text)
     expect("clips.txt" not in qge("check room"), "clips.txt was written twice")
-    shutil.rmtree(models.parent)
+    shutil.rmtree(models)                                    # only what came just now: the room has sounds of its own
     commands = [words for words in sorted(commands) if words.endswith(" room")]
     expect(commands == ["state --path room"], f"the guides name {commands} for a room")
     for words in commands:

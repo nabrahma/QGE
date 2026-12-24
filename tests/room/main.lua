@@ -20,11 +20,15 @@ end
 
 function game.on_tick(state, input)
   state.since = state.since + 1
+  local hero = qge.find("Zoe")
+  if not hero then qge.music(nil, { fade = 90 })
+  elseif hero.hp < 70 then qge.music("fight", { fade = 20, volume = 0.8 })
+  else qge.music("calm", { fade = 150, volume = 0.6 }) end
   if state.since % 90 == 0 then
     state.wave = state.wave + 1
-    if qge.find("Zoe") then game.fill(state) end
+    if hero then game.fill(state) end
   end
-  if not qge.find("Zoe") and state.since > 120 then
+  if not hero and state.since > 120 then
     state.deaths = state.deaths + 1
     state.since = 0
     qge.load_scene(state.deaths % 2 == 0 and "arena" or "cellar")

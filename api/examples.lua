@@ -41,7 +41,12 @@ function examples.random(state)
 end
 
 function examples.play(state)
-  if state.wait == 0 then qge.play "ring" end
+  if state.wait == 0 then qge.play("ring", { volume = 0.5, vary = 0.2 }) end   -- a little different each time
+end
+
+function examples.music(state)
+  if state.wait == 5 then qge.music("ring", { fade = 60, volume = 0.4 }) end   -- over and over, until the next qge.music
+  if state.wait == 60 then qge.music(nil, { fade = 90 }) end
 end
 
 function examples.log(state)
