@@ -178,7 +178,7 @@ TEST(script_room_mistakes_are_named) {
         {"me.radius = -1", "hero 1: radius must be from 0 to 100"},
         {"me.x = 1 / 0", "hero 1.x would be inf: something was divided by 0"},
         {"me.x = 5000", "hero 1: at must be from -1000 to 1000"},
-        {"me.team = 1.5", "hero 1.team must be a whole number, got 1.5: use // or math.floor"},
+        {"me.team = 1.5", "hero 1.team must be a whole number, got 1.5: use math.floor"},
         {"me.solid = 1", "hero 1.solid must be true or false, got a number"},
         {"me.shape = 'round'", "shape must be one of none|circle|box"},
         {"me.tint = 'red'", "hero 1: "},

@@ -166,7 +166,7 @@ const char *type_name(lua_State *L, int i) {
 int32_t whole(lua_State *L, int i, const char *argument, int64_t min, int64_t max) {
     if (!lua_isinteger(L, i)) {   // 10 / 2 is 5.0. Taking it would hide a mistake until the day the result is 5.5.
         if (lua_type(L, i) != LUA_TNUMBER) return bad_argument(L, argument, lua_pushfstring(L, "must be a whole number, got a %s", type_name(L, i)));
-        return bad_argument(L, argument, lua_pushfstring(L, "must be a whole number, got %f: use // or math.floor", lua_tonumber(L, i)));
+        return bad_argument(L, argument, lua_pushfstring(L, "must be a whole number, got %f: use math.floor", lua_tonumber(L, i)));
     }
     lua_Integer n = lua_tointeger(L, i);
     if (n < min || n > max) return bad_argument(L, argument, lua_pushfstring(L, "must be from %I to %I, got %I", (LUAI_UACINT)min, (LUAI_UACINT)max, (LUAI_UACINT)n));

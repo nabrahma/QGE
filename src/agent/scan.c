@@ -142,7 +142,7 @@ static void look_at_names(const Tokens *f, const Known *known) {
         {"sin", "Use qge.sin(degrees)"}, {"cos", "Use qge.cos(degrees)"}, {"atan", "Use qge.turn_to(dx, dz)"},
         {"tan", ""}, {"asin", ""}, {"acos", ""}, {"exp", ""}, {"log", ""},
     };
-    const struct { const char *function, *list, *missing; } NAMES[] = {
+    const struct { const char *function, *list, *missing; } NAMES[] = {                  // "" is a thing without a kind
         {"play", known->sounds, "there is no sound"}, {"music", known->sounds, "there is no sound"}, {"add_paper", known->docs, "game.docs has no"}, {"load_scene", known->scenes, "scenes/ has no"},
         {"spawn", known->kinds, "game.kinds has no"}, {"things", known->kinds, "game.kinds has no"}, {"nearest", known->kinds, "game.kinds has no"},
     };
@@ -171,7 +171,7 @@ static void look_at_names(const Tokens *f, const Known *known) {
         const Token *text = is(t + 3, "(") ? t + 4 : t + 3;                             // qge.play("ring"), qge.play "ring"
         if (!is(t, "qge") || text->kind != TOKEN_TEXT || is(text + 1, "..")) continue;
         for (size_t k = 0; k < sizeof NAMES / sizeof *NAMES; k++)
-            if (is(name, NAMES[k].function)) look_at_name(f, text, NAMES[k].list, NAMES[k].missing);
+            if (is(name, NAMES[k].function) && (text->bytes || NAMES[k].list != known->kinds)) look_at_name(f, text, NAMES[k].list, NAMES[k].missing);
     }
 }
 

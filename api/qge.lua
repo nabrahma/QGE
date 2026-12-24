@@ -244,7 +244,8 @@ local me = {}
 ---@return boolean
 function me:move(dx, dz) end
 
----The way to another thing around walls: the direction to walk now, one metre long, and how far it is. Nothing when there is no way.
+---The way to another thing: the direction to walk now, one metre long, and how far it is. Nothing when there is no way.
+---It goes around whatever is solid and fixed, but not around other creatures, or a crate that can be pushed: those are in the way.
 ---@param other Thing
 ---@return number? dx
 ---@return number dz
@@ -342,7 +343,7 @@ function me:hang_on(other, joint) end
 ---@field vz number The third number of velocity.
 ---@field drag number How quickly the velocity dies out: with 5, half of it is gone after 0.14 seconds. 0: never.
 ---@field bounce number How much of the velocity comes back from a wall. 0 slides along it.
----@field lamp integer The colour of its light.
+---@field lamp integer The colour of its light. 32 lamps shine in a picture at most: those whose light ends nearest to where the camera looks.
 ---@field lamp_range number How far its light reaches in metres. 0: no lamp.
 ---@field lamp_power number How bright it is.
 ---@field lamp_height number Metres above the thing's own place.

@@ -62,7 +62,7 @@ static const Prop THING_PROPS[] = {
     {"drag", PROP_NUMBER, T(drag), 0, 100, 0.5f, {0}, NULL, "movement", "How quickly the velocity dies out: with 5, half of it is gone after 0.14 seconds. 0: never."},
     {"bounce", PROP_NUMBER, T(bounce), 0, 1, 0.1f, {0}, NULL, "movement", "How much of the velocity comes back from a wall. 0 slides along it."},
 
-    {"lamp", PROP_COLOR, T(lamp), 0, 0, 0, {0xFFC58FFFu}, NULL, "lamp", "The colour of its light."},
+    {"lamp", PROP_COLOR, T(lamp), 0, 0, 0, {0xFFC58FFFu}, NULL, "lamp", "The colour of its light. 32 lamps shine in a picture at most: those whose light ends nearest to where the camera looks."},
     {"lamp_range", PROP_NUMBER, T(lamp_range), 0, 100, 0.5f, {0}, NULL, "lamp", "How far its light reaches in metres. 0: no lamp."},
     {"lamp_power", PROP_NUMBER, T(lamp_power), 0, 100, 0.1f, {1}, NULL, "lamp", "How bright it is."},
     {"lamp_height", PROP_NUMBER, T(lamp_height), -100, 100, 0.1f, {1}, NULL, "lamp", "Metres above the thing's own place."},

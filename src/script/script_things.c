@@ -277,7 +277,7 @@ static PropValue value_in(lua_State *L, const Prop *p, const char *who, int i) {
             break;
         }
         v.n[0] = number_in(L, who, p->name, i);
-        if (!lua_isinteger(L, i)) luaL_error(L, "%s.%s must be a whole number, got %f: use // or math.floor", who, p->name, v.n[0]);
+        if (!lua_isinteger(L, i)) luaL_error(L, "%s.%s must be a whole number, got %f: use math.floor", who, p->name, v.n[0]);
         break;
     case PROP_COLOR:
         if (lua_type(L, i) == LUA_TSTRING) {                       // as in a scene file

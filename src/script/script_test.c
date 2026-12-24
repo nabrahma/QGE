@@ -828,7 +828,7 @@ TEST(script_api_limits) {
         {"qge.slide_paper(3, 1000000, -1000000, 1)", "slide_paper 3 1000000 -1000000 1", NULL},
         {"qge.slide_paper(3, 1000001, 0, 1)", NULL, "x must be from -1000000 to 1000000, got 1000001"},
         {"qge.slide_paper(3, 1, 0, 0)", NULL, "ticks must be from 1 to 65535, got 0"},
-        {"qge.slide_paper(3, 11 / 2, 0, 5)", NULL, "x must be a whole number, got 5.5: use // or math.floor"},
+        {"qge.slide_paper(3, 11 / 2, 0, 5)", NULL, "x must be a whole number, got 5.5: use math.floor"},
         {"qge.random(0)", NULL, "n must be from 1 to 2147483647, got 0"},
         {"qge.random(1, 6)", NULL, "qge.random takes 1 argument, got 2"},
         {"if qge.random(1) ~= 1 then error('random') end", "", NULL},

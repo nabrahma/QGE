@@ -20,8 +20,8 @@ local Hero = {
 
 function Hero.on_spawn(me, state)
   me.hp = me.full
-  me.sword = qge.spawn("part", 0, 0, { parent = me, y = 0.45, model = "box", scale = { 0.09, 0.09, 0.85 }, tint = "#dfe8ff", glow = 0.6 })
-  qge.spawn("part", 0, 0.17, { parent = me, y = 0.68, model = "box", scale = { 0.3, 0.12, 0.2 }, tint = "#102040" })     -- his eyes
+  me.sword = qge.spawn("", 0, 0, { parent = me, y = 0.45, model = "box", scale = { 0.09, 0.09, 0.85 }, tint = "#dfe8ff", glow = 0.6 })
+  qge.spawn("", 0, 0.17, { parent = me, y = 0.68, model = "box", scale = { 0.3, 0.12, 0.2 }, tint = "#102040" })     -- his eyes
 end
 
 local function walk(me, input)
@@ -47,12 +47,12 @@ local function strike(me, state)
     me.blade = 130 - 200 * swung / me.swing                -- and around to -70, on his other side
     local x, z = qge.direction(me.turn)
     me:move(x * me.step / 60, z * me.step / 60)
-    for i = 0, 2 do                                        -- the light that the sword leaves in the air
-      local turn = me.turn + me.side * (me.blade + i * 17)
-      x, z = qge.direction(turn)
-      qge.spawn("part", me.x + x * 1.7, me.z + z * 1.7, { y = 0.75, turn = turn, left = 8,
-        model = "box", scale = { 0.55, 0.05, 0.9 }, tint = "#d8e8ff70", glow = 0.8 })
+    if swung == 1 then                                     -- the light that the sword leaves in the air. It opens and fades
+      me.light = qge.spawn("", 0, 0, { y = 0.75, fade_ticks = me.swing + 8,
+        mark = "arc", mark_radius = me.reach, mark_width = 0, mark_color = 0xD8E8FFD0, mark_glow = 0.5 })
     end
+    me.light.x, me.light.z, me.light.turn = me.x, me.z, me.turn + me.side * (130 + me.blade) / 2
+    me.light.mark_open = 130 - me.blade
   elseif swung == me.swing + me.recover then
     me.doing, me.time = "walk", 0
     me.side = -me.side                                     -- the next blow comes from the other side
