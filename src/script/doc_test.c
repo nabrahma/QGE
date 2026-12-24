@@ -75,7 +75,8 @@ TEST(doc_file_and_lua_mean_the_same) {
         size_t f = 0, l = 0;
         f += (size_t)sprintf(file + f, "qge document 1\n");
         l += (size_t)sprintf(lua + l, "local g = { docs = { it = ");
-        const int kinds[] = {DOC_PAPER, (int)pcg32_below(&r, DOC_LINE + 1), (int)pcg32_below(&r, DOC_LINE + 1)};
+        const int first = (int)pcg32_below(&r, DOC_LINE + 1);
+        const int kinds[] = {DOC_PAPER, first, (int)pcg32_below(&r, DOC_LINE + 1)};
         for (int n = 0; n < 3; n++) {
             const DocBlock *b = &DOC_BLOCK[kinds[n]];
             f += (size_t)sprintf(file + f, "[%s]\n", b->head);

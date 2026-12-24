@@ -440,6 +440,11 @@ void ed_check(Editor *e, const char *path, const char *text, size_t bytes) {
     ed_no_problems(e, FROM_CHECK, path);
     if (ed_is_scene(path)) ed_scene_check(e, path, text, bytes);
     if (ed_ends_with(path, ".lua") && !script_check(e->checker, &(ScriptFile){path, text, bytes})) ed_problem(e, FROM_CHECK, script_error(e->checker));
+    static DocSet docs;
+    char name[SCRIPT_NAME_MAX + 1], what[PATH_IN + WORLD_WHY + 16];
+    SceneError error;
+    docs.doc_count = docs.item_count = docs.string_bytes = 0;
+    if (doc_name(path, name) && !doc_read(&docs, name, text, bytes, &error)) ed_text(what, sizeof what, "%s:%u: %s", path, error.line, error.message), ed_problem(e, FROM_CHECK, what);
 }
 
 bool ed_go_to_error(Editor *e, const char *error) {

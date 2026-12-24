@@ -27,21 +27,48 @@ static bool join(char *dst, size_t cap, const char *a, const char *b, const char
     return true;
 }
 
-// ---- scripts ----
+// ---- scripts and documents ----
+static const char DOCUMENTS[] = "documents/";
+
+// Puts the names of the documents behind those of the .lua files, with their folder: "documents/passport.doc". False: they do not fit.
+static bool add_documents(char *names, size_t cap, const char *documents) {
+    size_t used = strlen(names);
+    for (const char *at = documents, *end; (end = strchr(at, '\n')) != NULL; at = end + 1) {
+        const size_t folder = sizeof DOCUMENTS - 1, bytes = (size_t)(end - at) + 1;
+        if (folder + bytes >= cap - used) return false;
+        memcpy(names + used, DOCUMENTS, folder);
+        memcpy(names + used + folder, at, bytes);
+        used += folder + bytes;
+        names[used] = 0;
+    }
+    return true;
+}
+
+bool app_list_game(const char *folder, char *names, size_t cap) {
+    char path[APP_PATH], documents[SCRIPT_NAMES_BYTES];
+    if (plat_list_files(folder, ".lua", names, cap) < 0) return false;
+    if (!join(path, sizeof path, folder, folder[0] && folder[strlen(folder) - 1] != '/' ? "/" : "", "documents")) return false;
+    if (plat_list_files(path, ".doc", documents, sizeof documents) < 0) return plat_is_folder(path) ? false : true;       // most games have no such folder
+    return add_documents(names, cap, documents);
+}
+
 // Cuts `names` into lines and points every ScriptFile at its name and its buffer.
 static bool take_names(App *a) {
+    uint32_t documents = 0;
     memcpy(a->loaded_names, a->names, sizeof a->names);
     a->script_count = 0;
     for (char *at = a->names; *at;) {
         char *end = strchr(at, '\n');
         if (!end) break;
         *end = 0;
-        if (a->script_count == SCRIPT_MAX_FILES) return fail("too many .lua files in the game folder: 32");
+        const bool document = strncmp(at, DOCUMENTS, sizeof DOCUMENTS - 1) == 0;
+        if (document && ++documents > DOC_MAX) return fail("too many documents in the game folder: 128");
+        if (!document && a->script_count == SCRIPT_MAX_LUA) return fail("too many .lua files in the game folder: 32");
         uint32_t i = a->script_count++;
         a->scripts[i] = (ScriptFile){.name = at, .text = a->text[i]};
         at = end + 1;
     }
-    return a->script_count > 0 || fail("there are no .lua files in the game folder");
+    return a->script_count > documents || fail("there are no .lua files in the game folder");
 }
 
 static void watch_scripts(App *a) {                          // after reading them
@@ -56,13 +83,16 @@ static void watch_scripts(App *a) {                          // after reading th
 }
 
 static bool load_scripts_now(App *a) {
-    if (plat_list_files(a->folder, ".lua", a->names, sizeof a->names) < 0) return fail("cannot read the game folder");
+    if (!app_list_game(a->folder, a->names, sizeof a->names)) return fail("cannot read the game folder, or it has too many files");
     if (!take_names(a)) return false;
     for (uint32_t i = 0; i < a->script_count; i++) {
         char path[APP_PATH];
         if (!join(path, sizeof path, a->folder, a->scripts[i].name, "")) return fail("the path of a script is too long");
         int64_t n = plat_read_file(path, a->text[i], SCRIPT_BYTES);
-        if (n < 0) return fail("cannot read a script, or it is larger than 64 KiB");
+        if (n < 0) {
+            static char what[256];
+            return fail(join(what, sizeof what, a->scripts[i].name, ": cannot read this file, or it is larger than 64 KiB", "") ? what : "cannot read a script, or it is larger than 64 KiB");
+        }
         a->scripts[i].len = (size_t)n;
     }
     watch_scripts(a);
@@ -78,17 +108,57 @@ static void no_new_scripts(App *a, const char *why) {
     session_set_error(a->session, app_error());
 }
 
+// Two folders are listed through the file thread, one after the other: the .lua files of the game, then its documents.
+static bool list_begin(App *a, char *names) {               // false: the queue is full
+    names[0] = 0;
+    a->listing_documents = false;
+    return (a->list_request = plat_file_list(a->folder, ".lua", names, SCRIPT_NAMES_BYTES)) >= 0;
+}
+static FileState list_poll(App *a, char *names) {
+    const FileState state = plat_file_poll(a->list_request).state;
+    if (state == FILE_PENDING) return state;
+    a->list_request = -1;
+    if (a->listing_documents) return state != FILE_DONE || add_documents(names, SCRIPT_NAMES_BYTES, a->document_names) ? FILE_DONE : FILE_FAILED;       // most games have no such folder
+    char path[APP_PATH];
+    if (state != FILE_DONE || !join(path, sizeof path, a->folder, "documents", "")) return FILE_FAILED;
+    a->listing_documents = true;
+    a->list_request = plat_file_list(path, ".doc", a->document_names, sizeof a->document_names);
+    return a->list_request < 0 ? FILE_FAILED : FILE_PENDING;
+}
+
 // The watcher looks into the files it knows. A new file is seen here.
 static void look_for_new_files(App *a, uint64_t now) {
+    if (a->scripts_state != SCRIPTS_IDLE) return;
     if (a->list_request >= 0) {
-        FileResult r = plat_file_poll(a->list_request);
-        if (r.state == FILE_PENDING) return;
-        a->list_request = -1;
-        if (r.state == FILE_DONE && strcmp(a->listed_names, a->loaded_names) != 0) a->scripts_changed = true;
-    } else if (a->scripts_state == SCRIPTS_IDLE && !a->scripts_changed && now - a->listed_ns >= LIST_EVERY_NS) {
-        a->list_request = plat_file_list(a->folder, ".lua", a->listed_names, sizeof a->listed_names);
+        if (list_poll(a, a->listed_names) == FILE_DONE && strcmp(a->listed_names, a->loaded_names) != 0) a->scripts_changed = true;
+    } else if (!a->scripts_changed && now - a->listed_ns >= LIST_EVERY_NS) {
+        list_begin(a, a->listed_names);
         a->listed_ns = now;
     }
+}
+
+// All files of the list, a few at a time, because the file thread's queue is shared. True when every one was asked for and answered.
+enum { READS_AT_ONCE = 16, READ_WAITS = -1, READ_OVER = -2 };
+static bool read_files(App *a) {
+    uint32_t busy = 0, over = 0;
+    for (uint32_t i = 0; i < a->script_count; i++) {
+        if (a->requests[i] >= 0) {
+            const FileResult r = plat_file_poll(a->requests[i]);
+            if (r.state == FILE_PENDING) { busy++; continue; }
+            a->requests[i] = READ_OVER;
+            if (r.state == FILE_DONE) a->scripts[i].len = (size_t)r.bytes;
+            else a->scripts[i].text = NULL;
+        }
+        over += a->requests[i] == READ_OVER;
+    }
+    for (uint32_t i = 0; i < a->script_count && busy < READS_AT_ONCE; i++) {
+        char path[APP_PATH];
+        if (a->requests[i] != READ_WAITS) continue;
+        if (!join(path, sizeof path, a->folder, a->scripts[i].name, "")) { a->requests[i] = READ_OVER, a->scripts[i].text = NULL; continue; }
+        if ((a->requests[i] = plat_file_read(path, a->text[i], SCRIPT_BYTES)) < 0) break;       // the queue is full: go on in the next frame
+        busy++;
+    }
+    return over == a->script_count;
 }
 
 // A changed file reloads all of them, through the file thread, so a half-updated set never runs.
@@ -102,33 +172,22 @@ static void reload_scripts(App *a) {
     }
     look_for_new_files(a, now);
 
-    if (a->scripts_state == SCRIPTS_IDLE && a->scripts_changed && now >= a->read_again_ns) {
-        a->requests[0] = plat_file_list(a->folder, ".lua", a->names, sizeof a->names);
-        if (a->requests[0] < 0) return;                      // the queue is full, try again next frame
+    if (a->scripts_state == SCRIPTS_IDLE && a->scripts_changed && a->list_request < 0 && now >= a->read_again_ns) {
+        if (!list_begin(a, a->names)) return;                // the queue is full, try again next frame
         a->scripts_changed = false;
         a->scripts_state = SCRIPTS_LISTING;
     } else if (a->scripts_state == SCRIPTS_LISTING) {
-        FileResult r = plat_file_poll(a->requests[0]);
-        if (r.state == FILE_PENDING) return;
+        const FileState state = list_poll(a, a->names);
+        if (state == FILE_PENDING) return;
         a->scripts_state = SCRIPTS_IDLE;
-        if (r.state != FILE_DONE) { no_new_scripts(a, "cannot read the game folder"); return; }
+        if (state != FILE_DONE) { no_new_scripts(a, "cannot read the game folder, or it has too many files"); return; }
         if (!take_names(a)) { no_new_scripts(a, app_error()); return; }
-        for (uint32_t i = 0; i < a->script_count; i++) {
-            char path[APP_PATH];
-            a->requests[i] = join(path, sizeof path, a->folder, a->scripts[i].name, "") ? plat_file_read(path, a->text[i], SCRIPT_BYTES) : -1;
-            if (a->requests[i] < 0) a->scripts[i].text = NULL;
-        }
+        for (uint32_t i = 0; i < a->script_count; i++) a->requests[i] = READ_WAITS;
         a->scripts_state = SCRIPTS_READING;
-    } else if (a->scripts_state == SCRIPTS_READING) {
+    }
+    if (a->scripts_state == SCRIPTS_READING) {
         const char *missing = NULL;
-        for (uint32_t i = 0; i < a->script_count; i++) {
-            if (a->requests[i] < 0) continue;
-            FileResult r = plat_file_poll(a->requests[i]);
-            if (r.state == FILE_PENDING) return;             // the finished ones are remembered below
-            a->requests[i] = -1;
-            if (r.state == FILE_DONE) a->scripts[i].len = (size_t)r.bytes;
-            else a->scripts[i].text = NULL;
-        }
+        if (!read_files(a)) return;
         for (uint32_t i = 0; i < a->script_count; i++)
             if (!a->scripts[i].text) missing = a->scripts[i].name;
         a->scripts_state = SCRIPTS_IDLE;
@@ -289,7 +348,7 @@ bool app_open(App *a, const char *folder) {
     a->block = plat_allocate(bytes);
     if (!memory_init(&a->memory, a->block, bytes, &sizes)) return fail("not enough memory");
     Arena *p = &a->memory.permanent;
-    a->text = arena_push_zero(p, SCRIPT_MAX_FILES * sizeof *a->text, 16);
+    a->text = arena_push(p, SCRIPT_MAX_FILES * sizeof *a->text, 16);              // 10 MB, of which a game touches what its files need
     a->save_buffer = arena_push(p, SESSION_SAVE_BYTES, 16);
     a->watcher = watcher_create(p, SCRIPT_MAX_FILES);
     a->scene_watcher = watcher_create(p, SESSION_SCENES);
