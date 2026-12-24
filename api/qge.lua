@@ -65,7 +65,7 @@ function qge.draw_rect(x, y, w, h, color) end
 ---@param kind string a name from game.kinds
 ---@param x number
 ---@param z number
----@param fields? table such as { hp = 30, turn = 90, size = { 1, 2, 1 } }
+---@param fields? table such as { hp = 30, turn = 90, size = { 1, 2, 1 } }. With a mistake in it, nothing is spawned
 ---@return Thing
 function qge.spawn(kind, x, z, fields) end
 
@@ -202,7 +202,8 @@ function input:released(name) end
 --   every property below: reading and writing go straight to the room. A wrong value is an error that says what is allowed;
 --   own fields: any other name, saved with the game. nil until the kind's table or somebody else gives it a value;
 --   the functions below, and what its kind's table holds, so a function hurt(me, n) of a kind is called as other:hurt(n).
--- A name that is one letter away from a property is an error, not an own field. Colours are 0xRRGGBBAA or "#ff8800".
+-- An own field whose name is close to a property, such as `raduis`, is said once in the log and by `qge check`, and the game goes
+-- on. A first value in the kind's table shows that the name is meant: mode = "walk". Colours are 0xRRGGBBAA or "#ff8800".
 -- Three numbers that belong together have one name for each: x, y, z; vx, vy, vz (velocity); sx, sy, sz (scale); width,
 -- height, depth (size). Only a kind's table and the fields of qge.spawn also take them together: size = { 1, 2, 1 }.
 
@@ -248,7 +249,7 @@ function me:play(clip, options) end
 ---@return boolean
 function me:clip_done() end
 
----Takes it out of the room, with everything that hangs on it. on_remove runs first.
+---Takes it out of the room, with everything that hangs on it. on_remove runs first, once for each of them.
 function me:remove() end
 
 ---Hangs it on another thing, or on a joint of that thing's model, such as a sword in a hand. nil lets go, and it stays where it is.

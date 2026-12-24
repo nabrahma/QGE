@@ -9,7 +9,7 @@ typedef struct {
     World         world, good, kinds[2];
     void         *work_memory;
     WorldWork    *work;
-    char          said[512], scene_name[ASSET_NAME];
+    char          said[512], remark[1024], scene_name[ASSET_NAME];        // remark: every line that begins with "qge: "
     const char   *scene;                 // the text of every scene that is asked for; NULL = there is none
     ScriptSparks  burst;
     uint32_t      bursts, clips_asked;
@@ -18,6 +18,8 @@ typedef struct {
 static void st_log(void *ctx, const char *text) {
     Stage *st = ctx;
     snprintf(st->said, sizeof st->said, "%s", text);
+    const size_t used = strlen(st->remark);
+    if (strncmp(text, "qge: ", 5) == 0) snprintf(st->remark + used, sizeof st->remark - used, "%s\n", text);
 }
 static void st_play(void *ctx, const char *sound) { (void)ctx, (void)sound; }
 static void st_text(void *ctx, const char *text, int32_t x, int32_t y, int32_t size, uint32_t rgba) { (void)x, (void)y, (void)size, (void)rgba, st_log(ctx, text); }
@@ -152,15 +154,7 @@ TEST(script_room_me_reads_and_writes) {
 // Every case: what a script says, and what it is told. The line is named, the tick is undone.
 TEST(script_room_mistakes_are_named) {
     static const struct { const char *code, *error; } bad[] = {
-        {"me.raduis = 1", "main.lua:5: hero 1 has no 'raduis'. Did you mean 'radius'?"},
-        {"local r = me.radus", "hero 1 has no 'radus'. Did you mean 'radius'?"},
-        {"me.Radius = 1", "Did you mean 'radius'?"},
-        {"me.clipSpeed = 1", "Did you mean 'clip_speed'?"},
-        {"me.tean = 1", NULL},                                     // four letters are too few to be sure
-        {"me.taem = 1", "Did you mean 'team'?"},
-        {"me.turns = 1", NULL},
-        {"me:mvoe(1, 0)", "Did you mean 'move'?"},
-        {"me.widht = 1", "Did you mean 'width'?"},
+        {"me:mvoe(1, 0)", "attempt to call a nil value (method 'mvoe')"},
         {"me.move = 1", "every thing has 'move' already"},
         {"me.gone = true", "every thing has 'gone' already"},
         {"me.radius = 'big'", "hero 1.radius must be a number, got a string"},
@@ -189,11 +183,15 @@ TEST(script_room_mistakes_are_named) {
         {"me.t = { f = error }", "hero 1.t.f is a function"},
         {"me.a = {} me.b = me.a", "hero 1.b is the same table as another one"},
         {"state.r = qge.room()", "state.r is the room"},
+        {"state.i = input", "state.i is a table of QGE, such as input: keep what you need of it"},
+        {"me.i = { input }", "hero 1.i[1] is a table of QGE"},
+        {"state.s = string", "state.s is a table of QGE"},
+        {"local t = me .. {}", "cannot turn a table into text: its address differs on every run"},
+        {"local t = error .. me", "cannot turn a function into text"},
         {"me.move(1, 0)", "me:move: write it with a colon, as in me:move(...)"},
         {"me.hp()", "attempt to call a nil value (field 'hp')"},
         {"local x = me < one", "attempt to compare two"},
         {"qge.room().sun = 1", "the room: 'sun' is three numbers: use sun_r, sun_g and sun_b"},
-        {"qge.room().fog_strat = 1", "the room has no 'fog_strat'. Did you mean 'fog_start'?"},
         {"local yes = true yes()", "attempt to call a boolean value"},
     };
     Stage *st = stage_new(1);
@@ -208,6 +206,133 @@ TEST(script_room_mistakes_are_named) {
         CHECK_EQ(ok, bad[i].error == NULL);
         if (bad[i].error) CHECK(says(st, bad[i].error) && all_hash(st) == before);
     }
+    stage_free(st);
+}
+
+static bool same_text(const char *got, const char *want) {
+    const bool same = strcmp(got, want) == 0;
+    if (!same) printf("  expected: %s  got: %s\n", want, got);
+    return same;
+}
+
+// Names close to a property, and names that nobody will ever ask for: one line in the log, and the game goes on.
+static bool remarks(const char *text, const char *scene, const char *want, int ticks) {
+    Stage *st = stage_new(1);
+    if (scene) st->scene = scene;
+    bool ok = load_text(st, text) && start(st);
+    for (int i = 0; ok && i < ticks; i++) ok = tick(st);
+    if (!ok) show(st);
+    ok = same_text(st->remark, want) && ok;
+    stage_free(st);
+    return ok;
+}
+#define OWN(name, right) "'" name "' is an own field. Did you mean '" right "'? If not, give it a first value in its kind"
+TEST(script_room_remarks) {
+    static const struct { const char *code, *remark; } CASES[] = {
+        {"me.raduis = 1", "qge: main.lua:5: hero 1: " OWN("raduis", "radius") "\n"},
+        {"assert(me.radus == nil)", "qge: main.lua:5: hero 1: " OWN("radus", "radius") "\n"},
+        {"me.Radius = 1 me.Radius = me.Radius + 1 one.Radius = 2", "qge: main.lua:5: hero 1: " OWN("Radius", "radius") "\n"},       // said once
+        {"me.clipSpeed = 1", "qge: main.lua:5: hero 1: " OWN("clipSpeed", "clip_speed") "\n"},
+        {"me.widht = 1", "qge: main.lua:5: hero 1: " OWN("widht", "width") "\n"},
+        {"me.taem = 1", "qge: main.lua:5: hero 1: " OWN("taem", "team") "\n"},
+        {"me.mode = 'walk' assert(me.mode == 'walk')", "qge: main.lua:5: hero 1: " OWN("mode", "model") "\n"},
+        {"me.tean = 1 me.turns = 1 me.hp = 2 me.bounces = 3 me.x = 1", ""},                                        // four letters are too few to be sure
+        {"qge.room().fog_strat = 1", "qge: main.lua:5: the room: 'fog_strat' is an own field. Did you mean 'fog_start'?\n"},
+        {"assert(pcall(qge.spawn, 'imp', 1, 2, { radus = 3 }))", "qge: main.lua:5: qge.spawn: imp 6: " OWN("radus", "radius") "\n"},
+        {"qge.spawn('imp', 1, 2, { radus = 3 })", "qge: main.lua:5: qge.spawn: imp 6: " OWN("radus", "radius") "\n"},
+    };
+    for (size_t i = 0; i < sizeof CASES / sizeof *CASES; i++) {
+        char text[2048];
+        snprintf(text, sizeof text, ROOM("", "%s"), CASES[i].code);
+        CHECK(remarks(text, NULL, CASES[i].remark, 1));
+    }
+    // A kind that gives the name a value means it, when anybody reads it. If nobody does, it is a mistake in the kind.
+    static const char ALL[] = "imp.mode, imp.death, imp.flame, imp.shade, imp.fixer = 'walk', 1, 2, 3, 4";
+    char text[2048];
+    snprintf(text, sizeof text, ROOM("%s", "one.mode = 'run' assert(one.mode == 'run' and two.mode == 'walk' and one.death + one.flame + one.shade + one.fixer == 10)"), ALL);
+    CHECK(remarks(text, NULL, "", 2));
+    CHECK(remarks(ROOM("imp.raduis = 1", "me.raduis = 2 -- raduis\n"), NULL, "qge: main.lua:2: imp: 'raduis' is an own field, and nobody reads it. Did you mean 'radius'?\n", 2));
+    CHECK(remarks(ROOM("", ""), "qge scene 1\n[scene]\nfog_strat = 1\n[thing]\nraduis = 1\n",
+                  "qge: scenes/arena.scene: the room: 'fog_strat' is an own field. Did you mean 'fog_start'?\nqge: scenes/arena.scene: thing 1: " OWN("raduis", "radius") "\n", 0));
+
+    // What main.lua returns.
+    static const struct { const char *game, *remark; } GAMES[] = {
+        {"local g = { kinds = {} }\nfunction g.on_tik() end\nreturn g", "qge: main.lua:2: nothing ever calls 'on_tik'. Did you mean 'on_tick'?\n"},
+        {"local g = { kinds = {} }\ng.on_strat = function() end\nreturn g", "qge: main.lua:2: nothing ever calls 'on_strat'. Did you mean 'on_start'?\n"},
+        {"return {\n  kinds = {},\n  on_update = function() end }", "qge: main.lua:3: nothing ever calls 'on_update'. There are on_start, on_tick, on_stamp and on_draw\n"},
+        {"return { kinds = {},\non_touch = function() end }", "qge: main.lua:2: nothing ever calls 'on_touch' of main.lua. It belongs to a kind\n"},
+        {"return { kinds = {},\n\n scenes = 'arena' }", "qge: main.lua:3: QGE does not know 'scenes'. Did you mean 'scene'?\n"},
+        {"return { kinds = {}, kind = {}, doc = {}, newState = 1 }", "qge: main.lua:1: QGE does not know 'doc'. Did you mean 'docs'?\nqge: main.lua:1: QGE does not know 'kind'. Did you mean 'kinds'?\n"
+                                                                    "qge: main.lua:1: QGE does not know 'newState'. Did you mean 'new_state'?\n"},
+        {"local g = { kinds = {}, scenes = { 'a', 'b' }, title = 'x', on_wave = function() end, helper = function() end }\nfunction g.on_start() g.on_wave() assert(g.scenes[2] == 'b') end return g", ""},
+    };
+    for (size_t i = 0; i < sizeof GAMES / sizeof *GAMES; i++) CHECK(remarks(GAMES[i].game, NULL, GAMES[i].remark, 1));
+
+    // A function that somebody calls by hand is a good one for a kind.
+    CHECK(remarks(ROOM("function imp.on_hit(me, n) me.hp = me.hp - n end", "one:on_hit(2) assert(one.hp == 10 - 2 * state.n) state.n = state.n + 1"), NULL, "", 2));
+}
+
+// What a script holds outside of its state may be older or newer than the room. It never gets into a save that cannot be read.
+TEST(script_room_references) {
+    static uint8_t early[SCRIPT_SAVE_CAP];
+    static const char GAME[] = "local boss\nlocal g = { kinds = { a = {} } }\nfunction g.on_start(state) state.n = 0 end\n"
+        "function g.on_tick(state)\n  state.n = state.n + 1\n  if state.n == 5 then boss = qge.spawn('a', 0, 0) end\n"
+        "  if boss then state.target = boss end\n  if boss and state.n == 2 then error('any mistake') end\nend\nreturn g";
+    Stage *st = stage_new(1), *kept = stage_new(1);
+    CHECK(load_text(st, GAME) && start(st));
+    kept->world = st->world;
+    const size_t bytes = script_save(st->s, early, sizeof early);
+    for (int i = 0; i < 5; i++) CHECK(tick(st));
+    st->world = kept->world;                                       // F9: the boss has not come yet
+    CHECK(script_restore(st->s, early, bytes));
+    const uint64_t before = all_hash(st);
+    CHECK(!step(st, &IDLE) && says(st, "state.target is a thing that this room does not know: ") && all_hash(st) == before);
+    CHECK(!step(st, &IDLE) && !step(st, &IDLE) && all_hash(st) == before);   // also after the mistake in the script
+    CHECK(load_text(st, GAME) && tick(st));
+
+    // From a room that is later than the one that was loaded. One that is gone, or from a room before, is fine.
+    CHECK(load_text(st, "local old local g = { kinds = { a = {} }, new_state = function() return { n = 0 } end }\n"
+                        "function g.on_tick(state) state.n = state.n + 1 if old then state.old = { old } end if state.n == 2 then qge.load_scene('empty') end\n"
+                        "if state.n == 3 then old = qge.spawn('a', 1, 1) end if state.n == 4 then old:remove() end if state.n == 6 then qge.load_scene('empty') end end return g") && start(st));
+    kept->world = st->world;
+    const size_t more = script_save(st->s, early, sizeof early);
+    for (int i = 0; i < 9; i++) CHECK(tick(st));
+    st->world = kept->world;
+    CHECK(script_restore(st->s, early, more) && !step(st, &IDLE) && says(st, "state.old[1] is a thing that this room does not know: "));
+
+    // The room goes away while the state still points into it.
+    CHECK(load_text(st, "return { kinds = { a = {} }, on_start = function(state) state.a = qge.spawn('a', 0, 0) end, on_tick = function() end }") && start(st));
+    static const char DESK[] = "return { docs = {}, new_state = function() return {} end, on_start = function() end, on_stamp = function() end, on_draw = function() end, on_tick = function(state) if state.a then error('x') end end }";
+    CHECK(!load_text(st, DESK) && says(st, "state.a is a thing, and main.lua has no kinds and no scene any more"));
+    CHECK(tick(st) && st->world.count == 1);
+    stage_free(st);
+    stage_free(kept);
+}
+
+// Whatever fails inside of a pcall leaves the room as it was, and everything works afterwards.
+TEST(script_room_pcall_leaves_nothing) {
+    CHECK(runs(ROOM("function imp.on_remove(me, state) if state.n == 0 then error('oops') end state.log = state.log .. me.id end",
+                    "if state.n == 0 then assert(not pcall(one.remove, one) and not one.gone) state.n = 1 one:remove() assert(one.gone and state.log == '2') end"), 2));
+    CHECK(runs(ROOM("function imp.on_spawn(me, state) me.ready = true if me.bad then qge.spawn('imp', 1, 1, { parent = me }) error('no') end end",
+                    "local ok, why = pcall(qge.spawn, 'imp', 1, 1, { radius = 'x' }) assert(not ok and why:find('radius must be a number') and #qge.things('imp') == 2)\n"
+                    "assert(not pcall(qge.spawn, 'imp', 1, 1, { x = 1 }) and not pcall(qge.spawn, 'imp', 1, 1, { 5 }) and #qge.things() == 5)\n"
+                    "assert(not pcall(qge.spawn, 'imp', 1, 1, { bad = true }) and #qge.things() == 5)\n"                    // nor what its on_spawn began
+                    "local new = qge.spawn('imp', 1, 1) assert(new.ready and #qge.things('imp') == 3) new:remove()"), 3));
+    CHECK(runs(ROOM("", "assert(not pcall(me.hang_on, me, one, 'a\\nb') and me.parent == nil and not pcall(me.play, me, '../x', { blend = 1.5 }) and me.clip_blend ~= 1.5)"), 1));
+    CHECK(runs(ROOM("function imp.on_spawn(me) if me.deep then qge.spawn('imp', 1, 1, { deep = true }) end end",
+                    "assert(not pcall(qge.spawn, 'imp', 1, 1, { deep = true }) and #qge.things() == 5)"), 2));
+}
+
+// Whoever removes whom, and in what order: once for each thing.
+TEST(script_room_on_remove_runs_once) {
+    CHECK(runs(ROOM("function imp.on_remove(me, state) state.log = state.log .. me.id if me.parent then me.parent:remove() end assert(not me.gone) end\nhero.on_remove = imp.on_remove",
+                    "if state.n == 0 then one.parent, two.parent = me, me one:remove() assert(state.log == '213' and me.gone and one.gone and two.gone, state.log) end state.n = 1"), 2));
+    CHECK(runs(ROOM("function imp.on_remove(me, state) state.log = state.log .. me.id if me.id < 6 then qge.spawn('imp', 1, 1, { parent = me }) end end",   // what comes to it now goes with it
+                    "if state.n == 0 then one:remove() assert(state.log == '26' and #qge.things('imp') == 1, state.log) end state.n = 1"), 2));
+    CHECK(runs(ROOM("function imp.on_remove(me, state) state.log = state.log .. me.id if me == state.first then state.other:remove() assert(state.other.gone and not me.gone) end end",
+                    "if state.n == 0 then state.first, state.other = one, two one:remove() assert(state.log == '23' and one.gone, state.log) state.first, state.other = nil, nil end state.n = 1"), 2));
+    Stage *st = stage_new(1);                                      // no end to it
+    CHECK(load_text(st, ROOM("function imp.on_remove(me) qge.spawn('imp', 1, 1, { parent = me.parent or me }) end", "one:remove()")) && start(st) && !step(st, &IDLE) && says(st, "the room is full"));
     stage_free(st);
 }
 
@@ -227,7 +352,8 @@ TEST(script_room_kinds) {
     CHECK(runs(GAME, 3));
 
     static const struct { const char *kinds, *error; } bad[] = {
-        {"imp.raduis = 1", "main.lua: imp has no 'raduis'. Did you mean 'radius'?"},
+        {"imp.on_tick = 5", "main.lua:2: imp: on_tick must be a function, got a number"},
+        {"imp['on_spawn'] = 'x'", "main.lua: imp: on_spawn must be a function, got a string"},
         {"imp.radius = 'x'", "main.lua: imp.radius must be a number, got a string"},
         {"imp.radius = 500", "main.lua: imp: radius must be from 0 to 100"},
         {"imp.x = 1", "main.lua: imp: 'x' is different for every thing, so a kind cannot give it"},
@@ -261,14 +387,12 @@ TEST(script_room_kinds) {
     CHECK(load_text(st, "return { scene = 'arena' }") && !script_start(st->s) && says(st, "scenes/arena.scene: thing 1: there is no kind 'hero' in main.lua's kinds"));
     st->scene = "qge scene 1\n[thing]\nradius = x\n";
     CHECK(!script_start(st->s) && says(st, "scenes/arena.scene:3: "));
-    st->scene = "qge scene 1\n[thing]\nraduis = 1\n";
-    CHECK(!script_start(st->s) && says(st, "scenes/arena.scene: thing 1 has no 'raduis'. Did you mean 'radius'?"));
     stage_free(st);
 
     // The file of a kind is named.
     st = stage_new(1);
-    const ScriptFile files[2] = {{"main.lua", "return { kinds = { imp = require 'imp' } }", 42}, {"imp.lua", "return { raduis = 1 }", 21}};
-    CHECK(!script_load(st->s, files, 2, NULL) && says(st, "imp.lua: imp has no 'raduis'"));
+    const ScriptFile files[2] = {{"main.lua", "return { kinds = { imp = require 'imp' } }", 42}, {"imp.lua", "return { radius = -1 }", 22}};
+    CHECK(!script_load(st->s, files, 2, NULL) && says(st, "imp.lua: imp: radius must be from 0"));
     stage_free(st);
 }
 
@@ -290,6 +414,7 @@ TEST(script_room_reload) {
 
     // The kind goes away and comes back: its things stay, without rules.
     CHECK(load_text(st, "local g = { scene = 'arena', kinds = { hero = {} } } function g.new_state() return {} end function g.on_tick() local imp = qge.things()[2] assert(imp.kind == 'imp' and imp.hp == 12) end return g"));
+    CHECK(same_text(st->remark, "qge: main.lua has no kind 'imp' any more. 2 things are of this kind, and they stand still now\n"));
     CHECK(tick(st) && one->radius == 0.5f && two->radius == 0.5f);
     CHECK(load_text(st, SAME) && tick(st) && one->radius == 0.3f);
     stage_free(st);
@@ -340,7 +465,7 @@ TEST(script_room_functions) {
 
         {"qge.spawn('ipm', 1, 2)", "qge.spawn: there is no kind 'ipm' in main.lua's kinds. Did you mean 'imp'?"}, {"qge.spawn('imp', 1)", "qge.spawn takes 3 or 4 arguments, got 2"},
         {"qge.spawn('imp', 1, 2, 3)", "qge.spawn: fields must be a table"}, {"qge.spawn('imp', 1, 2, { x = 3 })", "qge.spawn: imp 6: 'x' does not belong into the fields"},
-        {"qge.spawn('imp', 1, 2, { radus = 3 })", "qge.spawn: imp 6 has no 'radus'. Did you mean 'radius'?"}, {"qge.spawn('imp', 1, 2, { radius = 'a' })", "qge.spawn: imp 6.radius must be a number"},
+        {"qge.spawn('imp', 1, 2, { radius = 'a' })", "qge.spawn: imp 6.radius must be a number"},
         {"qge.spawn('imp', 1, 2, { move = 1 })", "every thing has 'move' already"}, {"qge.spawn('imp', 1, 2, { 5 })", "qge.spawn: imp 6: its fields have names"}, {"qge.spawn('', 1, 2)", "qge.spawn: kind is empty"},
         {"for i = 1, 2000 do qge.spawn('imp', 0, 0) end", "qge.spawn: the room is full, it holds 1024 things"},
         {"qge.load_scene('missing')", "qge.load_scene: there is no scenes/missing.scene"}, {"qge.load_scene('')", "qge.load_scene: name is empty"}, {"qge.load_scene({})", "qge.load_scene: name must be a text, got a table"},
@@ -437,7 +562,6 @@ TEST(script_room_input) {
         snprintf(text, sizeof text, ROOM("", "%s"), bad[i][0]);
         CHECK(load_text(st, text) && start(st) && !step(st, &IDLE) && says(st, bad[i][1]));
     }
-    CHECK(load_text(st, ROOM("", "if state.n == 0 then state.keep = input end state.n = 1")) && start(st) && tick(st) && tick(st));   // only numbers and booleans in it
     CHECK(load_text(st, "local kept local g = { scene = 'arena', kinds = { hero = {}, imp = {} } } function g.on_tick(state, input) kept = input end function g.on_draw(state) kept:down('dash') end return g"));
     CHECK(start(st) && tick(st) && !script_draw(st->s) && says(st, "input:down works only while on_tick runs"));
     stage_free(st);
