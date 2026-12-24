@@ -4,7 +4,7 @@
 [[vk::binding(3, 0)]] ByteAddressBuffer corners;
 [[vk::binding(0, 2)]] Texture2DArray image;
 [[vk::binding(0, 2)]] SamplerState   image_sampler;
-struct Part { uint view, flags, pad0, pad1; float4 color, glow; };
+struct Part { uint view, flags; float2 square; float4 color, glow; };
 [[vk::binding(0, 1)]] cbuffer VertexPart { Part v_part; };
 [[vk::binding(0, 3)]] cbuffer FragmentPart { Part part; };
 #include "skin.hlsli"
@@ -22,5 +22,6 @@ Varying vs_main(uint index : SV_VertexID, uint copy : SV_InstanceID) {
 }
 
 void fs_main(Varying v) {
-    if ((part.flags & 1) && image.Sample(image_sampler, float3(v.uv, 0)).a < 0.5) discard;
+    float2 uv = part.square.x > 0 ? squared(v.uv, part.square) : v.uv;
+    if ((part.flags & 1) && image.SampleGrad(image_sampler, float3(uv, 0), ddx(v.uv), ddy(v.uv)).a < 0.5) discard;
 }

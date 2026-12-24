@@ -229,6 +229,35 @@ TEST(room_art_loads_and_reloads) {
     close_art();
 }
 
+// `images = square` in project.qge, at the start and when the file changes. Only the folder of a project has such a file.
+static bool square_after(RoomArt *art, const char *text) {
+    CHECK(plat_write_file(FOLDER "pixels/project.qge", text, strlen(text)));
+    const bool was = image_nearest(0);
+    const uint64_t start = plat_now_ns();
+    while (image_nearest(0) == was && plat_now_ns() - start < 1500000000u) room_art_update(art), plat_sleep_ns(2000000);
+    return image_nearest(0);
+}
+TEST(room_images_of_a_project_are_square_or_smooth) {
+    static const char COOKED[] = FOLDER "pixels/.qge/cooked/", SQUARE[] = "# A QGE project.\nname = Pixels\nimages = square\n";
+    cook_figures(COOKED);
+    CHECK(plat_write_file(FOLDER "pixels/project.qge", SQUARE, strlen(SQUARE)));
+    RoomArt *art = open_art(COOKED);
+    CHECK(image_nearest(0) && !image_nearest(-1) && art_find(art, "hero", false)->handle && art_find(art, "ghost", true)->handle);
+    CHECK(!square_after(art, "name = Pixels\nimages = smooth\n"));
+    CHECK(square_after(art, "images = square\nname = Pixels\n"));
+    CHECK(!said[0] && !square_after(art, "name = Pixels\nimages = sqare\n"));
+    CHECK(times("project.qge: images is square or smooth") == 1);
+    CHECK(square_after(art, SQUARE) && !square_after(art, "name = Pixels\n"));                  // smooth is the rule
+    cook_image(FOLDER "pixels/.qge/cooked/images/ghost.blob", 32, 64, 1, 2);                    // and the images still come
+    const uint64_t start = plat_now_ns();
+    while (art_find(art, "ghost", true)->h != 64 && plat_now_ns() - start < 5000000000u) room_art_update(art), plat_sleep_ns(2000000);
+    CHECK(art_find(art, "ghost", true)->h == 64 && square_after(art, SQUARE));
+    close_art();
+    open_art(FOLDER "art/");
+    CHECK(!image_nearest(0));
+    close_art();
+}
+
 // ---- the picture ----
 static const char HALL[] = "qge scene 1\n[scene]\ncamera_follow = hero\nbackground = #ff0000\n"
     "[thing]\nid = 1\nname = hero\nkind = hero\nmodel = hero\nat = 1 0 2\nturn = 90\nradius = 0.4\nshape = circle\n"

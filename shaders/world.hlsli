@@ -38,6 +38,14 @@ float3 unit(float3 v) {
     return n > 1e-30 ? v / sqrt(n) : float3(0, 1, 0);
 }
 
+// Pixel art: where a texel is larger than a pixel it is a square of one colour, and only the last pixel before the next one is mixed.
+// Taking whole texels alone would make them of unequal width, and they would crawl when the camera moves. The gradients have to be
+// those of the uv from before: when texels are smaller than pixels, the smaller levels of the image count as always.
+float2 squared(float2 uv, float2 size) {
+    float2 t = uv * size, seam = floor(t + 0.5);
+    return (seam + clamp((t - seam) / max(fwidth(t), 1e-6), -0.5, 0.5)) / size;
+}
+
 float4 to_clip(uint view, float3 p) {
     float4 q = float4(p, 1);
     return float4(dot(v_views[view].clip[0], q), dot(v_views[view].clip[1], q), dot(v_views[view].clip[2], q), dot(v_views[view].clip[3], q));

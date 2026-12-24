@@ -21,7 +21,7 @@ static const Prop THING_PROPS[] = {
     {"hidden", PROP_YES_NO, T(hidden), 0, 1, 1, {0}, NULL, "place", "Not drawn, and its lamp is off. It is still there for the rules."},
 
     {"model", PROP_ASSET, T(model), 0, 0, 0, {0}, "models", "picture", "A model from assets/models, or a built-in shape: box, sphere, cylinder, cone, capsule, plane, wedge."},
-    {"sprite", PROP_ASSET, T(sprite), 0, 0, 0, {0}, "images", "picture", "An image from assets/images that stands in the room and faces the camera."},
+    {"sprite", PROP_ASSET, T(sprite), 0, 0, 0, {0}, "images", "picture", "An image from assets/images that stands in the room and faces the camera. For pixel art write images = square into project.qge."},
     {"sprite_way", PROP_CHOICE, T(sprite_way), 0, 1, 1, {0}, "stands|lies", "picture", "Stands on the ground and faces the camera, or lies flat on it, like a carpet or a crack."},
     {"sprite_height", PROP_NUMBER, T(sprite_height), 0.01f, 100, 0.1f, {2}, NULL, "picture", "The height of the sprite in metres. The width follows from the image."},
     {"flip", PROP_YES_NO, T(flip), 0, 1, 1, {0}, NULL, "picture", "Mirrors the sprite, left to right."},

@@ -299,7 +299,7 @@ function me:hang_on(other, joint) end
 ---@field sz number The third number of scale.
 ---@field hidden boolean Not drawn, and its lamp is off. It is still there for the rules.
 ---@field model string A model from assets/models, or a built-in shape: box, sphere, cylinder, cone, capsule, plane, wedge.
----@field sprite string An image from assets/images that stands in the room and faces the camera.
+---@field sprite string An image from assets/images that stands in the room and faces the camera. For pixel art write images = square into project.qge.
 ---@field sprite_way "stands"|"lies" Stands on the ground and faces the camera, or lies flat on it, like a carpet or a crack.
 ---@field sprite_height number The height of the sprite in metres. The width follows from the image.
 ---@field flip boolean Mirrors the sprite, left to right.

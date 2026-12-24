@@ -14,8 +14,8 @@ typedef struct {                                    // struct View in shaders/wo
     GpuLamp lamps[LAMPS_3D];
 } GpuView;
 _Static_assert(sizeof(GpuView) == 1296, "GpuView");
-typedef struct { uint32_t view, flags, pad[2]; float color[4], glow[4]; } PartConstants;
-typedef struct { uint32_t view, pad; float size[2]; } SheetConstants;
+typedef struct { uint32_t view, flags; float square[2], color[4], glow[4]; } PartConstants;
+typedef struct { uint32_t view, square; float size[2]; } SheetConstants;
 typedef struct { uint32_t view, pad; float size[2], used[2], pad2[2]; } LineConstants;
 typedef struct { float to_source[2], texel[2], limit[2], a, b, c[4], d[4], e[4]; } PostConstants;
 
@@ -355,7 +355,8 @@ static void draw_model(GpuPipeline solid, GpuPipeline open, uint32_t view, const
     for (uint32_t i = 0; i < m->part_count; i++) {
         const ModelPart *p = &m->parts[i];
         if (p->index_count == 0) continue;
-        const PartConstants c = {.view = view, .flags = p->flags, .color = {p->color[0], p->color[1], p->color[2], p->color[3]}, .glow = {p->glow[0], p->glow[1], p->glow[2]}};
+        PartConstants c = {.view = view, .flags = p->flags, .color = {p->color[0], p->color[1], p->color[2], p->color[3]}, .glow = {p->glow[0], p->glow[1], p->glow[2]}};
+        if (image_nearest(p->image)) image_texels((uint32_t)p->image, c.square);
         gpu_draw(&(GpuDraw){.pipe = p->flags & MODEL_TWO_SIDED ? open : solid, .buffers = {d.views, d.items, d.joints, model_vertices()}, .indices = model_indices(),
                             .textures = {image_texture(p->image), shadow_map ? d.shadow : (GpuTexture){0}}, .samplers = {GPU_REPEAT, shadow_map ? GPU_SHADOW : 0},
                             .first_index = m->indices.first + p->first_index, .index_count = p->index_count, .first_vertex = (int32_t)m->vertices.first,
@@ -365,10 +366,11 @@ static void draw_model(GpuPipeline solid, GpuPipeline open, uint32_t view, const
 
 static void draw_sprites(GpuPipeline pipe, uint32_t view, const Run *r, bool shadow_map) {
     const GpuTexture image = image_texture((int32_t)r->slot);
-    SheetConstants c = {.view = view};
+    const bool square = image_nearest((int32_t)r->slot);
+    SheetConstants c = {.view = view, .square = square};
     image_texels(r->slot, c.size);
     gpu_draw(&(GpuDraw){.pipe = pipe, .buffers = {d.views, d.items}, .textures = {image, shadow_map ? d.shadow : (GpuTexture){0}},
-                        .samplers = {image_nearest((int32_t)r->slot) ? GPU_NEAREST : GPU_SMOOTH, shadow_map ? GPU_SHADOW : 0},
+                        .samplers = {square && !shadow_map ? GPU_NEAREST : GPU_SMOOTH, shadow_map ? GPU_SHADOW : 0},      // in light the shader keeps them square
                         .vertex_count = 4, .first_instance = r->first, .instance_count = r->count}, &c, sizeof c);
 }
 
