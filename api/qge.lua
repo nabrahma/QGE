@@ -239,7 +239,7 @@ function me:distance(other) end
 ---@return boolean
 function me:sees(other) end
 
----Plays an animation of its model. The same one again goes on where it is, so this can be called in every tick.
+---Plays an animation of its model. The same one again goes on where it is, so this can be called in every tick. How long it lasts stands in clips.txt, which `qge run` writes from the models; one that is not in there counts as half a second.
 ---@param clip string
 ---@param options? table loop (true), speed (1), blend (seconds, 0.15), length (seconds, the clip's own), again (true: from the start)
 function me:play(clip, options) end

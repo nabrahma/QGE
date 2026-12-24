@@ -32,6 +32,7 @@ All in linear light. `n` is the normal, `v` points to the eye, `smooth(a, b, x)`
 - Lamp at distance `d`: `light * warm(smooth(-0.3, width, n.l)) * (1 - (d / reach)^4)^2 / (1 + d^2)`. No shadow.
 - Rim, figures only: `rim * smooth(0.35, 1, 1 - n.v) * (0.3 + 0.7 n.y) * (sky + sun * 0.5 * shadow)`, added and not multiplied with the colour.
 - Order: colour x light, rim, glow of the material, flash, fog.
+- `glow` of a model or sprite is light of its own: `colour * (light + glow)`, whatever the lamps do. 0 draws the same bytes as before it existed. Above 1 it blooms; 1 to 4 is for eyes, blades and shots, and the more, the whiter.
 
 Sources: the warped light is after Team Fortress 2, the glow after Jimenez, the tone curve is Khronos PBR Neutral, the smoothing after the idea of FXAA; see `docs/research/v0.2.md`. All written anew from the descriptions.
 
