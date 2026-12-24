@@ -19,7 +19,7 @@ TEST(doc_tables_are_whole) {
     for (int k = 0; k < DOC_BLOCKS; k++) {
         const DocBlock *b = &DOC_BLOCK[k];
         static DocPart part;
-        CHECK(b->head && b->api && b->help[strlen(b->help) - 1] == '.' && b->needed <= b->table.count && b->carries < b->table.count);
+        CHECK(b->head && b->api && b->help[strlen(b->help) - 1] == '.' && b->needed <= b->table.count && b->carries < b->table.count && b->table.count <= 16);
         CHECK((b->lua != NULL) == (k <= DOC_LINE));
         prop_defaults(&b->table, &part);
         for (uint32_t i = 0; i < b->table.count; i++) {
@@ -213,4 +213,187 @@ TEST(doc_files_come_with_the_scripts) {
         CHECK(right);
     }
     script_destroy(s);
+}
+
+// ---- changing files ----
+static char changed[1 << 16], why[WORLD_WHY];
+static bool gives(const char *text, const DocChange *c, const char *wanted) {
+    const size_t n = doc_write(text, strlen(text), c, changed, sizeof changed - 1, why);
+    changed[n] = 0;
+    if (n && strcmp(changed, wanted) == 0) return true;
+    printf("  wanted:\n%s\n  got:\n%s\n  %s\n", wanted, changed, n ? "" : why);
+    return false;
+}
+static bool refuses(const char *text, const DocChange *c, size_t cap, const char *says) {
+    if (doc_write(text, strlen(text), c, changed, cap, why) == 0 && strstr(why, says)) return true;
+    printf("  wanted: %s\n  got: %s\n", says, why);
+    return false;
+}
+static uint64_t bit_of(DocBlockKind kind, const char *name) { return 1ull << prop_find(&DOC_BLOCK[kind].table, name, (uint32_t)strlen(name)); }
+
+#define HEAD "# a slip\r\nqge document 1\r\n\r\n[paper]\r\n size=620   300 \r\n"
+#define ONE "\r\n# the name\r\n[text]\r\nsize = 28\r\nat = 40 40   \r\ntext = Name\r\n# below, not above\r\n"
+#define TWO "\r\n[page]\r\n"
+#define THREE "\r\n[box]\r\nat = 1 1\r\nsize = 5 5\r\ncolor = #ABCDEF"
+TEST(doc_changes_leave_the_rest_alone) {
+    DocPart part;
+    memset(&part, 0, sizeof part);
+    part.at[0] = 40, part.at[1] = 41, part.letters = 28, part.size[0] = 620, part.size[1] = 300, part.width = 200, part.color = 0xABCDEFFF, part.align = ALIGN_RIGHT;
+    strcpy(part.text, "Two\nlines \\ of it");
+    const uint64_t at = bit_of(DOC_TEXT, "at"), size = bit_of(DOC_TEXT, "size"), text = bit_of(DOC_TEXT, "text"), width = bit_of(DOC_TEXT, "width"), align = bit_of(DOC_TEXT, "align");
+    CHECK(gives(HEAD ONE TWO THREE, &(DocChange){DOC_SET, .block = 1, .part = &part, .given = at | size}, HEAD "\r\n# the name\r\n[text]\r\nsize = 28\r\nat = 40 41   \r\ntext = Name\r\n# below, not above\r\n" TWO THREE));
+    CHECK(gives(HEAD ONE TWO THREE, &(DocChange){DOC_SET, .block = 1, .part = &part, .given = text | width | align},
+                HEAD "\r\n# the name\r\n[text]\r\nsize = 28\r\nat = 40 40   \r\ntext = Two\\nlines \\\\ of it\r\nwidth = 200\r\nalign = right\r\n# below, not above\r\n" TWO THREE));
+    CHECK(gives(HEAD ONE TWO THREE, &(DocChange){DOC_SET, .block = 0, .part = &part, .given = 1}, HEAD ONE TWO THREE));                                      // the same numbers: the spaces stay
+    CHECK(gives(HEAD ONE TWO THREE, &(DocChange){DOC_SET, .block = 3, .part = &part, .given = 4}, HEAD ONE TWO THREE));                                      // and the capital letters
+    CHECK(gives(HEAD ONE TWO THREE, &(DocChange){DOC_SET, .block = 3, .part = &part, .given = 8 | 16}, HEAD ONE TWO THREE "\r\ncorner = 0\r\nedge = 0"));      // no end of a line at the end of the file, before and after
+    CHECK(gives(HEAD ONE TWO THREE, &(DocChange){DOC_SET, .block = 3, .dropped = 4}, HEAD ONE TWO "\r\n[box]\r\nat = 1 1\r\nsize = 5 5\r\n"));
+    CHECK(gives(HEAD ONE TWO THREE, &(DocChange){DOC_REMOVE, .block = 1}, HEAD TWO THREE) && gives(HEAD ONE TWO THREE, &(DocChange){DOC_REMOVE, .block = 2, .count = 2}, HEAD ONE));
+    CHECK(gives(HEAD ONE TWO THREE, &(DocChange){DOC_MOVE, .block = 3, .to = 1}, HEAD THREE "\r\n" ONE TWO) && gives(HEAD ONE TWO THREE, &(DocChange){DOC_MOVE, .block = 1, .to = 4}, HEAD TWO THREE "\r\n" ONE));
+    CHECK(gives(HEAD ONE TWO THREE, &(DocChange){DOC_MOVE, .block = 1, .count = 2, .to = 2}, HEAD ONE TWO THREE));
+    CHECK(gives(HEAD ONE TWO THREE, &(DocChange){DOC_ADD, .kind = DOC_LINE, .to = 4, .part = &part, .given = 8}, HEAD ONE TWO THREE "\r\n\r\n[line]\r\nat = 40 41\r\nto = 0 0\r\ncolor = #abcdef\r\n"));
+    CHECK(gives(PAPER, &(DocChange){DOC_ADD, .kind = DOC_PAGE, .to = 1, .part = &part}, PAPER "\n[page]\n") && gives(PAPER "\n\n# the end\n", &(DocChange){DOC_ADD, .kind = DOC_TEXT, .to = 1, .part = &part},
+          PAPER "\n[text]\nat = 40 41\nsize = 28\ntext = Two\\nlines \\\\ of it\n\n\n# the end\n"));
+
+    CHECK(refuses(PAPER, &(DocChange){DOC_REMOVE, .block = 0}, 999, "[paper] comes first") && refuses(PAPER "[page]\n", &(DocChange){DOC_MOVE, .block = 1, .to = 0}, 999, "[paper] comes first"));
+    CHECK(refuses(PAPER, &(DocChange){DOC_ADD, .kind = DOC_PAPER, .to = 1, .part = &part}, 999, "[paper] comes first") && refuses(PAPER, &(DocChange){DOC_ADD, .kind = DOC_PAGE, .to = 0, .part = &part}, 999, "[paper] comes first"));
+    CHECK(refuses(PAPER, &(DocChange){DOC_SET, .block = 1}, 999, "not so many parts") && refuses(PAPER "[page]\n", &(DocChange){DOC_REMOVE, .block = 1, .count = 2}, 999, "not so many parts") && refuses(PAPER, &(DocChange){DOC_ADD, .kind = DOC_PAGE, .to = 2, .part = &part}, 999, "not so many parts"));
+    CHECK(refuses(PAPER, &(DocChange){DOC_SET, .block = 0, .dropped = 1}, 999, "[paper] needs size") && refuses(PAPER, &(DocChange){DOC_SET, .block = 0, .part = &part, .given = 1}, sizeof PAPER - 2, "too large"));
+    memset(part.text, '\n', SCRIPT_LINE_MAX);
+    CHECK(refuses(PAPER ONE, &(DocChange){DOC_SET, .block = 1, .part = &part, .given = text}, sizeof changed, "text is too long"));
+    CHECK(refuses(PAPER "[field]\nname = a\n", &(DocChange){DOC_SET, .block = 1, .part = &part, .given = 1}, 999, "name must not be empty") && refuses(PAPER "[?]\n", &(DocChange){DOC_SET, .block = 1, .part = &part, .given = 1}, 999, "a document has only"));
+
+    DocBlockKind kind, kinds[3];
+    uint64_t given;
+    CHECK(doc_blocks(HEAD ONE TWO THREE, strlen(HEAD ONE TWO THREE), kinds, 3) == 4 && kinds[0] == DOC_PAPER && kinds[1] == DOC_TEXT && kinds[2] == DOC_PAGE);
+    CHECK(doc_block(HEAD ONE TWO THREE, strlen(HEAD ONE TWO THREE), 1, &kind, &part, &given, &error) && kind == DOC_TEXT && given == (at | size | text) && error.line == 8 && strcmp(part.text, "Name") == 0 && part.color == 0x2B2621FF);
+    CHECK(!doc_block(PAPER "[text]\nat = 1\n", strlen(PAPER "[text]\nat = 1\n"), 1, &kind, &part, &given, &error) && error.line == 5 && !doc_block(PAPER, sizeof PAPER - 1, 1, &kind, &part, &given, &error) && strstr(error.message, "not so many"));
+}
+
+// A file as different people write it, and a list of what is in it. After every change of one the other one says the same, and
+// each remark is still there and stands where it stood.
+enum { MODEL = 24 };
+static struct { DocBlockKind kind; DocPart part; uint64_t given; int remark; } model[MODEL];
+static uint32_t model_count;
+static void random_part(Pcg32 *r, DocBlockKind kind, DocPart *part) {
+    static const char *const WORDS[] = {"a", "Zo\xC3\xAB = 7", "two\nlines", "#1", "[page]", "C:\\new", "\\n"};
+    doc_part_start(part, kind);
+    for (uint32_t i = 0; i < DOC_BLOCK[kind].table.count; i++) {
+        const Prop *p = &DOC_BLOCK[kind].table.props[i];
+        PropValue v = {0};
+        for (int k = 0; k < 2; k++) v.n[k] = p->low + (float)pcg32_below(r, p->high < 700 ? (uint32_t)(p->high - p->low) + 1 : 700);
+        if (p->kind == PROP_COLOR) v.n[0] = pcg32_next(r);
+        if (p->kind == PROP_TEXT) v.text = WORDS[pcg32_below(r, p->at == offsetof(DocPart, text) ? 7 : 2)], v.bytes = (uint32_t)strlen(v.text);
+        prop_store(p, part, &v);
+    }
+}
+static uint64_t random_bits(Pcg32 *r, DocBlockKind kind) { return pcg32_next(r) & ((1u << DOC_BLOCK[kind].table.count) - 1); }
+static void take_part(DocPart *to, const DocPart *from, DocBlockKind kind, uint64_t bits) {
+    for (uint32_t i = 0; i < DOC_BLOCK[kind].table.count; i++) {
+        const Prop *p = &DOC_BLOCK[kind].table.props[i];
+        if (bits >> i & 1) memcpy((char *)to + p->at, (const char *)from + p->at, p->bytes);
+    }
+}
+static void move_model(uint32_t from, uint32_t count, uint32_t to) {
+    static uint8_t spare[sizeof model];
+    const size_t one = sizeof model[0];
+    memcpy(spare, &model[from], count * one);
+    memmove(&model[from], &model[from + count], (model_count - from - count) * one);
+    if (to > from) to -= count;
+    memmove(&model[to + count], &model[to], (model_count - count - to) * one);
+    memcpy(&model[to], spare, count * one);
+}
+static bool model_agrees(const char *text, size_t bytes) {
+    static DocBlockKind kinds[MODEL];
+    if (doc_blocks(text, bytes, kinds, MODEL) != model_count) return false;
+    size_t remark_at = 0;
+    for (uint32_t i = 0; i < model_count; i++) {
+        DocBlockKind kind;
+        static DocPart part;
+        uint64_t given;
+        char remark[32];
+        if (!doc_block(text, bytes, i, &kind, &part, &given, &error) || kind != model[i].kind || kinds[i] != kind || given != model[i].given || memcmp(&part, &model[i].part, sizeof part) != 0) return false;
+        if (!model[i].remark) continue;
+        snprintf(remark, sizeof remark, "# no %d!", model[i].remark);
+        const char *found = strstr(text + remark_at, remark), *head = found ? strchr(found, '[') : NULL;
+        if (!head || !text_is(head + 1, (uint32_t)strlen(DOC_BLOCK[kind].head), DOC_BLOCK[kind].head)) return false;          // right above its block, and in the same order
+        remark_at = (size_t)(found - text) + 1;
+    }
+    return true;
+}
+TEST(doc_changes_and_a_list_agree) {
+    static char text[1 << 16];
+    Pcg32 r;
+    pcg32_seed(&r, 13, 7);
+    int refused = 0, readable = 0;
+    for (int round = 0; round < 60; round++) {
+        const char *nl = pcg32_below(&r, 2) ? "\r\n" : "\n";
+        size_t n = (size_t)sprintf(text, "%s%sqge document 1%s%s[paper]%ssize = 8000 8000", pcg32_below(&r, 2) ? "\xEF\xBB\xBF" : "", pcg32_below(&r, 2) ? "\n" : "", nl, nl, nl);
+        if (pcg32_below(&r, 2)) n += (size_t)sprintf(text + n, "%s", nl);
+        model_count = 1;
+        model[0].kind = DOC_PAPER, model[0].given = 1, model[0].remark = 0;
+        doc_part_start(&model[0].part, DOC_PAPER);
+        model[0].part.size[0] = model[0].part.size[1] = 8000;
+        int remarks = 0;
+        for (int step = 0; step < 120; step++) {
+            DocPart part;
+            DocChange c = {.what = (DocChangeKind)pcg32_below(&r, 4), .part = &part};
+            if (step < 12) c.what = DOC_ADD;
+            c.block = pcg32_below(&r, model_count), c.count = 1 + pcg32_below(&r, 3), c.to = pcg32_below(&r, model_count + 1), c.kind = (DocBlockKind)pcg32_below(&r, DOC_BLOCKS);
+            const DocBlockKind kind = c.what == DOC_ADD ? c.kind : model[c.block].kind;
+            random_part(&r, kind, &part);
+            c.given = random_bits(&r, kind);
+            c.dropped = random_bits(&r, kind) & random_bits(&r, kind);
+            const uint64_t needed = (1u << DOC_BLOCK[kind].needed) - 1;
+            const bool fits = c.what == DOC_ADD ? model_count < MODEL : c.what == DOC_SET || c.count <= model_count - c.block;
+            if (!fits) continue;
+            const bool may = c.what == DOC_SET ? !(c.dropped & needed) : c.what == DOC_ADD ? c.to > 0 && kind != DOC_PAPER : c.block > 0 && (c.what == DOC_REMOVE || c.to > 0);
+            const size_t m = doc_write(text, n, &c, changed, sizeof changed - 64, why);
+            CHECK((m > 0) == may);
+            if (!m) { refused++; continue; }
+            // What is the same at the beginning and at the end was not touched: for one block that is all the rest.
+            size_t front = 0, back = 0;
+            while (front < n && front < m && text[front] == changed[front]) front++;
+            while (back < n - front && back < m - front && text[n - 1 - back] == changed[m - 1 - back]) back++;
+            if (c.what == DOC_ADD) CHECK(front + back == n);
+            if (c.what == DOC_REMOVE) CHECK(front + back == m);
+            memcpy(text, changed, n = m);
+            text[n] = 0;
+            if (c.what == DOC_SET) {
+                static DocPart usual;
+                doc_part_start(&usual, kind);
+                take_part(&model[c.block].part, &part, kind, c.given & ~c.dropped);
+                take_part(&model[c.block].part, &usual, kind, c.dropped);
+                model[c.block].given = (model[c.block].given | c.given) & ~c.dropped;
+            } else if (c.what == DOC_REMOVE) {
+                move_model(c.block, c.count, model_count);
+                model_count -= c.count;
+            } else if (c.what == DOC_MOVE) {
+                if (c.to < c.block || c.to > c.block + c.count) move_model(c.block, c.count, c.to);
+            } else {
+                model_count++;
+                move_model(model_count - 1, 1, c.to);
+                model[c.to].kind = kind, model[c.to].given = c.given | needed, model[c.to].remark = 0;
+                doc_part_start(&model[c.to].part, kind);
+                take_part(&model[c.to].part, &part, kind, model[c.to].given);
+                if (pcg32_below(&r, 2)) {                          // somebody writes a remark above it
+                    char *head = text, remark[64];
+                    static DocPart ignored;
+                    DocBlockKind also_ignored;
+                    uint64_t bits;
+                    doc_block(text, n, c.to, &also_ignored, &ignored, &bits, &error);
+                    for (uint32_t line = 1; line < error.line; line++) head = strchr(head, '\n') + 1;
+                    model[c.to].remark = ++remarks;
+                    const size_t more = (size_t)sprintf(remark, "# no %d!%s", remarks, nl), at = (size_t)(head - text);
+                    memmove(head + more, head, n - at + 1);
+                    memcpy(head, remark, more);
+                    n += more;
+                }
+            }
+            if (!model_agrees(text, n)) { printf("  round %d, step %d, change %d of %u to %u\n%s\n", round, step, c.what, c.block, c.to, text); CHECK(false); return; }
+        }
+        memset(&file_set, 0, sizeof file_set);
+        readable += doc_read(&file_set, "it", text, n, &error);
+    }
+    printf("  %d changes refused, %d documents of 60 are right as a whole\n", refused, readable);
 }

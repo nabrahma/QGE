@@ -144,6 +144,7 @@ typedef struct {
     PropTable   table;                   // of DocPart
 } DocBlock;
 extern const DocBlock DOC_BLOCK[DOC_BLOCKS];
+void doc_part_start(DocPart *part, DocBlockKind kind);                    // the usual values of a new one
 
 // game.docs, game.stamps, game.desk and the files, checked. Names and texts point into `strings`.
 typedef struct {
@@ -180,6 +181,27 @@ bool        doc_name(const char *file, char name[SCRIPT_NAME_MAX + 1]);   // doc
 // Adds what one file says. The set keeps what it held before, but after an error it is good for nothing. docs_sort when all are there.
 bool        doc_read(DocSet *docs, const char *name, const char *text, size_t bytes, SceneError *error);
 void        docs_sort(DocSet *docs);
+
+// Changing a file. Its text is the truth: what nobody changed keeps every byte, remarks, blank lines and line ends, too. The blocks have
+// numbers from 0, which is [paper], in the order of the file, so the items of a document are its blocks without [paper] and the [page]s.
+// Blank lines and remarks above a block belong to it. `block` and `to` count as before the change.
+typedef enum { DOC_SET, DOC_ADD, DOC_REMOVE, DOC_MOVE } DocChangeKind;
+typedef struct {
+    DocChangeKind  what;
+    uint32_t       block;                // DOC_SET, DOC_REMOVE, DOC_MOVE
+    uint32_t       count;                // DOC_REMOVE, DOC_MOVE: so many from there on, such as a whole page. 0 counts as 1
+    uint32_t       to;                   // DOC_ADD, DOC_MOVE: in front of this block. As many as there are blocks: behind the last one
+    DocBlockKind   kind;                 // DOC_ADD
+    const DocPart *part;                 // DOC_SET, DOC_ADD: the values of
+    uint64_t       given;                // these properties, a bit for each in its table. DOC_ADD also writes all that are needed
+    uint64_t       dropped;              // DOC_SET: these lines go, and the usual value holds again
+} DocChange;
+// Bytes, without a zero at the end; 0 = not done, and why. The result can still break a rule of the whole document, such as a text
+// outside of its paper: doc_read says so.
+size_t      doc_write(const char *text, size_t bytes, const DocChange *change, char *out, size_t cap, char why[WORLD_WHY]);
+uint32_t    doc_blocks(const char *text, size_t bytes, DocBlockKind *kinds, uint32_t cap);    // how many there are, and the first `cap` of what they are: DOC_BLOCKS = nothing we know
+// One of them, for an inspector: its values, and which of them the file gives. When all is well, error->line is that of its head.
+bool        doc_block(const char *text, size_t bytes, uint32_t block, DocBlockKind *kind, DocPart *part, uint64_t *given, SceneError *error);
 
 // ---- the room: a game whose main.lua gives `kinds` or `scene` has one, see api/qge.lua ----
 // The script changes `world` through world.h and keeps the own fields of things in Lua. Both sides belong together: the caller

@@ -1,0 +1,10 @@
+qge document 1
+[paper]
+size = 1 8192
+[page]
+[page]
+[box]
+at = 0 0
+size = 1 1
+[page]
+[page]
