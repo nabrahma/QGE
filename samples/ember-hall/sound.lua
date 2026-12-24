@@ -1,0 +1,25 @@
+-- Which file plays for what. The game knows only the names on the left. The files of the engine stand in until Ember Hall has
+-- its own: then `hit_heavy` is assets/sounds/hit_heavy.wav, and its line here goes away or becomes shorter.
+-- Each line: the file, how loud, how high, how much is left to chance. Two files are two layers of one sound.
+local SOUNDS = {
+  swing_light = { { "paper", 0.45, 1.7, 0.25 } },
+  swing_heavy = { { "paper", 0.8, 0.9, 0.15 } },
+  hit_light = { { "stamp", 0.75, 1.5, 0.2 } },
+  hit_heavy = { { "stamp", 1, 1, 0.1 }, { "stamp", 1, 0.5, 0.05 } },             -- the low one is what one feels
+  dash = { { "paper", 0.5, 0.65, 0.1 } },
+  husk_rises = { { "paper", 0.35, 0.5, 0.2 } },
+  husk_announces = { { "ring", 0.22, 0.5, 0.1 } },
+  husk_is_sure = { { "ring", 0.3, 1, 0.05 } },             -- too late to stop it
+  husk_strikes = { { "paper", 0.7, 0.75, 0.15 } },
+  husk_falls = { { "stamp", 0.8, 0.6, 0.1 }, { "paper", 0.6, 0.55, 0.1 } },
+  hurt = { { "stamp", 1, 0.7, 0 }, { "stamp", 1, 0.5, 0 } },
+  fall = { { "stamp", 1, 0.5, 0 }, { "ring", 0.4, 0.5, 0 } },
+  quiet = { { "ring", 0.5, 0.75, 0 } },                    -- the last one fell
+}
+
+-- Plays it where `at` is, or everywhere without it.
+return function(name, at)
+  for _, layer in ipairs(SOUNDS[name]) do
+    qge.play(layer[1], { volume = layer[2], pitch = layer[3], vary = layer[4], x = at and at.x, z = at and at.z })
+  end
+end

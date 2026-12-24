@@ -1,0 +1,4 @@
+# Whoever does nothing falls, and stands in the same room again in under three seconds.
+1 expect state.falls == 0
+1500 expect state.falls >= 1
+1500 expect state.room == "porch"

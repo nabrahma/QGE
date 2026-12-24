@@ -25,7 +25,7 @@ void ed_view_ray(const Editor *e, float x, float y, float from[3], float way[3])
     const SceneView *s = &e->scene;
     camera3d_ray(&s->seen, x * e->scale - s->pixels_x, y * e->scale - s->pixels_y, (float)s->width, (float)s->height, from, way);
 }
-static bool on_ground(const float from[3], const float way[3], float height, float out[3]) {
+bool ed_on_ground(const float from[3], const float way[3], float height, float out[3]) {
     const float far = fabsf(way[1]) > 1e-5f ? (height - from[1]) / way[1] : -1;
     if (!(far > 0) || far > 4 * WORLD_FAR) return false;
     along(out, from, way, far);
@@ -283,7 +283,7 @@ static void zoom(Editor *e, const World *w, SceneTab *t, float steps) {   // the
     room_picture(&e->room.list, w, 1, e->room.art, &s->seen);
     Hit3D hit;
     if (list3d_hit(&e->room.list, from, way, &hit)) memcpy(point, hit.at, sizeof point);
-    else if (!on_ground(from, way, 0, point)) along(point, from, way, t->camera.distance);
+    else if (!ed_on_ground(from, way, 0, point)) along(point, from, way, t->camera.distance);
     Camera3D *c = &t->camera;
     const float distance = fminf(fmaxf(c->distance * powf(0.86f, steps), 0.4f), WORLD_FAR), f = distance / c->distance;
     for (int i = 0; i < 3; i++) c->at[i] = point[i] + (c->at[i] - point[i]) * f;
@@ -355,6 +355,16 @@ static void mouse(Editor *e, const World *w, SceneTab *t, bool covered) {
     Camera3D *c = &t->camera;
     const uint32_t *who = t->chosen;
     if (s->hand != HAND_HOLD) s->hot = GRAB_NONE;
+    const char *file = ui_dragging(DRAG_FILE);
+    if (file && (s->hand == HAND_FREE || s->hand == HAND_CARRY)) {
+        bool over;
+        const bool here = ui_drop(all, DRAG_FILE, &over) != NULL;
+        if (over) {
+            ed_carry(e, file, here);
+            return;
+        }
+    }
+    if (s->hand == HAND_CARRY) ed_carry_back(e);
     if (s->hand == HAND_FREE && t->chosen_count && m.over && !(ui_mods() & UI_ALT)) s->hot = ed_handles_under(e, w, t);
     if (s->hot) ui_set_cursor(UI_CURSOR_HAND);
     switch (s->hand) {
@@ -432,6 +442,8 @@ static void mouse(Editor *e, const World *w, SceneTab *t, bool covered) {
     case HAND_BOX:
         if (!m.held && !ui_held(1)) let_go(e, w), s->hand = HAND_FREE;
         break;
+    case HAND_CARRY:
+        break;
     }
 }
 
@@ -481,8 +493,8 @@ static void grid(Editor *e) {
                 const float away = hypotf((a + b) * 0.5f - mid[!axis], at - mid[axis]) / half, fade = 1 - away * away;
                 if (fade <= 0) continue;
                 const uint32_t shown = alpha(color, fade * (zero ? 0.75f : strong ? 0.26f : 0.11f));
-                if (axis) line(e, a, height, at, b, height, at, shown, zero ? 1.6f : 1);
-                else line(e, at, height, a, at, height, b, shown, zero ? 1.6f : 1);
+                if (axis) line(e, a, height, at, b, height, at, shown, zero ? 2 : 1);
+                else line(e, at, height, a, at, height, b, shown, zero ? 2 : 1);
             }
         }
     }
@@ -512,7 +524,7 @@ static void shapes(Editor *e, const World *w, const SceneTab *t) {
     }
 }
 
-static void lamps_and_camera(Editor *e, const World *w, const SceneTab *t) {
+static void lamps(Editor *e, const World *w, const SceneTab *t) {
     for (uint32_t i = 0; i < w->count; i++) {
         const Thing *one = &w->things[i];
         if (one->lamp_range <= 0 || !ed_chosen(t, one->id)) continue;
@@ -520,23 +532,56 @@ static void lamps_and_camera(Editor *e, const World *w, const SceneTab *t) {
         circle(e, (const float[3]){at[0], 0.03f, at[2]}, one->lamp_range, alpha(LAMP_COLOR, 0.9f), 1.6f, 64);
         line(e, at[0], 0.03f, at[2], at[0], top, at[2], alpha(LAMP_COLOR, 0.6f), 1.2f);
     }
-    if (t->from == VIEW_GAME) return;
-    const Camera3D game = room_camera(w, 1, 1920, 1080);   // as a small pyramid whose open side looks into the room
-    float from[3], way[3], corner[4][3], middle[3] = {0};
+}
+
+// What belongs to the room and not to a thing: bright while nothing is chosen, for then its values stand in the inspector.
+static float strength(const SceneTab *t) { return t->chosen_count ? 0.35f : 0.9f; }
+
+static bool sun_place(const World *w, float out[3]) {      // above the origin, on the side it shines from
+    const Scene *s = &w->scene;
+    if (s->sun[0] <= 0 && s->sun[1] <= 0 && s->sun[2] <= 0) return false;
+    const float turn = s->sun_turn * RADIAN, high = s->sun_height * RADIAN, far = 4;
+    out[0] = far * sinf(turn) * cosf(high), out[1] = far * sinf(high), out[2] = far * cosf(turn) * cosf(high);
+    return true;
+}
+static void sun(Editor *e, const World *w, const SceneTab *t) {
+    float at[3];
+    if (!sun_place(w, at)) return;
+    const uint32_t color = alpha(LAMP_COLOR, strength(t));
+    const float turn = w->scene.sun_turn * RADIAN, high = w->scene.sun_height * RADIAN;
+    const float side[3] = {cosf(turn), 0, -sinf(turn)}, up[3] = {-sinf(turn) * sinf(high), cosf(high), -cosf(turn) * sinf(high)};
+    for (int k = -1; k <= 1; k++) {                        // three rays with a point, as long as it is far
+        float from[3], to[3], a[3], b[3];
+        along(from, at, side, 0.4f * (float)k);
+        const float far = 4 - (k ? 0.7f : 0.15f);
+        for (int i = 0; i < 3; i++) to[i] = from[i] - at[i] * (far / 4);
+        line(e, from[0] - at[0] * 0.09f, from[1] - at[1] * 0.09f, from[2] - at[2] * 0.09f, to[0], to[1], to[2], color, k ? 1.2f : 1.8f);
+        for (int i = 0; i < 3; i++) a[i] = to[i] + at[i] * 0.06f + up[i] * 0.09f, b[i] = to[i] + at[i] * 0.06f - up[i] * 0.09f;
+        line(e, to[0], to[1], to[2], a[0], a[1], a[2], color, k ? 1.2f : 1.8f);
+        line(e, to[0], to[1], to[2], b[0], b[1], b[2], color, k ? 1.2f : 1.8f);
+    }
+}
+
+static void camera(Editor *e, const World *w, const SceneTab *t) {         // as a small pyramid whose open side looks into the room
+    const Camera3D game = room_camera(w, 1, 1920, 1080);
+    float from[3], way[3], corner[4][3], eye[3], r[3], u[3], b[3], tip[3], off = 0;
+    axes(&e->scene.seen, r, u, b);
+    along(eye, e->scene.seen.at, b, e->scene.seen.distance);
     for (int k = 0; k < 4; k++) {
         camera3d_ray(&game, k == 0 || k == 3 ? 0 : 1920, k < 2 ? 0 : 1080, 1920, 1080, from, way);
-        along(corner[k], from, way, 1.5f);
-        for (int i = 0; i < 3; i++) middle[i] += corner[k][i] / 4;
+        along(corner[k], from, way, 1);
     }
-    const uint32_t color = alpha(UI_RGB(0xE2E0DA), 0.8f);
+    for (int i = 0; i < 3; i++) off += (from[i] - eye[i]) * (from[i] - eye[i]);
+    const float near = fminf(fmaxf((sqrtf(off) - 2) / 4, 0), 1);             // just before one's own eye it would only be in the way
+    const uint32_t color = alpha(UI_RGB(0xE2E0DA), strength(t) * near);
+    if (near <= 0) return;
     for (int k = 0; k < 4; k++) {
-        const float *a = corner[k], *b = corner[(k + 1) & 3];
-        line(e, a[0], a[1], a[2], b[0], b[1], b[2], color, 1.4f);
+        const float *a = corner[k], *c = corner[(k + 1) & 3];
+        line(e, a[0], a[1], a[2], c[0], c[1], c[2], color, 1.4f);
         if (game.angle > 0) line(e, from[0], from[1], from[2], a[0], a[1], a[2], color, 1.4f);
     }
-    float r[3], u[3], b[3], tip[3];
     axes(&game, r, u, b);
-    for (int i = 0; i < 3; i++) tip[i] = (corner[0][i] + corner[1][i]) * 0.5f + u[i] * 0.35f;     // this side is up
+    for (int i = 0; i < 3; i++) tip[i] = (corner[0][i] + corner[1][i]) * 0.5f + u[i] * 0.23f;     // this side is up
     line(e, corner[0][0], corner[0][1], corner[0][2], tip[0], tip[1], tip[2], color, 1.4f);
     line(e, corner[1][0], corner[1][1], corner[1][2], tip[0], tip[1], tip[2], color, 1.4f);
 }
@@ -588,7 +633,8 @@ void ed_view_frame(Editor *e) {
     }
     room_picture(&e->room.list, w, 1, e->room.art, &s->seen);
     w = s->world;
-    if (s->aids) grid(e), shapes(e, w, t), lamps_and_camera(e, w, t);
+    if (s->aids) grid(e), shapes(e, w, t), lamps(e, w, t);
+    if (s->aids && t->from != VIEW_GAME) sun(e, w, t), camera(e, w, t);
     frames(e, w, t);
 }
 
@@ -692,7 +738,7 @@ void ed_view_middle(const Editor *e, float out[3]) {
     const SceneView *s = &e->scene;
     float from[3], way[3];
     ed_view_ray(e, s->shown.x + s->shown.w * 0.5f, s->shown.y + s->shown.h * 0.5f, from, way);
-    if (!on_ground(from, way, 0, out) || hypotf(out[0] - from[0], out[2] - from[2]) > 200) along(out, from, way, 10);     // it looks at the sky
+    if (!ed_on_ground(from, way, 0, out) || hypotf(out[0] - from[0], out[2] - from[2]) > 200) along(out, from, way, 10);     // it looks at the sky
     out[1] = 0;
 }
 
@@ -783,7 +829,10 @@ void ed_view(Editor *e, Rect r) {
     if (t->from == VIEW_GAME) game_frame(s, scale);
     else if (s->aids) numbers(e);
     icons(e, w, t);
-    if (t->chosen_count && s->hand != HAND_BOX) ed_handles_draw(e, w, t);
+    float at[3], x, y;
+    if (s->aids && t->from != VIEW_GAME && sun_place(w, at) && ed_view_spot(e, at, &x, &y) && ui_inside(s->shown, x, y))
+        ui_icon((Rect){x - 10, y - 10, 20, 20}, ICON_SUN, 18, alpha(LAMP_COLOR, strength(t)));
+    if (t->chosen_count && s->hand != HAND_BOX && s->hand != HAND_CARRY) ed_handles_draw(e, w, t);
     if (s->hand == HAND_BOX && s->moved) {
         const Rect box = {fminf(s->press_x, e->ui.x), fminf(s->press_y, e->ui.y), fabsf(e->ui.x - s->press_x), fabsf(e->ui.y - s->press_y)};
         ui_fill(box, UI_RGBA(0xD9, 0xA4, 0x41, 30), 0);

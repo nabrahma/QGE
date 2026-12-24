@@ -236,7 +236,9 @@ void ed_files_dock(Editor *e, Rect r) {
         UiRow row = ui_row(line, f->path, (float)f->depth * 16, icon, color, ed_file_name(f->path), chosen, f->folder ? f->open : folders ? -1 : -2);
         if (row.clicked || row.right) ed_copy(e->chosen_file, sizeof e->chosen_file, f->path);
         if (row.toggled || (row.clicked && f->folder)) toggle(e, f->path), changed = true;
-        else if (row.clicked && is_text(f->path)) ed_visit(e, f->path);
+        const bool for_room = e->screen == SCREEN_SCENE && ed_ends_with(f->path, ".lua");        // it may be on its way into the room, which must not go away then
+        if (!f->folder && is_text(f->path) && (for_room ? row.let_go : row.clicked)) ed_visit(e, f->path);
+        if (row.dragged && !f->folder) ui_drag(DRAG_FILE, f->path, icon);
         if (row.right) on_row = true, ui_open("file menu", ui_mouse_x(), ui_mouse_y());
     }
     ui_scroll_end();

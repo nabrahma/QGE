@@ -152,7 +152,7 @@ void ui_unfocus(void);
 void ui_header(Rect r, const char *label);                 // the title of a panel
 bool ui_fold(Rect r, const char *label, const char *note, bool *open);                 // the title of a group that can be closed; the note stands at its right end
 
-typedef struct { bool clicked, twice, right, toggled, dragged; } UiRow;
+typedef struct { bool clicked, twice, right, toggled, dragged, let_go; } UiRow;        // clicked when the button goes down, let_go when it comes up again and was not dragged
 UiRow ui_row(Rect r, const char *name, float indent, const char *icon, uint32_t icon_color, const char *label, bool chosen, int open);   // open: -1 has nothing inside, 0 closed, 1 open; -2 no line of this list has, so there is no room for arrows
 
 // A view that is smaller than what is in it. Draw the content into the returned rectangle, which is as high as told.
@@ -178,6 +178,7 @@ bool ui_dialog(const char *title, float w, float h, Rect *inside);              
 // ---- dragging something from one place to another ----
 void ui_drag(uint32_t kind, const char *what, const char *icon);                       // when a row says dragged
 const char *ui_drop(Rect r, uint32_t kind, bool *over);                                // the thing, when it is let go here
+const char *ui_dragging(uint32_t kind);                    // what is on its way, NULL = nothing of this kind. Esc ends it
 
 // ---- text with undo ----
 typedef struct { uint32_t at, removed, added, group, bytes; } DocStep;                 // bytes: where its text starts in the journal

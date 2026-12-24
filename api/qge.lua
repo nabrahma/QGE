@@ -374,7 +374,7 @@ function me:hang_on(other, joint) end
 ---@field flash_ticks integer Ticks the flash still lasts. It counts down by itself.
 ---@field glow number Light of its own, whatever the lamps do. Above 1 it blooms.
 ---@field shadow boolean Throws a shadow in the sun.
----@field fade_ticks integer Set to 8, it becomes see-through with all that hangs on it, and is removed 8 ticks later. Until then nothing hits or touches it, but its on_tick goes on. Back to 0: it is whole again.
+---@field fade_ticks integer Set to 8, it becomes see-through with all that hangs on it, and is removed 8 ticks later. Until then nothing hits or touches it, but its on_tick goes on. Back to 0: it is whole again. While it fades, any other number can only end it sooner, so a rule may say it in every tick.
 ---@field clip string The animation of the model that plays. A new one starts at 0 and blends in.
 ---@field clip_time number Seconds since the animation began. Set it to 0 to start again.
 ---@field clip_speed number How fast it plays. 0 holds it.

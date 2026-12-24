@@ -26,7 +26,7 @@ Runs the game's Lua. What a game may write: `api/qge.lua`. What the engine may c
 2. `on_stamp`, `on_click` or `on_drop`, slides, `on_tick(state, input)` of main.lua.
 3. `on_tick(me, state, input)` of every thing by rising id. Who came in this tick waits for the next one.
 4. `world_tick`, then `on_touch` and `on_leave` in the order it happened, for those who are both still there.
-5. Those whose `fade_ticks` are over go, with `on_remove`. Last, so that a touch can still make them whole.
+5. Those whose `fade_ticks` are over go, with `on_remove`, each with a limit of steps of its own. Last, so that a touch can still make them whole.
 6. The next room, if `qge.load_scene` asked for one. Things of the old room go without `on_remove`.
 
 An error anywhere undoes all of it, world included: the caller puts the world back **first**, then calls `script_rollback`.

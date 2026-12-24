@@ -1,0 +1,10 @@
+# A press is remembered for 8 ticks and no longer. The first hit takes the ticks 5 to 22.
+5 press attack
+14 press attack
+23 expect room.Keeper.doing == "walk"         # 9 ticks too early: forgotten
+44 press attack                               # the second hit, ticks 44 to 66
+44 expect room.Keeper.row == 2
+59 press attack                               # 8 ticks too early: it counts
+66 expect room.Keeper.row == 2
+67 expect room.Keeper.row == 3
+67 expect room.Keeper.doing == "hit"

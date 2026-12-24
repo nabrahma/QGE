@@ -65,7 +65,7 @@ typedef struct {
     // clip_was_time, and `clip`: the share of the old one is clip_left / clip_blend.
     char     clip_was[THING_NAME];
     float    clip_was_time, clip_left;
-    int32_t  fade_from;                   // what fade_ticks was when somebody set it; 0 = it does not fade. See world_faded
+    int32_t  fade_from;                   // fade_ticks is what is left of this many steps; 0 = it does not fade. See world_faded
     uint64_t given;                       // bit n: property n was set for this thing, and does not come from its kind
 } Thing;
 
@@ -175,6 +175,7 @@ void         world_init(World *w);                               // an empty roo
 uint32_t     world_add(World *w);                                // the id of a new thing with defaults, or 0 when the room is full
 bool         world_remove(World *w, uint32_t id);                // with everything that hangs on it
 uint32_t     world_next(const World *w, uint32_t id);            // the next higher id in the room, 0 = no more
+// Once fade_ticks has begun to count, only 0 (whole again) and a smaller number change it: a rule may say the same in every tick.
 // The next higher id of a thing that has faded, 0 = no more. world_tick counts fade_ticks down and removes nobody: whoever steps the
 // world does it after every tick, because rules may want to hear of it.
 uint32_t     world_faded(const World *w, uint32_t id);

@@ -1,6 +1,6 @@
 # 016: Marks, fading and text in the middle
 
-**Owner:** engine-programmer, who built 014. **Module:** M9, M15, `src/world`, `src/script`, `src/desk`, `src/draw3d` only if it must. **State:** built 2026-12-24, waits for its review. **Needs:** 014. **For:** 010, whose fights are made of these.
+**Owner:** engine-programmer, who built 014. **Module:** M9, M15, `src/world`, `src/script`, `src/desk`, `src/draw3d` only if it must. **State:** built, reviewed and repaired 2026-12-24. **Needs:** 014. **For:** 010, whose fights are made of these.
 
 ## Goal
 The room template (015) needed two things for each warning on the ground, twelve for one swing of the hero, a file `part.lua` for what is only to be seen, and arithmetic with the last two digits of a colour. After this order a warning is one thing, a swing is one line, and nobody computes with colours.
@@ -62,7 +62,7 @@ Pages: `world.md`, `session.md`, `script.md`, `templates.md`.
 
 ### Decisions
 
-- **`fade_ticks = 8` is gone at the end of the eighth tick,** counting the one that said it. `on_remove` runs, and what hangs on it goes too. In the picture nothing is left in the last tick in which it is there, so it never goes out with a jump. A new number starts it anew.
+- **`fade_ticks = 8` is gone at the end of the eighth tick,** counting the one that said it. `on_remove` runs, and what hangs on it goes too. In the picture nothing is left in the last tick in which it is there, so it never goes out with a jump. A new number can only end it sooner, 0 makes it whole (changed after the [review](016-review.md), before it started anew).
 - **Everything that hangs on a fading thing fades with it and has no body.** A fading wall lets people through at once. `qge.things` and `qge.find` still find it and its `on_tick` goes on: the game may want to make it whole again.
 - **Sparks:** a burst belongs to nobody once it flies. `qge.sparks { at = me }` gives it as much as is left of `me` in that moment.
 - **A save from before is refused.** F9 says "The saved game is damaged, or from another version". It said only "damaged", which was not true. The test that quotes the sentence was changed with it.

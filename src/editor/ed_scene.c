@@ -495,7 +495,7 @@ static void keys(Editor *e) {                              // whatever no field,
     if (ui_key('z', UI_CTRL)) ed_scene_undo(e, false);
     if (ui_key('y', UI_CTRL) || ui_key('z', UI_CTRL | UI_SHIFT)) ed_scene_undo(e, true);
     if (!ed_scene_world(e)) return;
-    if (s->hand == HAND_HOLD) return;
+    if (s->hand == HAND_HOLD || s->hand == HAND_CARRY) return;
     if (ui_key(UK_DELETE, 0) || ui_key(UK_BACKSPACE, 0)) ed_delete_things(e);
     if (ui_key('f', 0)) ed_view_show(e);
     static const char TOOLS[TOOL_COUNT] = {'w', 'e', 'r'};

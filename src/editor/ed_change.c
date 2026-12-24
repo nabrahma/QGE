@@ -338,6 +338,105 @@ uint32_t ed_add_thing(Editor *e, const char *what, const char *kind, const float
     return id;
 }
 
+// ---- a file from the list, carried into the room ----
+static bool named_by(const char *path, const char *folder, const char *ending, char name[PATH_IN]) {      // as the game calls what is in this file
+    const size_t n = strlen(folder);
+    if (strncmp(path, folder, n) != 0 || !ed_ends_with(path, ending)) return false;
+    ed_text(name, PATH_IN, "%.*s", (int)(strlen(path) - n - strlen(ending)), path + n);
+    return name[0] != 0;
+}
+
+// What stands in the room for it. false: nothing, and `why` says it.
+static bool what_it_is(const Editor *e, const char *path, char what[PATH_IN + 32], char kind[PATH_IN], char why[MESSAGE_BYTES]) {
+    char name[PATH_IN];
+    what[0] = kind[0] = why[0] = 0;
+    if (named_by(path, "assets/models/", ".glb", name)) {
+        ed_text(what, PATH_IN + 32, "model=%s\n", name);
+        return true;
+    }
+    if (named_by(path, "assets/images/", ".png", name) || named_by(path, "assets/images/", ".jpg", name) || named_by(path, "assets/images/", ".jpeg", name)) {
+        char *sheet = strrchr(name, '@');                  // hero@8x4 is a sheet and is called hero
+        unsigned columns, lines;
+        int used = 0;
+        if (sheet && sheet != name && sscanf(sheet, "@%3ux%3u%n", &columns, &lines, &used) == 2 && !sheet[used]) *sheet = 0;
+        ed_text(what, PATH_IN + 32, "sprite=%s\nshape=none\n", name);
+        return true;
+    }
+    if (!named_by(path, "", ".lua", name)) {
+        ed_copy(why, MESSAGE_BYTES, "Only models, images and kinds can stand in a room");
+        return false;
+    }
+    const char *own = ed_file_name(name), *is;
+    for (uint32_t n = 0; e->scene.script && (is = script_kind_name(e->scene.script, n)) != NULL; n++) {
+        if (strcmp(is, name) != 0 && strcmp(is, own) != 0) continue;
+        ed_copy(kind, PATH_IN, is);
+        return true;
+    }
+    if (e->scene.script_error[0]) ed_copy(why, MESSAGE_BYTES, "The scripts have a mistake, so nobody knows the kinds. Problems says where it is");
+    else ed_text(why, MESSAGE_BYTES, "%.80s is no kind: game.kinds in main.lua has none with the name %.80s", path, own);
+    return false;
+}
+
+static bool is_ready(const Editor *e, const Thing *t) {    // the model or the image of this file has been cooked
+    const char *name, *wanted = t->model[0] ? t->model : t->sprite;
+    for (uint32_t n = 0; (name = room_art_name(e->room.art, !t->model[0], n, NULL)) != NULL; n++)
+        if (strcmp(name, wanted) == 0) return true;
+    return false;
+}
+
+// Every frame while a file is over the picture. It is there from the first moment, at the place under the mouse, and one step of
+// undo when it is let go.
+void ed_carry(Editor *e, const char *path, bool let_go) {
+    SceneView *s = &e->scene;
+    char what[PATH_IN + 32], kind[PATH_IN], why[MESSAGE_BYTES], name[ASSET_NAME + 16], text[ASSET_NAME + 128];
+    const bool good = what_it_is(e, path, what, kind, why);
+    if (s->hand != HAND_CARRY) {
+        s->carried = 0;
+        if (good) {
+            ed_scene_begin(e);
+            s->carried = world_add(s->world);
+            if (!s->carried) ed_scene_cancel(e), room_full(e);
+        }
+        if (s->carried) {
+            if (kind[0]) world_set_text(s->world, s->carried, "kind", kind, NULL);
+            set_all(s->world, s->carried, what);
+            ed_give_kinds(e, s->world);
+            ed_choose(e, s->carried, false);
+        }
+        s->hand = HAND_CARRY;
+    }
+    World *w = s->world;
+    if (s->carried) {
+        float from[3], way[3], at[3];
+        ed_view_ray(e, e->ui.x, e->ui.y, from, way);
+        if (!ed_on_ground(from, way, 0, at)) ed_view_middle(e, at);
+        const float step = e->snap && !(ui_mods() & UI_CTRL) ? e->snap_by : 0.01f;
+        for (int i = 0; i < 3; i += 2) at[i] = roundf(at[i] / step) * step;
+        ed_set(w, s->carried, "at", (double)at[0], 0, (double)at[2]);
+    }
+    if (!let_go) return;
+    const uint32_t id = s->carried;
+    s->hand = HAND_FREE;
+    s->carried = 0;
+    if (!id) {
+        if (!good) ed_status(e, SAY_BAD, why);
+        return;
+    }
+    ed_thing_name(w, world_index(w, id), name, sizeof name);
+    if (!ed_scene_done(e, "added %s", name)) return;
+    s->tool = TOOL_MOVE;
+    if (kind[0] || is_ready(e, world_thing(s->world, id))) return;
+    ed_text(text, sizeof text, "%s is there, but its picture is not ready yet. If it stays away, Messages says why", name);
+    ed_status(e, SAY_NOTE, text);
+}
+void ed_carry_back(Editor *e) {                            // it left the picture, or Esc
+    const bool there = e->scene.carried != 0;
+    e->scene.hand = HAND_FREE;
+    e->scene.carried = 0;
+    if (there) ed_scene_cancel(e);
+}
+
+// ---- the menu "Add" ----
 typedef struct { const char *name, *icon; uint32_t color; int recipe; } Choice;                  // recipe -1: a kind of the game
 enum { MOST_CHOICES = 256, SEEN_CHOICES = 15 };
 
