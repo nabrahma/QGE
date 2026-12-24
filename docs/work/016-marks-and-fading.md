@@ -1,6 +1,6 @@
 # 016: Marks, fading and text in the middle
 
-**Owner:** engine-programmer, who built 014. **Module:** M9, M15, `src/world`, `src/script`, `src/desk`, `src/draw3d` only if it must. **State:** built 2026-12-24, waits for its review. **Needs:** 014. **For:** 010, whose fights are made of these.
+**Owner:** engine-programmer, who built 014. **Module:** M9, M15, `src/world`, `src/script`, `src/desk`, `src/draw3d` only if it must. **State:** built, reviewed and repaired 2026-12-24. **Needs:** 014. **For:** 010, whose fights are made of these.
 
 ## Goal
 The room template (015) needed two things for each warning on the ground, twelve for one swing of the hero, a file `part.lua` for what is only to be seen, and arithmetic with the last two digits of a colour. After this order a warning is one thing, a swing is one line, and nobody computes with colours.
