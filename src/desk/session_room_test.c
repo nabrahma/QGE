@@ -251,17 +251,30 @@ TEST(session_room_sounds_have_a_place) {
     const InputFrame in = {0};
     AudioPlay p[SOUND_QUEUE];
     CHECK(session_set_scene(s, "one", LEFT_AND_RIGHT, strlen(LEFT_AND_RIGHT)));
-    CHECK(one_script(s, GAME("", "for i, x in ipairs { 0, 4, -4, 100, 400 } do qge.play('s' .. i, { x = x, z = 0, volume = 0.5, pitch = 0.75, vary = 0.2 }) end qge.play('s6', { x = 0, z = 12 }) qge.play('s7')")) && session_start(s, 1) && rules.step(s, &in));
-    CHECK_EQ(session_take_plays(s, p, SOUND_QUEUE), 7);
+    CHECK(one_script(s, GAME("", "for i, x in ipairs { 0, 4, -4, 70, 400 } do qge.play('s' .. i, { x = x, z = 0, volume = 0.5, pitch = 0.75, vary = 0.2 }) end qge.play('s6', { x = 0, z = 12 }) qge.play('s7')")) && session_start(s, 1) && rules.step(s, &in));
+    CHECK_EQ(session_take_plays(s, p, SOUND_QUEUE), 6);            // the fifth is 400 metres away
     CHECK(p[0].name == hash_name("s1") && p[0].side == 0 && p[0].volume == 0.5f && p[0].pitch == 0.75f && p[0].vary == 0.2f);
     CHECK(p[1].side > 0.3f && p[1].side < 0.6f && p[2].side == -p[1].side && p[1].volume < 0.5f && p[1].volume > 0.4f && p[2].volume == p[1].volume);
-    CHECK(p[3].side == 0.8f && p[3].volume < 0.02f && p[4].volume == 0);
-    CHECK(p[5].side == 0 && p[5].volume == 0.5f && p[6].side == 0 && p[6].volume == 1);
+    CHECK(p[3].side == 0.8f && p[3].volume < 0.02f && p[3].volume > 0);
+    CHECK(p[4].side == 0 && p[4].volume == 0.5f && p[5].side == 0 && p[5].volume == 1);
     CHECK_EQ(session_take_plays(s, p, SOUND_QUEUE), 0);
 
     // The camera is turned by a quarter: what was in front of it is at its side now.
     CHECK(one_script(s, GAME("", "qge.room().camera_turn = 90 qge.play('a', { x = 0, z = -4 }) qge.play('b', { x = 4, z = 0 })")) && rules.step(s, &in));
     CHECK(session_take_plays(s, p, SOUND_QUEUE) == 2 && p[0].side > 0.3f && p[1].side < 1e-4f && p[1].side > -1e-4f);
+
+    // Twice in one tick is heard once: the one that is louder where the camera is, and with its side, whichever came first.
+    static const char *const ORDERS[] = {"qge.play('a', { x = 0, z = 0, volume = 0.9 }) qge.play('a', { x = 60, z = 0 })", "qge.play('a', { x = 60, z = 0 }) qge.play('a', { x = 0, z = 0, volume = 0.9 })"};
+    for (int i = 0; i < 2; i++) {
+        CHECK(session_start(s, 1) && one_script(s, GAME("", "")));
+        char code[1024];
+        snprintf(code, sizeof code, "local imp = { hp = 3 } local g = { scene = 'one', kinds = { imp = imp } } function g.new_state() return { n = 0 } end function g.on_tick(state, input) %s end return g", ORDERS[i]);
+        CHECK(one_script(s, code) && rules.step(s, &in));
+        CHECK(session_take_plays(s, p, SOUND_QUEUE) == 1 && p[0].volume == 0.9f && p[0].side == 0);
+    }
+    // One that nobody can hear takes no place from one that somebody can.
+    CHECK(one_script(s, GAME("", "for i = 1, 99 do qge.play('n' .. i, { x = 500, z = 0 }) end qge.play('a')")) && rules.step(s, &in));
+    CHECK(session_take_plays(s, p, SOUND_QUEUE) == 1 && p[0].name == hash_name("a"));
 
     // Twice in one tick is heard once, as the louder one. In the next tick it is heard again. More than fit are not heard.
     CHECK(one_script(s, GAME("", "qge.play('a', { volume = 0.5 }) qge.play('a', { volume = 0.75, pitch = 2 }) qge.play('b') qge.play('a')  qge.play('a', { volume = 0.1 }) if state.many then for i = 1, 99 do qge.play('n' .. i) end end state.many = true")));
@@ -279,6 +292,24 @@ TEST(session_room_sounds_have_a_place) {
     uint32_t fade;
     CHECK(!rules.step(s, &in) && sim_hash(&rules) == before && strcmp(session_music(s, &volume, &fade), "a") == 0 && volume == 0.5f);
     CHECK(session_take_plays(s, p, SOUND_QUEUE) == 1 && p[0].name == hash_name("a"));
+    free_session(s);
+}
+
+// A door that is heard in the tick in which it leads to the next room is heard where it was.
+TEST(session_room_sounds_before_the_next_room) {
+    static const char HERE[] = "qge scene 1\n[scene]\ncamera_follow = hero\n[thing]\nid = 1\nkind = hero\n",
+                      THERE[] = "qge scene 1\n[scene]\ncamera_follow = hero\n[thing]\nid = 1\nkind = hero\nat = 60 0 60\n";
+    Session *s = new_session();
+    SimRules rules = session_rules(s);
+    const InputFrame in = {0};
+    AudioPlay p[SOUND_QUEUE];
+    CHECK(session_set_scene(s, "one", HERE, strlen(HERE)) && session_set_scene(s, "two", THERE, strlen(THERE)));
+    CHECK(one_script(s, "local hero = {} local g = { scene = 'one', kinds = { hero = hero } } function g.new_state() return { n = 0 } end "
+                        "function hero.on_tick(me, state) state.n = state.n + 1 qge.play('step', { x = me.x, z = me.z }) if state.n == 3 then qge.load_scene('two') end end return g") && session_start(s, 1));
+    for (int i = 1; i <= 5; i++) {
+        CHECK(rules.step(s, &in) && session_take_plays(s, p, SOUND_QUEUE) == 1 && p[0].volume == 1 && p[0].side == 0);
+        CHECK((world_next(session_world(s), 0) && world_thing(session_world(s), 1)->at[0] == 60) == (i >= 3));
+    }
     free_session(s);
 }
 

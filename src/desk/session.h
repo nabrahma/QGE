@@ -21,8 +21,7 @@ bool actions_ok(const Actions *a);      // read from a file
 
 typedef struct {                        // one qge.play, or a sound of the desk
     uint32_t name;
-    float    volume, pitch, vary, x, z;
-    bool     placed;                    // it comes from x, z in the room
+    float    volume, side, pitch, vary;                     // volume and side as they are heard, see host_play
 } Heard;
 
 struct Session {

@@ -318,13 +318,13 @@ TEST(sounds_of_the_test_room) {
     for (size_t i = 0; i < (size_t)ticks * TICK_FRAMES * 2; i += 2) {
         for (int k = 0; k < 2; k++) {
             const float v = mix[i + (size_t)k] < 0 ? -mix[i + (size_t)k] : mix[i + (size_t)k];
-            cut += v >= 32767.0f / 32768;
+            cut += v >= 1;
             loudest = v > loudest ? v : loudest;
         }
         apart += mix[i] != mix[i + 1];
     }
     printf("  %u ticks: %u sounds, %u did not fit into 16 voices, %u ticks calm, %u ticks fight, loudest %.2f, %u samples cut\n", ticks, plays, audio_refused(), calm, fight, (double)loudest, cut);
-    CHECK(plays > ticks / 20 && calm > 60 && fight > 60 && loudest > 0.5f && cut < ticks * TICK_FRAMES / 1000 && apart > 1000);
+    CHECK(plays > ticks / 20 && calm > 60 && fight > 60 && loudest > 0.5f && cut == 0 && apart > 1000);
     test_digest("sounds_of_the_test_room", hash_bytes(HASH_START, mix, (size_t)ticks * TICK_FRAMES * 2 * sizeof *mix));
     if (test_option("keep", 0)) {
         char path[1100];
