@@ -74,6 +74,7 @@ static void as_damaged_save(const uint8_t *data, size_t size) {
         world_set_own(&b.w, b.hero, "hp", "30", NULL);
         world_set_text(&b.w, b.hero, "clip", "hit", NULL);
         world_shake(&b.w, 1, 30);
+        world_slow(&b.w, 0.3f, 20);
         bytes = world_save(&b.w, good, sizeof good);
         assert(bytes);
     }

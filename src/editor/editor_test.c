@@ -2,6 +2,7 @@
 // lines of docs/features.json. The folders have spaces and an umlaut, because people's folders do.
 #include "base/test.h"
 #include "editor/robot_home.h"
+#include <math.h>
 
 static const char GAME[] =
     "local game = { docs = {} }\n\nfunction game.new_state()\n  return { ticks = 0, x = 0, deep = { word = \"lamp\" } }\nend\n\nfunction game.on_start(state)\nend\n\n"
@@ -427,6 +428,21 @@ TEST(editor_e08_play_pause_step_stop) {
         if (abs(ran - WANTED[i]) > 2) printf("speed %u: %d ticks, wanted %d\n", i, ran, WANTED[i]);
         CHECK(abs(ran - WANTED[i]) <= 2);
     }
+    robot_press(r, "2x", 1);                               // slow time of the game itself, at twice the speed: both count
+    write_file("main.lua", "local game = { kinds = { imp = {} } }\nfunction game.new_state() return { t = 0 } end\nfunction game.on_start(state) end\nfunction game.on_draw(state) end\n"
+                           "function game.on_tick(state) state.t = state.t + 1 if state.t == 20 then qge.slow(0.25, 40) end end\nreturn game\n");
+    robot_wait(r, 1.2f);
+    robot_key(r, UK_F1 + 4, UI_CTRL);
+    while (p->tick >= 20) robot_frame(r);
+    while (p->tick < 20) robot_frame(r);
+    double due = 0;                                        // seconds of the person from tick 20 on, to tick 60 and 20 more
+    for (int left = 40; left > 0; left--) due += 1.0 / 60 / 2 / (left > 10 ? 0.25 : 1 - 0.75 * left / 11);
+    int slow = 0;
+    for (; p->tick < 60 && slow < 999; slow++) robot_frame(r);
+    if (fabs(slow / 60.0 - due) > 2.0 / 60) printf("40 slow ticks took %.3f s, wanted %.3f\n", slow / 60.0, due);
+    CHECK(fabs(slow / 60.0 - due) <= 2.0 / 60);
+    write_file("main.lua", GAME);
+    robot_wait(r, 1.2f);
     robot_press(r, "1x", 1);
     CHECK_EQ(p->speed, SPEED_NORMAL);
     robot_key(r, UK_F1 + 5, 0);

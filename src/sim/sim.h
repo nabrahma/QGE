@@ -62,10 +62,19 @@ typedef struct {
 uint64_t sim_hash(const SimRules *rules);                          // over all sections, names included
 
 // ---- real time to ticks ----
-typedef struct { uint64_t left; uint64_t dropped_ticks; } SimClock;
+typedef struct { uint64_t left; uint64_t dropped_ticks; uint64_t time; uint32_t part, steps; } SimClock;
 // Returns how many ticks to run now, at most 5; the rest of a long stall is dropped and counted.
 // *alpha is how far the renderer is between the last tick and the next, 0 to 1.
 uint32_t sim_clock_advance(SimClock *c, uint64_t elapsed_ns, float *alpha);
+// The same tick by tick, for time that can run slower (qge.slow). How fast it runs may change with every tick, so it is asked after each:
+//   sim_clock_add(&c, elapsed_ns);
+//   while (sim_clock_tick(&c, session_pace(s))) one tick;      at most 5 of them
+//   alpha = sim_clock_alpha(&c);
+// pace: thousandths of the usual speed, 1 to SIM_PACE. A tick is still a tick. Only the time until the next one is longer.
+enum { SIM_PACE = 1000 };
+void     sim_clock_add(SimClock *c, uint64_t elapsed_ns);          // whoever stopped in the middle of the last picture loses what was left of it
+bool     sim_clock_tick(SimClock *c, uint32_t pace);               // false: that was all, and alpha can be asked
+float    sim_clock_alpha(const SimClock *c);
 
 // ---- replays: a start state, one InputFrame per tick, section hashes every 60 ticks ----
 // A file is one or more segments. Loading a game or reloading a script while recording starts a new one.

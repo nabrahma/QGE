@@ -539,12 +539,19 @@ static void show_window(App *a) {
     if (audio_init(true)) open_sounds(a);
 }
 
+float app_tick(App *a, uint64_t elapsed_ns, const InputFrame *polled) {
+    input_add(&a->input, polled);                            // frames and ticks do not line up
+    sim_clock_add(&a->clock, elapsed_ns);
+    while (sim_clock_tick(&a->clock, session_pace(a->session))) {
+        InputFrame frame = input_take(&a->input, a->ticks++);
+        if (a->rules.step(a->session, &frame) && a->record_path) replay_tick(&a->replay, &a->rules, &frame);
+    }
+    return sim_clock_alpha(&a->clock);
+}
+
 static void play(App *a) {
     show_window(a);
-    SimClock clock = {0};
     uint64_t last = plat_now_ns();
-    InputQueue input = {0};                                  // frames and ticks do not line up
-    uint32_t tick = 0;
     for (;;) {
         PlatInput in = plat_poll();
         if (in.quit) {
@@ -552,16 +559,9 @@ static void play(App *a) {
             return;
         }
         uint64_t now = plat_now_ns();
-        float alpha;
-        uint32_t steps = sim_clock_advance(&clock, now - last, &alpha);
-        last = now;
         app_update(a, &in);
-
-        input_add(&input, &in.frame);
-        for (uint32_t i = 0; i < steps; i++) {
-            InputFrame frame = input_take(&input, tick++);
-            if (a->rules.step(a->session, &frame) && a->record_path) replay_tick(&a->replay, &a->rules, &frame);
-        }
+        const float alpha = app_tick(a, now - last, &in.frame);
+        last = now;
         if (a->sounds) sounds_hear(a->sounds, a->session);
 
         memory_next_frame(&a->memory);

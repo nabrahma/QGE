@@ -101,10 +101,14 @@ static void camera_bytes(Bytes *b, Camera *c) {
         expect(b, in_range(c->at[i], -8 * WORLD_FAR, 8 * WORLD_FAR) && in_range(c->speed[i], -1e6f, 1e6f));
     }
     N(c->follow); N(c->shake); N(c->shake_left); N(c->shake_ticks); N(c->freeze); N(c->flash); N(c->flash_left); N(c->flash_ticks);
-    uint8_t placed = c->placed;
-    N(placed);
-    expect(b, placed <= 1);
-    c->placed = placed != 0;
+    uint8_t kept = (c->placed ? 1 : 0) | (c->slow_left > 0 ? 2 : 0);                          // what came later is only there when it says something
+    N(kept);
+    expect(b, kept <= 3);
+    c->placed = kept & 1;
+    if (kept & 2) {
+        N(c->slow); N(c->slow_left); N(c->slow_ticks);
+        expect(b, c->slow >= 100 && c->slow < 1000 && c->slow_left > 0 && c->slow_left <= c->slow_ticks && c->slow_ticks <= 3600);
+    }
     expect(b, in_range(c->shake, 0, 100) && c->shake_left >= 0 && c->shake_left <= c->shake_ticks && c->shake_ticks <= 3600);
     expect(b, c->flash_left >= 0 && c->flash_left <= c->flash_ticks && c->flash_ticks <= 3600 && c->freeze >= 0 && c->freeze <= 3600);
 }
@@ -213,7 +217,7 @@ bool world_load(World *w, WorldWork *k, const void *src, size_t len) {
     room_bytes(&b, fresh);
     if (!b.ok || b.at != len) return false;
     refresh_all(fresh);
-    memcpy(fresh->camera.was, fresh->camera.at, sizeof fresh->camera.was);
+    camera_remember(fresh);
     *w = *fresh;
     return true;
 }

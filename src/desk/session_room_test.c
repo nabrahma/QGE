@@ -222,6 +222,61 @@ TEST(script_hidden_state_in_a_room) {
                           "function g.on_tick(state, input) " tick " end return g"
 static const char ONE[] = "qge scene 1\n[thing]\nkind = imp\nat = 1 0 2\n", TWO[] = "qge scene 1\n[thing]\nkind = imp\nat = 1 0 2\n[thing]\nat = 3 0 3\n";
 
+// A clock that is made up here calls the ticks, as the program does. qge.slow(0.25, 40) in tick 20 makes 30 of them four times as long,
+// and in the ten after those it gets faster again.
+static uint32_t pace_after(uint32_t tick) {                        // written from the text of the api, in thousandths
+    const uint32_t gone = tick - 20;
+    return tick < 20 || gone >= 40 ? 1000 : gone < 30 ? 250 : 1000 - 750 * (40 - gone) / 11;
+}
+TEST(session_slow_time_comes_at_the_right_moment) {
+    static const char CODE[] = GAME("function imp.on_tick(me, state) me.x = me.x + 0.01 me.turn = me.turn + qge.random(9) end",
+                                    "state.t = (state.t or 0) + 1 if state.t == 30 then qge.freeze(5) end if state.t == 20 then qge.slow(%s) end");
+    static const char SCENE[] = "qge scene 1\n[thing]\nid = 1\nkind = imp\nvelocity = 0.5 0 0\n";
+    enum { TICKS = 120 };
+    char slow[sizeof CODE + 16], usual[sizeof CODE + 16];
+    snprintf(slow, sizeof slow, CODE, "0.25, 40");
+    snprintf(usual, sizeof usual, CODE, "1");
+    Session *s = new_session(), *spare = new_session(), *plain = new_session();
+    static double due[TICKS + 1];                                  // when each tick has to come, in ns
+    for (uint32_t t = 0; t < TICKS; t++) due[t + 1] = due[t] + 1e9 / 60 * 1000 / pace_after(t);
+    CHECK(session_pace(s) == 1000);
+    for (int round = 0; round < 4; round++) {                      // pictures of 144 a second, of any time, one of 200 ms in the middle, and saved in between
+        Session *const all[] = {s, spare, plain};
+        for (int i = 0; i < 3; i++) CHECK(session_set_scene(all[i], "one", SCENE, strlen(SCENE)) && one_script(all[i], all[i] == plain ? usual : slow) && session_start(all[i], 5) && good(all[i]));
+        SimRules rules = session_rules(s), other = session_rules(plain);
+        const InputFrame in = {0};
+        SimClock c = {0};
+        Pcg32 r;
+        pcg32_seed(&r, (uint64_t)round, 18);
+        uint64_t time = 0;
+        uint32_t tick = 0, unlike = 0;
+        bool right = true, stalled = false;
+        while (tick < TICKS && right) {
+            uint64_t next = time + (round == 0 ? 6944444 : 1 + pcg32_below(&r, 20000000));
+            if (round == 2 && tick == 30 && !stalled) next = time + 200000000, stalled = true;                 // three ticks fit, and none is lost
+            sim_clock_add(&c, next - time);
+            time = next;
+            while (tick < TICKS && sim_clock_tick(&c, session_pace(s))) {
+                right &= rules.step(s, &in) && other.step(plain, &in);
+                tick++;
+                right &= due[tick] <= (double)time + 0.01;
+                unlike += sim_hash(&rules) != sim_hash(&other);
+                right &= (sim_hash(&rules) == sim_hash(&other)) == (tick < 20 || tick >= 60);                 // while it lasts, it is a part of the world
+            }
+            right &= tick == TICKS || due[tick + 1] >= (double)time - 0.01;
+            if (round != 3) continue;
+            const size_t bytes = rules.save(s, save, sizeof save);                                              // the clock is not in it, and goes on
+            Session *was = s;
+            s = spare, spare = was, rules = session_rules(s);
+            right &= bytes > 0 && rules.load(s, save, bytes);
+        }
+        if (!right) printf("  round %d, tick %u at %llu ns, due at %.3f\n", round, tick, (unsigned long long)time, due[tick]);
+        CHECK(right && unlike == 40 && c.dropped_ticks == 0 && sim_hash(&rules) == sim_hash(&other));
+    }
+    printf("  40 ticks took %.3f s and not %.3f\n", (due[60] - due[20]) / 1e9, 40.0 / 60);
+    free_session(s), free_session(spare), free_session(plain);
+}
+
 // F5 on the Scene screen: any room can be the first one. It stays that when the start failed and the scripts were repaired.
 TEST(session_room_starts_in_any_room) {
     Session *s = new_session();

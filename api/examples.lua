@@ -235,6 +235,10 @@ function examples.freeze()
   qge.freeze(4)
 end
 
+function examples.slow()
+  if #qge.things("imp") == 0 then qge.slow(0.25, 40) end
+end
+
 function examples.flash()
   qge.flash(0xFF000060, 12)
 end

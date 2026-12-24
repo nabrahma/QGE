@@ -145,10 +145,13 @@ static void wall_changed(World *w, uint32_t index) {
     put_spot(w, low);
 }
 
-static void stand_still(Body *b) {                               // it came here without a way
+void remember(World *w, uint32_t index) {                        // from here on it glides
+    const Thing *t = &w->things[index];
+    Body *b = &w->bodies[index];
     memcpy(b->was, b->at, sizeof b->was);
     b->was_turn = b->turn;
     b->was_shown = b->shown;
+    b->from = (Glide){t->pitch, t->roll, {b->scale[0], b->scale[1], b->scale[2]}, t->clip_time, t->clip_left, t->mark_radius, t->mark_fill};
 }
 
 static void refresh_one(World *w, uint32_t index) {
@@ -171,7 +174,7 @@ static void refresh_one(World *w, uint32_t index) {
     b->radius = t->shape == SHAPE_CIRCLE ? t->radius * (b->scale[0] > b->scale[2] ? b->scale[0] : b->scale[2]) : 0;
     b->reach = b->radius + absf(b->half_x) + absf(b->half_z);      // a little more than the corner is away, and no root
     b->clear_of = 0;
-    if (b->flags & BODY_NEW) stand_still(b);
+    if (b->flags & BODY_NEW) remember(w, index);                   // it came here without a way
     wall_changed(w, index);
 }
 
@@ -196,7 +199,7 @@ void refresh_all(World *w) {
     for (uint32_t i = 0; i < w->count; i++) w->ids[i] = w->things[i].id, w->child_count += w->things[i].parent != 0;
     for (uint32_t i = 0; i < w->count; i++) {
         refresh_one(w, i);
-        stand_still(&w->bodies[i]);
+        remember(w, i);
     }
     list_walls(w);
 }
@@ -353,7 +356,7 @@ static bool set(World *w, uint32_t id, uint32_t prop, const PropValue *value, bo
     const float dx = b->at[0] - b->was[0], dy = b->at[1] - b->was[1], dz = b->at[2] - b->was[2];
     if (dx * dx + dy * dy + dz * dz <= 1) return true;
     for (uint32_t i = 0; i < w->count; i++)                        // a jump, not a step: nobody was on the way, for the whole family
-        if (i == index || (w->things[i].parent && hangs_on(w, i, index))) stand_still(&w->bodies[i]);
+        if (i == index || (w->things[i].parent && hangs_on(w, i, index))) remember(w, i);
     return true;
 }
 
@@ -495,9 +498,17 @@ static void camera_goal(const World *w, float goal[3]) {
     }
 }
 
+void camera_remember(World *w) {
+    const Scene *s = &w->scene;
+    const float view[4] = {s->camera_distance, s->camera_pitch, s->camera_turn, s->camera_angle};
+    memcpy(w->camera.was, w->camera.at, sizeof w->camera.was);
+    memcpy(w->camera.view_was, view, sizeof view);
+}
+
 void camera_begin(World *w) {
     Camera *c = &w->camera;
-    memcpy(c->was, c->at, sizeof c->was);
+    camera_remember(w);
+    if (c->slow_left > 0 && --c->slow_left == 0) c->slow = c->slow_ticks = 0;
     if (c->shake_left > 0 && --c->shake_left == 0) c->shake = 0, c->shake_ticks = 0;
     if (c->flash_left > 0 && --c->flash_left == 0) c->flash = 0, c->flash_ticks = 0;
 }
@@ -557,19 +568,47 @@ void world_flash(World *w, uint32_t color, int32_t ticks) {
     c->flash_left = c->flash_ticks = ticks;
 }
 
+void world_slow(World *w, float factor, int32_t ticks) {
+    Camera *c = &w->camera;
+    ticks = ticks_ok(ticks);
+    const int32_t slow = !(factor > 0.1f) ? 100 : factor >= 1 ? 1000 : (int32_t)(factor * 1000 + 0.5f);
+    const bool any = slow < 1000 && ticks > 0;
+    c->slow = any ? slow : 0;
+    c->slow_left = c->slow_ticks = any ? ticks : 0;
+}
+uint32_t world_pace(const World *w) {
+    const Camera *c = &w->camera;
+    const int32_t rise = c->slow_ticks / 4 + 1, left = c->slow_left < rise ? c->slow_left : rise;      // one more than there are, so that the first of them is faster
+    return c->slow_left > 0 ? (uint32_t)(1000 - (1000 - c->slow) * left / rise) : 1000;
+}
+
 // ---- for drawing ----
 static float mix(float a, float b, float alpha) { return alpha >= 1 ? b : a + (b - a) * alpha; }
+static float mix_turn(float a, float b, float alpha) {             // the short way round
+    float by = b - a;
+    by -= 360 * (float)(int32_t)(by / 360);
+    by = by > 180 ? by - 360 : by < -180 ? by + 360 : by;
+    return alpha >= 1 ? b : a + by * alpha;
+}
+// A clip that goes on is between its two moments, also across its end. One that began anew, or stands still, is where it is now.
+static float mix_clip(const Thing *t, float was, float alpha) {
+    float gone = t->clip_time - was;
+    if (gone < 0 && t->clip_loop) gone += t->clip_length;
+    return gone > 0 && gone <= t->clip_speed * TICK * 1.01f ? t->clip_time - gone * (1 - alpha) : t->clip_time;
+}
 
 Place world_place(const World *w, uint32_t index, float alpha) {
     const Thing *t = &w->things[index];
     const Body *b = &w->bodies[index];
-    float by = b->turn - b->was_turn;
-    by -= 360 * (float)(int32_t)(by / 360);                        // the short way round
-    by = by > 180 ? by - 360 : by < -180 ? by + 360 : by;
-    Place p = {.turn = alpha >= 1 ? b->turn : b->was_turn + by * alpha, .pitch = t->pitch, .roll = t->roll, .shown = mix(b->was_shown, b->shown, alpha), .hidden = b->flags & BODY_HIDDEN};
+    const Glide *from = &b->from;
+    const float own = b->flags & BODY_NEW ? 1 : alpha;             // who came in this step is what it was made, whatever was set last
+    Place p = {.turn = mix_turn(b->was_turn, b->turn, alpha), .pitch = mix_turn(from->pitch, t->pitch, own), .roll = mix_turn(from->roll, t->roll, own),
+               .shown = mix(b->was_shown, b->shown, alpha), .clip_time = own < 1 ? mix_clip(t, from->clip_time, own) : t->clip_time,
+               .clip_left = from->clip_left > t->clip_left ? mix(from->clip_left, t->clip_left, own) : t->clip_left,       // more than before: a new one begins
+               .mark_radius = mix(from->mark_radius, t->mark_radius, own), .mark_fill = mix(from->mark_fill, t->mark_fill, own), .hidden = b->flags & BODY_HIDDEN};
     for (int i = 0; i < 3; i++) {
         p.at[i] = mix(b->was[i], b->at[i], alpha);
-        p.scale[i] = b->scale[i];
+        p.scale[i] = mix(from->scale[i], b->scale[i], own);
     }
     return p;
 }
@@ -586,7 +625,9 @@ static void shake_at(const Camera *c, int32_t left, float *right, float *up) {
 WorldView world_view(const World *w, float alpha) {
     const Camera *c = &w->camera;
     const Scene *s = &w->scene;
-    WorldView v = {.distance = s->camera_distance, .pitch = s->camera_pitch, .turn = s->camera_turn, .angle = s->camera_angle, .flat = s->camera_flat};
+    const float *was = c->view_was, glide = c->placed ? alpha : 1;
+    WorldView v = {.distance = mix(was[0], s->camera_distance, glide), .pitch = mix(was[1], s->camera_pitch, glide), .turn = mix_turn(was[2], s->camera_turn, glide),
+                   .angle = mix(was[3], s->camera_angle, glide), .flat = s->camera_flat};
     if (!c->placed) camera_goal(w, v.at);                          // no step yet: where the first one will put it
     for (int i = 0; i < 3 && c->placed; i++) v.at[i] = mix(c->was[i], c->at[i], alpha);
     float right[2], up[2];
@@ -595,7 +636,8 @@ WorldView world_view(const World *w, float alpha) {
     if (c->shake_left == c->shake_ticks) right[0] = up[0] = 0;     // it begins now
     v.right = mix(right[0], right[1], alpha);
     v.up = mix(up[0], up[1], alpha);
-    if (c->flash_left > 0) v.flash = (c->flash & 0xFFFFFF00u) | (uint32_t)((float)(c->flash & 255) * (float)c->flash_left / (float)c->flash_ticks);
+    const float left = (float)c->flash_left + (alpha < 1 ? 1 - alpha : 0), whole = (float)c->flash_ticks;
+    if (c->flash_left > 0) v.flash = (c->flash & 0xFFFFFF00u) | (uint32_t)((float)(c->flash & 255) * (left < whole ? left : whole) / whole);
     return v;
 }
 

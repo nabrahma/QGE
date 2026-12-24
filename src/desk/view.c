@@ -243,7 +243,7 @@ static void draw_error(const Session *s, const Target *t) {
 
 // qge.flash: one colour over the whole room, under papers and texts.
 static void draw_flash(const Session *s, const Target *t, float w, float h) {
-    const uint32_t flash = world_view(&s->world, 1).flash;
+    const uint32_t flash = world_view(&s->world, s->picture.alpha).flash;
     if (!(flash & 255)) return;
     draw_depth(t->list, DEPTH_FLASH);
     draw_inst(t->list, K_RECT, 0, 0, 0, 0, w, h, RGBA(flash >> 24, flash >> 16 & 255, flash >> 8 & 255, flash & 255));

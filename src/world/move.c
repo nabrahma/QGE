@@ -512,9 +512,7 @@ bool world_begin(World *w) {
     w->touch_count = 0;
     for (uint32_t i = 0; i < w->count; i++) {
         Body *b = &w->bodies[i];
-        memcpy(b->was, b->at, sizeof b->was);
-        b->was_turn = b->turn;
-        b->was_shown = b->shown;
+        remember(w, i);
         b->flags &= ~(uint32_t)BODY_NEW;
     }
     if (w->camera.freeze == 0) return true;
