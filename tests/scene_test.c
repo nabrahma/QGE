@@ -1662,7 +1662,12 @@ static const char *monkey_does(Pcg32 *random) {
             const SceneTab *t = ed_scene(e);
             float at[3] = {0};
             if (is_room() && t->chosen_count) memcpy(at, room()->bodies[world_index(room(), t->chosen[t->chosen_count - 1])].at, sizeof at);
-            if (is_room() && pixel(at[0], at[1], at[2], &x, &y)) x += (float)any(random, 120) - 60, y += (float)any(random, 120) - 60, to_x = x + (float)any(random, 200) - 100, to_y = y + (float)any(random, 100) - 50;
+            if (is_room() && pixel(at[0], at[1], at[2], &x, &y)) {
+                x += (float)any(random, 120) - 60;
+                y += (float)any(random, 120) - 60;
+                to_x = x + (float)any(random, 200) - 100;
+                to_y = y + (float)any(random, 100) - 50;
+            }
         }
         const uint32_t mods = any(random, 6), button = any(random, 8);
         r->in.mods = mods < 3 ? 0 : mods == 3 ? UI_SHIFT : mods == 4 ? UI_CTRL : UI_ALT;
@@ -1681,7 +1686,8 @@ static const char *monkey_does(Pcg32 *random) {
     if (what < 22) { add_by_name(LETTERS[any(random, sizeof LETTERS / sizeof *LETTERS)]); return "adding"; }
     if (what < 27) {                                       // the inspector: a click, a word, a number that is dragged
         anywhere(random, right, &x, &y);
-        if (any(random, 4) == 0) robot_event(r, EVENT_WHEEL)->y = any(random, 2) ? -6 : 6;
+        const uint32_t wheel = any(random, 8);
+        if (wheel < 2) robot_event(r, EVENT_WHEEL)->y = wheel ? -6 : 6;
         robot_click_at(r, x, y, any(random, 6) ? 1 : 2);
         robot_frame(r);
         if (any(random, 3)) robot_type(r, WORDS[any(random, sizeof WORDS / sizeof *WORDS)]);
@@ -1711,10 +1717,17 @@ static const char *monkey_does(Pcg32 *random) {
         robot_click_at(r, x, y, 1);
         return "the top";
     }
-    if (what == 35) { robot_move(r, view.x + view.w / 2, view.y + view.h / 2), robot_event(r, EVENT_WHEEL)->y = (float)any(random, 7) - 3, robot_frame(r); return "the wheel"; }
+    if (what == 35) {
+        robot_move(r, view.x + view.w / 2, view.y + view.h / 2);
+        const float turn = (float)any(random, 7) - 3;
+        robot_event(r, EVENT_WHEEL)->y = turn;
+        robot_frame(r);
+        return "the wheel";
+    }
     if (what == 36) { robot_key(r, 'z', UI_CTRL), robot_key(r, 'z', UI_CTRL), robot_key(r, 'z', UI_CTRL); return "undo"; }
     if (what == 37) {
-        r->in.width = 1100 + (int)any(random, 1000), r->in.height = 700 + (int)any(random, 500);
+        r->in.width = 1100 + (int)any(random, 1000);
+        r->in.height = 700 + (int)any(random, 500);
         robot_frames(r, 2);
         return "another window";
     }
@@ -1775,7 +1788,7 @@ TEST(scene_monkey) {                                       // --scene_monkey=200
             const uint64_t new_text = text_hash();
             const SceneTab *t = ed_scene(e);
             if (new_text != text && t->change_count == count && ed_tab(e)->doc.step_now == now) wrong = "the text has changed, and there is no step for it";
-            if (t->change_count == count + 1 && ed_tab(e)->doc.step_now == ed_tab(e)->doc.step_count) {
+            if (t->change_count == count + 1 && ed_tab(e)->doc.step_now == now + 1) {          // one, and not also what somebody else wrote
                 changes++;
                 memcpy(&new_world, room(), sizeof new_world);
                 ed_scene_undo(e, false);
