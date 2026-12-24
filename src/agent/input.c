@@ -228,6 +228,7 @@ bool input_words(const char *at, const char *end, InputLine *out, char why[WHY_B
 #undef REFUSE
 
 bool input_next(InputReader *r, InputLine *out, char why[WHY_BYTES]) {
+    if (r->line == 0 && r->end - r->at >= 3 && memcmp(r->at, "\xEF\xBB\xBF", 3) == 0) r->at += 3;     // the mark that Notepad and PowerShell put before UTF-8
     while (r->at < r->end) {
         const char *start = r->at, *end = memchr(start, '\n', (size_t)(r->end - start));
         r->at = end ? end + 1 : r->end;

@@ -28,7 +28,8 @@ void print_start(bool all);                                // nothing was said a
 void print_help_only(void);                                // no mistakes will come, so their lines are free too
 void say(const char *format, ...) PRINTS(1, 2);            // one line that is good to know. After LINES_MAX of them they are only counted
 void mistake(const char *format, ...) PRINTS(1, 2);        // "ERROR ...": always printed, and the command cannot end with OK any more
-void warning(const char *format, ...) PRINTS(1, 2);        // "WARNING ..."
+void warning(const char *format, ...) PRINTS(1, 2);        // "WARNING ...", printed at the end, behind all mistakes
+void print_rest(void);                                     // the warnings that wait, and how many lines were left out. The last line does it by itself
 uint32_t mistakes(void);                                   // so far
 int  end_ok(const char *format, ...) PRINTS(1, 2);         // the last line and the exit code 0. A programmer's mistake when there was a mistake before
 int  end_fail(const char *format, ...) PRINTS(1, 2);       // and 1
@@ -168,6 +169,7 @@ typedef struct {
     uint64_t      seed, part_seed;                         // part_seed: of the segment that a recording is in
     bool          must_reach;                              // a bot that ends before `last` is a mistake
     bool          enough;                                  // whoever looks has seen what it wanted
+    char          missing[2048];                           // "model 'tree'\nimage 'leaf'\n": the scene files name them, and it was said with their line
     bool          finished;                                // the bot said end
     bool          running, quiet;                          // for qge.log: the game has started; nobody wants to read it
     InputFrame    frame;                                   // of this tick
@@ -182,6 +184,7 @@ typedef struct {
 enum { SCRATCH_BYTES = 4 * 1024 * 1024 };
 
 Walk *walk_open(const Options *o, WalkFor purpose);        // NULL: the game does not load, and it is said why
+bool  walk_fits(const Options *o);                         // false: more scenes, models or images than the engine takes, and it is said
 bool  walk_graphics(Walk *w, bool draw);                   // draw false: everything but the pictures. Before anything is stepped
 bool  walk_hands(Walk *w, const char *input, const char *bot);                         // both NULL: nobody. False: it is said why
 bool  walk_test(Walk *w, const char *name);                // the same for a file in tests/: a .play is a script, a .lua is a bot
@@ -189,6 +192,7 @@ int64_t walk_tests(const Options *o, char names[TEST_NAMES]);                   
 bool  walk_to(Walk *w, uint32_t tick);                     // go no farther than this. False when the script is over by then. NOT_GIVEN: to its end, and without one 60 ticks
 bool  walk_run(Walk *w);                                   // from the start to `last`. False: a mistake was found, and it is said
 void  walk_close(Walk *w);
+bool  is_wide(const char *file, const char *text, size_t bytes);                       // UTF-16, as PowerShell writes it when nobody says how. Then that is said as a mistake
 void  say_game_error(const char *text);                    // as a mistake, with the repair when it is known
 bool  survives_reload(Walk *w, char why[WHY_BYTES]);       // plays the `kept` ticks again, saved, reloaded and loaded now and then. The last thing one can do with a walk
 

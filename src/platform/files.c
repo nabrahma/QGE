@@ -105,6 +105,26 @@ static bool write_new_file(const char *path, const uint8_t *src, size_t bytes) {
     return CloseHandle(f) && ok;
 }
 
+// The lock lies far behind the end of the file, so everybody can read who has it.
+static void *open_lock(const char *path) {
+    wchar_t name[PATH_CAP];
+    if (!wide_path(path, name)) return NULL;
+    HANDLE f = CreateFileW(name, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    return f == INVALID_HANDLE_VALUE ? NULL : f;
+}
+static bool take_lock(void *lock, bool *taken) {           // false: that cannot be done here
+    OVERLAPPED at = {.Offset = 1u << 30};
+    *taken = LockFileEx(lock, LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &at);
+    return *taken || GetLastError() == ERROR_LOCK_VIOLATION || GetLastError() == ERROR_IO_PENDING;
+}
+static void write_lock(void *lock, const char *text) {
+    DWORD put;
+    WriteFile(lock, text, (DWORD)strlen(text), &put, NULL);
+    SetEndOfFile(lock);
+}
+static void close_lock(void *lock) { CloseHandle(lock); }
+static uint32_t process_number(void) { return GetCurrentProcessId(); }
+
 static bool replace_file(const char *from, const char *to) {
     wchar_t a[PATH_CAP], b[PATH_CAP];
     if (!wide_path(from, a) || !wide_path(to, b)) return false;
@@ -163,6 +183,7 @@ static const void *map_program(size_t *bytes) {
 #else
 #include <errno.h>
 #include <fcntl.h>
+#include <sys/file.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
@@ -209,6 +230,18 @@ static bool write_new_file(const char *path, const uint8_t *src, size_t bytes) {
     ok = ok && fsync(f) == 0;                                          // or a power cut could leave an empty file
     return close(f) == 0 && ok;
 }
+
+static void *open_lock(const char *path) { return (void *)(intptr_t)(open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0644) + 1); }
+static int lock_file(const void *lock) { return (int)(intptr_t)lock - 1; }
+static bool take_lock(void *lock, bool *taken) {           // false: that cannot be done here
+    *taken = flock(lock_file(lock), LOCK_EX | LOCK_NB) == 0;
+    return *taken || errno == EWOULDBLOCK || errno == EINTR;
+}
+static void write_lock(void *lock, const char *text) {
+    if (ftruncate(lock_file(lock), 0) == 0 && write(lock_file(lock), text, strlen(text)) < 0) return;                    // then nobody can read who it is
+}
+static void close_lock(void *lock) { close(lock_file(lock)); }
+static uint32_t process_number(void) { return (uint32_t)getpid(); }
 
 static bool replace_file(const char *from, const char *to) { return rename(from, to) == 0; }
 static void delete_file(const char *path) { unlink(path); }
@@ -400,6 +433,33 @@ int64_t plat_file_size(const char *path) {
 }
 bool plat_write_file(const char *path, const void *src, size_t bytes) {
     return write_file(path, src, bytes) || plat_fail("cannot write", path);
+}
+
+void *plat_lock(const char *path, const char *who, uint32_t wait_ms, char *holder, size_t cap) {
+    enum { STEP_MS = 20 };
+    char text[128];
+    bool taken = false;
+    holder[0] = 0;
+    void *lock = open_lock(path);
+    if (!lock) return NULL;
+    for (const uint64_t start = SDL_GetTicksNS();;) {
+        if (!take_lock(lock, &taken)) { close_lock(lock); return NULL; }
+        if (taken) break;
+        if (SDL_GetTicksNS() - start >= (uint64_t)wait_ms * 1000000) {
+            const int64_t bytes = read_file(path, (uint8_t *)holder, cap - 1);
+            holder[bytes > 0 ? bytes : 0] = 0;
+            if (!holder[0]) snprintf(holder, cap, "another program");
+            close_lock(lock);
+            return NULL;
+        }
+        SDL_Delay(STEP_MS);
+    }
+    snprintf(text, sizeof text, "%s, process %u", who, process_number());
+    write_lock(lock, text);
+    return lock;
+}
+void plat_unlock(void *lock) {
+    if (lock) close_lock(lock);
 }
 int64_t plat_list_files(const char *folder, const char *suffix, char *dst, size_t cap) {
     int64_t bytes = find_and_list(folder, suffix, dst, cap);

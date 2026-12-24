@@ -85,6 +85,20 @@ TEST(audio_pitch_changes_a_sine) {
     audio_shutdown();
 }
 
+// Between two samples there is a line, and the last one has nobody behind it. What lies there in memory is loud here, and not heard.
+TEST(audio_pitch_ends_with_the_last_sample) {
+    static int16_t quiet[100 + 8];
+    fill(quiet, 100, 0);
+    fill(quiet + 100, 8, 30000);
+    CHECK(audio_init(false) && audio_add_sound(1, quiet, 100));
+    for (int i = 0; i < 40; i++) {
+        audio_play_with(&(AudioPlay){.name = 1, .volume = 1, .pitch = 0.5f + 0.0375f * (float)i});
+        mix(300);
+        for (uint32_t k = 0; k < 300; k++) CHECK(left(k) == 0 && right(k) == 0);
+    }
+    audio_shutdown();
+}
+
 TEST(audio_vary_is_a_little_different_each_time) {
     static int16_t samples[2000];
     fill(samples, 2000, 20000);

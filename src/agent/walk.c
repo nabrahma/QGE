@@ -13,6 +13,12 @@ static Walk W;
 // ---- what the game says ----
 static void engine_says(const char *text) {                // about something that is not right
     if (W.purpose == FOR_CHECK && strncmp(text, "scenes/", 7) == 0 && strstr(text, " is an own field. Did you mean ")) return;        // check_own_fields says it with its line
+    const char *missing_end = strncmp(text, "there is no ", 12) == 0 ? strstr(text, "' in assets/") : NULL;
+    if (missing_end) {
+        char what[ASSET_NAME + 16];
+        snprintf(what, sizeof what, "%.*s", (int)(missing_end + 1 - text - 12), text + 12);
+        if (strstr(W.missing, what)) return;
+    }
     const bool model = strncmp(text, "there is no model '", 19) == 0, elsewhere = W.purpose != FOR_CHECK;
     const char *cook = elsewhere && strstr(text, "not cooked yet") ? ". `qge check` cooks" : elsewhere && strncmp(text, "nobody knows how long", 21) == 0 ? ". `qge check` looks into the models" : "";
     warning("%s%s%s", text, cook, model ? ". Without a file there are box, sphere, cylinder, cone, capsule, plane and wedge" : "");
@@ -28,6 +34,15 @@ static void on_log(const char *text) {
         if (W.running) say("tick %u: %.*s", W.tick, (int)(end - at), at);
         else say("loading: %.*s", (int)(end - at), at);
     }
+}
+
+static void say_wide(const char *file, int bytes) {
+    mistake("%.*s:1: this file is UTF-16, and QGE reads UTF-8. In PowerShell: (Get-Content \"%.*s\") | Set-Content \"%.*s\" -Encoding utf8", bytes, file, bytes, file, bytes, file);
+}
+bool is_wide(const char *file, const char *text, size_t bytes) {
+    if (bytes < 2 || (memcmp(text, "\xFF\xFE", 2) != 0 && memcmp(text, "\xFE\xFF", 2) != 0)) return false;
+    say_wide(file, (int)strlen(file));
+    return true;
 }
 
 void say_game_error(const char *text) {
@@ -50,6 +65,11 @@ void say_game_error(const char *text) {
     };
     const char *end = strchr(text, '\n'), *advice = NULL;
     if (!end) end = text + strlen(text);
+    static const char *const MARKS[] = {".lua:1: unexpected symbol near '<\\255>'", ".lua:1: unexpected symbol near '<\\254>'"};
+    for (int i = 0; i < 2; i++) {
+        const char *found = strstr(text, MARKS[i]);
+        if (found && found < end) { say_wide(text, (int)(found + 4 - text)); return; }
+    }
     for (size_t i = 0; i < sizeof REPAIRS / sizeof *REPAIRS && !advice; i++) {
         const char *found = strstr(text, REPAIRS[i].part);
         if (found && found < end) advice = REPAIRS[i].advice;    // a part that ends with \n: nothing more is known about it
@@ -92,7 +112,7 @@ static int64_t names_in(const Path *folder, const char *shown, const char *endin
 }
 
 // The engine takes as many files as it has places for, and says nothing about the others. Whoever looks for them in vain has to know.
-static bool everything_fits(const Options *o) {
+bool walk_fits(const Options *o) {
     static const struct { const char *folder, *shown, *ending; uint32_t files, bytes; } LISTS[] = {
         {"/scenes", "scenes", ".scene", SESSION_SCENES, SCRIPT_NAMES_BYTES - 1},
         {"/.qge/cooked/models", "assets/models", ".blob", MODELS_3D, 32 * 1024 - 1},    // ART_NAMES in src/desk/art.c
@@ -129,7 +149,7 @@ Walk *walk_open(const Options *o, WalkFor purpose) {
     w->seed = o->seed;
     plat_log_into(on_log);
     if (!plat_init(PLAT_NULL, "QGE", VIEW_W, VIEW_H, true)) { mistake("%s", plat_error()); plat_log_into(NULL); return NULL; }
-    if (!everything_fits(o) && purpose != FOR_CHECK) { walk_close(w); return NULL; }
+    if (purpose != FOR_CHECK && !walk_fits(o)) { walk_close(w); return NULL; }         // `check` has to cook before it counts
     w->loaded = app_open(&w->app, o->folder);
     if (!w->loaded && purpose != FOR_CHECK) {              // `check` says more about it
         say_game_error(app_error());
@@ -183,6 +203,7 @@ static char *read_input(Walk *w, const Path *file, size_t *bytes) {
     const int64_t n = text ? plat_read_file(file->text, text, (size_t)size) : -1;
     if (n < 0) { mistake("%s: this file cannot be read, or it is too large", file->text); return NULL; }
     text[n] = 0;
+    if (is_wide(w->name, text, (size_t)n)) return NULL;
     *bytes = (size_t)n;
     return text;
 }

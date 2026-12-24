@@ -8,16 +8,20 @@
 
 // ---- printing ----
 // Somebody reads all of this and pays for every word. So a command prints at most about 50 lines, and says what it left out.
-enum { LINES_MAX = 40, COMPLAINTS_MAX = 8, LINE_BYTES = 4096 };
+// Warnings wait until the end, so that no number of them can hide a mistake: at most as many as mistakes, and only where there is room.
+enum { LINES_MAX = 40, COMPLAINTS_MAX = 8, LINE_BYTES = 4096, WARNING_BYTES = 256 * 1024 };
 static struct {
-    uint32_t lines, lines_max, complaints, held_back, mistakes;
+    uint32_t lines, lines_max, complaints, held_back, mistakes, warnings;
+    char     waiting[WARNING_BYTES];                       // the warnings, line by line
+    size_t   waiting_bytes;
     bool     all;
     char    *capture;
     size_t   capture_cap, capture_used;
 } P;
 
 void print_start(bool all) {
-    P.lines = P.complaints = P.held_back = P.mistakes = 0;
+    P.lines = P.complaints = P.held_back = P.mistakes = P.warnings = 0;
+    P.waiting_bytes = 0;
     P.lines_max = LINES_MAX;
     P.all = all;
 }
@@ -36,16 +40,19 @@ static void put(const char *text, size_t bytes) {
     P.capture[P.capture_used += bytes] = 0;
 }
 
-static void put_line(const char *start, const char *format, va_list arguments) {
-    static char line[LINE_BYTES];
+static size_t make_line(char line[LINE_BYTES], const char *start, const char *format, va_list arguments) {
     size_t n = strlen(start);
     memcpy(line, start, n);
-    int more = vsnprintf(line + n, sizeof line - n - 1, format, arguments);
+    int more = vsnprintf(line + n, LINE_BYTES - n - 1, format, arguments);
     if (more < 0) more = 0;
-    n += (size_t)more < sizeof line - n - 1 ? (size_t)more : sizeof line - n - 2;
+    n += (size_t)more < LINE_BYTES - n - 1 ? (size_t)more : LINE_BYTES - n - 2;
     while (n && line[n - 1] == '\n') n--;
     line[n++] = '\n';
-    put(line, n);
+    return n;
+}
+static void put_line(const char *start, const char *format, va_list arguments) {
+    static char line[LINE_BYTES];
+    put(line, make_line(line, start, format, arguments));
 }
 
 static bool room_for(uint32_t *count, uint32_t max) {
@@ -70,21 +77,29 @@ void mistake(const char *format, ...) {
     va_end(arguments);
 }
 void warning(const char *format, ...) {
-    if (!room_for(&P.complaints, COMPLAINTS_MAX)) return;
+    if (P.waiting_bytes + LINE_BYTES > WARNING_BYTES) { P.held_back++; return; }         // more than anybody reads, also with --all
+    if (!room_for(&P.warnings, COMPLAINTS_MAX)) return;
     va_list arguments;
     va_start(arguments, format);
-    put_line("WARNING ", format, arguments);
+    P.waiting_bytes += make_line(P.waiting + P.waiting_bytes, "WARNING ", format, arguments);
     va_end(arguments);
 }
 uint32_t mistakes(void) { return P.mistakes; }
 
-static void what_is_missing(void) {
+void print_rest(void) {                        // the warnings, and how much was not said at all
     char line[64];
+    uint32_t room = P.all ? UINT32_MAX : P.lines + P.complaints < LINES_MAX + COMPLAINTS_MAX ? LINES_MAX + COMPLAINTS_MAX - P.lines - P.complaints : 0;
+    for (const char *at = P.waiting, *end = at + P.waiting_bytes, *next; at < end; at = next) {
+        next = (const char *)memchr(at, '\n', (size_t)(end - at)) + 1;
+        if (room) put(at, (size_t)(next - at)), room--;
+        else P.held_back++;
+    }
+    P.waiting_bytes = 0;
     if (P.held_back) put(line, (size_t)snprintf(line, sizeof line, "... %u more, use --all\n", P.held_back));
 }
 int end_ok(const char *format, ...) {
     assert(P.mistakes == 0 && "a command that found a mistake never says OK");
-    what_is_missing();
+    print_rest();
     va_list arguments;
     va_start(arguments, format);
     put_line("OK ", format, arguments);
@@ -92,7 +107,7 @@ int end_ok(const char *format, ...) {
     return 0;
 }
 int end_fail(const char *format, ...) {
-    what_is_missing();
+    print_rest();
     va_list arguments;
     va_start(arguments, format);
     put_line("FAIL ", format, arguments);
@@ -104,6 +119,7 @@ int wrong_use(const char *format, ...) {
     va_start(arguments, format);
     put_line("ERROR ", format, arguments);
     va_end(arguments);
+    print_rest();
     static const char END[] = "FAIL nothing was done, because the command is not right\n";
     put(END, sizeof END - 1);
     return 2;
@@ -251,11 +267,22 @@ static uint32_t numbers(const char *text, const char *between, int64_t max, int6
     }
 }
 
+// tests\\b.lua is tests/b.lua. Everything behind the command line knows only the second.
+static const char *with_slashes(const char *path) {
+    static char kept[4][AGENT_PATH];                       // the folder, --input, --bot, --out
+    static uint32_t next;
+    const size_t n = strlen(path);
+    if (!strchr(path, '\\') || n >= AGENT_PATH) return path;                            // too long is said by whoever wants to use it
+    char *to = kept[next++ % 4];
+    for (size_t i = 0; i <= n; i++) to[i] = path[i] == '\\' ? '/' : path[i];
+    return to;
+}
+
 static int read_option(Options *o, const char *name, const char *value) {              // 0 = fine
     int64_t n[4];
-    if (strcmp(name, "--input") == 0) o->input = value;
-    else if (strcmp(name, "--bot") == 0) o->bot = value;
-    else if (strcmp(name, "--out") == 0) o->out = value;
+    if (strcmp(name, "--input") == 0) o->input = with_slashes(value);
+    else if (strcmp(name, "--bot") == 0) o->bot = with_slashes(value);
+    else if (strcmp(name, "--out") == 0) o->out = with_slashes(value);
     else if (strcmp(name, "--path") == 0) o->path = value;
     else if (strcmp(name, "--template") == 0) o->template = value;
     else if (strcmp(name, "--seed") == 0) {
@@ -334,11 +361,11 @@ int agent_main(int argc, char **argv) {
 
     if (o.given_count > 1) return wrong_use("qge %s does not know what to do with %s", o.command, o.given[1]);
     if (!(COMMANDS[k].needs & HAS_NAME)) {
-        const char *given = o.given_count ? o.given[0] : "";
+        const char *given = o.given_count ? with_slashes(o.given[0]) : "";
         if (!*given && COMMANDS[k].needs & NEW_FOLDER) return wrong_use("qge new needs a name for the folder, such as `qge new my-game`");
         if (!*given) given = ".";                          // in the folder of the game nobody has to say which game
         size_t n = strlen(given);
-        while (n > 1 && (given[n - 1] == '/' || given[n - 1] == '\\')) n--;
+        while (n > 1 && given[n - 1] == '/') n--;
         if (n >= sizeof folder - 256) return wrong_use("the path of the folder is too long");
         memcpy(folder, given, n);
         folder[n] = 0;

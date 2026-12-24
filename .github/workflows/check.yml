@@ -7,6 +7,10 @@ jobs:
   linux:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    strategy:
+      fail-fast: false   # what one finds is worth knowing when the other one has failed, too
+      matrix:
+        check: [full, selftest]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/cache@v6   # the pinned Lua, SDL and msdfgen, and SDL already built
@@ -15,8 +19,7 @@ jobs:
           key: ${{ runner.os }}-${{ hashFiles('tools/check.py') }}
       - run: sudo apt-get update && sudo apt-get install -y clang-18 libclang-rt-18-dev llvm-18 gcc g++ cmake ninja-build glslc spirv-tools mesa-vulkan-drivers vulkan-validationlayers
       - run: ./check setup
-      - run: ./check full
-      - run: ./check selftest
+      - run: ./check ${{ matrix.check }}
       - run: ./check rules
 
   windows:

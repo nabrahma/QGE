@@ -3,7 +3,7 @@
 This folder is a game for QGE, an engine for two kinds of games seen from above: at a desk, like Papers, Please, and in a room, like Hades. This one is in a room. You write Lua 5.5, the program `qge` runs it. No window is needed. This page is enough to begin.
 
 ## The program
-Its full path is in `.qge/program`. In bash: `"$(cat .qge/program)" check`. In PowerShell: `& (Get-Content .qge/program) check`. Keep the quotes, for the path can have spaces. Below it is called `qge`. If that file is missing, ask where QGE is.
+Its full path is in `.qge/program`. In bash: `"$(cat .qge/program)" check`. In PowerShell: `& (Get-Content .qge/program -Encoding utf8) check`. Keep the quotes, for the path can have spaces. Below it is called `qge`. If that file is missing, ask where QGE is.
 
 ## The loop
 1. Write a small part of the game. `qge api` lists every function, `qge api spawn` shows one with an example.
@@ -40,6 +40,7 @@ The last line of every command is `OK ...` or `FAIL ...`. After FAIL, read the l
 - Every thing has a body on the ground, a circle of half a metre, unless it says `shape = "none"`. `scale` makes the body larger, too, and whatever hangs on the thing.
 - A thing that was removed is gone, and to ask it for anything but `gone` is an error. If you keep one in a field, ask `me.mark.gone` first.
 - A sound of your own is a file `assets/sounds/<name>.wav` or `.ogg`. `qge check` makes it ready for the game. `qge.play("<name>")` plays it, and `qge.music("<name>")` plays it round and round.
+- Images are drawn smooth, which makes pixel art soft. For pixel art write `images = square` into `project.qge`. It holds for all images of the game.
 
 ## Done means
 - `qge check` and `qge play` say OK, with a test for each rule and one that plays from the start to the end.
