@@ -1,6 +1,6 @@
 # 015: A new project can be an action game
 
-**Owner:** gameplay-programmer. **Module:** `templates/room`. **State:** in review since 2026-12-24. **Needs:** 005, 009 (merged).
+**Owner:** gameplay-programmer. **Module:** `templates/room`. **State:** merged on 2026-12-24. **Needs:** 005, 009 (merged).
 
 ## Goal
 Somebody chooses "room" for a new project, presses Play and has a small fight that is fun for a minute: a hero that walks, dashes and strikes, a few enemies that come around the walls and say when they will hit, a door that opens when all are gone, and an end. Every file is short enough to be read, and is the example that people and agents copy from.
