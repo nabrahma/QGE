@@ -254,8 +254,40 @@ static uint64_t look_at_scenes(Editor *e, bool give) {
     return hash;
 }
 
+// ---- which room it starts in ----
+static uint64_t room_hash(Editor *e, const char *name) {   // of the text of a scene as it is here
+    char file[ASSET_NAME + 8], path[PATH_IN];
+    if (!name[0] || !ed_join(file, sizeof file, name, ".scene", "") || !ed_join(path, sizeof path, "scenes/", file, "")) return 0;
+    const Tab *t = open_scene(e, file);
+    const int64_t bytes = t ? (int64_t)t->doc.length : ed_read(e, path);
+    return bytes < 0 ? 0 : hash_bytes(HASH_START, t ? t->doc.text : e->buffer, (size_t)bytes);
+}
+static bool scene_here(Editor *e, char name[ASSET_NAME]) {                       // the one that is open on the Scene screen
+    const Tab *t = ed_tab(e);
+    const size_t head = sizeof "scenes/" - 1, tail = sizeof ".scene" - 1;
+    if (e->screen != SCREEN_SCENE || !t || !t->scene || strlen(t->path) <= head + tail || strlen(t->path) - head - tail >= ASSET_NAME) return false;
+    ed_text(name, ASSET_NAME, "%.*s", (int)(strlen(t->path) - head - tail), t->path + head);
+    return true;
+}
+static const char *began_in(const Editor *e) {             // "" = nobody knows
+    return e->play.from[0] || !e->scene.script ? e->play.from : script_first_scene(e->scene.script);
+}
+bool ed_play_is_here(Editor *e) {
+    Play *p = &e->play;
+    char now[ASSET_NAME];
+    if (!p->on || !scene_here(e, now) || strcmp(now, began_in(e)) != 0) return false;
+    const TextDoc *d = &ed_tab(e)->doc;
+    if (p->here.version != d->version || p->here.length != d->length || strcmp(now, p->here.name) != 0) {
+        ed_copy(p->here.name, sizeof p->here.name, now);
+        p->here.version = d->version, p->here.length = (uint32_t)d->length;
+        p->here.hash = room_hash(e, now);
+    }
+    return p->here.hash == p->from_hash;
+}
+
 static void give_rooms(Editor *e) {
     e->play.scenes = look_at_scenes(e, true);
+    e->play.from_hash = room_hash(e, began_in(e));
     const int64_t bytes = ed_read(e, "clips.txt");
     session_set_clips(e->play.session, e->buffer, bytes > 0 ? (size_t)bytes : 0);
 }
@@ -274,7 +306,7 @@ static void load(Editor *e) {
     if (!n) session_set_error(p->session, why);
     if (ok && !p->has_code) {
         p->has_code = true;
-        ok = session_start(p->session, p->seed);
+        ok = session_start_in(p->session, p->seed, p->from[0] ? p->from : NULL);
     }
     if (ok && !p->started) begin(p, files, n);
     else if (ok) {
@@ -300,10 +332,13 @@ void ed_play_scenes(Editor *e) {
 }
 
 // ---- what the buttons do ----
-static void start(Editor *e) {
+static void start(Editor *e, const char *scene) {          // "" = where the game begins
     Play *p = &e->play;
+    char from[ASSET_NAME], text[ASSET_NAME + 40];
+    ed_copy(from, sizeof from, scene);                     // it may be p->from
     if (!ed_play_init(e)) return;
     ed_stop(e);
+    ed_copy(p->from, sizeof p->from, from);
     listener = e;
     p->seed = plat_random_seed();
     p->session = session_create(p->memory, session_bytes(), p->seed, on_log);
@@ -315,11 +350,21 @@ static void start(Editor *e) {
     ed_screen(e, SCREEN_GAME);
     give_rooms(e);
     load(e);
+    if (p->started && from[0] && e->scene.script && strcmp(from, script_first_scene(e->scene.script)) != 0) {
+        ed_text(text, sizeof text, "Started in %s", from);
+        ed_status(e, SAY_NOTE, text);
+    }
 }
 
 void ed_play(Editor *e) {
     Play *p = &e->play;
+    char scene[ASSET_NAME] = "";
     if (!e->has_project) return;
+    const bool here = scene_here(e, scene);
+    if (p->on && here && !ed_play_is_here(e)) {            // who builds a room wants to see this room, with what was just changed
+        ed_restart(e);
+        return;
+    }
     if (p->on && (p->broken || !p->started)) {
         if (ed_unsaved(e)) ed_save_all(e);                 // the repair may be in there
         if (p->broken || !p->started) ed_go_to_error(e, p->error);
@@ -333,13 +378,15 @@ void ed_play(Editor *e) {
         return;
     }
     ed_save_all(e);                                        // what runs is what one sees
-    start(e);
+    start(e, scene);
 }
 
-void ed_restart(Editor *e) {
+void ed_restart(Editor *e) {                               // the same room again; on the Scene screen the one that is open
+    char scene[ASSET_NAME];
     if (!e->has_project) return;
+    if (!scene_here(e, scene)) ed_copy(scene, sizeof scene, e->play.from);
     ed_save_all(e);
-    start(e);
+    start(e, scene);
 }
 
 void ed_pause(Editor *e, bool paused) {
@@ -360,7 +407,8 @@ void ed_stop(Editor *e) {
     p->session = NULL;
     p->on = p->paused = p->has_code = p->started = p->broken = p->captured = p->visible = p->over = p->room = false;
     p->tick = p->end = p->goal = p->steps = p->point_count = p->mark_count = 0;
-    p->error[0] = 0;
+    p->error[0] = p->from[0] = p->here.name[0] = 0;
+    p->looked_at = 0;
     e->row_count = 0;
     e->state_crowd = false;
     ed_no_problems(e, FROM_GAME, NULL);
@@ -443,22 +491,26 @@ static InputFrame input_now(Editor *e, const EditorInput *in) {
 
 void ed_play_frame(Editor *e, const EditorInput *in) {
     Play *p = &e->play;
-    if (!p->on || !p->started) return;
+    if (!p->on || !p->started) {
+        ed_sounds_frame(e, NULL);
+        return;
+    }
     InputFrame now = input_now(e, in);
+    bool heard = false;
     if (p->goal != p->tick) {
         catch_up(e);
         report(e, false);
     } else if (!p->broken && (!p->paused || p->steps)) {
         uint64_t elapsed = p->fresh ? 0 : (uint64_t)((double)e->seconds * (double)ED_SPEEDS[p->speed] * 1e9);
         p->fresh = false;
-        uint32_t steps = p->paused ? 1 : sim_clock_advance(&p->clock, elapsed, &p->alpha), names[16];
+        uint32_t steps = p->paused ? 1 : sim_clock_advance(&p->clock, elapsed, &p->alpha);
         if (p->paused) p->steps--, p->alpha = 1;
         input_add(&p->queue, &now);
         if (steps) cut_future(e);
         for (uint32_t i = 0; i < steps && run_tick(p, input_take(&p->queue, p->tick)); i++) p->goal = p->tick;
-        uint32_t sounds = session_take_sounds(p->session, names, 16);
-        for (uint32_t i = 0; i < sounds; i++) audio_play(names[i]);
+        heard = true;
     }
+    ed_sounds_frame(e, heard ? p->session : NULL);         // a game that stands still is silent
     report(e, true);                                       // also what on_draw did wrong in the last picture
 }
 
@@ -476,11 +528,22 @@ static void place_picture(Editor *e, Rect area) {          // the shape of the c
     ui_frame(ui_inset(p->shown, -4), UI_BACK, ROUND + 4, 4.5f);
 }
 
+static uint32_t thing_under(const Editor *e) {             // in the picture as it was drawn last, 0 = nobody
+    const Play *p = &e->play;
+    const Camera3D c = room_camera(session_world(p->session), p->alpha, (uint32_t)p->width, (uint32_t)p->height);
+    float from[3], way[3];
+    Hit3D hit;
+    camera3d_ray(&c, e->ui.x * e->scale - p->pixels_x, e->ui.y * e->scale - p->pixels_y, (float)p->width, (float)p->height, from, way);
+    return list3d_hit(&e->room.list, from, way, &hit) ? hit.id : 0;
+}
+
 static void follow_mouse(Editor *e) {
     Play *p = &e->play;
     ui_push("game", 4);
     UiMouse m = ui_mouse(ui_id("picture"), p->shown);
     ui_pop();
+    ui_note("game", p->shown);
+    if (m.pressed && p->room && (p->paused || p->broken)) p->looked_at = thing_under(e), e->state_top = true;             // a game that runs has the mouse for itself
     if (m.pressed || m.right) p->captured = true, ui_unfocus();
     p->over = m.over;
     if (!m.over && !p->captured) return;                   // outside, the hand stays where it was
@@ -575,7 +638,7 @@ static void time_panel(Editor *e, Rect r) {
     }
     ui_cut_right(&row, speeds + 10);
     const char *hint = p->broken ? "" : p->goal != p->tick ? "Going there..." :
-                       p->paused && p->tick < p->end ? "F5 plays on from here, and replaces what came after" : p->paused ? "Paused. Drag the line to go back in time" : "";
+                       p->paused && p->tick < p->end ? "F5 plays on from here, and replaces what came after" : p->paused && p->room && !p->looked_at ? "Paused. Click a thing to see its values" : p->paused ? "Paused. Drag the line to go back in time" : "";
     if (ui_width(FONT_TEXT, 12, hint) > row.w) hint = p->tick < p->end ? "F5 plays on from here" : "Paused";
     if (ui_width(FONT_TEXT, 12, hint) > row.w) hint = "";
     ui_text_font(row, FONT_TEXT, 12, hint, UI_DIM, UI_LEFT);
@@ -756,8 +819,81 @@ static uint32_t choose_rows(Editor *e) {                   // which of them are 
     return count;
 }
 
+enum { ROW = LINE };
+static void state_line(Rect line, const StateRow *row, bool arrows, bool open) {
+    Rect name = line;
+    ui_cut_left(&name, 8 + (float)row->depth * 12);
+    Rect arrow = ui_cut_left(&name, arrows ? 16 : 0);
+    if (row->children) ui_icon(arrow, open ? ICON_CHEVRON_DOWN : ICON_CHEVRON_RIGHT, 12, UI_DIM);
+    float from = fmaxf(line.w * 0.46f, name.x - line.x + ui_width(FONT_CODE, 12, row->name) + 12);
+    from = fminf(from, line.w * 0.72f);
+    ui_text_font((Rect){name.x, line.y, line.x + from - name.x - 6, ROW}, FONT_CODE, 12, row->name, UI_RGB(0xC4C3BE), UI_LEFT);
+    Rect value = {line.x + from, line.y, line.w - from - 4, ROW};
+    char many[32];
+    const char *text = row->value;
+    uint32_t color = text[0] == '"' ? UI_RGB(0x8CC98F) : text[0] == 't' || text[0] == 'f' ? UI_RGB(0xC99AE0) : UI_RGB(0x7FB4F0);
+    if (!text[0]) ed_text(many, sizeof many, row->children == 1 ? "1 entry" : "%u entries", row->children), text = many, color = UI_FAINT;
+    ui_text_font(value, FONT_CODE, 12, text, color, UI_LEFT);
+}
+
+// The thing that was clicked in the picture: its own values, and what the table of things knows and is not as usual. Before all others.
+enum { MOST_OF_ONE = 96 };
+static uint32_t rows_of_one(Editor *e, StateRow out[MOST_OF_ONE], char texts[MOST_OF_ONE][72]) {
+    const World *w = session_world(e->play.session);
+    const uint32_t id = e->play.looked_at, index = world_index(w, id);
+    uint32_t count = 0;
+    char end[16];
+    ed_text(end, sizeof end, " %u", id);
+    for (uint32_t i = 0; i < e->row_count; i++) {          // "hero 1" in the state, with all below it
+        if (e->rows[i].depth || !ed_ends_with(e->rows[i].name, end)) continue;
+        for (uint32_t k = i + 1; k < e->row_count && e->rows[k].depth && count < MOST_OF_ONE / 2; k++) out[count] = e->rows[k], out[count++].depth = (uint8_t)(e->rows[k].depth - 1);
+        break;
+    }
+    for (uint32_t p = 0; p < THING_TABLE.count && index != NO_THING && count < MOST_OF_ONE; p++) {
+        const Prop *prop = &THING_TABLE.props[p];
+        const PropValue v = world_get(w, id, p);
+        const bool place = strcmp(prop->name, "at") == 0 || strcmp(prop->name, "turn") == 0;
+        const bool words = prop->kind == PROP_TEXT || prop->kind == PROP_ASSET || prop->kind == PROP_CHOICE;
+        if (strcmp(prop->name, "id") == 0 || (words ? !v.bytes : !place && memcmp(v.n, prop->def, sizeof v.n) == 0)) continue;
+        if (words) ed_text(texts[count], sizeof texts[count], "\"%.*s\"", (int)v.bytes, v.text);                        // as a script sees it
+        else if (prop->kind == PROP_YES_NO) ed_copy(texts[count], sizeof texts[count], v.n[0] != 0 ? "true" : "false");
+        else prop_to_text(prop, &v, texts[count], sizeof texts[count]);
+        out[count] = (StateRow){.name = prop->name, .value = texts[count]};
+        count++;
+    }
+    return count;
+}
+
+static void one_thing(Editor *e, Rect *rows, const StateRow *one, uint32_t count) {
+    const World *w = session_world(e->play.session);
+    const uint32_t index = world_index(w, e->play.looked_at);
+    char name[ASSET_NAME + 16] = "It is gone", id[24];
+    const char *icon = ICON_SQUARE_DASHED;
+    uint32_t color = UI_DIM;
+    if (index != NO_THING) ed_thing_name(w, index, name, sizeof name), ed_thing_look(w, index, &icon, &color);
+    Rect box = ui_cut_top(rows, (float)(count + 1) * ROW + 10);
+    ui_cut_bottom(&box, 6);
+    box.x += 4, box.w -= 8;
+    ui_fill(box, UI_RAISED, 4);
+    ui_note("looked at", box);
+    Rect head = ui_cut_top(&box, ROW + 2);
+    ui_cut_left(&head, 6);
+    ui_icon(ui_cut_left(&head, 18), icon, 14, color);
+    if (ui_icon_button(ui_cut_right(&head, 26), ICON_X, "Only the state again", false)) e->play.looked_at = 0;
+    ed_text(id, sizeof id, "id %u", e->play.looked_at);
+    ui_text_font(ui_cut_right(&head, 48), FONT_TEXT, 12, index != NO_THING ? id : "", UI_FAINT, UI_RIGHT);
+    ui_cut_left(&head, 4);
+    ui_text_font(head, FONT_BOLD, 13, name, UI_TEXT, UI_LEFT);
+    for (uint32_t i = 0; i < count; i++) {
+        const Rect line = ui_cut_top(&box, ROW);
+        state_line(line, &one[i], false, true);
+        ui_push_number(i);
+        if (one[i].value[0]) ui_tip(ui_id("of one"), line, one[i].value);
+        ui_pop();
+    }
+}
+
 void ed_state_dock(Editor *e, Rect r) {
-    enum { ROW = LINE };
     Play *p = &e->play;
     Rect inside = ed_panel(r, "STATE");
     if (!p->started) {
@@ -774,8 +910,14 @@ void ed_state_dock(Editor *e, Rect r) {
     Rect filter = ui_cut_top(&inside, 34);
     ui_field((Rect){filter.x + 8, filter.y, filter.w - 16, 28}, "filter", e->state_filter, sizeof e->state_filter, "Show only names or values with...");
     uint32_t count = choose_rows(e);
-    if (!count) ui_text((Rect){inside.x + EDGE, inside.y, inside.w - 20, ROW}, e->row_count ? "Nothing has these letters" : "The state is empty", UI_FAINT, UI_LEFT);
-    Rect rows = ui_scroll(inside, "rows", (float)(count * ROW)), seen = ui_visible();
+    StateRow one[MOST_OF_ONE];
+    char texts[MOST_OF_ONE][72];
+    const uint32_t of_one = p->looked_at ? rows_of_one(e, one, texts) : 0;
+    const float above = p->looked_at ? (float)(of_one + 1) * ROW + 10 : 0;
+    if (!count) ui_text((Rect){inside.x + EDGE, inside.y + above, inside.w - 20, ROW}, e->row_count ? "Nothing has these letters" : "The state is empty", UI_FAINT, UI_LEFT);
+    if (e->state_top) ui_scroll_to("rows", 0, ROW), e->state_top = false;
+    Rect rows = ui_scroll(inside, "rows", above + (float)(count * ROW)), seen = ui_visible();
+    if (p->looked_at) one_thing(e, &rows, one, of_one);
     float y = rows.y;
     bool arrows = false;                                   // room for them only when there is one
     for (uint32_t i = 0; i < e->row_count; i++) arrows |= e->rows[i].children > 0;
@@ -793,19 +935,7 @@ void ed_state_dock(Editor *e, Rect r) {
         if (ago < 0.5f) ui_fill(line, ui_fade(UI_ACCENT, 0.22f * (1 - ago * 2)), 4);
         else if (m.over) ui_fill(line, ui_fade(UI_HOVER, 0.5f), 4);
         if (m.clicked && row->children) flip(e, row->path);
-        Rect name = line;
-        ui_cut_left(&name, 8 + (float)row->depth * 12);
-        Rect arrow = ui_cut_left(&name, arrows ? 16 : 0);
-        if (row->children) ui_icon(arrow, e->state_filter[0] || row_open(e, row) ? ICON_CHEVRON_DOWN : ICON_CHEVRON_RIGHT, 12, UI_DIM);
-        float from = fmaxf(line.w * 0.46f, name.x - line.x + ui_width(FONT_CODE, 12, row->name) + 12);
-        from = fminf(from, line.w * 0.72f);
-        ui_text_font((Rect){name.x, line.y, line.x + from - name.x - 6, ROW}, FONT_CODE, 12, row->name, UI_RGB(0xC4C3BE), UI_LEFT);
-        Rect value = {line.x + from, line.y, line.w - from - 4, ROW};
-        char many[32];
-        const char *text = row->value;
-        uint32_t color = text[0] == '"' ? UI_RGB(0x8CC98F) : text[0] == 't' || text[0] == 'f' ? UI_RGB(0xC99AE0) : UI_RGB(0x7FB4F0);
-        if (!text[0]) ed_text(many, sizeof many, row->children == 1 ? "1 entry" : "%u entries", row->children), text = many, color = UI_FAINT;
-        ui_text_font(value, FONT_CODE, 12, text, color, UI_LEFT);
+        state_line(line, row, arrows, e->state_filter[0] || row_open(e, row));
         if (m.over && row->value[0]) ui_tip(row->path, line, row->value);
     }
     ui_scroll_end();
