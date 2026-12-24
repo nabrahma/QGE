@@ -342,17 +342,18 @@ void ed_project_moved(Editor *e, const char *folder) {     // the person says wh
 
 // ---- mistakes ----
 bool ed_read_error(const char *error, char path[PATH_IN], uint32_t *line, char text[MESSAGE_BYTES]) {
-    const char *end = strchr(error, '\n'), *dot = strstr(error, ".lua:");
+    const char *end = strchr(error, '\n'), *lua = strstr(error, ".lua:"), *scene = strstr(error, ".scene:"), *dot = scene && (!lua || scene < lua) ? scene : lua;
+    const size_t ending = dot == lua ? 4 : 6;
     char first[MESSAGE_BYTES];
     *line = 0;
-    if (!dot || (end && dot > end) || (size_t)(dot - error) + 5 > PATH_IN) return false;
-    memcpy(path, error, (size_t)(dot - error) + 4);
-    path[dot - error + 4] = 0;
-    const char *at = dot + 5;
+    if (!dot || (end && dot > end) || (size_t)(dot - error) + ending + 1 > PATH_IN) return false;
+    memcpy(path, error, (size_t)(dot - error) + ending);
+    path[(size_t)(dot - error) + ending] = 0;
+    const char *at = dot + ending + 1;
     uint32_t number = 0;
     for (; *at >= '0' && *at <= '9' && number < 1000000; at++) number = number * 10 + (uint32_t)(*at - '0');
-    if (at > dot + 5 && *at == ':') *line = number, at++;
-    else at = dot + 5;
+    if (at > dot + ending + 1 && *at == ':') *line = number, at++;
+    else at = dot + ending + 1;
     while (*at == ' ') at++;
     ed_copy(first, sizeof first, at);
     first[strcspn(first, "\n")] = 0;

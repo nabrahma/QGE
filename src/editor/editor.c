@@ -871,7 +871,11 @@ bool editor_frame(Editor *e, const EditorInput *in) {
     ui_end();
     draw_list_finish(&e->list);
     ed_play_frame(e, in);
-    if (e->play.visible) gpu_resize(e->view, (uint32_t)e->play.width, (uint32_t)e->play.height);
+    ed_room_frame(e);
+    Play *p = &e->play;
+    p->room = p->visible && session_has_room(p->session);
+    if (p->visible) gpu_resize(e->view, (uint32_t)p->width, (uint32_t)p->height);
+    if (p->room) ed_room_size(e, p->width, p->height);
     if (ui_busy()) e->awake = e->awake ? e->awake : 1;
     return !e->quit;
 }
@@ -882,6 +886,7 @@ float editor_rest(const Editor *e) {
     float rest = ui_rest();
     if (e->has_project) rest = fminf(rest, e->look_in);
     if (e->status_for > 0) rest = fminf(rest, e->status_for < 0.6f ? 0 : e->status_for - 0.5f);
+    if (e->room.clips_in > 0) rest = fminf(rest, e->room.clips_in);
     if (e->folder_for) rest = fminf(rest, 0.1f);           // the answer comes from another thread, without an event
     for (int i = 0; i < e->tab_count; i++) {
         if (e->tabs[i].check_in > 0) rest = fminf(rest, e->tabs[i].check_in);
@@ -898,9 +903,14 @@ void editor_draw(Editor *e, GpuTexture target, int width, int height) {
         session_draw(p->session, p->alpha, p->view, p->width, p->height, p->cursor_x, p->cursor_y, &e->desk, &e->lens);
         count = e->lens.inst_count ? 3 : 2;
     }
+    if (p->room) {                                         // under what the game draws, as in desk/app.c
+        session_draw_room(p->session, p->alpha, &e->room.list, e->room.art, (uint32_t)p->width, (uint32_t)p->height);
+        draw3d_upload(&(View3D){.list = &e->room.list, .target = e->view, .w = (uint32_t)p->width, .h = (uint32_t)p->height, .scale = e->room.scale}, 1);
+    }
     draw2d_upload(lists, count);
+    if (p->room) draw3d_draw(0);
     if (p->visible) {
-        gpu_pass_begin(&(GpuPass){.color = e->view, .clear = {0, 0, 0, 1}});
+        gpu_pass_begin(&(GpuPass){.color = e->view, .clear = {0, 0, 0, 1}, .keep = p->room});
         for (uint32_t i = 1; i < count; i++) draw2d_draw(i, (uint32_t)p->width, (uint32_t)p->height);
         gpu_pass_end();
     }
@@ -997,13 +1007,13 @@ static bool open_all(Editor *e, GpuBackend backend, void *window) {
     if (!draw2d_init(MAX_INSTS + 2 * GAME_INSTS, MAX_XFORMS + 2 * GAME_XFORMS, MAX_CLIPS + 2 * GAME_CLIPS, &sources) || !draw2d_picture_init())
         return ed_fail("the graphics do not start", gpu_error());
     e->view = gpu_texture(1280, 720, 1, GPU_RGBA8, true, "game");
-    if (!e->view.id) return ed_fail("the graphics do not start", gpu_error());
+    if (!e->view.id || !ed_room_init(e)) return ed_fail("the graphics do not start", *gpu_error() ? gpu_error() : draw3d_error());
     bool ok = draw_list_init(&e->list, p, MAX_INSTS, MAX_XFORMS, MAX_CLIPS) && draw_list_init(&e->desk, p, GAME_INSTS, GAME_XFORMS, GAME_CLIPS) &&
               draw_list_init(&e->lens, p, GAME_INSTS, GAME_XFORMS, GAME_CLIPS);
     e->entries = PUSH_ARRAY(p, Entry, MAX_ENTRIES);
     e->all = PUSH_ARRAY(p, Entry, MAX_ENTRIES);
     e->buffer = arena_push_zero(p, FILE_BUFFER, 64);
-    e->out = arena_push_zero(p, 2 * TAB_CAP + 16, 64);
+    e->out = arena_push_zero(p, OUT_BYTES, 64);
     e->listing = arena_push_zero(p, LISTING, 64);
     e->messages = PUSH_ARRAY(p, Message, MAX_MESSAGES);
     e->problems = PUSH_ARRAY(p, Problem, MAX_PROBLEMS);
@@ -1019,7 +1029,7 @@ static bool open_all(Editor *e, GpuBackend backend, void *window) {
 }
 
 Editor *editor_open(GpuBackend backend, void *window, const char *settings_folder) {
-    const size_t room = FONT_ROOM + TEXT_ARENA_BYTES_FONTS + (size_t)(MAX_INSTS + 2 * GAME_INSTS) * 150 + (size_t)(MAX_TABS + 1) * (TAB_CAP * 11 + 256 * 1024) + SCRIPT_MEMORY + (16u << 20);
+    const size_t room = FONT_ROOM + TEXT_ARENA_BYTES_FONTS + (size_t)(MAX_INSTS + 2 * GAME_INSTS) * 150 + (size_t)(MAX_TABS + 1) * (TAB_CAP * 11 + 256 * 1024) + SCRIPT_MEMORY + OUT_BYTES + (16u << 20);
     Editor *e = plat_allocate(sizeof(Editor) + room);
     if (!e) {
         ed_fail("not enough memory", plat_error());
@@ -1043,6 +1053,7 @@ void editor_close(Editor *e) {
     if (e->has_project) ed_close_project(e);
     if (e->checker) ed_save_settings(e);                   // only when everything was opened
     ed_play_close(e);
+    if (e->room.block) ed_room_close(e);
     gpu_shutdown();
     if (e->checker) script_destroy(e->checker);
     plat_free(e);

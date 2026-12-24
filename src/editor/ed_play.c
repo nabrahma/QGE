@@ -24,13 +24,13 @@ void ed_time_text(uint32_t tick, char *out, size_t cap) {
 bool ed_play_init(Editor *e) {
     Play *p = &e->play;
     if (p->memory) return true;
-    const size_t bytes = session_bytes() + PLAY_TICKS * sizeof *p->inputs + PLAY_POINTS * sizeof *p->points + PLAY_SAVE_BYTES + PLAY_POINT_BYTES + PLAY_CODE_BYTES + 1024;
+    const size_t bytes = session_bytes() + PLAY_TICKS * sizeof *p->inputs + PLAY_POINTS * sizeof *p->points + SESSION_SAVE_BYTES + PLAY_POINT_BYTES + PLAY_CODE_BYTES + 1024;
     p->memory = plat_allocate(bytes);
     if (!p->memory) return false;
     Arena a = arena_make((uint8_t *)p->memory + session_bytes(), bytes - session_bytes());
     p->inputs = arena_push(&a, PLAY_TICKS * sizeof *p->inputs, 64);
     p->points = arena_push(&a, PLAY_POINTS * sizeof *p->points, 64);
-    p->save = arena_push(&a, PLAY_SAVE_BYTES, 64);
+    p->save = arena_push(&a, SESSION_SAVE_BYTES, 64);
     p->bytes = arena_push(&a, PLAY_POINT_BYTES, 64);
     p->codes = arena_push(&a, PLAY_CODE_BYTES, 64);
     return p->inputs && p->points && p->save && p->bytes && p->codes;
@@ -59,7 +59,7 @@ static void forget_after(Play *p, uint32_t tick) {         // states only; the i
 static void add_point(Play *p) {
     const Point *last = p->point_count ? point(p, p->point_count - 1) : NULL;
     if (last && last->tick >= p->tick) return;             // it is known
-    uint32_t bytes = (uint32_t)p->rules.save(p->session, p->save, PLAY_SAVE_BYTES), end = last ? last->offset + last->bytes : 0, at = end;
+    uint32_t bytes = (uint32_t)p->rules.save(p->session, p->save, SESSION_SAVE_BYTES), end = last ? last->offset + last->bytes : 0, at = end;
     if (!bytes) return;
     bool around = at + bytes > PLAY_POINT_BYTES;
     if (around) at = 0;
@@ -222,6 +222,44 @@ static void report(Editor *e, bool jump) {
     if (jump && !writing && (p->broken || !p->started)) ed_go_to_error(e, p->error);
 }
 
+// ---- the rooms ----
+// Scenes and clips.txt go to the game when it starts, and stay as they were: time that has gone by could not be played again
+// if they changed. A scene that is open here counts as it is here.
+static const Tab *open_scene(const Editor *e, const char *name) {
+    for (int i = 0; i < e->tab_count; i++)
+        if (strncmp(e->tabs[i].path, "scenes/", 7) == 0 && strcmp(e->tabs[i].path + 7, name) == 0) return &e->tabs[i];
+    return NULL;
+}
+
+// Goes over all of them. give: to the session. Returns a number for their names and texts.
+static uint64_t look_at_scenes(Editor *e, bool give) {
+    char folder[ED_PATH], path[PATH_IN];
+    uint64_t hash = HASH_START;
+    ed_full_path(e, "scenes", folder);
+    if (!folder[0] || plat_list_files(folder, ".scene", e->listing, LISTING) < 0) e->listing[0] = 0;       // a desk game has none
+    for (char *at = e->listing, *end; (end = strchr(at, '\n')) != NULL; at = end + 1) {
+        *end = 0;
+        const Tab *t = open_scene(e, at);
+        int64_t bytes = t ? (int64_t)t->doc.length : ed_join(path, sizeof path, "scenes/", at, "") ? ed_read(e, path) : -1;
+        const char *text = t ? t->doc.text : e->buffer;
+        hash = hash_bytes(hash, at, (size_t)(end - at) + 1);
+        if (bytes < 0) {
+            if (give) ed_say(e, SAY_BAD, "scenes/%s cannot be read now, so the game does not have it", at);
+            continue;
+        }
+        hash = hash_bytes(hash, text, (size_t)bytes);
+        if (give && !session_set_scene(e->play.session, at, text, (size_t)bytes))
+            ed_say(e, SAY_BAD, "scenes/%s was left out: a game has at most 64 scenes with 2 MB together, and names of 63 letters", at);
+    }
+    return hash;
+}
+
+static void give_rooms(Editor *e) {
+    e->play.scenes = look_at_scenes(e, true);
+    const int64_t bytes = ed_read(e, "clips.txt");
+    session_set_clips(e->play.session, e->buffer, bytes > 0 ? (size_t)bytes : 0);
+}
+
 static void load(Editor *e) {
     Play *p = &e->play;
     ScriptFile files[SCRIPT_MAX_FILES];
@@ -253,6 +291,14 @@ void ed_play_scripts(Editor *e) {
     if (e->play.on) load(e);
 }
 
+void ed_play_scenes(Editor *e) {
+    Play *p = &e->play;
+    if (!p->on || p->started || look_at_scenes(e, false) == p->scenes) return;
+    give_rooms(e);
+    p->loaded = 0;                                         // the scripts are the same, and shall be tried again
+    load(e);
+}
+
 // ---- what the buttons do ----
 static void start(Editor *e) {
     Play *p = &e->play;
@@ -267,6 +313,7 @@ static void start(Editor *e) {
     p->loaded = 0;
     p->cursor_x = CANVAS_W / 2 * 16, p->cursor_y = CANVAS_H / 2 * 16;       // until the mouse comes to the picture
     ed_screen(e, SCREEN_GAME);
+    give_rooms(e);
     load(e);
 }
 
@@ -311,10 +358,11 @@ void ed_stop(Editor *e) {
     Play *p = &e->play;
     if (p->session) session_destroy(p->session);
     p->session = NULL;
-    p->on = p->paused = p->has_code = p->started = p->broken = p->captured = p->visible = p->over = false;
+    p->on = p->paused = p->has_code = p->started = p->broken = p->captured = p->visible = p->over = p->room = false;
     p->tick = p->end = p->goal = p->steps = p->point_count = p->mark_count = 0;
     p->error[0] = 0;
     e->row_count = 0;
+    e->state_crowd = false;
     ed_no_problems(e, FROM_GAME, NULL);
 }
 
@@ -385,7 +433,10 @@ static InputFrame input_now(Editor *e, const EditorInput *in) {
     InputFrame out = {.cursor_x = p->cursor_x, .cursor_y = p->cursor_y};
     bool mine = p->visible && e->screen == SCREEN_GAME && !e->ask && !e->palette;
     if (mine) out.buttons = input_buttons(p->captured ? f->buttons & 0xFF : 0, p->over ? input_wheel(f) : 0);
-    if (mine && !ui_wants_keys()) out.keys = f->keys;
+    if (mine && !ui_wants_keys()) {                        // a letter that is typed into a field walks nowhere
+        out.keys = f->keys;
+        out.move_x = f->move_x, out.move_y = f->move_y, out.aim_x = f->aim_x, out.aim_y = f->aim_y;
+    }
     if (!(f->buttons & 0xFF)) p->captured = false;
     return out;
 }
@@ -642,6 +693,7 @@ static float changed_ago(const Editor *e, const StateRow *row) {
 static void read_state(Editor *e) {
     uint32_t parents[256] = {0}, hashes[256] = {1};
     size_t bytes = session_describe(e->play.session, e->state_text, STATE_TEXT);
+    uint32_t open = 0;
     e->row_count = 0;
     e->state_text[bytes < STATE_TEXT ? bytes : STATE_TEXT - 1] = 0;
     for (char *at = e->state_text, *end; (end = strchr(at, '\n')) != NULL && e->row_count < STATE_ROWS; at = end + 1) {
@@ -660,6 +712,7 @@ static void read_state(Editor *e) {
         hashes[depth] = row->path;
         parents[depth] = e->row_count++;
         if (depth) e->rows[parents[depth - 1]].children++;
+        if (depth == 1 && row == &e->rows[parents[0] + 1] && ++open > 12) e->state_crowd = true;       // until it stops: nothing closes because one more came
         note_change(e, row);
     }
 }
@@ -669,7 +722,7 @@ static bool flipped(const Editor *e, uint32_t path) {
         if (e->state_flipped[i] == path) return true;
     return false;
 }
-static bool row_open(const Editor *e, const StateRow *row) { return (row->depth < 1 && row->children <= 40) != flipped(e, row->path); }
+static bool row_open(const Editor *e, const StateRow *row) { return (row->depth < 1 && row->children <= 40 && !e->state_crowd) != flipped(e, row->path); }
 static void flip(Editor *e, uint32_t path) {
     for (uint32_t i = 0; i < e->state_flipped_count; i++) {
         if (e->state_flipped[i] != path) continue;

@@ -178,6 +178,7 @@ void ed_files_frame(Editor *e) {
     ed_files_changed(e);
     if (!look_at_scripts(e, &seen)) e->look_in = 0.1f;     // again in a moment
     else if (seen != e->scripts_seen) ed_scripts_changed(e);
+    ed_play_scenes(e);
 }
 
 // ---- the dock ----
@@ -499,6 +500,7 @@ bool ed_open_project(Editor *e, const char *folder) {
 
     e->history_used = INT64_MAX / 2;
     ed_look_at_folder(e);
+    ed_room_open_art(e);
     ed_remember_project(e);
     char title[NAME_BYTES + 8];
     ed_text(title, sizeof title, "%s - QGE", e->name);
@@ -517,6 +519,7 @@ void ed_close_project(Editor *e) {                         // whoever calls this
     ed_keep_tabs(e);
     ed_stop(e);
     ed_close_tabs(e);
+    ed_room_close_art(e);
     ed_no_problems(e, FROM_CHECK, NULL);
     e->has_project = false;
     e->entry_count = e->all_count = e->open_folder_count = 0;

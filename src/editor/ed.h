@@ -15,6 +15,7 @@ enum {
     MAX_MESSAGES = 300, MESSAGE_BYTES = 300, MAX_PROBLEMS = 64, MAX_WORDS = 512, WORD_TEXT = 96 * 1024, MAX_MARKS = 16,
     FILE_BUFFER = 2 << 20, LISTING = 128 * 1024, MAX_RECENT = 12, STATE_TEXT = 256 * 1024, STATE_ROWS = 16 * 1024, SCRIPT_BYTES_MAX = 64 * 1024,
 };
+enum { OUT_BYTES = FILE_BUFFER + 2 * CLIPS_BYTES + 16 };                                 // see ed_as_file: an old file, and a new text whose every byte is a line break
 enum { GAP = 8, ROUND = 8, HEAD = 32, LINE = 24, EDGE = 12 };                          // between panels, their corners, their titles; a line of a list; where text starts in a panel
 
 typedef enum { SCREEN_SCENE, SCREEN_PAPER, SCREEN_CODE, SCREEN_GAME, SCREEN_COUNT } Screen;
@@ -51,8 +52,7 @@ typedef struct { char path[PATH_IN]; uint32_t line; ProblemFrom from; char text[
 // ---- the running game ----
 enum {
     PLAY_TICKS = 60 * 60 * 20, PLAY_POINTS = 4096, PLAY_POINT_EVERY = 30, PLAY_MARKS = 64,
-    PLAY_SAVE_BYTES = SCRIPT_STATE_CAP + 64 * 1024,        // the largest state there can be
-    PLAY_POINT_BYTES = 80 << 20,                           // so even of those, two minutes fit
+    PLAY_POINT_BYTES = 80 << 20,                           // two minutes of the largest state a desk game can have, and of a room with a thousand things
     PLAY_EPOCHS = 64, PLAY_CODE_BYTES = 8 << 20,
 };
 typedef struct { uint32_t tick, offset, bytes; } Point;    // the state after so many ticks
@@ -90,9 +90,21 @@ typedef struct {
     float       pixels_x, pixels_y;                        // and its corner in pixels
     int         width, height;                             // of the picture in pixels
     uint64_t    loaded;                                    // hash of the scripts it runs
+    uint64_t    scenes;                                    // and of its scenes: as they were when it started
+    bool        room;                                      // the picture has a room in it
     uint32_t    steps;                                     // asked for with the step button
     char        error[MESSAGE_BYTES];                      // the first line of the last one, "" = none
 } Play;
+// ---- what draws rooms: for the running game and for the Scene screen, one of them at a time ----
+typedef struct {
+    void       *block, *art_block;                         // of draw3d and the list; of the project's models and images
+    List3D      list;
+    RoomArt    *art;                                       // NULL: no project, or no memory for it
+    uint32_t    side_w, side_h;                            // how large draw3d's textures are
+    float       scale;                                     // of the picture that is drawn in this frame
+    float       clips_in;                                  // seconds until clips.txt is looked at, 0 = nothing to do
+} Room;
+
 extern const float ED_SPEEDS[];
 enum { SPEED_COUNT = 5, SPEED_NORMAL = 2 };
 
@@ -181,6 +193,7 @@ struct Editor {
     float       status_for;
 
     Play        play;
+    Room        room;
     char       *state_text;
     StateRow   *rows;
     uint32_t    row_count;
@@ -189,6 +202,7 @@ struct Editor {
     uint32_t    state_tick;
     char        state_filter[64];
     uint32_t    state_flipped[MAX_FOLDERS], state_flipped_count;   // opened or closed by hand
+    bool        state_crowd;                               // so many things with values that all of them begin closed
 
     // dialogs
     enum { ASK_NOTHING, ASK_NEW, ASK_UNSAVED, ASK_RENAME, ASK_CREATE, ASK_DELETE, ASK_HISTORY, ASK_KEYS } ask;
@@ -316,8 +330,17 @@ void  ed_go_to_tick(Editor *e, uint32_t tick);             // at once when it is
 uint32_t ed_first_tick(const Play *p);                     // the oldest one that can be reached
 void  ed_play_frame(Editor *e, const EditorInput *in);
 void  ed_play_scripts(Editor *e);                          // they changed: give them to the running game
+void  ed_play_scenes(Editor *e);                           // now and then: a game that could not start tries again when one of them changed
 void  ed_game_screen(Editor *e, Rect r);
 void  ed_game_preview(Editor *e, Rect r);                  // small, beside the code
 void  ed_state_dock(Editor *e, Rect r);
 void  ed_time_text(uint32_t tick, char *out, size_t cap);  // "1:02.5"
+
+// ---- ed_room.c ----
+bool  ed_room_init(Editor *e);                             // with the window: its pipelines cannot be made later
+void  ed_room_close(Editor *e);
+void  ed_room_open_art(Editor *e);                         // of the project that was just opened
+void  ed_room_close_art(Editor *e);
+void  ed_room_frame(Editor *e);                            // new models and images, and clips.txt
+void  ed_room_size(Editor *e, int width, int height);      // between frames: a picture of this size will be drawn
 #endif
