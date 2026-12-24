@@ -1,7 +1,7 @@
 // Private to src/desk: what session.c and view.c share.
 #ifndef QGE_DESK_SESSION_H
 #define QGE_DESK_SESSION_H
-#include "desk/desk.h"
+#include "desk/room.h"
 
 enum { SOUND_QUEUE = 16, DRAW_COMMANDS = 128, DRAW_TEXT_BYTES = 8192, SESSION_ERROR_BYTES = 512 };
 
@@ -49,5 +49,7 @@ struct Session {
     struct { char name[ASSET_NAME]; uint32_t at, bytes; } scenes[SESSION_SCENES];     // texts in scene_text, one behind the other
     uint32_t    scene_count, scene_bytes;
     char        scene_text[SESSION_SCENE_BYTES];
+    ClipTable   clips;
+    Sparks      sparks;                 // for the picture only: neither saved nor hashed, and no script can ask for them
 };
 #endif

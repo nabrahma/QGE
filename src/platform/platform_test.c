@@ -425,6 +425,10 @@ TEST(platform_stick_has_a_middle_and_an_end) {
 TEST(platform_gamepad) {
     SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");   // the window of a test is hidden
     CHECK(start_sdl(1920, 1080));
+    plat_poll();                                                // gamepads are looked for after the first picture
+    CHECK(!SDL_WasInit(SDL_INIT_GAMEPAD));
+    plat_poll();
+    CHECK(SDL_WasInit(SDL_INIT_GAMEPAD));
     SDL_VirtualJoystickDesc desc;
     SDL_INIT_INTERFACE(&desc);
     desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;

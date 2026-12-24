@@ -29,6 +29,7 @@ static struct {
     float       x, y;                                         // the mouse, in pixels
     int         wheel;                                        // steps not reported yet
     Pad         pads[MAX_PADS];
+    int         polls;                                        // counted up to the second
     int         pad;                                          // the one that was used last, -1 when it was the mouse or the keyboard
     float       pad_x, pad_y;                                 // where the mouse was then
     bool        away;                                         // another window has the keyboard
@@ -94,7 +95,6 @@ bool plat_init(PlatBackend backend, const char *title, int width, int height, bo
         }
         measure();
         plat.pad = -1;
-        SDL_InitSubSystem(SDL_INIT_GAMEPAD);                  // without it there are no pads, and that is all
         plat.x = (float)plat.width / 2;                       // until the mouse moves for the first time
         plat.y = (float)plat.height / 2;
     }
@@ -225,6 +225,8 @@ static PlatInput poll_window(void) {
     bool pressed = false;
     float press_x = 0, press_y = 0;
     SDL_Event e;
+    // Looking for gamepads takes 0.1 s, so the first picture comes before it. Without this there are no pads, and that is all.
+    if (plat.polls < 2 && ++plat.polls == 2) SDL_InitSubSystem(SDL_INIT_GAMEPAD);
     events_clear();
     while (SDL_PollEvent(&e)) {
         events_add(&e, plat.density);

@@ -15,7 +15,7 @@ typedef enum { SCRIPTS_IDLE, SCRIPTS_LISTING, SCRIPTS_READING } ScriptsState;
 typedef enum { WANT_NOTHING, WANT_SAVE, WANT_LOAD } Wanted;
 typedef struct {
     Memory       memory;
-    void        *block;                                    // the one allocation of the whole program
+    void        *block;                                    // the one allocation of the whole program, but for room_block
     Session     *session;
     SimRules     rules;
     DrawList     desk, lens;
@@ -51,6 +51,19 @@ typedef struct {
     int32_t      save_request, load_request;               // -1 = none
     Wanted       wanted;                                   // F5 or F9, until the last one is finished
     uint64_t     notice_ns;                                // when the line at the bottom came up
+
+    // The room, only when the game had one at the start.
+    void        *room_block;                               // memory of draw3d, of the list and of the art
+    List3D      *room;                                     // NULL = there is none
+    RoomArt     *art;
+    uint32_t     room_w, room_h;                           // the largest picture that draw3d was asked to have room for
+    bool         said_no_room;
+
+    Watcher     *clips_watcher;                            // of clips.txt
+    char        *clips, *new_clips;                        // CLIPS_BYTES each: as it is, and as it is being written
+    size_t       clips_bytes;
+    int32_t      clips_request;                            // -1 = none
+    bool         writes_clips, clips_dirty;                // set by whoever plays in a window, before app_open_graphics: clips.txt follows the models
 
     struct { Handle blob; uint32_t name; } sounds[MAX_SOUNDS];
     uint32_t     sound_count;

@@ -74,7 +74,9 @@ typedef struct {                                    // struct Item in shaders/wo
     float    tint[4];                               // linear, A = how solid
     float    flash[4];
     float    part[4];                               // sprites
-    uint32_t joints, flags, pad[2];                 // joints: index of the first skin matrix + 1, 0 = none
+    uint32_t joints, flags;                         // joints: index of the first skin matrix + 1, 0 = none
+    float    glow;
+    uint32_t pad;
 } GpuItem;
 _Static_assert(sizeof(GpuItem) == 112, "GpuItem");
 struct Item3D {

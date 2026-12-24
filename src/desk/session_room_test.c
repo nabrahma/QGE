@@ -1,6 +1,7 @@
 // A session with a room: the game in tests/room, played by a robot. World and script are stepped, undone, saved and hashed together.
 #include "base/test.h"
-#include "desk/desk.h"
+#include "desk/robot.h"
+#include "desk/session.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -53,39 +54,6 @@ static Session *open_room(uint64_t seed) {
     return s;
 }
 static bool one_script(Session *s, const char *code) { return session_load_scripts(s, &(ScriptFile){"main.lua", code, strlen(code)}, 1); }
-
-// ---- the robot: runs about, strikes, dashes and shoots. Every few seconds it changes between mouse and gamepad ----
-typedef struct { Pcg32 r; InputFrame in; uint32_t steps_left; } Robot;
-static Robot new_robot(uint64_t seed) {
-    Robot b = {.in = {.cursor_x = 15360, .cursor_y = 8640}};
-    pcg32_seed(&b.r, seed, 1);
-    return b;
-}
-static InputFrame robot(Robot *b, uint32_t tick) {
-    static const int8_t WAYS[9][2] = {{0, 0}, {127, 0}, {-127, 0}, {0, 127}, {0, -127}, {90, 90}, {-90, 90}, {90, -90}, {-90, -90}};
-    InputFrame *in = &b->in;
-    in->tick = tick;
-    if (b->steps_left-- == 0) {
-        b->steps_left = 5 + pcg32_below(&b->r, 40);
-        const uint32_t way = pcg32_below(&b->r, 9), device = pcg32_below(&b->r, 8);
-        in->move_x = WAYS[way][0];
-        in->move_y = WAYS[way][1];
-        if (device == 0) in->keys ^= KEY_PAD;
-        const uint32_t x = pcg32_below(&b->r, 200), y = pcg32_below(&b->r, 200), far_x = pcg32_below(&b->r, 12000), far_y = pcg32_below(&b->r, 9000);
-        in->aim_x = (int8_t)(in->keys & KEY_PAD ? (int)x - 100 : 0);
-        in->aim_y = (int8_t)(in->keys & KEY_PAD ? (int)y - 100 : 0);
-        in->cursor_x = (int16_t)(15360 - 6000 + (int)far_x);
-        in->cursor_y = (int16_t)(8640 - 4500 + (int)far_y);
-    }
-    const bool pad = in->keys & KEY_PAD;
-    const uint32_t attack = pcg32_below(&b->r, 12), special = pcg32_below(&b->r, 60), dash = pcg32_below(&b->r, 50), other = pcg32_below(&b->r, 90);
-    if (attack == 0 && pad) in->keys ^= KEY_ATTACK;
-    if (attack == 0 && !pad) in->buttons ^= BUTTON_LEFT;
-    if (special == 0) in->buttons ^= BUTTON_RIGHT;
-    if (dash == 0) in->keys ^= KEY_LENS;
-    if (other == 0) in->keys ^= KEY_USE;
-    return *in;
-}
 
 // One session goes straight on. The other is saved and loaded, gets its scripts again, and loses its memory of ways, at random ticks.
 TEST(session_room_interrupted_plays_the_same) {
@@ -141,6 +109,115 @@ TEST(session_room_interrupted_plays_the_same) {
     free_session(spare);
 }
 
+// The file sits next to this program, so test runs from two build folders cannot meet.
+static bool program_path(char *path, size_t cap, const char *extension) {
+    char program[1024] = {0};
+#ifdef _WIN32
+    char *found = NULL;
+    if (_get_pgmptr(&found) == 0 && found) snprintf(program, sizeof program, "%s", found);
+#else
+    FILE *f = fopen("/proc/self/cmdline", "rb");
+    if (f && fread(program, 1, sizeof program - 1, f) == 0) program[0] = 0;
+    if (f) fclose(f);
+#endif
+    const int n = snprintf(path, cap, "%s%s", program, extension);
+    return program[0] && n > 0 && (size_t)n < cap;
+}
+
+enum { REPLAY_CAP = 8 * 1024 * 1024 };
+
+// Started by the next test with --child=1. On its own it has nothing to do.
+TEST(session_room_child_process) {
+    if (!test_option("child", 0)) return;
+    char path[1100];
+    CHECK(program_path(path, sizeof path, ".room"));
+    FILE *f = fopen(path, "rb");
+    uint8_t *file = malloc(REPLAY_CAP);
+    const size_t bytes = f ? fread(file, 1, REPLAY_CAP, f) : 0;
+    if (f) fclose(f);
+    Session *s = open_room(1);
+    const SimRules rules = session_rules(s);
+    const ReplayResult r = replay_verify(file, bytes, &rules);
+    if (!r.ok) printf("  %s\n", r.message);
+    CHECK(r.ok && r.ticks > 0);
+    free_session(s);
+    free(file);
+}
+
+// --room_ticks=36000 --write=1 leaves ten minutes in build/room.replay, for `qge replay tests/room build/room.replay`.
+TEST(session_room_replays_in_a_new_process) {
+    const uint32_t ticks = (uint32_t)test_option("room_ticks", 1500);
+    Session *s = open_room(21);
+    const SimRules rules = session_rules(s);
+    uint8_t *file = malloc(REPLAY_CAP);
+    ReplayWriter w;
+    replay_begin(&w, file, REPLAY_CAP);
+    CHECK(replay_segment(&w, &rules, 21));
+    Robot play = new_robot(21);
+    for (uint32_t t = 0; t < ticks; t++) {
+        const InputFrame in = robot(&play, t);
+        CHECK(rules.step(s, &in) && replay_tick(&w, &rules, &in));
+    }
+    const size_t bytes = replay_end(&w, &rules);
+    char path[1100], program[1100], command[2300];
+    CHECK(bytes > 0 && program_path(path, sizeof path, ".room") && program_path(program, sizeof program, ""));
+    if (test_option("write", 0)) snprintf(path, sizeof path, "build/room.replay");
+    FILE *f = fopen(path, "wb");
+    CHECK(f && fwrite(file, 1, bytes, f) == bytes);
+    if (f) fclose(f);
+    if (!test_option("write", 0)) {
+#ifdef _WIN32
+        snprintf(command, sizeof command, "\"\"%s\" --filter=session_room_child_process --child=1\"", program);   // cmd strips the outer quotes
+#else
+        snprintf(command, sizeof command, "\"%s\" --filter=session_room_child_process --child=1", program);
+#endif
+        CHECK_EQ(system(command), 0);
+        remove(path);
+    }
+    test_digest("session_room_replay", sim_hash(&rules));
+    free_session(s);
+    free(file);
+}
+
+// ---- a game that keeps something outside of its state, ./check script ----
+static bool load_again(void *state) { return session_load_scripts(state, files, FILES); }
+static bool hides_nothing(uint32_t ticks, uint32_t every, char *why, size_t why_bytes) {
+    Session *a = new_session(), *b = new_session();
+    const SimRules straight = session_rules(a), reloaded = session_rules(b);
+    InputFrame *inputs = malloc(ticks * sizeof *inputs);
+    Robot play = new_robot(31);
+    for (uint32_t t = 0; t < ticks; t++) inputs[t] = robot(&play, t);
+    CHECK(load_again(a) && load_again(b));
+    const HiddenStateTest test = {&straight, &reloaded, load_again, save, sizeof save};
+    const bool ok = script_hidden_state(&test, 42, inputs, ticks, every, why, why_bytes);
+    free(inputs);
+    free_session(a);
+    free_session(b);
+    return ok;
+}
+
+TEST(script_hidden_state_in_a_room) {
+    char why[256] = "";
+    const uint32_t ticks = test_option("script_full", 0) ? 20000 : 1200;
+    if (!hides_nothing(ticks, 100, why, sizeof why)) printf("  tests/room: %s\n", why);
+    CHECK(why[0] == 0 && hides_nothing(700, 7, why, sizeof why));
+
+    // An imp that counts in a file-level local, as somebody would write it.
+    static char wrong[FILE_CAP];
+    static const char TICK[] = "function Imp.on_tick(me, state, input)";
+    const ScriptFile was = files[2];
+    const char *at = strstr(was.text, TICK);
+    CHECK(at != NULL);
+    if (!at) return;
+    snprintf(wrong, sizeof wrong, "local steps = 0 %.*s%s steps = steps + 1 if steps %% 900 == 0 then me.hp = me.hp - 1 end %s", (int)(at - was.text), was.text, TICK, at + strlen(TICK));
+    files[2].text = wrong;
+    files[2].len = strlen(wrong);
+    CHECK(!hides_nothing(600, 100, why, sizeof why));
+    printf("  %s\n", why);
+    CHECK(strstr(why, "the script keeps data outside state, for example a counter in a file-level local") != NULL);
+    files[2] = was;
+}
+
 #define GAME(kinds, tick) "local imp = { radius = 0.3 } " kinds " local g = { scene = 'one', kinds = { imp = imp } } function g.new_state() return { n = 0 } end " \
                           "function g.on_tick(state, input) " tick " end return g"
 static const char ONE[] = "qge scene 1\n[thing]\nkind = imp\nat = 1 0 2\n", TWO[] = "qge scene 1\n[thing]\nkind = imp\nat = 1 0 2\n[thing]\nat = 3 0 3\n";
@@ -160,6 +237,10 @@ TEST(session_room_undoes_a_failed_tick) {
     uint32_t sound;
     CHECK_EQ(session_take_sounds(s, &sound, 1), 0);
     CHECK(one_script(s, GAME("", "")) && rules.step(s, &in) && session_world(s)->tick == 4);
+
+    // Sparks are no part of the game, but those of a tick that never was are not shown either.
+    CHECK(one_script(s, GAME("", "qge.sparks { x = 1, z = 2, count = 5 }")) && rules.step(s, &in) && s->sparks.next == 1);
+    CHECK(one_script(s, GAME("", "qge.sparks { x = 1, z = 2 } local x = nil + 1")) && !rules.step(s, &in) && s->sparks.next == 1);
     free_session(s);
 }
 

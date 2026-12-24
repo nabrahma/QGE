@@ -105,13 +105,14 @@ bool add3d_model(List3D *l, const Model3D *m) {
     // A place of nothing but zeros was forgotten. One number that is none would be spread over the whole picture by the glow.
     bool placed = false;
     for (int k = 0; k < 12; k++) placed |= m->place.m[k] != 0;
-    if (!placed || !sane3d(m->place.m, 12) || !sane3d(&m->fade, 1) || (posed && !sane3d(m->pose->joints[0].position, m->pose->count * sizeof(Joint3D) / sizeof(float)))) return refuse(l);
+    if (!placed || !sane3d(m->place.m, 12) || !sane3d(&m->fade, 1) || !sane3d(&m->glow, 1) || (posed && !sane3d(m->pose->joints[0].position, m->pose->count * sizeof(Joint3D) / sizeof(float)))) return refuse(l);
     Item3D *i = &l->items[l->item_count];
     *i = (Item3D){.handle = m->model, .id = m->id, .version = model->version};
     memcpy(i->gpu.row, m->place.m, sizeof i->gpu.row);
     tint_of(m->tint, m->fade, i->gpu.tint);
     flash_of(m->flash, i->gpu.flash);
     i->gpu.flags = m->flags & (FIGURE_3D | UNLIT_3D | NO_SHADOW_3D);
+    i->gpu.glow = m->glow > 0 ? m->glow : 0;
     if (i->gpu.tint[3] <= 0) return true;           // gone
     i->see_through = i->gpu.tint[3] < 1;
     if (posed) {
@@ -142,7 +143,7 @@ void sprite_edges(const Axes3D *a, const Sprite3D *s, float right[3], float up[3
 
 bool add3d_sprite(List3D *l, const Sprite3D *s) {
     const Image *image = image_find(s->image);
-    if (!image || l->item_count == ITEMS_3D || !sane3d((const float[]){s->at[0], s->at[1], s->at[2], s->width, s->height, s->turn, s->fade}, 7) || !sane3d(s->part, 4)) return refuse(l);
+    if (!image || l->item_count == ITEMS_3D || !sane3d((const float[]){s->at[0], s->at[1], s->at[2], s->width, s->height, s->turn, s->fade, s->glow}, 8) || !sane3d(s->part, 4)) return refuse(l);
     Item3D *i = &l->items[l->item_count];
     *i = (Item3D){.handle = s->image, .id = s->id, .sprite = true, .see_through = true};
     const Axes3D axes = camera_axes(&l->camera);
@@ -157,6 +158,7 @@ bool add3d_sprite(List3D *l, const Sprite3D *s) {
     const bool mirror = s->flags & MIRROR_3D;
     i->gpu.part[0] = part[mirror ? 2 : 0], i->gpu.part[1] = part[1], i->gpu.part[2] = part[mirror ? 0 : 2], i->gpu.part[3] = part[3];
     i->gpu.flags = s->flags;
+    i->gpu.glow = s->glow > 0 ? s->glow : 0;
     l->item_count += i->gpu.tint[3] > 0;
     return true;
 }

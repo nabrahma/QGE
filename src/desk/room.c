@@ -1,0 +1,258 @@
+// The room as a picture: every thing of a World as a model, a sprite and a lamp in a List3D. It only looks at the world, and
+// nothing in here reaches the rules, so it may use what the simulation may not.
+#include "desk/room.h"
+#include <math.h>
+#include <string.h>
+
+#define DEGREE 0.0174532925f
+#define TICK_SECONDS (1.0f / SIM_HZ)
+
+// ---- places ----
+static Place3D placed(const float at[3], float turn, float pitch, float roll, const float scale[3]) {
+    const float size[3] = {scale[0] > 1e-3f ? scale[0] : 1e-3f, scale[1] > 1e-3f ? scale[1] : 1e-3f, scale[2] > 1e-3f ? scale[2] : 1e-3f};
+    if (pitch == 0 && roll == 0) return place3d(at, turn * DEGREE, size);
+    // First its size, then the roll around the way it looks, then the pitch, and then it turns.
+    const float sp = eng_sinf(pitch * DEGREE), cp = eng_cosf(pitch * DEGREE), sr = eng_sinf(roll * DEGREE), cr = eng_cosf(roll * DEGREE);
+    const Place3D turned = place3d(at, turn * DEGREE, NULL);
+    const Place3D leaned = {{cr * size[0], -sr * size[1], 0, 0, cp * sr * size[0], cp * cr * size[1], -sp * size[2], 0, sp * sr * size[0], sp * cr * size[1], cp * size[2], 0}};
+    return place3d_mul(&turned, &leaned);
+}
+
+// 0xRRGGBBAA of the scene as draw3d has it, red in the low byte. How solid it is goes another way.
+static uint32_t solid(uint32_t rgba) { return 0xFF000000u | rgba >> 24 | (rgba >> 8 & 0xFF00) | (rgba << 8 & 0xFF0000); }
+
+static Handle shape_of(const char *name) {
+    static const char *const SHAPES[MODEL_SHAPES] = {"box", "sphere", "cylinder", "cone", "capsule", "plane", "wedge"};     // from MODEL_BOX on
+    for (uint32_t i = 0; i < MODEL_SHAPES; i++)
+        if (strcmp(name, SHAPES[i]) == 0) return MODEL_BOX + i;
+    return 0;
+}
+
+// The model of a thing: a file of the project goes before a built-in shape of the same name. 0 = it has none, or the file is missing.
+static Handle model_of(const RoomArt *art, const Thing *t) {
+    if (!t->model[0]) return 0;
+    const ArtFile *f = art ? art_find(art, t->model, false) : NULL;
+    return f ? f->handle : shape_of(t->model);
+}
+
+// How the figure stands at this moment. False: `pose` is how it was modelled. Clips go in whole ticks: they stand still while the
+// room is frozen, and a sixtieth of a second is too short to be seen.
+static bool pose_of(RoomArt *art, const Thing *t, Handle model, Pose3D *pose) {
+    const int32_t clip = t->clip[0] ? draw3d_clip(model, t->clip) : -1;
+    if (clip < 0 && t->clip[0] && art) art_missing(art, "clip", t->clip, t->model);
+    if (!pose3d_sample(model, clip, t->clip_time, t->clip_loop, pose)) return false;
+    const int32_t was = t->clip_left > 0 && t->clip_was[0] ? draw3d_clip(model, t->clip_was) : -1;
+    Pose3D old;
+    if (was >= 0 && pose3d_sample(model, was, t->clip_was_time, true, &old)) pose3d_blend(pose, &old, t->clip_blend > 0 ? t->clip_left / t->clip_blend : 0);
+    return true;
+}
+
+// Where the picture of a thing is. What hangs on a joint follows the joint, and so does everything that hangs on that.
+static bool on_joint(const World *w, uint32_t i) {
+    for (int depth = 0; depth < MAX_DEPTH && w->things[i].parent; depth++) {
+        if (w->things[i].joint[0]) return true;
+        i = world_index(w, w->things[i].parent);
+        if (i == NO_THING) return false;
+    }
+    return false;
+}
+static Place3D place_of(RoomArt *art, const World *w, uint32_t i, float alpha, int depth) {
+    const Thing *t = &w->things[i];
+    if (depth < MAX_DEPTH && on_joint(w, i)) {
+        const uint32_t holder = world_index(w, t->parent);
+        Place3D outer = place_of(art, w, holder, alpha, depth + 1);
+        const Handle model = model_of(art, &w->things[holder]);
+        if (t->joint[0] && model > MODEL_SHAPES) {
+            const int32_t joint = draw3d_joint(model, t->joint);
+            Pose3D pose;
+            Place3D hand;
+            if (joint < 0 && art) art_missing(art, "joint", t->joint, w->things[holder].model);
+            pose_of(art, &w->things[holder], model, &pose);
+            if (joint >= 0 && pose3d_joint(model, &pose, joint, &hand)) outer = place3d_mul(&outer, &hand);
+        }
+        const Place3D inner = placed(t->at, t->turn, t->pitch, t->roll, t->scale);
+        return place3d_mul(&outer, &inner);
+    }
+    const Place p = world_place(w, i, alpha);
+    return placed(p.at, p.turn, p.pitch, p.roll, p.scale);
+}
+
+// ---- things ----
+static uint32_t flash_of(const Thing *t) {
+    if (t->flash_ticks <= 0) return 0;
+    const uint32_t strength = (t->flash & 255) * (uint32_t)(t->flash_ticks < 3 ? t->flash_ticks : 3) / 3;     // it does not end from one tick to the next
+    return strength << 24 | (solid(t->flash) & 0xFFFFFF);
+}
+
+static void add_model(List3D *l, RoomArt *art, const Thing *t, const Place3D *place, uint32_t flags) {
+    Pose3D pose;
+    Model3D m = {.model = model_of(art, t), .place = *place, .tint = solid(t->tint), .fade = 1 - (float)(t->tint & 255) / 255, .glow = t->glow,
+                 .flash = flash_of(t), .flags = flags, .id = t->id};
+    if (!m.model) {
+        if (art) art_missing(art, "model", t->model, "");
+        m.model = MODEL_BOX, m.tint = ART_MISSING_COLOR, m.flags |= UNLIT_3D, m.fade = m.glow = 0;
+    } else if (m.model > MODEL_SHAPES && pose_of(art, t, m.model, &pose)) {
+        m.pose = &pose;
+    }
+    const uint32_t refused = l->refused;
+    if (add3d_model(l, &m) || !m.pose) return;
+    m.pose = NULL;                                                 // no more joints fit: better stiff than not there
+    if (add3d_model(l, &m)) l->refused = refused;
+}
+
+static void add_sprite(List3D *l, RoomArt *art, const Thing *t, const Place *p, const float at[3], float camera_turn, uint32_t flags) {
+    const ArtFile *f = art ? art_find(art, t->sprite, true) : NULL;
+    const bool lies = t->sprite_way == SPRITE_LIES;
+    if (!f || !f->handle) {
+        if (art) art_missing(art, "image", t->sprite, "");
+        const float size = t->sprite_height, scale[3] = {p->scale[0] * size * 0.5f, p->scale[1] * (lies ? 0.05f : size), p->scale[2] * size * 0.5f};
+        add3d_model(l, &(Model3D){.model = MODEL_BOX, .place = placed(at, p->turn, 0, 0, scale), .tint = ART_MISSING_COLOR, .flags = UNLIT_3D | NO_SHADOW_3D, .id = t->id});
+        return;
+    }
+    // A sheet that says in its name how it is cut needs no columns and rows in the scene.
+    Thing cut;
+    const bool by_name = t->columns == 1 && t->rows == 1 && f->columns * f->rows > 1;
+    if (by_name) {
+        cut = *t;
+        cut.columns = (int32_t)f->columns, cut.rows = (int32_t)f->rows;
+        t = &cut;
+    }
+    const float aspect = (float)f->w * (float)t->rows / ((float)f->h * (float)t->columns);
+    Sprite3D s = {.image = f->handle, .at = {at[0], at[1], at[2]}, .width = t->sprite_height * aspect * p->scale[0], .height = t->sprite_height * p->scale[lies ? 2 : 1],
+                  .turn = (lies ? p->turn : p->roll) * DEGREE, .tint = solid(t->tint), .fade = 1 - (float)(t->tint & 255) / 255, .glow = t->glow, .flash = flash_of(t),
+                  .flags = flags | (lies ? LYING_3D : 0) | (t->flip ? MIRROR_3D : 0), .id = t->id};
+    sheet3d(s.part, (uint32_t)t->columns, (uint32_t)t->rows, (uint32_t)thing_frame(t, p->turn, camera_turn));
+    add3d_sprite(l, &s);
+}
+
+// ---- lamps ----
+// When there are more lamps than a picture can have, those stay whose light ends nearest to what the camera looks at. The last
+// ones of them are dim, so that no lamp goes out with a jump when somebody walks away from it.
+typedef struct { float far; uint32_t index; } NearLamp;
+static bool nearer(const NearLamp *a, const NearLamp *b) { return a->far < b->far || (a->far == b->far && a->index < b->index); }
+
+static void add_lamps(List3D *l, RoomArt *art, const World *w, float alpha) {
+    NearLamp best[LAMPS_3D + 1];                                   // the nearest first; one more than fit
+    uint32_t count = 0;
+    for (uint32_t i = 0; i < w->count; i++) {
+        const Thing *t = &w->things[i];
+        if (!(t->lamp_range > 0) || !(t->lamp_power > 0) || (w->bodies[i].flags & BODY_HIDDEN)) continue;
+        const Place p = world_place(w, i, alpha);
+        const float dx = p.at[0] - l->camera.at[0], dz = p.at[2] - l->camera.at[2];
+        const NearLamp lamp = {sqrtf(dx * dx + dz * dz) - t->lamp_range, i};
+        if (count > LAMPS_3D && !nearer(&lamp, &best[LAMPS_3D])) continue;
+        uint32_t at = count > LAMPS_3D ? LAMPS_3D : count++;
+        for (; at > 0 && nearer(&lamp, &best[at - 1]); at--) best[at] = best[at - 1];
+        best[at] = lamp;
+    }
+    const float edge = count > LAMPS_3D ? best[LAMPS_3D].far : 1e9f, time = ((float)(w->tick % 3600) + alpha) * (6.2831853f / 3600);     // once around in a minute
+    for (uint32_t k = 0; k < count && k < LAMPS_3D; k++) {
+        const Thing *t = &w->things[best[k].index];
+        const Place3D place = place_of(art, w, best[k].index, alpha, 0);
+        const float own = (float)(t->id % 97) * 1.7f, dim = (edge - best[k].far) * 0.5f;
+        const float wind = 0.5f + 0.25f * eng_sinf(time * 108 + own) + 0.15f * eng_sinf(time * 226 + own * 2) + 0.1f * eng_sinf(time * 49 + own * 3);     // 0 to 1
+        Lamp3D lamp = {.at = {place.m[3], place.m[7] + t->lamp_height, place.m[11]}, .reach = t->lamp_range};
+        light3d(solid(t->lamp), t->lamp_power * (dim < 1 ? dim : 1) * (1 - 0.6f * t->lamp_flicker * wind), lamp.light);
+        add3d_lamp(l, &lamp);
+    }
+}
+
+// ---- the camera and the mood ----
+Camera3D room_camera(const World *w, float alpha, uint32_t width, uint32_t height) {
+    const WorldView v = world_view(w, alpha);
+    const float turn = v.turn * DEGREE, tilt = v.pitch * DEGREE, st = eng_sinf(turn), ct = eng_cosf(turn), sp = eng_sinf(tilt), cp = eng_cosf(tilt);
+    const float right[3] = {ct, 0, -st}, up[3] = {-st * sp, cp, -ct * sp};
+    Camera3D c = {.distance = v.distance, .turn = turn, .tilt = tilt};
+    for (int i = 0; i < 3; i++) c.at[i] = v.at[i] + right[i] * v.right + up[i] * v.up;
+    // The angle counts for the 1080 units of the canvas, as aiming does. A window that is taller than 16:9 sees more above and below.
+    const PlatView canvas = plat_view((int)width, (int)height);
+    const float half = v.angle * 0.5f * DEGREE, tangent = eng_sinf(half) / eng_cosf(half) * ((float)height / (canvas.scale * CANVAS_H));
+    if (v.flat) c.height = 2 * v.distance * tangent;
+    else c.angle = 2 * eng_atan2f(tangent, 1);
+    return c;
+}
+
+static Look3D look_of(const Scene *s) {
+    Look3D look = look3d_default();
+    const float turn = s->sun_turn * DEGREE, high = s->sun_height * DEGREE;
+    look.sun_way[0] = -eng_sinf(turn) * eng_cosf(high), look.sun_way[1] = -eng_sinf(high), look.sun_way[2] = -eng_cosf(turn) * eng_cosf(high);
+    for (int i = 0; i < 3; i++) {                                  // a weak shadow is a sun that partly comes from everywhere
+        look.sun[i] = s->sun[i] * s->sun_shadow;
+        look.sky[i] = s->sky[i] + s->sun[i] * (1 - s->sun_shadow) * 0.6f;
+        look.ground[i] = s->ground[i] + s->sun[i] * (1 - s->sun_shadow) * 0.2f;
+    }
+    look.edge = s->light_edge, look.rim = s->rim;
+    // Whatever is far away goes over into one colour, and that has to be the one behind it.
+    light3d(solid(s->fog_end > 0 ? s->fog : s->background), 1, look.fog);
+    look.fog_from = s->fog_start, look.fog_to = s->fog_end;
+    look.bloom = s->bloom < 3 ? s->bloom / 3 : 1;                  // draw3d wants the part of the picture that is glow, and 0.05 is normal there
+    look.exposure = s->exposure, look.vignette = s->vignette;
+    return look;
+}
+
+void room_picture(List3D *l, const World *w, float alpha, RoomArt *art, const Camera3D *camera) {
+    list3d_clear(l);
+    l->camera = *camera;
+    l->look = look_of(&w->scene);
+    for (uint32_t i = 0; i < w->count; i++) {
+        const Thing *t = &w->things[i];
+        const Body *b = &w->bodies[i];
+        if ((b->flags & BODY_HIDDEN) || (!t->model[0] && !t->sprite[0])) continue;
+        const Place3D place = place_of(art, w, i, alpha, 0);
+        const float at[3] = {place.m[3], place.m[7], place.m[11]};
+        const bool figure = !(b->flags & BODY_ROOTED) && (t->kind[0] || t->clip[0]);
+        const uint32_t flags = (figure ? FIGURE_3D : 0) | (t->shadow ? 0 : NO_SHADOW_3D);
+        if (t->model[0]) add_model(l, art, t, &place, flags);
+        if (t->sprite[0]) {
+            const Place p = world_place(w, i, alpha);
+            add_sprite(l, art, t, &p, at, camera->turn / DEGREE, flags);
+        }
+        // A soft dark spot sets it on the ground, also where the sun does not reach. It gets lighter when somebody jumps.
+        if (figure && t->shadow && !t->parent && b->reach > 0 && at[1] < 3 && at[1] > -0.5f)
+            add3d_mark(l, &(Mark3D){.kind = MARK_SPOT, .at = {at[0], 0, at[2]}, .radius = b->reach * 1.5f, .color = (uint32_t)(130 * (1 - (at[1] > 0 ? at[1] : 0) / 3) * (float)(t->tint & 255) / 255) << 24});
+    }
+    add_lamps(l, art, w, alpha);
+}
+
+// ---- sparks ----
+// A burst is only its numbers. Where each spark is follows from them and from the time, so nothing has to be stepped, and the same
+// moment of a replay looks the same.
+void sparks_start(Sparks *s, const ScriptSparks *burst, uint32_t tick) {
+    const Burst *last = s->next ? &s->bursts[(s->next - 1) % SPARK_BURSTS] : NULL;
+    const uint32_t order = last && last->tick == tick ? last->order + 1 : 0;
+    s->bursts[s->next % SPARK_BURSTS] = (Burst){.what = *burst, .tick = tick, .number = s->next, .order = order};
+    s->next++;
+}
+
+static float dice(Pcg32 *r, float low, float high) { return low + (high - low) * ((float)pcg32_below(r, 65536) / 65536); }
+
+static bool draw_burst(List3D *l, const Burst *b, float age) {      // false: the list is full
+    const ScriptSparks *k = &b->what;
+    Pcg32 r;
+    pcg32_seed(&r, b->tick, b->order);
+    for (int32_t i = 0; i < k->count; i++) {
+        const float way = dice(&r, -0.5f, 0.5f), fast = dice(&r, 0.35f, 1), climb = dice(&r, 0.3f, 1), life = dice(&r, 0.5f, 1) * k->seconds, wide = dice(&r, 0.6f, 1);
+        if (age >= life) continue;
+        const float gone = age / life, travel = age * (1 - 0.35f * gone), slow = 1 - 0.7f * gone;       // the air holds them back
+        const float turn = (k->turn + way * k->width) * DEGREE, vx = eng_sinf(turn) * k->speed * fast, vz = eng_cosf(turn) * k->speed * fast;
+        const float y = k->y + k->up * climb * age - 0.5f * k->gravity * age * age, vy = k->up * climb - k->gravity * age;
+        const bool smoke = k->cover > 0.5f;                        // grows and thins out; a spark shrinks and is drawn out by its speed
+        Spark3D spark = {.at = {k->x + vx * travel, y, k->z + vz * travel}, .size = k->size * wide * (smoke ? 1 + gone : 1 - 0.8f * gone), .glow = k->glow, .cover = k->cover};
+        const bool lies = y < spark.size * 0.5f && k->y >= 0;
+        if (lies) spark.at[1] = spark.size * 0.5f;
+        if (!smoke) spark.tail[0] = -vx * slow * 0.03f, spark.tail[1] = lies ? 0 : -vy * 0.03f, spark.tail[2] = -vz * slow * 0.03f;
+        spark.color = (uint32_t)((float)(k->color & 255) * (1 - gone * gone)) << 24 | (solid(k->color) & 0xFFFFFF);
+        if (l->spark_count == SPARKS_3D || !add3d_spark(l, &spark)) return false;
+    }
+    return true;
+}
+
+void sparks_draw(List3D *l, const Sparks *s, uint32_t tick, float alpha) {
+    const uint32_t oldest = s->next > SPARK_BURSTS ? s->next - SPARK_BURSTS : 0;
+    for (uint32_t n = s->next; n-- > oldest;) {                    // the newest first: when they are too many, old ones are missing
+        const Burst *b = &s->bursts[n % SPARK_BURSTS];
+        const float age = ((float)(tick - b->tick) + alpha) * TICK_SECONDS;
+        // Another number: a tick that was undone wrote over it.
+        if (b->number == n && tick >= b->tick && age < b->what.seconds && !draw_burst(l, b, age)) return;
+    }
+}

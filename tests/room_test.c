@@ -1,0 +1,622 @@
+// From a World to a List3D, with models and images as `qge cook` writes them. The models come from draw3d/test_model.h.
+#include "assets/assets.h"
+#include "base/test.h"
+#include "desk/app.h"
+#include "desk/robot.h"
+#include "desk/session.h"
+#include "draw3d/test_model.h"
+#include <math.h>
+
+#define FOLDER QGE_BUILD "/room_test/"
+static List3D list;
+static World world;
+static WorldWork *work;
+static Arena memory;
+static char said[8192];
+static void hear(const char *text) {
+    const size_t used = strlen(said);
+    snprintf(said + used, sizeof said - used, "%s\n", text);
+}
+static int times(const char *text) {
+    int n = 0;
+    for (const char *at = said; (at = strstr(at, text)) != NULL; at++) n++;
+    return n;
+}
+
+// ---- cooked files ----
+static void write_blob(const char *path, BlobType type, const void *cpu, size_t cpu_bytes, const void *gpu, size_t gpu_bytes) {
+    const size_t gpu_at = (sizeof(BlobHeader) + cpu_bytes + BLOB_ALIGN - 1) / BLOB_ALIGN * BLOB_ALIGN, total = gpu_at + gpu_bytes;
+    uint8_t *out = calloc(1, total);
+    memcpy(out + sizeof(BlobHeader), cpu, cpu_bytes);
+    if (gpu_bytes) memcpy(out + gpu_at, gpu, gpu_bytes);
+    BlobHeader h = {.magic = BLOB_MAGIC, .type = (uint32_t)type, .version = BLOB_VERSION, .total_size = (uint32_t)total, .cpu_size = (uint32_t)cpu_bytes,
+                    .gpu_offset = (uint32_t)gpu_at, .gpu_size = (uint32_t)gpu_bytes};
+    h.content_hash = hash_bytes(HASH_START, out + sizeof h, total - sizeof h);
+    memcpy(out, &h, sizeof h);
+    CHECK(blob_valid(out, total, type));
+    CHECK(plat_write_file(path, out, total));
+    free(out);
+}
+static void cook_model(const char *path, Maker *m) {
+    uint8_t *blob;
+    const size_t bytes = maker_blob(m, &blob);
+    write_blob(path, BLOB_MODEL, blob, bytes, NULL, 0);
+    free(blob);
+    free(m);
+}
+static Maker *figure(const Outfit *o) {
+    Maker *m = maker_new();
+    figure_make(m, o);
+    return m;
+}
+static Maker *box(float w, float h, float d) {
+    Maker *m = maker_new();
+    maker_part(m, "all", -1, 0, 0, 0, 0);
+    maker_box(m, 0, h / 2, 0, w, h, d, 0);
+    return m;
+}
+static void cook_image(const char *path, uint32_t w, uint32_t h, uint32_t columns, uint32_t rows) {
+    uint8_t *rgba = malloc((size_t)w * h * 4);
+    for (uint32_t i = 0; i < w * h; i++) memcpy(rgba + i * 4, (const uint8_t[4]){(uint8_t)(i % w * 255 / w), (uint8_t)(i / w * 255 / h), 90, 255}, 4);
+    const ImageBlob image = {w, h, columns, rows};
+    write_blob(path, BLOB_IMAGE, &image, sizeof image, rgba, (size_t)w * h * 4);
+    free(rgba);
+}
+static void clean(const char *folder) {
+    static char names[8192], path[8192 + 600];
+    if (plat_list_files(folder, "", names, sizeof names) < 0) return;
+    for (char *name = names, *end; (end = strchr(name, '\n')) != NULL; name = end + 1) {
+        snprintf(path, sizeof path, "%s/%.*s", folder, (int)(end - name), name);
+        CHECK(remove(path) == 0);
+    }
+}
+
+static RoomArt *open_art(const char *cooked) {                      // with nothing but a pretended GPU
+    const Sizes3D sizes = {.vertices = 1 << 17, .indices = 1 << 19, .clip_bytes = 8 << 20, .image_bytes = 64 << 20, .w = 1280, .h = 720};
+    CHECK(plat_init(PLAT_NULL, "test", 1, 1, true));                // the file thread
+    CHECK(gpu_init(GPU_NULL, NULL, QGE_BUILD "/shaders"));
+    const size_t bytes = sizes3d_arena(&sizes) + (8u << 20) + (cooked ? room_art_bytes(cooked) : 0);
+    memory = arena_make(malloc(bytes), bytes);
+    CHECK(draw3d_init(&memory, &sizes) && list3d_init(&list, &memory));
+    said[0] = 0;
+    RoomArt *art = cooked ? room_art_open(&memory, cooked, hear) : NULL;
+    CHECK(art || !cooked);
+    return art;
+}
+static void close_art(void) {
+    gpu_shutdown();
+    plat_shutdown();
+    free(memory.base);
+}
+
+// ---- rooms ----
+static void room(const char *text) {
+    SceneError why = {0};
+    if (!work) work = world_work_init(malloc(world_work_bytes()), world_work_bytes());
+    world_init(&world);
+    if (!scene_read(&world, work, text, strlen(text), &why)) printf("  line %u: %s\n", why.line, why.message);
+    CHECK(world.count > 0);
+}
+static void set(uint32_t id, const char *name, const char *value) {
+    char why[WORLD_WHY];
+    if (!world_set_text(&world, id, name, value, why)) printf("  %s\n", why), CHECK(false);
+}
+static void ticks(int n) {
+    for (int i = 0; i < n; i++)
+        if (world_begin(&world)) world_tick(&world, work);
+}
+static const Item3D *item(uint32_t id) {
+    for (uint32_t i = 0; i < list.item_count; i++)
+        if (list.items[i].id == id) return &list.items[i];
+    return NULL;
+}
+static void show(RoomArt *art) {
+    const Camera3D camera = room_camera(&world, 1, 1920, 1080);
+    room_picture(&list, &world, 1, art, &camera);
+}
+static bool near(float a, float b, float slack) { return fabsf(a - b) <= slack; }
+
+// ---- clips.txt ----
+TEST(room_clips_text) {
+    static ClipTable t;
+    static char out[CLIPS_BYTES], again[CLIPS_BYTES];
+    static const char OLD[] = "# a remark\nlost = 1\n[wolf]\nrun = 0.75\n\n[hero]\nswing = 0.25\n  idle =  2 \nnothing\nbad = x\nzero = 0\nlong = 3601\nnever = -1\n";
+    clips_read(&t, OLD, strlen(OLD));
+    CHECK_EQ(t.count, 3);
+    CHECK(clips_find(&t, "wolf", "run") == 0.75f && clips_find(&t, "hero", "swing") == 0.25f && clips_find(&t, "hero", "idle") == 2);
+    CHECK(clips_find(&t, "hero", "run") == 0 && clips_find(&t, "", "") == 0 && clips_find(&t, "wolf2", "run") == 0);
+    CHECK(clips_put(&t, "hero", 4, "die now", 7, 1.0f / 3) && !clips_put(&t, "hero", 4, "die now", 7, 1.0f / 3) && clips_put(&t, "hero", 4, "swing", 5, 0.5f));
+    CHECK(!clips_put(&t, "hero", 4, "a=b", 3, 1) && !clips_put(&t, "hero", 4, "[x", 2, 1) && !clips_put(&t, "hero", 4, "#x", 2, 1) && !clips_put(&t, "hero", 4, " x", 2, 1));
+    const size_t bytes = clips_write(&t, out, sizeof out);
+    const char *body = strchr(out, '\n') + 1;
+    CHECK(out[0] == '#' && strlen(out) == bytes);
+    CHECK(strncmp(body, "\n[hero]\ndie now = 0.33", 22) == 0 && strstr(body, "\nidle = 2\nswing = 0.5\n\n[wolf]\nrun = 0.75\n"));
+    static ClipTable back;
+    clips_read(&back, out, bytes);
+    CHECK(back.count == t.count && memcmp(back.list, t.list, t.count * sizeof *t.list) == 0);
+    CHECK(clips_write(&back, again, sizeof again) == bytes && memcmp(out, again, bytes) == 0);
+    CHECK_EQ(clips_write(&t, again, bytes), 0);                     // no room for the zero at the end
+
+    // The longest names there are, until it is full: CLIPS_BYTES are always enough.
+    t.count = 0;
+    char model[ASSET_NAME], clip[THING_NAME];
+    for (uint32_t i = 0; i < CLIP_LENGTHS + 10; i++) {
+        snprintf(model, sizeof model, "%063u", i * 7919 % 100003);
+        snprintf(clip, sizeof clip, "%031u", i);
+        CHECK(clips_put(&t, model, 63, clip, 31, 1234.5678f) == (i < CLIP_LENGTHS));
+    }
+    const size_t full = clips_write(&t, out, sizeof out);
+    CHECK(full > 0);
+    back.count = 0;
+    clips_read(&back, out, full);
+    CHECK(back.count == CLIP_LENGTHS && memcmp(back.list, t.list, sizeof t.list) == 0);
+}
+
+// ---- files ----
+static void cook_figures(const char *cooked) {
+    char path[600];
+    static const char *const FOLDERS[] = {"models", "images"};
+    for (int i = 0; i < 2; i++) {
+        snprintf(path, sizeof path, "%s/%s", cooked, FOLDERS[i]);
+        CHECK(plat_make_folder(path));
+        clean(path);
+    }
+    snprintf(path, sizeof path, "%s/models/hero.blob", cooked);
+    cook_model(path, figure(&HERO_OUTFIT));
+    snprintf(path, sizeof path, "%s/models/sword.blob", cooked);
+    cook_model(path, box(0.1f, 0.1f, 1));
+    snprintf(path, sizeof path, "%s/images/ghost.blob", cooked);
+    cook_image(path, 64, 32, 4, 1);
+}
+
+TEST(room_art_loads_and_reloads) {
+    static const char COOKED[] = FOLDER "art/";
+    static char out[CLIPS_BYTES], old[CLIPS_BYTES];
+    cook_figures(COOKED);
+    CHECK(plat_write_file(FOLDER "art/models/broken.blob", "no model", 8));
+    CHECK(plat_write_file(FOLDER "art/models/readme.txt", "no blob", 7));
+    RoomArt *art = open_art(COOKED);
+    const ArtFile *hero = art_find(art, "hero", false), *ghost = art_find(art, "ghost", true), *broken = art_find(art, "broken", false);
+    CHECK(hero && hero->handle && ghost && ghost->handle && broken && !broken->handle && !art_find(art, "hero", true) && !art_find(art, "readme", false));
+    CHECK(ghost->w == 64 && ghost->h == 32 && ghost->columns == 4 && ghost->rows == 1);
+    CHECK(times("\n") == 1 && times("models/broken cannot be used") == 1);
+
+    // What the file of clip lengths should say. Nobody else's lines are lost, and saying it twice changes nothing.
+    static const char WOLF[] = "[wolf]\nrun = 0.75\n[hero]\nwalk = 9\n";
+    const size_t bytes = room_art_clips(art, WOLF, strlen(WOLF), out, sizeof out);
+    CHECK(bytes && strstr(out, "[hero]\nidle = 2\nswing = 0.5\nwalk = 0.7\n\n[wolf]\nrun = 0.75\n"));
+    memcpy(old, out, bytes);
+    CHECK_EQ(room_art_clips(art, old, bytes, out, sizeof out), 0);
+
+    // While it runs: a new model, the broken one repaired, and the hero as somebody else.
+    const Handle was = hero->handle;
+    Model3DInfo before, after;
+    CHECK(draw3d_model_info(was, &before));
+    cook_model(FOLDER "art/models/imp.blob", figure(&IMP_OUTFIT));
+    cook_model(FOLDER "art/models/broken.blob", box(1, 1, 1));
+    cook_model(FOLDER "art/models/hero.blob", box(2, 2, 2));
+    cook_image(FOLDER "art/images/ghost.blob", 32, 64, 1, 2);
+    bool heard = false;
+    const uint64_t start = plat_now_ns();
+    for (;;) {
+        heard |= room_art_update(art);
+        const ArtFile *imp = art_find(art, "imp", false);
+        CHECK(draw3d_model_info(was, &after));
+        if ((imp && imp->handle && broken->handle && after.joints == 0 && ghost->h == 64) || plat_now_ns() - start > 5000000000u) break;
+        plat_sleep_ns(2000000);
+    }
+    CHECK(heard && before.joints == FIGURE_JOINTS && after.joints == 0 && hero->handle == was);
+    CHECK(art_find(art, "imp", false) && art_find(art, "imp", false)->handle && broken->handle && ghost->rows == 2);
+    CHECK(room_art_clips(art, old, bytes, out, sizeof out) && strstr(out, "[hero]\nidle = 2") && strstr(out, "[imp]\nidle = 2"));     // the hero lost his clips, the file keeps them
+
+    // A damaged file changes nothing.
+    CHECK(plat_write_file(FOLDER "art/models/hero.blob", "half a fi", 9));
+    const uint64_t since = plat_now_ns();
+    while (!times("models/hero cannot be used") && plat_now_ns() - since < 5000000000u) room_art_update(art), plat_sleep_ns(2000000);
+    CHECK(times("models/hero cannot be used") == 1 && hero->handle == was && draw3d_model_info(was, &after));
+    close_art();
+}
+
+// ---- the picture ----
+static const char HALL[] = "qge scene 1\n[scene]\ncamera_follow = hero\nbackground = #ff0000\n"
+    "[thing]\nid = 1\nname = hero\nkind = hero\nmodel = hero\nat = 1 0 2\nturn = 90\nradius = 0.4\nshape = circle\n"
+    "[thing]\nid = 2\nparent = 1\njoint = hand.R\nmodel = sword\nat = 0 0 0.5\n"
+    "[thing]\nid = 3\nparent = 2\nlamp = #ffffff\nlamp_range = 4\nlamp_power = 2\nlamp_height = 0\nat = 0 0 1\n"
+    "[thing]\nid = 4\nmodel = box\nat = -3 0 0\nscale = 1 2 1\ntint = #ff800080\nglow = 3\n"
+    "[thing]\nid = 5\nsprite = ghost\nat = 2 0 -1\nsprite_height = 1.5\nframe = 3\n"
+    "[thing]\nid = 6\nmodel = nothing\nat = 0 0 -3\n"
+    "[thing]\nid = 7\nsprite = nothing\nat = 1 0 -3\n"
+    "[thing]\nid = 8\nmodel = sphere\nhidden = yes\nlamp = #ffffff\nlamp_range = 4\nlamp_power = 2\n"
+    "[thing]\nid = 9\n";
+
+TEST(room_picture_shows_the_world) {
+    cook_figures(FOLDER "picture/");
+    RoomArt *art = open_art(FOLDER "picture/");
+    room(HALL);
+    set(1, "clip", "swing");
+    ticks(8);
+    show(art);
+    CHECK_EQ(list.item_count, 6);                                   // not the hidden one, and not the one that is nothing
+    CHECK(list.refused == 0 && list.lamp_count == 1 && list.mark_count == 1);
+    const Item3D *hero = item(1), *sword = item(2), *crate = item(4), *ghost = item(5), *pink = item(6), *pink2 = item(7);
+    CHECK(hero && sword && crate && ghost && pink && pink2 && !item(3) && !item(8) && !item(9));
+    CHECK(hero->gpu.joints > 0 && hero->handle == art_find(art, "hero", false)->handle && crate->handle == MODEL_BOX);
+    CHECK(near(hero->gpu.row[0][3], 1, 1e-5f) && near(hero->gpu.row[2][3], 2, 1e-5f) && near(hero->gpu.row[0][2], 1, 1e-5f));     // looks along +x
+    CHECK(crate->gpu.glow == 3 && crate->see_through && near(crate->gpu.row[1][1], 2, 1e-5f) && near(crate->gpu.tint[0], 1, 1e-5f) && crate->gpu.tint[2] == 0);
+    CHECK(ghost->sprite && near(ghost->gpu.part[0], 0.75f, 1e-6f) && near(ghost->gpu.part[2], 1, 1e-6f));     // the fourth picture of the sheet, from the name of its file
+    CHECK(near(sqrtf(dot3(ghost->gpu.row[0], ghost->gpu.row[0])), 0.75f, 1e-5f));                             // half as wide as high
+    CHECK(near(list.look.fog[0], 1, 1e-5f) && list.look.fog[1] == 0 && list.look.fog_to == 0);
+    CHECK(times("no model 'nothing' in assets/models") == 1 && times("no image 'nothing' in assets/images") == 1);
+    for (int i = 0; i < 100; i++) show(art);
+    CHECK_EQ(times("\n"), 2);                                       // said once and not in every picture
+
+    // The sword is where the hand is, and the lamp a metre and a half further along the blade.
+    const Handle model = hero->handle;
+    Pose3D pose;
+    Place3D hand;
+    CHECK(pose3d_sample(model, draw3d_clip(model, "swing"), world.things[0].clip_time, true, &pose) && pose3d_joint(model, &pose, draw3d_joint(model, "hand.R"), &hand));
+    const Place3D body = place3d((const float[3]){1, 0, 2}, 1.57079633f, NULL), held = place3d_mul(&body, &hand);
+    float at[3], lamp[3];
+    place3d_point(&held, (const float[3]){0, 0, 0.5f}, at);
+    place3d_point(&held, (const float[3]){0, 0, 1.5f}, lamp);
+    CHECK(world.things[0].clip_time > 0.1f && at[1] > 0.3f);
+    for (int k = 0; k < 3; k++) CHECK(near(sword->gpu.row[k][3], at[k], 1e-4f) && near(list.lamps[0].at[k], lamp[k], 1e-4f));
+
+    // Seen from the other side, as in the editor, the sprite turns around and shows the picture for that side.
+    Camera3D back = list.camera;
+    back.turn += 3.14159265f;
+    float front[4], right[3], turned[3];
+    set(5, "columns", "2"), set(5, "rows", "2"), set(5, "directions", "4"), set(5, "frame", "0");
+    show(art);
+    memcpy(front, item(5)->gpu.part, sizeof front), memcpy(right, item(5)->gpu.row[0], sizeof right);
+    room_picture(&list, &world, 1, art, &back);
+    memcpy(turned, item(5)->gpu.row[0], sizeof turned);
+    CHECK(near(turned[0], -right[0], 1e-4f) && near(turned[2], -right[2], 1e-4f) && memcmp(front, item(5)->gpu.part, sizeof front) != 0);
+    show(art);
+
+    // A thing is found again under the cursor.
+    float from[3], way[3], x, y;
+    Hit3D hit;
+    CHECK(camera3d_pixel(&list.camera, (const float[3]){-3, 1, 0}, 1920, 1080, &x, &y));
+    camera3d_ray(&list.camera, x, y, 1920, 1080, from, way);
+    CHECK(list3d_hit(&list, from, way, &hit) && hit.id == 4 && !hit.sprite);
+    CHECK(camera3d_pixel(&list.camera, (const float[3]){2, 0.7f, -1}, 1920, 1080, &x, &y));
+    camera3d_ray(&list.camera, x, y, 1920, 1080, from, way);
+    CHECK(list3d_hit(&list, from, way, &hit) && hit.id == 5 && hit.sprite);
+
+    // A flash covers it and goes away. A wrong clip or joint is said once, and the figure stands as it was modelled.
+    set(4, "flash", "#ffffff"), set(4, "flash_ticks", "6");
+    show(art);
+    CHECK(item(4)->gpu.flash[3] == 1);
+    ticks(5);
+    show(art);
+    CHECK(item(4)->gpu.flash[3] > 0.2f && item(4)->gpu.flash[3] < 0.5f);
+    ticks(1);
+    show(art);
+    CHECK(item(4)->gpu.flash[3] == 0);
+    set(1, "clip", "dance"), set(2, "joint", "tail");
+    show(art), show(art);
+    CHECK(times("'hero' has no clip 'dance'") == 1 && times("'hero' has no joint 'tail'") == 1 && item(1) && item(2));
+
+    // Nobody has cooked anything: built-in shapes only.
+    show(NULL);
+    CHECK(list.item_count == 6 && item(4)->handle == MODEL_BOX && item(1)->handle == MODEL_BOX);
+    close_art();
+}
+
+TEST(room_picture_blends_clips) {
+    cook_figures(FOLDER "blend/");
+    RoomArt *art = open_art(FOLDER "blend/");
+    room("qge scene 1\n[thing]\nid = 1\nmodel = hero\nclip = idle\nclip_blend = 0.2\n");
+    ticks(20);
+    set(1, "clip", "swing");
+    const Handle model = art_find(art, "hero", false)->handle;
+    const Thing *t = &world.things[0];
+    float most = 0;
+    for (int tick = 0; tick < 14; tick++) {                         // a fifth of a second is twelve ticks
+        show(art);
+        Pose3D want, old;
+        static Place3D skin[JOINTS_3D];
+        CHECK(pose3d_sample(model, draw3d_clip(model, "swing"), t->clip_time, true, &want) && pose3d_sample(model, draw3d_clip(model, "idle"), t->clip_was_time, true, &old));
+        const float part = 1 - (float)tick / 12;
+        if (part > 0) pose3d_blend(&want, &old, part);
+        pose_skin(model_find(model), &want, skin);
+        const Place3D *got = &list.joints[item(1)->gpu.joints - 1];
+        for (int j = 0; j < FIGURE_JOINTS; j++) for (int k = 0; k < 12; k++) most = max3f(most, fabsf(got[j].m[k] - skin[j].m[k]));
+        ticks(1);
+    }
+    CHECK(most < 1e-4f);
+    close_art();
+}
+
+TEST(room_picture_of_a_crowd) {
+    cook_figures(FOLDER "crowd/");
+    RoomArt *art = open_art(FOLDER "crowd/");
+    room("qge scene 1\n[thing]\nname = floor\n");
+    for (int i = 0; i < 200; i++) {                                 // everybody goes over from one animation to the next, and holds a sword
+        char at[64], who[16];
+        const uint32_t id = world_add(&world), sword = world_add(&world);
+        snprintf(at, sizeof at, "%d 0 %d", i % 20 - 10, i / 20 - 5);
+        snprintf(who, sizeof who, "%u", id);
+        set(id, "at", at), set(id, "model", "hero"), set(id, "clip", "walk"), set(id, "clip_blend", "2");
+        set(sword, "parent", who), set(sword, "model", "sword"), set(sword, "joint", "hand.R");
+    }
+    ticks(2);
+    for (uint32_t i = 1; i < world.count; i += 2) set(world.things[i].id, "clip", "swing");
+    ticks(5);
+    uint64_t best = UINT64_MAX;
+    for (int i = 0; i < 20; i++) {
+        const uint64_t start = plat_now_ns();
+        show(art);
+        const uint64_t took = plat_now_ns() - start;
+        if (took < best) best = took;
+    }
+    CHECK(list.item_count == 400 && list.refused == 0 && list.joint_count == 200 * FIGURE_JOINTS);
+    printf("  200 figures in two clips with a sword each: %.2f ms\n", (double)best / 1e6);
+    close_art();
+}
+
+TEST(room_picture_keeps_the_lamps_that_matter) {
+    open_art(NULL);
+    room("qge scene 1\n[scene]\ncamera_follow = hero\n[thing]\nid = 1\nname = hero\n");
+    for (int i = 0; i < 60; i++) {                                  // a street of lamps along x, two metres apart
+        char at[64];
+        const uint32_t id = world_add(&world);
+        snprintf(at, sizeof at, "%d 0 0", i * 2);
+        set(id, "at", at), set(id, "lamp", "#ffffff"), set(id, "lamp_range", "6"), set(id, "lamp_power", "2");
+    }
+    // Walk along the street: the brightness of a lamp never jumps, and the near ones are always there.
+    float was[200] = {0}, jump = 0;
+    ticks(1);
+    for (int step = 0; step <= 1100; step++) {
+        char at[64];
+        float now[200] = {0};
+        snprintf(at, sizeof at, "%d.%d 0 0", step / 10, step % 10);
+        set(1, "at", at);
+        world.camera.placed = false;
+        ticks(1);
+        show(NULL);
+        CHECK_EQ(list.lamp_count, LAMPS_3D);
+        for (uint32_t i = 0; i < list.lamp_count; i++) now[(int)(list.lamps[i].at[0] / 2 + 0.5f)] = list.lamps[i].light[0];
+        for (int i = 0; i < 60; i++) {
+            if (step) jump = max3f(jump, fabsf(now[i] - was[i]));
+            if (fabsf((float)i * 2 - (float)step / 10) < 25) CHECK(near(now[i], 2, 1e-4f));
+            was[i] = now[i];
+        }
+    }
+    CHECK(jump < 0.21f);                                            // it comes up over two metres, and every step makes ten centimetres at both ends
+    // A calm lamp is always the same. One in the wind changes, is never brighter than it was set, and goes out for nobody.
+    const uint32_t lamp = world.things[1].id;
+    set(1, "at", "0 0 0"), set(lamp, "lamp_flicker", "1");
+    world.camera.placed = false;
+    float low = 9, high = 0;
+    for (int i = 0; i < 600; i++) {
+        ticks(1);
+        show(NULL);
+        for (uint32_t k = 0; k < list.lamp_count; k++) {
+            if (near(list.lamps[k].at[0], 0, 0.1f)) low = min3f(low, list.lamps[k].light[0]), high = max3f(high, list.lamps[k].light[0]);
+            if (near(list.lamps[k].at[0], 2, 0.1f)) CHECK(near(list.lamps[k].light[0], 2, 1e-4f));
+        }
+    }
+    CHECK(low > 0.6f && low < 1.2f && high > 1.6f && high <= 2.0001f);
+    close_art();
+}
+
+// Whoever clicks on something hits what lies there in the picture, also in a window of another shape.
+TEST(room_camera_agrees_with_aiming) {
+    static const int WINDOWS[][2] = {{1920, 1080}, {1280, 800}, {1024, 1024}, {3440, 1440}, {700, 900}};
+    room("qge scene 1\n[scene]\ncamera_follow = hero\n[thing]\nid = 1\nname = hero\nat = 3 0 -2\n");
+    Pcg32 r;
+    pcg32_seed(&r, 11, 1);
+    float worst = 0;
+    for (int i = 0; i < 2000; i++) {
+        Scene *s = &world.scene;
+        const uint32_t turn = pcg32_below(&r, 360), pitch = pcg32_below(&r, 60), far = pcg32_below(&r, 30), angle = pcg32_below(&r, 50), flat = pcg32_below(&r, 4);
+        s->camera_turn = (float)turn, s->camera_pitch = 30 + (float)pitch, s->camera_distance = 4 + (float)far, s->camera_angle = 15 + (float)angle, s->camera_flat = flat == 0;
+        const int w = WINDOWS[i % 5][0], h = WINDOWS[i % 5][1];
+        const PlatView view = plat_view(w, h);
+        const uint32_t ux = pcg32_below(&r, 1920 * 16), uy = pcg32_below(&r, 1080 * 16);
+        const InputFrame in = {.cursor_x = (int16_t)ux, .cursor_y = (int16_t)uy};
+        Actions a = {0};
+        ScriptInput got = {0};
+        room_input(&world, &in, &a, &got);
+        const Camera3D c = room_camera(&world, 1, (uint32_t)w, (uint32_t)h);
+        float x, y;
+        if (!camera3d_pixel(&c, (const float[3]){got.aim_x, 0, got.aim_z}, (float)w, (float)h, &x, &y)) continue;        // above the horizon there is no ground
+        const float dx = x - (view.x + (float)ux / 16 * view.scale), dy = y - (view.y + (float)uy / 16 * view.scale);
+        const float far_away = fabsf(got.aim_x - 3) + fabsf(got.aim_z + 2);      // a hand aims 200 metres from the eye at most
+        if (far_away < 140) worst = max3f(worst, max3f(fabsf(dx), fabsf(dy)));
+    }
+    if (worst > 0.1f) printf("  %g pixels apart\n", (double)worst);
+    CHECK(worst < 0.1f);
+}
+
+// ---- sparks ----
+TEST(room_sparks_repeat) {
+    open_art(NULL);
+    static Sparks s;
+    const ScriptSparks burst = {.x = 1, .y = 1, .z = 2, .speed = 4, .up = 3, .width = 360, .size = 0.08f, .seconds = 0.4f, .gravity = 10, .glow = 2, .count = 12, .color = 0xFFB050FF};
+    sparks_start(&s, &burst, 100);
+    sparks_start(&s, &burst, 100);                                  // the same again in the same tick flies another way
+    static uint8_t first[64 * sizeof(GpuSpark)];
+    uint32_t count = 0;
+    for (int run = 0; run < 2; run++) {
+        list3d_clear(&list);
+        sparks_draw(&list, &s, 103, 0.5f);
+        if (!run) memcpy(first, list.sparks, sizeof first), count = list.spark_count;
+        CHECK(list.spark_count == count && memcmp(first, list.sparks, count * sizeof(GpuSpark)) == 0);
+    }
+    CHECK_EQ(count, 24);
+    const GpuSpark *k = list.sparks;
+    CHECK(memcmp(&k[0], &k[12], sizeof *k) != 0);
+    for (uint32_t i = 0; i < count; i++) CHECK(k[i].at[1] > 0 && fabsf(k[i].at[0] - 1) < 0.5f && fabsf(k[i].at[2] - 2) < 0.5f && k[i].size > 0 && k[i].size < 0.1f);
+    list3d_clear(&list);
+    sparks_draw(&list, &s, 124, 0);                                 // 0.4 seconds are 24 ticks
+    CHECK_EQ(list.spark_count, 0);
+    sparks_draw(&list, &s, 99, 0);                                  // after F9 a burst may lie ahead
+    CHECK_EQ(list.spark_count, 0);
+
+    // More than fit: the oldest are missing, and nothing else breaks.
+    ScriptSparks many = burst;
+    many.count = 200;
+    for (int i = 0; i < 300; i++) sparks_start(&s, &many, 200);
+    list3d_clear(&list);
+    sparks_draw(&list, &s, 201, 0);
+    CHECK(list.spark_count == SPARKS_3D && list.refused == 0);
+    close_art();
+}
+
+// ---- a whole game ----
+// Written to build/room_test/game, where a person can play it, or look at it: shots build/room_test/game <folder> 100 700
+#define GAME FOLDER "game/"
+static const char *const GAME_FILES[][2] = {
+{"main.lua", "local game = { scene = 'day' }\n"
+    "game.kinds = { hero = require 'hero', imp = require 'imp', sword = { model = 'sword', joint = 'hand.R' }, ghost = require 'ghost' }\n"
+    "function game.new_state() return { wait = 0, night = false } end\n"
+    "function game.on_start(state) game.crowd() end\n"
+    "function game.crowd()\n"
+    "  for i = 1, 9 do local x, z = qge.direction(i * 40) qge.spawn('imp', x * 5, z * 4) end\n"
+    "  for i = 1, 3 do qge.spawn('ghost', i * 2 - 4, -4) end\n"
+    "end\n"
+    "function game.on_tick(state, input)\n"
+    "  state.wait = state.wait + 1\n"
+    "  if state.wait == 1 and #qge.things('imp') == 0 then game.crowd() end\n"
+    "  if state.wait == 600 then state.wait, state.night = 0, not state.night qge.load_scene(state.night and 'night' or 'day') end\n"
+    "end\n"
+    "return game\n"},
+{"hero.lua", "local Hero = { model = 'hero', clip = 'idle', radius = 0.35, solid = true, team = 1, speed = 4 }\n"
+    "function Hero.on_spawn(me) me.busy = 0 qge.spawn('sword', 0, 0, { parent = me, y = -0.04 }) end\n"
+    "function Hero.hurt(me, from) me.flash_ticks = 5 end\n"
+    "function Hero.on_tick(me, state, input)\n"
+    "  me.busy = math.max(0, me.busy - 1)\n"
+    "  if input:pressed('attack') and me.busy == 0 then\n"
+    "    me.busy = 26 me:look_at(input.aim_x, input.aim_z) me:play('swing', { loop = false, again = true, blend = 0.05 })\n"
+    "  end\n"
+    "  if me.busy == 14 then for _, other in ipairs(qge.hit(me, { distance = 2.4, width = 140 })) do if other.hurt then other:hurt(me) end end end\n"
+    "  if me.busy > 0 then return end\n"
+    "  local walks = input.move_x ~= 0 or input.move_z ~= 0\n"
+    "  if walks then me:move(input.move_x * me.speed / 60, input.move_z * me.speed / 60) me:look_at(me.x + input.move_x, me.z + input.move_z) end\n"
+    "  me:play(walks and 'walk' or 'idle')\n"
+    "end\n"
+    "return Hero\n"},
+{"imp.lua", "local Imp = { model = 'imp', clip = 'walk', scale = { 0.85, 0.85, 0.85 }, radius = 0.3, solid = true, team = 2, drag = 8 }\n"
+    "function Imp.on_spawn(me) me.clip_time = qge.random(60) / 60 end\n"
+    "function Imp.hurt(me, from)\n"
+    "  local dx, dz = me.x - from.x, me.z - from.z\n"
+    "  local far = math.max(0.1, qge.sqrt(dx * dx + dz * dz))\n"
+    "  me.flash_ticks, me.vx, me.vz = 6, dx / far * 7, dz / far * 7\n"
+    "  qge.sparks { at = me, y = 1.1, count = 24, turn = qge.turn_to(dx, dz), width = 100, speed = 7, glow = 5, color = 0xFFA040FF }\n"
+    "  qge.freeze(3)\n"
+    "end\n"
+    "function Imp.on_tick(me, state)\n"
+    "  local hero = qge.nearest('hero', me)\n"
+    "  local dx, dz = me:way_to(hero)\n"
+    "  if not dx or me:distance(hero) < 1.4 then me:play('idle') return end\n"
+    "  me:play('walk') me:move(dx * 1.5 / 60, dz * 1.5 / 60) me.turn = qge.turn_to(dx, dz)\n"
+    "end\n"
+    "return Imp\n"},
+{"ghost.lua", "local Ghost = { sprite = 'ghost', sprite_height = 1.1, frame_rate = 6, frames = 4, glow = 0.6, flies = true }\n"
+    "function Ghost.on_tick(me, state) me.y = 0.3 + 0.1 * qge.sin(state.wait * 4 + me.id * 40) end\n"
+    "return Ghost\n"},
+#define ROOM(light) "qge scene 1\n[scene]\ncamera_follow = hero\ncamera_at = 0 0.8 0\ncamera_distance = 13\n" light \
+    "[thing]\nid = 1\nkind = hero\nat = 0 0 0\n" \
+    "[thing]\nname = floor\nmodel = box\nat = 0 -0.1 0\nscale = 24 0.1 16\ntint = #8d8577\nshape = none\n" \
+    "[thing]\nmodel = box\nat = 0 0 -8\nscale = 24 2.5 1\ntint = #6b6470\nshape = box\nsolid = yes\nfixed = yes\n" \
+    "[thing]\nmodel = cylinder\nat = -5 0 -3\nscale = 1 2.5 1\ntint = #6b6470\nshape = circle\nradius = 0.5\nsolid = yes\nfixed = yes\n" \
+    "[thing]\nmodel = cylinder\nat = 5 0 -3\nscale = 1 2.5 1\ntint = #6b6470\nshape = circle\nradius = 0.5\nsolid = yes\nfixed = yes\n" \
+    ORB("-4.5", "1") ORB("-1.5", "2") ORB("1.5", "3") ORB("4.5", "4") \
+    "[thing]\nsprite = ghost\nsprite_way = lies\nsprite_height = 2\ncolumns = 4\nrows = 1\nat = 3 0.01 2\nturn = 30\n"
+#define ORB(x, glow) "[thing]\nmodel = sphere\nat = " x " 1 -6\nscale = 0.4 0.4 0.4\ntint = #ff7030\nshape = none\nglow = " glow "\nlamp = #ff7030\nlamp_range = 5\nlamp_power = " glow "\nlamp_height = 0.2\n"
+{"scenes/day.scene", ROOM("")},
+{"scenes/night.scene", ROOM("sun = 0.2 0.3 0.52\nsky = 0.05 0.075 0.15\nground = 0.045 0.035 0.06\nbackground = #07070b\nrim = 1.6\nbloom = 0.3\nvignette = 0.35\n")},
+};
+
+static App app;
+static const PlatInput NO_KEYS = {0};
+static bool open_game(void) {
+    CHECK(plat_init(PLAT_NULL, "test", 1280, 720, true));
+    app.writes_clips = false;
+    return app_open(&app, GAME);
+}
+static size_t clips_file(char *text, size_t cap) {
+    const int64_t bytes = plat_read_file(GAME "clips.txt", text, cap - 1);
+    text[bytes > 0 ? bytes : 0] = 0;
+    return bytes > 0 ? (size_t)bytes : 0;
+}
+
+TEST(room_game_with_figures) {
+    static char text[4096], later[4096];
+    CHECK(plat_make_folder(GAME "scenes"));
+    for (size_t i = 0; i < sizeof GAME_FILES / sizeof *GAME_FILES; i++) {
+        snprintf(text, sizeof text, GAME "%s", GAME_FILES[i][0]);
+        CHECK(plat_write_file(text, GAME_FILES[i][1], strlen(GAME_FILES[i][1])));
+    }
+    cook_figures(GAME ".qge/cooked");
+    cook_model(GAME ".qge/cooked/models/imp.blob", figure(&IMP_OUTFIT));
+    remove(GAME "clips.txt");
+
+    // Without a person in front of it, a game only reads: no file, and every clip lasts half a second.
+    if (!open_game()) printf("  %s\n", app_error());
+    CHECK(app_open_graphics(&app, GPU_NULL, NULL, false) && app.art && app.room);
+    app_update(&app, &NO_KEYS);
+    CHECK_EQ(clips_file(text, sizeof text), 0);
+    session_start(app.session, 1);
+    Robot r = new_robot(3);
+    uint32_t most = 0, sparks = 0;
+    for (uint32_t tick = 0; tick < 1300; tick++) {
+        const InputFrame in = robot(&r, tick);
+        app.rules.step(app.session, &in);
+        if (*session_error(app.session)) { printf("  %s\n", session_error(app.session)); break; }
+        if (tick % 10) continue;
+        CHECK(gpu_begin(NULL, NULL));
+        app_draw(&app, 0.5f, plat_view(1280, 720), 1280, 720, in.cursor_x, in.cursor_y, (GpuTexture){0});
+        gpu_end();
+        CHECK(app.room->refused == 0);
+        if (app.room->item_count > most) most = app.room->item_count;
+        sparks += app.room->spark_count;
+    }
+    CHECK(most == 23 && sparks > 100);
+    CHECK(!*session_error(app.session));
+    const uint64_t unknown = sim_hash(&app.rules);
+    app_close(&app);
+
+    // Played in a window it writes the file once, and from then on the lengths are part of the game.
+    CHECK(open_game());
+    app.writes_clips = true;
+    CHECK(app_open_graphics(&app, GPU_NULL, NULL, false));
+    const size_t bytes = clips_file(text, sizeof text);
+    CHECK(bytes && strstr(text, "[hero]\nidle = 2\nswing = 0.5\nwalk = 0.7\n\n[imp]\nidle = 2\n"));
+    CHECK(clips_find(&app.session->clips, "hero", "walk") == 0.7f);
+    session_start(app.session, 1);
+    r = new_robot(3);
+    for (uint32_t tick = 0; tick < 1300; tick++) {
+        const InputFrame in = robot(&r, tick);
+        app.rules.step(app.session, &in);
+    }
+    const uint64_t known = sim_hash(&app.rules);
+    CHECK(known != unknown);
+
+    // A model that is cooked while the game runs brings its clips with it.
+    cook_model(GAME ".qge/cooked/models/wolf.blob", figure(&IMP_OUTFIT));
+    const uint64_t start = plat_now_ns();
+    while (!clips_find(&app.session->clips, "wolf", "walk") && plat_now_ns() - start < 5000000000u) app_update(&app, &NO_KEYS), plat_sleep_ns(2000000);
+    CHECK(clips_file(later, sizeof later) > bytes && strstr(later, "\n[wolf]\nidle = 2\n") && strstr(later, "[hero]"));
+    // And a person may change the file. What a model says goes before that, at once when the person plays.
+    CHECK(plat_write_file(GAME "clips.txt", "[bear]\nroar = 3\n[hero]\nwalk = 9\n", 32));
+    const uint64_t since = plat_now_ns();
+    while (!(clips_find(&app.session->clips, "bear", "roar") == 3 && clips_find(&app.session->clips, "hero", "walk") == 0.7f) && plat_now_ns() - since < 5000000000u) app_update(&app, &NO_KEYS), plat_sleep_ns(2000000);
+    CHECK(clips_file(later, sizeof later) && strstr(later, "[bear]\nroar = 3\n") && strstr(later, "walk = 0.7\n") && strstr(later, "[wolf]"));
+    app_close(&app);
+
+    // Without the models: the same game, because the file says how long everything is.
+    CHECK(remove(GAME ".qge/cooked/models/wolf.blob") == 0);
+    CHECK(open_game());
+    session_start(app.session, 1);
+    r = new_robot(3);
+    for (uint32_t tick = 0; tick < 1300; tick++) {
+        const InputFrame in = robot(&r, tick);
+        app.rules.step(app.session, &in);
+    }
+    CHECK_EQ(sim_hash(&app.rules), known);
+    app_close(&app);
+}

@@ -12,7 +12,7 @@ static const uint32_t BRASS = RGBA(176, 141, 78, 255), PANEL = RGBA(24, 20, 18, 
 static const uint32_t SHADE = RGBA(8, 6, 5, 120);
 
 enum { STAMP_W = 176, STAMP_H = 52, STAMP_TEXT = 30, LENS_RING = 9 };
-enum { DEPTH_DESK, DEPTH_PAPERS, DEPTH_SCRIPT = DEPTH_PAPERS + MAX_PAPERS, DEPTH_LENS_SHADE, DEPTH_TOOL, DEPTH_MESSAGE };
+enum { DEPTH_DESK, DEPTH_FLASH = DEPTH_DESK, DEPTH_PAPERS, DEPTH_SCRIPT = DEPTH_PAPERS + MAX_PAPERS, DEPTH_LENS_SHADE, DEPTH_TOOL, DEPTH_MESSAGE };
 
 // Where one list draws: a view of the canvas, a circle of interest in pixels, and a clip that everything is inside of.
 typedef struct {
@@ -111,7 +111,7 @@ static void draw_paper(const Session *s, const Target *t, const Paper *p, const 
 }
 
 // The wood reaches as far as the target does, however far the lens is zoomed; the mat is part of the canvas.
-static void draw_desk(const Session *s, const Target *t, float half_w, float half_h) {
+static void draw_desk(const Target *t, float half_w, float half_h) {
     draw_depth(t->list, DEPTH_DESK);
     draw_inst(t->list, K_RECT, 0, t->clip, t->x - half_w, t->y - half_h, 2 * half_w, 2 * half_h, DESK);
     uint16_t xform = draw_xform(t->list, t->view.x, t->view.y, 0, t->view.scale, 0, 0);
@@ -119,8 +119,11 @@ static void draw_desk(const Session *s, const Target *t, float half_w, float hal
     mat->radius = 18;
     mat->param = 4;
     mat->border = MAT_EDGE;
+}
 
+static void draw_script(const Session *s, const Target *t) {
     draw_depth(t->list, DEPTH_SCRIPT);
+    const uint16_t xform = draw_xform(t->list, t->view.x, t->view.y, 0, t->view.scale, 0, 0);
     for (uint32_t i = 0; i < s->command_count; i++) {
         const DrawCommand *c = &s->commands[i];
         if (c->text < 0) {
@@ -175,6 +178,21 @@ static void draw_error(const Session *s, const Target *t) {
     if (title && text) text_draw(t->list, text, 180, 96 + title->height, RGBA(240, 170, 150, 255), xform, 0, TEXT_AUTO);
 }
 
+// qge.flash: one colour over the whole room, under papers and texts.
+static void draw_flash(const Session *s, const Target *t, float w, float h) {
+    const uint32_t flash = world_view(&s->world, 1).flash;
+    if (!(flash & 255)) return;
+    draw_depth(t->list, DEPTH_FLASH);
+    draw_inst(t->list, K_RECT, 0, 0, 0, 0, w, h, RGBA(flash >> 24, flash >> 16 & 255, flash >> 8 & 255, flash & 255));
+}
+
+void session_draw_room(Session *s, float alpha, List3D *list, RoomArt *art, uint32_t width, uint32_t height) {
+    if (s->paused) alpha = 1;
+    const Camera3D camera = room_camera(&s->world, alpha, width, height);
+    room_picture(list, &s->world, alpha, art, &camera);
+    sparks_draw(list, &s->sparks, s->desk.tick, alpha);
+}
+
 static float between(int32_t a, int32_t b, float t) { return ((float)a + (float)(b - a) * t) / POS_ONE; }
 
 static PaperPlace place(const Session *s, uint32_t index, float alpha, int32_t cursor_x, int32_t cursor_y) {
@@ -207,7 +225,9 @@ void session_draw(Session *s, float alpha, PlatView view, int width, int height,
     float w = (float)width, h = (float)height;
     Target targets[2] = {{desk, view, w * 0.5f, h * 0.5f, half_diagonal(w, h), 0, TEXT_AUTO}};
     uint32_t target_count = 1;
-    if (s->desk.lens_on) {
+    // A room is drawn before this, in 3D. Papers lie over it without the desk, and there is no lens: space is a dash in a room.
+    const bool lens_on = s->desk.lens_on && !s->has_room, tool_on = !s->paused && (!s->has_room || s->desk.paper_count > 0);
+    if (lens_on) {
         float zoom = (float)s->desk.lens_zoom_8_8 / 256, r = LENS_WIDTH * 0.5f * view.scale;
         PlatView near = {view.scale * zoom, cx + (view.x - cx) * zoom, cy + (view.y - cy) * zoom};   // the cursor stays where it is
         // The picture ends under the middle of the ring. At its soft edge every layer lets the ones below shine through.
@@ -222,23 +242,25 @@ void session_draw(Session *s, float alpha, PlatView view, int width, int height,
 
     for (uint32_t k = 0; k < target_count; k++) {
         const Target *t = &targets[k];
-        if (k == 0) draw_desk(s, t, w * 0.5f, h * 0.5f);
-        else draw_desk(s, t, t->reach, t->reach);
+        if (s->has_room) draw_flash(s, t, w, h);
+        else if (k == 0) draw_desk(t, w * 0.5f, h * 0.5f);
+        else draw_desk(t, t->reach, t->reach);
+        draw_script(s, t);
         for (uint32_t i = 0; i < s->desk.paper_count; i++) {
             PaperPlace at = place(s, i, alpha, cursor_x, cursor_y);
             draw_paper(s, t, &s->desk.papers[i], &at, s->desk.held == (int32_t)i);
         }
     }
 
-    if (s->desk.lens_on) {
+    if (lens_on) {
         const Target *t = &targets[1];
         draw_depth(lens, DEPTH_TOOL);
         Inst *ring = draw_inst(lens, K_RECT, 0, 0, cx - t->reach, cy - t->reach, 2 * t->reach, 2 * t->reach, RGBA(255, 255, 255, 0));
         ring->radius = t->reach;
         ring->param = LENS_RING * view.scale;
         ring->border = BRASS;
-        if (!s->paused) draw_tool(s, lens, view.scale, cx + 0.72f * t->reach, cy + 0.72f * t->reach);
-    } else if (!s->paused) {
+        if (tool_on) draw_tool(s, lens, view.scale, cx + 0.72f * t->reach, cy + 0.72f * t->reach);
+    } else if (tool_on) {
         draw_tool(s, desk, view.scale, cx, cy);
     }
     if (s->error[0]) draw_error(s, &targets[0]);
