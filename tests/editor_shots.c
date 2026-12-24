@@ -186,6 +186,19 @@ static void draw_rooms(const Size *s, const char *settings, const char *projects
     robot_key(r, UK_F1 + 2, 0);
     robot_wait(r, 0.5f);
     shot(r, s, "31-code-beside-the-room");
+    robot_key(r, UK_F1 + 3, 0);
+    robot_frames(r, 2);
+    const World *w = session_world(e->play.session);
+    uint32_t zoe = 0;
+    for (uint32_t i = 0; i < w->count; i++) zoe = strcmp(w->things[i].name, "Zoe") == 0 ? i : zoe;
+    const Camera3D c = room_camera(w, 1, (uint32_t)e->play.width, (uint32_t)e->play.height);
+    float x = 0, y = 0;
+    CHECK(camera3d_pixel(&c, (const float[3]){w->bodies[zoe].at[0], 0.6f, w->bodies[zoe].at[2]}, (float)e->play.width, (float)e->play.height, &x, &y));
+    robot_key(r, UK_F1 + 5, 0);
+    robot_frames(r, 2);
+    robot_click_at(r, (x + e->play.pixels_x) / e->scale, (y + e->play.pixels_y) / e->scale, 1);
+    robot_wait(r, 0.7f);
+    shot(r, s, "32-a-thing-in-the-game");
     close_editor(e, settings);
 }
 

@@ -45,6 +45,7 @@ struct Session {
     bool        unstarted;              // on_start failed: the next good reload starts again, with the same seed
     bool        said_too_much;          // on_draw drew more than fits, and the log says so once per reload
     uint64_t    seed;
+    char        first[ASSET_NAME];      // the room of session_start_in, "" = the one in main.lua. For the next good reload, too
     const char *notice;                 // NULL = none
     char        error[SESSION_ERROR_BYTES];
 

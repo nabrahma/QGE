@@ -115,6 +115,10 @@ typedef struct {
     uint64_t    loaded;                                    // hash of the scripts it runs
     uint64_t    scenes;                                    // and of its scenes: as they were when it started
     bool        room;                                      // the picture has a room in it
+    char        from[ASSET_NAME];                          // the scene it was started in, "" = the first one of the game
+    uint64_t    from_hash;                                 // of the text of that scene then
+    struct { char name[ASSET_NAME]; uint32_t version, length; uint64_t hash; } here;  // the same number of the scene that is open now, so that it is not made in every frame
+    uint32_t    looked_at;                                 // the thing whose values stand first in State, 0 = none
     uint32_t    steps;                                     // asked for with the step button
     char        error[MESSAGE_BYTES];                      // the first line of the last one, "" = none
 } Play;
@@ -126,7 +130,23 @@ typedef struct {
     uint32_t    side_w, side_h;                            // how large draw3d's textures are
     float       scale;                                     // of the picture that is drawn in this frame
     float       clips_in;                                  // seconds until clips.txt is looked at, 0 = nothing to do
+    bool        full;                                      // a new model or image found no room
 } Room;
+
+// ---- the files in assets/, see ed_assets.c ----
+enum { ASKED_AT_ONCE = 32, ASSET_LIST = 64 * 1024, COOK_OUTPUT = 16 * 1024 };
+typedef struct {
+    char        names[ASSET_LIST];                         // of the look that is going on, one per line
+    uint32_t    ends[3], at;                               // where the names of each folder end; the next name to ask about
+    int32_t     requests[ASKED_AT_ONCE];
+    uint32_t    asked, answered;
+    uint64_t    sum, last, cooked, cooking;                // of this look, the one before, and what the cook tool has seen or is looking at
+    float       wait, ran_for;                             // until the next look; since the cook tool was started
+    bool        looking, running, said, sounds_full;       // full: a new sound found no room
+    char        folder[ED_PATH], output[COOK_OUTPUT];      // the project it is running for, and what it printed
+    void       *sound_block;
+    SoundBank  *sounds;                                    // NULL: nobody listens
+} Assets;
 
 // ---- small pictures for lists, see ed_small.c ----
 enum { SMALL_PLACES = 256, SMALL_SHOWN = 32 };
@@ -301,6 +321,9 @@ struct Editor {
 
     Play        play;
     Room        room;
+    Assets      assets;
+    char        program[ED_PATH];                          // for `qge cook`; "" = nothing is cooked, as in most tests
+    enum { HEARS_NOTHING, HEARS_INSIDE, HEARS_SPEAKERS } hears;                       // inside: mixed, but no device is opened
     Small       small;
     SceneView   scene;
     float       things_h;                                  // of the tree above the files, 0 = nobody has chosen
@@ -314,6 +337,7 @@ struct Editor {
     uint32_t    state_tick;
     char        state_filter[64];
     uint32_t    state_flipped[MAX_FOLDERS], state_flipped_count;   // opened or closed by hand
+    bool        state_top;                                 // the list goes back to its beginning
     bool        state_crowd;                               // so many things with values that all of them begin closed
 
     // dialogs
@@ -431,6 +455,7 @@ void  ed_things_dock(Editor *e, Rect r);
 
 // ---- ed_view.c ----
 void  ed_view(Editor *e, Rect r);                          // the picture of the room, and what the mouse does in it
+void  ed_frame_thing(Editor *e, const World *w, uint32_t index, uint32_t color);                // corners around it, in the picture that is being made
 void  ed_view_frame(Editor *e);                            // after the interface: makes the list for the picture
 void  ed_view_show(Editor *e);                             // the chosen things fill the picture, or all of them
 void  ed_view_from(Editor *e, ViewFrom from);
@@ -458,6 +483,13 @@ void  ed_want_rename(Editor *e);                           // the last chosen on
 // ---- ed_inspect.c ----
 void  ed_inspect_dock(Editor *e, Rect r);                  // the values of the chosen things, or of the room. Drawn before the rest of the screen: a field that loses the keyboard still means who was chosen
 bool  ed_inspect_waits(Editor *e, Command command);        // true: what is typed is taken first, and the command comes in the next frame
+
+// ---- ed_assets.c ----
+void  ed_assets_open(Editor *e);                           // with a project: its sounds, and its files are looked at in the next frame
+void  ed_assets_close(Editor *e);
+void  ed_assets_frame(Editor *e);                          // looks for new files and calls the cook tool
+float ed_assets_rest(const Editor *e);                     // seconds until it wants to look again
+void  ed_sounds_frame(Editor *e, Session *session);        // what this game wants to be heard; NULL = nobody
 
 // ---- ed_small.c ----
 bool  ed_small_init(Editor *e, Arena *a);
@@ -517,7 +549,8 @@ bool  ed_go_to_error(Editor *e, const char *error);
 // ---- ed_play.c ----
 bool  ed_play_init(Editor *e);                             // the memory, when the first project is opened
 void  ed_play_close(Editor *e);
-void  ed_play(Editor *e);                                  // from the start, or on
+void  ed_play(Editor *e);                                  // on the Scene screen: the room that is open, unless it runs already. Elsewhere: from the start, or on
+bool  ed_play_is_here(Editor *e);                          // on the Scene screen: the game runs, and began in this room as it is now
 void  ed_restart(Editor *e);
 void  ed_pause(Editor *e, bool paused);
 void  ed_stop(Editor *e);

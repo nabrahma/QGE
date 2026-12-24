@@ -9,7 +9,10 @@ static const float CLIPS_AFTER = 0.5f;                     // seconds: models of
 
 static Editor *listener;                                   // the art has no place for a context
 static void on_log(const char *text) {
-    if (listener) ed_say(listener, SAY_NOTE, "%s", strncmp(text, "qge: ", 5) == 0 ? text + 5 : text);
+    if (!listener) return;
+    text += strncmp(text, "qge: ", 5) == 0 ? 5 : 0;
+    if (strncmp(text, "there is no room for the new", 28) == 0) listener->room.full = true;      // see ed_room_frame
+    else ed_say(listener, SAY_NOTE, "%s", text);
 }
 
 bool ed_room_init(Editor *e) {
@@ -60,6 +63,7 @@ void ed_room_open_art(Editor *e) {
     char folder[ED_PATH];
     ed_room_close_art(e);
     listener = e;
+    e->room.full = false;
     ed_full_path(e, ".qge/cooked/", folder);
     const size_t bytes = room_art_bytes(folder) + 1024;
     e->room.art_block = folder[0] ? plat_allocate(bytes) : NULL;
@@ -89,6 +93,8 @@ void ed_room_close_art(Editor *e) {
 
 void ed_room_frame(Editor *e) {
     Room *r = &e->room;
+    if (!r->art) return;
+    if (r->full && !e->play.on) ed_room_open_art(e);       // a large new file: all of them anew, while no game runs
     if (!r->art) return;
     if (room_art_update(r->art)) {
         r->clips_in = CLIPS_AFTER;

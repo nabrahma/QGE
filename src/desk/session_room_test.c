@@ -222,6 +222,24 @@ TEST(script_hidden_state_in_a_room) {
                           "function g.on_tick(state, input) " tick " end return g"
 static const char ONE[] = "qge scene 1\n[thing]\nkind = imp\nat = 1 0 2\n", TWO[] = "qge scene 1\n[thing]\nkind = imp\nat = 1 0 2\n[thing]\nat = 3 0 3\n";
 
+// F5 on the Scene screen: any room can be the first one. It stays that when the start failed and the scripts were repaired.
+TEST(session_room_starts_in_any_room) {
+    Session *s = new_session();
+    CHECK(session_set_scene(s, "one", ONE, strlen(ONE)) && session_set_scene(s, "two", TWO, strlen(TWO)));
+    CHECK(one_script(s, GAME("", "")));
+    CHECK(session_start_in(s, 1, "two") && session_world(s)->count == 2);
+    CHECK(session_start(s, 1) && session_world(s)->count == 1);
+    CHECK(session_start_in(s, 1, NULL) && session_world(s)->count == 1);
+    CHECK(!session_start_in(s, 1, "three") && strstr(session_error(s), "there is no scenes/three.scene"));
+    CHECK(session_start_in(s, 1, "two") && session_paused(s) == false);
+    CHECK(one_script(s, GAME("function imp.on_spawn(me) error('no') end", "")) && !session_start_in(s, 1, "two"));
+    CHECK(one_script(s, GAME("", "")) && session_world(s)->count == 2);     // the repaired one starts by itself, in the same room
+    CHECK(one_script(s, "return { new_state = function() return {} end, docs = {}, on_start = function() end, on_tick = function() end, on_stamp = function() end, on_draw = function() end }"));
+    CHECK(!session_start_in(s, 1, "one") && strstr(session_error(s), "game.scene = \"one\""));
+    CHECK(session_start(s, 1));
+    free_session(s);
+}
+
 TEST(session_room_undoes_a_failed_tick) {
     Session *s = new_session();
     SimRules rules = session_rules(s);
