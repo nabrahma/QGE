@@ -116,6 +116,8 @@ void look_at_room(Look *l, const Session *s, char *described);
 void room_hand(const World *w, Hand *h, InputFrame *f);    // the way and the point on the ground become a stick and a place of the mouse, with the camera of now
 void say_thing(const Look *l, uint32_t at, const char *after);                         // the line `at`, with everything in it
 uint32_t say_things(const Look *l, const char *top);
+void ask_for(const World *w, const char *top);             // what --path says: everything below it, and with room.hero every hero, also the one called Zoe
+bool asked_for(const char *path);
 
 // ---- walk.c: a game, tick by tick, in the hands of a script, a bot, a recording, or nobody ----
 enum { FRAMES_KEPT = 3600, BOT_LINES = 64 };

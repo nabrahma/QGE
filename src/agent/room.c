@@ -35,6 +35,21 @@ void room_plain_path(const World *w, char *path, size_t cap) {
     snprintf(path, cap, "%s", full);
 }
 
+static struct { const char *top; char named[MAX_THINGS][THING_NAME + 12]; uint32_t count; } Q;
+void ask_for(const World *w, const char *top) {
+    Q.top = top;
+    Q.count = 0;
+    if (strncmp(top, "room.", 5) != 0) return;
+    for (uint32_t i = 0; i < w->count; i++)
+        if (w->things[i].name[0] && strcmp(w->things[i].kind, top + 5) == 0) room_path(w, w->things[i].id, Q.named[Q.count++], sizeof Q.named[0]);
+}
+bool asked_for(const char *path) {
+    if (path_below(path, Q.top)) return true;
+    for (uint32_t i = 0; i < Q.count; i++)
+        if (path_below(path, Q.named[i])) return true;
+    return false;
+}
+
 // ---- properties, with the names they have in Lua ----
 static const char *part_name(const Prop *p, int part) {    // three numbers have one name each
     static const char *const PARTS[][4] = {{"at", "x", "y", "z"}, {"velocity", "vx", "vy", "vz"}, {"scale", "sx", "sy", "sz"}, {"size", "width", "height", "depth"}};
@@ -216,7 +231,7 @@ uint32_t say_things(const Look *l, const char *top) {      // top: "", "room" or
     for (uint32_t i = 0; i < l->count; i++) {
         const LookLine *line = &l->lines[i];
         const char *path = l->text + line->path;
-        if (line->table && !line->thing && strncmp(path, "room", 4) == 0 && path[4] && path_below(path, top)) {
+        if (line->table && !line->thing && strncmp(path, "room", 4) == 0 && path[4] && asked_for(path)) {
             say("count %s = %u", path, line->children);
             shown++;
         }
@@ -224,7 +239,7 @@ uint32_t say_things(const Look *l, const char *top) {      // top: "", "room" or
     for (uint32_t i = 0, of_kind = 0; i < l->count; i++) {
         const LookLine *line = &l->lines[i];
         const char *path = l->text + line->path, *open = strchr(path, '[');
-        if (!line->thing || !path_below(path, top)) continue;
+        if (!line->thing || !asked_for(path)) continue;
         const size_t n = open ? (size_t)(open - path) : 0;
         if (!all && n && n < sizeof kind) {
             if (strlen(kind) != n || memcmp(kind, path, n) != 0) { memcpy(kind, path, n); kind[n] = 0; of_kind = 0; }

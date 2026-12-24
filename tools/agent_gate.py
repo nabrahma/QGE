@@ -1,0 +1,246 @@
+"""./check agent: the commands for coding agents, called as an agent calls them. What they print is compared, letter by letter."""
+import os
+import re
+import shutil
+import struct
+import subprocess
+import zlib
+from pathlib import Path
+
+LINES_MAX = 50           # without --all, see src/agent/agent.c
+TIMEOUT_S = 120
+
+
+class Wrong(Exception):
+    pass
+
+
+def expect(ok, what):
+    if not ok:
+        raise Wrong(what)
+
+
+class Shell:
+    """Runs the program in one folder. Every answer has to keep the promises that all commands make."""
+
+    def __init__(self, program, folder):
+        self.program, self.folder, self.count = program, folder, 0
+
+    def __call__(self, words, code=0, folder=None):
+        arguments = words if isinstance(words, list) else words.split()
+        done = subprocess.run([self.program, *arguments], cwd=folder or self.folder, stdin=subprocess.DEVNULL, capture_output=True, timeout=TIMEOUT_S)
+        text = done.stdout.decode("utf-8")
+        self.count += 1
+        name = "qge " + " ".join(map(str, arguments))
+        lines = text.splitlines()
+        expect(done.returncode == code, f"{name}: exit code {done.returncode}, not {code}\n{text}{done.stderr.decode(errors='replace')}")
+        expect(not done.stderr, f"{name} wrote to stderr: {done.stderr!r}")
+        expect(text.endswith("\n") and "\r" not in text, f"{name}: the lines do not end with \\n")
+        expect(re.match(r"(OK|FAIL) ", lines[-1]) and lines[-1].startswith("OK") == (code == 0), f"{name}: the last line is {lines[-1]!r} with exit code {code}")
+        expect(not any(re.match(r"(OK|FAIL) ", line) for line in lines[:-1]), f"{name}: OK or FAIL before the end\n{text}")
+        expect(any(line.startswith("ERROR ") for line in lines) <= (code != 0), f"{name}: an ERROR, and still OK\n{text}")
+        expect("--all" in arguments or len(lines) <= LINES_MAX, f"{name}: {len(lines)} lines")
+        for word in (str(self.folder), self.folder.as_posix(), "0x0000"):
+            expect(word.lower() not in text.lower(), f"{name}: a path or an address of this computer: {word}")
+        return text
+
+
+def same(got, wanted, what):
+    expect(got == wanted, f"{what}\nexpected:\n{wanted}but:\n{got}")
+
+
+# One line more at the start of on_tick (at {n}), and what `qge check` says then. {files}: "1 .lua file and 1 test".
+MISTAKES = [
+    ("if then", "ERROR main.lua:{n}: unexpected symbol near 'then'\nFAIL 1 mistake in {files}\n"),
+    ("score = 1", "ERROR main.lua:{n}: variable 'score' not declared. Write `local` in front of it where it is first used, or keep it in state\nFAIL 1 mistake in {files}\n"),
+    ("state.nothing = state.nothing + 1", "ERROR main.lua:{n}: attempt to perform arithmetic on a nil value (field 'nothing'). Does new_state() give it a first value?\nFAIL it stopped in tick 1\n"),
+    ("state.x = state.a.b", "ERROR main.lua:{n}: attempt to index a nil value (field 'a')\nFAIL it stopped in tick 1\n"),
+    ('qge.add_papr("card", 1, 2)', "ERROR main.lua:{n}: qge.add_papr does not exist. Did you mean qge.add_paper?\nFAIL 1 mistake in {files}\n"),
+    ('qge.add_paper("no such card", 1, 2)', 'ERROR main.lua:{n}: game.docs has no "no such card". There is {docs}\nFAIL 1 mistake in {files}\n'),
+    ("qge.remove_paper(999)", "ERROR main.lua:{n}: qge.remove_paper: there is no paper with this id on the desk\nFAIL it stopped in tick 1\n"),
+    ("state.half = 1 / 0", "ERROR state.half is endless: something was divided by 0. It is set in main.lua:{n}\nFAIL it stopped in tick 1\n"),
+    ("state.f = function() end", "ERROR state.f is a function: only numbers, texts, booleans, things and tables can be saved. It is set in main.lua:{n}\nFAIL it stopped in tick 1\n"),
+    ("state.luck = math.random(5)", "ERROR main.lua:{n}: math.random is not there. Use qge.random(n), which is saved and replayed with the game\nFAIL 1 mistake in {files}\n"),
+    ("while true do end", "ERROR main.lua:{n}: script ran too long: is there an endless loop?\nFAIL it stopped in tick 1\n"),
+    ("print(1)", "ERROR main.lua:{n}: variable 'print' not declared. Use qge.log(text)\nFAIL 1 mistake in {files}\n"),
+]
+HIDDEN = """WARNING main.lua:{n}: `lost` is a local of the file (line 1) and changes during the game, so it is lost when the game is saved or a script is loaded again. Keep it in state
+ERROR the game is not the same after saving and loading: script state differs at tick 11 after 1 reloads: the script keeps data outside state, for example a counter in a file-level local
+FAIL 1 mistake in {files}
+"""
+
+
+def break_it(qge, name, docs):
+    """Each mistake alone in a game that was right before."""
+    main = qge.folder / name / "main.lua"
+    whole = main.read_text(encoding="utf-8")
+    lines = whole.split("\n")
+    at = next(i for i, line in enumerate(lines) if line.startswith("function game.on_tick(")) + 1
+    count = len(list(main.parent.glob("*.lua")))
+    files = f"{count} .lua file{'s' if count > 1 else ''} and 1 test"
+
+    def with_line(line, wanted, before=()):
+        main.write_text("\n".join([*before, *lines[:at], "  " + line, *lines[at:]]), encoding="utf-8", newline="\n")
+        same(qge(f"check {name}", 1), wanted.format(n=at + 1 + len(before), files=files, docs=docs), f"{name} with {line}")
+
+    for line, wanted in MISTAKES:
+        with_line(line, wanted)
+    with_line("lost = lost + 1 state.seen = lost", HIDDEN, ["local lost = 0"])
+    main.write_text(whole, encoding="utf-8", newline="\n")
+    expect(qge(f"check {name}").startswith("OK "), "it is not whole again")
+
+    start = main.parent / "tests/start.play"                # a script, too
+    script = start.read_text(encoding="utf-8")
+    start.write_text(script + "900 clik 1 1\n", encoding="utf-8", newline="\n")
+    line = script.count("\n") + 1
+    same(qge(f"check {name}", 1), f'ERROR {name}/tests/start.play:{line}: "clik" is unknown. Did you mean click?\nFAIL 1 mistake in {files}\n', "a wrong script")
+    start.write_text(script + '900 expect state.nobody == 3\n', encoding="utf-8", newline="\n")
+    text = qge(f"play {name}", 1)
+    expect(f"ERROR {name}/tests/start.play:{line}: tick 900: expect state.nobody == 3: state.nobody does not exist in this tick" in text, text)
+    expect(text.endswith("FAIL 1 of 1 script did not pass\n"), text)
+    start.write_text(script, encoding="utf-8", newline="\n")
+
+    pictures = main.parent / "assets/images"                # and a picture
+    pictures.mkdir(parents=True)
+    (pictures / "face.png").write_bytes(b"this is no picture")
+    text = qge(f"check {name}", 1)
+    expect(text.startswith("ERROR assets/images/face.png") and text.count("\n") == 2, text)
+    shutil.rmtree(main.parent / "assets")
+    return len(MISTAKES) + 4
+
+
+def pixels(path):
+    """Width, height and the rows of a PNG, read by a library that has nothing to do with ours."""
+    data = path.read_bytes()
+    expect(data[:8] == b"\x89PNG\r\n\x1a\n", f"{path} is no PNG")
+    chunks, at = {}, 8
+    while at < len(data):
+        size, kind = struct.unpack(">I4s", data[at:at + 8])
+        body = data[at + 8:at + 8 + size]
+        expect(struct.unpack(">I", data[at + 8 + size:at + 12 + size])[0] == zlib.crc32(kind + body), f"{path}: {kind} is damaged")
+        chunks[kind] = chunks.get(kind, b"") + body
+        at += 12 + size
+    width, height, depth, colours = struct.unpack(">IIBB", chunks[b"IHDR"][:10])
+    expect((depth, colours) == (8, 2), f"{path}: depth {depth}, kind {colours}")
+    raw, stride, rows, above = zlib.decompress(chunks[b"IDAT"]), width * 3 + 1, [], bytes(width * 3)
+    expect(len(raw) == stride * height, f"{path}: {len(raw)} bytes")
+    for y in range(height):
+        row = raw[y * stride + 1:(y + 1) * stride]
+        above = bytes((a + b) & 255 for a, b in zip(row, above)) if raw[y * stride] == 2 else row
+        rows.append(above)
+    return width, height, rows
+
+
+def colours(rows):
+    return len({row[x:x + 3] for row in rows[::4] for x in range(0, len(row), 12)})
+
+
+def play_it(qge, name):
+    """Plays, draws and reads a game that is right."""
+    text = qge(f"play {name}")
+    played = re.fullmatch(rf"passed {name}/tests/start\.play: (\d+) ticks, (\d+) expectations, hash (\w+), replay {name}/\.qge/replays/start\.replay\nOK 1 script\n", text)
+    expect(played and int(played[2]) >= 3, text)
+    ticks, hash_ = int(played[1]), played[3]
+    same(qge(f"play {name}"), text, "played twice")
+    again = qge(f"play {name} --input .qge/replays/start.replay")
+    expect(f"{ticks} ticks, 0 expectations, hash {hash_}\n" in again, "the recording ends in another way: " + again)
+    replayed = subprocess.run([qge.program, "replay", name, f"{name}/.qge/replays/start.replay"], cwd=qge.folder, capture_output=True, timeout=TIMEOUT_S)
+    expect(replayed.returncode == 0, "the program for people does not replay it: " + replayed.stdout.decode(errors="replace"))
+    other = qge(f"play {name} --ticks {ticks} --seed 2")
+    expect(f"{ticks} ticks" in other, other)
+
+    same(qge(f"shot {name} --cpu --input start.play --at 60"), f"{name}/.qge/shots/start-60.png\nOK tick 60, 960x540, about 700 tokens\n", "a picture")
+    width, height, rows = pixels(qge.folder / name / ".qge/shots/start-60.png")
+    expect((width, height) == (960, 540) and colours(rows) > 20, f"the picture is {width} x {height} with {colours(rows)} colours")
+    qge(f"shot {name} --cpu --sheet 0:120:10 --out sheet.png")
+    width, height, rows = pixels(qge.folder / "sheet.png")
+    expect(width <= 1536 and height <= 1536 and colours(rows) > 20, f"the sheet is {width} x {height}")
+    expect(rows[30] != rows[-30], "the sheet does not change")
+    qge(f"shot {name} --cpu --crop 600,200,320,180 --size 640x360 --out part.png")
+    expect(pixels(qge.folder / "part.png")[:2] == (640, 360), "the part has another size")
+    qge(f"shot {name} --cpu --input start.play --at {ticks + 1}", 2)
+
+    values = qge(f"state {name} --at 1 --all")
+    expect("state." in values and "desk.papers[1].doc = " in values, values)
+    changed = qge(f"state {name} --input start.play --diff 1")
+    expect(re.search(r"^desk\.papers\[\d\]\.\w+ = .*, (was .*|is new)$", changed, re.M), changed)
+
+    bot = qge.folder / name / "tests/idle.lua"
+    bot.write_text("return function(state, tick) end\n", encoding="utf-8", newline="\n")
+    text = qge(f"play {name} --bot tests/idle.lua", 1)       # ten minutes of nothing
+    expect(f'ERROR {name}/tests/idle.lua: the bot did not say "end" within 36000 ticks, which are ten minutes\n' in text, text)
+    bot.unlink()
+
+
+def try_guide(qge, name):
+    """Everything that the guide names has to work as it stands there."""
+    folder = qge.folder / name
+    expect((folder / "CLAUDE.md").read_text(encoding="utf-8") == "@AGENTS.md\n", "CLAUDE.md does not lead to the guide")
+    guide = (folder / "AGENTS.md").read_text(encoding="utf-8")
+    expect(guide.count("\n") <= 60, f"the guide has {guide.count(chr(10))} lines")
+    commands = [words for words in dict.fromkeys(re.findall(r"`qge ([^`<]+)`", guide))]
+    expect(len(commands) >= 8, f"the guide names only {commands}")
+    for words in commands:
+        qge(words + (" --cpu" if words.startswith("shot") else ""), folder=folder)
+    return commands, guide
+
+
+def try_shells(qge, name, guide):
+    """The two ways to call it that the guide shows, each in its shell and through a pipe."""
+    folder = qge.folder / name
+    ways = []
+    bash, powershell = '"$(cat .qge/program)" check', "& (Get-Content .qge/program) check"
+    expect(f"`{bash}`" in guide and f"`{powershell}`" in guide, "the guide shows other lines")
+    git_bash = Path(os.environ.get("ProgramFiles", "")) / "Git/bin/bash.exe"
+    if os.name != "nt" or git_bash.exists():
+        ways.append(["bash" if os.name != "nt" else str(git_bash), "-c", bash + " | cat"])
+    if os.name == "nt":
+        ways.append(["powershell", "-NoProfile", "-Command", powershell + " | Select-Object -Last 1; exit $LASTEXITCODE"])
+        ways.append(f'cmd /s /c ""{qge.program}" check > out.txt & type out.txt & del out.txt"')    # one text: cmd has its own idea of quotes
+    for way in ways:
+        done = subprocess.run(way, cwd=folder, stdin=subprocess.DEVNULL, capture_output=True, timeout=TIMEOUT_S)
+        expect(done.returncode == 0 and re.search(rb"^OK \d+ \.lua files?, ", done.stdout, re.M), f"{way} shows {done.stdout!r} {done.stderr!r}")
+    return ["cmd" if isinstance(way, str) else Path(way[0]).stem for way in ways]
+
+
+def play_room(qge, sample):
+    shutil.copytree(sample, qge.folder / "room", ignore=shutil.ignore_patterns(".qge"))
+    expect(re.match(r"OK \d+ \.lua files, 2 scenes, 0 tests written, 60 ticks without input\n", qge("check room")), "tests/room is not right")
+    (qge.folder / "room/tests").mkdir()
+    (qge.folder / "room/tests/walk.play").write_text("1 move 0 -1\n1 aim 0 -9\n21 expect room.Zoe.z < 2\n30 press attack\n40 move 0 0\n60 down special\n61 up special\n61 expect count room.arrow == 1\n",
+                                                     encoding="utf-8", newline="\n")
+    text = qge("play room")
+    expect("passed room/tests/walk.play: 61 ticks, 2 expectations, hash " in text, text)
+    expect("room.Zoe = { x = " in qge("state room --at 5 --path room.hero"), "Zoe is not there")
+    scene = qge.folder / "room/scenes/cellar.scene"          # the game opens it late, and the mistake is found now
+    whole = scene.read_text(encoding="utf-8")
+    line = whole.split("\n").index("camera_turn = 45") + 1
+    scene.write_text(whole.replace("camera_turn = 45", "camera_tunr = 45"), encoding="utf-8", newline="\n")
+    expect(f"ERROR scenes/cellar.scene:{line}: " in qge("check room", 1), "nobody sees a wrong line in a scene")
+
+
+def check(program, folder, sample_room):
+    qge = Shell(program, folder)
+    named = set()
+    for name, files, docs in (("empty", ["main.lua"], "card"), ("desk", ["docs.lua", "main.lua", "shift_data.lua"], "directory, slip")):
+        text = qge(f"new {name} --template {name}")
+        made = sorted(path.relative_to(folder / name).as_posix() for path in (folder / name).rglob("*") if path.is_file())
+        expect(made == sorted([".qge/.gitignore", ".qge/program", "AGENTS.md", "CLAUDE.md", "project.qge", "tests/start.play", *files]), f"it made {made}")
+        expect(all(f"  {file}" in text for file in made if not file.startswith(".qge/")), text)
+        commands, guide = try_guide(qge, name)
+        named.update(commands)
+        play_it(qge, name)
+        broken = break_it(qge, name, docs)
+        shells = try_shells(qge, name, guide)
+        print(f"  {name}: made, played, drawn and read; {broken} mistakes are named as they should be; the guide's {len(commands)} commands work, in {', '.join(shells)} too")
+    same(qge("new empty", 1).splitlines()[-1], "FAIL no game was made. Choose another name", "a folder that is full")
+    play_room(qge, sample_room)
+    before = sorted(folder.rglob("*"))
+    same(qge("export empty", 2), "FAIL qge export does not exist yet: it comes with a later version. Until then `qge run <folder>` plays the game in a window\n", "export")
+    expect(sorted(folder.rglob("*")) == before, "export left something behind")
+    listed = re.findall(r"^(?:qge\.|\w+:)(\w+)\(", qge("api"), re.M)
+    expect(len(listed) > 30, f"qge api lists {listed}")
+    for name in listed:
+        expect("Example:\n" in qge(f"api {name}"), f"qge api {name} has no example")
+    print(f"  a room is played and its files are checked; {len(listed)} functions with an example; export says that it does not exist")
+    print(f"  {qge.count} commands: exit codes, one last line, at most {LINES_MAX} lines, no path and no address of this computer")

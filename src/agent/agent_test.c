@@ -87,6 +87,17 @@ TEST(agent_never_says_ok_after_a_mistake) {
     agent_capture(NULL, 0);
 }
 
+TEST(agent_measures_how_far_words_are_apart) {
+    static const struct { const char *a, *b; uint32_t distance; } PAIRS[] = {
+        {"", "", 0}, {"turn", "turn", 0}, {"turn", "", 4}, {"tunr", "turn", 1}, {"trun", "turn", 1}, {"camera_tunr", "camera_turn", 1}, {"radus", "radius", 1},
+        {"solidd", "solid", 1}, {"kitten", "sitting", 3}, {"abc", "cba", 2}, {"abcd", "badc", 2}, {"x", "yz", 2},
+    };
+    for (size_t i = 0; i < sizeof PAIRS / sizeof *PAIRS; i++) {
+        CHECK_EQ(word_distance(PAIRS[i].a, strlen(PAIRS[i].a), PAIRS[i].b, strlen(PAIRS[i].b)), PAIRS[i].distance);
+        CHECK_EQ(word_distance(PAIRS[i].b, strlen(PAIRS[i].b), PAIRS[i].a, strlen(PAIRS[i].a)), PAIRS[i].distance);
+    }
+}
+
 TEST(agent_prints_little) {
     if (!begin("little")) return;
     write_file("main.lua",
@@ -411,6 +422,12 @@ TEST(agent_state_and_what_changed) {
     CHECK(says("state.deep.list[4] = ") && says(", is new\nOK from tick 9 to tick 12, 1 change\n"));
     CHECK_EQ(qge("state @ --input a.play --diff 9"), 0);
     CHECK(says("state.clicks = 1, was 0\n") && says("state.ticks = 40, was 9\n") && says("state.x = 5, is new\n"));
+    char text[sizeof GAME + 100];                          // a table that goes is one line, whatever was in it
+    const char *second = strstr(GAME, "  if input.pressed");
+    snprintf(text, sizeof text, "%.*s  if state.ticks == 8 then state.deep = nil end\n%s", (int)(second - GAME), GAME, second);
+    write_file("main.lua", text);
+    CHECK_EQ(qge("state @ --at 9 --diff 7"), 0);
+    CHECK(says_only("state.ticks = 9, was 7\nstate.deep is gone\nOK from tick 7 to tick 9, 2 changes\n"));
     CHECK_EQ(qge("state @ --at 5 --path state.clik"), 1);
     CHECK(says_only("ERROR state.clik does not exist in this tick. Did you mean state.clicks?\nFAIL nothing to show in tick 5\n"));
     CHECK_EQ(qge("state @ --at 5 --diff 5"), 2);
@@ -457,6 +474,10 @@ TEST(agent_plays_in_a_room) {
     CHECK(says("room.Zoe = { x = 0, z = 2, power = 100") && says("room.imp[6] = { x = 1, z = -3"));
     CHECK_EQ(qge("state @ --input walk.play --at 40 --diff 20"), 0);
     CHECK(says("room.Zoe.power = 70, was 100\n") && says("count room.imp = 0, was 3\n") && says("room.imp[7] is gone\n"));
+    CHECK_EQ(qge("state @ --input walk.play --at 40 --diff 20 --path room.hero"), 0);
+    CHECK(says_only("room.Zoe.power = 70, was 100\nOK from tick 20 to tick 40, 1 change\n"));
+    CHECK_EQ(qge("state @ --at 3 --path room.hero"), 0);
+    CHECK(says("count room.hero = 1\nroom.Zoe = { x = 0, z = 2, power = 100"));
     write_file("tests/walk.play", "1 expect room.Zoe.powr == 1\n1 expect count room.ipm == 0\n1 expect room.Tom.x == 0\n");
     CHECK_EQ(qge("play @ --input walk.play"), 1);
     CHECK(says("walk.play:1: tick 1: expect room.Zoe.powr == 1: room.Zoe.powr does not exist in this tick. Did you mean room.Zoe.power?\n"));

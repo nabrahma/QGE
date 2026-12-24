@@ -28,7 +28,7 @@ The last line of every command is `OK ...` or `FAIL ...`. After FAIL, read the l
 
 ## Traps
 - Everything that the game must remember is in `state`: numbers, texts and tables of them. A `local` that changes at the top of a file is forgotten when the game is loaded, and `qge check` says so.
-- Only whole numbers in `state`: divide with `//`, not with `/`.
+- Places of papers and of the mouse are whole numbers: divide with `//`, not with `/`.
 - `qge.random(n)` is the only chance. There is no clock: count ticks in `state`. No `print`: use `qge.log`.
 - `on_draw` may read `state` and never change it.
 - There is no typing, there are no pictures and no sounds of your own yet, and the two stamps cannot look different. At most 32 papers are on the desk: remove those that are gone.

@@ -299,27 +299,27 @@ static const char *first_value(const World *w, const char *path, char *out, size
     return strncmp(path, "room", 4) == 0 && dot && room_first_value(w, dot + 1, out, cap) ? out : NULL;
 }
 
-static uint32_t say_changes(const Look *was, const Look *is, const World *w, const char *top) {
+static uint32_t say_changes(const Look *was, const Look *is, const World *w) {
     char first[OWN_VALUE + 8];
     uint32_t count = 0;
-    const char *known = NULL;                              // a thing that came or went: one line says it all
+    const char *known = NULL;                              // a thing that came, or a table that went: one line says it all
     make_places(was);
     for (uint32_t i = 0; i < is->count; i++) {
         const LookLine *line = &is->lines[i], *old = find_fast(was, is->text + line->path);
         if (known && path_below(is->text + line->path, known)) continue;
         if (is_kind(is, line)) {
-            if (!old || old->children == line->children || !path_below(is->text + line->path, top)) continue;
+            if (!old || old->children == line->children || !asked_for(is->text + line->path)) continue;
             say("count %s = %u, was %u", is->text + line->path, line->children, old->children);
             count++;
             continue;
         }
-        if (line->thing && !old && path_below(is->text + line->path, top)) {
+        if (line->thing && !old && asked_for(is->text + line->path)) {
             known = is->text + line->path;
             say_thing(is, i, ", is new");
             count++;
             continue;
         }
-        if (!path_below(is->text + line->path, top) || (line->table && (line->children || (old && old->table && !old->children)))) continue;
+        if (!asked_for(is->text + line->path) || (line->table && (line->children || (old && old->table && !old->children)))) continue;
         if (old && !old->table && strcmp(was->text + old->value, is->text + line->value) == 0) continue;
         if (old) say("%s = %s, was %s", is->text + line->path, is->text + line->value, old->table ? "a table" : was->text + old->value);
         else if (first_value(w, is->text + line->path, first, sizeof first)) say("%s = %s, was %s", is->text + line->path, is->text + line->value, first);
@@ -331,13 +331,13 @@ static uint32_t say_changes(const Look *was, const Look *is, const World *w, con
     for (uint32_t i = 0; i < was->count; i++) {
         const LookLine *line = &was->lines[i];
         if (known && path_below(was->text + line->path, known)) continue;
-        if (line->thing && !find_fast(is, was->text + line->path) && path_below(was->text + line->path, top)) {
+        if ((line->thing || line->table) && !find_fast(is, was->text + line->path) && asked_for(was->text + line->path)) {
             known = was->text + line->path;
             say("%s is gone", known);
             count++;
             continue;
         }
-        if (!path_below(was->text + line->path, top) || line->table || find_fast(is, was->text + line->path)) continue;
+        if (!asked_for(was->text + line->path) || line->table || find_fast(is, was->text + line->path)) continue;
         if (first_value(w, was->text + line->path, first, sizeof first)) say("%s = %s, was %s", was->text + line->path, first, was->text + line->value);
         else say("%s is gone, was %s", was->text + line->path, was->text + line->value);
         count++;
@@ -368,6 +368,7 @@ int state_command(const Options *o) {
         look_at(&w->look, w->app.session, w->scratch, SCRATCH_BYTES);
         plain_path(o->path ? o->path : "", o->path ? (uint32_t)strlen(o->path) : 0, top, sizeof top);
         room_plain_path(session_world(w->app.session), top, sizeof top);
+        ask_for(session_world(w->app.session), top);
         bool there = !*top || find(&w->look, top) || (o->diff != NOT_GIVEN && find(&w->before, top));
         if (w->look.cut) warning("the state is larger than what can be listed: the end is missing");
         if (!there) {
@@ -378,7 +379,7 @@ int state_command(const Options *o) {
             uint32_t count = say_values(&w->look, top);
             code = end_ok("tick %u, %u value%s", w->tick, count, count == 1 ? "" : "s");
         } else {
-            uint32_t count = say_changes(&w->before, &w->look, session_world(w->app.session), top);
+            uint32_t count = say_changes(&w->before, &w->look, session_world(w->app.session));
             code = end_ok("from tick %u to tick %u, %u change%s", o->diff, w->tick, count, count == 1 ? "" : "s");
         }
     }

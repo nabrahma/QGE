@@ -110,20 +110,22 @@ int wrong_use(const char *format, ...) {
 
 // ---- words ----
 uint32_t word_distance(const char *a, size_t a_bytes, const char *b, size_t b_bytes) {
-    uint8_t row[AGENT_WORD + 1];
+    uint8_t rows[3][AGENT_WORD + 1];                       // Levenshtein's table, of which the last three rows are needed
     if (a_bytes > AGENT_WORD || b_bytes > AGENT_WORD) return AGENT_WORD;
-    for (size_t i = 0; i <= b_bytes; i++) row[i] = (uint8_t)i;
+    for (size_t i = 0; i <= b_bytes; i++) rows[0][i] = (uint8_t)i;
     for (size_t k = 1; k <= a_bytes; k++) {
-        uint8_t corner = row[0];                           // Levenshtein's table, one row at a time
+        uint8_t *row = rows[k % 3];
+        const uint8_t *above = rows[(k - 1) % 3], *above_that = rows[(k + 1) % 3];
         row[0] = (uint8_t)k;
         for (size_t i = 1; i <= b_bytes; i++) {
-            uint8_t change = (uint8_t)(corner + (a[k - 1] != b[i - 1])), left = (uint8_t)(row[i - 1] + 1), up = (uint8_t)(row[i] + 1);
-            corner = row[i];
-            row[i] = change < left ? change : left;
-            if (up < row[i]) row[i] = up;
+            uint32_t best = above[i - 1] + (a[k - 1] != b[i - 1]);
+            if (row[i - 1] + 1u < best) best = row[i - 1] + 1u;
+            if (above[i] + 1u < best) best = above[i] + 1u;
+            if (k > 1 && i > 1 && a[k - 1] == b[i - 2] && a[k - 2] == b[i - 1] && above_that[i - 2] + 1u < best) best = above_that[i - 2] + 1u;      // tunr
+            row[i] = (uint8_t)best;
         }
     }
-    return row[b_bytes];
+    return rows[a_bytes % 3][b_bytes];
 }
 
 void nearest_start(Nearest *n, const char *word, size_t bytes) { *n = (Nearest){.word = word, .bytes = bytes, .distance = AGENT_WORD}; }
