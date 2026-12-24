@@ -18,10 +18,16 @@ local SOUNDS = {
   spitter_shoots = { { "paper", 0.8, 1.1, 0.1 } },
   warden_announces = { { "ring", 0.45, 0.5, 0 }, { "stamp", 0.6, 0.5, 0 } },
   warden_strikes = { { "stamp", 1, 0.5, 0 }, { "stamp", 1, 0.7, 0 }, { "paper", 0.9, 0.5, 0 } },
+  elder_calls = { { "ring", 0.6, 0.5, 0 }, { "stamp", 1, 0.5, 0 }, { "paper", 0.8, 0.5, 0 } },
+  elder_runs = { { "stamp", 0.8, 0.6, 0 }, { "paper", 1, 0.6, 0 } },
   foe_falls = { { "stamp", 0.8, 0.6, 0.1 }, { "paper", 0.6, 0.55, 0.1 } },
   hurt = { { "stamp", 1, 0.7, 0 }, { "stamp", 1, 0.5, 0 } },
   fall = { { "stamp", 1, 0.5, 0 }, { "ring", 0.4, 0.5, 0 } },
   spark_flies = { { "paper", 0.5, 0.5, 0 } },
+  pillar_catches = { { "paper", 0.5, 0.7, 0.2 } },
+  gift_comes = { { "ring", 0.25, 1.4, 0.1 } },
+  gift_taken = { { "ring", 0.6, 1.2, 0 }, { "paper", 0.7, 0.7, 0 } },
+  door = { { "stamp", 0.9, 0.5, 0 }, { "paper", 0.8, 0.5, 0 } },
   lamp_catches = { { "ring", 0.6, 0.75, 0 }, { "paper", 1, 0.5, 0 }, { "stamp", 0.7, 0.5, 0 } },
 }
 

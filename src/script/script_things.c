@@ -234,6 +234,7 @@ FieldKind field_kind(lua_State *L, const char *who, int key, const Prop **prop) 
 static void push_value(lua_State *L, const Prop *p, const PropValue *v, uint32_t part) {
     switch (p->kind) {
     case PROP_NUMBER:
+    case PROP_PAIR:                                                // no thing has one
     case PROP_THREE: lua_pushnumber(L, v->n[part]); break;
     case PROP_WHOLE:
         if (p->from) push_thing(L, (uint32_t)v->n[0]);             // parent
@@ -260,6 +261,7 @@ static PropValue value_in(lua_State *L, const Prop *p, const char *who, int i) {
     size_t bytes;
     switch (p->kind) {
     case PROP_NUMBER: v.n[0] = number_in(L, who, p->name, i); break;
+    case PROP_PAIR: break;                                         // no thing has one
     case PROP_THREE:
         if (!lua_istable(L, i)) luaL_error(L, "%s.%s must be a list of three numbers, such as { 1, 2, 1 }, got a %s", who, p->name, type_name(L, i));
         for (int k = 0; k < 3; k++) {
@@ -759,6 +761,19 @@ static void line(Text *t, const char *name, const char *type, const char *help) 
     t->at += (size_t)(n > 0 ? n : 0);
 }
 
+void prop_lua_type(const Prop *p, char type[PROP_TYPE_BYTES]) {
+    const char *simple = p->kind == PROP_NUMBER ? "number" : p->kind == PROP_WHOLE ? p->from ? "Thing?" : "integer" : p->kind == PROP_COLOR || p->kind == PROP_PAIR ? "integer" : p->kind == PROP_YES_NO ? "boolean" : "string";
+    if (p->kind != PROP_CHOICE) { memcpy(type, simple, strlen(simple) + 1); return; }
+    size_t n = 0;                                                  // "a|b" with quotes around each
+    type[n++] = '"';
+    for (const char *c = p->from; *c && n < PROP_TYPE_BYTES - 5; c++) {
+        if (*c == '|') memcpy(type + n, "\"|\"", 3), n += 3;
+        else type[n++] = *c;
+    }
+    type[n++] = '"';
+    type[n] = 0;
+}
+
 static void describe_table(Text *t, const PropTable *table, bool room) {
     for (uint32_t i = 0; i < table->count; i++) {
         const Prop *p = &table->props[i];
@@ -773,25 +788,8 @@ static void describe_table(Text *t, const PropTable *table, bool room) {
             }
             continue;
         }
-        char type[64] = "string";
-        switch (p->kind) {
-        case PROP_NUMBER: memcpy(type, "number", 7); break;
-        case PROP_WHOLE: snprintf(type, sizeof type, p->from ? "Thing?" : "integer"); break;
-        case PROP_COLOR: memcpy(type, "integer", 8); break;
-        case PROP_YES_NO: memcpy(type, "boolean", 8); break;
-        case PROP_CHOICE: {                                        // "a|b" with quotes around each
-            size_t n = 0;
-            type[n++] = '"';
-            for (const char *c = p->from; *c && n < sizeof type - 5; c++) {
-                if (*c == '|') memcpy(type + n, "\"|\"", 3), n += 3;
-                else type[n++] = *c;
-            }
-            type[n++] = '"';
-            type[n] = 0;
-            break;
-        }
-        default: break;
-        }
+        char type[PROP_TYPE_BYTES];
+        prop_lua_type(p, type);
         line(t, p->name, type, p->help);
     }
 }

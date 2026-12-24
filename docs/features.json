@@ -36,6 +36,6 @@
   {"id": "A02", "area": "agent", "does": "An agent that has never seen QGE makes a small working game from the guide alone", "passes": false, "proof": ""},
   {"id": "X01", "area": "ship", "does": "`qge.exe` alone in an empty folder opens the editor, imports, plays and exports", "passes": false, "proof": ""},
   {"id": "X02", "area": "ship", "does": "An exported game is one file and runs on a PC without QGE", "passes": false, "proof": ""},
-  {"id": "D01", "area": "games", "does": "The sample action game: move, dash, attack, three kinds of enemy, a room that locks, played by a robot for ten minutes", "passes": false, "proof": ""},
+  {"id": "D01", "area": "games", "does": "The sample action game: move, dash, attack, three kinds of enemy, a room that locks, played by a robot for ten minutes", "passes": true, "proof": "2026-12-25: ./check.cmd ready. samples/ember-hall in ./check slice: 16 tests (closed.play: the room stays locked; dash.lua, cancel.play, turns.lua, elder.lua), nine boons alone, a bot from the first room to the end with five seeds of five, 36,000 ticks replayed the same in another process. Not tried: a real gamepad; nobody has heard its sounds"},
   {"id": "D02", "area": "games", "does": "The desk game uses documents made in the Document screen", "passes": false, "proof": ""}
 ]

@@ -146,3 +146,55 @@ TEST(app_scenes_arrive_while_it_runs) {
     CHECK(app_open(&a, FOLDER "room") && session_start(a.session, 5) && session_world(a.session)->count == 2);     // loaded at once at the start
     app_close(&a);
 }
+
+static bool wait_for_documents(uint32_t count, int32_t first_width) {
+    const DocSet *docs = &a.session->docs;
+    for (uint64_t start = plat_now_ns(); plat_now_ns() - start < 5000000000u; plat_sleep_ns(2000000)) {
+        frame(NO_KEYS);
+        if (!session_error(a.session)[0] && docs->doc_count == count && docs->docs[0].w == first_width) return true;
+    }
+    printf("  waited for %u documents, there are %u, the first is %d wide. %s\n", count, docs->doc_count, docs->docs[0].w, session_error(a.session));
+    return false;
+}
+
+TEST(app_documents_arrive_while_it_runs) {
+    static const char DESK[] = GAME("", "qge.add_paper('a_visa', 400, 300)");
+    static const char BOTH[] = "local g = { docs = { a_visa = { w = 10, h = 10, items = {} } } } function g.new_state() return {} end function g.on_start(state) end "
+                               "function g.on_tick(state) end function g.on_draw(state) end return g";
+    static const char NARROW[] = "qge document 1\n[paper]\nsize = 300 200\n", WIDE[] = "qge document 1\n[paper]\nsize = 500 200\n", BAD[] = "qge document 1\n[paper]\nsize = 300\n";
+    static char large[SCRIPT_BYTES + 100];
+    char name[48];
+    CHECK(plat_make_folder(FOLDER "papers/documents"));           // its own folder: tests run side by side
+    remove_script("papers/documents/a_visa.doc");
+    for (int i = 0; i < DOC_MAX; i++) { snprintf(name, sizeof name, "papers/documents/x%d.doc", i); remove_script(name); }
+    write_script("papers/main.lua", DESK, sizeof DESK - 1);
+    CHECK(plat_init(PLAT_NULL, "test", 1920, 1080, true));
+    CHECK(app_open(&a, FOLDER "papers"));
+    CHECK(assets_init(&a.memory.level, QGE_BUILD "/assets"));
+    CHECK(!session_start(a.session, 5) && wait_for("there is no document with this name"));
+    write_script("papers/documents/a_visa.doc", BAD, sizeof BAD - 1);        // a new file is seen without a change of a script
+    CHECK(wait_for("documents/a_visa.doc:3: "));
+    write_script("papers/documents/a_visa.doc", NARROW, sizeof NARROW - 1);
+    CHECK(wait_for_documents(1, 300) && a.session->desk.paper_count == 1);
+    write_script("papers/documents/a_visa.doc", WIDE, sizeof WIDE - 1);      // the paper lies there and is wider now
+    CHECK(wait_for_documents(1, 500) && a.session->desk.paper_count == 1);
+    memset(large, '#', sizeof large);
+    write_script("papers/documents/a_visa.doc", large, sizeof large);
+    CHECK(wait_for("documents/a_visa.doc: cannot read this file, or it is larger than 64 KiB"));
+    write_script("papers/documents/a_visa.doc", WIDE, sizeof WIDE - 1);
+    write_script("papers/main.lua", BOTH, sizeof BOTH - 1);
+    CHECK(wait_for("game.docs of main.lua, too"));
+    write_script("papers/main.lua", DESK, sizeof DESK - 1);
+    CHECK(wait_for_documents(1, 500));
+
+    // As many as there may be, more than are read at the same time, and one too many.
+    for (int i = 1; i < DOC_MAX; i++) { snprintf(name, sizeof name, "papers/documents/x%d.doc", i); write_script(name, NARROW, sizeof NARROW - 1); }
+    CHECK(wait_for_documents(DOC_MAX, 500));
+    write_script("papers/documents/x0.doc", NARROW, sizeof NARROW - 1);
+    CHECK(wait_for("too many documents in the game folder: 128"));
+    for (int i = 0; i < DOC_MAX - 1; i++) { snprintf(name, sizeof name, "papers/documents/x%d.doc", i); remove_script(name); }
+    CHECK(wait_for_documents(2, 500));
+    app_close(&a);
+    CHECK(app_open(&a, FOLDER "papers") && session_start(a.session, 5) && a.session->docs.doc_count == 2 && a.session->desk.paper_count == 1);     // loaded at once at the start
+    app_close(&a);
+}

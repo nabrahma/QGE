@@ -1,0 +1,13 @@
+qge document 1
+[paper]
+size = 10 20 30
+colour = red
+[text]
+at = 1
+text = a\b
+what is this
+[picture]
+name =
+[region]
+value = 99999999999
+[paper]

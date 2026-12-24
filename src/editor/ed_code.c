@@ -396,9 +396,14 @@ void ed_project_moved(Editor *e, const char *folder) {     // the person says wh
 
 // ---- mistakes ----
 bool ed_read_error(const char *error, char path[PATH_IN], uint32_t *line, char text[MESSAGE_BYTES]) {
-    const char *end = strchr(error, '\n'), *lua = strstr(error, ".lua:"), *scene = strstr(error, ".scene:"), *dot = scene && (!lua || scene < lua) ? scene : lua;
-    const size_t ending = dot == lua ? 4 : 6;
+    static const char *const ENDINGS[] = {".lua:", ".scene:", ".doc:"};
+    const char *end = strchr(error, '\n'), *dot = NULL;
+    size_t ending = 0;
     char first[MESSAGE_BYTES];
+    for (size_t i = 0; i < sizeof ENDINGS / sizeof *ENDINGS; i++) {                // the first one in the text
+        const char *found = strstr(error, ENDINGS[i]);
+        if (found && (!dot || found < dot)) dot = found, ending = strlen(ENDINGS[i]) - 1;
+    }
     *line = 0;
     if (!dot || (end && dot > end) || (size_t)(dot - error) + ending + 1 > PATH_IN) return false;
     memcpy(path, error, (size_t)(dot - error) + ending);
@@ -441,6 +446,11 @@ void ed_check(Editor *e, const char *path, const char *text, size_t bytes) {
     ed_no_problems(e, FROM_CHECK, path);
     if (ed_is_scene(path)) ed_scene_check(e, path, text, bytes);
     if (ed_ends_with(path, ".lua") && !script_check(e->checker, &(ScriptFile){path, text, bytes})) ed_problem(e, FROM_CHECK, script_error(e->checker));
+    static DocSet docs;
+    char name[SCRIPT_NAME_MAX + 1], what[PATH_IN + WORLD_WHY + 16];
+    SceneError error;
+    docs.doc_count = docs.item_count = docs.string_bytes = 0;
+    if (doc_name(path, name) && !doc_read(&docs, name, text, bytes, &error)) ed_text(what, sizeof what, "%s:%u: %s", path, error.line, error.message), ed_problem(e, FROM_CHECK, what);
 }
 
 bool ed_go_to_error(Editor *e, const char *error) {

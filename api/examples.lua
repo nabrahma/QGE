@@ -5,10 +5,11 @@ local examples = {}
 function examples.Doc()
   return {
     letter = {
-      w = 620, h = 420,
-      items = {
-        { text = "LETTER TO THE EDITOR", x = 40, y = 40, size = 30 },
-        { field = "from", x = 40, y = 110, size = 26 },
+      w = 620, h = 420, color = "#e8e4d4",
+      items = {                                           -- what comes later lies over what comes earlier
+        { box = "#7a2e2e", x = 0, y = 0, w = 620, h = 16 },
+        { text = "LETTER TO THE EDITOR", x = 40, y = 40, size = 30, width = 540, align = "middle" },
+        { field = "from", x = 40, y = 110, size = 26, width = 540, font = "typed", underline = true },
         { text = "print it", x = 60, y = 330, size = 26 },
         { region = "answer", value = 1, x = 40, y = 310, w = 200, h = 70 },
       },
@@ -21,6 +22,17 @@ function examples.StampKind()
     approved = { text = "APPROVED", color = 0x226E42EB, frame = "double" },   -- key 1
     denied = { text = "DENIED", color = 0xB02620EB },                         -- key 2
   }
+end
+
+function examples.Desk()
+  return {                                                -- game.desk
+    color = 0x3A2A1EFF, mat = 0x4A3524FF,
+    areas = { { name = "counter", x = 0, y = 0, w = 1920, h = 300, small = 0.5 } },          -- half as large up there
+  }
+end
+
+function examples.DeskArea()
+  return { name = "tray", x = 1500, y = 700, w = 380, h = 340 }                              -- only a name for drop.area
 end
 
 function examples.add_paper(state)
@@ -49,6 +61,24 @@ end
 
 function examples.clear_stamps(state)
   if state.wait == 60 then qge.clear_stamps(state.letter) end   -- clean again
+end
+
+function examples.paper(state)
+  local letter = state.letter and qge.paper(state.letter)
+  if letter and not letter.held and letter.y < 0 then qge.log "the letter is not here yet" end
+end
+
+function examples.papers()
+  for _, id in ipairs(qge.papers "letter") do qge.log("letter " .. id .. " lies there") end
+end
+
+function examples.raise(state)
+  if state.wait == 30 then qge.raise(state.letter) end
+end
+
+function examples.lock(state)
+  qge.lock(state.letter)                                  -- nobody takes it away
+  if state.wait >= 32 then qge.lock(state.letter, false) end
 end
 
 function examples.random(state)
@@ -87,6 +117,18 @@ function examples.Stamp(state, stamp)
   if stamp.doc == "letter" and stamp.region == "answer" and stamp.art == "approved" then
     state.score = state.score + stamp.value
   end
+end
+
+function examples.Click(state, click)
+  if not click.paper then
+    if click.y < 300 then state.name = "somebody at the window" end                          -- the empty desk
+  elseif click.region == "answer" then
+    state.name = "clicked answer " .. click.value
+  end
+end
+
+function examples.Drop(state, drop)
+  if drop.area == "counter" and drop.doc == "letter" then state.given = drop.paper end       -- given back
 end
 
 -- A room, and the things in it. `me` is the thing whose on_tick this is.

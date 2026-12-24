@@ -114,7 +114,7 @@ static int64_t names_in(const Path *folder, const char *shown, const char *endin
 // The engine takes as many files as it has places for, and says nothing about the others. Whoever looks for them in vain has to know.
 bool walk_fits(const Options *o) {
     static const struct { const char *folder, *shown, *ending; uint32_t files, bytes; } LISTS[] = {
-        {"/scenes", "scenes", ".scene", SESSION_SCENES, SCRIPT_NAMES_BYTES - 1},
+        {"/scenes", "scenes", ".scene", SESSION_SCENES, SCENE_NAMES_BYTES - 1},
         {"/.qge/cooked/models", "assets/models", ".blob", MODELS_3D, 32 * 1024 - 1},    // ART_NAMES in src/desk/art.c
         {"/.qge/cooked/images", "assets/images", ".blob", IMAGES_3D, 32 * 1024 - 1},
     };

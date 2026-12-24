@@ -1,8 +1,10 @@
 -- The keeper of the lamps: runs, dashes and has three hits in a row. All his numbers stand in feel.lua.
+local boons = require "boons"
 local feel = require "feel"
 local moment = require "moment"
 local look = require "look"
 local sound = require "sound"
+local strike = require "strike"
 
 local Keeper = {
   radius = 0.36, solid = true, weight = 6, drag = 10,
@@ -11,7 +13,8 @@ local Keeper = {
   wish = "", wish_left = 0,                                -- what was pressed, and how long it still counts
   row = 0, open = 0,                                       -- the last hit of the row, and how long the row can go on
   tired = 0, safe = 0,                                     -- ticks until he can dash, and until he can be hurt
-  most = feel.ember.most, embers = feel.ember.most, warm = 0,                        -- embers, and hits since the last one came back
+  life = 0, hp = 0,                                        -- how many candles he has, and how many of them burn
+  most = 0, embers = 0, warm = 0,                          -- the same for embers, and hits since the last one came back
   swing = 0,                                               -- counts his hits, so that one hit hurts nobody twice
   reel = 0,                                                -- ticks that he still leans back from a wound
   steps = 0,                                               -- how far he ran, for the bobbing and the dust
@@ -19,8 +22,16 @@ local Keeper = {
 }
 
 function Keeper.on_spawn(me, state)
-  me.hp = feel.keeper.life
+  me.most, me.life = boons.embers(state), boons.life(state)
+  me.hp, me.embers = state.hp, state.embers                -- as he left the room before
   look.keeper(me)
+end
+
+-- The big lamp burns, or he took a boon.
+function Keeper.warm_up(me, state, boon)
+  me.embers = me.embers + (boon.embers or 0)
+  me.most, me.life = boons.embers(state), boons.life(state)
+  me.hp = boon.life and me.life or math.min(me.life, me.hp + (boon.heals or 0))
 end
 
 local function begin(me, doing) me.doing, me.time = doing, 0 end
@@ -43,111 +54,18 @@ local function walk(me, input)
 end
 
 -- ---- the dash ----
-local function dash(me)
+local function dash(me, state)
   local n = feel.keeper.dash
   local x, z = qge.direction(me.turn)
-  local way = feel.keeper.dash_way / n * (1.6 - 1.2 * (me.time - 1) / (n - 1))       -- fast at first. All of it together is dash_way
+  local way = (feel.keeper.dash_way + boons.sum(state, "dash_way")) / n * (1.6 - 1.2 * (me.time - 1) / (n - 1))       -- fast at first. All of it together is dash_way
   me:move(x * way, z * way)
   if me.time % 3 == 1 then look.shade(me) end
+  if me.time % 2 == 0 and boons.sum(state, "trail") > 0 then qge.spawn("fire", me.x, me.z, { turn = me.turn }) end
   me.staff_turn, me.staff_pitch, me.grip = 180, 62, 0.7                              -- the lamp streams behind him
   look.pose_keeper(me, 42, 0.86, me.staff_turn, me.staff_pitch, me.grip)
   if me.time >= n then
     begin(me, "walk")
-    me.tired, me.safe = feel.keeper.dash_rest, math.max(me.safe, feel.keeper.dash_safe)
-  end
-end
-
--- ---- the three hits ----
-
--- Towards the nearest foe who is almost where the player aims. Nobody can aim as exactly as he means it.
-local function help_aim(me, help)
-  local nearest, best = nil, help.help_reach + 1
-  for _, foe in ipairs(qge.hit(me, { distance = help.help_reach, width = 2 * help.help, team = 2 })) do
-    local far = me:distance(foe)
-    if far < best then nearest, best = foe, far end
-  end
-  if nearest then me:look_at(nearest) end
-end
-
-local function begin_hit(me, input)
-  me:look_at(input.aim_x, input.aim_z)
-  help_aim(me, feel.keeper)
-  me.row = me.open > 0 and me.row % #feel.hits + 1 or 1
-  me.swing = me.swing + 1
-  begin(me, "hit")
-end
-
--- Whoever is in reach and was not hurt by this very hit yet.
-local function reach(me, hit, state)
-  for _, foe in ipairs(qge.hit(me, { distance = hit.reach, width = hit.wide, team = 2 })) do
-    if not foe.gone and foe.hurt and foe.swing ~= me.swing and me:sees(foe) then
-      foe.swing = me.swing
-      foe:hurt(hit, me, state)
-      if me.embers < me.most then me.warm = me.warm + 1 end
-      if me.warm >= feel.ember.back then
-        me.warm, me.embers = 0, me.embers + 1
-        sound("ember_back", me)
-      end
-    end
-  end
-end
-
--- Where the staff is. The first two sweep from one side to the other, the third comes down from above.
-local function side_of(me) return me.row == 2 and -1 or 1 end
-local function swept(me, hit, swung) return side_of(me) * look.mix(135, -95, look.out(swung / (hit.active + 1))) end
-local function lifted(hit, swung) return look.mix(-58, 100, look.out(swung / 3)) end
-
-local function pose_hit(me, hit)
-  local swung = me.time - hit.windup
-  local back = look.out(me.time / hit.windup)
-  local rest = look.mix(0, 1, (swung - hit.active - hit.loose) / (hit.recover - hit.loose))
-  if hit.heavy then
-    if swung <= 0 then
-      me.staff_turn, me.staff_pitch, me.grip = 0, look.mix(20, -58, back), look.mix(0.3, 1, back)
-      look.pose_keeper(me, -16 * back, 1 + 0.12 * back, me.staff_turn, me.staff_pitch, me.grip)
-    else
-      local down = look.out(swung / 3)
-      me.staff_pitch, me.grip = lifted(hit, swung), look.mix(1, 0.5, down)
-      look.pose_keeper(me, look.mix(-16, 34, down) * (1 - rest), look.mix(1.12, 0.8 + 0.2 * rest, down), 0, me.staff_pitch, me.grip)
-    end
-    return
-  end
-  if swung <= 0 then
-    me.staff_turn = side_of(me) * look.mix(60, 135, back)
-    look.pose_keeper(me, -6 * back, 1 - 0.06 * back, me.staff_turn, 86, 0.72)
-  else
-    me.staff_turn = swept(me, hit, swung)
-    look.pose_keeper(me, 16 * (1 - rest), 1, me.staff_turn, 86, 0.72)
-  end
-  me.staff_pitch, me.grip = 86, 0.72
-end
-
-local function strike(me, state)
-  local hit = feel.hits[me.row]
-  local swung = me.time - hit.windup                       -- ticks since the staff began to come around
-  if swung == 1 then sound(hit.heavy and "swing_heavy" or "swing_light", me) end
-  if swung > -2 and swung <= hit.active then               -- the step goes with the blow
-    local x, z = qge.direction(me.turn)
-    me:move(x * hit.step / (hit.active + 2), z * hit.step / (hit.active + 2))
-  end
-  pose_hit(me, hit)
-  if swung >= 1 and swung <= hit.active then
-    if not hit.heavy then
-      look.sweep(me, true, swept(me, hit, swung - 1), swept(me, hit, swung), swung / hit.active, hit.reach)
-    elseif swung <= 3 then
-      look.sweep(me, false, lifted(hit, swung - 1), lifted(hit, swung), swung / 3, hit.reach - 0.3)
-    end
-    reach(me, hit, state)
-    if hit.heavy and swung == 3 then                       -- the lamp meets the ground, whether it met somebody or not
-      local x, z = qge.direction(me.turn)
-      qge.sparks { x = me.x + x * 1.9, z = me.z + z * 1.9, y = 0.15, count = 26, speed = 5, up = 3.5, seconds = 0.5 }
-      qge.spawn("ripple", me.x + x * 1.9, me.z + z * 1.9, { y = 0.01 })
-      qge.shake(0.08, 12)
-    end
-  end
-  if swung == hit.active + hit.recover then
-    me.open = feel.keeper.open
-    begin(me, "walk")
+    me.tired, me.safe = feel.keeper.dash_rest + boons.sum(state, "dash_rest"), math.max(me.safe, feel.keeper.dash_safe)
   end
 end
 
@@ -170,7 +88,11 @@ end
 -- ---- what the player wants ----
 
 -- A press is a wish. It is remembered for a moment and comes true as soon as it can, or he would seem deaf.
-local function remember(me, input)
+local function remember(me, input, state)
+  if state.deaf then
+    state.deaf = false
+    return
+  end
   me.wish_left = me.wish_left - 1
   if me.wish_left < 0 then me.wish = "" end
   if input:pressed("attack") then me.wish, me.wish_left = "attack", feel.keeper.early end
@@ -199,7 +121,7 @@ function Keeper.on_tick(me, state, input)
     me.fire.glow, me.fire.lamp_power = look.mix(2, 0.2, me.time / 70), look.mix(6, 0.6, me.time / 70)
     return
   end
-  remember(me, input)
+  remember(me, input, state)
   local moving = input.move_x ~= 0 or input.move_z ~= 0
   if me.wish == "dash" and may(me, "dash") then
     if moving then me:look_at(me.x + input.move_x, me.z + input.move_z) end
@@ -210,20 +132,27 @@ function Keeper.on_tick(me, state, input)
     qge.sparks { at = me, y = 0.1, turn = me.turn + 180, width = 80, count = 9, speed = 2.5, up = 1, gravity = 1,
       size = 0.22, seconds = 0.45, color = 0x8C96A8B0, cover = 1, glow = 0 }
   elseif me.wish == "attack" and may(me, "attack") then
-    begin_hit(me, input)
+    me:look_at(input.aim_x, input.aim_z)
+    strike.help_aim(me, feel.keeper)
+    me.row, me.swing = me.open > 0 and me.row % #feel.hits + 1 or 1, me.swing + 1
+    begin(me, "hit")
     me.time, me.wish = 1, ""
   elseif me.wish == "throw" and may(me, "throw") then
     me:look_at(input.aim_x, input.aim_z)
-    help_aim(me, feel.ember)
+    strike.help_aim(me, feel.ember)
     begin(me, "throw")
     me.time, me.wish = 1, ""
   elseif me.doing == "hit" and moving and may(me, "walk") then
     me.open = feel.keeper.open
     begin(me, "walk")
   end
-  me.ghost = me.doing == "dash"                            -- through foes, but not through walls
-  if me.doing == "dash" then dash(me)
-  elseif me.doing == "hit" then strike(me, state)
+  me.ghost, me.flies = me.doing == "dash", me.doing == "dash"                       -- through foes and over pits, not through walls
+  if me.doing == "dash" then dash(me, state)
+  elseif me.doing == "hit" then
+    if strike.tick(me, state) then
+      me.open = feel.keeper.open
+      begin(me, "walk")
+    end
   elseif me.doing == "throw" then throw(me)
   else walk(me, input) end
 end
@@ -243,6 +172,16 @@ function Keeper.hurt(me, amount, from, state)
   moment.kick(state, from.turn, my.hurt_shake)
   qge.sparks { at = me, turn = from.turn, width = 120, count = 22, speed = 6, color = 0xFF7038FF }
   sound(me.hp > 0 and "hurt" or "fall", me)
+  local breath = boons.sum(state, "breath")
+  if breath > 0 then
+    qge.spawn("ripple", me.x, me.z, { to = breath, life = 16, mark_width = 0.3 })
+    for _, foe in ipairs(qge.hit(me, { distance = breath, team = 2 })) do
+      if not foe.gone and foe.hurt then
+        me:look_at(foe)
+        foe:hurt(feel.breath, me, state)
+      end
+    end
+  end
   if me.hp <= 0 then me.doing, me.time = "fallen", 0 end
 end
 

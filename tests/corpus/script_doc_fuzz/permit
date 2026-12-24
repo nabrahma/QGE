@@ -1,0 +1,33 @@
+qge document 1
+[paper]
+size = 500 640
+color = #cfe0d2
+[text]
+at = 250 40
+size = 40
+align = middle
+text = ENTRY PERMIT
+[field]
+name = who
+at = 40 140
+size = 26
+width = 420
+align = middle
+font = typed
+[text]
+at = 40 220
+size = 24
+width = 420
+text = The bearer may cross the border once, at the gate that is named below, and has to leave within fourteen days.
+[region]
+name = stamp
+at = 40 480
+size = 420 120
+underline = no
+[box]
+at = 40 480
+size = 420 120
+color = #00000000
+edge = 2
+corner = 6
+edge_color = #2b262180

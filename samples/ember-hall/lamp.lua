@@ -26,7 +26,7 @@ local function fly(me, state)
   qge.sparks { at = spark, y = 0, count = 2, speed = 0.5, up = 0.3, gravity = 1, size = 0.08, seconds = 0.5 }
 end
 
-local function catch_fire(me)
+local function catch_fire(me, state)
   me.spark:remove()
   me.spark = nil
   begin(me, "burn")
@@ -37,6 +37,7 @@ local function catch_fire(me)
       tint = i == 1 and "#ffd040" or "#ffa600", glow = i == 1 and 1.8 or 1, shadow = false })
   end
   sound("lamp_catches", me)
+  qge.find("Keeper"):warm_up(state, my)
   qge.shake(0.07, 30)
   qge.spawn("ripple", me.x, me.z, { from = 0.8, to = 9, life = 46, mark_width = 0.5, mark_color = 0xFFB05890 })
   qge.sparks { at = me, y = 1.5, count = 70, speed = 4, up = 7, gravity = 5, seconds = 1.3, size = 0.1 }
@@ -55,6 +56,12 @@ local function burn(me)
   if me.time % 7 == 0 then
     qge.sparks { at = me, y = 2, count = 2, speed = 0.7, up = 2.4, gravity = -0.5, seconds = 1.4, size = 0.07 }
   end
+  local pillar = me.time % my.each == 0 and qge.things("pillar")[me.time // my.each]
+  if pillar then                                           -- the fire goes on from pillar to pillar
+    qge.spawn("flame", pillar.x, pillar.z, { y = pillar.sy, high = 1.1, scale = { 0.55, 0.01, 0.55 }, lamp = "#ffa04c", lamp_range = 7, lamp_power = 7 })
+    qge.sparks { at = pillar, y = pillar.sy + 0.2, count = 14, speed = 2, up = 4, gravity = 4, seconds = 0.8 }
+    sound("pillar_catches", pillar)
+  end
   if me.time > my.warm then return end
   local warm, room = look.mix(0, 1, me.time / my.warm), qge.room()
   for name, value in pairs(WARM) do room[name] = look.mix(me.cold[name], value, warm) end
@@ -67,7 +74,7 @@ function Lamp.on_tick(me, state)
     if me.time >= my.wait then begin(me, "spark") end
   elseif me.doing == "spark" then
     fly(me, state)
-    if me.time >= my.fly then catch_fire(me) end
+    if me.time >= my.fly then catch_fire(me, state) end
   else
     burn(me)
   end

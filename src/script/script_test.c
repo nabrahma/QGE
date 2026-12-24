@@ -78,6 +78,32 @@ static bool rec_clear_stamps(void *ctx, int32_t id) {
     return !((Recorder *)ctx)->refuse;
 }
 static void rec_over_papers(void *ctx) { ((Recorder *)ctx)->layers++; }
+static bool rec_paper(void *ctx, int32_t id, ScriptPaper *out) {                 // paper 3 lies alone, every other one in the middle of things
+    char call[256];
+    snprintf(call, sizeof call, "paper %d", id);
+    record(ctx, call);
+    *out = (ScriptPaper){.doc = "slip", .id = id, .x = 5, .y = -6, .angle = 90, .held = id == 3, .locked = true};
+    if (id != 3) out->area = "counter", out->over = 1, out->above = 2;
+    return !((Recorder *)ctx)->refuse;
+}
+static int32_t rec_nth_paper(void *ctx, const char *doc, uint32_t nth) {
+    char call[256];
+    snprintf(call, sizeof call, "papers %s %u", doc ? doc : "of all", nth);
+    record(ctx, call);
+    return ((Recorder *)ctx)->refuse ? -1 : nth < 3 ? 40 - (int32_t)nth : 0;
+}
+static bool rec_raise_paper(void *ctx, int32_t id) {
+    char call[256];
+    snprintf(call, sizeof call, "raise %d", id);
+    record(ctx, call);
+    return !((Recorder *)ctx)->refuse;
+}
+static bool rec_lock_paper(void *ctx, int32_t id, bool on) {
+    char call[256];
+    snprintf(call, sizeof call, "lock %d %s", id, on ? "on" : "off");
+    record(ctx, call);
+    return !((Recorder *)ctx)->refuse;
+}
 static void rec_play(void *ctx, const char *sound) {
     char call[256];
     snprintf(call, sizeof call, "play %s", sound);
@@ -103,7 +129,8 @@ static const char *rec_why(void *ctx) { return ((Recorder *)ctx)->refuse; }
 static ScriptHost recorder_host(Recorder *r) {
     return (ScriptHost){.ctx = r, .add_paper = rec_add_paper, .slide_paper = rec_slide_paper, .remove_paper = rec_remove_paper, .set_text = rec_set_text,
                         .play = rec_play, .log = rec_log, .draw_text = rec_draw_text, .draw_text_with = rec_draw_text_with, .draw_rect = rec_draw_rect, .why = rec_why,
-                        .hold_stamp = rec_hold, .clear_stamps = rec_clear_stamps, .over_papers = rec_over_papers};
+                        .hold_stamp = rec_hold, .clear_stamps = rec_clear_stamps, .over_papers = rec_over_papers,
+                        .paper = rec_paper, .nth_paper = rec_nth_paper, .raise_paper = rec_raise_paper, .lock_paper = rec_lock_paper};
 }
 
 // ---- helpers ----
@@ -700,14 +727,14 @@ TEST(script_hidden_state_is_found) {   // group 12
 }
 
 // ---- api/qge.lua ----
-typedef struct { char name[32], word[16]; bool is_text, is_table, optional; } ApiArgument;         // word: one of the few that it can be
-typedef struct { char name[32]; ApiArgument arguments[8]; int count; bool draws, returns; } ApiEntry;
+typedef struct { char name[32], word[16]; bool is_text, is_table, is_bool, optional; } ApiArgument;         // word: one of the few that it can be
+typedef struct { char name[32]; ApiArgument arguments[8]; int count; bool draws, returns, returns_table; } ApiEntry;
 typedef struct { char owner[32], name[32], type[32]; bool optional; } ApiField;
 typedef struct { ApiEntry functions[32]; ApiField fields[64]; int function_count, field_count; } ApiFile;
 
 // Here: the functions of a desk, which take texts, whole numbers and options. script_room_api_matches_contract has the others.
 static bool of_the_desk(const char *name) {
-    static const char *const DESK[] = {"add_paper", "slide_paper", "remove_paper", "set_text", "hold", "clear_stamps", "random", "play", "music", "log", "draw_text", "draw_rect"};
+    static const char *const DESK[] = {"add_paper", "slide_paper", "remove_paper", "set_text", "hold", "clear_stamps", "paper", "papers", "raise", "lock", "random", "play", "music", "log", "draw_text", "draw_rect"};
     for (size_t i = 0; i < sizeof DESK / sizeof *DESK; i++)
         if (strcmp(name, DESK[i]) == 0) return true;
     return false;
@@ -724,7 +751,7 @@ static void api_parse(ApiFile *api, char *text) {
             continue;
         }
         if (strstr(line, "Only inside on_draw")) next.draws = true;
-        if (strncmp(line, "---@return", 10) == 0) next.returns = true;
+        if (strncmp(line, "---@return", 10) == 0) next.returns = true, next.returns_table = strncmp(line, "---@return integer id", 21) != 0 && strcmp(line, "---@return integer") != 0;
         if (sscanf(line, "---@class %31s", owner) == 1) continue;
         if (sscanf(line, "---@param %31s %31s", name, type) == 2) {
             ApiArgument *a = &next.arguments[next.count++];
@@ -732,9 +759,10 @@ static void api_parse(ApiFile *api, char *text) {
             a->is_text = strcmp(type, "string") == 0 || type[0] == '"';
             snprintf(a->word, sizeof a->word, "%.*s", type[0] == '"' ? (int)strcspn(type + 1, "\"") : 0, type + 1);
             a->is_table = strcmp(type, "table") == 0;
+            a->is_bool = strcmp(type, "boolean") == 0;
             snprintf(a->name, sizeof a->name, "%.*s", (int)strcspn(name, "?"), name);
         } else if (sscanf(line, "---@field %31s %31s", name, type) == 2) {
-            if (strcmp(type, "number") == 0 || (strcmp(owner, "Input") != 0 && strcmp(owner, "Stamp") != 0)) continue;    // only in a room
+            if (strcmp(type, "number") == 0 || (strcmp(owner, "Input") != 0 && strcmp(owner, "Stamp") != 0 && strcmp(owner, "Click") != 0 && strcmp(owner, "Drop") != 0 && strcmp(owner, "Paper") != 0)) continue;    // only in a room
             ApiField *f = &api->fields[api->field_count++];
             snprintf(f->owner, sizeof f->owner, "%s", owner);
             snprintf(f->name, sizeof f->name, "%s", name);
@@ -758,12 +786,12 @@ static bool api_try(Host *h, const ApiEntry *f, bool in_draw, int count, int wro
     int n = sprintf(call, "qge.%s(", f->name);
     for (int i = 0; i < count; i++) {
         if (i != wrong && i < f->count && f->arguments[i].word[0]) n += sprintf(call + n, ", '%s'", f->arguments[i].word);
-        else n += sprintf(call + n, "%s%s", i ? ", " : "", i == wrong ? value : i >= f->count ? "1" : f->arguments[i].is_text ? "'ink'" : f->arguments[i].is_table ? "{}" : "30");
+        else n += sprintf(call + n, "%s%s", i ? ", " : "", i == wrong ? value : i >= f->count ? "1" : f->arguments[i].is_text ? "'ink'" : f->arguments[i].is_table ? "{}" : f->arguments[i].is_bool ? "false" : "30");
     }
     strcpy(call + n, ")");
     static const char body[] = "local r = table.pack(%s) if %s then error('wrong result') end";
     char code[512];
-    snprintf(code, sizeof code, body, call, f->returns ? "r.n ~= 1 or math.type(r[1]) ~= 'integer'" : "r.n ~= 0");
+    snprintf(code, sizeof code, body, call, f->returns_table ? "r.n ~= 1 or type(r[1]) ~= 'table'" : f->returns ? "r.n ~= 1 or math.type(r[1]) ~= 'integer'" : "r.n ~= 0");
     snprintf(text, sizeof text, RULES("n = 0", "%s", "%s"), in_draw ? code : "", in_draw ? "" : code);
     CHECK(load(h->s, text) && script_start(h->s));
     h->rec.desk.count = 0;
@@ -778,13 +806,13 @@ TEST(script_api_matches_contract) {
     char *text = read_file("api/qge.lua", &bytes);
     api_parse(&api, text);
     free(text);
-    CHECK_EQ(api.function_count, 12);
+    CHECK_EQ(api.function_count, 16);
 
     Host *h = host_new(1);
     char message[96];
     for (int i = 0; i < api.function_count; i++) {
         const ApiEntry *f = &api.functions[i];
-        bool everywhere = strcmp(f->name, "log") == 0;
+        const bool looks = strcmp(f->name, "paper") == 0 || strcmp(f->name, "papers") == 0, everywhere = looks || strcmp(f->name, "log") == 0;
         int needed = 0;
         for (int k = 0; k < f->count; k++) needed += !f->arguments[k].optional;
         CHECK(api_try(h, f, f->draws, f->count, -1, NULL));
@@ -797,19 +825,20 @@ TEST(script_api_matches_contract) {
         CHECK(!api_try(h, f, f->draws, f->count + 1, -1, NULL) && says(h->s, message));
         if (needed) CHECK(!api_try(h, f, f->draws, needed - 1, -1, NULL) && says(h->s, message));
         for (int k = 0; k < f->count; k++) {
-            static const char *const no_number[] = {"1.5", "2.0", "'7'", "true", "{}", "1 << 40", "-(1 << 40)"}, *const no_text[] = {"true", "{}", "'\\0'", "'\\xff'", "string.rep('x', 1024)"}, *const no_table[] = {"true", "1", "'x'"};
-            const char *const *wrong = f->arguments[k].is_text ? no_text : f->arguments[k].is_table ? no_table : no_number;
-            size_t kinds = f->arguments[k].is_text ? sizeof no_text / sizeof *no_text : f->arguments[k].is_table ? sizeof no_table / sizeof *no_table : sizeof no_number / sizeof *no_number;
+            static const char *const no_number[] = {"1.5", "2.0", "'7'", "true", "{}", "1 << 40", "-(1 << 40)"}, *const no_text[] = {"true", "{}", "'\\0'", "'\\xff'", "string.rep('x', 1024)"}, *const no_table[] = {"true", "1", "'x'"}, *const no_bool[] = {"{}", "1", "'x'"};
+            const char *const *wrong = f->arguments[k].is_text ? no_text : f->arguments[k].is_table ? no_table : f->arguments[k].is_bool ? no_bool : no_number;
+            size_t kinds = f->arguments[k].is_text ? sizeof no_text / sizeof *no_text : f->arguments[k].is_table || f->arguments[k].is_bool ? sizeof no_table / sizeof *no_table : sizeof no_number / sizeof *no_number;
             snprintf(message, sizeof message, "main.lua:1: qge.%s: %s ", f->name, f->arguments[k].name);
             for (size_t w = 0; w < kinds; w++) CHECK(!api_try(h, f, f->draws, f->count, k, wrong[w]) && says(h->s, message));
             CHECK_EQ(api_try(h, f, f->draws, f->count, k, "nil"), f->arguments[k].optional);
         }
     }
 
-    // Input and Stamp hold exactly the documented fields.
-    char code[2][2048] = {"local seen = {}", "local seen = {}"};
-    static const char *const owners[2] = {"Input", "Stamp"}, *const variables[2] = {"input", "stamp"};
-    for (int o = 0; o < 2; o++) {
+    // Input, Stamp, Click, Drop and what qge.paper returns hold exactly the documented fields.
+    enum { OWNERS = 5 };
+    char code[OWNERS][2048] = {"local seen = {}", "local seen = {}", "local seen = {}", "local seen = {}", "local seen, paper = {}, qge.paper(state.n == 0 and 1 or 3)"};
+    static const char *const owners[OWNERS] = {"Input", "Stamp", "Click", "Drop", "Paper"}, *const variables[OWNERS] = {"input", "stamp", "click", "drop", "paper"};
+    for (int o = 0; o < OWNERS; o++) {
         for (int i = 0; i < api.field_count; i++) {
             const ApiField *f = &api.fields[i];
             if (strcmp(f->owner, owners[o]) != 0) continue;
@@ -819,9 +848,10 @@ TEST(script_api_matches_contract) {
         }
         sprintf(code[o] + strlen(code[o]), " for k in pairs(%s) do if not seen[k] then error(k .. ' is not documented') end end", variables[o]);
     }
-    static char game[8192];
+    static char game[16384];
     snprintf(game, sizeof game, "local g = { docs = {}, stamps = { ink = {} } } function g.new_state() return { n = 0 } end function g.on_start(state) end function g.on_draw(state) end "
-             "function g.on_tick(state, input) %s end function g.on_stamp(state, stamp) %s end return g", code[0], code[1]);
+             "function g.on_tick(state, input) %s end function g.on_stamp(state, stamp) %s end function g.on_click(state, click) %s end function g.on_drop(state, drop) %s end "
+             "local tick = g.on_tick function g.on_tick(state, input) tick(state, input) %s end return g", code[0], code[1], code[2], code[3], code[4]);
     CHECK(load(h->s, game) && script_start(h->s) && tick(h->s));
     ScriptStamp stamp = {.art = "connect", .doc = "slip", .region = "person", .paper = 3, .value = 7, .x = 1, .y = 2};
     CHECK(script_stamp(h->s, &stamp));
@@ -829,6 +859,16 @@ TEST(script_api_matches_contract) {
     stamp.region = NULL;   // then region and value are both nil
     CHECK(script_stamp(h->s, &stamp));
     CHECK(load(h->s, GAME("if state.n ~= 2 then error('n is ' .. state.n) end")) && tick(h->s));
+
+    ScriptPaper drop = {.doc = "slip", .area = "counter", .id = 3, .x = 1, .y = 2, .over = 4, .angle = 90, .above = 5, .held = true, .locked = true};
+    stamp = (ScriptStamp){.doc = "slip", .region = "person", .paper = 3, .value = 7, .x = 1, .y = 2};
+    CHECK(load(h->s, game) && script_click(h->s, &stamp) && script_drop(h->s, &drop));
+    CHECK(load(h->s, GAME("if state.n ~= 2 then error('n is ' .. state.n) end")) && tick(h->s));                    // nothing was missing
+    stamp = (ScriptStamp){.x = 1, .y = -2};                  // the empty desk: no paper, doc, region and value
+    drop.area = NULL, drop.over = 0;
+    CHECK(load(h->s, game) && script_click(h->s, &stamp) && script_drop(h->s, &drop) && tick(h->s));                 // and paper 3 has three that are nil
+    if (script_error(h->s)[0]) printf("  %s\n", script_error(h->s));
+    CHECK(load(h->s, GAME("if state.n ~= 2 + 4 + 2 + 3 then error('n is ' .. state.n) end")) && tick(h->s));
     host_free(h);
 }
 
@@ -848,6 +888,14 @@ TEST(script_api_limits) {
         {"qge.hold(nil)", "hold nothing", NULL},
         {"qge.hold()", "hold nothing", NULL},
         {"qge.clear_stamps(3)", "clear_stamps 3", NULL},
+        {"local p = qge.paper(3) if p.x ~= 5 or p.y ~= -6 or not p.held or p.area then error('paper') end", "paper 3", NULL},
+        {"local p = qge.papers('ink') if #p ~= 3 or p[1] ~= 40 or p[3] ~= 38 then error('papers') end", "papers ink 3", NULL},
+        {"if #qge.papers() ~= 3 then error('papers') end", "papers of all 3", NULL},
+        {"qge.raise(3)", "raise 3", NULL},
+        {"qge.lock(3)", "lock 3 on", NULL},
+        {"qge.lock(3, nil)", "lock 3 on", NULL},
+        {"qge.lock(3, true)", "lock 3 on", NULL},
+        {"qge.lock(3, false)", "lock 3 off", NULL},
         {"qge.random(0)", NULL, "n must be from 1 to 2147483647, got 0"},
         {"qge.random(1, 6)", NULL, "qge.random takes 1 argument, got 2"},
         {"if qge.random(1) ~= 1 then error('random') end", "", NULL},
@@ -890,7 +938,7 @@ TEST(script_api_limits) {
 
     // Nothing may happen while a file loads. new_state may draw random numbers, and a reload does not notice.
     CHECK(!load(h->s, "qge.add_paper('slip', 1, 1) " GAME("")));
-    CHECK(says(h->s, "works only in on_start, on_stamp and on_tick"));
+    CHECK(says(h->s, "works only in on_start, on_tick, on_stamp, on_click and on_drop"));
     CHECK(!load(h->s, "local lucky = qge.random(6) " GAME("")));
     CHECK(!load(h->s, RULES("id = qge.add_paper('slip', 1, 1)", "", "")));
     CHECK(says(h->s, "qge.add_paper works only in"));
@@ -991,7 +1039,7 @@ TEST(script_docs) {
         {DOCS("slip = { w = 10, h = 10, items = 5 }"), "items must be a list"},
         {DOCS("slip = { w = 10, h = 10, items = { x = 1 } }"), "items must be a list without gaps"},
         {DOCS("slip = { w = 10, h = 10, items = { 1 } }"), "document \"slip\", item 1: must be a table"},
-        {DOCS("slip = { w = 100, h = 100, items = { { x = 1, y = 1, size = 9 } } }"), "document \"slip\", item 1: needs exactly one of text, field and region"},
+        {DOCS("slip = { w = 100, h = 100, items = { { x = 1, y = 1, size = 9 } } }"), "document \"slip\", item 1: needs exactly one of text, field, region, box and line"},
         {DOCS("slip = { w = 100, h = 100, items = { { text = 'a', field = 'b', x = 1, y = 1, size = 9 } } }"), "needs exactly one of"},
         {DOCS("slip = { w = 100, h = 100, items = { { text = 'a', x = 1, y = 1, size = 9 }, { text = 'Hi', x = 1, y = 1, sise = 9 } } }"), "document \"slip\", item 2 (text \"Hi\"): unknown key \"sise\""},
         {DOCS("slip = { w = 100, h = 100, items = { { text = 'Hi', x = 1, y = 92, size = 9 } } }"), "ends at y = 101, outside its paper, which is 100 high"},
@@ -1013,7 +1061,7 @@ TEST(script_docs) {
                                  "d.doc1.items = items d.doc1.w = 100 d.doc1.h = 100 local g = { docs = d } function g.new_state() return { } end function g.on_start(state) end "
                                  "function g.on_stamp(state, stamp) end function g.on_draw(state) end function g.on_tick(state, input) end return g";
     static const struct { int docs, items, bytes; const char *error; } limits[] = {
-        {32, 1024, 10, NULL}, {33, 1, 10, "more than 32 documents"}, {1, 1025, 10, "more than 1024 items"}, {1, 100, 1023, "more than 64 KiB"}, {1, 1, 1024, "text is 1024 bytes long, the limit is 1023"}, {1, 1, 1023, NULL}};
+        {128, 4096, 10, NULL}, {129, 1, 10, "more than 128 documents"}, {1, 4097, 10, "more than 4096 items"}, {1, 300, 1023, "more than 256 KiB"}, {1, 1, 1024, "text is 1024 bytes long, the limit is 1023"}, {1, 1, 1023, NULL}};
     for (size_t i = 0; i < sizeof limits / sizeof *limits; i++) {
         char text[1024];
         snprintf(text, sizeof text, LIMITS, limits[i].docs, limits[i].items, limits[i].bytes);
@@ -1068,6 +1116,41 @@ TEST(script_reads_the_stamps_of_a_game) {
     CHECK(load(h->s, STAMPS("x = 1", "")) && !h->rec.last[0]);
     CHECK(load(h->s, STAMPS("x = 1", "\n" ON_STAMP)));
     if (!strstr(h->rec.last, "log qge: main.lua:2: nothing ever calls 'on_stamp': this game has no stamps. Give main.lua some, such as")) { printf("  %s\n", h->rec.last); CHECK(!"the log says so"); }
+    host_free(h);
+}
+
+TEST(script_reads_the_desk_of_a_game) {
+#define DESK(desk) "local g = { docs = {}, " desk " } function g.new_state() return { n = 0 } end function g.on_start(state) end function g.on_draw(state) end function g.on_tick(state, input) end return g"
+    static DocSet docs;
+    Host *h = host_new(3);
+    const char *none = DESK("x = 1"), *good = DESK("desk = { color = 0x112233FF, mat = 0x445566FF, areas = { { name = 'counter', x = 0, y = 1, w = 1920, h = 400, small = 0.4 }, { name = 'tray', x = 9, y = 8, w = 7, h = 6 } } }"),
+               *bare = DESK("desk = { mat = false }, on_click = function() end");
+    CHECK(script_load(h->s, &(ScriptFile){"main.lua", none, strlen(none)}, 1, &docs));
+    CHECK(docs.desk.color == 0x26201DFF && docs.desk.mat == 0x31423CFF && docs.desk.has_mat && docs.desk.area_count == 0 && !docs.hears_hand);
+    CHECK(script_load(h->s, &(ScriptFile){"main.lua", bare, strlen(bare)}, 1, &docs) && !docs.desk.has_mat && docs.hears_hand);
+    CHECK(script_load(h->s, &(ScriptFile){"main.lua", good, strlen(good)}, 1, &docs));
+    CHECK(docs.desk.color == 0x112233FF && docs.desk.mat == 0x445566FF && docs.desk.has_mat && docs.desk.area_count == 2 && !docs.hears_hand);
+    const DeskArea *a = docs.desk.areas;
+    CHECK(strcmp(a[0].name, "counter") == 0 && a[0].x == 0 && a[0].y == 1 && a[0].w == 1920 && a[0].h == 400 && a[0].share == 102);
+    CHECK(strcmp(a[1].name, "tray") == 0 && a[1].x == 9 && a[1].h == 6 && a[1].share == SHARE_ONE && a[1].name > docs.strings && a[1].name < docs.strings + docs.string_bytes);
+
+    static const struct { const char *text, *error; } bad[] = {
+        {DESK("desk = 5"), "main.lua: game.desk: must be a table, such as { color ="},
+        {DESK("desk = { colour = 5 }"), "game.desk: unknown key \"colour\""},
+        {DESK("desk = { color = 'red' }"), "game.desk: color needs a colour, like #ff8800"},
+        {DESK("desk = { color = false }"), "game.desk: color must be a whole number, got a boolean"},
+        {DESK("desk = { mat = 'none' }"), "game.desk: mat must be false, or a color such as 0x31423CFF"},
+        {DESK("desk = { areas = 5 }"), "game.desk: areas must be a list"},
+        {DESK("desk = { areas = { counter = {} } }"), "game.desk: areas must be a list without gaps"},
+        {DESK("desk = { areas = { 5 } }"), "game.desk, area 1: must be a table, such as { name = \"counter\""},
+        {DESK("desk = { areas = { { x = 1, y = 1, w = 1, h = 1 } } }"), "game.desk, area 1: name is missing"},
+        {DESK("desk = { areas = { { name = 'a', x = 1, y = 1, w = 0, h = 1 } } }"), "game.desk, area 1: w must be from 1 to 8192, got 0"},
+        {DESK("desk = { areas = { { name = 'a', x = 1, y = 1, w = 1, h = 1, small = 0.05 } } }"), "game.desk, area 1: small must be a number from 0.1 to 1"},
+        {DESK("desk = { areas = { { name = 'a', x = 1, y = 1, w = 1, h = 1, small = 0 / 0 } } }"), "game.desk, area 1: small must be a number"},
+        {DESK("desk = { areas = (function() local t = {} for i = 1, 9 do t[i] = { name = 'a', x = 1, y = 1, w = 1, h = 1 } end return t end)() }"), "game.desk, area 9: a desk has at most 8 areas"},
+        {DESK("on_drop = 5"), "main.lua: on_drop must be a function"},
+    };
+    for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) CHECK(!load(h->s, bad[i].text) && says(h->s, bad[i].error));
     host_free(h);
 }
 

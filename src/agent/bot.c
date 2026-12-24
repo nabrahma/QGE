@@ -26,7 +26,7 @@ static const char MAIN[] =
 #define GAME_MODULE "main of the game"
 static const char ROOM[] = "game.kinds = require \"" GAME_MODULE "\".kinds or {}\n";
 
-static struct { char main[sizeof MAIN + sizeof ROOM + SCRIPT_NAME_MAX], module[SCRIPT_NAME_MAX + 1], answer[SCRIPT_LINE_MAX + 1]; bool answered; uint32_t tick; World *world; } B;
+static struct { char main[sizeof MAIN + sizeof ROOM + SCRIPT_NAME_MAX], module[SCRIPT_NAME_MAX + 1], answer[SCRIPT_LINE_MAX + 1]; bool answered; uint32_t tick; World *world; const Session *session; } B;
 
 static void bot_log(void *ctx, const char *text) {
     (void)ctx;
@@ -40,6 +40,12 @@ static bool no_slide(void *ctx, int32_t id, int32_t x, int32_t y, int32_t ticks)
 static bool no_remove(void *ctx, int32_t id) { (void)ctx; (void)id; return false; }
 static bool no_text(void *ctx, int32_t id, const char *field, const char *text) { (void)ctx; (void)id; (void)field; (void)text; return false; }
 static void no_play(void *ctx, const char *sound) { (void)ctx; (void)sound; }
+static bool see_paper(void *ctx, int32_t id, ScriptPaper *out) { (void)ctx; return desk_paper(session_desk(B.session), session_docs(B.session), id, out); }
+static int32_t see_papers(void *ctx, const char *doc, uint32_t nth) {
+    const char *why;
+    (void)ctx;
+    return desk_nth_paper(session_desk(B.session), session_docs(B.session), doc, nth, &why);
+}
 
 static bool bot_stopped(Walk *w) {
     char text[4096];
@@ -59,7 +65,8 @@ void bot_close(Walk *w) {
 }
 
 bool bot_open(Walk *w, const char *file, const char *text, size_t bytes) {
-    static const ScriptHost HOST = {.add_paper = no_paper, .slide_paper = no_slide, .remove_paper = no_remove, .set_text = no_text, .play = no_play, .log = bot_log, .why = bot_why};
+    static const ScriptHost HOST = {.add_paper = no_paper, .slide_paper = no_slide, .remove_paper = no_remove, .set_text = no_text, .play = no_play, .log = bot_log, .why = bot_why,
+                                    .paper = see_paper, .nth_paper = see_papers};
     size_t n = strlen(file), folder = strlen(w->o->folder) + 1;
     if (n < 5 || strcmp(file + n - 4, ".lua") != 0) { mistake("%s: a bot is a .lua file", file); return false; }
     const bool below = strcmp(w->o->folder, ".") == 0 && file[0] != '/' && file[0] != '.' && !strchr(file, ':');           // tests/bot.lua, seen from inside of the game
@@ -75,7 +82,7 @@ bool bot_open(Walk *w, const char *file, const char *text, size_t bytes) {
     ScriptFile files[SCRIPT_MAX_FILES] = {{"main.lua", B.main, (size_t)length}, {name, text, bytes}};
     uint32_t count = 2;
     for (uint32_t i = 0; i < w->app.script_count && count < SCRIPT_MAX_FILES; i++) {
-        if (strcmp(w->app.scripts[i].name, name) == 0) continue;
+        if (strcmp(w->app.scripts[i].name, name) == 0 || is_document(&w->app.scripts[i])) continue;
         files[count] = w->app.scripts[i];
         if (strcmp(files[count].name, "main.lua") == 0) files[count].name = GAME_MODULE ".lua";
         count++;
@@ -84,6 +91,7 @@ bool bot_open(Walk *w, const char *file, const char *text, size_t bytes) {
     w->bot = memory ? script_create(memory, SCRIPT_MEMORY, w->seed, &HOST) : NULL;
     if (!w->bot) { mistake("not enough memory for the bot"); return false; }
     B.world = NULL;
+    B.session = w->app.session;
     if (room) {
         World *worlds = arena_push(&w->arena, 3 * sizeof *worlds, 16);
         void *work = arena_push(&w->arena, world_work_bytes(), 16);

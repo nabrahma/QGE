@@ -1,5 +1,6 @@
 // The project folder: the tree of files, creating, renaming and deleting, new projects, and what changed on disk.
 #include "agent/agent.h"
+#include "desk/app.h"
 #include "editor/ed.h"
 #include <assert.h>
 #include <math.h>
@@ -95,13 +96,12 @@ void ed_look_at_folder(Editor *e) {
 void ed_all_files(Editor *e) { e->all_count = e->has_project ? read_folder(e, e->all, 0, "", 0, 0, true) : 0; }
 
 // ---- what changed on disk ----
-// One number for the names and the content of all scripts. False: one of them cannot be read right now, because another
+// One number for the names and the content of all scripts and documents. False: one of them cannot be read right now, because another
 // program is just writing it. Then nobody should believe that it is gone.
 static bool look_at_scripts(Editor *e, uint64_t *seen) {
     uint64_t h = HASH_START;
-    int64_t n = plat_list_files(e->folder, ".lua", e->listing, LISTING);
-    if (n < 0) return false;
-    h = hash_bytes(h, e->listing, (size_t)n);
+    if (!app_list_game(e->folder, e->listing, LISTING)) return false;
+    h = hash_bytes(h, e->listing, strlen(e->listing));
     for (char *at = e->listing, *end; (end = strchr(at, '\n')) != NULL; at = end + 1) {
         *end = 0;
         int64_t bytes = ed_read(e, at);
@@ -118,13 +118,14 @@ uint32_t ed_scripts(Editor *e, ScriptFile out[SCRIPT_MAX_FILES], uint64_t *hash,
     uint32_t count = 0;
     *hash = HASH_START;
     *why = "cannot read the project's folder";
-    if (plat_list_files(e->folder, ".lua", e->listing, LISTING) < 0) return 0;
+    if (!app_list_game(e->folder, e->listing, LISTING)) return 0;
     *why = "there are no .lua files in the project's folder";
+    if (!strstr(e->listing, ".lua\n")) return 0;
     for (char *at = e->listing, *end; (end = strchr(at, '\n')) != NULL; at = end + 1) {
         *end = 0;
         char full[ED_PATH];
-        if (count == SCRIPT_MAX_FILES) {
-            *why = "too many .lua files in the project's folder: 32 is the limit";
+        if (count == SCRIPT_MAX_FILES || used + SCRIPT_BYTES_MAX > FILE_BUFFER - LISTING) {               // the names have to fit, too: see cut_future
+            *why = count == SCRIPT_MAX_FILES ? "too many files in the project's folder: 32 .lua files and 128 documents are the limit" : "the scripts and documents of this project are too large together";
             return 0;
         }
         ed_full_path(e, at, full);
@@ -152,7 +153,7 @@ static void check_all(Editor *e) {
     for (int i = 0; i < e->tab_count; i++)                 // a script with changes that are not saved is checked even if its folder is gone
         if (!count && ed_ends_with(e->tabs[i].path, ".lua")) ed_check(e, e->tabs[i].path, e->tabs[i].doc.text, e->tabs[i].doc.length);
     for (uint32_t i = 0; i < count; i++) {
-        if (strlen(files[i].name) > SCRIPT_NAME_MAX) {
+        if (ed_ends_with(files[i].name, ".lua") && strlen(files[i].name) > SCRIPT_NAME_MAX) {
             Problem p = {.from = FROM_CHECK};
             ed_copy(p.path, sizeof p.path, files[i].name);
             ed_copy(p.text, sizeof p.text, "The name of a script has at most 63 letters, so the game cannot load this one. Rename it");

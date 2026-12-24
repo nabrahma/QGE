@@ -237,6 +237,31 @@ static void say_short(const ApiEntry *e) {                 // one line about a f
     else say("%s", name);
 }
 
+// Functions that explain themselves share a line, so that all of them together fit on a page.
+static bool say_joined(uint32_t *entry) {
+    static const struct { const char *first, *last, *about; } JOINED[] = {
+        {"qge.shake", "qge.flash", "a blow that is felt: the camera shakes, everything stops for a moment, the picture lights up"},
+        {"qge.sin", "qge.sqrt", "the same on every computer"},
+        {"input:pressed", "input:released", "has it begun in this tick, does it last, has it ended"},
+    };
+    for (size_t k = 0; k < sizeof JOINED / sizeof *JOINED; k++) {
+        if (!same(A.entries[*entry].name, JOINED[k].first)) continue;
+        char line[256];
+        size_t used = 0;
+        for (uint32_t i = *entry; i < A.count && A.entries[i].kind == API_FUNCTION; i++) {
+            const ApiEntry *e = &A.entries[i];
+            const int n = snprintf(line + used, sizeof line - used, "%s%.*s%.*s", used ? ", " : "", (int)e->name.bytes, e->name.at, (int)e->rest.bytes, e->rest.at ? e->rest.at : "");
+            if (n < 0 || (size_t)n >= sizeof line - used) return false;
+            used += (size_t)n;
+            if (!same(e->name, JOINED[k].last)) continue;
+            say("%s: %s", line, JOINED[k].about);
+            *entry = i;
+            return true;
+        }
+    }
+    return false;
+}
+
 // "radius": a field of a table, for somebody who does not know of which.
 static uint32_t say_fields(const char *wanted) {
     uint32_t shown = 0;
@@ -277,6 +302,34 @@ static uint32_t say_scene_lines(const char *wanted) {
     }
     return shown;
 }
+static uint32_t say_document_lines(const char *wanted) {
+    uint32_t shown = 0;
+    for (int k = 0; k < DOC_BLOCKS; k++) {
+        const int32_t i = prop_find(&DOC_BLOCK[k].table, wanted, (uint32_t)strlen(wanted));
+        if (i < 0) continue;
+        const Prop *p = &DOC_BLOCK[k].table.props[i];
+        char usual[64] = "";
+        const bool needed = (uint32_t)i < DOC_BLOCK[k].needed, own = p->kind != PROP_COLOR || p->def[0] != 0;        // no colour: that of the paper
+        if (!needed && own) prop_default(p, usual, sizeof usual);
+        say("In a document, below [%s]: %s = %s   (%s%s%s)", DOC_BLOCK[k].head, p->name, usual[0] ? usual : "...", usual[0] ? "the usual value" : needed ? "it is needed" : "usually it is left out", p->kind == PROP_CHOICE ? ", " : "", p->kind == PROP_CHOICE ? p->from : "");
+        if (!shown || p->kind == PROP_PAIR) say("  %s", p->help);
+        shown++;
+    }
+    return shown;
+}
+static void say_document_names(void) {
+    for (int n = 0; n < DOC_BLOCKS; n++) {
+        const DocBlock *b = &DOC_BLOCK[(n + DOC_PAPER) % DOC_BLOCKS];              // [paper] and [page] first
+        char needed[128] = "", others[256] = "";
+        for (uint32_t i = 0; i < b->table.count; i++) {
+            char *to = i < b->needed ? needed : others;
+            const size_t used = strlen(to), room = i < b->needed ? sizeof needed : sizeof others;
+            snprintf(to + used, room - used, "%s%s", used ? " " : "", b->table.props[i].name);
+        }
+        say("  [%s]%*s%s", b->head, (int)(8 - strlen(b->head)), "", b->help);
+        say("    %s%s%s%s", needed[0] ? "needs " : "", needed, needed[0] && others[0] ? ", and can have " : needed[0] ? "" : "can have ", others);
+    }
+}
 static void say_scene_names(void) {
     for (size_t t = 0; t < sizeof HEADS / sizeof *HEADS; t++) {
         const PropTable *table = HEADS[t].table;
@@ -306,7 +359,12 @@ int api_command(const Options *o) {
         uint32_t functions = 0;
         for (uint32_t i = 0; i < A.count; i++) {
             const ApiEntry *e = &A.entries[i];
-            if (e->kind == API_FUNCTION) { say_short(e); functions++; continue; }
+            if (e->kind == API_FUNCTION) {
+                const uint32_t from = i;
+                if (!say_joined(&i)) say_short(e);
+                functions += i - from + 1;
+                continue;
+            }
             const int n = snprintf(tables + used, sizeof tables - used, "%s%.*s", used ? ", " : "", (int)e->name.bytes, e->name.at);
             if (n > 0 && (size_t)n < sizeof tables - used) used += (size_t)n;
         }
@@ -326,7 +384,7 @@ int api_command(const Options *o) {
         say_entry(e);
         shown++;
     }
-    if (!shown) shown = say_fields(wanted), shown += say_scene_lines(wanted);
+    if (!shown) shown = say_fields(wanted), shown += say_scene_lines(wanted), shown += say_document_lines(wanted);
     if (shown) return end_ok("%s", wanted);
     const char *found = nearest_found(&near);
     mistake("there is nothing called %s.%s%s%s", wanted, found ? " Did you mean " : "", found ? found : "", found ? "?" : " `qge api` lists everything");
@@ -342,7 +400,7 @@ static const struct { const char *command, *text; } PAGES[] = {
          "  qge shot [folder]    a picture of one tick, or up to 12 ticks in one picture\n"
          "  qge state [folder]   what the game remembers at one tick, or what changed since another\n"
          "  qge api [name]       the Lua functions and tables, with examples\n"
-         "  qge help <command>   everything about one command. `qge help scene`: how a room is written\n"
+         "  qge help <command>   everything about one command. `qge help scene`: how a room is written, `qge help document`: a paper\n"
          "Without a folder it is the one you are in. 60 ticks are a second. The screen is 1920 x 1080, 0 0 is its upper left corner.\n"
          "For people, with a window: qge edit [folder], qge run <folder>.\n"
          "Every command ends with one line, OK or FAIL, and the exit code 0, 1 (a mistake in the game) or 2 (in the command).\n"
@@ -356,6 +414,7 @@ static const struct { const char *command, *text; } PAGES[] = {
               "Reads every file and says each mistake as \"ERROR file:line: what. The repair\", as far as it is known. It looks at\n"
               "  the Lua files: do they load, is every qge function, sound and document there, does all that counts live in `state`\n"
               "  the rooms in scenes/: every line, also of rooms that the game opens late, and whether main.lua has their kinds\n"
+              "  the papers in documents/: every line\n"
               "  the scripts and bots in tests/: is every line right? They are not played, that is `qge play`\n"
               "  the images and models in assets/, which it also makes ready. New animations go into clips.txt\n"
               "  one second of the game without input, and whether it is the same after saving and loading\n"
@@ -392,7 +451,7 @@ static const struct { const char *command, *text; } PAGES[] = {
              "Several things in one tick: \"mouse 1 1; key 1\". What it expects is looked at after them, at the end of the tick.\n"
              "It is not asked during a drag, nor in the tick after a click or press.\n"
              "It may keep locals of its own from tick to tick, and error(\"stuck at the door\") makes it fail with your words.\n"
-             "In a room it can use qge.find, qge.nearest, qge.things and the rest that only looks. It must say end within 36000 ticks."},
+             "It can use what only looks: qge.papers and qge.paper on a desk, qge.find, qge.nearest and the like in a room. It must say end within 36000 ticks."},
     {"shot", "qge shot [folder]                       a picture of tick 60, 960 x 540\n"
              "  --at <tick>                another tick\n"
              "  --input <file>             played with this script, bot or recording until then. Without --at: to its end\n"
@@ -441,6 +500,34 @@ static const struct { const char *command, *text; } PAGES[] = {
               "The camera stands on the side of +z. A wall there hides who is behind it: make it low, or leave out its model.\n"
               "Values are 0.5, 0 0 3, yes, no, #ff8800, or words without quotes. A remark has a line of its own.\n"
               "What is not said is as usual, and `qge api solid` tells what that is. These names have a meaning:"},
+    {"document", "A kind of paper is a file documents/<name>.doc, and qge.add_paper(\"<name>\", x, y) puts one of them on the desk. It is text:\n"
+                 "  qge document 1\n"
+                 "  [paper]\n"
+                 "  size = 620 300\n"
+                 "  color = #ece3cd\n"
+                 "\n"
+                 "  [text]\n"
+                 "  at = 40 40\n"
+                 "  size = 28\n"
+                 "  text = INCOMING CALL\n"
+                 "\n"
+                 "  # filled with qge.set_text(id, \"request\", \"Mr. Finch, please\")\n"
+                 "  [field]\n"
+                 "  name = request\n"
+                 "  at = 40 110\n"
+                 "  size = 32\n"
+                 "  width = 540\n"
+                 "  font = typed\n"
+                 "\n"
+                 "  # a stamp or a click here tells on_stamp or on_click \"yes\" and 1\n"
+                 "  [region]\n"
+                 "  name = yes\n"
+                 "  at = 40 200\n"
+                 "  size = 250 80\n"
+                 "  value = 1\n"
+                 "Places and sizes are whole units, right and down from the upper left corner of the paper. One unit is one unit of the desk.\n"
+                 "What comes later lies over what comes earlier. A text is one line, \\n in it begins a new one. A remark has a line of its own.\n"
+                 "game.docs in Lua can say the same, see `qge api Doc`. A name can stand in one of the two only. The parts of a document:"},
     {"export", "qge export does not exist yet: it comes with a later version."},
 };
 
@@ -460,5 +547,6 @@ int help_command(const Options *o) {
         say("%.*s", (int)(end - at), at);
     }
     if (strcmp(command, "scene") == 0) say_scene_names();
+    if (strcmp(command, "document") == 0) say_document_names();
     return end_ok("%s", *command ? command : "help");
 }

@@ -8,7 +8,7 @@ static char home[512], printed[256 * 1024];
 // Everything that a test or a command puts there, folder by folder. plat_remove would fill the recycle bin of whoever runs the
 // tests, and takes 0.6 s each time.
 static bool clean(void) {
-    static const char *const FOLDERS[] = {"/game/.qge/replays", "/game/.qge", "/game/tests", "/game", "/full", "/nothing yet", "/new", "/.qge/replays", "/.qge/shots", "/.qge", "/tests", "/scenes", ""};
+    static const char *const FOLDERS[] = {"/game/.qge/replays", "/game/.qge", "/game/tests", "/game", "/full", "/nothing yet", "/new", "/.qge/replays", "/.qge/shots", "/.qge", "/tests", "/scenes", "/documents", ""};
     static char names[16 * 1024];
     for (size_t i = 0; i < sizeof FOLDERS / sizeof *FOLDERS; i++) {
         const Path folder = path_join(home, FOLDERS[i], "");
@@ -153,7 +153,7 @@ TEST(agent_knows_a_wrong_command) {
         CHECK_EQ(qge(CASES[i].words), 2);
         CHECK(says_only(CASES[i].text));
     }
-    static const char *const PAGES[] = {"new", "check", "play", "shot", "state", "api", "scene", "export"};
+    static const char *const PAGES[] = {"new", "check", "play", "shot", "state", "api", "scene", "document", "export"};
     for (size_t i = 0; i < sizeof PAGES / sizeof *PAGES; i++) {
         char words[32];
         snprintf(words, sizeof words, "help %s", PAGES[i]);
@@ -541,6 +541,39 @@ TEST(agent_aims_at_the_ground) {
     end();
 }
 
+// The example of the help is a document, and the check reads every one by itself.
+TEST(agent_checks_documents) {
+    if (!begin("documents")) return;
+    static char call[4096];
+    CHECK_EQ(qge("help document"), 0);
+    const char *from = strstr(printed, "  qge document 1\n"), *to = strstr(printed, "Places and sizes");
+    CHECK(from && to && to - from < (long long)sizeof call);
+    snprintf(call, sizeof call, "%.*s", (int)(to - from), from);
+    CHECK(says("  [box]     A coloured area, or a frame.\n    needs at size, and can have color corner edge edge_color\n"));
+    write_file("documents/call.doc", call);
+    write_file("main.lua", "local game = {}\nfunction game.new_state() return {} end\nfunction game.on_start(state) qge.add_paper(\"call\", 400, 300) end\nfunction game.on_tick(state) end\nfunction game.on_draw(state) end\nreturn game\n");
+    CHECK_EQ(qge("check @"), 0);
+    CHECK(says_only("OK 1 .lua file, 1 document, 0 tests written, 60 ticks without input\n"));
+    CHECK_EQ(qge("shot @ --cpu"), 0);
+
+    write_file("documents/bill.doc", "qge document 1\n[paper]\nsize = 100 50\n[text]\nat = 10 10\nsize = 45\ntext = Bill\n");
+    write_file("documents/call.doc", "qge document 1\n[paper]\nsize = 100 50\n[feld]\n");
+    CHECK_EQ(qge("check @"), 1);                               // both of them, not only the first
+    CHECK(says_only("ERROR documents/bill.doc:4: ends at y = 55, outside its paper, which is 50 high\nERROR documents/call.doc:4: a document has only [paper], [page], [text], [field], [region], [box] and [line]\n"
+                    "FAIL 2 mistakes in 1 .lua file, 2 documents and 0 tests\n"));
+    write_file("documents/bill.doc", "\xFF\xFEq\n");
+    write_file("documents/call.doc", call);
+    CHECK_EQ(qge("check @"), 1);
+    CHECK(says("ERROR documents/bill.doc"));
+    write_file("documents/bill.doc", "qge document 1\n[paper]\nsize = 100 50\n");
+    write_file("main.lua", "local game = { docs = { bill = { w = 9, h = 9 } } }\nfunction game.new_state() return {} end\nfunction game.on_start(state) end\nfunction game.on_tick(state) end\nfunction game.on_draw(state) end\nreturn game\n");
+    CHECK_EQ(qge("check @"), 1);
+    CHECK(says("there is a document \"bill\" in game.docs of main.lua, too. Keep one of them\n"));
+    CHECK_EQ(qge("api underline"), 0);
+    CHECK(says("DocField\n  underline: boolean, may be left out, ") && says("In a document, below [region]: underline = yes   (the usual value)\n"));
+    end();
+}
+
 TEST(agent_checks_a_room) {
     if (!begin("check_room")) return;
     write_room();
@@ -639,6 +672,10 @@ TEST(agent_finds_names_that_do_not_exist) {
     CHECK(scan_says("local x = math.random(5) + math.floor(1)", "ERROR main.lua:1: math.random is not there. Use qge.random(n), which is saved and replayed with the game\n"));
     CHECK(scan_says("if input.clicked and input.x > 5 and my.input.any then end", "WARNING main.lua:1: input has no field clicked. It has x, y, pressed, move_x, move_z, aim_x, aim_z, down, released\n"));
     CHECK(scan_says("qge.add_paper(\"card\", 1, 2) qge.add_paper(\"card\" .. n, 1, 2) qge.add_paper(kind, 1, 2) qge.add_paper(\"crad\", 1, 2)", "ERROR main.lua:1: game.docs has no \"crad\". Did you mean \"card\"? There is card\n"));
+    CHECK(scan_says("if drop.doc == 'a' and drop.region then end if click.region and click.over then end", "WARNING main.lua:1: drop has no field region. It has paper, doc, x, y, over, area\n"
+                    "WARNING main.lua:1: click has no field over. It has paper, doc, region, value, x, y\n"));
+    CHECK(scan_says("local drop, click = {}, {} drop.speed = 1 if drop.speed or click.speed then end", ""));
+    CHECK(scan_says("qge.papers() qge.papers(\"card\") qge.papers \"crad\"", "ERROR main.lua:1: game.docs has no \"crad\". Did you mean \"card\"? There is card\n"));
     CHECK(scan_says("qge.hold(nil) qge.hold \"yes\" qge.hold(\"yess\")", "ERROR main.lua:1: game.stamps has no \"yess\". Did you mean \"yes\"? There is no, yes\n"));
     CHECK(scan_says("qge.play \"ring\" qge.play(\"bing\")", "ERROR main.lua:1: there is no sound \"bing\". Did you mean \"ring\"? There is paper, ring, stamp\n"));
     CHECK(scan_says("qge.spawn(\"imp\", 1, 2) qge.things \"hero\" qge.nearest(\"dog\", me)", "ERROR main.lua:1: game.kinds has no \"dog\". There is hero, imp\n"));
@@ -646,8 +683,8 @@ TEST(agent_finds_names_that_do_not_exist) {
     CHECK(scan_says("qge.add_paper(\"\", 1, 2)", "ERROR main.lua:1: game.docs has no \"\". There is card\n"));
     CHECK(scan_says("me.position = { 1, 2 } if me.position then me.x = 1 end", "WARNING main.lua:1: me.position is only a field of your own. The place is me.x and me.z, and me:move(dx, dz) stops at walls\n"));
     CHECK(scan_says("qge.load_scene \"arena\"", "ERROR main.lua:1: scenes/ has no \"arena\". There is none\n"));
-    CHECK(scan_says("function game.on_click(state) end\nfunction game.on_draw(state) end\nfunction game.on_mine(state) end\ngame.on_mine()",
-                    "WARNING main.lua:1: nothing calls on_click. A game has on_start, on_tick, on_stamp, on_draw, on_draw_under\n"));
+    CHECK(scan_says("function game.on_clicked(state) end\nfunction game.on_draw(state) end\nfunction game.on_mine(state) end\ngame.on_mine()",
+                    "WARNING main.lua:1: nothing calls on_clicked. A game has on_start, on_tick, on_stamp, on_click, on_drop, on_draw, on_draw_under\n"));
     static const char LOST[] = "` is a local of the file (line 1) and changes during the game, so it is lost when the game is saved or a script is loaded again. Keep it in state or in the thing\n";
     char wanted[512];
     snprintf(wanted, sizeof wanted, "WARNING main.lua:3: `score%s", LOST);
@@ -728,11 +765,13 @@ TEST(agent_api_examples_are_true) {
     CHECK(n > 0);
     examples[n > 0 ? n : 0] = 0;
     static const char MAIN[] =
-        "local examples = require \"examples\"\nlocal game = { docs = examples.Doc(), stamps = examples.StampKind() }\n"
+        "local examples = require \"examples\"\nlocal game = { docs = examples.Doc(), stamps = examples.StampKind(), desk = examples.Desk() }\ntable.insert(game.desk.areas, examples.DeskArea())\n"
+        "function game.on_click(state, click) examples.Click(state, click) end\nfunction game.on_drop(state, drop) examples.Drop(state, drop) end\n"
         "function game.new_state() return { score = 0, wait = 0 } end\nfunction game.on_start(state) examples.add_paper(state) end\n"
         "function game.on_stamp(state, stamp) examples.Stamp(state, stamp) end\nfunction game.on_draw(state) examples.draw_rect(state) examples.draw_text(state) end\n"
         "function game.on_tick(state, input)\n  examples.Input(state, input)\n  examples.play(state)\n  examples.music(state)\n  state.wait = state.wait + 1\n"
-        "  examples.hold(state)\n  examples.clear_stamps(state)\n  if state.wait == 2 then examples.slide_paper(state) examples.set_text(state) end\n"
+        "  examples.hold(state)\n  examples.clear_stamps(state)\n  if state.wait == 1 then examples.paper(state) examples.papers() end\n"
+        "  if state.wait < 90 then examples.raise(state) end\n  if state.wait == 31 or state.wait == 32 then examples.lock(state) end\n  if state.wait == 2 then examples.slide_paper(state) examples.set_text(state) end\n"
         "  if state.wait == 3 then examples.random(state) examples.log(state) end\n"
         "  if state.wait == 90 then examples.remove_paper(state) end\nend\nreturn game\n";
     static const char ROOM[] =                             // one example in each tick, then the hero goes, and with 10 points the next room comes
@@ -761,16 +800,17 @@ TEST(agent_api_examples_are_true) {
         CHECK_EQ(qge(words), 0);                           // and all are about something that exists, and are shown
         CHECK(says("Example:\n"));
     }
-    CHECK_EQ(count, 51);
+    CHECK_EQ(count, 59);
     write_file("examples.lua", examples);
     write_file("main.lua", MAIN);
     write_file("tests/all.play", "3 expect state.name ~= nil\n40 click 700 450\n41 expect state.score == 1\n41 expect drawn \"Score 1\"\n45 expect drawn \"Ada Finch, Mill Lane\"\n"
-                                 "50 click 750 700 right\n51 expect state.score == 2\n89 expect state.letter == 1\n90 expect state.letter == nil\n");
+                                 "50 click 750 700 right\n51 expect state.score == 2\n54 click 750 700\n55 expect state.name == \"clicked answer 1\"\n56 click 960 200\n57 expect state.name == \"somebody at the window\"\n"
+                                 "60 drag 960 540 960 100 10\n72 expect state.given == 1\n72 expect desk.papers[1].area == \"counter\"\n89 expect state.letter == 1\n90 expect state.letter == nil\n");
     CHECK_EQ(qge("play @"), 0);
     write_file("scenes/cellar.scene", "qge scene 1\n[thing]\nname = end\n");
-    CHECK(says("tick 3: score 0, wait 3\n") && says("90 ticks, 7 expectations") && says("OK 1 test\n"));
+    CHECK(says("tick 1: the letter is not here yet\ntick 1: letter 1 lies there\ntick 3: score 0, wait 3\n") && says("90 ticks, 11 expectations") && says("OK 1 test\n"));
     CHECK_EQ(qge("check @"), 0);
-    CHECK(says_only("tick 3: score 0, wait 3\nOK 2 .lua files, 1 scene, 1 test written, 60 ticks without input\n"));
+    CHECK(says_only("tick 1: the letter is not here yet\ntick 1: letter 1 lies there\ntick 3: score 0, wait 3\nOK 2 .lua files, 1 scene, 1 test written, 60 ticks without input\n"));
 
     write_file("main.lua", ROOM);
     write_file("scenes/arena.scene", "qge scene 1\n[thing]\nkind = hero\nat = 0 0 2\n[thing]\nname = door\nat = 9 0 9\n[thing]\nname = sword\nat = 1 0 1\n");

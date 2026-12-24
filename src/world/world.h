@@ -81,11 +81,11 @@ typedef struct {
 } Scene;
 
 // ---- the tables ----
-typedef enum { PROP_NUMBER, PROP_THREE, PROP_WHOLE, PROP_YES_NO, PROP_TEXT, PROP_COLOR, PROP_CHOICE, PROP_ASSET } PropKind;
+typedef enum { PROP_NUMBER, PROP_THREE, PROP_WHOLE, PROP_YES_NO, PROP_TEXT, PROP_COLOR, PROP_CHOICE, PROP_ASSET, PROP_PAIR } PropKind;   // PAIR: two whole numbers. Things have none
 typedef struct {
     const char *name;
     PropKind    kind;
-    uint16_t    at, bytes;                // place in Thing or Scene
+    uint16_t    at, bytes;                // place in Thing or Scene, or in the DocPart of script/qge_script.h
     float       low, high, step;          // of every number in it, both ends allowed; step: one notch of the mouse
     double      def[3];                   // what it is when nobody said anything. Texts are empty
     const char *from;                     // PROP_CHOICE: "none|circle|box". PROP_ASSET: "models", "images", "kinds", "clips" or
@@ -96,12 +96,16 @@ typedef struct { const Prop *props; uint32_t count; } PropTable;
 extern const PropTable THING_TABLE, SCENE_TABLE;
 
 // One value of any kind. n[0] is the number, the whole number, 0 or 1, the colour as 0xRRGGBBAA or the number of the choice;
-// PROP_THREE uses all of n. Texts, assets and choices have `text`, `bytes` long. Reading gives a text that ends with a zero
+// PROP_THREE uses all of n, PROP_PAIR the first two. Texts, assets and choices have `text`, `bytes` long. Reading gives a text that ends with a zero
 // and stays good until the thing changes. For setting a choice, text = NULL means that n[0] counts.
 typedef struct { double n[3]; const char *text; uint32_t bytes; } PropValue;
 
 int32_t  prop_find(const PropTable *table, const char *name, uint32_t bytes);     // its number in the table, or -1
-// The same words as in a scene file: "0.5", "0 0 2", "yes", "#ff8800", "circle". prop_to_text returns the length; 64 bytes always do.
+void     prop_defaults(const PropTable *table, void *owner);                      // everything as when nobody said anything
+void     prop_store(const Prop *prop, void *owner, const PropValue *value);       // the value was checked
+bool     prop_check(const Prop *prop, PropValue *value, char why[WORLD_WHY]);     // is it allowed? Takes the spaces around a text away
+PropValue prop_load(const Prop *prop, const void *owner);
+// The same words as in a scene file: "0.5", "0 0 2", "yes", "#ff8800", "circle". prop_to_text returns the length; prop->bytes + 64 always do.
 uint32_t prop_to_text(const Prop *prop, const PropValue *value, char *out, uint32_t cap);
 bool     prop_from_text(const Prop *prop, const char *text, uint32_t bytes, PropValue *out, char why[WORLD_WHY]);
 

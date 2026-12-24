@@ -9,16 +9,24 @@ enum { CHECK_TICKS = 60 };
 static const char *no_reason(void *ctx) { (void)ctx; return ""; }
 static void no_log(void *ctx, const char *text) { (void)ctx; (void)text; }
 
+static void check_document(DocSet *docs, const ScriptFile *file) {
+    SceneError error;
+    memset(docs, 0, sizeof *docs);
+    if (!is_wide(file->name, file->text, file->len) && !doc_read(docs, "it", file->text, file->len, &error)) mistake("%s:%u: %s", file->name, error.line, error.message);
+}
+
 // Each file by itself, because the game stops at the first one that cannot be read.
 static void check_files(Walk *w) {
     static const ScriptHost HOST = {.log = no_log, .why = no_reason};                   // nothing runs, so nothing is ever called
     App *a = &w->app;
     size_t start = w->arena.pos;
     void *memory = arena_push(&w->arena, SCRIPT_MEMORY, 64);
-    Script *s = memory ? script_create(memory, SCRIPT_MEMORY, 1, &HOST) : NULL;
+    DocSet *docs = arena_push(&w->arena, sizeof *docs, 16);
+    Script *s = memory && docs ? script_create(memory, SCRIPT_MEMORY, 1, &HOST) : NULL;
     for (uint32_t i = 0; i < a->script_count && s; i++) {
         int64_t size = plat_file_size(path_join(w->o->folder, "/", a->scripts[i].name).text);
-        if (size > SCRIPT_BYTES) mistake("%s:1: this file has %lld bytes, and %d is the most. Move a part of it into another file and require that", a->scripts[i].name, (long long)size, SCRIPT_BYTES);
+        if (size > SCRIPT_BYTES) mistake("%s:1: this file has %lld bytes, and %d is the most. %s", a->scripts[i].name, (long long)size, SCRIPT_BYTES, is_document(&a->scripts[i]) ? "Make two documents of it" : "Move a part of it into another file and require that");
+        else if (is_document(&a->scripts[i])) check_document(docs, &a->scripts[i]);
         else if (!script_check(s, &a->scripts[i])) say_game_error(script_error(s));
     }
     if (s) script_destroy(s);
@@ -72,6 +80,7 @@ static bool in_word(char c) { return c == '_' || (c >= '0' && c <= '9') || (c >=
 static bool in_a_script(const Walk *w, const char *word, bool field) {
     const size_t n = strlen(word);
     for (uint32_t i = 0; i < w->app.script_count; i++) {
+        if (is_document(&w->app.scripts[i])) continue;
         const char *text = w->app.scripts[i].text, *end = text + w->app.scripts[i].len;
         for (const char *at = text; at + n <= end; at++) {
             if (memcmp(at, word, n) != 0 || (at + n < end && in_word(at[n]))) continue;
@@ -295,9 +304,12 @@ int check_command(const Options *o) {
     if (!api_load()) mistake("the help is missing from the program");
     else if (!scan_files(a->scripts, a->script_count, &known, SCAN_ALL, &w->arena)) mistake("not enough memory");
     const uint32_t scene_count = check_scenes(w, known.kinds);
-    char with_scenes[32] = "";
-    if (scene_count) snprintf(with_scenes, sizeof with_scenes, ", %u scene%s", scene_count, scene_count == 1 ? "" : "s");
-    uint32_t tests = check_tests(w), files = a->script_count;
+    char others[64] = "";
+    uint32_t documents = 0;
+    for (uint32_t i = 0; i < a->script_count; i++) documents += is_document(&a->scripts[i]);
+    if (documents) snprintf(others, sizeof others, ", %u document%s", documents, documents == 1 ? "" : "s");
+    if (scene_count) snprintf(others + strlen(others), sizeof others - strlen(others), ", %u scene%s", scene_count, scene_count == 1 ? "" : "s");
+    uint32_t tests = check_tests(w), files = a->script_count - documents;
     const char *stopped = NULL;
     if (mistakes() == 0) {
         w->last = CHECK_TICKS;
@@ -314,6 +326,6 @@ int check_command(const Options *o) {
     plat_unlock(lock);
     walk_close(w);
     if (stopped) return end_fail("%s", stopped);
-    if (wrong) return end_fail("%u mistake%s in %u .lua file%s%s and %u test%s", wrong, wrong == 1 ? "" : "s", files, files == 1 ? "" : "s", with_scenes, tests, tests == 1 ? "" : "s");
-    return end_ok("%u .lua file%s%s, %u test%s written, %u ticks without input", files, files == 1 ? "" : "s", with_scenes, tests, tests == 1 ? "" : "s", CHECK_TICKS);
+    if (wrong) return end_fail("%u mistake%s in %u .lua file%s%s and %u test%s", wrong, wrong == 1 ? "" : "s", files, files == 1 ? "" : "s", others, tests, tests == 1 ? "" : "s");
+    return end_ok("%u .lua file%s%s, %u test%s written, %u ticks without input", files, files == 1 ? "" : "s", others, tests, tests == 1 ? "" : "s", CHECK_TICKS);
 }

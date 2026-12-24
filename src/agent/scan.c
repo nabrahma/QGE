@@ -143,7 +143,7 @@ static void look_at_names(const Tokens *f, const Known *known) {
         {"tan", ""}, {"asin", ""}, {"acos", ""}, {"exp", ""}, {"log", ""},
     };
     const struct { const char *function, *list, *missing; } NAMES[] = {                  // "" is a thing without a kind
-        {"play", known->sounds, "there is no sound"}, {"music", known->sounds, "there is no sound"}, {"add_paper", known->docs, "game.docs has no"}, {"hold", known->stamps, "game.stamps has no"}, {"load_scene", known->scenes, "scenes/ has no"},
+        {"play", known->sounds, "there is no sound"}, {"music", known->sounds, "there is no sound"}, {"add_paper", known->docs, "game.docs has no"}, {"papers", known->docs, "game.docs has no"}, {"hold", known->stamps, "game.stamps has no"}, {"load_scene", known->scenes, "scenes/ has no"},
         {"spawn", known->kinds, "game.kinds has no"}, {"things", known->kinds, "game.kinds has no"}, {"nearest", known->kinds, "game.kinds has no"},
     };
     static const struct { const char *name, *right; } GUESSES[] = {                      // of somebody who knows other engines. As fields of the game's own they do nothing
@@ -152,7 +152,10 @@ static void look_at_names(const Tokens *f, const Known *known) {
         {"visible", "It disappears with me.hidden = true"}, {"opacity", "The last two digits of me.tint make it see-through"}, {"alpha", "The last two digits of me.tint make it see-through"},
     };
     char list[512];
-    const bool our_math = !is_own(f, "math"), our_input = !is_own(f, "input"), our_stamp = !is_own(f, "stamp"), our_qge = !is_own(f, "qge");
+    static const struct { const char *name, *table; } GIVEN[] = {{"input", "Input"}, {"stamp", "Stamp"}, {"click", "Click"}, {"drop", "Drop"}};         // what the engine hands to a game
+    bool own[sizeof GIVEN / sizeof *GIVEN];
+    for (size_t k = 0; k < sizeof GIVEN / sizeof *GIVEN; k++) own[k] = is_own(f, GIVEN[k].name);
+    const bool our_math = !is_own(f, "math"), our_qge = !is_own(f, "qge");
     for (uint32_t i = 0; i < f->count; i++) {
         const Token *t = &f->t[i], *name = t + 2;
         if (t->kind != TOKEN_NAME || is(t - 1, ".") || is(t - 1, ":") || (!is(t + 1, ".") && !is(t + 1, ":")) || name->kind != TOKEN_NAME) continue;
@@ -161,9 +164,9 @@ static void look_at_names(const Tokens *f, const Known *known) {
         for (size_t k = 0; k < sizeof MATH / sizeof *MATH && our_math && is(t, "math"); k++)
             if (is(name, MATH[k].name))
                 mistake("%s:%u: math.%s is not there. %s", f->file, t->line, MATH[k].name, *MATH[k].repair ? MATH[k].repair : "It gives other numbers on other PCs. Use whole numbers, or a table of your own");
-        bool input = our_input && is(t, "input");
-        if ((input || (our_stamp && is(t, "stamp"))) && !is(t + 3, "=") && api_field(input ? "Input" : "Stamp", name->at, name->bytes, list, sizeof list) == FIELD_UNKNOWN)
-            warning("%s:%u: %.*s has no field %.*s. It has %s", f->file, t->line, (int)t->bytes, t->at, (int)name->bytes, name->at, list);
+        for (size_t k = 0; k < sizeof GIVEN / sizeof *GIVEN; k++)
+            if (is(t, GIVEN[k].name) && !own[k] && !is(t + 3, "=") && api_field(GIVEN[k].table, name->at, name->bytes, list, sizeof list) == FIELD_UNKNOWN)
+                warning("%s:%u: %s has no field %.*s. It has %s", f->file, t->line, GIVEN[k].name, (int)name->bytes, name->at, list);
 
         for (size_t k = 0; k < sizeof GUESSES / sizeof *GUESSES && is(t, "me") && is(t + 3, "="); k++)
             if (is(name, GUESSES[k].name)) warning("%s:%u: me.%s is only a field of your own. %s", f->file, t->line, GUESSES[k].name, GUESSES[k].right);
@@ -247,11 +250,17 @@ static void look_at_locals(const Tokens *f, bool room) {
     }
 }
 
+bool is_document(const ScriptFile *file) {
+    const size_t bytes = strlen(file->name);
+    return bytes < 4 || strcmp(file->name + bytes - 4, ".lua") != 0;
+}
+
 // "main.lua:13, cards.lua:4": where a field gets a value. A state that cannot be saved says which field it is, but not which line did it.
 void scan_assigned(const ScriptFile *files, uint32_t count, const char *field, char *out, size_t cap) {
     size_t used = 0, places = 0;
     out[0] = 0;
     for (uint32_t i = 0; i < count; i++) {
+        if (is_document(&files[i])) continue;
         Source s = {files[i].text, files[i].text + files[i].len, 1};
         for (Token before = {0}, t = next_token(&s), next; t.kind != TOKEN_END; before = t, t = next) {
             next = next_token(&s);
@@ -393,10 +402,14 @@ static void look_at_colours(const Tokens *f, const Tokens *all, uint32_t count) 
     }
 }
 
-bool scan_files(const ScriptFile *files, uint32_t count, const Known *known, ScanFor what, Arena *a) {
+bool scan_files(const ScriptFile *every, uint32_t every_count, const Known *known, ScanFor what, Arena *a) {
     static Tokens all[SCRIPT_MAX_FILES];
+    static ScriptFile files[SCRIPT_MAX_FILES];
     const size_t start = a->pos;
+    uint32_t count = 0;
     bool ok = true;
+    for (uint32_t i = 0; i < every_count; i++)
+        if (!is_document(&every[i])) files[count++] = every[i];
     for (uint32_t i = 0; i < count && ok; i++) ok = read_tokens(&files[i], a, &all[i]);
     for (uint32_t i = 0; i < count && ok; i++) {
         if (what == SCAN_ALL) look_at_names(&all[i], known);
