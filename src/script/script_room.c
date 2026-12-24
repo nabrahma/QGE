@@ -671,3 +671,5 @@ void push_input(lua_State *L, const ScriptInput *in) {
 
 // ---- for src/agent ----
 const char *script_kind_name(const Script *s, uint32_t nth) { return nth < s->kinds.count ? s->kinds.names[nth] : NULL; }
+const World *script_kinds(const Script *s) { return s->kinds.has_room ? s->kinds.gives : NULL; }
+const char *script_first_scene(const Script *s) { return s->kinds.has_room ? s->kinds.scene : ""; }

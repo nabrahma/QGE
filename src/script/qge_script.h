@@ -128,6 +128,10 @@ bool        script_check(Script *s, const ScriptFile *file);
 size_t      script_describe(Script *s, char *dst, size_t cap);
 
 const char *script_kind_name(const Script *s, uint32_t nth);      // of the version that is loaded; NULL after the last one
+// What its kinds give to their things, for a room that no game runs in: kind n is thing n + 1 there, and world_given says what it
+// gives. NULL: the game has no room. Good until the next script_load.
+const World *script_kinds(const Script *s);
+const char *script_first_scene(const Script *s);                  // game.scene; "" = none
 
 size_t      script_memory_peak(const Script *s);                  // the most bytes Lua ever held
 const char *script_api_name(uint32_t i);                          // the functions in the qge table; NULL past the last one

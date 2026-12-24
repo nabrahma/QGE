@@ -113,6 +113,10 @@ size_t       room_art_clips(RoomArt *art, const char *old, size_t old_bytes, cha
 // and nobody has is a pink box and one line in the log; art NULL = there are only the built-in shapes. Item.id is the id of the
 // thing, for list3d_hit. The camera is that of the game or any other: sprites turn towards it.
 void         room_picture(List3D *list, const World *w, float alpha, RoomArt *art, const Camera3D *camera);
+// For an editor: where the picture of a thing stands at alpha 1, with its joint if it hangs on one, and the box around it at rest,
+// measured in that place. A sprite that stands gets a box as deep as it is wide, because it turns. False: it has no picture.
+bool         room_box(const World *w, uint32_t index, RoomArt *art, Place3D *place, float low[3], float high[3]);
+const char  *room_art_name(const RoomArt *art, bool image, uint32_t nth, Handle *handle);    // the cooked models or images, in no order; NULL after the last one. handle: 0 = it could not be used
 // The game's own camera, for a picture of this size. In every window the 1080 units of the canvas show the same.
 Camera3D     room_camera(const World *w, float alpha, uint32_t width, uint32_t height);
 

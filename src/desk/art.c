@@ -220,3 +220,12 @@ size_t room_art_clips(RoomArt *art, const char *old, size_t old_bytes, char *out
     }
     return changed ? clips_write(t, out, cap) : 0;
 }
+
+const char *room_art_name(const RoomArt *art, bool image, uint32_t nth, Handle *handle) {
+    for (uint32_t i = 0; i < art->count; i++) {
+        if (art->files[i].image != image || nth--) continue;
+        if (handle) *handle = art->files[i].handle;
+        return art->files[i].name;
+    }
+    return NULL;
+}
