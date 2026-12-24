@@ -11,7 +11,11 @@ void events_clear(void);                             // desktop.c: a new poll be
 void events_add(const union SDL_Event *e, float density);
 void desktop_stop(void);
 
-void pad_stick(int x, int y, int8_t *out_x, int8_t *out_y);   // what a stick reports, -32768 to 32767, as InputFrame has it
+// What a stick reports, -32768 to 32767, as InputFrame has it. rest: how far from the middle it may be while nobody touches it,
+// as XInput advises for the two sticks. True: it is pushed beyond half, so somebody means it.
+#define STICK_REST_LEFT (7849 / 32767.0f)
+#define STICK_REST_RIGHT (8689 / 32767.0f)
+bool pad_stick(int x, int y, float rest, int8_t *out_x, int8_t *out_y);
 
 bool files_start(void);                              // the file thread
 void files_stop(void);                               // finishes what was asked for first, so no save is lost

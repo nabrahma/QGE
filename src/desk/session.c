@@ -68,7 +68,7 @@ static void host_draw_rect(void *ctx, int32_t x, int32_t y, int32_t w, int32_t h
 static const char *host_why(void *ctx) { return ((Session *)ctx)->why; }
 static void host_sparks(void *ctx, const ScriptSparks *burst) {
     Session *s = ctx;
-    sparks_start(&s->sparks, burst, s->desk.tick);
+    sparks_start(&s->sparks, burst, s->desk.tick, script_room(s->script));
 }
 static float host_clip_seconds(void *ctx, const char *model, const char *clip) { return clips_find(&((Session *)ctx)->clips, model, clip); }
 void session_set_clips(Session *s, const char *text, size_t bytes) {

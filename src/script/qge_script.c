@@ -5,6 +5,7 @@
 #include <assert.h>
 #include <limits.h>
 #include <math.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -288,7 +289,7 @@ static int api_call(lua_State *L) {
 }
 
 // ---- standard functions, made repeatable ----
-static void no_addresses(lua_State *L, int i) {
+void no_addresses(lua_State *L, int i) {
     int type = lua_type(L, i);        // a thing is a number inside, and says its kind and its id
     if (type != LUA_TNIL && type != LUA_TBOOLEAN && type != LUA_TNUMBER && type != LUA_TSTRING && type != LUA_TLIGHTUSERDATA)
         luaL_error(L, "cannot turn a %s into text: its address differs on every run", luaL_typename(L, i));
@@ -324,12 +325,14 @@ static int safe_format(lua_State *L) {   // upvalue 1 = the original string.form
 // Like pcall, but it cannot swallow the two errors that depend on more than the script's own data.
 static int safe_pcall(lua_State *L) {
     Script *s = self(L);
-    uint32_t keys = s->key_count, chain = s->chain_length;
+    const uint32_t keys = s->key_count, chain = s->chain_length, leaving = s->leaving_count, coming = s->coming_count;
     luaL_checkany(L, 1);
     int status = lua_pcall(L, lua_gettop(L) - 1, LUA_MULTRET, 0);
     if (status != LUA_OK) {
         s->key_count = keys;
         s->chain_length = chain;
+        s->leaving_count = leaving;
+        while (s->coming_count > coming) drop_thing(L, s->coming[--s->coming_count]);
         if (status == LUA_ERRMEM || s->steps > STEP_LIMIT) return lua_error(L);
     }
     lua_pushboolean(L, status == LUA_OK);
@@ -458,6 +461,11 @@ static void write_value(lua_State *L, Out *out, int value, const Path *at, int d
     case LUA_TLIGHTUSERDATA: {
         uint32_t thing[2];           // room and id
         if (!is_thing(L, value, &thing[0], &thing[1]) || !thing[1]) state_error(L, out, at, "is the room: call qge.room() where you need it");
+        if (!out->kinds->has_room) state_error(L, out, at, "is a thing, and main.lua has no kinds and no scene any more: start the game again");
+        // A local of a file outlives a load and an undone tick, the room does not. read_value would refuse this one.
+        const Script *s = self(L);
+        if (thing[0] > s->room_number || (thing[0] == s->room_number && thing[1] >= s->room.world->next_id))
+            state_error(L, out, at, "is a thing that this room does not know: it came later than the save, and a local of a file has kept it. Keep it in state");
         put(L, out, at, "o", 1);
         put(L, out, at, thing, sizeof thing);
         return;
@@ -470,6 +478,7 @@ static void write_value(lua_State *L, Out *out, int value, const Path *at, int d
     }
     }
     if (depth >= STATE_DEPTH) state_error(L, out, at, "is nested too deeply");
+    if (lua_getmetatable(L, value)) state_error(L, out, at, "is a table of QGE, such as input: keep what you need of it");
     lua_pushvalue(L, value);
     if (lua_rawget(L, out->seen) != LUA_TNIL) state_error(L, out, at, "is the same table as another one: a table can be stored twice only as a copy");
     lua_pop(L, 1);
@@ -665,7 +674,7 @@ bool script_guarded(Script *s, lua_CFunction fn, void *argument) {
     s->steps = 0;
     s->key_count = 0;
     s->chain_length = 0;
-    s->leaving_count = 0;
+    s->leaving_count = s->coming_count = 0;
     s->has_input = false;
     s->callback = s->callback_kind = NULL;
     lua_pushcfunction(L, on_error);
@@ -1015,6 +1024,101 @@ static void run_file(lua_State *L, const char *file) {   // pushes what the file
     lua_remove(L, -2);
 }
 
+// ---- mistakes that do not stop the game ----
+void remark(lua_State *L, const char *place, const char *format, ...) {
+    Script *s = self(L);
+    if (!s->host.log) return;
+    va_list arguments;
+    lua_Debug at = {.currentline = -1};
+    for (int level = 1; !place && at.currentline <= 0 && lua_getstack(L, level, &at); level++) lua_getinfo(L, "Sl", &at);
+    if (place || at.currentline <= 0) lua_pushstring(L, place ? place : "");
+    else lua_pushfstring(L, "%s:%d: ", at.short_src, at.currentline);
+    va_start(arguments, format);
+    lua_pushvfstring(L, format, arguments);
+    va_end(arguments);
+    s->host.log(s->host.ctx, lua_pushfstring(L, "qge: %s%s", lua_tostring(L, -2), lua_tostring(L, -1)));
+    lua_pop(L, 3);
+}
+
+typedef enum { WORD_GIVEN, WORD_READ } WordUse;
+// The line of the first place in a file where `name` is given a value (name = 5), or read (it.name, it:name), or 0.
+static int line_of(const ScriptFile *file, const char *name, WordUse use) {
+    const char *text = file->text, *end = text + file->len;
+    const size_t bytes = strlen(name);
+    int line = 1;
+    for (const char *at = text; bytes && (size_t)(end - at) >= bytes; at++) {
+        line += *at == '\n';
+        if (*at != *name || memcmp(at, name, bytes) != 0 || (at > text && in_name(at[-1])) || (at + bytes < end && in_name(at[bytes]))) continue;
+        const char *next = at + bytes;
+        while (next < end && (*next == ' ' || *next == '\t')) next++;
+        const bool given = next < end && *next == '=' && !(next + 1 < end && next[1] == '=');
+        if (use == WORD_GIVEN && given) return line;
+        if (use == WORD_GIVEN || given || at == text || (at[-1] != '.' && at[-1] != ':')) continue;
+        const char *first = at;                                    // "function game.on_tik" reads nothing
+        while (first > text && (in_name(first[-1]) || first[-1] == '.' || first[-1] == ':')) first--;
+        while (first > text && first[-1] == ' ') first--;
+        if (first - text < 8 || memcmp(first - 8, "function", 8) != 0) return line;
+    }
+    return 0;
+}
+
+const char *place_of(lua_State *L, const char *file, const char *name) {
+    const Load *load = self(L)->load;
+    if (lua_isfunction(L, -1) && !lua_iscfunction(L, -1)) {        // it knows where it is
+        lua_Debug at;
+        lua_pushvalue(L, -1);
+        lua_getinfo(L, ">S", &at);
+        return lua_pushfstring(L, "%s:%d: ", at.short_src, at.linedefined);
+    }
+    for (uint32_t i = 0; i < load->count; i++) {
+        const int line = strcmp(load->files[i].name, file) == 0 ? line_of(&load->files[i], name, WORD_GIVEN) : 0;
+        if (line) return lua_pushfstring(L, "%s:%d: ", file, line);
+    }
+    return lua_pushfstring(L, "%s: ", file);
+}
+
+bool read_by_anybody(const Load *load, const char *name) {
+    for (uint32_t i = 0; i < load->count; i++)
+        if (line_of(&load->files[i], name, WORD_READ)) return true;
+    return false;
+}
+
+// Names in the table of main.lua that look as if QGE were meant to know them. Others are the game's own.
+static void remark_unknown(lua_State *L, int game) {
+    static const char *const KNOWN[] = {"new_state", "on_start", "on_tick", "on_stamp", "on_draw", "scene", "kinds", "docs"};
+    static const char *const OF_KINDS[] = {"on_spawn", "on_touch", "on_leave", "on_remove"};
+    enum { KNOWN_COUNT = sizeof KNOWN / sizeof *KNOWN };
+    uint32_t count;
+    const Key *keys = sorted_keys(L, game, &count);
+    if (!keys) { lua_pop(L, 1); return; }                          // other keys than names and numbers are the game's own as well
+    for (uint32_t i = 0; i < count; i++) {
+        const char *name = keys[i].text, *right = NULL;
+        if (!keys[i].is_text || keys[i].bytes > SCRIPT_NAME_MAX) continue;
+        bool known = false, of_kinds = false;
+        for (uint32_t k = 0; k < KNOWN_COUNT; k++) {
+            known |= strcmp(name, KNOWN[k]) == 0;
+            const size_t bytes = strlen(KNOWN[k]), shorter = bytes < keys[i].bytes ? bytes : keys[i].bytes;
+            const bool one_end = memcmp(name, KNOWN[k], shorter) == 0 && bytes + keys[i].bytes == 2 * shorter + 1;       // scenes, doc
+            if (!right && (one_end || close_to(name, (uint32_t)keys[i].bytes, KNOWN[k]))) right = KNOWN[k];
+        }
+        for (uint32_t k = 0; k < sizeof OF_KINDS / sizeof *OF_KINDS; k++) of_kinds |= strcmp(name, OF_KINDS[k]) == 0;
+        if (known) continue;
+        push_key(L, &keys[i]);
+        const bool callback = lua_rawget(L, game) == LUA_TFUNCTION && strncmp(name, "on_", 3) == 0;
+        if ((right || callback) && !read_by_anybody(self(L)->load, name)) {
+            const char *place = place_of(L, "main.lua", name);
+            const int32_t near = callback && !right ? nearest_word(name, keys[i].bytes, KNOWN, 5) : -1;
+            if (near >= 0) right = KNOWN[near];
+            if (of_kinds) remark(L, place, "nothing ever calls '%s' of main.lua. It belongs to a kind", name);
+            else if (callback) remark(L, place, right ? "nothing ever calls '%s'. Did you mean '%s'?" : "nothing ever calls '%s'. There are on_start, on_tick, on_stamp and on_draw", name, right);
+            else remark(L, place, "QGE does not know '%s'. Did you mean '%s'?", name, right);
+            lua_pop(L, 1);
+        }
+        lua_pop(L, 1);
+    }
+    keys_drop(L, keys);
+}
+
 bool script_next_require(const ScriptFile *file, size_t *at, char name[SCRIPT_NAME_MAX + 1]) {
     const char *text = file->text;
     while (*at + 7 < file->len) {
@@ -1177,6 +1281,7 @@ static int p_load(lua_State *L) {
             return luaL_error(L, type == LUA_TNIL ? "main.lua: function %s is missing" : "main.lua: %s must be a function", functions[i]);
         lua_pop(L, 1);
     }
+    remark_unknown(L, game);
     if (lua_getfield(L, game, "docs") == LUA_TNIL && has_room) lua_newtable(L), lua_replace(L, -2);
     docs_read(L, -1, "main.lua", &s->docs);
     lua_pop(L, 1);

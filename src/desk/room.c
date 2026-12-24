@@ -217,10 +217,10 @@ void room_picture(List3D *l, const World *w, float alpha, RoomArt *art, const Ca
 // ---- sparks ----
 // A burst is only its numbers. Where each spark is follows from them and from the time, so nothing has to be stepped, and the same
 // moment of a replay looks the same.
-void sparks_start(Sparks *s, const ScriptSparks *burst, uint32_t tick) {
+void sparks_start(Sparks *s, const ScriptSparks *burst, uint32_t tick, uint32_t room) {
     const Burst *last = s->next ? &s->bursts[(s->next - 1) % SPARK_BURSTS] : NULL;
     const uint32_t order = last && last->tick == tick ? last->order + 1 : 0;
-    s->bursts[s->next % SPARK_BURSTS] = (Burst){.what = *burst, .tick = tick, .number = s->next, .order = order};
+    s->bursts[s->next % SPARK_BURSTS] = (Burst){.what = *burst, .tick = tick, .number = s->next, .order = order, .room = room};
     s->next++;
 }
 
@@ -247,12 +247,12 @@ static bool draw_burst(List3D *l, const Burst *b, float age) {      // false: th
     return true;
 }
 
-void sparks_draw(List3D *l, const Sparks *s, uint32_t tick, float alpha) {
+void sparks_draw(List3D *l, const Sparks *s, uint32_t tick, uint32_t room, float alpha) {
     const uint32_t oldest = s->next > SPARK_BURSTS ? s->next - SPARK_BURSTS : 0;
     for (uint32_t n = s->next; n-- > oldest;) {                    // the newest first: when they are too many, old ones are missing
         const Burst *b = &s->bursts[n % SPARK_BURSTS];
         const float age = ((float)(tick - b->tick) + alpha) * TICK_SECONDS;
         // Another number: a tick that was undone wrote over it.
-        if (b->number == n && tick >= b->tick && age < b->what.seconds && !draw_burst(l, b, age)) return;
+        if (b->number == n && b->room == room && tick >= b->tick && age < b->what.seconds && !draw_burst(l, b, age)) return;
     }
 }

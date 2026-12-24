@@ -95,7 +95,7 @@ static bool same_letters(const char *a, const char *b) {           // clipSpeed 
 
 // Is `name` a slip of the pen for `right`? Not as generous as nearest_word: every own field of a game passes through here, and
 // `turns`, `bounces` or `same` are good names. One letter off in five or more, two letters swapped, or other capitals.
-static bool slip(const char *name, uint32_t bytes, const char *right) {
+bool close_to(const char *name, uint32_t bytes, const char *right) {
     const uint32_t n = (uint32_t)strlen(right);
     if (same_letters(name, right)) return true;
     if (bytes == n + 1 && memcmp(name, right, n) == 0) return false;                       // a plural, or a number behind it
@@ -129,7 +129,30 @@ static const char NAMES_KEY[2], METHODS_KEY;                       // their addr
 static const ApiFunction METHODS[];
 static uint32_t method_count(void);
 
-// Pushes nothing. An error when the name is close to one that exists.
+// An own field may have any name that is left: `mode` is a good one, though it is close to `model`. So a name like that is said
+// once and nothing else. Whoever gives it a first value in a kind has shown that it is meant, unless nobody ever reads it.
+static void remark_name(lua_State *L, bool room, const char *who, int key, const char *right) {
+    Script *s = self(L);
+    const char *name = lua_tostring(L, key);
+    if (s->load) {                                                 // the table of a kind: who is "imp.lua: imp"
+        if (read_by_anybody(s->load, name)) return;
+        const char *kind = strstr(who, ": ");
+        const char *file = lua_pushlstring(L, who, (size_t)(kind - who));
+        remark(L, place_of(L, file, name), "%s: '%s' is an own field, and nobody reads it. Did you mean '%s'?", kind + 2, name, right);
+        lua_pop(L, 2);
+        return;
+    }
+    for (int32_t k = 0; !room && k < (int32_t)s->kinds.count; k++) {
+        push_kind_slot(L, k, KIND_TABLE);
+        lua_pushvalue(L, key);
+        const bool meant = lua_rawget(L, -2) != LUA_TNIL;
+        lua_pop(L, 2);
+        if (meant) return;
+    }
+    remark(L, NULL, "%s: '%s' is an own field. Did you mean '%s'?%s", who, name, right, room ? "" : " If not, give it a first value in its kind");
+}
+
+// Pushes nothing.
 static lua_Integer look_up(lua_State *L, bool room, const char *who, int key) {
     Script *s = self(L);
     lua_rawgetp(L, LUA_REGISTRYINDEX, &NAMES_KEY[room]);
@@ -139,23 +162,24 @@ static lua_Integer look_up(lua_State *L, bool room, const char *who, int key) {
     lua_pop(L, 1);
     if (m == 0) {
         m = MEANS_OWN;
-        size_t bytes;
-        const char *name = lua_tolstring(L, key, &bytes);
-        const PropTable *table = room ? &SCENE_TABLE : &THING_TABLE;
-        char part[32];
-        for (uint32_t i = 0; bytes < 40 && i < table->count; i++) {
-            const Prop *p = &table->props[i];
-            if (slip(name, (uint32_t)bytes, p->name)) luaL_error(L, "%s has no '%s'. Did you mean '%s'?", who, name, p->name);
-            for (uint32_t k = 0; p->kind == PROP_THREE && k < 3; k++)
-                if (slip(name, (uint32_t)bytes, part_name(p, room, k, part))) luaL_error(L, "%s has no '%s'. Did you mean '%s'?", who, name, part_name(p, room, k, part));
-        }
-        for (uint32_t i = 0; bytes < 40 && !room && i < method_count(); i++)
-            if (slip(name, (uint32_t)bytes, METHODS[i].name)) luaL_error(L, "%s has no '%s'. Did you mean '%s'?", who, name, METHODS[i].name);
-        if (s->names_kept[room] < NAMES_MAX) {
+        if (s->names_kept[room] < NAMES_MAX) {                     // only these are looked at closely, or the log would say it with every use
             s->names_kept[room]++;
             lua_pushvalue(L, key);
             lua_pushinteger(L, m);
             lua_rawset(L, -3);
+            size_t bytes;
+            const char *name = lua_tolstring(L, key, &bytes), *right = NULL;
+            const PropTable *table = room ? &SCENE_TABLE : &THING_TABLE;
+            char part[32];
+            for (uint32_t i = 0; bytes < 40 && !right && i < table->count; i++) {
+                const Prop *p = &table->props[i];
+                if (close_to(name, (uint32_t)bytes, p->name)) right = p->name;
+                for (uint32_t k = 0; !right && p->kind == PROP_THREE && k < 3; k++)
+                    if (close_to(name, (uint32_t)bytes, part_name(p, room, k, part))) right = part_name(p, room, k, part);
+            }
+            for (uint32_t i = 0; bytes < 40 && !right && !room && i < method_count(); i++)
+                if (close_to(name, (uint32_t)bytes, METHODS[i].name)) right = METHODS[i].name;
+            if (right) remark_name(L, room, who, key, right);
         }
     }
     lua_pop(L, 1);
@@ -446,8 +470,8 @@ static int me_play(lua_State *L) {
     const bool loop = option_yes(&o, "loop", true), again = option_yes(&o, "again", false);
     const float speed = option_number(&o, "speed", 1, 0, 10), blend = option_number(&o, "blend", -1, 0, 2), length = option_number(&o, "length", 0, 0, 3600);
     options_end(&o);
-    if (blend >= 0) set_number_of(w, id, "clip_blend", blend);
     if (!world_set(w, id, thing_prop("clip"), &(PropValue){.text = clip, .bytes = (uint32_t)strlen(clip)}, why)) return luaL_error(L, "%s: %s", running(L), why);
+    if (blend >= 0) set_number_of(w, id, "clip_blend", blend);
     if (again) set_number_of(w, id, "clip_time", 0);
     set_number_of(w, id, "clip_loop", loop);
     set_number_of(w, id, "clip_speed", speed);
@@ -486,8 +510,13 @@ static int me_hang_on(lua_State *L) {
     }
     const uint32_t other = thing_argument(L, 2, "other");
     const char *joint = lua_isnoneornil(L, 3) ? "" : text_argument(L, 3, "joint", THING_NAME - 1);
-    if (!world_set(w, id, thing_prop("parent"), &(PropValue){.n = {other}}, why) ||
-        !world_set(w, id, thing_prop("joint"), &(PropValue){.text = joint, .bytes = (uint32_t)strlen(joint)}, why)) return luaL_error(L, "%s: %s", running(L), why);
+    char before[THING_NAME];                                       // both or none: a pcall may catch the error
+    memcpy(before, world_thing(w, id)->joint, sizeof before);
+    if (!world_set(w, id, thing_prop("joint"), &(PropValue){.text = joint, .bytes = (uint32_t)strlen(joint)}, why)) return luaL_error(L, "%s: %s", running(L), why);
+    if (!world_set(w, id, thing_prop("parent"), &(PropValue){.n = {other}}, why)) {
+        world_set(w, id, thing_prop("joint"), &(PropValue){.text = before, .bytes = (uint32_t)strlen(before)}, NULL);
+        return luaL_error(L, "%s: %s", running(L), why);
+    }
     world_set(w, id, thing_prop("at"), &(PropValue){.n = {0}}, NULL);
     set_number_of(w, id, "turn", 0);
     return 0;
@@ -579,6 +608,8 @@ static int thing_tostring(lua_State *L) {
 }
 
 static int thing_concat(lua_State *L) {
+    no_addresses(L, 1);
+    no_addresses(L, 2);
     luaL_tolstring(L, 1, NULL);
     luaL_tolstring(L, 2, NULL);
     lua_concat(L, 2);
@@ -603,40 +634,67 @@ void things_setup(lua_State *L) {
 }
 
 // ---- removing ----
-static uint32_t family(const World *w, uint32_t id, uint32_t *out, uint32_t cap) {   // it, and all that hangs on it
-    uint32_t count = 0;
-    for (uint32_t i = 0; i < w->count && count < cap; i++) {
-        const Thing *t = &w->things[i];
-        while (t && t->id != id) t = t->parent ? world_thing(w, t->parent) : NULL;
-        if (t) out[count++] = w->ids[i];
-    }
-    return count;
+static bool hangs_on(const World *w, uint32_t index, uint32_t id) {                    // is it `id`, or something that goes with it?
+    const Thing *t = &w->things[index];
+    while (t && t->id != id) t = t->parent ? world_thing(w, t->parent) : NULL;
+    return t != NULL;
 }
 
+static uint32_t place_in_leaving(const Script *s, uint32_t id) {                       // leaving_count: it is not there
+    uint32_t i = 0;
+    while (i < s->leaving_count && s->leaving[i] != id) i++;
+    return i;
+}
+
+void drop_thing(lua_State *L, uint32_t id) {
+    Script *s = self(L);
+    World *w = s->room.world;
+    if (world_index(w, id) == NO_THING) return;
+    lua_rawgeti(L, LUA_REGISTRYINDEX, s->own);
+    for (uint32_t i = 0; i < w->count; i++) {
+        if (!hangs_on(w, i, id)) continue;
+        lua_pushnil(L);
+        lua_rawseti(L, -2, w->ids[i]);
+    }
+    lua_pop(L, 1);
+    world_remove(w, id);
+}
+
+// on_remove runs once for each thing, whoever is removed in it: it may take away its parent, or hang something new on itself.
+// Everything is still there meanwhile. `leaving` lists who has been told, so the calls inside of each other share the work.
 void remove_thing(lua_State *L, uint32_t id) {
     Script *s = self(L);
     World *w = s->room.world;
-    for (uint32_t i = 0; i < s->leaving_count; i++)
-        if (s->leaving[i] == id) return;                           // its on_remove removes it once more
+    if (place_in_leaving(s, id) < s->leaving_count) return;        // its on_remove removes it once more
     const uint32_t first = s->leaving_count;
-    s->leaving_count += family(w, id, s->leaving + first, MAX_THINGS - first);
-    for (uint32_t i = first, end = s->leaving_count; i < end; i++) {
-        const int32_t kind = kind_of(&s->kinds, w, s->leaving[i]);
-        if (kind < 0 || !(s->kinds.has[kind] & 1 << ON_REMOVE)) continue;
+    bool outer = false;                                            // somebody who hangs on it is leaving already, in a call further out
+    for (uint32_t at = first; ; at++) {
+        if (at == s->leaving_count) {                              // everybody was told. Has somebody come since?
+            outer = false;
+            for (uint32_t i = 0; i < w->count; i++) {
+                if (!hangs_on(w, i, id)) continue;
+                const uint32_t place = place_in_leaving(s, w->ids[i]);
+                outer |= place < first;
+                if (place < s->leaving_count) continue;
+                if (place == MAX_THINGS) luaL_error(L, "%s: more than %d things are being removed at once", running(L), MAX_THINGS);
+                s->leaving[place] = w->ids[i];
+                s->told[place] = false;
+                s->leaving_count++;
+            }
+            if (at == s->leaving_count) break;
+        }
+        const int32_t kind = kind_of(&s->kinds, w, s->leaving[at]);
+        if (s->told[at] || kind < 0 || !(s->kinds.has[kind] & 1 << ON_REMOVE)) continue;
+        s->told[at] = true;
         push_kind_slot(L, kind, ON_REMOVE);
-        push_thing(L, s->leaving[i]);
+        push_thing(L, s->leaving[at]);
         push_state(L);
         lua_call(L, 2, 0);
     }
-    s->leaving_count = first + family(w, id, s->leaving + first, MAX_THINGS - first);     // something new may hang on it
-    lua_rawgeti(L, LUA_REGISTRYINDEX, s->own);
-    for (uint32_t i = first; i < s->leaving_count; i++) {
-        lua_pushnil(L);
-        lua_rawseti(L, -2, s->leaving[i]);
-    }
-    lua_pop(L, 1);
+    if (outer) return;                                             // that one is in its on_remove now, and when it goes these go with it
+    const uint32_t end = s->leaving_count;
     s->leaving_count = first;
-    world_remove(w, id);
+    for (uint32_t i = first; i < end; i++) drop_thing(L, s->leaving[i]);
 }
 
 // ---- options ----

@@ -30,13 +30,16 @@ static inline uint16_t input_buttons(uint32_t held, int wheel) {
 // input_add takes every frame's input, input_take gives one tick's. A click or key seen between two ticks is held
 // for one tick, wheel steps add up and count once. What goes up and down again so fast that no tick was between is still seen
 // to go up and down. A stick that was pushed and let go is seen pushed once. A tick with a click in it gets the cursor of the
-// click, however far the mouse has moved on since. Zero the queue to start.
+// click, however far the mouse has moved on since. KEY_PAD is no press but says whose hand it was: a tick with a press in it gets
+// what was true at the press. Zero the queue to start.
 typedef struct {
     InputFrame next;                                           // of its buttons only the wheel
     uint32_t   held, down;                                     // buttons and, above them, keys: now, and in the next tick
     uint32_t   again, let_go;                                  // pressed a second time since the last tick; has to be up in the next one
     int16_t    cursor_x, cursor_y;                             // the newest
+    uint16_t   pad;                                            // KEY_PAD or 0, the newest
     bool       clicked;                                        // next.cursor_x and cursor_y stay where a button changed
+    bool       acted;                                          // next.keys, which is KEY_PAD or nothing, stays as it was at the press
     int8_t     sticks[4];                                      // the newest: move_x, move_y, aim_x, aim_y
     bool       pushed[2];                                      // next has a stick that no tick has seen yet
 } InputQueue;

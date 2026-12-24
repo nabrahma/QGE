@@ -10,6 +10,7 @@
 #include "lauxlib.h"
 
 enum { SCRIPT_LINE = 1024 };           // bytes of an error message
+enum { SPAWN_DEPTH = 256 };            // qge.spawn in on_spawn in qge.spawn... Lua itself ends such a chain at 200
 
 typedef struct { bool is_text; lua_Integer number; const char *text; size_t bytes; } Key;
 
@@ -72,6 +73,8 @@ struct Script {
     ScriptInput input;               // what input:down and the like answer from
     bool        has_input;           // on_tick is running, so `input` is the one of this tick
     uint32_t    leaving[MAX_THINGS], leaving_count;  // things in the middle of being removed
+    bool        told[MAX_THINGS];                    // the on_remove of leaving[i] has begun
+    uint32_t    coming[SPAWN_DEPTH], coming_count;   // things in the middle of being made. When a pcall catches an error there, they go again
 };
 
 static inline Script *self(lua_State *L) { return *(Script **)lua_getextraspace(L); }
@@ -107,6 +110,13 @@ const char *text_argument(lua_State *L, int i, const char *argument, size_t limi
 void        begin_callback(Script *s, const char *name, const char *kind);               // whom to blame for what comes now
 void        push_state(lua_State *L);
 bool        script_guarded(Script *s, lua_CFunction fn, void *argument);                 // the only way into Lua: an error ends the call and nothing else
+void        no_addresses(lua_State *L, int i);                     // an error when the text of this value would be another one on every run
+// One line in the log that `qge check` shows as a warning: "qge: main.lua:12: ...". The place is where the script is now, or
+// what `place` says: "main.lua:12: ", or "".
+void        remark(lua_State *L, const char *place, const char *format, ...);
+// While files are being loaded: where `name` gets the value on top of the stack, "main.lua:12: ". Without a line when that is not known.
+const char *place_of(lua_State *L, const char *file, const char *name);
+bool        read_by_anybody(const Load *load, const char *name);   // does a file ask for .name or call :name?
 
 // ---- script_things.c ----
 void        push_thing(lua_State *L, uint32_t id);                 // of this room; 0 = nil
@@ -118,10 +128,12 @@ bool        push_own(lua_State *L, uint32_t id, bool make);        // the table 
 // Sets what `key` names, both at places of the stack: a property or an own field. who: for messages, such as "imp 17".
 void        set_field(lua_State *L, uint32_t id, const char *who, int key, int value);
 typedef enum { FIELD_OWN, FIELD_WHOLE, FIELD_PART } FieldKind;     // an own one, a property, one number of three as `x`
-FieldKind   field_kind(lua_State *L, const char *who, int key, const Prop **prop);       // an error when it was probably meant to be another name
+FieldKind   field_kind(lua_State *L, const char *who, int key, const Prop **prop);       // a remark when it was probably meant to be another name
 void        set_property(lua_State *L, World *w, uint32_t id, const char *who, int key, int value);     // three numbers as a list are fine here
 void        clip_length_now(Script *s, uint32_t id);               // after its clip or its model changed
 void        remove_thing(lua_State *L, uint32_t id);               // with its family; on_remove first
+void        drop_thing(lua_State *L, uint32_t id);                 // the same without on_remove, for one that was never quite there
+bool        close_to(const char *name, uint32_t bytes, const char *right);                // is it a slip of the pen for `right`?
 void        things_setup(lua_State *L);                            // once
 
 int32_t     nearest_word(const char *word, size_t bytes, const char *const *words, uint32_t count);     // the one that was probably meant, or -1

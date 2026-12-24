@@ -402,21 +402,24 @@ TEST(platform_letters_and_arrows_move) {
 
 TEST(platform_stick_has_a_middle_and_an_end) {
     static const struct { int x, y, out_x, out_y; } WANT[] = {
-        {0, 0, 0, 0}, {6000, 0, 0, 0}, {-4000, 4000, 0, 0},                               // at rest
+        {0, 0, 0, 0}, {7800, 0, 0, 0}, {-5000, 5000, 0, 0},                               // at rest
         {32767, 0, 127, 0}, {-32768, 0, -127, 0}, {0, 31500, 0, 127}, {0, -32768, 0, -127},
         {32767, 32767, 90, 90}, {-32768, -32768, -90, -90}, {23170, -23170, 90, -90},     // the corners are not longer
-        {18900, 0, 64, 0},                                                                // half of the way between
+        {19600, 0, 64, 0},                                                                // half of the way between
     };
     for (size_t i = 0; i < sizeof WANT / sizeof *WANT; i++) {
         int8_t x = 1, y = 1;
-        pad_stick(WANT[i].x, WANT[i].y, &x, &y);
+        CHECK_EQ(pad_stick(WANT[i].x, WANT[i].y, STICK_REST_LEFT, &x, &y), WANT[i].out_x || WANT[i].out_y);
         if (x != WANT[i].out_x || y != WANT[i].out_y) printf("  %d %d gives %d %d\n", WANT[i].x, WANT[i].y, x, y);
         CHECK(x == WANT[i].out_x && y == WANT[i].out_y);
     }
+    int8_t a, b;
+    CHECK(!pad_stick(8600, 0, STICK_REST_LEFT, &a, &b) && a > 0);  // the right one rests further out, and neither means anything yet
+    CHECK(!pad_stick(8600, 0, STICK_REST_RIGHT, &a, &b) && a == 0);
+    CHECK(!pad_stick(16000, 0, STICK_REST_RIGHT, &a, &b) && pad_stick(-12000, 12000, STICK_REST_RIGHT, &a, &b));
     for (int x = -32768; x <= 32767; x += 331)                  // never longer than all the way, and never against the push
         for (int y = -32768; y <= 32767; y += 331) {
-            int8_t a, b;
-            pad_stick(x, y, &a, &b);
+            pad_stick(x, y, STICK_REST_RIGHT, &a, &b);
             CHECK(a * a + b * b <= 128 * 128 && a * x >= 0 && b * y >= 0);
         }
 }
@@ -455,6 +458,12 @@ TEST(platform_gamepad) {
     }
     push_mouse(500, 500);
     CHECK_EQ(plat_poll().frame.keys, 0);                        // the mouse has it back
+    SDL_SetJoystickVirtualAxis(pad, SDL_GAMEPAD_AXIS_LEFTX, 7800);
+    in = plat_poll();
+    CHECK(in.frame.move_x == 0 && in.frame.keys == 0);          // a stick at rest
+    SDL_SetJoystickVirtualAxis(pad, SDL_GAMEPAD_AXIS_LEFTX, 12000);
+    in = plat_poll();
+    CHECK(in.frame.move_x > 0 && in.frame.keys == 0);           // walks, and the mouse still aims
     SDL_SetJoystickVirtualAxis(pad, SDL_GAMEPAD_AXIS_LEFTX, 32767);
     SDL_SetJoystickVirtualAxis(pad, SDL_GAMEPAD_AXIS_RIGHTY, -32768);
     in = plat_poll();
