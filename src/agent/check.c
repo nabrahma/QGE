@@ -72,8 +72,8 @@ static bool in_a_script(const Walk *w, const char *word) {
     }
     return false;
 }
-// `solidd = yes` is a field of the game's own and allowed. The engine remarks on it when the room is entered; here it is said for all
-// rooms, with the line.
+// `solidd = yes` is a field of the thing's own and allowed. The engine remarks on it when the room is entered; here it is said for all
+// rooms, with the line. The settings of a room have a fixed meaning, and one that is nearly right does nothing: that is a mistake.
 static void check_own_fields(const Walk *w, const World *room, uint32_t id, const char *name, const char *text, const char *end) {
     const PropTable *table = id ? &THING_TABLE : &SCENE_TABLE;
     OwnField own;
@@ -83,8 +83,9 @@ static void check_own_fields(const Walk *w, const World *room, uint32_t id, cons
             const char *right = table->props[p].name;
             const size_t n_right = strlen(right);
             if (n_right < 5 || word_distance(own.name, bytes, right, n_right) != 1 || (bytes == n_right + 1 && memcmp(own.name, right, n_right) == 0)) continue;
-            if (id && in_a_script(w, own.name)) break;         // the game knows this name, so it is no slip
-            warning("scenes/%s:%u: %s has no %s. Did you mean %s?", name, line_of(text, end, own.name, own.value), id ? "a thing" : "a room", own.name, right);
+            const uint32_t line = line_of(text, end, own.name, own.value);
+            if (!id) mistake("scenes/%s:%u: a room has no %s. Did you mean %s?", name, line, own.name, right);
+            else if (!in_a_script(w, own.name)) warning("scenes/%s:%u: a thing has no %s. Did you mean %s?", name, line, own.name, right);      // else the game knows this name
             break;
         }
     }
