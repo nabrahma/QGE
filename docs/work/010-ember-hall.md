@@ -112,7 +112,28 @@ Lua with `api/qge.lua` alone, as a customer would write it. No file above 300 li
 
 **Ticks.** The ten minutes of the bot, 36,000 ticks through all rooms, in a program that times each: mean 0.14 ms, p99 0.40, worst 2.8. With six husks around him p99 0.38, in the last fight 0.38. With other builders on all cores p99 went up to 2.7. The limit is 4. No command prints this, so it is not part of the gate (wish 8).
 
-GATE_HERE
+**The gate,** on 2026-12-25 with the technical director's branch of b40adc1 merged in.
+
+```
+$ ./check.cmd ready                                         exit code 0
+  slice      ok         96 s
+  sanitizers ok        222 s
+  fuzz       ok        219 s
+  script     ok         81 s
+  portable   ok         15 s
+check ready: PASS in 553.5 s
+
+$ ./check.cmd slice                                         exit code 0, what it says about this game
+  samples/ember-hall: tests: OK 16 tests
+  samples/ember-hall: the last fight keeps its rules, and 9 boons do what they say
+  samples/ember-hall: five seeds from the first room to the end: 9901, 10791, 9933, 10343, 10238 ticks
+  samples/ember-hall: 36000 ticks of a bot replay the same in another process
+check slice: PASS in 39.6 s
+```
+
+The slice took 82 s with step 3. It is 39.6 s on a PC with 12 % to do, and 96 s while two others build. Nothing was taken out: the ten minutes begin first and run beside the desk game, four at once, and seed 1 is played once and not twice. The ten minutes are the longest part, and point 9 of order 018 will shorten them.
+
+`qge check` says OK, with one warning that stays visible on purpose (fault 1 below). Looked at: a fight in the porch, in the chapel and in the last room, the run of the oldest warden, each room dark and lit, the offer, the pause, the end. Changed because of it: the fire of the pillars, the camera of the last room, the bands behind the words, the white flash of large foes, the table of the pause.
 
 **Five things to pay attention to while playing**
 
@@ -126,7 +147,7 @@ GATE_HERE
 
 - **How it sounds.** Nobody has heard it. Three sounds of the engine stand in for 27 names, there is no music, and a gate cannot say whether they annoy.
 - A gamepad. The keys below the candles are those of a keyboard, whatever he holds (wish 7).
-- A person, beyond the first room. A screen with more than 60 pictures a second. Linux: only `./check slice` on Windows ran.
+- A person, beyond the first room. A screen with more than 60 pictures a second. Linux: this gate ran on Windows only.
 - Whether nine boons are equally good. Each does what it says, that is all.
 
 ### Wishes and faults of the engine
@@ -137,7 +158,7 @@ GATE_HERE
 4. **Wish: `pitch` and `roll` that carry children along.** `me.hood.parent = me.cloak`, then `me.cloak.pitch = 30`. Now every part on top of a leaning one is placed with sine and cosine in `look.lua`. Models with a skeleton (011) will not need it.
 5. **Wish: a shake with a direction,** `qge.shake(0.2, 12, { turn = from.turn })`. The one there is jumps to a new random side in every tick; now the camera is pushed through `camera_at` as well.
 
-Points 1 to 5 are in order 018. New since then:
+All of them are in order 018. New since step 1:
 
 6. **Wish: a test that begins in a given room.** `qge play . --scene hearth --bot tests/elder.lua`, or as the first line of a script `0 set state.room = "hearth"`. Now `feel.lua` has a line for it, and `tools/ember_hall.py` copies the game and changes that line ten times. A customer cannot do this with `qge play` at all.
 7. **Wish: which hands play.** `if input.gamepad then keys = PAD else keys = KEYS end`, true from the last press of a gamepad until the next one of a key or the mouse. It would have to be in the recorded input, for it is shown and not decided with.
