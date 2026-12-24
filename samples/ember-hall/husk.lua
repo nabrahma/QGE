@@ -4,6 +4,7 @@ local moment = require "moment"
 local look = require "look"
 local sound = require "sound"
 local turns = require "turns"
+local waves = require "waves"
 
 local my = feel.husk
 local Husk = {
@@ -161,7 +162,7 @@ function Husk.hurt(me, hit, from, state)
     stunned(me)
     return
   end
-  moment.stop(state, math.max(hit.stop, my.fall_stop))
+  if waves.last(state) then moment.last(state) else moment.stop(state, math.max(hit.stop, my.fall_stop)) end
   sound("husk_falls", me)
   look.fall_apart(me, from.turn, hit.heavy and 9 or 5)
   me:remove()

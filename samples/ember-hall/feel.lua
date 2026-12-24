@@ -48,7 +48,7 @@ feel.waves = { first = 70, between = 60, each = 12 }       -- ticks until the fi
 feel.camera = {
   distance = 17,
   lean = 0.14, lean_most = 1.5,                            -- it looks this much towards the aim, and never farther
-  kick = 5, kick_fades = 0.75,                             -- a hit pushes the picture along: how strongly, what is left each tick
+  kick = 8, kick_fades = 0.75,                             -- a hit pushes the picture along: how strongly, what is left each tick
   close = 13, close_ticks = 70,                          -- how near it comes when the last one falls, and for how long
   last_slow = 44,                                          -- ticks of slow time after that
 }

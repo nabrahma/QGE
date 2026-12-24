@@ -3,6 +3,7 @@ local feel = require "feel"
 local moment = require "moment"
 local waves = require "waves"
 local hud = require "hud"
+local look = require "look"
 local sound = require "sound"
 
 local game = {}
@@ -39,7 +40,7 @@ function game.on_tick(state, input)
   state.walked = state.walked or input.move_x ~= 0 or input.move_z ~= 0
   state.struck = state.struck or input:pressed("attack")
   state.dashed = state.dashed or input:pressed("dash")
-  if still then return end
+  if still then return look.tremble(state.now.stop) end
   state.ticks = state.ticks + 1
   if keeper.hp <= 0 then
     if keeper.time >= feel.keeper.again then

@@ -43,6 +43,7 @@ function look.pose_keeper(me, lean, high, staff_turn, staff_pitch, grip)
   me.cloak.pitch, me.cloak.sy = lean, tall
   local wide = 0.95 * (1 + (1 - high) * 0.6)
   me.cloak.sx, me.cloak.sz = wide, wide
+  me.cloak.x, me.hood.x = 0, 0
   local ahead, up = qge.sin(lean), qge.cos(lean)
   me.hood.y, me.hood.z = up * tall * 0.72, ahead * tall * 0.72
   me.face.y, me.face.z = me.hood.y + 0.06, me.hood.z + 0.15
@@ -80,10 +81,10 @@ end
 
 -- What stays in the air behind a dash.
 function look.shade(me)
-  local fields = { turn = me.turn, fade_ticks = 14, glow = 0.7, shadow = false }
+  local fields = { turn = me.turn, fade_ticks = 14, glow = 0.35, shadow = false }
   for _, one in ipairs { me.cloak, me.hood } do
     local dx, dz = qge.direction(me.turn)
-    fields.model, fields.tint, fields.pitch = one.model, "#6f9cff70", one.pitch
+    fields.model, fields.tint, fields.pitch = one.model, "#5f8cf048", one.pitch
     fields.scale, fields.y = { one.sx, one.sy, one.sz }, one.y
     qge.spawn("", me.x + dx * one.z, me.z + dz * one.z, fields)
   end
@@ -100,7 +101,7 @@ end
 
 -- lean and side: degrees forwards and sideways. arm: 180 hangs down, 0 points up, 90 forwards. heat: 0 to 1, how the claw glows.
 function look.pose_husk(me, lean, side, arm, heat)
-  me.trunk.pitch, me.trunk.roll = lean, side
+  me.trunk.x, me.trunk.pitch, me.trunk.roll = 0, lean, side
   local ahead, up = qge.sin(lean), qge.cos(lean)
   me.head.y, me.head.z, me.head.x = up * 1.12 + 0.05, ahead * 1.25 + 0.1, -qge.sin(side) * 1.1
   local y, z = up * 0.95, ahead * 0.95
@@ -117,10 +118,14 @@ function look.flash_husk(me, ticks)
   for _, one in ipairs { me.trunk, me.head, me.arm, me.idle } do one.flash_ticks = ticks end
 end
 
--- While time stands still, whoever was hit trembles. Every second tick to the other side.
-function look.tremble(me, tick, metres)
-  local x = tick % 2 == 0 and metres or -metres
-  me.trunk.x, me.head.x = x, x
+-- While time stands still, whoever was just hurt trembles: every second tick to the other side.
+function look.tremble(left)
+  local x = left % 2 == 0 and 0.06 or -0.06
+  for _, husk in ipairs(qge.things("husk")) do
+    if husk.doing == "hurt" and husk.time == 0 then husk.trunk.x, husk.head.x = x, x end
+  end
+  local keeper = qge.find("Keeper")
+  if keeper.reel == 10 then keeper.cloak.x, keeper.hood.x = x, x end
 end
 
 -- It falls apart: pieces that fly on, and ash that stays on the ground for a while.

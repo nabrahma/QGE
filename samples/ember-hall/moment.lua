@@ -54,7 +54,7 @@ function moment.tick(state, input)
   local far = qge.sqrt(x * x + z * z)
   if far > camera.lean_most then x, z = x / far * camera.lean_most, z / far * camera.lean_most end
   if keeper.hp <= 0 then x, z = 0, 0 end
-  now.kick_x, now.kick_z = now.kick_x * camera.kick_fades, now.kick_z * camera.kick_fades
+  if not still then now.kick_x, now.kick_z = now.kick_x * camera.kick_fades, now.kick_z * camera.kick_fades end
   room.camera_at_x, room.camera_at_z = x + now.kick_x, z + now.kick_z
   return still
 end
