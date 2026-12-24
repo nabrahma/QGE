@@ -1063,6 +1063,39 @@ TEST(scene_drags_files_into_the_room) {
     end();
 }
 
+TEST(scene_a_new_model_goes_into_the_room) {               // the whole way of a file that somebody has just exported, with the real tool
+    if (!open_room("a new model")) return;
+    Editor *e = r->e;
+    CHECK(find_program(e->program) && make_folder("assets/models"));
+    CHECK(put_file("corpus/cook/robot.glb", "assets/models/robot.glb"));             // tools/cook/check/make_test_model.py makes it
+    CHECK(wait_for_cook());
+    Handle handle = 0;
+    for (int i = 0; i < 400 && !handle; i++) {
+        const char *name;
+        for (uint32_t n = 0; !handle && (name = room_art_name(e->room.art, false, n, &handle)) != NULL; n++)
+            if (strcmp(name, "robot") != 0) handle = 0;
+        robot_frame(r), plat_sleep_ns(5000000);
+    }
+    CHECK(handle != 0);
+
+    e->things_h = 120;                                     // room for all of the list
+    robot_wait(r, 2);
+    robot_press(r, "assets", 1), robot_frames(r, 2);
+    robot_press(r, "assets/models", 1), robot_frames(r, 2);
+    float x, y;
+    CHECK(pixel(3, 0, 2, &x, &y) && take_file("assets/models/robot.glb", x, y));
+    robot_button(r, 1, false, 1);
+    CHECK(strstr(tab_text(), "at = 3 0 2\nmodel = robot\n") && steps() == 1);
+    Place3D place;
+    float low[3], high[3];
+    CHECK(room_box(room(), world_index(room(), chosen()), e->room.art, &place, low, high));     // as large as the figure is, and it stands on the ground
+    CHECK(high[1] - low[1] > 1.2f && high[1] - low[1] < 2.6f && fabsf(low[1]) < 0.1f);
+    robot_key(r, UK_F1 + 4, 0);
+    const Thing *there = e->play.started ? world_thing(session_world(e->play.session), chosen()) : NULL;
+    CHECK(there && strcmp(there->model, "robot") == 0);
+    end();
+}
+
 TEST(scene_is_kept_like_every_file) {
     if (!open_room("kept")) return;
     Editor *e = r->e;
