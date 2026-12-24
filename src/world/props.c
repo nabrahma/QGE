@@ -11,7 +11,7 @@ static const Prop THING_PROPS[] = {
     {"id", PROP_WHOLE, T(id), 1, 2147483520, 1, {0}, NULL, "thing", "The number of this thing. It never changes and is never used again."},
     {"name", PROP_TEXT, T(name), 0, 0, 0, {0}, NULL, "thing", "What you call it. Other things and the camera can find it by this name."},
     {"kind", PROP_ASSET, T(kind), 0, 0, 0, {0}, "kinds", "thing", "Which Lua kind gives it its rules, such as player or imp. Empty: it is only there."},
-    {"parent", PROP_WHOLE, T(parent), 0, 2147483520, 1, {0}, "things", "thing", "The thing it hangs on. It then moves, turns, scales and disappears with it."},
+    {"parent", PROP_WHOLE, T(parent), 0, 2147483520, 1, {0}, "things", "thing", "The thing it hangs on: in a scene file its number, in Lua the thing itself. It then moves, turns, scales and disappears with it."},
 
     {"at", PROP_THREE, T(at), -WORLD_FAR, WORLD_FAR, 0.25f, {0}, NULL, "place", "Its place in metres: right, up, towards the camera. Measured from the parent if there is one."},
     {"turn", PROP_NUMBER, T(turn), -36000, 36000, 15, {0}, NULL, "place", "Degrees around the upright axis. 0 looks towards the camera, 90 to the right."},
@@ -20,7 +20,7 @@ static const Prop THING_PROPS[] = {
     {"scale", PROP_THREE, T(scale), 0.01f, 100, 0.1f, {1, 1, 1}, NULL, "place", "How many times wider, higher and deeper it is. Its body grows with it."},
     {"hidden", PROP_YES_NO, T(hidden), 0, 1, 1, {0}, NULL, "place", "Not drawn, and its lamp is off. It is still there for the rules."},
 
-    {"model", PROP_ASSET, T(model), 0, 0, 0, {0}, "models", "picture", "A model from assets/models, or a built-in shape: box, sphere, cylinder, cone, capsule, plane, wedge."},
+    {"model", PROP_ASSET, T(model), 0, 0, 0, {0}, "models", "picture", "A model from assets/models, or a built-in shape: box, sphere, cylinder, cone, capsule, plane, wedge. Such a shape is a metre wide, high and deep, only a capsule is half as wide, and it stands on its place."},
     {"sprite", PROP_ASSET, T(sprite), 0, 0, 0, {0}, "images", "picture", "An image from assets/images that stands in the room and faces the camera. For pixel art write images = square into project.qge."},
     {"sprite_way", PROP_CHOICE, T(sprite_way), 0, 1, 1, {0}, "stands|lies", "picture", "Stands on the ground and faces the camera, or lies flat on it, like a carpet or a crack."},
     {"sprite_height", PROP_NUMBER, T(sprite_height), 0.01f, 100, 0.1f, {2}, NULL, "picture", "The height of the sprite in metres. The width follows from the image."},
@@ -36,7 +36,7 @@ static const Prop THING_PROPS[] = {
     {"flash_ticks", PROP_WHOLE, T(flash_ticks), 0, 3600, 1, {0}, NULL, "picture", "Ticks the flash still lasts. It counts down by itself."},
     {"glow", PROP_NUMBER, T(glow), 0, 20, 0.1f, {0}, NULL, "picture", "Light of its own, whatever the lamps do. Above 1 it blooms."},
     {"shadow", PROP_YES_NO, T(shadow), 0, 1, 1, {1}, NULL, "picture", "Throws a shadow in the sun."},
-    {"fade_ticks", PROP_WHOLE, T(fade_ticks), 0, 3600, 1, {0}, NULL, "picture", "Set to 8, it becomes see-through with all that hangs on it, and is removed 8 ticks later. Until then nothing hits or touches it. Back to 0: it is whole again."},
+    {"fade_ticks", PROP_WHOLE, T(fade_ticks), 0, 3600, 1, {0}, NULL, "picture", "Set to 8, it becomes see-through with all that hangs on it, and is removed 8 ticks later. Until then nothing hits or touches it, but its on_tick goes on. Back to 0: it is whole again."},
 
     {"clip", PROP_ASSET, T(clip), 0, 0, 0, {0}, "clips", "animation", "The animation of the model that plays. A new one starts at 0 and blends in."},
     {"clip_time", PROP_NUMBER, T(clip_time), 0, 1e6f, 0.05f, {0}, NULL, "animation", "Seconds since the animation began. Set it to 0 to start again."},
@@ -46,7 +46,7 @@ static const Prop THING_PROPS[] = {
     {"clip_blend", PROP_NUMBER, T(clip_blend), 0, 2, 0.05f, {0.15}, NULL, "animation", "Seconds it takes to go over from one animation to the next."},
     {"joint", PROP_ASSET, T(joint), 0, 0, 0, {0}, "joints", "animation", "The joint of the parent's model that holds it, like a sword in a hand. Only the picture follows it."},
 
-    {"shape", PROP_CHOICE, T(shape), 0, 2, 1, {SHAPE_CIRCLE}, "none|circle|box", "body", "Its shape on the ground. With none, nothing can touch it."},
+    {"shape", PROP_CHOICE, T(shape), 0, 2, 1, {SHAPE_CIRCLE}, "none|circle|box", "body", "Its shape on the ground. With none, nothing can touch it. Every thing has a circle of half a metre until it says something else."},
     {"radius", PROP_NUMBER, T(radius), 0, 100, 0.05f, {0.5}, NULL, "body", "Of the circle, in metres."},
     {"size", PROP_THREE, T(size), 0, 200, 0.25f, {1, 1, 1}, NULL, "body", "Of the box in metres: width, height, depth. The height is only for looking at."},
     {"solid", PROP_YES_NO, T(solid), 0, 1, 1, {0}, NULL, "body", "Other solid things cannot walk through it."},

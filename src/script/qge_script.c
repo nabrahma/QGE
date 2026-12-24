@@ -298,11 +298,22 @@ static int api_log(lua_State *L) {
     return 0;
 }
 
+static int32_t alignment(lua_State *L, int i) {
+    static const char *const WORDS[] = {"left", "middle", "right"};       // ALIGN_...
+    if (lua_isnoneornil(L, i)) return ALIGN_LEFT;
+    const char *word = text_argument(L, i, "align", 64);
+    for (int32_t k = 0; k < 3; k++)
+        if (strcmp(word, WORDS[k]) == 0) return k;
+    return bad_argument(L, "align", lua_pushfstring(L, "must be \"left\", \"middle\" or \"right\", got \"%s\"", word));
+}
+
 static int api_draw_text(lua_State *L) {
     const ScriptHost *host = &self(L)->host;
     const char *text = text_argument(L, 1, "text", SCRIPT_LINE_MAX);
     int32_t x = coordinate(L, 2, "x"), y = coordinate(L, 3, "y"), size = whole(L, 4, "size", 24, 1024);   // 24 is 16 pixels at 1280x720
-    host->draw_text(host->ctx, text, x, y, size, lua_isnoneornil(L, 5) ? 0xFFFFFFFFu : colour(L, 5));
+    const ScriptText t = {.text = text, .x = x, .y = y, .size = size, .color = lua_isnoneornil(L, 5) ? 0xFFFFFFFFu : colour(L, 5), .align = alignment(L, 6)};
+    if (host->draw_text_with) host->draw_text_with(host->ctx, &t);
+    else host->draw_text(host->ctx, text, x, y, size, t.color);
     return 0;
 }
 
@@ -323,7 +334,7 @@ static const ApiFunction API[] = {   // api/qge.lua is the contract; script_api_
     {"play", api_play, 1, 2, IN_RULES},
     {"music", api_music, 0, 2, IN_RULES},
     {"log", api_log, 1, 1, IN_ALL},
-    {"draw_text", api_draw_text, 4, 5, IN_DRAW},
+    {"draw_text", api_draw_text, 4, 6, IN_DRAW},
     {"draw_rect", api_draw_rect, 5, 5, IN_DRAW},
 };
 enum { API_COUNT = sizeof API / sizeof *API };

@@ -341,6 +341,7 @@ static void set_own(lua_State *L, uint32_t id, const char *who, int key, int val
 }
 
 static bool named(const Prop *p, const char *name) { return strcmp(p->name, name) == 0; }
+static uint32_t thing_prop(const char *name) { return (uint32_t)prop_find(&THING_TABLE, name, (uint32_t)strlen(name)); }
 
 void set_field(lua_State *L, uint32_t id, const char *who, int key, int value) {
     Script *s = self(L);
@@ -360,6 +361,7 @@ void set_field(lua_State *L, uint32_t id, const char *who, int key, int value) {
         if (lua_type(L, value) == LUA_TSTRING) kind_known(L, lua_tostring(L, value));
         const int32_t was = kind_of(&s->kinds, s->room.world, id);
         set_meant(L, s->room.world, id, who, m, value);
+        if (was < 0 && !world_given(s->room.world, id, thing_prop("shape"))) world_reset(s->room.world, id, thing_prop("shape"));      // qge.spawn("") took it away
         kind_given(s, id, &s->kinds, was);
         return;
     }
@@ -368,7 +370,6 @@ void set_field(lua_State *L, uint32_t id, const char *who, int key, int value) {
 }
 
 // ---- how long an animation lasts ----
-static uint32_t thing_prop(const char *name) { return (uint32_t)prop_find(&THING_TABLE, name, (uint32_t)strlen(name)); }
 static bool is_sheet(const Thing *t) { return t->frames > 1 && t->frame_rate > 0; }
 
 // The length belongs to the rules: a blow lands when its animation is over. So it comes from a text file of the project and not

@@ -362,6 +362,52 @@ TEST(session_room_sparks_end_with_the_room) {
     free(memory);
 }
 
+// Things fade at every moment of the game, with signs, in freezes, and one of them is made whole. One session goes straight on. The
+// other plays three ticks ahead from everywhere and is put back, as F9 does it, or goes over into a new session. Then a replay.
+TEST(session_room_fades_the_same) {
+    static const char SCENE[] = "qge scene 1\n[thing]\nid = 1\nkind = imp\nat = 1 0 2\nmark = ring\n[thing]\nid = 2\nparent = 1\nmark = disc\n";
+    static const char CODE[] = GAME("function imp.on_tick(me, state) me.turn = me.turn + 7 me.mark_fill = 1 - me.fade_ticks / 24 if me.fade_ticks == 3 and me.id % 4 == 1 then me.fade_ticks = 0 me.saved = true end end "
+                                    "function imp.on_remove(me, state) state.n = state.n * 31 % 1000003 + me.id end",
+                                    "state.t = (state.t or 0) + 1 local mine = qge.things('imp') "
+                                    "if state.t % 3 == 0 then qge.spawn('imp', qge.random(9), 1, { mark = 'arc', fade_ticks = 5 + qge.random(20) }) end "
+                                    "if state.t % 5 == 0 then qge.spawn('', 3, qge.random(9), { mark = 'line', mark_color = 0xFF2010C0, fade_ticks = qge.random(9), parent = mine[1] }) end "
+                                    "if state.t % 37 == 0 then qge.freeze(4) end if state.t % 50 == 0 and mine[1] then mine[1].fade_ticks = 6 end");
+    Session *s = new_session(), *other = new_session(), *spare = new_session();
+    SimRules straight = session_rules(s), broken = session_rules(other), third = session_rules(spare);
+    Session *const all[] = {s, other, spare};
+    for (int i = 0; i < 3; i++) CHECK(session_set_scene(all[i], "one", SCENE, strlen(SCENE)) && one_script(all[i], CODE) && session_start(all[i], 9) && good(all[i]));
+    uint8_t *file = malloc(REPLAY_CAP);
+    ReplayWriter w;
+    replay_begin(&w, file, REPLAY_CAP);
+    CHECK(replay_segment(&w, &straight, 9));
+    uint32_t fading = 0, whole = 0;
+    for (uint32_t t = 0; t < 600; t++) {
+        const InputFrame in = {.cursor_x = (int16_t)(t * 7 % 1920 * 16)};
+        const size_t bytes = broken.save(other, save, sizeof save);
+        CHECK(bytes > 0);
+        for (int ahead = 0; ahead < 3; ahead++) CHECK((broken.step(other, &in) & good(other)));
+        if (t % 7 == 0) {
+            CHECK(third.load(spare, save, bytes) && one_script(spare, CODE));
+            Session *was = other;
+            other = spare, spare = was;
+            broken = session_rules(other), third = session_rules(spare);
+        } else CHECK(broken.load(other, save, bytes));
+        CHECK(straight.step(s, &in) && good(s) && broken.step(other, &in) && good(other) && replay_tick(&w, &straight, &in));
+        if (sim_hash(&straight) != sim_hash(&broken)) { printf("  tick %u\n", t); CHECK(!"the same game"); break; }
+        const World *room = session_world(s);
+        for (uint32_t i = 0; i < room->count; i++) fading += room->things[i].fade_ticks > 0, whole += !room->things[i].fade_ticks && room->things[i].kind[0];
+    }
+    printf("  %u things on average, %u of them fading\n", (fading + whole) / 600, fading / 600);
+    CHECK(fading > 600 && whole > 600 && session_world(s)->count < 100);
+    const size_t bytes = replay_end(&w, &straight);
+    const ReplayResult r = replay_verify(file, bytes, &third);
+    if (!r.ok) printf("  %s\n", r.message);
+    CHECK(r.ok && r.ticks == 600);
+    test_digest("session_room_fades", sim_hash(&straight));
+    free(file);
+    free_session(s), free_session(other), free_session(spare);
+}
+
 TEST(session_room_starts) {
     Session *s = new_session();
     SimRules rules = session_rules(s);
