@@ -67,8 +67,8 @@ MISTAKES = [
     ("while true do end", "ERROR main.lua:{n}: script ran too long: is there an endless loop?\nFAIL it stopped in tick 1\n"),
     ("print(1)", "ERROR main.lua:{n}: variable 'print' not declared. Use qge.log(text)\nFAIL 1 mistake in {files}\n"),
 ]
-HIDDEN = """WARNING main.lua:{n}: `lost` is a local of the file (line 1) and changes during the game, so it is lost when the game is saved or a script is loaded again. Keep it in state
-ERROR the game is not the same after saving and loading: script state differs at tick 11 after 1 reloads: the script keeps data outside state, for example a counter in a file-level local
+HIDDEN = """ERROR the game is not the same after saving and loading: script state differs at tick 11 after 1 reloads: the script keeps data outside state, for example a counter in a file-level local
+WARNING main.lua:{n}: `lost` is a local of the file (line 1) and changes during the game, so it is lost when the game is saved or a script is loaded again. Keep it in state
 FAIL 1 mistake in {files}
 """
 

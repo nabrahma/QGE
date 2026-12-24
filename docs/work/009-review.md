@@ -48,6 +48,30 @@ By the builder of 009, 2026-12-24, in b2d092d, e137768, ee9ad3f, 0d5a7ca and the
 
 **Found on the way, after sounds came with 014:** a sound file that cannot be used gave a second, false mistake, `there is no sound "bing"`, and so did a busy lock. While the cook has not succeeded, `check` says nothing about names of sounds (`fault_12`).
 
-**Printed texts that changed**, because tests compare them: `played by ...` before `state` and `shot`, `(kind)` in `state`, `... 4 more, use --all` counts mistakes and warnings apart, the names of recordings, `saving and loading tried only up to tick N`.
+**Printed texts that changed**, because tests compare them: `played by ...` before `state` and `shot`, `(kind)` in `state`, mistakes come before warnings and `... 4 more, use --all` counts them apart (the text `HIDDEN` in the gate changed its order because of it), the names of recordings, `saving and loading tried only up to tick N`.
 
 **New outside of `src/agent`:** `script_look` (`src/script`), `session_look`, `session_kinds` and what `session_drew_text` counts (`src/desk/session.c`), `plat_lock` and `plat_unlock` (`src/platform/files.c`), the lock around `qge cook` (`src/main.c`).
+
+**Gate**, on Windows, with other builds on the same PC. `./check.cmd ready` at 492a51e, exit code 1: seven of eight steps passed, `agent` did not, because the gate still expected a warning before a mistake.
+
+```
+  fast       ok         17 s
+  rules      ok          0 s
+  agent      FAILED, see build/ready/agent.log   14 s
+  slice      ok         53 s
+  gcc        ok         95 s
+  portable   ok         46 s
+  sanitizers ok        130 s
+  fuzz       ok         56 s
+check ready: FAIL: agent: do not push
+```
+
+Decision 10 turns that order round, so the expected text changed, the same three lines in another order. Nothing else changed, and `./check.cmd agent` alone gave exit code 0. `ready` as a whole was not run again.
+
+```
+  14 faults of the review do not come back
+  226 commands: exit codes, one last line, at most 50 lines, no path and no address of this computer
+check agent: PASS in 37.9 s
+```
+
+**Not tested:** anything of this on Linux except that gcc compiles it and the parsers are fuzzed there. So the lock with `flock` was never held by anybody: `platform_lock_is_held_by_one` will do it in the first run on Linux. Also not: a window that is open next to a command, PowerShell 7, a PC without a graphics card.
