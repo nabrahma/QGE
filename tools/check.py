@@ -519,6 +519,9 @@ def slice():
         for played in [pool.submit(play, desk, ROOT / "game", "a session of 30 minutes", "--filter=desk_session_recording", f"--ticks={30 * 60 * 60}"),
                        pool.submit(play, room, ROOT / "tests/room", "a minute in the test room", "--filter=session_room_replays_in_a_new_process", "--room_ticks=3600")]:
             print(played.result())
+    hall = ROOT / "samples/ember-hall"
+    run([PROGRAM, "check", hall], "samples/ember-hall has a mistake", TEST_TIMEOUT_S)
+    print("  samples/ember-hall: " + run([PROGRAM, "play", hall], "a test of samples/ember-hall failed", TEST_TIMEOUT_S).splitlines()[-1])
     recordings = sorted((ROOT / "tests/replays").glob("*/*.replay"))
     for recording in recordings:  # each next to the scripts it was made with
         run([PROGRAM, "replay", recording.parent, recording], f"{recording} does not replay", TEST_TIMEOUT_S)

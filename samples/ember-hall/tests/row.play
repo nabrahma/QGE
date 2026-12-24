@@ -1,0 +1,15 @@
+# Three hits in a row, the third one is heavy. Whoever waits too long begins with the first one again.
+5 press attack
+5 expect room.Keeper.row == 1
+22 press attack
+23 expect room.Keeper.row == 2
+45 press attack
+46 expect room.Keeper.row == 3
+61 expect room.Keeper.staff_pitch < 0         # the staff is still behind him
+64 expect room.Keeper.staff_pitch > 60        # and now it came down
+91 expect room.Keeper.doing == "walk"
+92 press attack                               # the row begins again after the third
+92 expect room.Keeper.row == 1
+110 expect room.Keeper.doing == "walk"
+135 press attack                              # more than 24 ticks later
+135 expect room.Keeper.row == 1

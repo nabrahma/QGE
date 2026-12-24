@@ -1,0 +1,504 @@
+qge scene 1
+
+# The first room: a porch that burnt out long ago. Cold light from behind, and only the keeper brings warmth.
+[scene]
+sun = 0.62 0.7 0.88
+sun_turn = 150
+sun_height = 42
+sun_shadow = 0.85
+sky = 0.2 0.23 0.31
+ground = 0.05 0.06 0.09
+background = #05070c
+camera_follow = Keeper
+camera_at = 0 0 0
+camera_distance = 17
+camera_pitch = 53
+camera_soft = 0.28
+camera_low = -4 0 -3.2
+camera_high = 4 0 2.6
+bloom = 0.28
+vignette = 0.42
+exposure = 1.3
+rim = 0.9
+
+[thing]
+id = 1
+name = Keeper
+kind = keeper
+at = 0 0 3.5
+turn = 180
+
+# The floor, and single plates 5 mm above it.
+[thing]
+at = 0 -0.2 0
+model = box
+scale = 21 0.2 15
+tint = #39424f
+shape = none
+
+[thing]
+at = -3 -0.045 -2
+model = box
+scale = 1.94 0.05 1.94
+tint = #465161
+shape = none
+shadow = no
+
+[thing]
+at = 5 -0.045 -4
+model = box
+scale = 1.94 0.05 1.94
+tint = #424c5b
+shape = none
+shadow = no
+
+[thing]
+at = -9 -0.045 1
+model = box
+scale = 1.94 0.05 3.94
+tint = #3d4654
+shape = none
+shadow = no
+
+[thing]
+at = -9 -0.045 -3
+model = box
+scale = 1.94 0.05 3.94
+tint = #3d4654
+shape = none
+shadow = no
+
+[thing]
+at = -1 -0.045 6
+model = box
+scale = 1.94 0.05 1.94
+tint = #424c5b
+shape = none
+shadow = no
+
+[thing]
+at = -1 -0.045 -4
+model = box
+scale = 1.94 0.05 1.94
+tint = #3d4654
+shape = none
+shadow = no
+
+[thing]
+at = -5 -0.045 -2
+model = box
+scale = 1.94 0.05 1.94
+tint = #3d4654
+shape = none
+shadow = no
+
+[thing]
+at = -7 -0.045 6
+model = box
+scale = 1.94 0.05 1.94
+tint = #3d4654
+shape = none
+shadow = no
+
+[thing]
+at = 3 -0.045 2
+model = box
+scale = 1.94 0.05 1.94
+tint = #333b48
+shape = none
+shadow = no
+
+[thing]
+at = -3 -0.045 0
+model = box
+scale = 1.94 0.05 1.94
+tint = #424c5b
+shape = none
+shadow = no
+
+[thing]
+at = 7 -0.045 6
+model = box
+scale = 1.94 0.05 1.94
+tint = #424c5b
+shape = none
+shadow = no
+
+[thing]
+at = -1 -0.045 3
+model = box
+scale = 1.94 0.05 3.94
+tint = #3d4654
+shape = none
+shadow = no
+
+[thing]
+at = 7 -0.045 -4
+model = box
+scale = 1.94 0.05 1.94
+tint = #465161
+shape = none
+shadow = no
+
+[thing]
+at = 9 -0.045 -2
+model = box
+scale = 1.94 0.05 1.94
+tint = #465161
+shape = none
+shadow = no
+
+[thing]
+at = -5 -0.045 -4
+model = box
+scale = 1.94 0.05 1.94
+tint = #3d4654
+shape = none
+shadow = no
+
+[thing]
+at = -9 -0.045 -6
+model = box
+scale = 1.94 0.05 1.94
+tint = #465161
+shape = none
+shadow = no
+
+[thing]
+at = 7 -0.045 4
+model = box
+scale = 1.94 0.05 1.94
+tint = #3d4654
+shape = none
+shadow = no
+
+[thing]
+at = -5 -0.045 4
+model = box
+scale = 1.94 0.05 1.94
+tint = #424c5b
+shape = none
+shadow = no
+
+[thing]
+at = 3 -0.045 -3
+model = box
+scale = 1.94 0.05 3.94
+tint = #465161
+shape = none
+shadow = no
+
+[thing]
+at = 1 -0.045 1
+model = box
+scale = 1.94 0.05 3.94
+tint = #3d4654
+shape = none
+shadow = no
+
+[thing]
+at = 1 -0.045 -6
+model = box
+scale = 1.94 0.05 1.94
+tint = #333b48
+shape = none
+shadow = no
+
+[thing]
+at = 9 -0.045 2
+model = box
+scale = 1.94 0.05 1.94
+tint = #424c5b
+shape = none
+shadow = no
+
+[thing]
+at = 1 -0.045 -4
+model = box
+scale = 1.94 0.05 1.94
+tint = #465161
+shape = none
+shadow = no
+
+[thing]
+at = 1 -0.045 4
+model = box
+scale = 1.94 0.05 1.94
+tint = #3d4654
+shape = none
+shadow = no
+
+[thing]
+at = 1 -0.045 -2
+model = box
+scale = 1.94 0.05 1.94
+tint = #333b48
+shape = none
+shadow = no
+
+[thing]
+at = 3 -0.045 6
+model = box
+scale = 1.94 0.05 1.94
+tint = #424c5b
+shape = none
+shadow = no
+
+# The walls. The one that is nearest to the camera is low, or it would hide the keeper.
+[thing]
+at = 0 0 -7.5
+model = box
+scale = 21 3 1
+tint = #2b3240
+shape = box
+solid = yes
+fixed = yes
+
+[thing]
+at = -10.5 0 0
+model = box
+scale = 1 2.2 16
+tint = #2b3240
+shape = box
+solid = yes
+fixed = yes
+
+[thing]
+at = 10.5 0 0
+model = box
+scale = 1 2.2 16
+tint = #2b3240
+shape = box
+solid = yes
+fixed = yes
+
+[thing]
+at = 0 0 7.5
+model = box
+scale = 22 0.35 1
+tint = #2b3240
+shape = box
+solid = yes
+fixed = yes
+
+# Pillars, and what is left of them.
+[thing]
+at = -5 0 -2.6
+model = cylinder
+scale = 0.95 2 0.95
+tint = #4a5464
+shape = circle
+radius = 0.45
+solid = yes
+fixed = yes
+
+[thing]
+at = -5 0 -2.6
+model = box
+scale = 1.35 0.16 1.35
+tint = #3c4553
+shape = none
+
+[thing]
+at = 5 0 -2.6
+model = cylinder
+scale = 0.95 1.5 0.95
+tint = #4a5464
+shape = circle
+radius = 0.45
+solid = yes
+fixed = yes
+
+[thing]
+at = 5 0 -2.6
+model = box
+scale = 1.35 0.16 1.35
+tint = #3c4553
+shape = none
+
+[thing]
+at = -5 0 2.8
+model = cylinder
+scale = 0.95 1.1 0.95
+tint = #4a5464
+shape = circle
+radius = 0.45
+solid = yes
+fixed = yes
+
+[thing]
+at = -5 0 2.8
+model = box
+scale = 1.35 0.16 1.35
+tint = #3c4553
+shape = none
+
+[thing]
+at = 5 0 2.8
+model = cylinder
+scale = 0.95 1.6 0.95
+tint = #4a5464
+shape = circle
+radius = 0.45
+solid = yes
+fixed = yes
+
+[thing]
+at = 5 0 2.8
+model = box
+scale = 1.35 0.16 1.35
+tint = #3c4553
+shape = none
+
+# The big lamp in the middle. It is cold.
+[thing]
+name = Lamp
+at = 0 0 -1
+model = cylinder
+scale = 1.5 0.5 1.5
+tint = #4a5464
+shape = circle
+radius = 0.55
+solid = yes
+fixed = yes
+low = yes
+
+[thing]
+at = 0 0.5 -1
+model = cylinder
+scale = 0.5 0.5 0.5
+tint = #3c4553
+shape = none
+
+[thing]
+at = 0 1 -1
+model = cylinder
+scale = 1.3 0.28 1.3
+tint = #59657a
+shape = none
+
+[thing]
+at = 0 1.2 -1
+model = sphere
+scale = 0.95 0.5 0.95
+tint = #0c0e14
+shape = none
+
+# The door in the far wall.
+[thing]
+name = Door
+at = 0 0 -6.95
+model = box
+scale = 2.6 2.4 0.3
+tint = #1d222c
+shape = none
+
+# Rags that once were banners.
+[thing]
+at = -7.5 0.9 -6.96
+model = box
+scale = 1.1 1.9 0.06
+tint = #3a3540
+shape = none
+
+[thing]
+at = -3 1.15 -6.96
+model = box
+scale = 1.1 1.65 0.06
+tint = #3a3540
+shape = none
+
+[thing]
+at = 3 0.9 -6.96
+model = box
+scale = 1.1 1.9 0.06
+tint = #3a3540
+shape = none
+
+[thing]
+at = 7.5 1.15 -6.96
+model = box
+scale = 1.1 1.65 0.06
+tint = #3a3540
+shape = none
+
+# Rubble along the walls.
+[thing]
+at = -9.3 0 -5.8
+turn = 24
+model = wedge
+scale = 0.5 0.31 0.6
+tint = #465060
+shape = none
+
+[thing]
+at = -8.7 0 -6.3
+turn = 76
+model = box
+scale = 0.48 0.3 0.58
+tint = #465060
+shape = none
+
+[thing]
+at = 9.2 0 -6.1
+turn = 5
+model = wedge
+scale = 0.35 0.2 0.42
+tint = #465060
+shape = none
+
+[thing]
+at = 9.4 0 5.2
+turn = 46
+model = wedge
+scale = 0.74 0.54 0.89
+tint = #465060
+shape = none
+
+[thing]
+at = -9.4 0 4.9
+turn = 26
+model = wedge
+scale = 0.57 0.49 0.68
+tint = #465060
+shape = none
+
+[thing]
+at = 8.7 0 5.9
+turn = 7
+model = box
+scale = 0.41 0.33 0.49
+tint = #465060
+shape = none
+
+[thing]
+at = -9.5 0 -0.6
+turn = 19
+model = box
+scale = 0.65 0.47 0.78
+tint = #465060
+shape = none
+
+[thing]
+at = 9.4 0 -1.4
+turn = 41
+model = box
+scale = 0.64 0.35 0.77
+tint = #465060
+shape = none
+
+[thing]
+at = -2.1 0 -6.4
+turn = 52
+model = box
+scale = 0.61 0.42 0.73
+tint = #465060
+shape = none
+
+[thing]
+at = -8.6 0 6.2
+turn = 52
+model = wedge
+scale = 0.47 0.24 0.56
+tint = #465060
+shape = none
