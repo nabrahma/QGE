@@ -188,7 +188,7 @@ void ui_end(void) {
     while (kept < ui.open_count && ui.open[kept].seen) kept++;
     close_from(kept);
     if (!(ui.held & 0xE)) ui.active = 0;
-    if (ui.focus && !ui.focus_seen) ui_set_focus(0);
+    if (ui.focus && (!ui.focus_seen || ui.focus_layer > ui.open_count)) ui_set_focus(0);
     ui.shown = UI_GIVEN;
     if (ui.active || ui.focus_next || ui.lost) ui.busy = true;
     if (ui.lost && ++ui.lost_age > 1) ui.lost = 0;                   // it was drawn once since, or is gone

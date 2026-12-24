@@ -381,6 +381,12 @@ TEST(ui_a_choice_out_of_many) {
     press(page_settings, UK_UP, 0);
     press(page_settings, UK_ENTER, 0);
     CHECK_EQ(taken, 8);
+
+    click(page_settings, 450, 23);
+    frame(page_settings);
+    CHECK(ui_wants_text());
+    press(page_settings, UK_ESCAPE, 0);
+    CHECK(!ui_wants_keys());                                              // at once: a window draws only when something happens, and the next key may be a shortcut
     click(page_settings, 450, 23);
     frame(page_settings);
     type(page_settings, "crate 299");

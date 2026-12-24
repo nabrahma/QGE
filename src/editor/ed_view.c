@@ -499,7 +499,7 @@ static void shapes(Editor *e, const World *w, const SceneTab *t) {
         const uint32_t color = alpha(b->flags & BODY_SENSOR ? SENSOR_COLOR : b->flags & BODY_LOW ? LOW_COLOR : b->flags & BODY_SOLID ? SOLID_COLOR : UI_DIM, chosen ? 1 : 0.6f);
         const float at[3] = {b->at[0], b->at[1] + 0.03f, b->at[2]}, width = chosen ? 2 : 1.3f;
         if (b->half_x <= 0 && b->half_z <= 0) {
-            circle(e, at, b->radius, color, width, parts);
+            circle(e, at, b->radius, color, width, chosen && t->chosen_count < 20 ? 64 : parts);
             continue;
         }
         const float hx = b->half_x + b->radius, hz = b->half_z + b->radius;

@@ -748,7 +748,7 @@ bool code_view(Rect r, const char *name, TextDoc *d, const CodeStyle *style) {
     }
 
     // ---- the keyboard ----
-    if (mine) ui.focus_seen = true;
+    if (mine) ui.focus_seen = true, ui.focus_layer = ui.layer;
     if (mine) {
         for (uint32_t i = 0; i < ui.in.count; i++) {
             UiEvent *e = &ui.in.events[i];

@@ -27,6 +27,7 @@ typedef struct {
     UiId        active, focus, focus_next;                    // pressed; has the keyboard; gets it when it is drawn
     Rect        focus_at;                                     // where that widget is
     bool        focus_seen;                                   // a widget that is not drawn any more loses the keyboard
+    int         focus_layer;                                  // and so does one of a menu that was closed
     uint8_t     held;                                         // bit per button
     bool        pressed[4], released[4];                      // in this frame, index 1 to 3
     uint8_t     clicks;                                       // of the press

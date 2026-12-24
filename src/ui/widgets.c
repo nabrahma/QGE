@@ -81,7 +81,7 @@ static uint16_t stop(UiId id, Rect r) {
     uint16_t key = 0;
     if (ui.lost == id) ui.lost = 0;
     if (ui.focus == id) {
-        ui.focus_seen = true;
+        ui.focus_seen = true, ui.focus_layer = ui.layer;
         for (uint32_t i = 0; i < ui.in.count; i++) {
             UiEvent *e = &ui.in.events[i];
             if (e->used || (e->kind != UI_KEY && e->kind != UI_TYPED)) continue;
@@ -226,7 +226,7 @@ static UiEdit field(Rect r, UiId id, char *text, uint32_t cap, const char *hint,
         return result;
     }
 
-    ui.focus_seen = true;
+    ui.focus_seen = true, ui.focus_layer = ui.layer;
     ui.focus_at = r;
     uint32_t n = (uint32_t)strlen(text);
     if (ui.field.caret > n) ui.field.caret = n;
@@ -375,12 +375,12 @@ bool ui_number(Rect r, const char *name, const char *label, uint32_t label_color
     if (m.clicked && !ui.moved) ui.focus_next = id;
     ui_fill(r, UI_FIELD, 4);
     ui_frame(r, m.over || m.held ? UI_HOVER : UI_LINE, 4, 1);
-    const bool tight = r.w < 56;                                         // three of them in a narrow panel
+    const bool tight = r.w < 60;                                         // three of them in a narrow panel
     Rect inside = {r.x + (tight ? 4 : 6), r.y, r.w - (tight ? 5 : 12), r.h};
     if (label && *label) ui_text_font(ui_cut_left(&inside, tight ? 10 : 14), FONT_BOLD, tight ? 10 : 11, label, label_color, UI_LEFT);
     char text[64];
     write_number(text, sizeof text, *value);
-    ui_text(inside, mixed && *value == before ? "mixed" : text, shown_color(), UI_LEFT);
+    ui_text(inside, mixed && *value == before ? tight ? "\xE2\x80\x93" : "mixed" : text, shown_color(), UI_LEFT);
     ui.last_field = id;
     return *value != before;
 }

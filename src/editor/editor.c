@@ -724,7 +724,7 @@ static void keys_dialog(Editor *e) {
         {"WRITING", {{"Complete a word", "Ctrl+Space"}, {"Undo, redo", "Ctrl+Z, Ctrl+Y"}, {"Double a line", "Ctrl+D"}, {"Move lines", "Alt+Up, Alt+Down"}, {"Indent, and back", "Tab, Shift+Tab"}, {NULL}},
          {DO_FIND, DO_REPLACE, DO_GO_TO_LINE, DO_COMMENT, COMMAND_COUNT}},
         {"BUILDING A ROOM",
-         {{"Move, turn, scale", "W, E, R"}, {"Push the chosen things a step", "Arrows, PageUp, PageDown"}, {"Snap on or off; not for once", "N; hold Ctrl"}, {"Add something", "Shift+A"}, {"Name; the first of its values", "F2; Enter"},
+         {{"Move, turn, scale", "W, E, R"}, {"Push by a step", "Arrows, PageUp, PageDown"}, {"Snap on or off; not for once", "N; hold Ctrl"}, {"Add something", "Shift+A"}, {"Name; the first of its values", "F2; Enter"},
           {"Duplicate", "Ctrl+D"}, {"Copy, cut, paste", "Ctrl+C, X, V"}, {"Delete", "Del"}, {"Hide, and show again", "H"}, {"A value back to the usual one", "Alt+Backspace"}, {"Choose more, or all", "Shift+click, Ctrl+A"}, {"Choose the next, the last", "Tab, Shift+Tab"}, {NULL}},
          {COMMAND_COUNT}},
         {"THE VIEW OF A ROOM",

@@ -371,7 +371,7 @@ void ed_nudge(Editor *e, float right, float up, float away) {                   
 // ---- drawing ----
 #define EDGE_COLOR UI_RGBA(0x14, 0x15, 0x18, 120)          // around everything, for light floors and dark ones
 static void head(float x, float y, float dx, float dy, uint32_t color) {                         // of an arrow: a filled triangle, made of lines
-    for (int i = -7; i <= 7; i++) ui_line(x - dy * (float)i * 0.95f - dx, y + dx * (float)i * 0.95f - dy, x + dx * 18, y + dy * 18, 1.8f, EDGE_COLOR);
+    for (int i = -7; i <= 7; i++) ui_line(x - dy * (float)i * 0.95f - dx, y + dx * (float)i * 0.95f - dy, x + dx * 15.5f, y + dy * 15.5f, 1.8f, EDGE_COLOR);
     for (int i = -6; i <= 6; i++) ui_line(x - dy * (float)i * 0.9f, y + dx * (float)i * 0.9f, x + dx * 15, y + dy * 15, 1.6f, color);
 }
 static void ring(const Editor *e, const Frame *f, float wide, uint32_t color) {
