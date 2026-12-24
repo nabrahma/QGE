@@ -16,7 +16,7 @@ Worktrees are in `.claude/worktrees/`, the technical director's own is `agent-a7
 
 ## Next
 
-1. **Look at the newest run on GitHub first**, 51592128451 (e62a0ab): all known faults are repaired in it. When a run is green, the director's folder follows (`git -C <folder> merge --ff-only origin/main`), is built there, and the director is told how to open the editor.
+1. **GitHub was green for the first time on 2026-12-24 with e62a0ab** (run 51592128451), and the director's folder stands there, built and tried. Nothing newer is pushed: my branch holds half of 016. When 016 is whole: `ready`, push, watch the run, then the director's folder follows (`git -C <folder> merge --ff-only origin/main`, build there, open the editor once).
 2. The director asked on 2026-12-24 how long until it feels finished like Godot: told 3 to 5 days for all planned features at this pace, then one or two weeks of making games with it.
 3. After 016: the sample game [010 Ember Hall](work/010-ember-hall.md) with [011 its look](work/011-ember-hall-look.md). After 007 and 013: [008 Document screen](work/008-document-screen.md). Then [012 export](work/012-export.md) (written).
 4. Small: the editor's tests open the editor about 50 times, 1 to 2 s each. Make opening cheaper before `fast` reaches its limit of 10 s again. `fast` measures 7.6 to 8.2 s on a quiet PC on mains power; while builders compile it takes longer, that is no fault.
