@@ -346,13 +346,14 @@ static uint32_t say_changes(const Look *was, const Look *is, const World *w) {
 }
 
 int state_command(const Options *o) {
+    if (o->input && o->bot) return wrong_use("either --input or --bot, not both");
     if (o->diff != NOT_GIVEN && o->at != NOT_GIVEN && o->diff >= o->at) return wrong_use("--diff %u must be an earlier tick than --at %u", o->diff, o->at);
     Walk *w = walk_open(o, FOR_STATE);
     if (!w) return end_fail("the game does not load");
     char top[256];
     if (o->diff != NOT_GIVEN && !look_open(&w->before, &w->arena)) { walk_close(w); return wrong_use("not enough memory"); }
     int code = 1;
-    if (!walk_graphics(w, false) || !walk_hands(w, o->input, NULL)) {
+    if (!walk_graphics(w, false) || !walk_hands(w, o->input, o->bot)) {
         end_fail("nothing was played");
     } else if (!walk_to(w, o->at)) {
         end_fail("nothing was played");

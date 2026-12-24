@@ -163,6 +163,13 @@ Path path_join(const char *a, const char *b, const char *c) {
     if (n < 0 || (size_t)n >= sizeof p.text) p.text[0] = 0;
     return p;
 }
+Path path_out(const char *file) {
+    const Path path = path_join(file, "", "");
+    Path folder = path;
+    folder.text[path_name(folder.text) - folder.text] = 0;
+    if (folder.text[0]) plat_make_folder(folder.text);     // when that does not work, writing the file says why
+    return path;
+}
 const char *path_name(const char *path) {
     const char *slash = strrchr(path, '/'), *back = strrchr(path, '\\');
     if (back && (!slash || back > slash)) slash = back;
@@ -199,7 +206,7 @@ static const struct { const char *name; int (*run)(const Options *); unsigned ne
 enum { COMMAND_COUNT = sizeof COMMANDS / sizeof *COMMANDS };
 
 static const struct { const char *name, *commands; } OPTIONS[] = {
-    {"--template", "new"}, {"--input", "play shot state"}, {"--bot", "play"}, {"--seed", "play shot state"}, {"--ticks", "play"},
+    {"--template", "new"}, {"--input", "play shot state"}, {"--bot", "play shot state"}, {"--seed", "play shot state"}, {"--ticks", "play"},
     {"--at", "shot state"}, {"--diff", "state"}, {"--path", "state"}, {"--sheet", "shot"}, {"--crop", "shot"}, {"--size", "shot"},
     {"--cpu", "shot"}, {"--out", "play shot"}, {"--all", "new check play shot state api help"},
 };

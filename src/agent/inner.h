@@ -45,6 +45,7 @@ const char *nearest_found(const Nearest *n);               // NULL when nothing 
 
 typedef struct { char text[AGENT_PATH]; } Path;
 Path path_join(const char *a, const char *b, const char *c);                              // "" when it does not fit
+Path path_out(const char *file);                           // --out: makes its folder when there is none
 const char *path_name(const char *path);                   // what stands after the last '/'
 bool folder_is_project(const Options *o);                  // or says what is wrong
 
@@ -147,6 +148,7 @@ typedef struct {
 
     uint32_t      tick, last;                              // ticks that are done, and how many there will be
     uint64_t      seed;
+    bool          must_reach;                              // a bot that ends before `last` is a mistake
     bool          enough;                                  // whoever looks has seen what it wanted
     bool          finished;                                // the bot said end
     bool          running, quiet;                          // for qge.log: the game has started; nobody wants to read it

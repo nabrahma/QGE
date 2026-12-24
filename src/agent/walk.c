@@ -6,13 +6,19 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { ARENA_BYTES = 80 * 1024 * 1024, VIEW_W = 960, VIEW_H = 540 };
+enum { ARENA_BYTES = 128 * 1024 * 1024, VIEW_W = 960, VIEW_H = 540, ART_EVERY = 10 };
 static Walk W;
 
 // ---- what the game says ----
+static void engine_says(const char *text) {                // about something that is not right
+    const bool model = strncmp(text, "there is no model '", 19) == 0, cook = W.purpose != FOR_CHECK && strstr(text, "not cooked yet") != NULL;
+    warning("%s%s%s", text, cook ? ". `qge check` cooks" : "", model ? ". Without a file there are box, sphere, cylinder, cone, capsule, plane and wedge" : "");
+}
+
 static void on_log(const char *text) {
-    if (W.quiet || (W.purpose != FOR_PLAY && W.purpose != FOR_CHECK)) return;
-    if (strncmp(text, "qge: ", 5) == 0) { warning("%s", text + 5); return; }           // the engine itself, about something that is not right
+    if (W.quiet || W.purpose == FOR_STATE) return;
+    if (strncmp(text, "qge: ", 5) == 0) { engine_says(text + 5); return; }
+    if (W.purpose == FOR_SHOT) return;
     for (const char *at = text, *end; at; at = *end ? end + 1 : NULL) {                 // a table drawn with letters stays one
         end = strchr(at, '\n');
         if (!end) end = at + strlen(at);
@@ -105,7 +111,12 @@ Walk *walk_open(const Options *o, WalkFor purpose) {
 }
 
 bool walk_graphics(Walk *w, bool draw) {
-    if (app_open_graphics(&w->app, draw ? GPU_OFFSCREEN : GPU_NULL, NULL, false)) return true;
+    const size_t before = w->app.clips_bytes;
+    w->app.writes_clips = true;                            // as the window does it, so that the rules know how long the animations of a new model are
+    if (app_open_graphics(&w->app, draw ? GPU_OFFSCREEN : GPU_NULL, NULL, false)) {
+        if (w->app.clips_bytes != before) say("clips.txt was written: how long each animation of assets/models is");
+        return true;
+    }
     if (!draw) mistake("%s", app_error());
     return false;
 }
@@ -159,7 +170,13 @@ static bool read_script(Walk *w, const char *text, size_t bytes) {
     return mistakes() == before;
 }
 
+static bool is_lua(const char *file) {
+    const size_t n = strlen(file);
+    return n > 4 && strcmp(file + n - 4, ".lua") == 0;
+}
+
 bool walk_hands(Walk *w, const char *input, const char *bot) {
+    if (input && !bot && is_lua(input)) bot = input, input = NULL;      // --input takes a bot too
     w->hands = HANDS_NOBODY;
     w->name[0] = 0;
     if (!input && !bot) return true;
@@ -197,9 +214,7 @@ int64_t walk_tests(const Options *o, char *names, size_t cap) {
 }
 bool walk_test(Walk *w, const char *name) {
     const Path file = path_join("tests/", name, "");
-    const size_t n = strlen(name);
-    const bool bot = n > 4 && strcmp(name + n - 4, ".lua") == 0;
-    return walk_hands(w, bot ? NULL : file.text, bot ? file.text : NULL);
+    return walk_hands(w, file.text, NULL);
 }
 
 bool walk_to(Walk *w, uint32_t tick) {
@@ -212,6 +227,7 @@ bool walk_to(Walk *w, uint32_t tick) {
         return false;
     }
     w->last = tick;
+    w->must_reach = true;
     return true;
 }
 
@@ -237,6 +253,7 @@ static bool visit(Walk *w) {
     App *a = &w->app;
     session_draw(a->session, 1, plat_view(VIEW_W, VIEW_H), VIEW_W, VIEW_H, w->frame.cursor_x, w->frame.cursor_y, &a->desk, &a->lens);
     if (*session_error(a->session)) return stopped(w);     // on_draw has a mistake, and a player would see it now
+    if (a->room && w->purpose != FOR_SHOT && w->tick % ART_EVERY == 0) session_draw_room(a->session, 1, a->room, a->art, VIEW_W, VIEW_H);       // says which models and images nobody has
     switch (w->purpose) {
     case FOR_CHECK: return true;
     case FOR_PLAY: return play_visit(w);
@@ -295,6 +312,10 @@ bool walk_run(Walk *w) {
         if (!a->rules.step(a->session, &w->frame)) return stopped(w);
         if (w->writer.buf) replay_tick(&w->writer, &a->rules, &w->frame);
         if (!visit(w)) return false;
+        if (w->finished && w->must_reach && w->tick < w->last) {
+            mistake("%s said \"end\" in tick %u, and tick %u was asked for", w->name, w->tick, w->last);
+            return false;
+        }
         if (w->finished) return true;
     }
     return true;
@@ -311,6 +332,7 @@ bool survives_reload(Walk *w, char why[WHY_BYTES]) {
     Session *second = memory ? session_create(memory, session_bytes(), w->seed, plat_log) : NULL;
     if (!second) { snprintf(why, WHY_BYTES, "not enough memory for a second game"); plat_free(memory); return false; }
     session_copy_scenes(second, w->app.session);
+    session_set_clips(second, w->app.clips, w->app.clips_bytes);
     w->quiet = true;                                       // it was all said before
     reloading = w;
     SimRules rules = session_rules(second);

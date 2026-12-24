@@ -4,6 +4,7 @@ import re
 import shutil
 import struct
 import subprocess
+import sys
 import zlib
 from pathlib import Path
 
@@ -109,6 +110,14 @@ def break_it(qge, name, docs):
     return len(MISTAKES) + 4
 
 
+def png(width, height, colour):
+    """An image of one colour, made by a library that has nothing to do with ours."""
+    def chunk(kind, body):
+        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+    rows = (b"\0" + bytes(colour) * width) * height
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
+
+
 def pixels(path):
     """Width, height and the rows of a PNG, read by a library that has nothing to do with ours."""
     data = path.read_bytes()
@@ -184,7 +193,8 @@ def try_guide(qge, name):
     commands = [words for words in dict.fromkeys(re.findall(r"`qge ([^`<]+)`", guide))]
     expect(len(commands) >= 8, f"the guide names only {commands}")
     for words in commands:
-        qge(words + (" --cpu" if words.startswith("shot") else ""), folder=folder)
+        if not words.endswith(" room"):                      # those are tried where there is one
+            qge(words + (" --cpu" if words.startswith("shot") else ""), folder=folder)
     return commands, guide
 
 
@@ -206,7 +216,7 @@ def try_shells(qge, name, guide):
     return ["cmd" if isinstance(way, str) else Path(way[0]).stem for way in ways]
 
 
-def play_room(qge, sample):
+def play_room(qge, sample, commands):
     shutil.copytree(sample, qge.folder / "room", ignore=shutil.ignore_patterns(".qge"))
     expect(re.match(r"OK \d+ \.lua files, 2 scenes, 0 tests written, 60 ticks without input\n", qge("check room")), "tests/room is not right")
     (qge.folder / "room/tests").mkdir()
@@ -215,11 +225,63 @@ def play_room(qge, sample):
     text = qge("play room")
     expect("passed room/tests/walk.play: 61 ticks, 2 expectations, hash " in text, text)
     expect("room.Zoe = { x = " in qge("state room --at 5 --path room.hero"), "Zoe is not there")
+    models = qge.folder / "room/assets/models"               # a figure with two animations
+    models.mkdir(parents=True)
+    subprocess.run([sys.executable, Path(__file__).parent / "cook/check/make_test_model.py", models / "doll.glb"], check=True, stdout=subprocess.DEVNULL, timeout=TIMEOUT_S)
+    text = qge("check room")
+    expect("clips.txt was written: how long each animation of assets/models is\n" in text and
+           "\n[doll]\nStrike = 0.5\nWalk = 1\n" in (qge.folder / "room/clips.txt").read_text(encoding="utf-8"), "nobody knows how long the animations are: " + text)
+    expect("clips.txt" not in qge("check room"), "clips.txt was written twice")
+    shutil.rmtree(models.parent)
+    commands = [words for words in sorted(commands) if words.endswith(" room")]
+    expect(commands == ["state --path room"], f"the guides name {commands} for a room")
+    for words in commands:
+        qge(words, folder=qge.folder / "room")
+    seen = look_at_room(qge)
     scene = qge.folder / "room/scenes/cellar.scene"          # the game opens it late, and the mistake is found now
     whole = scene.read_text(encoding="utf-8")
     line = whole.split("\n").index("camera_turn = 45") + 1
     scene.write_text(whole.replace("camera_turn = 45", "camera_tunr = 45"), encoding="utf-8", newline="\n")
     expect(f"ERROR scenes/cellar.scene:{line}: " in qge("check room", 1), "nobody sees a wrong line in a scene")
+    return seen
+
+
+def look_at_room(qge):
+    """The picture of a room: the same at every size and in every part, with models and images of its own."""
+    room = qge.folder / "room"
+    shot = "shot room --input walk.play --at 40"
+    text = qge(f"{shot} --size 1920x1080 --out look/room.png")
+    if "there is no graphics card" in text:
+        return "no picture of it was looked at, for there is no graphics card here"
+    same(text, "look/room.png\nOK tick 40, 1920x1080, about 2691 tokens\n", "a picture of a room")
+    whole = pixels(qge.folder / "look/room.png")[2]
+    expect(colours(whole) > 500, f"the room has only {colours(whole)} colours")
+    qge(f"{shot} --crop 0,540,960,540 --out look/part.png")  # with the bar that on_draw makes
+    part = pixels(qge.folder / "look/part.png")[2]
+    expect(part == [row[:960 * 3] for row in whole[540:]], "a part of a room is not what the whole picture shows there")
+    text = qge(f"{shot} --crop 912,492,96,96 --out look/small.png")
+    expect("at most 2 times" in text and pixels(qge.folder / "look/small.png")[:2] == (192, 192), text)
+    text = qge(f"{shot} --cpu --out look/slow.png")
+    expect(text.startswith("WARNING --cpu draws only papers") and colours(pixels(qge.folder / "look/slow.png")[2]) < 200, text)
+
+    def much_of(is_it):                                      # what part of the picture around Zoe, whom the camera follows
+        qge(f"{shot} --crop 480,270,960,540 --size 320x180 --out look/near.png")
+        rows = pixels(qge.folder / "look/near.png")[2]
+        return sum(is_it(row[x], row[x + 1], row[x + 2]) for row in rows for x in range(0, len(row), 3)) / (320 * 180)
+
+    pink = lambda r, g, b: r > 200 and g < 90 and b > 180
+    green = lambda r, g, b: g > 60 and g > 2 * r and g > 2 * b
+    arena = room / "scenes/arena.scene"
+    text = arena.read_text(encoding="utf-8")
+    expect(much_of(pink) < 0.0001 and much_of(green) < 0.0001, "the room had these colours before")
+    arena.write_text(text + "\n[thing]\nsprite = leaf\nsprite_way = lies\nsprite_height = 3\nat = 0 0.05 0\n", encoding="utf-8", newline="\n")
+    expect(much_of(pink) > 0.01, "an image that nobody has is not to be seen")
+    (room / "assets/images").mkdir(parents=True)
+    (room / "assets/images/leaf.png").write_bytes(png(16, 16, (40, 220, 60)))
+    expect("WARNING" not in qge("check room"), "the image was not cooked")
+    expect(much_of(pink) < 0.0001 and much_of(green) > 0.01, "an image of the project is not to be seen")
+    arena.write_text(text, encoding="utf-8", newline="\n")
+    return "its picture shows the same at every size, and an image of its own"
 
 
 def check(program, folder, sample_room):
@@ -239,7 +301,7 @@ def check(program, folder, sample_room):
     guides = [set((folder / name / "AGENTS.md").read_text(encoding="utf-8").splitlines()) for name in ("empty", "desk")]
     expect(len(guides[0] ^ guides[1]) == 2, f"the guides differ in more than their own files: {guides[0] ^ guides[1]}")
     same(qge("new empty", 1).splitlines()[-1], "FAIL no game was made. Choose another name", "a folder that is full")
-    play_room(qge, sample_room)
+    seen = play_room(qge, sample_room, named)
     before = sorted(folder.rglob("*"))
     same(qge("export empty", 2), "FAIL qge export does not exist yet: it comes with a later version. Until then `qge run <folder>` plays the game in a window\n", "export")
     expect(sorted(folder.rglob("*")) == before, "export left something behind")
@@ -247,5 +309,6 @@ def check(program, folder, sample_room):
     expect(len(listed) > 30, f"qge api lists {listed}")
     for name in listed:
         expect("Example:\n" in qge(f"api {name}"), f"qge api {name} has no example")
-    print(f"  a room is played and its files are checked; {len(listed)} functions with an example; export says that it does not exist")
+    print(f"  a room is played and its files are checked, and {seen}")
+    print(f"  {len(listed)} functions with an example; export says that it does not exist")
     print(f"  {qge.count} commands: exit codes, one last line, at most {LINES_MAX} lines, no path and no address of this computer")

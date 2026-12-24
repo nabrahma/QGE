@@ -31,7 +31,7 @@ static Path replay_path(const Walk *w) {
 
 static bool write_replay(Walk *w, char *shown, size_t cap) {
     if (!w->writer.buf) { shown[0] = 0; return true; }     // it was one already
-    Path path = w->o->out ? path_join(w->o->out, "", "") : replay_path(w);
+    Path path = w->o->out ? path_out(w->o->out) : replay_path(w);
     size_t n = replay_end(&w->writer, &w->app.rules);
     if (!n && w->tick == 0) { shown[0] = 0; return true; } // the game did not start
     if (!w->o->out) plat_make_folder(path_join(w->o->folder, "/.qge/replays", "").text);

@@ -3,13 +3,13 @@
 This folder is a game for QGE, an engine for two kinds of games seen from above: at a desk, like Papers, Please, and in a room, like Hades. This one is a desk game. You write Lua 5.5, the program `qge` runs it. No window is needed. This page is enough to begin.
 
 ## The program
-Its full path is in `.qge/program`. In bash: `"$(cat .qge/program)" check`. In PowerShell: `& (Get-Content .qge/program) check`. Below it is called `qge`. If that file is missing, ask where QGE is.
+Its full path is in `.qge/program`. In bash: `"$(cat .qge/program)" check`. In PowerShell: `& (Get-Content .qge/program) check`. Keep the quotes, for the path can have spaces. Below it is called `qge`. If that file is missing, ask where QGE is.
 
 ## The loop
 1. Write a small part of the game. `qge api` lists every function, `qge api add_paper` shows one with an example.
 2. `qge check` finds most mistakes and says where and how to repair them. After every change.
 3. `qge play` plays everything in `tests/` and tests what must be true. `qge help play` shows how to write one.
-4. `qge shot --at 90` makes a picture of tick 90. Look at it: no test sees that something is ugly or covered. `qge shot --sheet 0:600:50` shows many moments in one picture, `--input tests/start.play` lets a script play until then.
+4. `qge shot --at 90` makes a picture of tick 90, as the player sees it. Look at it: no test sees that something is ugly or covered. `qge shot --sheet 0:600:50` shows many moments in one picture, `--input tests/start.play` lets a script or a bot play until then, `--crop 600,300,480,270` shows a part of it large.
 5. `qge state --at 90` prints what the game remembers, with the names that tests use. `--diff 60` prints only what changed since tick 60.
 
 The last line of every command is `OK ...` or `FAIL ...`. After FAIL, read the lines above it. `qge help <command>` has the rest.
@@ -25,15 +25,19 @@ The last line of every command is `OK ...` or `FAIL ...`. After FAIL, read the l
 - `game.docs` says what kinds of paper there are. `qge.add_paper` puts one on the desk, by its centre. `qge api Doc` shows how to write them.
 - The player moves papers with the left button. Key 1 takes the stamp `connect`, key 2 the stamp `refuse`, and the right button stamps. `on_stamp` says which paper and which region was hit.
 - For a button of your own: draw it in `on_draw`, and ask in `on_tick` whether `input.pressed` was inside of it. `on_draw` draws on top of the papers.
-- A room instead of the desk, with things that walk, strike and find their way around walls: `qge api Game` shows `kinds` and `scene`, `qge api Kind` how one of them lives, `qge help scene` how the room is written.
+
+## With a room
+- Instead of a desk a game can have a room, with things that walk, strike and find their way around walls. `qge api Game` shows `kinds` and `scene`, `qge api Kind` how one of them lives, `qge help scene` how the room is written.
+- Look at it from the first day on: `qge shot` shows the room with its light and shadows, `qge state --path room` says where everybody is, in metres. What stands between the camera and the hero hides the hero: make walls at the near side low.
+- A thing looks like one of the built-in shapes, `model = "capsule"`, or like a file of yours: `assets/models/tree.glb` is `model = "tree"`, `assets/images/ghost.png` is `sprite = "ghost"`. `qge check` makes them ready. A bright pink box in a picture is one that is missing.
 
 ## Traps
 - Everything that the game must remember is in `state`, or in a thing of the room such as `me.hp`: numbers, texts and tables of them. A `local` that changes at the top of a file is forgotten when the game is loaded, and `qge check` says so.
 - `state` takes fractions, but nothing endless: `1 / 0` is an error. On the desk, places and sizes are whole numbers: divide with `//` there.
 - `qge.random(n)` is the only chance. There is no clock: count ticks in `state`. No `print`: use `qge.log`.
 - `on_draw` may read `state` and never change it.
-- `clips.txt` says how long each animation lasts, for the rules. QGE writes it from the models when the game is played, sorted, and never takes a line away. Keep it next to `main.lua` and in Git, and do not correct lengths by hand: without it every animation counts as half a second.
-- There is no typing, there are no pictures and no sounds of your own yet, and the two stamps cannot look different. At most 32 papers are on the desk: remove those that are gone.
+- `clips.txt` says how long each animation of a model lasts, for the rules. QGE writes it, sorted, and never takes a line away. Keep it in Git and do not correct it by hand: without it every animation counts as half a second.
+- There is no typing, there are no sounds of your own and no pictures on papers yet, and the two stamps cannot look different. At most 32 papers are on the desk: remove those that are gone.
 
 ## Done means
 - `qge check` and `qge play` say OK, with a test for each rule and one that plays from the start to the end.
