@@ -25,7 +25,7 @@ static struct {
     int         width, height;                                // in pixels
     float       density;                                      // pixels per unit of SDL's mouse position
     PlatView    view;
-    Held        buttons[2], keys[5], ways[8], pad_keys[7];     // ways: the letters and the arrows for left, right, up, down
+    Held        buttons[2], keys[5], digits[7], ways[8], pad_keys[7];     // digits: 3 to 9. ways: the letters and the arrows for left, right, up, down
     float       x, y;                                         // the mouse, in pixels
     int         wheel;                                        // steps not reported yet
     Pad         pads[MAX_PADS];
@@ -145,6 +145,8 @@ static Held *key(SDL_Scancode code) {                         // where the key i
     case SDL_SCANCODE_SPACE: return &plat.keys[2];            // KEY_LENS
     case SDL_SCANCODE_E: return &plat.keys[3];                // KEY_USE
     case SDL_SCANCODE_ESCAPE: return &plat.keys[4];           // KEY_MENU
+    case SDL_SCANCODE_3: case SDL_SCANCODE_4: case SDL_SCANCODE_5: case SDL_SCANCODE_6: case SDL_SCANCODE_7: case SDL_SCANCODE_8: case SDL_SCANCODE_9:
+        return &plat.digits[code - SDL_SCANCODE_3];
     case SDL_SCANCODE_A: return &plat.ways[0];
     case SDL_SCANCODE_LEFT: return &plat.ways[1];
     case SDL_SCANCODE_D: return &plat.ways[2];
@@ -170,6 +172,7 @@ static Held *pad_key(uint8_t number) {                        // where the butto
 }
 _Static_assert(BUTTON_LEFT == 1 && BUTTON_RIGHT == 2 && KEY_CONNECT == 1 && KEY_REFUSE == 2 && KEY_LENS == 4 && KEY_USE == 8 && KEY_MENU == 16 &&
                KEY_ATTACK == 32 && KEY_SPECIAL == 64, "bit i is entry i");
+_Static_assert(SDL_SCANCODE_9 - SDL_SCANCODE_3 == 6 && KEY_THIRD << 6 <= UINT16_MAX, "seven digits in a row");
 
 // A row of them as bits.
 static uint32_t show_all(Held *h, int n) {
@@ -243,6 +246,7 @@ static PlatInput poll_window(void) {
         case SDL_EVENT_WINDOW_FOCUS_LOST:                     // nobody tells this window when they are let go now
             let_go(plat.buttons, 2);
             let_go(plat.keys, 5);
+            let_go(plat.digits, 7);
             let_go(plat.ways, 8);
             let_go(plat.pad_keys, 7);
             plat.away = true;
@@ -306,7 +310,7 @@ static PlatInput poll_window(void) {
         }
     }
     sticks(&in.frame);
-    const uint32_t keys = show_all(plat.keys, 5), pad_keys = show_all(plat.pad_keys, 7);
+    const uint32_t keys = show_all(plat.keys, 5) | show_all(plat.digits, 7) * KEY_THIRD, pad_keys = show_all(plat.pad_keys, 7);
     in.frame.keys = (uint16_t)(keys | pad_keys | (plat.pad >= 0 ? KEY_PAD : 0));
     in.frame.buttons = input_buttons(show_all(plat.buttons, 2), plat.wheel);
     plat.wheel -= input_wheel(&in.frame);

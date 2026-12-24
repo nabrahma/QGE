@@ -12,7 +12,6 @@
 
 enum { MAX_PAPERS = 32, MAX_STAMPS = 256, MAX_FIELDS = 64, POS_ONE = 16 };   // 16 = one canvas unit
 enum { STAMP_ONE = 64, FIELD_TEXT_BYTES = 156, LENS_WIDTH = 480 };           // stamps: 1/64 document unit
-enum { TOOL_CONNECT = 1, TOOL_REFUSE = 2 };                                   // also StampRec.art_id
 enum { LENS_ZOOM_MIN = 256, LENS_ZOOM_MAX = 8192, LENS_ZOOM_START = 1024 };  // 256 = 1x
 
 typedef struct {
@@ -23,7 +22,7 @@ typedef struct {
 } Paper;
 typedef struct {
     uint32_t paper_id;
-    uint16_t art_id, pressure;
+    uint16_t art_id, pressure;          // art_id: StampDef.number
     int32_t  x, y;                      // 1/64 document unit, from the paper's top left corner
     uint16_t angle, scale_8_8;
     uint32_t seed, tick, reserved;
@@ -36,7 +35,7 @@ typedef struct {
     int32_t  grab_x, grab_y;            // paper centre minus cursor
     int32_t  lens_x, lens_y;            // the cursor, with the lens or without
     uint32_t lens_on, lens_zoom_8_8;
-    uint32_t tool, stamps_refused;      // stamps_refused counts marks past MAX_STAMPS
+    uint32_t tool, stamps_refused;      // tool: StampDef.number of the stamp in the hand, 0 = none, see desk_hold. stamps_refused counts marks past MAX_STAMPS
     uint32_t buttons_before;            // of the last tick: a click is a change
     Paper     papers[MAX_PAPERS];       // in the order they were added
     StampRec  stamps[MAX_STAMPS];
@@ -57,6 +56,13 @@ bool         desk_slide_paper(DeskState *d, int32_t id, int32_t x, int32_t y, in
 bool         desk_remove_paper(DeskState *d, int32_t id, const char **why);
 bool         desk_set_text(DeskState *d, const DocSet *docs, int32_t id, const char *field, const char *text, const char **why);
 
+// The stamp in the player's hand; NULL = none. From then on the keys take none either, until the game puts one there again.
+bool         desk_hold(DeskState *d, const DocSet *docs, const char *stamp, const char **why);
+bool         desk_clear_stamps(DeskState *d, int32_t id, const char **why);
+
+const StampDef *desk_stamp(const DocSet *docs, uint32_t number);           // NULL when a reload took it away
+const StampDef *desk_first_stamp(const DocSet *docs);                      // the one with the lowest key; NULL: this game has none
+const StampDef *desk_in_hand(const DeskState *d, const DocSet *docs);      // what the right button would print; NULL = nothing
 const DocDef *desk_doc(const DocSet *docs, uint32_t hash);                 // a blank sheet when the document is gone after a reload
 int32_t      desk_paper_at(const DeskState *d, const DocSet *docs, int32_t x, int32_t y);    // the topmost, as an index; -1 = none
 void         desk_to_paper(const Paper *p, const DocDef *doc, int32_t x, int32_t y, int32_t *px, int32_t *py);   // 1/16 canvas to 1/64 document units

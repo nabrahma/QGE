@@ -24,7 +24,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     print_start(false);
     agent_capture(printed, sizeof printed);
     api_use(API);
-    const bool looked = scan_files(&file, 1, &(Known){"\ncard\n", "\nhero\nimp\n", "\narena\n", "\nring\n"}, SCAN_ALL, &a);
+    const bool looked = scan_files(&file, 1, &(Known){"\ncard\n", "\nhero\nimp\n", "\narena\n", "\nring\n", "\nyes\n"}, SCAN_ALL, &a);
     scan_assigned(&file, 1, "score", where, sizeof where);
     agent_capture(NULL, 0);
     if (!looked || strlen(printed) >= sizeof printed - 1 || a.pos != 0) abort();

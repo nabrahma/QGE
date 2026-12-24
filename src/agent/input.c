@@ -147,7 +147,8 @@ bool input_words(const char *at, const char *end, InputLine *out, char why[WHY_B
     while (end > at && is_gap(end[-1])) end--;
     out->words = at;
     out->words_bytes = (uint32_t)(end - at);
-    static const struct { const char *word; uint16_t bit; } KEYS[] = {{"1", KEY_CONNECT}, {"connect", KEY_CONNECT}, {"2", KEY_REFUSE}, {"refuse", KEY_REFUSE}, {"space", KEY_LENS}, {"lens", KEY_LENS}};
+    static const struct { const char *word; uint16_t bit; } KEYS[] = {{"1", KEY_CONNECT}, {"connect", KEY_CONNECT}, {"2", KEY_REFUSE}, {"refuse", KEY_REFUSE}, {"space", KEY_LENS}, {"lens", KEY_LENS},
+        {"3", KEY_THIRD}, {"4", KEY_THIRD << 1}, {"5", KEY_THIRD << 2}, {"6", KEY_THIRD << 3}, {"7", KEY_THIRD << 4}, {"8", KEY_THIRD << 5}, {"9", KEY_THIRD << 6}};
     static const struct { const char *word; uint16_t bit; } ACTIONS[] = {               // as input:pressed calls them
         {"attack", KEY_ATTACK}, {"special", KEY_SPECIAL}, {"dash", KEY_LENS}, {"use", KEY_USE}, {"first", KEY_CONNECT}, {"second", KEY_REFUSE}, {"menu", KEY_MENU}};
     static const char *const ACTS[] = {"mouse", "click", "drag", "button", "wheel", "key", "move", "aim", "press", "down", "up", "expect", "end"};
@@ -183,7 +184,7 @@ bool input_words(const char *at, const char *end, InputLine *out, char why[WHY_B
             if (is(key, KEYS[i].word)) out->key = KEYS[i].bit;
         for (size_t i = 0; i < sizeof ACTIONS / sizeof *ACTIONS; i++)
             if (is(key, ACTIONS[i].word)) REFUSE("%s is an action: write `press %s`, `down %s` or `up %s`", ACTIONS[i].word, ACTIONS[i].word, ACTIONS[i].word, ACTIONS[i].word);
-        if (!out->key) REFUSE("there is no key \"%.*s\". There is 1 (the stamp connect), 2 (the stamp refuse) and space (the lens)", shown(key), key.at);
+        if (!out->key) REFUSE("there is no key \"%.*s\". There are 1 to 9 (the stamps) and space (the lens)", shown(key), key.at);
         ok = down_or_up(&r, true, &out->how, why);
     } else if (is(act, "press") || is(act, "down") || is(act, "up")) {
         out->act = ACT_KEY;

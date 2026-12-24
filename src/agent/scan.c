@@ -143,7 +143,7 @@ static void look_at_names(const Tokens *f, const Known *known) {
         {"tan", ""}, {"asin", ""}, {"acos", ""}, {"exp", ""}, {"log", ""},
     };
     const struct { const char *function, *list, *missing; } NAMES[] = {                  // "" is a thing without a kind
-        {"play", known->sounds, "there is no sound"}, {"music", known->sounds, "there is no sound"}, {"add_paper", known->docs, "game.docs has no"}, {"load_scene", known->scenes, "scenes/ has no"},
+        {"play", known->sounds, "there is no sound"}, {"music", known->sounds, "there is no sound"}, {"add_paper", known->docs, "game.docs has no"}, {"hold", known->stamps, "game.stamps has no"}, {"load_scene", known->scenes, "scenes/ has no"},
         {"spawn", known->kinds, "game.kinds has no"}, {"things", known->kinds, "game.kinds has no"}, {"nearest", known->kinds, "game.kinds has no"},
     };
     static const struct { const char *name, *right; } GUESSES[] = {                      // of somebody who knows other engines. As fields of the game's own they do nothing

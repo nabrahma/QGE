@@ -229,7 +229,7 @@ TEST(desk_session_save_reload_load_changes_nothing) {
 }
 
 #define DRAWN_GAME(start, stamp, tick, draw)                                                                                        \
-    "local g = { docs = { page = { w = 400, h = 300, items = { { region = 'all', value = 7, x = 0, y = 0, w = 400, h = 300 } } } } } " \
+    "local g = { stamps = { connect = {} }, docs = { page = { w = 400, h = 300, items = { { region = 'all', value = 7, x = 0, y = 0, w = 400, h = 300 } } } } } " \
     "function g.new_state() return { n = 0 } end function g.on_start(state) " start " end function g.on_stamp(state, stamp) " stamp   \
     " end function g.on_tick(state, input) " tick " end function g.on_draw(state) " draw " end return g"
 #define GAME(start, stamp, tick) DRAWN_GAME(start, stamp, tick, "")
@@ -321,6 +321,25 @@ TEST(desk_session_reports_what_the_desk_refused) {
 
 static int log_lines;
 static void count_log(const char *line) { (void)line; log_lines++; }
+
+static uint32_t place_in_picture(uint32_t color, float w) {        // of the first instance like this, from the lowest up; as many as there are = it is missing
+    uint32_t i = 0;
+    while (i < desk_list.sorted_count && !(desk_list.sorted[i].color == color && (w == 0 || desk_list.sorted[i].w == w))) i++;
+    return i;
+}
+TEST(desk_session_draws_under_and_over_the_papers) {
+    Session *s = session_create(aligned_block(session_bytes()), session_bytes(), 0, NULL);
+#define LAYERS(stamps) "local g = { " stamps " docs = { page = { w = 401, h = 300 } } } function g.new_state() return {} end function g.on_start() qge.add_paper('page', 300, 300) end " \
+        "function g.on_tick() end function g.on_stamp() end function g.on_draw_under() qge.draw_rect(9, 9, 9, 9, 0x112233FF) end function g.on_draw() qge.draw_rect(9, 9, 9, 9, 0x445566FF) end return g"
+    CHECK(one_script(s, LAYERS("stamps = { no = { color = 0x010203EB } },")) && session_start(s, 1));
+    drawn(s, "");
+    const uint32_t under = place_in_picture(0xFF332211, 9), paper = place_in_picture(0xFFCDE3EC, 401), over = place_in_picture(0xFF665544, 9), tag = place_in_picture(0xFF030201, 132);
+    CHECK(under < paper && paper < over && over < tag && tag < desk_list.sorted_count);
+    CHECK(one_script(s, LAYERS("")));                              // without stamps nothing hangs at the cursor
+    drawn(s, "");
+    CHECK(place_in_picture(0xFF665544, 9) < desk_list.sorted_count && place_in_picture(0xFF030201, 132) == desk_list.sorted_count);
+    close_game(s);
+}
 
 static void open_font(void) {
     enum { FONT_CAP = 32 * 1024 * 1024 };
