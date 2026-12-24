@@ -35,7 +35,7 @@ static inline void robot_wait(Robot *r, float seconds) { robot_frames(r, (int)(s
 
 static inline PlatEvent *robot_event(Robot *r, uint8_t kind) {
     PlatEvent *e = &r->events[r->in.event_count++];
-    *e = (PlatEvent){.kind = kind, .x = r->in.mouse_x, .y = r->in.mouse_y};
+    *e = (PlatEvent){.kind = kind, .mods = r->in.mods, .x = r->in.mouse_x, .y = r->in.mouse_y};
     return e;
 }
 static inline void robot_key(Robot *r, uint16_t key, uint8_t mods) {
@@ -71,6 +71,13 @@ static inline void robot_button(Robot *r, uint8_t button, bool down, uint8_t cli
 static inline void robot_click_at(Robot *r, float x, float y, uint8_t button) {
     robot_move(r, x, y);
     robot_button(r, button, true, 1);
+    robot_button(r, button, false, 1);
+    robot_frame(r);
+}
+static inline void robot_drag(Robot *r, float x0, float y0, float x1, float y1, uint8_t button) {         // in five steps, as a hand does it
+    robot_move(r, x0, y0);
+    robot_button(r, button, true, 1);
+    for (int i = 1; i <= 5; i++) robot_move(r, x0 + (x1 - x0) * (float)i / 5, y0 + (y1 - y0) * (float)i / 5);
     robot_button(r, button, false, 1);
     robot_frame(r);
 }
