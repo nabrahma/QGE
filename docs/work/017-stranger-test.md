@@ -1,6 +1,6 @@
 # 017: A stranger makes a game (feature A02)
 
-**Owner:** the technical director runs it, `gameplay-programmer` is not used: whoever knows QGE proves nothing. **State:** ordered 2026-12-24. **Needs:** 009 with its repairs, 014. **Best after:** 016.
+**Owner:** the technical director runs it, `gameplay-programmer` is not used: whoever knows QGE proves nothing. **State:** round 1 passed 2026-12-24, repairs being made, round 2 after 013 and 016. **Needs:** 009 with its repairs, 014. **Best after:** 016.
 
 ## Goal
 We say that an agent gets from a wish to a small working game with nothing but the folder that `qge new` makes. This finds out whether that is true, and what stands in the way.
@@ -33,4 +33,33 @@ Every place where one of them guessed, went round in circles or worked around so
 ---
 
 ## Rounds
-Filled in by the technical director.
+
+### Round 1, 2026-12-24, engine at b7c5a6c
+
+| | Desk: "Hotel Meridian" | Room: "Five Lamps" |
+|---|---|---|
+| Time, tool uses, tokens | 6 minutes, 27, 104,000 | 14 minutes, 36, 145,000 |
+| Lua | 611 lines | 496 lines |
+| What it made | 19 guests, 10 of them liars, 3 nights with a rule each | 5 lamps, a door, a lantern that burns down, flares, things that come when you stand still |
+| `check` and `play` at the end | OK, 6 tests | OK, 7 tests |
+| Can be won and lost | yes, both tested | yes, both tested; its bots win 8 of 10 |
+| Failures of `qge` that were not a mistake in the game | 0 | 1 (the false warning about a colour) |
+| Same message three times in a row | never | never |
+| Looked outside its folder | no | no |
+
+**Seen by pictures:** both are the game that was wished for, and both say in the first second what to do. The hotel is clear and pleasant to read. In the cellar the lamps outside the picture are pointed at from its edge, light and dark are easy to tell apart, and red eyes say who is hunting. Weakest: the CONNECT tag at the mouse in the hotel, and lit ground that ends in a hard edge in the cellar.
+
+**Round 1 is passed.** It proves that the way from the wish to the game exists. It is the first of the two in a row that we ask for only after the repairs, for they change what the next agents read.
+
+| What stood in the way | Decision |
+|---|---|
+| Desk: the tag of the stamp cannot be changed, stamped papers keep only our words, a paper's place cannot be asked, `on_draw` covers the papers, `input.pressed` against `input:pressed()` | order 013 |
+| Desk and room: no text in the middle, no width of a text | order 016 |
+| `qge shot --sheet` ends where the bot ends | order 013 |
+| `draw_rect` says "use // or math.floor"; with a fraction `//` still gives a float, so the advice fails | better message: `math.floor(x)`, and `//` only between whole numbers |
+| `check` says "this colour cannot be seen" about a colour whose opacity is added in the same line | the check must be sure before it speaks |
+| `qge help play` does not say that a bot may keep its own locals, and which seed it plays with | two lines in the help |
+| A bot cannot say in its own words why it failed; an impossible `expect` was used instead | `fail "text"` in a bot |
+| `qge api Thing` leaves out 19 lines and says so only at the end; `qge api lamp` does not name the limit of 32 lights | say it in the first line; the limit belongs in the note of `lamp` |
+| `me:way_to` walks through other creatures, and the note speaks only of walls | say it in the note; no crowd logic now |
+| Two flat discs at the same height flicker | one line in the guide of a room: keep 5 mm between flat things |
