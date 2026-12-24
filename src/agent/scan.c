@@ -125,6 +125,17 @@ static void look_at_name(const Tokens *f, const Token *text, const char *list, c
     mistake("%s:%u: %s \"%.*s\". %s%s%sThere is %s", f->file, text->line, missing, shown, text->at, found ? "Did you mean \"" : "", found ? found : "", found ? "\"? " : "", used ? names : "none");
 }
 
+static bool is_own(const Tokens *f, const char *word) {     // local math = require "fix": then it is not the one that everybody has
+    for (uint32_t i = 0; i < f->count; i++) {
+        const Token *t = &f->t[i];
+        if (!is(t, word)) continue;
+        const Token *from = t - 1;
+        while (is(from, ",") && from[-1].kind == TOKEN_NAME) from -= 2;
+        if (is(from, "local") || (is(from, "function") && is(from - 1, "local"))) return true;
+    }
+    return false;
+}
+
 static void look_at_names(const Tokens *f, const Known *known) {
     static const struct { const char *name, *repair; } MATH[] = {
         {"random", "Use qge.random(n), which is saved and replayed with the game"}, {"randomseed", "Use qge.random(n). `--seed` chooses the numbers"},
@@ -141,15 +152,17 @@ static void look_at_names(const Tokens *f, const Known *known) {
         {"visible", "It disappears with me.hidden = true"}, {"opacity", "The last two digits of me.tint make it see-through"}, {"alpha", "The last two digits of me.tint make it see-through"},
     };
     char list[512];
+    const bool our_math = !is_own(f, "math"), our_input = !is_own(f, "input"), our_stamp = !is_own(f, "stamp"), our_qge = !is_own(f, "qge");
     for (uint32_t i = 0; i < f->count; i++) {
         const Token *t = &f->t[i], *name = t + 2;
         if (t->kind != TOKEN_NAME || is(t - 1, ".") || is(t - 1, ":") || (!is(t + 1, ".") && !is(t + 1, ":")) || name->kind != TOKEN_NAME) continue;
+        if (!our_qge && is(t, "qge")) continue;
         if (is(t, "qge") && !is_function(name)) unknown_function(f, name);
-        for (size_t k = 0; k < sizeof MATH / sizeof *MATH && is(t, "math"); k++)
+        for (size_t k = 0; k < sizeof MATH / sizeof *MATH && our_math && is(t, "math"); k++)
             if (is(name, MATH[k].name))
                 mistake("%s:%u: math.%s is not there. %s", f->file, t->line, MATH[k].name, *MATH[k].repair ? MATH[k].repair : "It gives other numbers on other PCs. Use whole numbers, or a table of your own");
-        bool input = is(t, "input");
-        if ((input || is(t, "stamp")) && !is(t + 3, "=") && api_field(input ? "Input" : "Stamp", name->at, name->bytes, list, sizeof list) == FIELD_UNKNOWN)
+        bool input = our_input && is(t, "input");
+        if ((input || (our_stamp && is(t, "stamp"))) && !is(t + 3, "=") && api_field(input ? "Input" : "Stamp", name->at, name->bytes, list, sizeof list) == FIELD_UNKNOWN)
             warning("%s:%u: %.*s has no field %.*s. It has %s", f->file, t->line, (int)t->bytes, t->at, (int)name->bytes, name->at, list);
 
         for (size_t k = 0; k < sizeof GUESSES / sizeof *GUESSES && is(t, "me") && is(t + 3, "="); k++)

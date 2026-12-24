@@ -3,7 +3,7 @@
 This folder is a game for QGE, an engine for two kinds of games seen from above: at a desk, like Papers, Please, and in a room, like Hades. This one is a desk game. You write Lua 5.5, the program `qge` runs it. No window is needed. This page is enough to begin.
 
 ## The program
-Its full path is in `.qge/program`. In bash: `"$(cat .qge/program)" check`. In PowerShell: `& (Get-Content .qge/program) check`. Keep the quotes, for the path can have spaces. Below it is called `qge`. If that file is missing, ask where QGE is.
+Its full path is in `.qge/program`. In bash: `"$(cat .qge/program)" check`. In PowerShell: `& (Get-Content .qge/program -Encoding utf8) check`. Keep the quotes, for the path can have spaces. Below it is called `qge`. If that file is missing, ask where QGE is.
 
 ## The loop
 1. Write a small part of the game. `qge api` lists every function, `qge api add_paper` shows one with an example.

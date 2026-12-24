@@ -17,7 +17,7 @@ Contract: this page and `qge help <command>`; the code around it: `src/agent/age
 | Last line | `OK ...` or `FAIL ...`, always, and nothing after it |
 | `ERROR file:line: what. The repair` | file and line when they are known. Makes the command fail |
 | `WARNING ...` | works, but is probably not meant so. Does not make it fail |
-| Length | 40 lines and 8 complaints, then `... 12 more, use --all` |
+| Length | 40 lines, 8 mistakes and 8 warnings, but never more than 48 together, then `... 12 more, use --all`. Warnings are counted apart and come last, just before the last line, so they hide no mistake |
 | Never | times, paths of this computer, addresses: the same command prints the same text again. Lines end with `\n`, also on Windows, also in a pipe |
 
 Change these texts only with a reason in the report: agents and `./check agent` read them.
@@ -38,8 +38,8 @@ Change these texts only with a reason in the report: agents and `./check agent` 
 |---|---|
 | `agent.c` | the command line, the one way to print, the nearest word |
 | `project.c` | `new`: copies a template, writes `.qge/program` and `project.qge` |
-| `check.c` | `check`: loads, reads every file, cooks `assets/`, plays 60 ticks, saves and loads a second game all the time and compares |
-| `scan.c` | reads Lua without running it: functions, kinds, scenes, papers and sounds that do not exist, `math` that differs between PCs, locals that change, functions of the game that nobody calls. What exists it is told by `check.c` |
+| `check.c` | `check`: loads, cooks `assets/`, counts what the engine has places for, reads every file, plays 60 ticks in which nobody does anything, saves and loads a second game all the time and compares. In scenes it finds what is said in vain: unknown blocks, fields that no script reads, a camera that follows nobody, models and images that are missing, also those that a kind gives |
+| `scan.c` | reads Lua without running it: functions, kinds, scenes, papers and sounds that do not exist, `math` that differs between PCs, locals that change, functions of the game that nobody calls, fields of `state` that are read and never set, colours whose last two digits are 00. What exists it is told by `check.c` |
 | `play.c` | `play`: the tests, what they expect, the recording |
 | `walk.c` | a game tick by tick in somebody's hands. `check`, `play`, `state` and `shot` are visitors that look after each tick |
 | `input.c` | the words of a script, and the hand that turns them into an `InputFrame` |
@@ -58,7 +58,14 @@ Next to the code: `api/examples.lua` has an example for every function (a test r
 - `move x z` and `aim x z` are places on the ground. A window sends a stick and a cursor instead, so `room_hand` turns them into those with the camera of that tick (`world_view`), and the game cannot tell the difference. A point outside of the picture is aimed at from the edge.
 - `press`, `down` and `up` take `attack special dash use first second menu`. `down` and `up` may be said again; pressing what is held is an error for `key` and `button`, because a script that does it has lost count.
 - A bot says the same words without the tick. It gets a copy of the state, and in a room the functions that only look. It is not asked during a drag, nor in the tick after a click or press, so it writes `tick >= 600` and never `tick == 600`.
-- `.play`, `.lua` and `.replay` can stand behind `--input` in `play`, `state` and `shot`.
+- `.play`, `.lua` and `.replay` can stand behind `--input` in `play`, `state` and `shot`. The file is looked for from here, then in the game, then in its `tests/`; `state` and `shot` say `played by <file>` in the first line, `play` in its last ones. A test that `play` finds by itself is `<game>/tests/<name>` and nothing else.
+- `\` in a path is `/`. The mark in front of UTF-8 is skipped. UTF-16 is an error that says how to repair it: PowerShell 5 writes it with `>`.
+
+## Recordings
+
+- `play` writes `.qge/replays/<whole name>.replay`: `start.play.replay` and `start.lua.replay` are two games.
+- After a run the game is played a second time and saved, reloaded and loaded all the time: every tick, also those of a recording with its seeds and saves. That doubles the time of a long run. When memory ends before (a million ticks, or 64 parts of a recording) the line says up to which tick it was tried.
+- `--out` takes only `.replay` for `play` and only `.png` for `shot`. It replaces a file only when it begins like a recording, or is a picture with the text `Software: qge shot` in it.
 
 ## Pictures
 
@@ -68,15 +75,18 @@ A room is always drawn whole, because the camera belongs to the whole picture, a
 
 ## Traps
 
+- **Lists are checked when a game is opened** (`everything_fits`): more scenes, models or images than the engine has places for are an ERROR. A new kind of file with a limit needs its line there.
+- **One cook at a time.** `qge check` holds `.qge/check.lock` until `clips.txt` is written, `qge cook` holds `<to>/cook.lock`, so the editor's cook waits too. The locks are the system's (`plat_lock`): they are gone with the program that held them, the empty files stay. Others wait 30 s and then say who it is. `check` cooks before it reads the scripts, because they name sounds. When the cook did not succeed, nobody knows which sounds there are, and `check` says nothing about their names.
 - **`check` cooks `assets/` and writes `clips.txt`** when a model has new animations; the other commands only read, or a recording would change under their hands. It is a part of the rules: whoever makes a second `Session` gives it `session_set_clips`, or it goes on differently.
 - **`expect drawn` knows what was written, not what can be seen.** A text under a paper or behind another one counts as drawn. That is what pictures are for.
 - `walk_close` tells `src/text` to forget its font before `app_close` gives the memory back. A second command in the same process would read freed memory otherwise.
 - `scan.c` and `input.c` are fuzz targets. They must not open files or start SDL: `check.c` hands them what they need.
-- The memory of a walk is 128 MB from `malloc`, not from `plat_allocate`, which touches every page and made short commands slow.
+- The memory of a walk is 192 MB from `malloc`, not from `plat_allocate`, which touches every page and made short commands slow.
 - Tests that need a folder use `begin(name)` and `clean()`. `plat_remove` sends folders to the recycle bin on Windows, 0.6 s each.
 - A new word for scripts: the table in `input.c`, `help.c`, a case in `agent_reads_what_a_player_does`. The guides of `empty` and `desk` keep to one line of difference, that of `room` says what they have in common in the same words; `./check agent` compares them and runs every command they name.
 
 ## Checks
 
 `./check agent` makes a project of `empty` and of `desk`, breaks it in 16 ways, plays, replays, draws, reads, tries the guide's commands and the shells. Then the bot of the template `room` has to win, and it plays and draws `tests/room`. It decodes the pictures with zlib and not with our code. Without a graphics card it leaves out the room's picture and says so.
+It also has one check for each fault of [the review](../work/009-review.md) (`FAULTS`); each fails with the program of before its repair.
 `./build/engine_tests --filter=agent` has the 23 small tests, `./check _fuzz` the two parsers.

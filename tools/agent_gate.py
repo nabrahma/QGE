@@ -6,6 +6,7 @@ import struct
 import subprocess
 import sys
 import time
+import wave
 import zlib
 from pathlib import Path
 
@@ -66,8 +67,8 @@ MISTAKES = [
     ("while true do end", "ERROR main.lua:{n}: script ran too long: is there an endless loop?\nFAIL it stopped in tick 1\n"),
     ("print(1)", "ERROR main.lua:{n}: variable 'print' not declared. Use qge.log(text)\nFAIL 1 mistake in {files}\n"),
 ]
-HIDDEN = """WARNING main.lua:{n}: `lost` is a local of the file (line 1) and changes during the game, so it is lost when the game is saved or a script is loaded again. Keep it in state
-ERROR the game is not the same after saving and loading: script state differs at tick 11 after 1 reloads: the script keeps data outside state, for example a counter in a file-level local
+HIDDEN = """ERROR the game is not the same after saving and loading: script state differs at tick 11 after 1 reloads: the script keeps data outside state, for example a counter in a file-level local
+WARNING main.lua:{n}: `lost` is a local of the file (line 1) and changes during the game, so it is lost when the game is saved or a script is loaded again. Keep it in state
 FAIL 1 mistake in {files}
 """
 
@@ -148,13 +149,13 @@ def colours(rows):
 def play_it(qge, name):
     """Plays, draws and reads a game that is right."""
     text = qge(f"play {name}")
-    played = re.fullmatch(rf"passed {name}/tests/start\.play: (\d+) ticks, (\d+) expectations, hash (\w+), replay {name}/\.qge/replays/start\.replay\nOK 1 test\n", text)
+    played = re.fullmatch(rf"passed {name}/tests/start\.play: (\d+) ticks, (\d+) expectations, hash (\w+), replay {name}/\.qge/replays/start\.play\.replay\nOK 1 test\n", text)
     expect(played and int(played[2]) >= 3, text)
     ticks, hash_ = int(played[1]), played[3]
     same(qge(f"play {name}"), text, "played twice")
-    again = qge(f"play {name} --input .qge/replays/start.replay")
+    again = qge(f"play {name} --input .qge/replays/start.play.replay")
     expect(f"{ticks} ticks, 0 expectations, hash {hash_}\n" in again, "the recording ends in another way: " + again)
-    replayed = subprocess.run([qge.program, "replay", name, f"{name}/.qge/replays/start.replay"], cwd=qge.folder, capture_output=True, timeout=TIMEOUT_S)
+    replayed = subprocess.run([qge.program, "replay", name, f"{name}/.qge/replays/start.play.replay"], cwd=qge.folder, capture_output=True, timeout=TIMEOUT_S)
     expect(replayed.returncode == 0, "the program for people does not replay it: " + replayed.stdout.decode(errors="replace"))
     other = qge(f"play {name} --ticks {ticks} --seed 2")
     expect(f"{ticks} ticks" in other, other)
@@ -203,7 +204,7 @@ def try_shells(qge, name, guide):
     """The two ways to call it that the guide shows, each in its shell and through a pipe."""
     folder = qge.folder / name
     ways = []
-    bash, powershell = '"$(cat .qge/program)" check', "& (Get-Content .qge/program) check"
+    bash, powershell = '"$(cat .qge/program)" check', "& (Get-Content .qge/program -Encoding utf8) check"
     expect(f"`{bash}`" in guide and f"`{powershell}`" in guide, "the guide shows other lines")
     git_bash = Path(os.environ.get("ProgramFiles", "")) / "Git/bin/bash.exe"
     if os.name != "nt" or git_bash.exists():
@@ -236,7 +237,7 @@ def play_fight(qge):
     expect(played.keys() == {"start.play", "dash.play", "idle.play", "win.lua"} and text.endswith("OK 4 tests\n"), text)
     hash_ = re.search(r"win\.lua: .*, hash (\w+)", text)[1]
     same(qge(f"play {name}"), text, "the fight played twice")
-    again = qge(f"play {name} --input .qge/replays/win.replay")
+    again = qge(f"play {name} --input .qge/replays/win.lua.replay")
     expect(f"{played['win.lua']}, 0 expectations, hash {hash_}\n" in again, "the recorded fight ends in another way: " + again)
     end = qge(f"state {name} --input tests/win.lua --path state")
     expect("state.over = true\n" in end and "state.falls = 0\n" in end, "the bot does not win: " + end)
@@ -420,6 +421,11 @@ def fault_3(qge):
     for i in range(257):
         (cooked / f"m{i}.blob").write_bytes(b"")
     expect("ERROR assets/models has 257 files, " in qge("play rooms --ticks 2", 1), "too many models")
+    folder = small_game(qge, "crowd")
+    (folder / "assets/images").mkdir(parents=True)
+    for i in range(161):
+        (folder / f"assets/images/i{i}.png").write_bytes(png(4, 4, (i, 2, 3)))
+    expect(qge("check crowd", 1).startswith("ERROR assets/images has 161 files, "), "the first check says nothing about too many images")
 
 
 def fault_4(qge):
@@ -514,6 +520,61 @@ def fault_8(qge):
     same(qge("check reads"), near.replace(":7:", ":8:") + "OK 1 .lua file, 0 tests written, 60 ticks without input\n", "a function could have set the other one")
 
 
+def fault_9(qge):
+    """A script and a bot of the same name have a recording each."""
+    folder = small_game(qge, "names", tests_start_play="5 end\n", tests_start_lua='return function(state, tick) if tick > 8 then return "end" end end\n')
+    text = qge("play names")
+    expect(", replay names/.qge/replays/start.play.replay\n" in text and ", replay names/.qge/replays/start.lua.replay\n" in text, text)
+    for ending, ticks in ("play", 5), ("lua", 9):
+        expect(f"{ticks} ticks, 0 expectations, hash " in qge(f"play names --input .qge/replays/start.{ending}.replay"), "the recording of another one")
+    expect(len(list(folder.rglob("*.replay"))) == 2, "more recordings than games")
+
+
+def fault_10(qge):
+    """No warning hides an error, and errors come first."""
+    folder = small_game(qge, "loud", main_lua="".join(f"local C{i} <const> = 0xFFCC00\n" for i in range(12))
+                        + SMALL.replace("on_draw(state)", "on_draw(state) " + " ".join(f"qge.draw_rect(1, 1, 5, 5, C{i})" for i in range(12)) + ' if state.ticks > 100 then qge.play "bing" end'))
+    lines = qge("check loud", 1).splitlines()
+    expect(lines[0].startswith('ERROR main.lua:22: there is no sound "bing"') and all(line.startswith("WARNING main.lua:") for line in lines[1:9]) and lines[9:] == ["... 4 more, use --all", "FAIL 1 mistake in 1 .lua file and 0 tests"], "\n".join(lines))
+    lines = qge("check loud --all", 1).splitlines()
+    expect(len(lines) == 14 and lines[0].startswith("ERROR ") and lines[12].startswith("WARNING "), "\n".join(lines))
+    (folder / "main.lua").write_text((folder / "main.lua").read_text().replace("return game", 'function game.more() ' + "qge.nothing() " * 9 + " end\nreturn game"))
+    text = qge("check loud", 1)
+    expect(text.count("\nWARNING ") == 8 and len(re.findall("^ERROR ", text, re.M)) == 8 and "\n... 6 more, use --all\nFAIL 10 mistakes " in text, text)
+
+
+def fault_11(qge):
+    """What a person on Windows writes is right."""
+    folder = small_game(qge, "windows", tests_start_play="5 end\n", tests_b_lua='return function(state, tick) return "end" end\n', fix_lua="return { random = function(n) return n end }\n")
+    for words in ("--input tests\\start.play", "--bot tests\\b.lua", "--bot windows\\tests\\b.lua", "--input .\\windows\\tests\\start.play --out windows\\kept\\a.replay"):
+        qge(f"play windows {words}")
+    expect((folder / "kept/a.replay").exists(), "--out went elsewhere")
+    qge(".\\windows\\".join(["check ", ""]))
+    for file, text in (("tests/start.play", "5 expect state.ticks == 5\n"), ("tests/b.lua", (folder / "tests/b.lua").read_text()), ("main.lua", SMALL)):
+        (folder / file).write_bytes(b"\xef\xbb\xbf" + text.replace("\n", "\r\n").encode())      # Set-Content -Encoding utf8
+    expect(", 1 expectation, " in qge("play windows"), "a mark in front of a file is no part of it")
+    for file, text in (("tests/start.play", "5 end\n"), ("main.lua", SMALL), ("scenes/a.scene", "qge scene 1\n")):
+        whole = (folder / file).read_bytes() if (folder / file).exists() else None
+        (folder / file).parent.mkdir(exist_ok=True)
+        (folder / file).write_bytes(b"\xff\xfe" + text.encode("utf-16-le"))               # what > and Out-File write
+        shown = f"windows/{file}" if file.startswith("tests") else file
+        text = qge("check windows", 1)
+        expect(f"ERROR {shown}:1: this file is UTF-16, and QGE reads UTF-8. In PowerShell: (Get-Content \"{shown}\") | Set-Content \"{shown}\" -Encoding utf8\n" in text and text.count("ERROR") == 1, text)
+        (folder / file).write_bytes(whole) if whole else (folder / file).unlink()
+    (folder / "main.lua").write_text(SMALL.replace("local game = {}", 'local game = {}\nlocal math = require "fix"').replace("  if input.pressed", "  state.luck = math.random(5)\n  if input.pressed"))
+    qge("check windows")
+    if os.name == "nt":                                      # a program whose folder has letters that PowerShell 5 reads in another way unless one says how
+        import _winapi
+        strange = qge.folder / "Gr\u00f6\u00dfe \u00fc"
+        _winapi.CreateJunction(str(Path(qge.program).parent), str(strange))
+        try:
+            small = Shell(str(strange / Path(qge.program).name), qge.folder)
+            small("new umlaut")
+            try_shells(small, "umlaut", (qge.folder / "umlaut/AGENTS.md").read_text(encoding="utf-8"))
+        finally:
+            os.rmdir(strange)                                # the link, not what it leads to
+
+
 def fault_12(qge):
     """Six at once make the assets of one game ready one after the other. Who is killed holds nobody up."""
     folder = small_game(qge, "together")
@@ -528,6 +589,17 @@ def fault_12(qge):
     texts = [one.communicate(timeout=TIMEOUT_S)[0].decode() for one in everybody]
     for text in texts:
         same(text, "OK 1 .lua file, 0 tests written, 60 ticks without input\n", "six at once: " + str(texts))
+    folder = small_game(qge, "loud", main_lua=SMALL.replace("state.clicks = state.clicks + 1", 'qge.play("bing")'))
+    (folder / "assets/sounds").mkdir(parents=True)
+    (folder / "assets/sounds/bing.wav").write_bytes(b"RIFF nonsense")
+    for _ in range(2):                                       # a check that ends early gives the lock back, and says nothing false about the sound
+        started = time.monotonic()
+        same(qge("check loud", 1), "ERROR assets/sounds/bing.wav: is not a WAV file\nFAIL 1 mistake in 1 .lua file and 0 tests\n", "a sound that cannot be used")
+        expect(time.monotonic() - started < 25, "the lock was not given back")
+    with wave.open(str(folder / "assets/sounds/bing.wav"), "wb") as sound:
+        sound.setparams((1, 2, 48000, 0, "NONE", ""))
+        sound.writeframes(bytes(9600))
+    same(qge("check loud"), "OK 1 .lua file, 0 tests written, 60 ticks without input\n", "a sound that is new")
 
 
 def fault_13(qge):
@@ -536,7 +608,7 @@ def fault_13(qge):
     same(qge("check touchy"), "OK 1 .lua file, 1 test written, 60 ticks without input\n", "check plays a test")
 
 
-FAULTS = [fault_1, fault_2, fault_3, fault_4, fault_5, fault_6, fault_7, fault_8, fault_12, fault_13, fault_14]
+FAULTS = [fault_1, fault_2, fault_3, fault_4, fault_5, fault_6, fault_7, fault_8, fault_9, fault_10, fault_11, fault_12, fault_13, fault_14]
 
 
 def check(program, folder, sample_room):

@@ -26,16 +26,16 @@ static void check_files(Walk *w) {
 }
 
 // Pictures, models and sounds go through the cook tool in a process of its own, as the editor does it. One check at a time: each of
-// them writes the same files. The lock is kept until clips.txt is written, too.
-static void check_assets(Walk *w, void **lock) {
+// them writes the same files. The lock is kept until clips.txt is written, too. False: not everything is ready, and it is said why.
+static bool check_assets(Walk *w, void **lock) {
     Path from = path_join(w->o->folder, "/assets", ""), to = path_join(w->o->folder, "/.qge/cooked", "");
-    if (!plat_is_folder(from.text)) return;
+    if (!plat_is_folder(from.text)) return true;
     const char *const words[] = {plat_exe_path(), "cook", from.text, to.text, NULL};
     int code = 1;
     char holder[128] = "";
     if (plat_make_folder(to.text)) *lock = plat_lock(path_join(w->o->folder, "/.qge/check.lock", "").text, "qge check", 30000, holder, sizeof holder);
-    if (!*lock && holder[0]) { mistake("for 30 seconds somebody else has been checking this game: %s. Wait for it or stop it, then try again", holder); return; }
-    if (!plat_run(words)) { mistake("the assets were not looked at: %s", plat_error()); return; }
+    if (!*lock && holder[0]) { mistake("for 30 seconds somebody else has been checking this game: %s. Wait for it or stop it, then try again", holder); return false; }
+    if (!plat_run(words)) { mistake("the assets were not looked at: %s", plat_error()); return false; }
     while (plat_run_poll(&code, w->scratch, SCRATCH_BYTES) == RUN_BUSY) plat_sleep_ns(2000000);
     uint32_t before = mistakes();
     for (char *at = w->scratch, *end; *at; at = end) {
@@ -45,6 +45,7 @@ static void check_assets(Walk *w, void **lock) {
         else if (strncmp(at, "WARNING ", 8) == 0) warning("assets/%s", at + 8);
     }
     if (code != 0 && mistakes() == before) mistake("the assets cannot be used, and nobody says why");
+    return code == 0;
 }
 
 // ---- scenes ----
@@ -218,6 +219,7 @@ static uint32_t check_scenes(Walk *w, const char *kinds) {
         SceneError error;
         const int64_t bytes = plat_read_file(path_join(w->o->folder, "/scenes/", name).text, text, SESSION_SCENE_BYTES);
         if (bytes < 0) { mistake("scenes/%s: %s", name, plat_error()); continue; }
+        if (is_wide(path_join("scenes/", name, "").text, text, (size_t)bytes)) continue;
         world_init(room);
         if (!scene_read(room, work, text, (size_t)bytes, &error)) { mistake("scenes/%s:%u: %s", name, error.line, error.message); continue; }
         Said before = {0};
@@ -274,11 +276,12 @@ int check_command(const Options *o) {
     if (!w->loaded) check_files(w);
     if (!w->loaded && mistakes() == 0) say_game_error(app_error());
     void *lock = NULL;
-    check_assets(w, &lock);                                // first: it cooks, and then there are the sounds that the scripts ask for
+    const bool cooked = check_assets(w, &lock);            // first: it cooks, and then there are the sounds that the scripts ask for
+    walk_fits(o);                                          // counts what was cooked, too
     static NameList docs, kinds, scenes;
     static char sounds[1 + SOUND_NAMES_BYTES] = "\n";
     docs = kinds = scenes = (NameList){.text = "\n"};
-    sounds_names(o->folder, sounds + 1, plat_log);
+    if (cooked) sounds_names(o->folder, sounds + 1, plat_log);
     session_set_sounds(a->session, sounds + 1);
     for (uint32_t i = 0; i < session_docs(a->session)->doc_count; i++) name_add(&docs, session_docs(a->session)->docs[i].name);
     for (uint32_t i = 0; session_kind_name(a->session, i); i++) name_add(&kinds, session_kind_name(a->session, i));
@@ -287,7 +290,7 @@ int check_command(const Options *o) {
         snprintf(name, sizeof name, "%.*s", (int)strcspn(a->scenes[i], "."), a->scenes[i]);
         name_add(&scenes, name);
     }
-    const Known known = {.docs = w->loaded ? docs.text : NULL, .kinds = w->loaded && session_has_room(a->session) ? kinds.text : NULL, .scenes = scenes.text, .sounds = sounds};
+    const Known known = {.docs = w->loaded ? docs.text : NULL, .kinds = w->loaded && session_has_room(a->session) ? kinds.text : NULL, .scenes = scenes.text, .sounds = cooked ? sounds : NULL};
     if (!api_load()) mistake("the help is missing from the program");
     else if (!scan_files(a->scripts, a->script_count, &known, SCAN_ALL, &w->arena)) mistake("not enough memory");
     const uint32_t scene_count = check_scenes(w, known.kinds);
