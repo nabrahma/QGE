@@ -480,8 +480,9 @@ TEST(sim_input_knows_whose_hand_it_is) {
 
 // Frames and ticks in any order: every press is seen as one press, a stick is never pushed for nothing, and all is up at the end.
 TEST(sim_input_loses_no_press) {
-    enum { ROUNDS = 3000, CONTROLS = 9 };
-    static const uint16_t KEYS[CONTROLS - 2] = {KEY_CONNECT, KEY_REFUSE, KEY_LENS, KEY_USE, KEY_MENU, KEY_ATTACK, KEY_SPECIAL};
+    enum { ROUNDS = 3000, CONTROLS = 11 };
+    static const uint16_t KEYS[CONTROLS - 2] = {KEY_CONNECT, KEY_REFUSE, KEY_LENS, KEY_USE, KEY_MENU, KEY_ATTACK, KEY_SPECIAL, KEY_THIRD, KEY_THIRD << 6};
+    CHECK(key_of_digit(1) == KEY_CONNECT && key_of_digit(2) == KEY_REFUSE && key_of_digit(3) == KEY_THIRD && key_of_digit(9) == KEY_THIRD << 6);
     Pcg32 r;
     pcg32_seed(&r, 5, 9);
     InputQueue q = {0};

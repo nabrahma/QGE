@@ -11,6 +11,8 @@ enum { BUTTON_LEFT = 1, BUTTON_RIGHT = 2 };                       // InputFrame.
 // tools and the lens on a desk, and first, second and dash in a room. The mouse buttons are in `buttons` and not here too.
 enum { KEY_CONNECT = 1, KEY_REFUSE = 2, KEY_LENS = 4, KEY_USE = 8, KEY_MENU = 16, KEY_ATTACK = 32, KEY_SPECIAL = 64, KEY_PAD = 128 };
                                                                   // attack and special: of the gamepad. KEY_PAD: the player holds one now
+enum { KEY_THIRD = 256 };                                         // and the ones above it are the digits 4 to 9
+static inline uint16_t key_of_digit(int digit) { return (uint16_t)(digit < 3 ? 1 << (digit - 1) : KEY_THIRD << (digit - 3)); }   // 1 to 9
 typedef struct {
     uint32_t tick;
     int16_t  cursor_x, cursor_y;      // in 1/16 canvas units, never window pixels

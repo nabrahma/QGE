@@ -185,9 +185,9 @@ static void push_frame(const InputFrame *before, const InputFrame *now) {
     if (changed & BUTTON_LEFT) push_button(SDL_BUTTON_LEFT, now->buttons & BUTTON_LEFT, x, y);
     if (changed & BUTTON_RIGHT) push_button(SDL_BUTTON_RIGHT, now->buttons & BUTTON_RIGHT, x, y);
     push_button(SDL_BUTTON_MIDDLE, true, x, y);                 // means nothing
-    const SDL_Scancode codes[] = {SDL_SCANCODE_1, SDL_SCANCODE_2, SDL_SCANCODE_SPACE};
-    const uint16_t keys[] = {KEY_CONNECT, KEY_REFUSE, KEY_LENS};
-    for (int i = 0; i < 3; i++)
+    const SDL_Scancode codes[] = {SDL_SCANCODE_1, SDL_SCANCODE_2, SDL_SCANCODE_SPACE, SDL_SCANCODE_3, SDL_SCANCODE_9};
+    const uint16_t keys[] = {KEY_CONNECT, KEY_REFUSE, KEY_LENS, key_of_digit(3), key_of_digit(9)};
+    for (int i = 0; i < 5; i++)
         if ((before->keys ^ now->keys) & keys[i]) push_key(codes[i], now->keys & keys[i], false);
     int wheel = input_wheel(now);
     for (; wheel > 0; wheel--) push_wheel(1);
