@@ -61,7 +61,7 @@ Scenes open as rooms in tabs, beside code and with the same drafts, questions, v
 
 In a new project made from "Room game".
 
-1. **A room from nothing.** The menu "New scene", then Shift+A: Floor, four times Wall, hero, three times imp. Call the hero "Hero" with F2, see "Open" below. Drag them, W, E and R for the three tools. Does it land where the eye expects it with the steps of 0.25 m, and is Ctrl (no steps) found?
+1. **A room from nothing.** The menu "New scene", then Shift+A: Floor, four times Wall, hero, three times imp. Drag them, W, E and R for the three tools. Does it land where the eye expects it with the steps of 0.25 m, and is Ctrl (no steps) found?
 2. **Drag `imp.lua` from Files into the room,** and a model (`.glb`) that you have put into `assets/`. Let one go, and take one back with Esc.
 3. **One slow, big imp.** Click an imp, type 1 at `speed` under "Own fields", where the kind says 3, and make it larger with R. Then Alt+Backspace in the field of `speed`: 3 again. Does bright and dim say clearly enough what was given and what comes from the kind?
 4. **F5 in the open room without saving.** Walk, pause, click an imp in the Game picture and read its values in State. Back on the Scene screen move a wall: the running game does not notice, "Playing" becomes "Play" again, and the next F5 begins in the new room.
@@ -82,6 +82,9 @@ Only additions: `session_start_in`, `room_box`, `room_art_name` (`desk.h`), `scr
 ### Wrong, found by the gate, repaired
 
 - **What one saw was not always what the text said.** When a change ended with the same text as before, the room was not read again. So Alt+Backspace on a value that only the kind gives showed the hero at scale 1 instead of 0.8 until the next change. The file was right all the time. A monkey found it (seed 3, step 18,610); a second run of the same seed passed, because files and the cook run on the real clock. With the old fault put back it failed again (seed 3, step 11,187; seeds 7, 8 and 9 passed): one byte differed, where a body stood when the step began, so something had been dragged away and home. Now every way out of a change reads the room again. `scene_there_and_back` tries it with each property, and the monkey prints what differs.
+- **The story of this order's goal ended in an error.** In a new project from "Room game" a hero added by hand had no name, the scripts look for `qge.find("Hero")`, and F5 stopped at `main.lua:43: attempt to index a nil value (local 'hero')`. `templates/room/hero.lua` says `name = "Hero"` now, agreed with the technical director. The four tests of the template pass with the same hashes as before.
+- **A second hero was silently the wrong one.** All were called "Hero", and scripts found the first. Now the second is "Hero 2" in the file, and the last line says "Called Hero 2, because there is a Hero already. Scripts that look for Hero find the first one". That holds for the menu, a file from Files, Ctrl+D, Ctrl+V and a changed `kind`. In the game both walk, for both read the same keys; imps, camera and the bar of health know only the first. Whoever types "Hero" twice with F2 keeps it and is told.
+- **A pasted thing of a kind stood exactly inside the old one,** where nobody sees it. It stands beside it now.
 - **A scene with a mistake said "No problems"** until somebody typed in it. It is checked when it opens now.
 - **The two bars over the picture lay on each other** at 1280 x 720 with 150 %.
 - **"More" in the inspector showed no names** when they were too long together.
@@ -108,20 +111,17 @@ On Windows, on this PC.
 | `./check.cmd ready` on f7e89bb (fast, `_sanitizers`, `_fuzz`, `_gcc`, rules, agent, slice, cook_twice, text, `_images`, cook, script, portable) | 0 | `check ready: PASS in 393.2 s`, `_images` at the first go. After it came `scene_the_first_room_of_a_beginner` and documents, with `./check.cmd fast` again |
 | `engine_tests --filter=scene_a_whole_room_by_hand` | 0 | a room of 40 things with every tool in 71 steps, a file of 3,094 bytes, saved, opened again, all the way back and forth byte for byte |
 | `engine_tests --filter=scene_monkey --scene_monkey=20000 --scene_seed=1` to `6` | 0, six times | 11,234 changes undone and done again, each time with the world of before; 1,195 changes by somebody else |
-| `engine_tests --filter=scene_the_first_room` | 0 | a new project from "Room game": a floor, four walls, three imps, a hero with a name, the light, F5 without saving, and he walks until the wall stops him |
+| `engine_tests --filter=scene_the_first_room` | 0 | a new project from "Room game": a floor, four walls, three imps, a hero, the light, F5 without saving, and he walks until the wall stops him |
+| `engine_tests --filter=scene_a_second_hero` | 0 | the five ways a second hero can come |
 | `engine_tests --filter=scene_every_value` | 0 | each property of both tables changed with mouse and keys, and read in the file |
 | `engine_tests --filter=scene_a_new_model` | 0 | a real `.glb` goes into `assets/`, the editor cooks it, it is dragged out of Files, stands there as large as the figure is, and is in the game after F5 |
 | `engine_tests --filter=scene_undo_goes_far` | 0 | 600 small steps are all kept; of steps that each change both ends of a file of 81,258 bytes, 210 stay (32 MB) |
 | `engine_bench --filter=editor_bench_scene` | 0, twice, with the PC a quarter busy | the numbers above. In two other runs, beside the builds of others, it was over its limits: with the processor at 78 and 100 % the longest frames are two to four times as long |
 | `editor_shots <folder> 4` | 0 | `84 pictures` |
 
-**Faults planted, and found by a test:** a scene that is not checked when it opens (6 checks fail), bars that keep their words in the smallest window (`scene_opens_as_a_room`), a room that is not read again when its text is the same (`scene_there_and_back`, 235 checks).
+**Faults planted, and found by a test:** a scene that is not checked when it opens (6 checks fail), bars that keep their words in the smallest window (`scene_opens_as_a_room`), a room that is not read again when its text is the same (`scene_there_and_back`, 235 checks), new things that are named before their kind is known (`scene_a_second_hero_gets_his_own_name`, 5 checks).
 
 **Looked at:** 84 pictures are drawn, 21 states in four sizes: 1280 x 720, 1920 x 1080, 2560 x 1440 and 1280 x 720 at 150 %. About 30 of them were looked at one by one, each state that the gate names in at least one size. The real window was opened once on a copy of `tests/room`: six files made themselves ready, F1, Enter into the first value, Ctrl+P, a click that chose the floor, and it closed cleanly.
-
-### Open, and it is the first thing a beginner meets
-
-In a new project from "Room game" the story of this order's goal ends after F5 with `main.lua:43: attempt to index a nil value (local 'hero')`. The scripts look for `qge.find("Hero")`, and a hero added by hand has no name. `name = "Hero"` in the table of `templates/room/hero.lua` repairs it: tried in a copy, the room plays, and the four tests of the template pass with the same hashes. `templates/` is not a module of this order, so the line waits for a yes. Until then F2 and "Hero" does it, and `scene_the_first_room_of_a_beginner` does so too.
 
 ### Not tested
 
@@ -134,6 +134,6 @@ In a new project from "Room game" the story of this order's goal ends after F5 w
 
 - An added wall is called "box 5" in the tree. "wall" would be better.
 - In the smallest window (1280 x 720 at 150 %) tabs are cut down to "at...", the colours of the room read "0...", and the handles are large for the picture.
-- "Undone: ..." stays in the bar at the bottom until something else is said, also in another tab.
+- Two things with one name in a scene that was written by hand: neither the editor nor the game says a word. The game could, once in the log when a room begins.
 - A thing that uses every part would open eight groups, the order says at most seven.
 - `docs/work/009-review.md` calls the lock of the cook `<output folder>.lock`, `agent.md` and `import.md` say `<to>/cook.lock`.
