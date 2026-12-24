@@ -229,7 +229,9 @@ def build(folder, compiler, *options, target="all"):
     stamp = folder / "check-settings.json"
     if not stamp.is_file() or stamp.read_text(encoding="utf-8") != settings:
         if (folder / "CMakeCache.txt").is_file():  # made by another compiler, or by WSL in the same folder
-            shutil.rmtree(folder)
+            for path in folder.iterdir():
+                if path.name != "ready":            # the logs of the command that may be calling
+                    shutil.rmtree(path) if path.is_dir() else path.unlink()
             Path(tempfile.gettempdir()).mkdir(parents=True, exist_ok=True)  # it was in there
         run([cmake, "-S", ROOT, "-B", folder, "-G", "Ninja", f"-DCMAKE_MAKE_PROGRAM={ninja}",
              f"-DCMAKE_C_COMPILER={compiler}", *options], "cmake configure failed")
@@ -895,8 +897,10 @@ def try_copy(command, planted=None, text="", then=None):
 def selftest():
     """Plants known faults in temporary copies and proves that each one is caught."""
     lint_cases()
+    for name in DEPENDENCIES:
+        dependency(name)  # or the copies would all download it at once, into one folder
     for sanitize in (False, True):
-        sdl(sanitize)  # or the copies would all build it at once, in one folder
+        sdl(sanitize)     # and build it there
     with ThreadPoolExecutor(max_workers=3) as pool:
         # Without the faults the copy must pass. Otherwise "it failed" would prove nothing.
         clean = {command: pool.submit(try_copy, command, then=then) for command, then in (("fast", try_moves), ("_sanitizers", None))}
@@ -1011,7 +1015,8 @@ def ready():
 
     failed = one("fast")                                 # alone: it builds what the others use, and its time is measured
     if not failed:
-        rows = (("_sanitizers", "_fuzz"), ("rules", "agent", "slice", "portable"), ("_gcc",))        # side by side; within a row they share files or the processor
+        # Side by side; within a row they share files or the processor. What GitHub runs and this leaves out can only be tried there: the other compilers.
+        rows = (("_sanitizers", "_fuzz"), ("rules", "agent", "slice", "portable"), ("_gcc", "cook_twice", "text"), ("_images", "script", "cook"))
         with ThreadPoolExecutor(len(rows)) as pool:
             failed = [name for row in pool.map(lambda row: [name for step in row for name in one(step)], rows) for name in row]
     if failed:
@@ -1023,7 +1028,7 @@ COMMANDS = {
     "cook": cook, "cook_twice": cook_twice, "portable": portable, "bless": bless, "bench": bench, "slice": slice,
     "agent": agent, "ready": ready,
 }
-STEPS = {"_gcc": gcc, "_sanitizers": sanitizers, "_images": lambda: (fast(), image_tests()), "_fuzz": gcc_fuzz if WINDOWS else lambda: (sanitizers(), fuzz_parsers())}  # single steps
+STEPS = {"_gcc": gcc, "_sanitizers": sanitizers, "_images": lambda: (build(BUILD, need(CLANG_NAMES, 18)), image_tests()), "_fuzz": gcc_fuzz if WINDOWS else lambda: (sanitizers(), fuzz_parsers())}  # single steps
 
 
 def main():
