@@ -27,8 +27,17 @@ feel.hits = {
     stop = 7, shake = 0.2, stun = 40, heavy = true },
 }
 
+-- The embers that he throws: three, and one comes back whenever so many hits of the staff met somebody.
+feel.ember = {
+  most = 3, back = 3,
+  windup = 4, recover = 9, speed = 17,                     -- ticks, ticks, metres per second
+  help = 14, help_reach = 12,                              -- a throw turns towards a foe, too, but less
+  damage = 2, push = 0.6, stop = 4, shake = 0.07, stun = 30,
+}
+
 feel.husk = {
   life = 4,                                                -- one whole row of hits
+  tall = 1.7, light = 1, pieces = 8,                       -- how deep it rises from, how far a hit pushes it, what is left of it
   speed = 4.2, stroll = 2,                                 -- metres per second: when it is its turn, and while it waits for it
   ring = 3.8,                                              -- those who wait walk around him at this distance
   near = 1.75,                                             -- from here it strikes
@@ -37,10 +46,31 @@ feel.husk = {
   sure = 16,                                               -- in the last ones a light hit cannot stop it any more
   active = 3, reach = 2.3, wide = 95, lunge = 0.7,         -- the blow: exactly the light on the ground
   rest = 42,                                               -- ticks after the blow. Now is the time to hit it
+  apart = 75, around = 90,                                 -- two who strike come so many degrees apart, but look for a side only so long
   think = 20,                                              -- ticks until it asks for its turn again
   patience = 150,                                          -- ticks that it keeps its turn without coming near
-  fall_stop = 6, last_stop = 14,                           -- time stands still when one falls, and when the last one falls
+  fall_stop = 6,                                           -- time stands still when it falls
 }
+
+feel.spitter = {
+  life = 3, tall = 1.8, light = 1.2, pieces = 9, arrive = 45, fall_stop = 6,
+  speed = 3, stroll = 1.6,
+  too_near = 4.5, sight = 9.5,                             -- it walks away from him when he is nearer, and shoots from here
+  announce = 30, aim = 20, rest = 50, think = 45,          -- ticks. After a shot it rests, then it thinks
+  shots = 3, fan = 20, shot_speed = 8,                     -- embers, degrees between two, metres per second
+  shown = 4.5,                                             -- how long the lines are that say where they will fly
+}
+
+feel.warden = {
+  life = 14, tall = 2.9, light = 0, pieces = 18, arrive = 70, fall_stop = 12,
+  speed = 2, near = 2.3, flash = 2,                        -- it is so large that a long flash would blind
+  announce = 60, active = 3, reach = 3.5,                  -- a whole second with the shield up, then everything around it
+  rest = 80, think = 25,                                   -- now one can hit it
+}
+
+-- The big lamp: ticks from the last fall until a spark flies, how long it flies, how long the room needs to become warm, how far
+-- the light reaches, and when the words come.
+feel.lamp = { wait = 50, fly = 46, warm = 110, range = 17, told = 260 }
 
 -- How many may strike at once, and how many ticks lie between the beginnings of two blows.
 feel.turns = { near = 2, far = 1, gap = 20 }
@@ -52,6 +82,7 @@ feel.camera = {
   lean = 0.14, lean_most = 1.5,                            -- it looks this much towards the aim, and never farther
   kick = 8, kick_fades = 0.75,                             -- a hit pushes the picture along: how strongly, what is left each tick
   close = 13, close_ticks = 70,                          -- how near it comes when the last one falls, and for how long
+  last_stop = 14,                                          -- ticks that time stands still then
   last_slow = 44,                                          -- ticks of slow time after that
 }
 

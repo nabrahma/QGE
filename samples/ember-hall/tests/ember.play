@@ -1,0 +1,14 @@
+# Three embers. They are thrown one after the other, and without one nothing happens.
+5 aim 6 3
+5 press special
+5 expect room.Keeper.doing == "throw"
+9 expect count room.ember == 1
+9 expect room.Keeper.embers == 2
+20 press special
+36 press special
+50 expect room.Keeper.embers == 0
+60 press special
+60 expect room.Keeper.doing == "walk"
+64 press attack
+66 press special                               # nothing to throw, and the hit goes on
+70 expect room.Keeper.doing == "hit"

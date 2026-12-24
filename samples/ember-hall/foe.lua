@@ -1,0 +1,109 @@
+-- What all foes have in common: they rise from the ash, they are hurt, and they fall apart. What makes each of them another
+-- question stands in its own file.
+local feel = require "feel"
+local moment = require "moment"
+local look = require "look"
+local sound = require "sound"
+local turns = require "turns"
+local waves = require "waves"
+
+local foe = {}
+
+-- What the table of every foe begins with. `more` is what is different.
+function foe.kind(more)
+  local kind = {
+    solid = true, team = 2, drag = 15,
+    doing = "arrive", time = 0,                            -- what it does, and for how many ticks
+    turn_of = "",                                          -- whether it may strike, see turns.lua
+    swing = 0,                                             -- the last hit of the keeper that hurt it
+    stun = 0,                                              -- ticks that the last hit stops it
+    side = 1, steps = 0,
+  }
+  for name, value in pairs(more) do kind[name] = value end
+  return kind
+end
+
+function foe.begin(me, doing) me.doing, me.time = doing, 0 end
+
+function foe.come(me, my)
+  me.hp, me.signs = my.life, {}
+  me.side = qge.random(2) * 2 - 3
+  me.steps = qge.random(60)                                -- they do not limp in step
+  me.y = -my.tall
+  sound("foe_rises", me)
+end
+
+-- Rises out of the floor. Says how much of it is there, from 0 to 1.
+function foe.rise(me, keeper, my)
+  local up = look.out(me.time / my.arrive)
+  me.y = look.mix(-my.tall, 0, up)
+  if me.time % 5 == 1 then
+    qge.sparks { at = me, y = 0.05, count = 6, speed = 1.6 + me.radius, up = 1.8, gravity = 4, size = 0.16, seconds = 0.5,
+      color = 0x6E7888C0, cover = 1, glow = 0 }
+  end
+  me:look_at(keeper)
+  if me.time >= my.arrive then
+    me.y = 0
+    foe.begin(me, "walk")
+  end
+  return up
+end
+
+function foe.step(me, dx, dz, speed)
+  me.steps = me.steps + speed / 4
+  return me:move(dx * speed / 60, dz * speed / 60)
+end
+
+-- Walks around him, and a little away from him when `back` is more than 0.
+function foe.circle(me, speed, back)
+  local x, z = qge.direction(me.turn + 90 * me.side)
+  local bx, bz = qge.direction(me.turn)
+  if not foe.step(me, x - bx * back, z - bz * back, speed) then me.side = -me.side end
+end
+
+-- A light on the ground that says where it will strike. It goes when the blow is over or somebody stops it.
+function foe.sign(me, fields)
+  fields.mark_color, fields.mark_glow = 0xFF4A18A0, 0.7
+  local sign = qge.spawn("", me.x, me.z, fields)
+  me.signs[#me.signs + 1] = sign
+  return sign
+end
+
+function foe.drop_signs(me, ticks)
+  for _, sign in ipairs(me.signs) do
+    if not sign.gone then sign.fade_ticks = ticks end
+  end
+  me.signs = {}
+end
+
+-- Whoever hits it calls foe:hurt with one of feel.hits, and that is this. True when it was stopped in what it did.
+function foe.hurt(me, hit, from, state, my, stops)
+  me.hp = me.hp - hit.damage
+  me.y = 0
+  look.flash(me, my.flash or 4)
+  moment.kick(state, from.turn, hit.shake)
+  sound(hit.heavy and "hit_heavy" or "hit_light", me)
+  qge.sparks { at = me, y = 0.9, turn = from.turn, width = hit.heavy and 150 or 80, count = hit.heavy and 34 or 14,
+    speed = hit.heavy and 9 or 7, up = 2, seconds = 0.35 }
+  if me.hp <= 0 then
+    foe.drop_signs(me, 6)
+    state.fell_x, state.fell_z = me.x, me.z                -- from here the last spark flies to the lamp
+    if waves.last(state) then moment.last(state) else moment.stop(state, math.max(hit.stop, my.fall_stop)) end
+    sound("foe_falls", me)
+    look.fall_apart(me, from.turn, hit.heavy and 9 or 5, my.pieces)
+    me:remove()
+    return false
+  end
+  local x, z = qge.direction(from.turn)
+  me.vx, me.vz = x * hit.push * my.light * me.drag, z * hit.push * my.light * me.drag
+  moment.stop(state, hit.stop)
+  if not stops then return false end
+  foe.drop_signs(me, 6)
+  turns.give_back(me)
+  me:look_at(from)                                         -- it falls back, so it looks at him
+  me.stun = hit.stun
+  foe.begin(me, "hurt")
+  return true
+end
+
+return foe
