@@ -155,7 +155,10 @@ def play_it(qge, name):
     qge(f"shot {name} --cpu --sheet 0:120:10 --out sheet.png")
     width, height, rows = pixels(qge.folder / "sheet.png")
     expect(width <= 1536 and height <= 1536 and colours(rows) > 20, f"the sheet is {width} x {height}")
-    expect(rows[30] != rows[-30], "the sheet does not change")
+    for cell in range(12):                                  # 4 beside each other, 3 above each other, and a picture in each
+        x, y = cell % 4 * width // 4, cell // 4 * height // 3
+        part = [row[x * 3 + 30:(x + width // 4) * 3 - 30] for row in rows[y + 40:y + height // 3 - 10]]
+        expect(colours(part) > 10, f"picture {cell} of the sheet is empty")
     qge(f"shot {name} --cpu --crop 600,200,320,180 --size 640x360 --out part.png")
     expect(pixels(qge.folder / "part.png")[:2] == (640, 360), "the part has another size")
     qge(f"shot {name} --cpu --input start.play --at {ticks + 1}", 2)
