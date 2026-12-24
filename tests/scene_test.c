@@ -258,6 +258,7 @@ static uint64_t room_hash(void) { return hash_bytes(HASH_START, room(), sizeof(W
 static uint32_t chosen(void) { return ed_scene(r->e)->chosen_count == 1 ? ed_scene(r->e)->chosen[0] : 0; }       // the only one, or 0
 static uint32_t how_many(void) { return ed_scene(r->e)->chosen_count; }
 static const char *tab_text(void) { return ed_tab(r->e)->doc.text; }
+static uint32_t steps(void) { return ed_tab(r->e)->doc.step_now ? ed_tab(r->e)->scene->change_count : 0; }
 
 static bool open_room(const char *name) {                  // tests/room, with the arena on the Scene screen
     if (!begin(name) || !make_room("room")) return false;
@@ -940,6 +941,82 @@ TEST(scene_adds_copies_and_hangs) {
     end();
 }
 
+static bool take_file(const char *label, float x, float y) {        // out of the list, and over this point with the button still down
+    Rect at;
+    if (!ui_find(label, &at)) return false;
+    robot_move(r, at.x + 40, at.y + 10);
+    robot_button(r, 1, true, 1);
+    for (int i = 1; i <= 4; i++) robot_move(r, at.x + 40 + (x - at.x - 40) * (float)i / 4, at.y + 10 + (y - at.y - 10) * (float)i / 4);
+    return true;
+}
+
+TEST(scene_drags_files_into_the_room) {
+    static char first[64 * 1024];
+    float x, y;
+    if (!open_room("drag files")) return;
+    Editor *e = r->e;
+    CHECK(make_folder("assets/models") && make_folder("assets/images"));
+    write_file("assets/models/hero.glb", "it was cooked long ago");
+    write_file("assets/images/coin@8x4.png", "no picture yet");
+    e->things_h = 120;                                     // room for all of the list
+    robot_wait(r, 2);
+    static const char *const FOLDERS[] = {"assets", "assets/images", "assets/models"};
+    for (int i = 0; i < 3; i++) robot_press(r, FOLDERS[i], 1), robot_frames(r, 2);
+    ed_copy(first, sizeof first, tab_text());
+    const uint64_t before = room_hash();
+    const uint32_t count = room()->count, next = room()->next_id;
+
+    // A kind. It stands under the mouse before the button goes up, on the grid; the text waits. The room does not go away.
+    CHECK(pixel(3.1f, 0, 2.05f, &x, &y) && take_file("imp.lua", x, y));
+    CHECK(e->screen == SCREEN_SCENE && v->hand == HAND_CARRY && room()->count == count + 1 && strcmp(tab_text(), first) == 0);
+    const Thing *imp = world_thing(room(), next);
+    CHECK(imp && strcmp(imp->kind, "imp") == 0 && imp->model[0] && near3(imp->at, 3, 0, 2) && chosen() == next);
+    CHECK(pixel(-2.1f, 0, 5.05f, &x, &y));
+    robot_move(r, x, y);
+    CHECK(near3(world_thing(room(), next)->at, -2, 0, 5) && room()->count == count + 1);
+    robot_button(r, 1, false, 1);
+    CHECK(v->hand == HAND_FREE && strstr(tab_text(), "kind = imp\nat = -2 0 5\n") && chosen() == next && steps() == 1 && e->screen == SCREEN_SCENE);
+    robot_key(r, 'z', UI_CTRL);
+    CHECK(strcmp(tab_text(), first) == 0 && room_hash() == before);
+
+    // Back out of the picture, or Esc: it was never there. Going in again brings it back.
+    CHECK(take_file("imp.lua", x, y) && room()->count == count + 1);
+    robot_move(r, v->shown.x + 100, v->shown.y + v->shown.h + 40);
+    CHECK(room()->count == count && room_hash() == before && chosen() == 0);
+    robot_move(r, x, y);
+    CHECK(room()->count == count + 1);
+    robot_key(r, UK_ESCAPE, 0);
+    robot_move(r, x + 20, y);
+    CHECK(room()->count == count && room_hash() == before && v->hand == HAND_FREE);
+    robot_button(r, 1, false, 1);
+    CHECK(strcmp(tab_text(), first) == 0 && e->screen == SCREEN_SCENE && room_hash() == before);
+
+    // A model that is ready, a sheet that is not, and a script that is no kind.
+    CHECK(pixel(4, 0, 0, &x, &y) && take_file("assets/models/hero.glb", x, y));
+    robot_button(r, 1, false, 1);
+    CHECK(strstr(tab_text(), "at = 4 0 0\nmodel = hero\n") && chosen() == next);
+    CHECK(take_file("assets/images/coin@8x4.png", x, y));
+    robot_button(r, 1, false, 1);
+    CHECK(strstr(tab_text(), "sprite = coin\n") && strstr(e->status, "not ready yet"));
+    CHECK(take_file("main.lua", x, y) && room()->count == count + 2);
+    robot_button(r, 1, false, 1);
+    CHECK(room()->count == count + 2 && e->status_kind == SAY_BAD && strstr(e->status, "main.lua is no kind"));
+    robot_key(r, 'z', UI_CTRL), robot_key(r, 'z', UI_CTRL);
+    CHECK(strcmp(tab_text(), first) == 0 && room_hash() == before);
+
+    // Another program writes the scene while a file is over it: the room is read again, and the file lands in the new one.
+    CHECK(take_file("imp.lua", x, y));
+    replace_in("scenes/arena.scene", "name = Zoe", "name = Eva");
+    robot_wait(r, 2);
+    CHECK(found(room(), "Eva") && room()->count == count + 1 && v->hand == HAND_CARRY);
+    robot_button(r, 1, false, 1);
+    CHECK(strstr(tab_text(), "name = Eva") && strstr(tab_text(), "kind = imp\nat = 4 0 0\n") && steps() >= 1);
+
+    robot_press(r, "imp.lua", 1);                          // only a click opens it
+    CHECK(e->screen == SCREEN_CODE && strcmp(ed_tab(e)->path, "imp.lua") == 0);
+    end();
+}
+
 TEST(scene_is_kept_like_every_file) {
     if (!open_room("kept")) return;
     Editor *e = r->e;
@@ -1209,7 +1286,6 @@ TEST(scene_every_value_in_the_inspector) {
     end();
 }
 
-static uint32_t steps(void) { return ed_tab(r->e)->doc.step_now ? ed_tab(r->e)->scene->change_count : 0; }
 
 TEST(scene_inspector_goes_in_steps) {
     if (!open_room("inspector steps")) return;
@@ -1356,5 +1432,378 @@ TEST(scene_inspector_goes_in_steps) {
     CHECK(room()->scene.camera_pitch == 33 && strstr(tab_text(), "camera_pitch = 33\n"));
     for (int i = 0; i < 60; i++) robot_key(r, 'z', UI_CTRL);
     CHECK(strcmp(tab_text(), first) == 0);
+    end();
+}
+
+// ---- a whole room by hand, and all the way back ----
+enum { MOST_MARKS = 400 };
+static struct { uint64_t text, world; } marks[MOST_MARKS];  // after each step that can be undone
+static uint32_t marked;
+static uint64_t text_hash(void) { return hash_bytes(HASH_START, ed_tab(r->e)->doc.text, ed_tab(r->e)->doc.length); }
+static void mark(void) {                                   // exactly one step more than the last time
+    CHECK(marked + 1 < MOST_MARKS);
+    if (steps() != marked + 1) printf("step %u: the scene counts %u (%s)\n", marked + 1, steps(), steps() ? ed_scene(r->e)->changes[(steps() - 1) % MAX_CHANGES].what : "none");
+    CHECK_EQ(steps(), marked + 1);
+    marked++;
+    marks[marked].text = text_hash(), marks[marked].world = room_hash();
+    CHECK(marks[marked].text != marks[marked - 1].text);
+}
+static void set_value(const char *name, const char *text) {
+    const uint64_t before = text_hash();
+    type_value(name, text);
+    if (text_hash() != before) mark();
+    else CHECK_EQ(steps(), marked);                        // it had this value: no step
+}
+static uint32_t put(const char *letters) {                 // with the menu; it is the chosen one then
+    add_by_name(letters), mark();
+    return chosen();
+}
+static void pull(float dx, float dz, float far) {          // one of the two arrows on the ground, of what is chosen
+    const float *at = room()->bodies[world_index(room(), chosen())].at;
+    const float x = at[0], y = at[1], z = at[2], arm = 50 * metres_wide(x, y, z);
+    hold(P3(x + dx * arm, y, z + dz * arm), P3(x + dx * (arm + far), y, z + dz * (arm + far)));
+    CHECK_EQ(v->move.grab, dx != 0 ? GRAB_X : GRAB_Z);
+    let_go(), mark();
+}
+
+TEST(scene_a_whole_room_by_hand) {
+    static char first[SCENE_CAP / 4], built[SCENE_CAP / 4];
+    char full[ED_PATH];
+    float x, y;
+    if (!open_room("by hand")) return;
+    Editor *e = r->e;
+    marked = 0;
+    ed_full_path(e, ".qge/cooked/images", full);
+    CHECK(plat_make_folder(full));
+    ed_full_path(e, ".qge/cooked/images/ghost.blob", full);
+    cooked_image(full, 64, 32, 4, 2);
+    CHECK(editor_project(e, e->recent[0]));
+    for (int i = 0; i < 400 && !has_art("ghost", true); i++) robot_frame(r), plat_sleep_ns(5000000);
+    robot_press(r, "New scene", 1);
+    robot_type(r, "hall\n");
+    robot_frames(r, 2);
+    if (!room() || room()->count) { CHECK(!"an empty scene"); return; }
+    ed_copy(first, sizeof first, tab_text());
+    marks[0].text = text_hash(), marks[0].world = room_hash();
+
+    // The floor with the mouse alone, and four walls: a value, an arrow, the ring, a copy.
+    robot_press(r, "Add", 1);
+    robot_frames(r, 2);
+    robot_press(r, "Floor", 1);
+    robot_frames(r, 2);
+    mark();
+    set_value("scale x", "16"), set_value("scale z", "12");
+    CHECK(put("wall") == 2);
+    set_value("scale x", "16"), set_value("at x", "0"), set_value("at z", "-6");
+    robot_key(r, 'd', UI_CTRL), mark();
+    set_value("at x", "0"), set_value("at z", "6");
+    ed_choose(e, 0, false);                                // all of it into the picture
+    robot_key(r, 'f', 0);
+    robot_wait(r, 0.4f);
+    CHECK(put("wall") == 4);
+    pull(1, 0, 2);
+    set_value("scale x", "12"), set_value("at x", "8"), set_value("at z", "0");
+    robot_key(r, 'e', 0);
+    const float unit = metres_wide(8, 0, 0) * 74;
+    hold(P3(8, 0, unit), P3(8 - unit, 0, 0.02f));
+    CHECK_EQ(v->move.grab, GRAB_RING);
+    let_go(), mark();
+    CHECK(fabsf(world_thing(room(), 4)->turn) == 90);
+    robot_key(r, 'w', 0);
+    robot_key(r, 'd', UI_CTRL), mark();
+    set_value("at x", "-8"), set_value("at z", "0");
+    CHECK_EQ(room()->count, 5);
+
+    // Every shape, a lamp that hangs on a pillar, a zone.
+    const uint32_t pillar = put("cyl");
+    set_value("at x", "4"), set_value("at z", "-3"), set_value("scale y", "3");
+    const uint32_t lamp = put("lamp");
+    pull(1, 0, 1.5f);
+    pull(0, 1, 1);
+    set_value("lamp", "#ff8040ff");
+    robot_wait(r, 0.4f);
+    char name[ASSET_NAME + 16], onto[ASSET_NAME + 16];
+    ed_thing_name(room(), world_index(room(), lamp), name, sizeof name), ed_thing_name(room(), world_index(room(), pillar), onto, sizeof onto);
+    drag_row(name, onto), mark();
+    CHECK_EQ(world_thing(room(), lamp)->parent, pillar);
+    set_value("at x", "0"), set_value("at z", "0");        // on top of it: it is measured from there now
+    const uint32_t ball = put("sphere");
+    set_value("at x", "-4"), set_value("at z", "-3");
+    robot_key(r, 'r', 0);
+    CHECK(pixel(-4, 0, -3, &x, &y));
+    robot_drag(r, x, y, x + 50, y, 1), mark();             // the cube in the middle: all of it
+    CHECK(world_thing(room(), ball)->scale[0] > 1 && world_thing(room(), ball)->scale[0] == world_thing(room(), ball)->scale[1]);
+    robot_key(r, 'w', 0);
+    const uint32_t ghost = put("sprite");
+    CHECK(strcmp(world_thing(room(), ghost)->sprite, "ghost") == 0);
+    robot_key(r, 'h', 0), mark();
+    CHECK(put("empty") == ghost + 1);
+    robot_key(r, UK_F1 + 1, 0);
+    robot_frames(r, 2);
+    robot_type(r, "Start\n"), mark();
+    for (int i = 0; i < 3; i++) robot_key(r, UK_LEFT, 0), mark();
+    set_value("at z", "-5");
+    CHECK(strcmp(world_thing(room(), ghost + 1)->name, "Start") == 0);
+
+    // The hero from the menu, imps out of the list of files, one of them stronger than the others.
+    const uint32_t hero = put("hero");
+    set_value("name", "Ada");
+    set_value("at x", "0"), set_value("at z", "3");
+    static const float IMPS[3][2] = {{-2, 0}, {0, -1}, {2, 0}};
+    for (int i = 0; i < 3; i++) {
+        CHECK(pixel(IMPS[i][0], 0, IMPS[i][1], &x, &y) && take_file("imp.lua", x, y));
+        robot_button(r, 1, false, 1), robot_frame(r), mark();
+        CHECK(near3(world_thing(room(), hero + 1 + (uint32_t)i)->at, IMPS[i][0], 0, IMPS[i][1]));
+    }
+    set_value("new field", "hp = 90");
+    set_value("tint", "#4060ff");
+
+    // A box around the three, and a crowd out of them.
+    CHECK(pixel(3, 0, 1.2f, &x, &y));
+    float x0, y0;
+    CHECK(pixel(-3, 1.6f, -1.6f, &x0, &y0));
+    robot_drag(r, x0, y0, x, y, 1);
+    CHECK_EQ(how_many(), 3);
+    robot_key(r, 'c', UI_CTRL);
+    for (int i = 0; i < 5; i++) robot_key(r, 'v', UI_CTRL), mark();
+    robot_key(r, UK_DOWN, 0), mark();
+    const uint32_t crowd = room()->count;
+    robot_key(r, UK_DELETE, 0), mark();
+    CHECK_EQ(room()->count, crowd - 3);
+
+    // Four torches out of another room, and the light of this one.
+    ed_visit(e, "scenes/arena.scene");
+    robot_frames(r, 3);
+    ed_choose(e, 0, false);
+    for (uint32_t i = 0; i < room()->count; i++)
+        if (strcmp(room()->things[i].kind, "torch") == 0) ed_choose(e, room()->things[i].id, true);
+    CHECK_EQ(how_many(), 4);
+    robot_key(r, 'c', UI_CTRL);
+    ed_visit(e, "scenes/hall.scene");
+    robot_frames(r, 3);
+    robot_key(r, 'v', UI_CTRL), mark();
+    ed_choose(e, 0, false);
+    robot_frames(r, 2);
+    set_value("sun_turn", "60"), set_value("sky b", "0.9"), set_value("camera_pitch", "62");
+    pick_value("camera_follow", "ada"), mark();
+    CHECK(strcmp(room()->scene.camera_follow, "Ada") == 0);
+    ed_choose(e, ball, false);
+    while (room()->count < 40 && marked + 2 < MOST_MARKS) robot_key(r, 'd', UI_CTRL), mark();
+    CHECK_EQ(room()->count, 40);
+
+    // Saved, left and seen again; then back to the first file, step by step, and forwards again.
+    ed_copy(built, sizeof built, tab_text());
+    robot_key(r, 's', UI_CTRL);
+    robot_frames(r, 2);
+    CHECK(strcmp(file_text("scenes/hall.scene"), built) == 0 && !ed_unsaved(e));
+    ed_visit(e, "scenes/cellar.scene");
+    robot_frames(r, 3);
+    ed_visit(e, "scenes/hall.scene");
+    robot_frames(r, 3);
+    CHECK(room_hash() == marks[marked].world);
+    printf("  a room of %u things in %u steps, a file of %u bytes\n", room()->count, marked, ed_tab(e)->doc.length);
+    uint32_t wrong = 0;
+    for (uint32_t i = marked; i-- > 0;) {
+        robot_key(r, 'z', UI_CTRL);
+        wrong += text_hash() != marks[i].text || room_hash() != marks[i].world;
+    }
+    CHECK_EQ(wrong, 0);
+    CHECK(strcmp(tab_text(), first) == 0 && ed_tab(e)->doc.step_now == 0);
+    robot_key(r, 's', UI_CTRL);
+    robot_frames(r, 2);
+    CHECK(strcmp(file_text("scenes/hall.scene"), first) == 0);
+    for (uint32_t i = 1; i <= marked; i++) {
+        robot_key(r, 'y', UI_CTRL);
+        wrong += text_hash() != marks[i].text || room_hash() != marks[i].world;
+    }
+    CHECK_EQ(wrong, 0);
+    robot_key(r, 's', UI_CTRL);
+    robot_frames(r, 2);
+    robot_key(r, 'w', UI_CTRL);                            // closed, and opened from the disk
+    robot_frames(r, 2);
+    ed_visit(e, "scenes/hall.scene");
+    robot_frames(r, 3);
+    CHECK(strcmp(tab_text(), built) == 0 && room_hash() == marks[marked].world && ed_tab(e)->doc.step_now == 0);
+
+    // And one walks around in it.
+    robot_key(r, UK_F1 + 4, 0);
+    robot_frames(r, 5);
+    CHECK(e->play.started && !e->play.broken);
+    const float before = found(session_world(e->play.session), "Ada")->at[0];
+    r->in.in.frame.move_x = 100;
+    robot_frames(r, 30);
+    CHECK(found(session_world(e->play.session), "Ada")->at[0] > before + 0.5f);
+    r->in.in.frame.move_x = 0;
+    end();
+}
+
+// ---- a monkey ----
+static uint32_t any(Pcg32 *random, uint32_t below) { return pcg32_below(random, below); }
+static void anywhere(Pcg32 *random, Rect in, float *x, float *y) {
+    const float a = (float)any(random, 1000) / 1000, b = (float)any(random, 1000) / 1000;
+    *x = in.x + in.w * a, *y = in.y + in.h * b;
+}
+static bool is_room(void) { return r->e->has_project && ed_tab(r->e) && ed_as_room(ed_tab(r->e)) && room(); }
+
+static const char *monkey_does(Pcg32 *random) {
+    static const uint16_t KEYS[] = {'w', 'e', 'r', 'f', 'g', 'n', 'h', UK_DELETE, UK_LEFT, UK_RIGHT, UK_UP, UK_DOWN, UK_PAGE_UP, UK_PAGE_DOWN, UK_TAB, UK_ESCAPE, UK_ENTER, UK_ESCAPE, UK_ENTER};
+    static const uint16_t WITH_CTRL[] = {'d', 'c', 'v', 'x', 'a', 'v', 'd', 's', 'z', 'z', 'z', 'y', 'y'};
+    static const char *const WORDS[] = {"1", "-2.5", "0", "imp", "hero", "#40ff80", "x", " ", "12", "90", "box", "\xC3\xBC", "hp = 4", ".", "yes"};
+    static const char *const LETTERS[] = {"box", "sph", "cyl", "floor", "wall", "lamp", "empty", "imp", "hero", "torch"};
+    static const char *const LUA[] = {"arrow.lua", "hero.lua", "imp.lua", "main.lua", "torch.lua"};
+    Editor *e = r->e;
+    const float w = e->ui.w, h = e->ui.h;
+    const Rect right = {w - e->right_w - 8, 84, e->right_w, h - 120}, left = {8, 60, e->left_w, h - 100}, view = v->shown;
+    float x, y, to_x, to_y;
+    const uint32_t what = any(random, 40);
+    if (what < 9) {                                        // the hand in the picture: things, handles, boxes
+        anywhere(random, view, &x, &y);
+        anywhere(random, view, &to_x, &to_y);
+        if (what > 5) {                                    // mostly at what is chosen
+            const SceneTab *t = ed_scene(e);
+            float at[3] = {0};
+            if (is_room() && t->chosen_count) memcpy(at, room()->bodies[world_index(room(), t->chosen[t->chosen_count - 1])].at, sizeof at);
+            if (is_room() && pixel(at[0], at[1], at[2], &x, &y)) {
+                x += (float)any(random, 120) - 60;
+                y += (float)any(random, 120) - 60;
+                to_x = x + (float)any(random, 200) - 100;
+                to_y = y + (float)any(random, 100) - 50;
+            }
+        }
+        const uint32_t mods = any(random, 6), button = any(random, 8);
+        r->in.mods = mods < 3 ? 0 : mods == 3 ? UI_SHIFT : mods == 4 ? UI_CTRL : UI_ALT;
+        if (any(random, 3)) {
+            robot_move(r, x, y);
+            robot_button(r, button < 6 ? 1 : button == 6 ? 2 : 3, true, 1);
+            robot_move(r, (x + to_x) / 2, (y + to_y) / 2), robot_move(r, to_x, to_y);
+            if (any(random, 8) == 0) robot_key(r, UK_ESCAPE, 0);
+            for (uint8_t b = 1; b <= 3; b++) robot_button(r, b, false, 1);
+        } else robot_click_at(r, x, y, button < 6 ? 1 : 2);
+        r->in.mods = 0;
+        return "the hand in the picture";
+    }
+    if (what < 15) { robot_key(r, KEYS[any(random, sizeof KEYS / sizeof *KEYS)], 0); return "a key"; }
+    if (what < 20) { robot_key(r, WITH_CTRL[any(random, sizeof WITH_CTRL / sizeof *WITH_CTRL)], UI_CTRL); return "a key with Ctrl"; }
+    if (what < 22) { add_by_name(LETTERS[any(random, sizeof LETTERS / sizeof *LETTERS)]); return "adding"; }
+    if (what < 27) {                                       // the inspector: a click, a word, a number that is dragged
+        anywhere(random, right, &x, &y);
+        const uint32_t wheel = any(random, 8);
+        if (wheel < 2) robot_event(r, EVENT_WHEEL)->y = wheel ? -6 : 6;
+        robot_click_at(r, x, y, any(random, 6) ? 1 : 2);
+        robot_frame(r);
+        if (any(random, 3)) robot_type(r, WORDS[any(random, sizeof WORDS / sizeof *WORDS)]);
+        if (any(random, 3)) robot_key(r, any(random, 4) ? UK_ENTER : UK_TAB, 0);
+        else {
+            anywhere(random, right, &to_x, &to_y);
+            robot_drag(r, x, y, to_x, to_y, 1);
+        }
+        return "the inspector";
+    }
+    if (what < 30) {                                       // the lists on the left
+        anywhere(random, left, &x, &y), anywhere(random, left, &to_x, &to_y);
+        if (any(random, 2)) robot_drag(r, x, y, to_x, to_y, 1);
+        else robot_click_at(r, x, y, any(random, 3) ? 1 : 2);
+        return "the lists";
+    }
+    if (what == 30) {
+        anywhere(random, view, &x, &y);
+        if (take_file(LUA[any(random, 5)], x, y)) robot_button(r, 1, false, 1);
+        return "a file into the room";
+    }
+    if (what == 31) { robot_key(r, UK_F1 + 1, 0), robot_frame(r), robot_type(r, WORDS[any(random, sizeof WORDS / sizeof *WORDS)]), robot_key(r, UK_ENTER, 0); return "a name"; }
+    if (what == 32) { robot_key(r, UK_F1 + 4, any(random, 3) ? 0 : UI_SHIFT), robot_frames(r, 2); return "F5"; }
+    if (what == 33) { ed_visit(e, any(random, 3) ? "scenes/arena.scene" : "scenes/cellar.scene"); return "another room"; }
+    if (what == 34) {                                      // buttons over the picture, tabs, questions
+        anywhere(random, (Rect){view.x, 50, view.w, view.y + 30 - 50}, &x, &y);
+        robot_click_at(r, x, y, 1);
+        return "the top";
+    }
+    if (what == 35) {
+        robot_move(r, view.x + view.w / 2, view.y + view.h / 2);
+        const float turn = (float)any(random, 7) - 3;
+        robot_event(r, EVENT_WHEEL)->y = turn;
+        robot_frame(r);
+        return "the wheel";
+    }
+    if (what == 36) { robot_key(r, 'z', UI_CTRL), robot_key(r, 'z', UI_CTRL), robot_key(r, 'z', UI_CTRL); return "undo"; }
+    if (what == 37) {
+        r->in.width = 1100 + (int)any(random, 1000);
+        r->in.height = 700 + (int)any(random, 500);
+        robot_frames(r, 2);
+        return "another window";
+    }
+    robot_frames(r, 3);
+    return "waiting";
+}
+static void somebody_writes(Pcg32 *random, uint32_t number) {        // another program
+    static char text[SCENE_CAP / 4];
+    const char *path = any(random, 2) ? "scenes/arena.scene" : "scenes/cellar.scene";
+    const uint32_t what = any(random, 8);
+    if (what < 3) {
+        snprintf(text, sizeof text, "%s", file_text(path));
+        if (strlen(text) + 64 < sizeof text) snprintf(text + strlen(text), 64, "\n[thing]\nid = %u\nmodel = box\nat = 2 0 1\n", 900000 + number);
+        if (!strstr(text, "qge scene")) snprintf(text, sizeof text, "qge scene 1\n\n[thing]\nid = 1\nkind = hero\nname = Zoe\n");
+        write_file(path, text);
+    } else if (what == 3) write_file(path, "qge scene 1\n\n[thing]\nid = 1\nat = here\n");
+    else if (what == 4) {
+        char full[ED_PATH];
+        ed_full_path(r->e, path, full);
+        plat_delete(full);
+    } else if (what == 5) write_file("torch.lua", any(random, 2) ? "return {" : "return { model = \"cylinder\", shape = \"none\", scale = { 0.2, 1, 0.2 } }\n");
+    robot_wait(r, 1.1f);
+}
+
+TEST(scene_monkey) {                                       // --scene_monkey=20000 for the whole gate, --scene_seed=2 for another one
+    static World fresh, world, new_world;                  // 2 MB each: comparing is faster than hashing
+    if (!open_room("monkey in a room")) return;           // tests run side by side, each in a folder of its own
+    Editor *e = r->e;
+    Pcg32 random;
+    pcg32_seed(&random, (uint64_t)test_option("scene_seed", 1), 11);
+    const uint32_t rounds = (uint32_t)test_option("scene_monkey", test_rounds(1600));
+    uint32_t changes = 0, others = 0;
+    const char *last[4] = {"", "", "", ""};
+    for (uint32_t n = 0; n < rounds; n++) {
+        if (e->ask) e->ask = ASK_NOTHING;                  // no new projects, and no end
+        if (e->screen != SCREEN_SCENE && any(&random, 4) == 0) robot_key(r, UK_ESCAPE, 0), robot_key(r, UK_F1, 0), robot_frame(r);
+        if (e->screen == SCREEN_SCENE && !(ed_tab(e) && ed_as_room(ed_tab(e)))) ed_visit(e, "scenes/arena.scene"), robot_frame(r);
+        if (e->play.on && any(&random, 6) == 0) robot_key(r, UK_F1 + 4, UI_SHIFT);               // a game beside it takes most of the time
+        const bool was_room = is_room() && v->hand == HAND_FREE;
+        char path[PATH_IN];
+        ed_copy(path, sizeof path, ed_tab(e) ? ed_tab(e)->path : "");
+        const uint64_t text = was_room ? text_hash() : 0;
+        if (was_room) memcpy(&world, room(), sizeof world);
+        const uint32_t count = was_room ? ed_scene(e)->change_count : 0, now = was_room ? ed_tab(e)->doc.step_now : 0;
+        memmove(last, last + 1, 3 * sizeof *last);
+        const bool outside = any(&random, 100) == 0;
+        if (outside) somebody_writes(&random, n), last[3] = "somebody else writes", others++;
+        else last[3] = monkey_does(&random);
+        robot_frame(r);
+        const char *wrong = NULL;
+        if (e->list.refused) wrong = "the list of letters and boxes is full";
+        if (is_room() && v->hand == HAND_FREE && !v->editing) {                                  // what one sees is what the text says
+            SceneError error;
+            if (!scene_read(&fresh, v->work, tab_text(), ed_tab(e)->doc.length, &error)) wrong = "the text has a mistake";
+            else if (ed_give_kinds(e, &fresh), memcmp(&fresh, room(), sizeof fresh) != 0) wrong = "the room is not what its text says";
+        }
+        if (!wrong && was_room && is_room() && strcmp(path, ed_tab(e)->path) == 0 && !outside && v->hand == HAND_FREE) {
+            const uint64_t new_text = text_hash();
+            const SceneTab *t = ed_scene(e);
+            if (new_text != text && t->change_count == count && ed_tab(e)->doc.step_now == now) wrong = "the text has changed, and there is no step for it";
+            if (t->change_count == count + 1 && ed_tab(e)->doc.step_now == now + 1) {          // one, and not also what somebody else wrote
+                changes++;
+                memcpy(&new_world, room(), sizeof new_world);
+                ed_scene_undo(e, false);
+                if (text_hash() != text || memcmp(room(), &world, sizeof world) != 0) wrong = "undone, it is not what it was";
+                ed_scene_undo(e, true);
+                if (text_hash() != new_text || memcmp(room(), &new_world, sizeof world) != 0) wrong = "done again, it is not what it was";
+            }
+        }
+        if (!wrong) continue;
+        printf("round %u: %s. The last steps: %s, %s, %s, %s\n", n, wrong, last[0], last[1], last[2], last[3]);
+        CHECK(!"the monkey found something");
+        break;
+    }
+    printf("  %u changes undone and done again, %u by others\n", changes, others);
+    r->lost = NULL;
     end();
 }

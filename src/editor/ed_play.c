@@ -5,6 +5,7 @@
 #include "editor/ed.h"
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 const float ED_SPEEDS[SPEED_COUNT] = {0.25f, 0.5f, 1, 2, 4};
@@ -833,6 +834,7 @@ static void state_line(Rect line, const StateRow *row, bool arrows, bool open) {
     const char *text = row->value;
     uint32_t color = text[0] == '"' ? UI_RGB(0x8CC98F) : text[0] == 't' || text[0] == 'f' ? UI_RGB(0xC99AE0) : UI_RGB(0x7FB4F0);
     if (!text[0]) ed_text(many, sizeof many, row->children == 1 ? "1 entry" : "%u entries", row->children), text = many, color = UI_FAINT;
+    if (color == UI_RGB(0x7FB4F0) && strlen(text) > 10 && strchr(text, '.')) ed_text(many, sizeof many, "%.7g", strtod(text, NULL)), text = many;        // 1.2000000000000002
     ui_text_font(value, FONT_CODE, 12, text, color, UI_LEFT);
 }
 

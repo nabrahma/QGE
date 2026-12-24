@@ -12,6 +12,26 @@ const DocDef *desk_doc(const DocSet *docs, uint32_t hash) {
     return &BLANK;
 }
 
+const StampDef *desk_stamp(const DocSet *docs, uint32_t number) {
+    for (uint32_t i = 0; i < docs->stamp_count; i++)
+        if (docs->stamps[i].number == number) return &docs->stamps[i];
+    return NULL;
+}
+
+const StampDef *desk_first_stamp(const DocSet *docs) {
+    const StampDef *first = NULL;
+    for (uint32_t i = 0; i < docs->stamp_count; i++)
+        if (docs->stamps[i].key && (!first || docs->stamps[i].key < first->key)) first = &docs->stamps[i];
+    return first;
+}
+
+// A stamp that a reload took out of the player's hand is replaced by the first one.
+const StampDef *desk_in_hand(const DeskState *d, const DocSet *docs) {
+    if (!d->tool) return NULL;
+    const StampDef *stamp = desk_stamp(docs, d->tool);
+    return stamp ? stamp : desk_first_stamp(docs);
+}
+
 uint16_t desk_field_key(const char *name) {
     uint32_t h = hash_name(name);
     return (uint16_t)(h ^ h >> 16);
@@ -87,7 +107,7 @@ static void zoom_lens(DeskState *d, int steps) {
 }
 
 // The mark a stamp leaves differs a little every time, but only because of where and when it was made.
-static void add_ink(DeskState *d, const Paper *p, int32_t px, int32_t py) {
+static void add_ink(DeskState *d, const StampDef *stamp, const Paper *p, int32_t px, int32_t py) {
     if (d->stamp_count == MAX_STAMPS) {
         d->stamps_refused++;
         return;
@@ -96,7 +116,7 @@ static void add_ink(DeskState *d, const Paper *p, int32_t px, int32_t py) {
     uint64_t h = hash_bytes(HASH_START, mix, sizeof mix);
     d->stamps[d->stamp_count++] = (StampRec){
         .paper_id = p->id,
-        .art_id = (uint16_t)d->tool,
+        .art_id = stamp->number,
         .pressure = (uint16_t)(176 + (h >> 40) % 80),
         .x = px,
         .y = py,
@@ -114,8 +134,9 @@ bool desk_input(DeskState *d, const DocSet *docs, const InputFrame *in, ScriptSt
     d->lens_x = in->cursor_x;
     d->lens_y = in->cursor_y;
     d->lens_on = (in->keys & KEY_LENS) != 0;
-    if (in->keys & KEY_CONNECT) d->tool = TOOL_CONNECT;
-    else if (in->keys & KEY_REFUSE) d->tool = TOOL_REFUSE;
+    for (int n = 9; n > 0 && d->tool; n--)                  // of several keys the lowest one counts
+        for (uint32_t i = 0; i < docs->stamp_count && in->keys & key_of_digit(n); i++)
+            if (docs->stamps[i].key == n) d->tool = docs->stamps[i].number;
 
     if (!(held & BUTTON_LEFT)) d->held = -1;
     if (pressed & BUTTON_LEFT) {
@@ -136,17 +157,18 @@ bool desk_input(DeskState *d, const DocSet *docs, const InputFrame *in, ScriptSt
     }
     if (d->held >= 0) follow_cursor(d, &d->papers[d->held]);
 
-    if (!(pressed & BUTTON_RIGHT)) return false;
+    const StampDef *in_hand = desk_in_hand(d, docs);
+    if (!(pressed & BUTTON_RIGHT) || !in_hand) return false;
     int32_t i = desk_paper_at(d, docs, d->lens_x, d->lens_y);
     if (i < 0) return false;
     const Paper *p = &d->papers[i];
     const DocDef *doc = desk_doc(docs, p->doc);
     int32_t px, py;
     desk_to_paper(p, doc, d->lens_x, d->lens_y, &px, &py);
-    add_ink(d, p, px, py);
+    add_ink(d, in_hand, p, px, py);
 
     // The decision counts even when there is no room left for ink, or the shift could never end.
-    *stamp = (ScriptStamp){.art = d->tool == TOOL_CONNECT ? "connect" : "refuse", .doc = doc->name, .paper = p->id,
+    *stamp = (ScriptStamp){.art = in_hand->name, .doc = doc->name, .paper = p->id,
                            .x = px / STAMP_ONE, .y = py / STAMP_ONE};
     for (uint32_t k = 0; k < doc->item_count; k++) {    // the first pixel of a region belongs to it, the one after the last does not
         const DocItem *it = &docs->items[doc->first_item + k];
@@ -212,9 +234,27 @@ bool desk_slide_paper(DeskState *d, int32_t id, int32_t x, int32_t y, int32_t ti
     return true;
 }
 
+bool desk_hold(DeskState *d, const DocSet *docs, const char *name, const char **why) {
+    uint32_t i = 0;
+    while (name && i < docs->stamp_count && strcmp(docs->stamps[i].name, name) != 0) i++;
+    if (name && i == docs->stamp_count) return refuse(why, "there is no stamp with this name in game.stamps");
+    d->tool = name ? docs->stamps[i].number : 0;
+    return true;
+}
+
+bool desk_clear_stamps(DeskState *d, int32_t id, const char **why) {
+    if (find_paper(d, id) < 0) return refuse(why, "there is no paper with this id on the desk");
+    uint32_t kept = 0;
+    for (uint32_t i = 0; i < d->stamp_count; i++)
+        if (d->stamps[i].paper_id != (uint32_t)id) d->stamps[kept++] = d->stamps[i];
+    d->stamp_count = kept;
+    return true;
+}
+
 bool desk_remove_paper(DeskState *d, int32_t id, const char **why) {
     int32_t at = find_paper(d, id);
     if (at < 0) return refuse(why, "there is no paper with this id on the desk");
+    desk_clear_stamps(d, id, why);
     bring_to_front(d, (uint32_t)at);                    // the others close ranks
     if (d->held == at) d->held = -1;
     else if (d->held > at) d->held--;
@@ -222,10 +262,6 @@ bool desk_remove_paper(DeskState *d, int32_t id, const char **why) {
     memmove(&d->papers[at], &d->papers[at + 1], (d->paper_count - (uint32_t)at) * sizeof(Paper));
 
     uint32_t kept = 0;
-    for (uint32_t i = 0; i < d->stamp_count; i++)
-        if (d->stamps[i].paper_id != (uint32_t)id) d->stamps[kept++] = d->stamps[i];
-    d->stamp_count = kept;
-    kept = 0;
     for (uint32_t i = 0; i < d->field_count; i++)
         if (d->fields[i].paper_id != id) d->fields[kept++] = d->fields[i];
     d->field_count = kept;
@@ -317,7 +353,7 @@ size_t desk_save(const DeskState *d, void *dst, size_t cap) {
 static bool sane(const DeskState *d) {
     const int32_t far = FAR * POS_ONE;
     if (d->held < -1 || d->held >= (int32_t)d->paper_count) return false;
-    if (d->tool != TOOL_CONNECT && d->tool != TOOL_REFUSE) return false;
+    if (d->tool > UINT16_MAX) return false;
     if (d->lens_on > 1 || d->lens_zoom_8_8 < LENS_ZOOM_MIN || d->lens_zoom_8_8 > LENS_ZOOM_MAX) return false;
     if (d->buttons_before > 255 || d->next_id < 1 || d->next_id > UINT16_MAX + 1u) return false;
     if (d->lens_x != (int16_t)d->lens_x || d->lens_y != (int16_t)d->lens_y) return false;
@@ -334,7 +370,7 @@ static bool sane(const DeskState *d) {
     for (uint32_t i = 0; i < d->stamp_count; i++) {
         const StampRec *s = &d->stamps[i];
         if (s->paper_id > UINT16_MAX || find_paper(d, (int32_t)s->paper_id) < 0) return false;
-        if (s->art_id != TOOL_CONNECT && s->art_id != TOOL_REFUSE) return false;
+        if (s->art_id == 0) return false;                   // which others there are is for the scripts to say, and they may have changed
     }
     for (uint32_t i = 0; i < d->field_count; i++) {
         const FieldText *f = &d->fields[i];

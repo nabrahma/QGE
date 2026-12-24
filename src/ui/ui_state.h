@@ -64,7 +64,7 @@ typedef struct {
     struct { UiId id, wanted; float rest; char text[200]; Rect r; } tip;
     struct { uint32_t label; Rect r; } noted[MAX_NOTED];      // for ui_find
     uint32_t    noted_count;
-    struct { uint32_t kind; char what[DRAG_BYTES], label[64]; const char *icon; bool live; } drag;
+    struct { uint32_t kind; char what[DRAG_BYTES], label[64]; const char *icon; bool given_up; } drag;                 // given_up: with Esc, until the button goes down again
     float       hsv[3];                                       // of the open colour field
     UiId        hsv_id;
     UiShown     shown;

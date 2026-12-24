@@ -391,6 +391,8 @@ def sanitizer_env(clang):
 def sanitizers():
     clang = need(CLANG_NAMES, 18)
     fuzz = [] if WINDOWS else ["-DQGE_FUZZ=ON"]
+    if any((ROOT / "tests").glob("*_test.c")):
+        build(BUILD, clang, target="qge" + EXE)    # these start the program, and this build has none of its own
     build(BUILD / "sanitize", clang, "-DQGE_SANITIZE=ON", cook_program(), *fuzz)
     print("  sanitizer build ok")
     unit_tests(BUILD / "sanitize", sanitizer_env(clang))
@@ -1026,9 +1028,10 @@ def ready():
     failed = one("fast")                                 # alone: it builds what the others use, and its time is measured
     if not failed:
         # Side by side; within a row they share files or the processor. What GitHub runs and this leaves out can only be tried there: the other compilers.
-        rows = (("_sanitizers", "_fuzz"), ("rules", "agent", "slice"), ("_gcc", "cook_twice", "text"), ("_images", "script", "cook"))
+        rows = (("_sanitizers", "_fuzz"), ("rules", "agent", "slice"), ("_gcc", "cook_twice", "text"), ("_images", "cook"))
         with ThreadPoolExecutor(len(rows)) as pool:
             failed = [name for row in pool.map(lambda row: [name for step in row for name in one(step)], rows) for name in row]
+        failed += one("script")                          # alone: it measures how soon a saved file is in the game
         failed += one("portable")                        # alone: it deletes the program that the others use, and makes it again
     if failed:
         raise Fail(", ".join(failed) + ": do not push")

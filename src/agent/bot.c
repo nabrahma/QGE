@@ -13,7 +13,6 @@ static const char MAIN[] =
     "if type(bot) ~= \"function\" then error(\"a bot file ends with: return function(state, tick) ... end\", 0) end\n"
     "function game.new_state() return {} end\n"
     "function game.on_start(state) end\n"
-    "function game.on_stamp(state, stamp) end\n"
     "function game.on_draw(state) end\n"
     "function game.on_tick(state, input)\n"
     "  local words = bot(state, input.x)\n"

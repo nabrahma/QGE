@@ -61,7 +61,7 @@ void say_game_error(const char *text) {
         {"call a nil value (method", "`qge api` lists what a thing can do"},
         {"(field 'random')", "Use qge.random(n)"},
         {"main.lua must return a table", "Its last line is `return game`"},
-        {"main.lua: function", "A game needs new_state, on_start, on_tick, on_stamp and on_draw, also when they do nothing"},
+        {"main.lua: function", "A game needs new_state, on_start, on_tick and on_draw, also when they do nothing, and with game.stamps on_stamp"},
     };
     const char *end = strchr(text, '\n'), *advice = NULL;
     if (!end) end = text + strlen(text);
@@ -292,6 +292,10 @@ bool walk_to(Walk *w, uint32_t tick) {
         if (w->hands == HANDS_NOBODY) w->last = 60;
         return true;
     }
+    if (w->o->sheet) {                                     // many pictures: it shows those there are
+        if (w->hands != HANDS_SCRIPT || tick < w->last) w->last = tick;
+        return true;
+    }
     if (w->hands == HANDS_SCRIPT && tick > w->last) {
         mistake("%s is over after tick %u, and tick %u was asked for. The line `%u end` makes it longer", w->name, w->last, tick, tick);
         return false;
@@ -365,7 +369,7 @@ static bool run_replay(Walk *w) {
     uint32_t before = mistakes();
     ReplayResult r = replay_verify(w->replay, w->replay_bytes, &rules);
     if (mistakes() != before) return false;
-    if (r.ok && w->last != NOT_GIVEN && w->tick < w->last) {
+    if (r.ok && w->must_reach && w->tick < w->last) {
         mistake("%s is over after tick %u, and tick %u was asked for", w->name, w->tick, w->last);
         return false;
     }

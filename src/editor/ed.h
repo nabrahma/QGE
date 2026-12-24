@@ -165,7 +165,7 @@ typedef struct {
 } Small;
 
 // ---- the Scene screen: the one scene that is on it ----
-typedef enum { HAND_FREE, HAND_LOOK, HAND_PUSH, HAND_ORBIT, HAND_PRESS, HAND_BOX, HAND_HOLD } Hand;           // PRESS: on a thing, and nothing has moved yet. HOLD: see Move
+typedef enum { HAND_FREE, HAND_LOOK, HAND_PUSH, HAND_ORBIT, HAND_PRESS, HAND_BOX, HAND_HOLD, HAND_CARRY } Hand;             // PRESS: on a thing, and nothing has moved yet. HOLD: see Move. CARRY: a file from the list
 typedef enum { TOOL_MOVE, TOOL_TURN, TOOL_SCALE, TOOL_COUNT } Tool;
 typedef enum { GRAB_NONE, GRAB_X, GRAB_Y, GRAB_Z, GRAB_GROUND, GRAB_RING, GRAB_ALL } Grab;                    // the parts of the handles
 typedef struct {                                           // what is being moved, turned or scaled
@@ -205,6 +205,7 @@ typedef struct {
     float       last_x, last_y;                            // of the mouse in the last frame
     float       press_x, press_y, click_x, click_y;        // where the button went down; and where somebody was chosen last
     uint32_t    pressed;                                   // who was under it, 0 = nobody
+    uint32_t    carried;                                   // what stands in the room for the file that is on its way, 0 = it is nothing for a room
     uint8_t     fly;                                       // keys that are held, a bit for each of FLY_KEYS
     float       fly_speed;                                 // times the usual one
     bool        clips, aids;                               // clips play; lines for what cannot be seen
@@ -464,6 +465,7 @@ bool  ed_view_moves(const Editor *e);                      // it changes by itse
 bool  ed_view_spot(const Editor *e, const float at[3], float *x, float *y);              // a place of the room in the window, in units. False: it is behind the eye
 void  ed_view_ray(const Editor *e, float x, float y, float from[3], float way[3]);       // and back, for a place in units
 
+bool  ed_on_ground(const float from[3], const float way[3], float height, float out[3]);         // where a ray meets a level
 void  ed_view_middle(const Editor *e, float out[3]);       // the place on the ground that the picture looks at
 
 // ---- ed_change.c ----
@@ -474,6 +476,8 @@ void  ed_delete_things(Editor *e);
 void  ed_hide_things(Editor *e, uint32_t id);              // or shows them; 0 = the chosen ones
 bool  ed_hang(Editor *e, const uint32_t *ids, uint32_t count, uint32_t parent);          // parent 0 = on nobody. They stay where they are
 void  ed_rename_thing(Editor *e, uint32_t id, const char *name);
+void  ed_carry(Editor *e, const char *path, bool let_go);        // every frame while a file from the list is over the picture; one step when it is let go
+void  ed_carry_back(Editor *e);
 uint32_t ed_add_thing(Editor *e, const char *what, const char *kind, const float *place);                      // `what`: lines "name=value". place NULL: where the picture looks. 0: the room is full
 void  ed_want_add(Editor *e);                              // the menus open at the end of the frame
 void  ed_add_menu(Editor *e);

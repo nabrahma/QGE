@@ -16,6 +16,13 @@ function examples.Doc()
   }
 end
 
+function examples.StampKind()
+  return {                                                -- game.stamps
+    approved = { text = "APPROVED", color = 0x226E42EB, frame = "double" },   -- key 1
+    denied = { text = "DENIED", color = 0xB02620EB },                         -- key 2
+  }
+end
+
 function examples.add_paper(state)
   state.letter = qge.add_paper("letter", 960, -300)       -- above the desk, where nobody sees it
 end
@@ -33,6 +40,15 @@ function examples.remove_paper(state)
     qge.remove_paper(state.letter)
     state.letter = nil                                    -- its id is never used again
   end
+end
+
+function examples.hold(state)
+  if state.wait == 1 then qge.hold(nil) end               -- no stamping before the letter has arrived
+  if state.wait == 4 then qge.hold "approved" end
+end
+
+function examples.clear_stamps(state)
+  if state.wait == 60 then qge.clear_stamps(state.letter) end   -- clean again
 end
 
 function examples.random(state)
@@ -68,7 +84,7 @@ function examples.Input(state, input)
 end
 
 function examples.Stamp(state, stamp)
-  if stamp.doc == "letter" and stamp.region == "answer" and stamp.art == "connect" then
+  if stamp.doc == "letter" and stamp.region == "answer" and stamp.art == "approved" then
     state.score = state.score + stamp.value
   end
 end
