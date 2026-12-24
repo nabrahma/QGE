@@ -10,6 +10,14 @@ The program one works in: projects, code, the running game and its past. `qge ed
 | `ed_keep.c` | Nothing disappears: the door into the files, the way out for a text, earlier versions, drafts, the trash |
 | `ed_code.c` | Tabs, loading and saving, finding, mistakes, help from `api/qge.lua` |
 | `ed_play.c` | The running `Session`, the timeline with the code of every moment, the state as a tree |
+| `ed_room.c` | What draws rooms, for the game and for the Scene screen: `draw3d`, the project's models and images, `clips.txt` |
+| `ed_scene.c` | A scene as a room: text to `World` and back, undo, the tree, copying as text, what kinds give |
+| `ed_view.c` | The picture of a scene: camera, choosing, moving, the lines for what cannot be seen |
+| `ed_handles.c` | The arrows, the ring and the cubes: where they are, which one the mouse is on, what dragging them means |
+| `ed_change.c` | Adding, copying, deleting, renaming, hanging, a file that is carried into the room. One function is one step of undo |
+| `ed_inspect.c` | The values on the right, made from `THING_TABLE` and `SCENE_TABLE` |
+| `ed_small.c` | Small pictures of models, images and kinds, for lists |
+| `ed_assets.c` | Looks at `assets/`, starts `qge cook`, holds the sounds of the project |
 | `robot.h` | Mouse and keyboard for tests and pictures. It finds buttons by their label with `ui_find` |
 
 ## Rules
@@ -26,6 +34,24 @@ The program one works in: projects, code, the running game and its past. `qge ed
 - **The picture** is drawn first and the interface over it, with a hole. So menus and tips can lie on top. `gpu_resize` happens in `editor_frame`, never inside a GPU frame.
 - **Rest.** `editor_rest` says for how long nothing will happen by itself. Anything new that moves or waits must be in it, or it will stand still until the mouse moves.
 
+## Scenes
+
+- **The text is the truth, the `World` is a view of it** (decision 7). `ed_scene_begin`, any calls of `world.h` on `e->scene.world`, `ed_scene_done(e, "moved %s", name)`. The last one writes the world as text, puts the difference into the document as one edit, and reads the room again from it, also when the text came out equal: a value that was reset has lost what its kind says. So drafts, earlier versions, saving, questions, undo and the way back to the first byte are those of every other text, and a room can never say something else than its file. `ed_scene_cancel` reads the room again without a change. No code outside this pair may change the world.
+- **While something is dragged** the world is ahead of the text. `Move` and `editing` say so. Whatever takes the screen away in that moment (another tab, a file that changed, Play, Esc) first ends it with `ed_grab_back`, `ed_carry_back` or the last value of the inspector.
+- **Undo** steps carry who was chosen before and after, in `SceneTab.changes`. The journal of a scene is 37 MB, that keeps 32 MB of steps.
+- **A room or a text.** One tab, two views: `as_text` says which. The tree, the inspector and the picture need the room; a scene with a mistake has none, shows its line and offers "Open as text". The list of problems gets it when the file is opened, and 0.35 s after a change.
+- **What stands where.** Handles and lines work in the room, `at` is measured from the parent: `ed_grab` keeps the place in the room of everything that moves and turns it back with `ed_place_in`. A thing moves with its parent, so a child of a chosen thing is left out of `Move.ids`. Every frame of a drag starts from where the things stood when it began, so nothing adds up and Esc has a way back.
+- **Steps** (0.25 m, 15 degrees, N or the magnet; Ctrl held: none) are places on the grid of the room, not distances: the thing that is held lands on the grid, the others go as far as it does. Scaling one thing goes by its size in metres, several go by tenths. Without steps numbers are rounded to millimetres, for a person reads the file.
+- **The mouse in the picture** is in one state, `Hand`. Who is chosen already stays chosen until the button comes up: it may be a drag, or a click for the one behind. A large flat thing (`is_floor`) is not dragged with the click that chooses it, so that a box can begin on it.
+- **Kinds.** The scripts of the project are loaded into `e->scene.script` and never started. `script_kinds` gives the properties, `script_look` the kind's own numbers, switches and texts (`ed_kind_field`). With a mistake in the scripts the last good ones stay.
+- **The inspector.** Three ways to look: bright is given in the file, dim comes from the kind or is usual, "mixed" differs among the chosen ones. What was typed goes to all of them; of three numbers only the one that was typed. Everything is applied at the end of the frame (`Edit`), because the room is read anew by it. A thing of a kind shows its own fields directly under Place, for others they stand last.
+- **Marks** (`SIGN_...` on the ground) are clicked where one sees them, also between the arms of an arc: `mark_hit`. `box_of` makes the frame around one, because `room_box` says that it has no picture.
+- **The smallest window** (800 x 460 units): when both bars over the picture have no room beside each other, the left one goes without words.
+- **Files into the room.** A row in Files starts `ui_drag(DRAG_FILE, ...)`. `ed_carry` puts the thing into the world without a step and moves it along; letting go is the step, Esc and leaving the picture take it away. Therefore a `.lua` in Files opens on the Scene screen when the button comes up, not when it goes down.
+- **F5** plays the scene that is open, as it stands there, saved or not. When it runs already, F5 only goes to the game; when the room is another one than at the start, it starts anew. Ctrl+F5 begins again where the game began. On the other screens F5 is as before, with `game.scene`. A change in the Scene screen never touches the running game.
+- **`assets/`.** Every 1.5 s somebody asks for the file times, three folders and 32 files at once, never waiting. Two equal looks after a change start `qge cook`, one at a time. When another program cooks, it is tried again after 10 s.
+- **Rest.** Clips that play, a camera on its way and small pictures that are still missing keep the window awake. A still room asks for no new picture.
+
 ## Traps
 
 - `ui_open`, `ui_focus` and `code_jump` use the names that are pushed at that moment. From a menu, set a flag (`ask_focus`, `focus_code`, `Tab.jump`) and act where the widget is drawn.
@@ -37,4 +63,4 @@ The program one works in: projects, code, the running game and its past. `qge ed
 
 ## Checks
 
-`./check fast` runs the robot. A long monkey: `./build/engine_tests --filter=editor_monkey --editor_monkey=100000 --editor_seed=5`. `editor_nothing_disappears` numbers every line it writes and looks for each number after every step, in tabs, files, versions, drafts and trash; run it long after a change to `ed_keep.c`: `--filter=nothing_disappears --editor_steps=2500 --editor_seed=5`. Time of a frame: `./build/engine_bench --filter=editor`. Pictures: `./build/editor_shots <empty folder>`.
+`./check fast` runs the robot. A long monkey: `./build/engine_tests --filter=editor_monkey --editor_monkey=100000 --editor_seed=5`. `editor_nothing_disappears` numbers every line it writes and looks for each number after every step, in tabs, files, versions, drafts and trash; run it long after a change to `ed_keep.c`: `--filter=nothing_disappears --editor_steps=2500 --editor_seed=5`. For rooms: `--filter=scene_monkey --scene_monkey=20000 --scene_seed=2`: after every undo it compares the hash of the world with that of before, and after every step the room with its text; when they differ it prints the thing and the property. `scene_there_and_back` does the same for each property that was changed and put back in one step. `scene_a_whole_room_by_hand` builds 40 things with every tool and goes all the way back. Time of a frame: `./build/engine_bench --filter=editor`; `editor_bench_scene` is a room with 1,000 things. `scene_a_new_model_goes_into_the_room` puts a real `.glb` into `assets/`, waits for the cook, drags it and plays. `scene_every_value_in_the_inspector` changes each property of both tables with mouse and keys and reads it in the file, so a new property needs nothing but its line in the table. Pictures: `./build/editor_shots <empty folder>`; with `4` behind the folder only the Scene screen, 21 states in four sizes, 6 s. They are `.ppm`.

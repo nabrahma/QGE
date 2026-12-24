@@ -253,6 +253,7 @@ bool        script_check(Script *s, const ScriptFile *file);
 size_t      script_describe(Script *s, char *dst, size_t cap);
 // The same for tests, which compare: names and texts are whole, and "kinds" follows, with what a thing finds in the table of its kind
 // when it has no such field of its own. A table that is there twice comes once. cut: something did not fit.
+// Before script_start there are only the kinds.
 size_t      script_look(Script *s, char *dst, size_t cap, bool *cut);
 
 const char *script_kind_name(const Script *s, uint32_t nth);      // of the version that is loaded; NULL after the last one

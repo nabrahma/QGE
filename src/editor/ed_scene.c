@@ -25,7 +25,7 @@ static const char *not_here(void *ctx) { return (void)ctx, "no game is running";
 bool ed_scene_ready(Editor *e) {
     SceneView *s = &e->scene;
     if (s->block) return true;
-    const size_t bytes = 4 * sizeof(World) + world_work_bytes() + SCENE_CAP + SCRIPT_MEMORY + 1024;
+    const size_t bytes = 4 * sizeof(World) + world_work_bytes() + SCENE_CAP + KIND_TEXT + SCRIPT_MEMORY + 1024;
     s->block = plat_allocate(bytes);
     if (!s->block) return false;
     Arena a = arena_make(s->block, bytes);
@@ -34,6 +34,7 @@ bool ed_scene_ready(Editor *e) {
     ScriptRoom room = {.world = s->spare, .kinds = {arena_push(&a, sizeof(World), 64), arena_push(&a, sizeof(World), 64)}};
     s->work = room.work = world_work_init(arena_push(&a, world_work_bytes(), 64), world_work_bytes());
     s->text = arena_push(&a, SCENE_CAP, 16);
+    s->kind_text = arena_push(&a, KIND_TEXT, 16);
     world_init(s->world);
     world_init(s->spare);
     // The scripts are only read: what kinds give to their things stands in tables, and no function of the game is called.
@@ -87,6 +88,47 @@ void ed_scene_forget(Editor *e, Tab *t) {
 }
 
 // ---- what kinds give ----
+static int32_t kind_number(const Script *script, const char *kind) {
+    const char *name;
+    for (uint32_t n = 0; kind[0] && (name = script_kind_name(script, n)) != NULL; n++)
+        if (strcmp(name, kind) == 0) return (int32_t)n;
+    return -1;
+}
+
+// Numbers, switches and texts that are no property: hp, speed. Tables and functions are the script's own business.
+static bool can_be_own(const char *name, const char *value) {              // a scene file could say it too
+    const size_t bytes = strlen(name);
+    return bytes && bytes < OWN_NAME && strspn(name, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") == bytes && value[0] && strlen(value) < OWN_VALUE;
+}
+static void read_kind_fields(SceneView *s) {
+    bool cut;
+    int32_t kind = -1;
+    s->kind_field_count = 0;
+    script_look(s->script, s->kind_text, KIND_TEXT, &cut);
+    for (char *at = s->kind_text, *end; (end = strchr(at, '\n')) != NULL; at = end + 1) {      // "2<tab>hp<tab>30"
+        *end = 0;
+        char *name = strchr(at, '\t'), *value = name ? strchr(name + 1, '\t') : NULL;
+        if (!value) continue;
+        *name++ = *value++ = 0;
+        if (at[0] == '1') kind = kind_number(s->script, name);
+        if (at[0] != '2' || kind < 0 || s->kind_field_count == MOST_KIND_FIELDS) continue;
+        if (value[0] == '"') value++, end[-1] = 0;         // a text, and in a scene it has no marks around it
+        if (!can_be_own(name, value)) continue;            // a table has no value here
+        s->kind_fields[s->kind_field_count].name = name, s->kind_fields[s->kind_field_count].value = value;
+        s->kind_fields[s->kind_field_count++].kind = kind;
+    }
+}
+const char *ed_kind_field(const Editor *e, const char *kind, uint32_t nth, const char **value) {
+    const SceneView *s = &e->scene;
+    const int32_t number = s->script ? kind_number(s->script, kind) : -1;
+    for (uint32_t i = 0; number >= 0 && i < s->kind_field_count; i++) {
+        if (s->kind_fields[i].kind != number || nth-- > 0) continue;
+        *value = s->kind_fields[i].value;
+        return s->kind_fields[i].name;
+    }
+    return NULL;
+}
+
 void ed_scene_scripts(Editor *e) {
     SceneView *s = &e->scene;
     static DocSet docs;                                    // of the desk; nobody asks for them here
@@ -97,15 +139,9 @@ void ed_scene_scripts(Editor *e) {
     const uint32_t count = ed_scripts(e, files, &hash, &why);
     s->script_error[0] = 0;
     if (count && !script_load(s->script, files, count, &docs)) why = script_error(s->script), ed_copy(s->script_error, sizeof s->script_error, why);
+    read_kind_fields(s);
     s->path[0] = 0;                                        // make the room again
     ed_small_forget(e);
-}
-
-static int32_t kind_number(const Script *script, const char *kind) {
-    const char *name;
-    for (uint32_t n = 0; kind[0] && (name = script_kind_name(script, n)) != NULL; n++)
-        if (strcmp(name, kind) == 0) return (int32_t)n;
-    return -1;
 }
 
 void ed_give_kinds(const Editor *e, World *w) {            // as the game does it when it enters a room
@@ -242,7 +278,11 @@ bool ed_scene_done(Editor *e, const char *format, ...) {
     for (size_t n = strlen(what); n && (what[n - 1] & 0x80); n--)                 // a name that was cut in the middle of a letter
         if ((what[n - 1] & 0xC0) == 0xC0) what[n - 1] = 0;
     const size_t n = scene_write(s->world, s->text, SCENE_CAP);
-    if (n && n == t->doc.length && memcmp(s->text, t->doc.text, n) == 0) return true;            // it came back to where it was
+    if (n && n == t->doc.length && memcmp(s->text, t->doc.text, n) == 0) {                       // it came back to where it was: no step
+        s->path[0] = 0;                                    // but the room is not the same one: a value that was reset has lost what its kind says
+        ed_scene_world(e);
+        return true;
+    }
     if (!n || !ed_replace_text(&t->doc, s->text, (uint32_t)n)) {
         ed_scene_cancel(e);
         ed_status(e, SAY_BAD, "Not changed: the file of this scene would be larger than 1 MiB");
@@ -285,7 +325,7 @@ void ed_scene_undo(Editor *e, bool redo) {
 // ---- how a thing is called and what it looks like ----
 void ed_thing_name(const World *w, uint32_t index, char *out, size_t cap) {
     const Thing *t = &w->things[index];
-    const char *what = t->kind[0] ? t->kind : t->model[0] ? t->model : t->sprite[0] ? t->sprite : t->lamp_range > 0 ? "lamp" : t->shape != SHAPE_NONE && (t->solid || t->sensor) ? "zone" : "empty";
+    const char *what = t->kind[0] ? t->kind : t->model[0] ? t->model : t->sprite[0] ? t->sprite : t->lamp_range > 0 ? "lamp" : t->mark != SIGN_NONE ? "mark" : t->shape != SHAPE_NONE && (t->solid || t->sensor) ? "zone" : "empty";
     if (t->name[0]) ed_copy(out, cap, t->name);
     else ed_text(out, cap, "%s %u", ed_file_name(what), t->id);
 }
@@ -297,6 +337,7 @@ void ed_thing_look(const World *w, uint32_t index, const char **icon, uint32_t *
     else if (t->kind[0]) *icon = ICON_USER, *color = UI_BLUE;
     else if (t->sprite[0]) *icon = ICON_IMAGE, *color = UI_GREEN;
     else if (t->model[0]) *icon = ICON_BOX, *color = flags & BODY_WALL ? UI_DIM : UI_FAINT;
+    else if (t->mark != SIGN_NONE) *icon = ICON_CIRCLE, *color = UI_DIM;
     else *icon = ICON_SQUARE_DASHED, *color = flags & BODY_SHAPE && t->sensor ? UI_GREEN : UI_FAINT;
 }
 
