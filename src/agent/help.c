@@ -355,7 +355,7 @@ static const struct { const char *command, *text; } PAGES[] = {
               "  the Lua files: do they load, is every qge function, sound and document there, does all that counts live in `state`\n"
               "  the rooms in scenes/: every line, also of rooms that the game opens late, and whether main.lua has their kinds\n"
               "  the scripts and bots in tests/: is every line right? They are not played, that is `qge play`\n"
-              "  the pictures and models in assets/\n"
+              "  the images and models in assets/, which it also makes ready. New animations go into clips.txt\n"
               "  one second of the game without input, and whether it is the same after saving and loading\n"
               "A WARNING does not make it fail. Run it after every change: it is quick."},
     {"play", "qge play [folder]                       every script and every bot in tests/, one after the other\n"

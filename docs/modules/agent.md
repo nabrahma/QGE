@@ -1,0 +1,72 @@
+# M23 agent: the commands without a window
+
+`qge new`, `check`, `play`, `shot`, `state`, `api` and `help`. A coding agent, a test or a person in a shell makes a game with them. `export` is order 012 and says so.
+Contract: this page and `qge help <command>`; the code around it: `src/agent/agent.h`. Reasons: [`../research/agent-made-games.md`](../research/agent-made-games.md). Order and numbers: [`../work/009-agent-commands.md`](../work/009-agent-commands.md).
+
+## The idea
+
+- **The game does not know who plays.** Every command opens the project as the window does (`App`, `Session`, `SimRules`) and steps it with the same `InputFrame`. Only the hands differ: a script, a bot, a recording, or nobody. So what a test proves is true in the window, and `qge replay` of the window plays what `qge play` recorded.
+- **The text is the interface.** Whoever reads it has nothing else. So a mistake says where it is and how to repair it, a wrong name is told the nearest right one, and what is not known is said to be not known.
+- **Nothing is silent.** An unknown word, a tick past the end, a path that nobody has: each is an error. `OK` cannot be printed after an `ERROR`; `end_ok` checks it.
+
+## What is printed is a contract
+
+| | |
+|---|---|
+| Exit code | 0 = OK. 1 = the game or a file has a mistake. 2 = the command was not right |
+| Last line | `OK ...` or `FAIL ...`, always, and nothing after it |
+| `ERROR file:line: what. The repair` | file and line when they are known. Makes the command fail |
+| `WARNING ...` | works, but is probably not meant so. Does not make it fail |
+| Length | 40 lines and 8 complaints, then `... 12 more, use --all` |
+| Never | times, paths of this computer, addresses: the same command prints the same text again. Lines end with `\n`, also on Windows, also in a pipe |
+
+Change these texts only with a reason in the report: agents and `./check agent` read them.
+
+## The files
+
+| File | What |
+|---|---|
+| `agent.c` | the command line, the one way to print, the nearest word |
+| `project.c` | `new`: copies a template, writes `.qge/program` and `project.qge` |
+| `check.c` | `check`: loads, reads every file, cooks `assets/`, plays 60 ticks, saves and loads a second game all the time and compares |
+| `scan.c` | reads Lua without running it: functions, kinds, scenes, papers and sounds that do not exist, `math` that differs between PCs, locals that change, functions of the game that nobody calls. What exists it is told by `check.c` |
+| `play.c` | `play`: the tests, what they expect, the recording |
+| `walk.c` | a game tick by tick in somebody's hands. `check`, `play`, `state` and `shot` are visitors that look after each tick |
+| `input.c` | the words of a script, and the hand that turns them into an `InputFrame` |
+| `bot.c` | a Lua file that is asked in every tick what it does |
+| `look.c`, `room.c` | everything a game remembers as lines `path = value`; what changed; what `expect` compares |
+| `shot.c`, `png.c` | pictures |
+| `help.c` | `help` and `api`. `api` is read from `api/qge.lua`, scene names from the tables of `src/world`, so they cannot go stale |
+
+Next to the code: `api/examples.lua` has an example for every function (a test runs them), `api/papers.lua` the format of papers, which `api/qge.lua` does not say. `templates/*/AGENTS.md` is the guide.
+
+## Input
+
+`<tick> <word> ...`, one thing per line; `qge help play` has the list. The first tick is 1. What is expected in tick n is looked at after tick n.
+
+- `mouse`, `click`, `drag` and `wheel` are places on the canvas of 1920 x 1080.
+- `move x z` and `aim x z` are places on the ground. A window sends a stick and a cursor instead, so `room_hand` turns them into those with the camera of that tick (`world_view`), and the game cannot tell the difference. A point outside of the picture is aimed at from the edge.
+- `press`, `down` and `up` take `attack special dash use first second menu`. `down` and `up` may be said again; pressing what is held is an error for `key` and `button`, because a script that does it has lost count.
+- A bot says the same words without the tick. It gets a copy of the state, and in a room the functions that only look. It is not asked during a drag, nor in the tick after a click or press, so it writes `tick >= 600` and never `tick == 600`.
+- `.play`, `.lua` and `.replay` can stand behind `--input` in `play`, `state` and `shot`.
+
+## Pictures
+
+`shot` calls `app_draw`, as the window does, into a texture, and reads it back. Without a graphics card, or with `--cpu`, the slow reference of `src/draw2d` draws papers and texts to the same picture. A room has no such reference: then it is missing in the picture, and a WARNING says so.
+
+A room is always drawn whole, because the camera belongs to the whole picture, and `--crop` cuts out of that. So a part of a room is at most twice as large as on the canvas. A part of a desk is drawn new at any size.
+
+## Traps
+
+- **`check` cooks `assets/` and writes `clips.txt`** when a model has new animations; the other commands only read, or a recording would change under their hands. It is a part of the rules: whoever makes a second `Session` gives it `session_set_clips`, or it goes on differently.
+- **`expect drawn` knows what was written, not what can be seen.** A text under a paper or behind another one counts as drawn. That is what pictures are for.
+- `walk_close` tells `src/text` to forget its font before `app_close` gives the memory back. A second command in the same process would read freed memory otherwise.
+- `scan.c` and `input.c` are fuzz targets. They must not open files or start SDL: `check.c` hands them what they need.
+- The memory of a walk is 128 MB from `malloc`, not from `plat_allocate`, which touches every page and made short commands slow.
+- Tests that need a folder use `begin(name)` and `clean()`. `plat_remove` sends folders to the recycle bin on Windows, 0.6 s each.
+- A new word for scripts: the table in `input.c`, `help.c`, a case in `agent_reads_what_a_player_does`. Guides must keep to one line of difference; `./check agent` compares them and runs every command they name.
+
+## Checks
+
+`./check agent` makes a project of each template, breaks it in 16 ways, plays, replays, draws, reads, tries the guide's commands and the shells, then plays and draws `tests/room`. It decodes the pictures with zlib and not with our code. Without a graphics card it leaves out the room's picture and says so.
+`./build/engine_tests --filter=agent` has the 23 small tests, `./check _fuzz` the two parsers.

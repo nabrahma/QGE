@@ -11,8 +11,9 @@ static Walk W;
 
 // ---- what the game says ----
 static void engine_says(const char *text) {                // about something that is not right
-    const bool model = strncmp(text, "there is no model '", 19) == 0, cook = W.purpose != FOR_CHECK && strstr(text, "not cooked yet") != NULL;
-    warning("%s%s%s", text, cook ? ". `qge check` cooks" : "", model ? ". Without a file there are box, sphere, cylinder, cone, capsule, plane and wedge" : "");
+    const bool model = strncmp(text, "there is no model '", 19) == 0, elsewhere = W.purpose != FOR_CHECK;
+    const char *cook = elsewhere && strstr(text, "not cooked yet") ? ". `qge check` cooks" : elsewhere && strncmp(text, "nobody knows how long", 21) == 0 ? ". `qge check` looks into the models" : "";
+    warning("%s%s%s", text, cook, model ? ". Without a file there are box, sphere, cylinder, cone, capsule, plane and wedge" : "");
 }
 
 static void on_log(const char *text) {
@@ -29,6 +30,7 @@ static void on_log(const char *text) {
 
 void say_game_error(const char *text) {
     static const char NIL[] = "Does new_state() give it a first value?", NIL_IN_ROOM[] = "Does new_state(), or on_spawn of its kind, give it a first value?";
+    static const char NOBODY[] = "Something is not there: qge.find and qge.nearest give nil when there is nobody";
     static const struct { const char *part, *advice; } REPAIRS[] = {
         {"variable 'print' not declared", "Use qge.log(text)"},
         {"variable 'os' not declared", "There is no clock: count ticks in state, 60 are a second"},
@@ -37,7 +39,8 @@ void say_game_error(const char *text) {
         {"arithmetic on a nil value (field", NIL},
         {"compare number with nil", NIL},
         {"compare nil with number", NIL},
-        {"index a nil value\n", "Something is not there: qge.find and qge.nearest give nil when there is nobody"},
+        {"index a nil value\n", NOBODY},
+        {"must be a thing, got a nil", NOBODY},
         {"(field 'random')", "Use qge.random(n)"},
         {"main.lua must return a table", "Its last line is `return game`"},
         {"main.lua: function", "A game needs new_state, on_start, on_tick, on_stamp and on_draw, also when they do nothing"},
@@ -112,7 +115,7 @@ Walk *walk_open(const Options *o, WalkFor purpose) {
 
 bool walk_graphics(Walk *w, bool draw) {
     const size_t before = w->app.clips_bytes;
-    w->app.writes_clips = true;                            // as the window does it, so that the rules know how long the animations of a new model are
+    w->app.writes_clips = w->purpose == FOR_CHECK;         // it cooks, so new models come with it. The others only read, or a recording would change under their hands
     if (app_open_graphics(&w->app, draw ? GPU_OFFSCREEN : GPU_NULL, NULL, false)) {
         if (w->app.clips_bytes != before) say("clips.txt was written: how long each animation of assets/models is");
         return true;

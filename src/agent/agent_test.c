@@ -551,6 +551,7 @@ TEST(agent_checks_a_room) {
         {"scenes/arena.scene", ARENA, "kind = hero", "kind = heros", "ERROR scenes/arena.scene:8: game.kinds in main.lua has no \"heros\". Did you mean \"hero\"?\n"},
         {"main.lua", ROOM_MAIN, "\"arena\"", "\"arnea\"", "ERROR there is no scenes/arnea.scene\n"},
         {"main.lua", ROOM_MAIN, "state.ticks + 1", "state.ticks + qge.find(\"imp\").x", "ERROR main.lua:5: "},
+        {"main.lua", ROOM_MAIN, "state.ticks + 1", "state.ticks + 1 qge.find(\"Zoe\"):distance(qge.find(\"Tom\"))", "got a nil. Something is not there: qge.find and qge.nearest give nil when there is nobody\n"},
         {"scenes/arena.scene", ARENA, "at = 0 0 2", "at = 0 0 2\nradus = 1", "ERROR scenes/arena.scene:10: a thing has no radus. Did you mean radius?\n"},
     };
     for (size_t i = 0; i < sizeof MISTAKES / sizeof *MISTAKES; i++) {
@@ -573,6 +574,8 @@ TEST(agent_knows_how_long_animations_are) {
                            "  on_tick = function(me) if me:clip_done() then me.done = me.done + 1 end end }\n");
     CHECK_EQ(qge("check @"), 0);
     CHECK(says("WARNING nobody knows how long the clip 'swing' of the model 'box' is. It counts as half a second\n"));
+    CHECK_EQ(qge("play @ --ticks 5"), 0);
+    CHECK(says("It counts as half a second. `qge check` looks into the models\n"));
     CHECK_EQ(qge("state @ --at 50 --path room.Zoe.done"), 0);
     CHECK(says("room.Zoe.done = 20\n") || says("room.Zoe.done = 21\n"));
     write_file("clips.txt", "[box]\nswing = 0.25\n");
