@@ -432,6 +432,7 @@ static const struct { const char *command, *text; } PAGES[] = {
               "  shape = box\n"
               "  solid = yes\n"
               "  fixed = yes\n"
+              "The camera stands on the side of +z. A wall there hides who is behind it: make it low, or leave out its model.\n"
               "Values are 0.5, 0 0 3, yes, no, #ff8800, or words without quotes. A remark has a line of its own.\n"
               "What is not said is as usual, and `qge api solid` tells what that is. These names have a meaning:"},
     {"export", "qge export does not exist yet: it comes with a later version."},
