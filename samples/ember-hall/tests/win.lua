@@ -24,8 +24,36 @@ local function away(keeper, x, z, late)
   return go(-dx, -dz, "; press dash")                      -- through it, for there is no other way
 end
 
+-- The oldest warden: out of its way when it runs, and through its ring.
+local function dodge_elder(keeper)
+  for _, ring in ipairs(qge.things("ring")) do
+    local far = ring:distance(keeper)
+    if ring.fade_ticks == 0 and far > ring.mark_radius - 0.7 and far - ring.mark_radius < 0.75 then
+      return go((ring.x - keeper.x) / far, (ring.z - keeper.z) / far, "; press dash")
+    end
+  end
+  local elder = qge.things("elder")[1]
+  if not elder then return end
+  local far = elder:distance(keeper)
+  if elder.doing == "announce" then
+    local left = (elder.broken and feel.elder.quick or feel.elder.announce) - elder.time
+    if left < 42 and far < feel.elder.reach + 0.8 then return away(keeper, elder.x, elder.z, left < 14) end
+  elseif elder.doing == "run" or elder.doing == "aim" and elder.time > feel.elder.aim - 6 then
+    local x, z = qge.direction(elder.turn)
+    local dx, dz = keeper.x - elder.x, keeper.z - elder.z
+    local ahead, beside = dx * x + dz * z, dx * z - dz * x
+    if ahead > 0 and math.abs(beside) < 2.6 then
+      local side = beside > 0 and 1 or -1
+      if not free({ keeper.x, keeper.z }, { z * side, -x * side }) then side = -side end
+      return go(z * side, -x * side, elder.doing == "run" and ahead < 5 and "; press dash")
+    end
+  end
+end
+
 -- What to do about the danger that is nearest in time, or nil.
 local function dodge(keeper)
+  local step = dodge_elder(keeper)
+  if step then return step end
   for _, spit in ipairs(qge.things("spit")) do             -- a step to the side, a dash when it is close
     local x, z = qge.direction(spit.turn)
     local dx, dz = keeper.x - spit.x, keeper.z - spit.z
@@ -54,7 +82,7 @@ local function fight(keeper)
     return ("move 0 0; aim %.2f %.2f; press special"):format(spitter.x, spitter.z)
   end
   local near, best = nil, 99
-  for _, kind in ipairs { "husk", "spitter", "warden" } do
+  for _, kind in ipairs { "husk", "spitter", "warden", "elder" } do
     local foe = qge.nearest(kind, keeper)
     if foe and foe:distance(keeper) - foe.radius < best then near, best = foe, foe:distance(keeper) - foe.radius end
   end
@@ -66,7 +94,7 @@ end
 
 local function watch()
   local near, far = 0, 0
-  for _, kind in ipairs { "husk", "spitter", "warden" } do
+  for _, kind in ipairs { "husk", "spitter", "warden", "elder" } do
     for _, foe in ipairs(qge.things(kind)) do
       if foe.turn_of == "near" then near = near + 1 elseif foe.turn_of == "far" then far = far + 1 end
     end
@@ -74,14 +102,25 @@ local function watch()
   if near > feel.turns.near or far > feel.turns.far then error(("%d have a turn from near and %d from afar"):format(near, far)) end
 end
 
+local ends, asked = 0, false                               -- how often he came to the end, and whether he asked for a new game
+
 return function(state, tick)
-  if AGAIN and tick >= 35900 then return "end" end
+  if asked and state.quiet == 0 then
+    asked = false
+    if state.room ~= feel.start.room or #state.boons > 0 or state.wounds + state.falls > 0 then error("a new game begins with something from the old one") end
+  end
+  if AGAIN and tick >= 36000 then
+    if ends == 0 then error("ten minutes, and he never came to the end") end
+    return "end"
+  end
   watch()
   local keeper = qge.find("Keeper")
   if state.quiet == 0 then return fight(keeper) end
   if not waves.room(state).next then                       -- the last room
     if state.quiet < 320 then return "move 0 0" end
-    return AGAIN and "press use" or "end"
+    if not AGAIN then return "end" end
+    if not asked then ends, asked = ends + 1, true end
+    return "press use"
   end
   local goal = qge.nearest("gift", keeper) or state.open == 1 and qge.find("Door")
   if not goal then return "move 0 0" end

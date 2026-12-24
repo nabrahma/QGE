@@ -52,24 +52,37 @@ local function keys(state)
   if #new > 0 then qge.draw_text(table.concat(new, "        "), 1240, 985, 36, 0xE8ECF4FF, "middle") end
 end
 
--- A wide band with one large line and one small one.
-local function band(y, large, small)
-  qge.draw_rect(0, y, 1920, 190, 0x05070CC8)
-  qge.draw_text(large, 960, y + 18, 66, 0xFFD8A0FF, "middle")
-  qge.draw_text(small, 960, y + 116, 38, 0xE8ECF4FF, "middle")
+-- A wide dark band with one large line and one small one, so that no lamp behind them makes them hard to read. Everything that
+-- the game says stands in one, above his candles or at the top, and never on them. `seen` is 0 to 1.
+local function band(y, large, small, seen)
+  local alpha = math.floor((seen or 1) * 255)
+  qge.draw_rect(0, y, 1920, small and 190 or 130, 0x05070C00 + alpha * 200 // 255)
+  qge.draw_text(large, 960, y + 18, 66, 0xFFD8A000 + alpha, "middle")
+  if small then qge.draw_text(small, 960, y + 116, 38, 0xE8ECF400 + alpha, "middle") end
+end
+
+-- How much life the oldest warden has, at the top, with a line at the half where it breaks.
+local function elder()
+  local one = qge.things("elder")[1]
+  if not one or one.doing == "arrive" then return end
+  local part = math.max(0, one.hp) / feel.elder.life
+  qge.draw_text("The oldest warden", 960, 34, 36, 0xE8ECF4FF, "middle")
+  qge.draw_rect(556, 86, 808, 26, 0x05070CD0)
+  qge.draw_rect(560, 90, math.floor(800 * part), 18, one.broken and 0xFF6A28FF or 0xC3CED8FF)
+  qge.draw_rect(959, 86, 3, 26, 0x05070CFF)
 end
 
 local function gifts()
   local mine = gift.nearest()
   for _, one in ipairs(qge.things("gift")) do
-    local x, y = qge.to_screen(one, 2.1)
+    local x, y = qge.to_screen(one, one == mine and 2.75 or 2.1)
     qge.draw_text(boons.get(one.boon).name, x, y, 36, one == mine and 0xFFD8A0FF or 0xE8ECF4E0, "middle")
   end
   if mine then
     local boon = boons.get(mine.boon)
-    band(800, boon.name, boon.says .. ".   E: take it")
+    band(700, boon.name, boon.says .. ".   E: take it")
   elseif #qge.things("gift") > 0 then
-    band(800, "Choose one", "Walk to a flame and press E")
+    band(700, "Choose one", "Walk to a flame and press E")
   end
 end
 
@@ -80,16 +93,19 @@ function hud.draw(state)
   if keeper.hp <= 0 then red = 1 end
   if red > 0 then edge(red) end
   status(state, keeper)
-  keys(state)
+  if #qge.things("gift") == 0 then keys(state) end         -- one thing at a time
   gifts()
+  elder()
 
   local room = waves.room(state)
   if state.age < feel.fade.told then
     local seen = math.min(1, state.age / 25, (feel.fade.told - state.age) / 25)
-    qge.draw_text(room.name, 960, 90, 84, 0xE8ECF400 + math.floor(seen * 255), "middle")
+    band(740, room.name, nil, seen)
   end
   if not room.next and state.quiet > feel.lamp.told then
-    band(400, "The hall is warm again", ("%d:%02d minutes, %d wounds, %d falls.   E: once more"):format(state.ticks // 3600, state.ticks // 60 % 60, state.wounds, state.falls))
+    local function count(n, one) return n .. " " .. one .. (n == 1 and "" or "s") end
+    band(140, "The hall is warm again", ("%d:%02d minutes, %s, %s.   E: once more"):format(state.ticks // 3600, state.ticks // 60 % 60,
+      count(state.wounds, "wound"), count(state.falls, "fall")))
   end
   local dark = math.max(1 - state.age / feel.fade.come, state.leaving / feel.fade.out, keeper.hp <= 0 and (keeper.time - feel.keeper.again + 15) / 15 or 0)
   if dark > 0 then qge.draw_rect(0, 0, 1920, 1080, math.floor(math.min(1, dark) * 255)) end        -- black, and how much of it

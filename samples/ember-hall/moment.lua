@@ -4,8 +4,10 @@ local feel = require "feel"
 
 local moment = {}
 
-function moment.new()
-  return { stop = 0, slow = 0, kick_x = 0, kick_z = 0, close = 0, distance = feel.camera.distance, red = 0 }
+-- far: from how far the camera looks in this room, or nil for the usual.
+function moment.new(far)
+  far = far or feel.camera.distance
+  return { stop = 0, slow = 0, kick_x = 0, kick_z = 0, close = 0, far = far, distance = far, red = 0, whole = false }
 end
 
 -- Time stands still for so many ticks.
@@ -45,8 +47,8 @@ function moment.tick(state, input)
   end
 
   now.close = math.max(0, now.close - 1)
-  local wanted = now.close > 0 and camera.close or camera.distance
-  now.distance = now.distance + (wanted - now.distance) * (now.close > 0 and 0.16 or 0.05)
+  local wanted = now.close > 0 and camera.close or now.whole and camera.whole or now.far
+  now.distance = now.distance + (wanted - now.distance) * (now.close > 0 and 0.16 or now.whole and 0.02 or 0.05)
   room.camera_distance = now.distance
 
   local keeper = qge.find("Keeper")

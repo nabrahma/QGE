@@ -1,6 +1,6 @@
 # 010: Ember Hall, the sample action game
 
-**Owner:** gameplay-programmer. **Module:** M22, `samples/ember-hall/`. **State:** being built since 2026-12-24, step 1 done. **Needs:** 005, 009, 014 and 016, all merged. **Next to it:** 011 makes the figures and sounds; until they come, built-in shapes do.
+**Owner:** gameplay-programmer. **Module:** M22, `samples/ember-hall/`. **State:** all four steps built 2026-12-24 and 25, not yet played by a person beyond step 1. **Needs:** 005, 009, 014 and 016, all merged. **Next to it:** 011 makes the figures and sounds; until they come, built-in shapes do.
 
 ## Goal
 Somebody opens the sample, presses Play and is still there ten minutes later. A keeper of lamps walks through a burnt hall. Every room is dark and locked; whoever stands in it wakes up. When the last one falls, the big lamp in the middle catches fire, the room turns warm and the doors open. Five rooms, the last one with something large in it. It is small, but the fighting has to feel like a real game: this is where we learn whether QGE can carry one.
@@ -87,6 +87,48 @@ Lua with `api/qge.lua` alone, as a customer would write it. No file above 300 li
 
 **Not tested:** how it sounds (nobody can hear it here; the three sounds of the engine stand in), a gamepad, a person.
 
+### Steps 2 to 4: the rest of the game
+
+28 Lua files with 2,063 lines, the longest (`keeper.lua`) with 188; five scenes; 16 files in `tests/`.
+
+**Decided on the way**
+
+- **Each foe asks one question,** as the table of the order says. The spitter shoots along lines that lie on the ground 30 ticks before, a pillar stops its embers. The warden cannot be stopped, but its rest is long.
+- **The oldest warden asks all of them at once:** whoever is near meets the shield, whoever stays away is run down over 11 m. If he steps aside it runs into the wall and stands dazed for 95 ticks. At half its life it breaks open, calls three husks, and every blow sends a ring that only a dash goes through. When it falls, they fall with it.
+- **Between two rooms** three of the nine boons that he does not have yet. All embers come back, one candle burns again when a lamp catches fire. Whoever falls begins the same room again with all candles, embers and boons.
+- **Whoever strikes together comes from different sides** (remark after step 1): 111 to 120 degrees apart on average, before 35 to 48.
+- **All words stand on a dark band** above the candles or at the top. The names of the rooms lay over the lamp before, and a key hint stood below an offer.
+- **In the last room the camera stands 20 m away, not 17,** and goes back to 23 at the end: the run of 11 m was longer than the picture.
+- **The fire goes on from the lamp to the pillars,** one every 14 ticks. Before, only the lamp burned in a room that was suddenly bright, and the end looked empty.
+
+**How hard it is.** Eight seeds, each room begun with five candles and no boons. Wounds per room, and how many of eight fell:
+
+| | Porch | Gallery | Cistern | Chapel | Hearth |
+|---|---|---|---|---|---|
+| Careful: steps out of the light | 0.0, none | 0.0, none | 0.4, none | 0.4, none | 1.5, none |
+| Only hits | 2.8, one | 3.9, three | 5.0, all | 5.0, all | 5.0, all |
+
+**Faults planted, each caught:** two in `back.lua` (an ember comes back after 2 or 4 hits), the numbers of each of the nine boons, eight in the last fight (the ring hurts in a dash, or never; it breaks at a quarter; a ring before it broke; a wall costs nothing; husks stay; two come and not three; it calls only once) with a harmless change as control, two in the pause (what was pressed counts, nothing stands still), three after a fall (too slow, wrong room, too few candles), and a new game that keeps the old wounds.
+
+**Ticks.** The ten minutes of the bot, 36,000 ticks through all rooms, in a program that times each: mean 0.14 ms, p99 0.40, worst 2.8. With six husks around him p99 0.38, in the last fight 0.38. With other builders on all cores p99 went up to 2.7. The limit is 4. No command prints this, so it is not part of the gate (wish 8).
+
+GATE_HERE
+
+**Five things to pay attention to while playing**
+
+1. The heavy third hit: does it feel worth its 16 ticks of waiting, or do you leave the row after two?
+2. A husk that glows brightly strikes although you hit it. Do you learn that in the first room, or does it feel like cheating?
+3. When you are hurt: did you see what it was? If not, which foe, and what stood in front of it?
+4. The dash: do you ever press it and nothing comes, or it goes where you did not want to go?
+5. The oldest warden: is it clear by itself that a dash goes through the ring, and that a wall is good for you?
+
+**Not tested**
+
+- **How it sounds.** Nobody has heard it. Three sounds of the engine stand in for 27 names, there is no music, and a gate cannot say whether they annoy.
+- A gamepad. The keys below the candles are those of a keyboard, whatever he holds (wish 7).
+- A person, beyond the first room. A screen with more than 60 pictures a second. Linux: only `./check slice` on Windows ran.
+- Whether nine boons are equally good. Each does what it says, that is all.
+
 ### Wishes and faults of the engine
 
 1. **Fault: `qge check` takes a field in a table for a local.** `local waves = require "waves"` and in `new_state` a line of its own `return { n = 0, waves = waves.new() }` gives "`waves` is a local of the file and changes during the game". The field is called `come` here because of it.
@@ -94,3 +136,10 @@ Lua with `api/qge.lua` alone, as a customer would write it. No file above 300 li
 3. **Wish: slow time.** `qge.slow(0.5, 40)`. Now it is `qge.freeze(1)` in every second tick, which should look uneven on a screen faster than 60 pictures (thought, not seen), and nothing slower than half is possible without a jerk.
 4. **Wish: `pitch` and `roll` that carry children along.** `me.hood.parent = me.cloak`, then `me.cloak.pitch = 30`. Now every part on top of a leaning one is placed with sine and cosine in `look.lua`. Models with a skeleton (011) will not need it.
 5. **Wish: a shake with a direction,** `qge.shake(0.2, 12, { turn = from.turn })`. The one there is jumps to a new random side in every tick; now the camera is pushed through `camera_at` as well.
+
+Points 1 to 5 are in order 018. New since then:
+
+6. **Wish: a test that begins in a given room.** `qge play . --scene hearth --bot tests/elder.lua`, or as the first line of a script `0 set state.room = "hearth"`. Now `feel.lua` has a line for it, and `tools/ember_hall.py` copies the game and changes that line ten times. A customer cannot do this with `qge play` at all.
+7. **Wish: which hands play.** `if input.gamepad then keys = PAD else keys = KEYS end`, true from the last press of a gamepad until the next one of a key or the mouse. It would have to be in the recorded input, for it is shown and not decided with.
+8. **Wish: how long ticks take.** `qge play . --times` with a line such as `36000 ticks, p99 0.40 ms, worst 2.8 ms in tick 14196`. The order asks for a p99, and only a C program next to the engine could say it.
+9. **`qge play` is slow with long games.** 9,900 ticks take 1.4 s to play and 7 s with `qge play`, for it plays all of it twice more, once with the scripts loaded anew every second, and draws every tick. That is a good test, but for 36,000 ticks it is the longest part of `./check slice`. `qge play . --bot x.lua --reload_ticks 3600` would try only the first minute of a long game.

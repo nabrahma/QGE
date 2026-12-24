@@ -7,12 +7,11 @@ local Fire = {
 }
 
 function Fire.on_spawn(me, state)
-  me.tongue = qge.spawn("", 0, 0, { parent = me, model = "cone", scale = { 0.4, 0.5, 0.4 }, tint = "#ffa600", glow = 1.2, shadow = false })
+  qge.spawn("flame", 0, 0, { parent = me, high = 0.55 })
 end
 
 function Fire.on_tick(me, state)
   me.time = me.time + 1
-  me.tongue.sy = 0.5 + 0.16 * qge.sin(me.time * 21 + me.x * 90)
   if me.time == feel.fire.burns then me.fade_ticks = 14 end
   if me.fade_ticks > 0 then return end
   for _, foe in ipairs(qge.hit(me, { distance = 0.7, team = 2 })) do

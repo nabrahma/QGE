@@ -3,7 +3,7 @@
 local feel = require "feel"
 
 local turns = {}
-local FOES = { "husk", "spitter", "warden" }
+local FOES = { "husk", "spitter", "warden", "elder" }
 
 -- Everybody who fights against the keeper.
 function turns.foes()

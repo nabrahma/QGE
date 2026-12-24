@@ -54,9 +54,9 @@ end
 
 -- ---- the warden: wide, with a shield of stone that it lifts over its head ----
 function figures.warden(me)
-  me.trunk = part(me, "box", { 1.35, 1.6, 0.95 }, "#76869a")
+  me.trunk = part(me, "box", { 1.35, 1.6, 0.95 }, "#76869a", { flash = "#ffffff90" })         -- so large that all of it in white would blind
   me.head = part(me, "sphere", { 0.6, 0.6, 0.6 }, PALE)
-  me.shield = part(me, "box", { 1.75, 0.28, 1.35 }, "#59677c")
+  me.shield = part(me, "box", { 1.75, 0.28, 1.35 }, "#59677c", { flash = "#ffffff70" })
   me.ember = part(me, "box", { 1.1, 0.12, 0.8 }, LIMB, { lamp = "#ff5a20", lamp_power = 8, lamp_height = 0 })
   me.leg = part(me, "cylinder", { 0.42, 0.55, 0.42 }, LIMB)
   me.foot = part(me, "cylinder", { 0.42, 0.55, 0.42 }, LIMB)
