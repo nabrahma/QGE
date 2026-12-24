@@ -80,16 +80,22 @@ static bool play_one(Walk *w, const char *test, char *line, size_t cap) {       
         scan_files(w->app.scripts, w->app.script_count, &(Known){0}, SCAN_LOCALS, &w->arena);
         snprintf(line, cap, "%s: played, but the game does not survive saving and loading", name);
     } else {
-        snprintf(line, cap, "%s: %u ticks, %u expectation%s, hash %016llx%s", name, w->tick, w->expected, w->expected == 1 ? "" : "s", (unsigned long long)hash, replay);
+        char part[64] = "";
+        if (w->kept < w->tick) snprintf(part, sizeof part, ", saving and loading tried only up to tick %u", w->kept);
+        snprintf(line, cap, "%s: %u ticks, %u expectation%s, hash %016llx%s%s", name, w->tick, w->expected, w->expected == 1 ? "" : "s", (unsigned long long)hash, part, replay);
     }
     return mistakes() == before;
 }
 
 int play_command(const Options *o) {
-    char names[16 * 1024], line[2 * AGENT_PATH];
+    static char names[TEST_NAMES];
+    char line[2 * AGENT_PATH];
     bool all = !o->input && !o->bot && o->ticks == NOT_GIVEN;
     if (o->input && o->bot) return wrong_use("either --input or --bot, not both");
-    if (all && walk_tests(o, names, sizeof names) <= 0)
+    if (o->out && !all && !may_write(o->out, ".replay", "a recording")) return 2;
+    const int64_t found = all ? walk_tests(o, names) : 1;
+    if (found < 0) return end_fail("nothing was played");
+    if (found == 0)
         return wrong_use("%s/tests has no .play and no .lua files. Say what to play: --input <file>, --bot <file.lua>, or --ticks <n> without touching anything", o->folder);
     if (all && o->out) return wrong_use("--out needs --input, --bot or --ticks");
     Walk *w = walk_open(o, FOR_PLAY);

@@ -45,6 +45,7 @@ const char *nearest_found(const Nearest *n);               // NULL when nothing 
 
 typedef struct { char text[AGENT_PATH]; } Path;
 Path path_join(const char *a, const char *b, const char *c);                              // "" when it does not fit
+bool may_write(const char *file, const char *ending, const char *what);                // --out: the ending is right, and no file of somebody else would be lost. Or says why not, with what: "a picture"
 Path path_out(const char *file);                           // --out: makes its folder when there is none
 const char *path_name(const char *path);                   // what stands after the last '/'
 bool folder_is_project(const Options *o);                  // or says what is wrong
@@ -124,9 +125,10 @@ void ask_for(const World *w, const char *top);             // what --path says: 
 bool asked_for(const char *path);
 
 // ---- walk.c: a game, tick by tick, in the hands of a script, a bot, a recording, or nobody ----
-enum { FRAMES_KEPT = 3600, BOT_LINES = 64 };
+enum { FRAMES_KEPT = TICKS_MAX, PARTS_KEPT = 64, BOT_LINES = 64, TEST_NAMES = 64 * 1024 };
 typedef enum { HANDS_NOBODY, HANDS_SCRIPT, HANDS_BOT, HANDS_REPLAY } Hands;
 typedef enum { FOR_CHECK, FOR_PLAY, FOR_STATE, FOR_SHOT } WalkFor;                      // who looks at the game after each tick
+typedef struct { uint64_t seed; const void *save; size_t save_bytes; uint32_t first; } WalkPart;       // how the game was started: save NULL = new. first: how many ticks were before it
 typedef struct {
     const Options *o;
     WalkFor       purpose;
@@ -147,13 +149,16 @@ typedef struct {
     Hand          hand;
 
     uint32_t      tick, last;                              // ticks that are done, and how many there will be
-    uint64_t      seed;
+    uint64_t      seed, part_seed;                         // part_seed: of the segment that a recording is in
     bool          must_reach;                              // a bot that ends before `last` is a mistake
     bool          enough;                                  // whoever looks has seen what it wanted
     bool          finished;                                // the bot said end
     bool          running, quiet;                          // for qge.log: the game has started; nobody wants to read it
     InputFrame    frame;                                   // of this tick
-    InputFrame   *frames;                                  // of the first FRAMES_KEPT ticks
+    InputFrame   *frames;                                  // of the first `kept` ticks, for survives_reload
+    uint32_t      kept, part_count;
+    bool          parts_full;                              // what came after them was not kept
+    WalkPart      parts[PARTS_KEPT];                       // one, or as many as a recording has segments
 
     ReplayWriter  writer;                                  // play only
     uint32_t      expected, missed;                        // expectations looked at, and those that were wrong
@@ -164,12 +169,12 @@ Walk *walk_open(const Options *o, WalkFor purpose);        // NULL: the game doe
 bool  walk_graphics(Walk *w, bool draw);                   // draw false: everything but the pictures. Before anything is stepped
 bool  walk_hands(Walk *w, const char *input, const char *bot);                         // both NULL: nobody. False: it is said why
 bool  walk_test(Walk *w, const char *name);                // the same for a file in tests/: a .play is a script, a .lua is a bot
-int64_t walk_tests(const Options *o, char *names, size_t cap);                         // all of them, one per line, scripts first. The bytes; 0 or less: none
+int64_t walk_tests(const Options *o, char names[TEST_NAMES]);                          // all of them, one per line, scripts first. The bytes; 0: none; less: they do not fit, and it is said
 bool  walk_to(Walk *w, uint32_t tick);                     // go no farther than this. False when the script is over by then. NOT_GIVEN: to its end, and without one 60 ticks
 bool  walk_run(Walk *w);                                   // from the start to `last`. False: a mistake was found, and it is said
 void  walk_close(Walk *w);
 void  say_game_error(const char *text);                    // as a mistake, with the repair when it is known
-bool  survives_reload(Walk *w, char why[WHY_BYTES]);       // plays the kept frames again, saved, reloaded and loaded now and then. The last thing one can do with a walk
+bool  survives_reload(Walk *w, char why[WHY_BYTES]);       // plays the `kept` ticks again, saved, reloaded and loaded now and then. The last thing one can do with a walk
 
 bool  bot_open(Walk *w, const char *file, const char *text, size_t bytes);             // bot.c
 bool  bot_ask(Walk *w, uint32_t tick);                     // fills w->lines
@@ -182,6 +187,7 @@ bool  shot_visit(Walk *w);
 // ---- png.c ----
 size_t png_room(uint32_t w, uint32_t h);                   // the most bytes that a picture can need
 size_t png_write(const uint8_t *rgba, uint32_t w, uint32_t h, uint8_t *out);           // without its alpha; the same bytes everywhere
+bool   png_is_ours(const uint8_t *file, size_t bytes);     // written by png_write
 
 int play_command(const Options *o);                        // play.c
 int state_command(const Options *o);                       // look.c

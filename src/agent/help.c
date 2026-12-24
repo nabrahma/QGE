@@ -363,7 +363,7 @@ static const struct { const char *command, *text; } PAGES[] = {
              "qge play [folder] --input <file>        one script, or a recording (.replay)\n"
              "qge play [folder] --bot <file.lua>      a program plays\n"
              "qge play [folder] --ticks <n>           nobody plays\n"
-             "  --seed <n>  other random numbers      --out <file>  where the recording goes, .qge/replays/ otherwise\n"
+             "  --seed <n>  other random numbers      --out <file.replay>  where the recording goes, .qge/replays/ otherwise\n"
              "A script (tests/<name>.play) has one thing in each line, with the tick in front. 60 ticks are a second, the first tick is 1.\n"
              "  30 click 960 540             press and let go. `right` at the end for the right button\n"
              "  40 drag 960 540 300 700 20   take, move for 20 ticks, let go\n"
