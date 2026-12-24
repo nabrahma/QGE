@@ -26,13 +26,15 @@ Runs the game's Lua. What a game may write: `api/qge.lua`. What the engine may c
 2. `on_stamp`, slides, `on_tick(state, input)` of main.lua.
 3. `on_tick(me, state, input)` of every thing by rising id. Who came in this tick waits for the next one.
 4. `world_tick`, then `on_touch` and `on_leave` in the order it happened, for those who are both still there.
-5. The next room, if `qge.load_scene` asked for one. Things of the old room go without `on_remove`.
+5. Those whose `fade_ticks` are over go, with `on_remove`. Last, so that a touch can still make them whole.
+6. The next room, if `qge.load_scene` asked for one. Things of the old room go without `on_remove`.
 
 An error anywhere undoes all of it, world included: the caller puts the world back **first**, then calls `script_rollback`.
 
 ## Rules worth knowing
 
 - **Reload.** New files are compiled aside and swapped in together. Kinds are given to all things again; own fields stay, and what a kind newly brings is filled in. When a kind is gone its things stand still, and the log says how many. A save keeps what the kind gave when it was written.
+- **A thing without a kind,** `qge.spawn("", ...)`, has no shape unless its fields name one. That is not a given value: when it gets a kind later, it gets the body of that kind. Things without a kind in a scene file are walls and floors and keep their body.
 - **Fractions** may stand in the state. Endless and not-a-number are errors with the path of the field.
 - **Order.** `pairs` over a thing gives own fields sorted by name. Lists of things are sorted by id.
 - **`on_draw` reads only.** `me` refuses to be written there. `qge.to_screen` works only there, for where something is on the screen is no part of the rules.
