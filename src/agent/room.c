@@ -35,6 +35,22 @@ void room_plain_path(const World *w, char *path, size_t cap) {
     snprintf(path, cap, "%s", full);
 }
 
+uint32_t room_thing(const World *w, const char *path, const char **field) {
+    char name[96];
+    size_t longest = 0;                                    // a thing can be called imp, and then room.imp[17] is still another one
+    uint32_t id = 0;
+    if (strncmp(path, "room", 4) != 0) return 0;
+    for (uint32_t i = 0; i < w->count; i++) {
+        room_path(w, w->things[i].id, name, sizeof name);
+        const size_t n = strlen(name);
+        if (n <= longest || !path_below(path, name) || !path[n]) continue;
+        longest = n;
+        id = w->things[i].id;
+        *field = path + n;
+    }
+    return id;
+}
+
 static struct { const char *top; char named[MAX_THINGS][THING_NAME + 12]; uint32_t count; } Q;
 void ask_for(const World *w, const char *top) {
     Q.top = top;
@@ -132,6 +148,80 @@ static void name_things(Look *l, const World *w, uint32_t from) {
     }
 }
 
+// ---- what a thing has from its kind ----
+void look_at_kinds(Look *l, char *described) {             // "1<tab>imp<tab>" and what is in it, for every kind in the order of session_kind_name
+    uint32_t nth = 0;
+    for (char *at = described, *end; at[0] == '1' && at[1] == '\t' && (end = strchr(at, '\n')) != NULL;) {
+        LookLine *kind = look_add(l->kinds, "", "%.*s", (int)strcspn(at + 2, "\t"), at + 2);
+        if (!kind) return;
+        kind->table = true;
+        kind->thing = ++nth;
+        at = look_at_fields(l->kinds, end + 1, 1, "", (uint32_t)(kind - l->kinds->lines));
+    }
+}
+
+static const LookLine *kind_line(const Look *kinds, const char *name) {
+    for (uint32_t i = 0; i < kinds->count; i++)
+        if (kinds->lines[i].thing && strcmp(kinds->text + kinds->lines[i].value, name) == 0) return &kinds->lines[i];
+    return NULL;
+}
+
+const LookLine *room_next_of_kind(const Look *l, const World *w, uint32_t id, const LookLine *last, const char **field) {
+    const Look *k = l->kinds;
+    const Thing *t = world_thing(w, id);
+    const char *hidden = NULL;                             // the thing has a field of this name itself, and Lua finds that one
+    char path[512];
+    if (!last && t) last = kind_line(k, t->kind);
+    if (!last) return NULL;
+    while (++last < k->lines + k->count && !last->thing) {
+        *field = k->text + last->path;
+        if (hidden && path_below(*field, hidden)) continue;
+        if (!last->first) return last;
+        room_path(w, id, path, sizeof path);
+        const size_t n = strlen(path);
+        snprintf(path + n, sizeof path - n, "%s", *field);
+        if (!look_find(l, path)) return last;
+        hidden = *field;
+    }
+    return NULL;
+}
+const LookLine *room_of_kind(const Look *l, const World *w, uint32_t id, const char *field) {
+    const char *found;
+    for (const LookLine *line = NULL; (line = room_next_of_kind(l, w, id, line, &found)) != NULL;)
+        if (strcmp(found, field) == 0) return line;
+    return NULL;
+}
+
+uint32_t say_of_kind(const Look *l, const World *w, uint32_t id, const char *top) {
+    char path[512];
+    const char *field;
+    uint32_t count = 0;
+    for (const LookLine *line = NULL; (line = room_next_of_kind(l, w, id, line, &field)) != NULL;) {
+        room_path(w, id, path, sizeof path);
+        const size_t n = strlen(path);
+        snprintf(path + n, sizeof path - n, "%s", field);
+        if ((line->table && line->children) || !path_below(path, top)) continue;
+        say("%s = %s (kind)", path, look_short(l->kinds->text + line->value).text);
+        count++;
+    }
+    return count;
+}
+
+// For the line that counts them: " (kind: full = 3, speed = 2.6)", what each of them has until it says something else.
+static void kind_words(const Look *l, const char *name, char *out, size_t cap) {
+    const LookLine *line = kind_line(l->kinds, name), *end = l->kinds->lines + l->kinds->count;
+    size_t used = 0;
+    out[0] = 0;
+    while (line && ++line < end && !line->thing) {
+        if (!line->first || line->table) continue;
+        const char *field = l->kinds->text + line->path;
+        const int more = snprintf(out + used, cap - used, "%s%s = %s", used ? ", " : " (kind: ", field + (*field == '.'), look_short(l->kinds->text + line->value).text);
+        if (more < 0 || (size_t)more + 8 >= cap - used) { snprintf(out + used, cap - used, "%s...", used ? ", " : " (kind: "); used += strlen(out + used); break; }
+        used += (size_t)more;
+    }
+    if (used) snprintf(out + used, cap - used, ")");
+}
+
 // Things and their own fields, side by side. `described`: what session_describe says about things, "1<tab>imp 17<tab>" and what is in it.
 void look_at_room(Look *l, const Session *s, char *described) {
     const World *w = session_world(s);
@@ -217,7 +307,7 @@ void say_thing(const Look *l, uint32_t at, const char *after) {
         const LookLine *line = &l->lines[i];
         const char *field = l->text + line->path + n;
         if (line->quiet || line->table || strchr(field + 1, '.') || strchr(field + 1, '[')) continue;
-        const int more = snprintf(text + used, sizeof text - used, "%s%s = %s", used ? ", " : "", field + (*field == '.'), l->text + line->value);
+        const int more = snprintf(text + used, sizeof text - used, "%s%s = %s", used ? ", " : "", field + (*field == '.'), look_short(l->text + line->value).text);
         if (more < 0 || (size_t)more >= sizeof text - used) { text[used] = 0; break; }
         used += (size_t)more;
     }
@@ -233,7 +323,12 @@ uint32_t say_things(const Look *l, const char *top) {      // top: "", "room" or
         const LookLine *line = &l->lines[i];
         const char *path = l->text + line->path;
         if (line->table && !line->thing && strncmp(path, "room", 4) == 0 && path[4] && asked_for(path)) {
-            say("count %s = %u", path, line->children);
+            char name[96];                                 // as it is written in main.lua: the path of one that has no plain name is room["big imp"]
+            snprintf(name, sizeof name, "%s", path[4] == '.' ? path + 5 : path + 6);
+            if (path[4] == '[') name[strlen(name) - 2] = 0;
+            char words[400] = "";
+            if (line->children) kind_words(l, name, words, sizeof words);
+            say("count %s = %u%s", path, line->children, words);
             shown++;
         }
     }

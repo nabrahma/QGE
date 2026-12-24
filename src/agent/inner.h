@@ -102,20 +102,36 @@ typedef struct {
     uint32_t children, thing;                              // thing: the id, when this line is a thing of the room
     bool     table, quiet;                                 // quiet: part of a thing that hardly ever changes, such as its colour
     bool     scenery;                                      // a thing without a kind: a wall, a floor
+    bool     first;                                        // a field of the thing itself, not of a table in it
 } LookLine;
-typedef struct { char *text; LookLine *lines; uint32_t count; size_t used; bool cut; } Look;
+typedef struct Look {
+    char        *text;
+    LookLine    *lines;
+    uint32_t     count;
+    size_t       used;
+    bool         cut;                                      // something is missing at the end
+    struct Look *kinds;                                    // what things find in the table of their kind: for each a line with a `thing`, no path and its name, and then ".hp" and so on
+} Look;
 bool look_open(Look *l, Arena *a);
 void look_at(Look *l, Session *s, char *scratch, size_t scratch_bytes);                // state, and the desk with its papers
 LookLine *look_add(Look *l, const char *path, const char *format, ...) PRINTS(3, 4);   // NULL when it is full, and `cut` is set
-char *look_at_fields(Look *l, char *text, size_t depth_of_top, const char *top, uint32_t top_line);    // lines of script_describe
+char *look_at_fields(Look *l, char *text, size_t depth_of_top, const char *top, uint32_t top_line);    // lines of script_look
+const LookLine *look_find(const Look *l, const char *path);                            // NULL: it has no line
 bool is_name(const char *text);                                                        // as in Lua: state.score, but state["my key"]
 bool path_below(const char *path, const char *top);                                    // the same, or something in it
+typedef struct { char text[176]; } Short;
+Short look_short(const char *value);                       // for a message: at most 150 bytes of a text, and then ...
 bool look_expect(Look *l, Session *s, const Expect *e, char *got, size_t cap);         // is it true? If not, `got` says what is there instead
 
 // ---- room.c: the same for the things of a room ----
 void room_path(const World *w, uint32_t id, char *out, size_t cap);                    // room.Zoe, room.imp[17]
 void room_plain_path(const World *w, char *path, size_t cap);                          // room.hero[1].hp becomes room.Zoe.hp
 bool room_default(const World *w, const char *path, char *out, size_t cap);            // a property that has no line, because it is as it always was
+void look_at_kinds(Look *l, char *described);              // l->kinds, from what script_look says after "kinds"
+const LookLine *room_of_kind(const Look *l, const World *w, uint32_t id, const char *field);             // ".hp" of this thing, when its kind has it and the thing itself has not. A line of l->kinds
+const LookLine *room_next_of_kind(const Look *l, const World *w, uint32_t id, const LookLine *last, const char **field);                 // all of them, one after the other. last: NULL for the first
+uint32_t room_thing(const World *w, const char *path, const char **field);             // the thing that room.Zoe.hp is about, and ".hp". 0: none
+uint32_t say_of_kind(const Look *l, const World *w, uint32_t id, const char *top);     // what it has from its kind, below `top`, one line each
 bool room_first_value(const World *w, const char *property, char *out, size_t cap);   // the same for any thing
 void look_at_room(Look *l, const Session *s, char *described);
 void room_hand(const World *w, Hand *h, InputFrame *f);    // the way and the point on the ground become a stick and a place of the mouse, with the camera of now

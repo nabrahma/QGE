@@ -333,6 +333,21 @@ return game
 """
 
 
+ROOM = """local Hero = { hp = 5, reach = 1.5, mood = "calm", blow = { push = 9, names = { "a", "b" } }, speed = 3, model = "capsule" }
+Hero.__index = Hero
+function Hero.hurt(me) me.hp = me.hp - 1 end
+function Hero.on_tick(me, state)
+  if state.ticks == 10 then me:hurt() end
+  if state.ticks == 12 then me.hp, me.blow = nil, { push = 1 } end
+end
+local game = { kinds = { hero = Hero } }
+function game.new_state() return { ticks = 0, long = string.rep("x", 200) .. " the end", clear = "" } end
+function game.on_start(state) qge.spawn("hero", 0, 0, { name = "Zoe" }) end
+function game.on_tick(state) state.ticks = state.ticks + 1 end
+return game
+"""
+
+
 def small_game(qge, name, **files):
     """A game with nothing in it but what the test needs. main_lua="..." and tests_a_play="..." are its files."""
     folder = qge.folder / name
@@ -422,13 +437,58 @@ def fault_4(qge):
         expect((folder / "mine" / file).read_bytes() != first, f"{file} was not replaced")
 
 
+def fault_5(qge):
+    """A text that nobody can see is not drawn."""
+    shows = 'qge.draw_text("ticks " .. state.ticks, 100, 100, 40)'
+    lines = "".join(f"qge.draw_text({words}) " for words in (
+        '"clear", 100, 100, 40, 0xFFFFFF0F', '"faint", 100, 200, 40, 0xFFFFFF10', '"right", 1920, 100, 40', '"below", 100, 1080, 40', '"left", -900, 100, 40', '"above", 100, -900, 40',
+        '"edge", -20, -10, 40'))
+    seen = "3 expect drawn \"faint\"\n3 expect drawn \"edge\"\n" + "".join(f'3 expect not drawn "{word}"\n' for word in ("clear", "right", "below", "left", "above"))
+    small_game(qge, "hidden", main_lua=SMALL.replace(shows, lines), tests_seen_play=seen)
+    expect(", 7 expectations, " in qge("play hidden"), "not all were looked at")
+    wrong = "local PALE <const> = 0xFFCC00\n" + SMALL.replace(shows, 'qge.draw_text("a", 1, 1, 40, 0xFFCC00) qge.draw_rect(1, 1, 5, 5, PALE) qge.draw_rect(1, 1, 5, 5, 0) qge.draw_rect(1, 1, 5, 5, 0xFFCC00FF)')
+    small_game(qge, "clear", main_lua=wrong)
+    text = qge("check clear")
+    clear = "this colour cannot be seen. Colours are 0xRRGGBBAA, and the last two digits, 00, are how solid it is: write 0xFFCC00FF"
+    expect(f"WARNING main.lua:1: PALE = 0xFFCC00: {clear}\nWARNING main.lua:11: 0xFFCC00: {clear}\nOK " in text, text)
+
+
+def fault_6(qge):
+    """nil is nothing, and a long text is compared whole."""
+    small_game(qge, "nil", main_lua=ROOM, tests_nil_play="3 expect room.Zoe.parent == nil\n3 expect room.Zoe.nothing == nil\n3 expect state.long has \"the end\"\n"
+               f'3 expect state.long == "{"x" * 200} the end"\n3 expect state.long ~= "{"x" * 200} the End"\n')
+    qge("play nil")
+    (qge.folder / "nil/tests/nil.play").write_text("3 expect room.Zoe.parent ~= nil\n3 expect state.long == \"x\"\n")
+    text = qge("play nil", 1)
+    expect(text.startswith("ERROR nil/tests/nil.play:1: tick 3: expect room.Zoe.parent ~= nil: it is nil\n"), text)
+    expect(f'expect state.long == "x": it is "{"x" * 150}"...\n' in text and "2 of 2 expectations were wrong" in text, text)
+    expect(f'state.long = "{"x" * 150}"...\n' in qge("state nil"), "a short text does not say so")
+
+
+def fault_14(qge):
+    """A thing has what its kind has, as in Lua, for state, for expect and for a bot."""
+    small_game(qge, "kinds", main_lua=ROOM, tests_kind_play="3 expect room.Zoe.hp == 5\n3 expect room.Zoe.blow.push == 9\n3 expect count room.Zoe.blow.names == 2\n3 expect room.Zoe.hurt == nil\n"
+               "11 expect room.Zoe.hp == 4\n13 expect room.Zoe.hp == 5\n13 expect room.Zoe.blow.push == 1\n13 expect room.Zoe.blow.names == nil\n",
+               tests_bot_lua='return function(state, tick)\n  local zoe = qge.find("Zoe")\n  if tick == 5 and zoe.hp == 5 and zoe.blow.push == 9 then return "expect room.Zoe.hp == 5" end\n  if tick > 5 then return "end" end\nend\n')
+    expect(", 1 expectation, " in qge("play kinds"), "the bot does not see the kind")
+    text = qge("state kinds --at 3 --path room.Zoe")
+    expect('room.Zoe.blow.names[1] = "a" (kind)\nroom.Zoe.blow.names[2] = "b" (kind)\nroom.Zoe.blow.push = 9 (kind)\nroom.Zoe.hp = 5 (kind)\n' in text, text)
+    expect("hurt" not in text and "__index" not in text and "function" not in text and text.count("model") == 1, text)
+    expect("count room.hero = 1 (kind: hp = 5, mood = \"calm\", reach = 1.5, speed = 3)\n" in qge("state kinds --at 3"), "the kind has no line")
+    text = qge("state kinds --at 11 --path room.Zoe")
+    expect("room.Zoe.hp = 4\n" in text and "room.Zoe.hp = 5" not in text, text)
+    expect("room.Zoe.hp = 4, was 5\n" in qge("state kinds --at 11 --diff 3"), "a change of what the kind gave")
+    expect("room.Zoe.hp = 5, was 4\n" in qge("state kinds --at 13 --diff 11"), "a change back to what the kind gives")
+    same(qge("state kinds --at 3 --path room.Zoe.blow.pusch", 1), "ERROR room.Zoe.blow.pusch does not exist in this tick. Did you mean room.Zoe.blow.push?\nFAIL nothing to show in tick 3\n", "near")
+
+
 def fault_13(qge):
     """A second of the game without input is without input."""
     small_game(qge, "touchy", main_lua=SMALL.replace("state.clicks = state.clicks + 1", "error(\"touched\")"), tests_z_play="3 click 5 5\n9 end\n")
     same(qge("check touchy"), "OK 1 .lua file, 1 test written, 60 ticks without input\n", "check plays a test")
 
 
-FAULTS = [fault_1, fault_2, fault_3, fault_4, fault_13]
+FAULTS = [fault_1, fault_2, fault_3, fault_4, fault_5, fault_6, fault_13, fault_14]
 
 
 def check(program, folder, sample_room):

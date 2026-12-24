@@ -1,5 +1,6 @@
 // The desk and the game's Lua code as one world: stepped, undone, saved and hashed together.
 #include "desk/session.h"
+#include "text/text.h"
 #include <assert.h>
 #include <math.h>
 #include <string.h>
@@ -364,14 +365,24 @@ const char *session_music(const Session *s, float *volume, uint32_t *fade_ticks)
 
 size_t session_describe(Session *s, char *dst, size_t cap) { return script_describe(s->script, dst, cap); }
 
+// Nobody sees what is nearly clear, or stands beside the canvas. Something that covers it is not found here: a picture shows that.
+static bool can_be_seen(const DrawCommand *c, const char *text) {
+    enum { CLEAR = 16 };                                           // of 255
+    if (c->color >> 24 < CLEAR || c->x >= CANVAS_W || c->y >= CANVAS_H) return false;
+    if (c->x >= 0 && c->y >= 0) return true;
+    const TextRun *run = text_layout(text, (float)c->size, 0);
+    return !run || ((float)c->x + run->width > 0 && (float)c->y + run->height > 0);
+}
 bool session_drew_text(const Session *s, const char *part) {
+    text_make_room();
     for (uint32_t i = 0; i < s->command_count; i++)
-        if (s->commands[i].text >= 0 && strstr(s->command_text + s->commands[i].text, part)) return true;
+        if (s->commands[i].text >= 0 && strstr(s->command_text + s->commands[i].text, part) && can_be_seen(&s->commands[i], s->command_text + s->commands[i].text)) return true;
     return false;
 }
 
 // ---- for src/agent: what a command can look at ----
 const DocSet *session_docs(const Session *s) { return &s->docs; }
+size_t session_look(Session *s, char *dst, size_t cap, bool *cut) { return script_look(s->script, dst, cap, cut); }
 size_t session_script_state(Session *s, void *dst, size_t cap) { return script_save(s->script, dst, cap); }
 const char *session_kind_name(const Session *s, uint32_t nth) { return script_kind_name(s->script, nth); }
 void session_copy_scenes(Session *to, const Session *from) {

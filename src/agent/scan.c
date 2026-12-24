@@ -250,6 +250,54 @@ void scan_assigned(const ScriptFile *files, uint32_t count, const char *field, c
     out[used] = 0;
 }
 
+// ---- colours that nobody sees ----
+// 0xFFCC00 is not yellow: the last two digits are how solid it is, and they are 00.
+static bool is_clear(const Token *t) {
+    if (t->kind != TOKEN_NUMBER || t->bytes < 5 || t->at[0] != '0' || (t->at[1] != 'x' && t->at[1] != 'X')) return false;
+    if (t->at[t->bytes - 1] != '0' || t->at[t->bytes - 2] != '0') return false;
+    for (uint32_t i = 2; i < t->bytes; i++)
+        if (t->at[i] != '0') return true;
+    return false;                                          // 0x00000000 is meant like this
+}
+// The fifth argument of qge.draw_text or qge.draw_rect, when `t` is the name of this function. False: there is none.
+static bool colour_argument(const Token *t, const Token **first, const Token **last) {
+    if (!is(t - 1, ".") || !is(t - 2, "qge") || !is(t + 1, "(") || (!is(t, "draw_text") && !is(t, "draw_rect"))) return false;
+    int open = 0, commas = 0;
+    *first = NULL;
+    for (t++; t->kind != TOKEN_END; t++) {
+        open += (is(t, "(") || is(t, "{") || is(t, "[")) - (is(t, ")") || is(t, "}") || is(t, "]"));
+        if (open == 0 || (open == 1 && is(t, ","))) {
+            if (*first) { *last = t - 1; return *last >= *first; }
+            if (open == 0) return false;
+            if (++commas == 4) *first = t + 1;
+        }
+    }
+    return false;
+}
+static bool draws_with(const Tokens *all, uint32_t count, const Token *name) {         // GOLD, or colours.gold
+    const Token *first, *last;
+    for (uint32_t i = 0; i < count; i++)
+        for (uint32_t k = 0; k < all[i].count; k++)
+            if (colour_argument(&all[i].t[k], &first, &last) && same(last, name) && (first == last || is(last - 1, "."))) return true;
+    return false;
+}
+static void look_at_colours(const Tokens *f, const Tokens *all, uint32_t count) {
+    for (uint32_t i = 0; i < f->count; i++) {
+        const Token *t = &f->t[i], *first, *last, *name = NULL;
+        if (colour_argument(t, &first, &last) && first == last && is_clear(first)) {
+            t = first;
+        } else if (is_clear(t) && is(t - 1, "=")) {
+            name = is(t - 2, ">") ? t - 5 : t - 2;         // local GOLD <const> = 0xFFCC00
+            if (name->kind != TOKEN_NAME || (!is(name, "color") && !is(name, "tint") && !draws_with(all, count, name))) continue;
+        } else {
+            continue;
+        }
+        const uint32_t shown = t->bytes < 24 ? t->bytes : 24, keeps = shown > 8 ? shown - 2 : shown;
+        warning("%s:%u: %.*s%s%.*s: this colour cannot be seen. Colours are 0xRRGGBBAA, and the last two digits, 00, are how solid it is: write %.*sFF",
+                f->file, t->line, name ? (int)name->bytes : 0, name ? name->at : "", name ? " = " : "", (int)shown, t->at, (int)keeps, t->at);
+    }
+}
+
 bool scan_files(const ScriptFile *files, uint32_t count, const Known *known, ScanFor what, Arena *a) {
     static Tokens all[SCRIPT_MAX_FILES];
     const size_t start = a->pos;
@@ -257,6 +305,7 @@ bool scan_files(const ScriptFile *files, uint32_t count, const Known *known, Sca
     for (uint32_t i = 0; i < count && ok; i++) ok = read_tokens(&files[i], a, &all[i]);
     for (uint32_t i = 0; i < count && ok; i++) {
         if (what == SCAN_ALL) look_at_names(&all[i], known);
+        if (what == SCAN_ALL) look_at_colours(&all[i], all, count);
         if (what == SCAN_ALL && strcmp(files[i].name, "main.lua") == 0) look_at_callbacks(&all[i], all, count);
         look_at_locals(&all[i], known->kinds);
     }

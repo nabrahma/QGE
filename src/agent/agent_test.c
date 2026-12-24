@@ -458,7 +458,7 @@ TEST(agent_plays_in_a_room) {
     CHECK_EQ(qge("state @ --input walk.play --at 40 --diff 20 --path room.hero"), 0);
     CHECK(says_only("played by @/tests/walk.play\nroom.Zoe.power = 70, was 100\nOK from tick 20 to tick 40, 1 change\n"));
     CHECK_EQ(qge("state @ --at 3 --path room.hero"), 0);
-    CHECK(says("count room.hero = 1\nroom.Zoe = { x = 0, z = 2, power = 100"));
+    CHECK(says("count room.hero = 1 (kind: speed = 3)\nroom.Zoe = { x = 0, z = 2, power = 100"));
     write_file("tests/walk.play", "1 expect room.Zoe.powr == 1\n1 expect count room.ipm == 0\n1 expect room.Tom.x == 0\n");
     CHECK_EQ(qge("play @ --input walk.play"), 1);
     CHECK(says("walk.play:1: tick 1: expect room.Zoe.powr == 1: room.Zoe.powr does not exist in this tick. Did you mean room.Zoe.power?\n"));
