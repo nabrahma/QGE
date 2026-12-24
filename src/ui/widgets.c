@@ -380,7 +380,8 @@ bool ui_number(Rect r, const char *name, const char *label, uint32_t label_color
     if (label && *label) ui_text_font(ui_cut_left(&inside, tight ? 10 : 14), FONT_BOLD, tight ? 10 : 11, label, label_color, UI_LEFT);
     char text[64];
     write_number(text, sizeof text, *value);
-    ui_text(inside, mixed && *value == before ? label && *label ? "\xE2\x80\x93" : "mixed" : text, shown_color(), UI_LEFT);
+    const char *shown = mixed && *value == before ? label && *label ? "\xE2\x80\x93" : "mixed" : text;
+    ui_text_font(inside, FONT_TEXT, ui_width(FONT_TEXT, UI_SIZE, shown) > inside.w ? 11 : UI_SIZE, shown, shown_color(), UI_LEFT);      // smaller letters before "-14..."
     ui.last_field = id;
     return *value != before;
 }
