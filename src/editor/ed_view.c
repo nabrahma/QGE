@@ -813,13 +813,14 @@ static void snap_menu(Editor *e) {                         // how far one step g
     ui_popup_end();
 }
 
-enum { TOOLS_W = 74 + 6 + 3 * 28 + 6 + 28 + 66 + 6 };
-static void tool_bar(Editor *e, Rect r) {
+enum { TOOLS_W = 74 + 6 + 3 * 28 + 6 + 28 + 66 + 6, NARROW_W = 28 + 6 + 3 * 28 + 6 + 28 + 20 + 6, VIEWS_W = 152 };
+static void tool_bar(Editor *e, Rect r, bool narrow) {     // narrow: without words, so that both bars have room in the smallest window
     SceneView *s = &e->scene;
     static const char *const ICONS[TOOL_COUNT] = {ICON_MOVE, ICON_ROTATE_CW, ICON_SCALING}, *const TIPS[TOOL_COUNT] = {"Move (W)", "Turn (E)", "Scale (R)"};
+    const float x = r.x;
     bar(r);
     r = ui_inset(r, 3);
-    if (ui_button_icon(ui_cut_left(&r, 74), ICON_PLUS, "Add", false)) ed_want_add(e), s->add_x = r.x - 77, s->add_y = r.y + r.h + 8;
+    if (narrow ? ed_tool(ui_cut_left(&r, 28), ICON_PLUS, "Add", false, true) : ui_button_icon(ui_cut_left(&r, 74), ICON_PLUS, "Add", false)) ed_want_add(e), s->add_x = x, s->add_y = r.y + r.h + 8;
     ui_cut_left(&r, 6);
     for (int i = 0; i < TOOL_COUNT; i++)
         if (ed_tool(ui_cut_left(&r, 28), ICONS[i], TIPS[i], s->tool == (Tool)i, true)) s->tool = (Tool)i;
@@ -834,7 +835,7 @@ static void tool_bar(Editor *e, Rect r) {
     if (m.over) ui_fill(r, UI_HOVER, 4);
     if (m.pressed) ui_open("snap", r.x, r.y + r.h + 6);
     ui_icon(ui_cut_right(&r, 16), ICON_CHEVRON_DOWN, 12, UI_FAINT);
-    ui_text(r, text, e->snap ? UI_TEXT : UI_FAINT, UI_CENTRE);
+    if (!narrow) ui_text(r, text, e->snap ? UI_TEXT : UI_FAINT, UI_CENTRE);
     snap_menu(e);
 }
 
@@ -860,7 +861,8 @@ void ed_view(Editor *e, Rect r) {
     }
     s->seen = t->from == VIEW_GAME ? room_camera(w, 1, (uint32_t)s->width, (uint32_t)s->height) : t->camera;
 
-    const Rect right = {s->shown.x + s->shown.w - 8 - 152, s->shown.y + 8, 152, BAR}, left = {s->shown.x + 8, s->shown.y + 8, TOOLS_W, BAR};
+    const bool narrow = s->shown.w < TOOLS_W + VIEWS_W + 3 * 8;
+    const Rect right = {s->shown.x + s->shown.w - 8 - VIEWS_W, s->shown.y + 8, VIEWS_W, BAR}, left = {s->shown.x + 8, s->shown.y + 8, narrow ? NARROW_W : TOOLS_W, BAR};
     const bool covered = ui_inside(right, e->ui.x, e->ui.y) || ui_inside(left, e->ui.x, e->ui.y);
     const float steps = covered ? 0 : ui_wheel(s->shown);
     if (steps != 0) zoom(e, w, t, steps);
@@ -892,7 +894,7 @@ void ed_view(Editor *e, Rect r) {
         ui_text(ui_cut_top(&in, 20), "Everything comes where the view looks.", UI_FAINT, UI_CENTRE);
     }
     ed_handles_text(e);
-    tool_bar(e, left);
+    tool_bar(e, left, narrow);
     view_bar(e, t, right);
     ui_unclip();
     ui_frame(ui_inset(s->shown, -4), UI_BACK, ROUND + 4, 4.5f);              // round corners, as the game's picture has them

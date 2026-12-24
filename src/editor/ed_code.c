@@ -81,6 +81,7 @@ static int new_tab(Editor *e, const char *path, const char *text, size_t n) {   
     }
     t->doc.scroll_x = 0;
     t->noticed = t->doc.version;
+    if (t->scene) ed_check(e, t->path, t->doc.text, t->doc.length);        // the scripts were checked with the project, this one by nobody yet
     return e->tab_count++;
 }
 

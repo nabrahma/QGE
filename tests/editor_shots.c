@@ -36,6 +36,16 @@ static void press(Robot *r, const char *label) {
     if (!robot_press(r, label, 1)) printf("editor_shots: \"%s\" is not on the screen\n", label), exit(1);
 }
 
+static void press_value(Robot *r, const char *label) {     // in the inspector, which is longer than a small window
+    Rect at;
+    for (int turn = 0; turn < 40 && !(ui_find(label, &at) && at.y >= 84 && at.y + at.h <= r->e->ui.h - 34); turn++) {
+        robot_move(r, r->e->ui.w - 40, r->e->ui.h * 0.5f);
+        robot_event(r, EVENT_WHEEL)->y = turn ? -2 : 100;
+        robot_wait(r, 0.35f);
+    }
+    press(r, label);
+}
+
 static void put_caret(Robot *r, const char *before) {      // behind these words in the open file
     Tab *t = ed_tab(r->e);
     const char *at = strstr(t->doc.text, before);
@@ -120,15 +130,15 @@ static void draw_scenes(const Size *s, const char *settings, const char *project
     robot_frames(r, 3);
     shot(r, s, "4b-renaming");
     robot_key(r, UK_ESCAPE, 0);
-    press(r, "kind");
+    press_value(r, "kind");
     robot_wait(r, 0.6f);                                   // the small pictures come one by one
     shot(r, s, "4d-choosing-a-kind");
     robot_key(r, UK_ESCAPE, 0);
-    press(r, "model");
+    press_value(r, "model");
     robot_wait(r, 0.6f);
     shot(r, s, "4e-choosing-a-model");
     robot_key(r, UK_ESCAPE, 0);
-    press(r, "scale?");
+    press_value(r, "scale?");
     robot_frames(r, 3);
     shot(r, s, "4f-value-menu");
     robot_key(r, UK_ESCAPE, 0);
@@ -165,10 +175,10 @@ static void draw_scenes(const Size *s, const char *settings, const char *project
     ed_add_thing(e, "kind=imp\nscale=1.2 2.2 1.2\n", "", (const float[3]){-2, 0, 0.5f});                       // a big, slow one: no code
     robot_event(r, EVENT_WHEEL)->y = 100;
     robot_wait(r, 0.4f);
-    press(r, "own pace");
+    press_value(r, "own pace");
     robot_key(r, 'a', UI_CTRL);
     robot_type(r, "0.5\n");
-    press(r, "pace?");
+    press_value(r, "pace?");
     robot_wait(r, 0.2f);
     shot(r, s, "4k-a-big-imp");
     robot_key(r, UK_ESCAPE, 0);

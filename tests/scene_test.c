@@ -327,6 +327,16 @@ TEST(scene_opens_as_a_room) {
     Rect at;
     CHECK(ui_find("Zoe", &at) && ui_find("floor", &at) && ui_find("box 6", &at));
 
+    // In the smallest window both bars over the picture have room, and in a usual one.
+    static const float SCALES[2] = {1.5f, 1};
+    for (int i = 0; i < 2; i++) {
+        Rect steps, grid;
+        r->in.width = 1280, r->in.height = 720, r->in.scale = SCALES[i];
+        robot_frames(r, 2);
+        CHECK(ui_find("How far one step goes", &steps) && ui_find("Grid, shapes, reach of lamps, camera (G)", &grid) && steps.w >= 20 && steps.x + steps.w < grid.x);
+        CHECK(ui_find("Add", &at) && ui_inside(v->shown, at.x, at.y));
+    }
+
     // The same file as text, and back. Nothing was changed by looking.
     robot_press(r, "Open as text", 1);
     robot_frames(r, 2);
@@ -1174,7 +1184,9 @@ TEST(scene_with_a_mistake) {                               // from another progr
     for (size_t i = 0; i < sizeof FILES / sizeof *FILES; i++) {
         write_file("scenes/odd.scene", FILES[i]);
         ed_visit(e, "scenes/odd.scene");
-        robot_frames(r, 3);
+        robot_frame(r);                                    // the list of problems knows it at once, nobody has to type first
+        CHECK_EQ(e->problem_count, v->broken);
+        robot_frames(r, 2);
         robot_key(r, UK_TAB, 0), robot_key(r, UK_DELETE, 0), robot_key(r, 'z', UI_CTRL);
         CHECK(strcmp(file_text("scenes/odd.scene"), FILES[i]) == 0);
         if (ed_tab(e) && strcmp(ed_tab(e)->path, "scenes/odd.scene") == 0) ed_leave(e, THEN_CLOSE_TAB, "scenes/odd.scene");

@@ -509,6 +509,7 @@ static void draw_line(const Sheet *s, Rect row, const Line *line) {
             if (p && strcmp(s->table->props[p].group, s->table->props[p - 1].group) != 0) group++;
             if (group != line->group || strcmp(s->table->props[p].name, "id") == 0 || usual(s, s->table->props[p].name) || any_given(s, p)) continue;
             label_of(&s->table->props[p], label, sizeof label);
+            if (strlen(names) + strlen(label) + 3 > sizeof names) break;                 // nobody sees that many
             if (names[0]) ed_join(names, sizeof names, names, ", ", label);
             else ed_copy(names, sizeof names, label);
         }
