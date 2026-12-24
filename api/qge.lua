@@ -41,6 +41,25 @@ function qge.hold(stamp) end
 ---@param id integer
 function qge.clear_stamps(id) end
 
+---One paper as it lies there now, or nil when it is gone. Here on_draw may ask, too.
+---@param id integer
+---@return Paper?
+function qge.paper(id) end
+
+---The ids of all papers of one kind, from the lowest to the highest. Without a name: of all papers. Here on_draw may ask, too.
+---@param doc? string a name from game.docs
+---@return integer[]
+function qge.papers(doc) end
+
+---Lays a paper on top of all others. The one that the player holds stays above it.
+---@param id integer
+function qge.raise(id) end
+
+---The player cannot pick this paper up any more: a rule book that is screwed on. He can still click and stamp it, and qge.slide_paper still moves it.
+---@param id integer
+---@param on? boolean false: he can pick it up again
+function qge.lock(id, on) end
+
 ---A random whole number from 1 to n. Always use this one: it is saved and replayed with the game.
 ---@param n integer
 ---@return integer
@@ -232,6 +251,36 @@ function input:released(name) end
 ---@field x integer position on the document
 ---@field y integer position on the document
 
+---The left button went down and up again without moving. On the empty desk there are only x and y.
+---@class Click
+---@field paper integer? id of the paper that was clicked
+---@field doc string? its document name
+---@field region string? the region under the cursor, if any
+---@field value integer? that region's value
+---@field x integer position on the document, or on the empty desk
+---@field y integer position on the document, or on the empty desk
+
+---The player let go of a paper that he has moved or turned.
+---@class Drop
+---@field paper integer its id
+---@field doc string its document name
+---@field x integer where its middle is on the desk now
+---@field y integer
+---@field over integer? the next paper below its middle: it was laid on that one
+---@field area string? the area of game.desk that its middle is in
+
+---What qge.paper tells.
+---@class Paper
+---@field doc string its document name
+---@field x integer where its middle is on the desk
+---@field y integer
+---@field angle integer degrees, 0 to 359
+---@field held boolean the player has it in his hand
+---@field locked boolean see qge.lock
+---@field area string? the area of game.desk that its middle is in; in the hand, the one of the hand
+---@field over integer? the next paper below its middle
+---@field above integer? the next paper that covers its middle
+
 -- A thing in the room is what on_tick(me, state, input) of its kind gets as `me`. It is the same value every time, so two of them
 -- can be compared with ==, and it can be kept in state and in own fields. It has:
 --   every property below: reading and writing go straight to the room. A wrong value is an error that says what is allowed;
@@ -422,6 +471,9 @@ function me:hang_on(other, joint) end
 ---@field on_tick fun(state: table, input: Input) 60 times per second, before the things
 ---@field stamps? table<string, StampKind> what the right button prints on a paper. Without it there are no stamps
 ---@field on_stamp? fun(state: table, stamp: Stamp) before on_tick, once per print. A game with stamps has it
+---@field on_click? fun(state: table, click: Click) before on_tick, when the left button went down and up again without moving
+---@field on_drop? fun(state: table, drop: Drop) before on_tick, when the player lets go of a paper that he has moved. A press is one of the two, never both
+---@field desk? Desk its colour, and where papers lie smaller
 ---@field on_draw fun(state: table) once per frame, over the papers; may read state and things, never change them
 ---@field on_draw_under? fun(state: table) the same under the papers: on the desk, or in the room
 ---@field kinds? table<string, Kind> the kinds of things in the room, such as { player = require "player" }

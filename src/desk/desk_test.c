@@ -8,17 +8,17 @@
 static DocSet docs;
 static void make_docs(void) {
     static const DocItem items[] = {
-        {DOC_TEXT, "TITLE", 60, 50, 0, 0, 40, 0},
-        {DOC_REGION, "person", 40, 116, 800, 66, 0, 1},
-        {DOC_REGION, "person", 40, 182, 800, 66, 0, 2},       // touches the first row
-        {DOC_FIELD, "request", 40, 110, 540, 0, 32, 0},
-        {DOC_FIELD, "note", 40, 200, 540, 0, 32, 0},
+        {.kind = DOC_TEXT, .text = "TITLE", .x = 60, .y = 50, .w = 0, .h = 0, .size = 40, .value = 0},
+        {.kind = DOC_REGION, .text = "person", .x = 40, .y = 116, .w = 800, .h = 66, .size = 0, .value = 1},
+        {.kind = DOC_REGION, .text = "person", .x = 40, .y = 182, .w = 800, .h = 66, .size = 0, .value = 2},       // touches the first row
+        {.kind = DOC_FIELD, .text = "request", .x = 40, .y = 110, .w = 540, .h = 0, .size = 32, .value = 0},
+        {.kind = DOC_FIELD, .text = "note", .x = 40, .y = 200, .w = 540, .h = 0, .size = 32, .value = 0},
     };
     memset(&docs, 0, sizeof docs);
     memcpy(docs.items, items, sizeof items);
     docs.item_count = 5;
-    docs.docs[0] = (DocDef){"page", hash_name("page"), 880, 980, 0, 3};
-    docs.docs[1] = (DocDef){"slip", hash_name("slip"), 620, 300, 3, 2};
+    docs.docs[0] = (DocDef){.name = "page", .hash = hash_name("page"), .w = 880, .h = 980, .first_item = 0, .item_count = 3, .page_count = 1};
+    docs.docs[1] = (DocDef){.name = "slip", .hash = hash_name("slip"), .w = 620, .h = 300, .first_item = 3, .item_count = 2, .page_count = 1};
     docs.doc_count = 2;
     docs.stamps[0] = (StampDef){.name = "connect", .text = "CONNECT", .number = TOOL_CONNECT, .key = 1, .frame = FRAME_DOUBLE, .h = 52, .size = 30};
     docs.stamps[1] = (StampDef){.name = "refuse", .text = "REFUSE", .number = TOOL_REFUSE, .key = 2, .frame = FRAME_SINGLE, .h = 52, .size = 30};
@@ -27,16 +27,28 @@ static void make_docs(void) {
 
 static DeskState d;
 static const char *why;
-static ScriptStamp heard;
+static ScriptStamp heard, clicked;
+static ScriptPaper dropped;
+static HandDid     hand;                 // what desk_let_go said about the last tick
 static void fresh(void) {
     make_docs();
     desk_reset(&d);
     memset(&heard, 0, sizeof heard);
 }
+// A game that has on_click, on_drop, a counter where papers are 0.4 as large, and a tray that only has a name.
+static void fresh_with_areas(void) {
+    fresh();
+    docs.hears_hand = true;
+    docs.desk.areas[0] = (DeskArea){"counter", 0, 0, 1920, 400, 102};
+    docs.desk.areas[1] = (DeskArea){"tray", 1500, 700, 300, 300, SHARE_ONE};
+    docs.desk.area_count = 2;
+}
 static bool act(int x, int y, uint32_t buttons, int wheel, uint16_t keys) {   // whole canvas units
     InputFrame in = {.cursor_x = (int16_t)(x * 16), .cursor_y = (int16_t)(y * 16), .buttons = input_buttons(buttons, wheel), .keys = keys};
     d.tick++;
-    bool stamped = desk_input(&d, &docs, &in, &heard);
+    Press ended;
+    bool stamped = desk_input(&d, &docs, &in, &heard, &ended);
+    hand = desk_let_go(&d, &docs, &ended, &clicked, &dropped);
     desk_slides(&d);
     return stamped;
 }
@@ -281,14 +293,159 @@ TEST(desk_refuses_what_scripts_may_not_do) {
     CHECK(!desk_slide_paper(&d, id, 0, 0, 70000, &why) && !desk_slide_paper(&d, 99, 0, 0, 1, &why));
     while (d.paper_count < MAX_PAPERS) CHECK(add("slip", 0, 0, 0));
     CHECK(!add("slip", 0, 0, 0) && strstr(why, "full"));
-    uint32_t written = 1;
+    enum { EACH = MAX_FIELDS / MAX_PAPERS };                 // so many fields on every paper just fit
+    static const char *const names[EACH + 1] = {"request", "note", "third", "fourth", "fifth"};
+    for (int k = 0; k <= EACH; k++) docs.items[3 + k] = (DocItem){.kind = DOC_FIELD, .text = names[k], .x = 40, .y = 40, .w = 0, .h = 0, .size = 20, .value = 0};
+    docs.docs[1].item_count = EACH + 1;
     for (uint32_t i = 0; i < MAX_PAPERS; i++)
-        for (int k = 0; k < 2; k++) {
-            bool ok = desk_set_text(&d, &docs, d.papers[i].id, k ? "note" : "request", "y", &why);
-            written += ok && (i || k);
-        }
-    CHECK_EQ(written, MAX_FIELDS);                           // 32 papers with 2 fields each just fit
+        for (int k = 0; k < EACH; k++) CHECK(desk_set_text(&d, &docs, d.papers[i].id, names[k], "y", &why));
     CHECK_EQ(d.field_count, MAX_FIELDS);
+    CHECK(!desk_set_text(&d, &docs, d.papers[5].id, "fifth", "y", &why) && strstr(why, "256"));
+    CHECK(desk_set_text(&d, &docs, d.papers[5].id, "note", "z", &why));              // one that is there can still change
+}
+
+TEST(desk_click_or_drop) {
+    fresh();
+    docs.hears_hand = true;
+    const int page = add("page", 700, 540, 0), slip = add("slip", 700, 500, 0);
+    const Press none = {0};
+    act(400, 290, 0, 0, 0);
+    act(400, 290, BUTTON_LEFT, 0, 0);
+    CHECK(hand == HAND_NOTHING && d.held == 0 && d.press.paper == page);
+    act(406, 284, BUTTON_LEFT, 0, 0);                        // a hand trembles
+    act(500, 284, 0, 0, 0);                                  // and where it is when it let go does not matter: the paper does not follow either
+    CHECK(hand == HAND_CLICK && clicked.paper == page && strcmp(clicked.doc, "page") == 0 && !clicked.art);
+    CHECK(clicked.x == 400 - 260 && clicked.y == 290 - 50 && clicked.region && strcmp(clicked.region, "person") == 0 && clicked.value == 2);
+    CHECK(memcmp(&d.press, &none, sizeof none) == 0);
+    act(500, 284, 0, 0, 0);
+    CHECK_EQ(hand, HAND_NOTHING);                            // once
+
+    act(1700, 900, BUTTON_LEFT, 0, 0);
+    act(1703, 900, 0, 0, 0);
+    CHECK(hand == HAND_CLICK && !clicked.doc && !clicked.region && clicked.paper == 0 && clicked.x == 1700 && clicked.y == 900);
+    act(1700, 900, BUTTON_LEFT, 0, 0);
+    act(1500, 900, BUTTON_LEFT, 0, 0);
+    act(1700, 900, 0, 0, 0);
+    CHECK_EQ(hand, HAND_NOTHING);                            // a stroke over the empty desk, although it came back
+
+    act(700, 500, BUTTON_LEFT, 0, 0);                        // the page came to the front when it was clicked
+    act(700, 507, BUTTON_LEFT, 0, 0);
+    act(700, 507, 0, 0, 0);
+    CHECK(hand == HAND_DROP && dropped.id == page && dropped.x == 706 && dropped.y == 540 - 6 + 7 && !dropped.area && dropped.over == slip && !dropped.held);
+
+    act(700, 500, BUTTON_LEFT, 1, 0);                        // turned on the spot is no click
+    act(700, 500, 0, 0, 0);
+    CHECK(hand == HAND_DROP && dropped.angle == 6);
+
+    act(700, 500, BUTTON_LEFT, 0, 0);
+    CHECK(desk_remove_paper(&d, page, &why));
+    act(700, 500, 0, 0, 0);
+    CHECK_EQ(hand, HAND_NOTHING);                            // it is gone
+    act(700, 500, BUTTON_LEFT, 0, 0);
+    act(800, 500, BUTTON_LEFT, 0, 0);
+    CHECK(desk_slide_paper(&d, slip, 300, 300, 10, &why));
+    act(900, 500, 0, 0, 0);
+    CHECK_EQ(hand, HAND_NOTHING);                            // it slid out of the hand
+
+    fresh();                                                 // a game that does not ask: nothing is kept and nothing is said
+    add("slip", 700, 500, 0);
+    act(700, 500, BUTTON_LEFT, 0, 0);
+    CHECK(d.held == 0 && memcmp(&d.press, &none, sizeof none) == 0);
+    act(700, 500, 0, 0, 0);
+    CHECK_EQ(hand, HAND_NOTHING);
+}
+
+TEST(desk_locked_papers_stay) {
+    fresh();
+    docs.hears_hand = true;
+    const int page = add("page", 700, 540, 0), slip = add("slip", 700, 500, 0);
+    CHECK(desk_lock_paper(&d, page, true, &why) && !desk_lock_paper(&d, 9, true, &why) && strstr(why, "no paper"));
+    act(400, 300, BUTTON_LEFT, 0, 0);
+    CHECK(d.held == -1 && d.papers[0].z == 0);               // neither taken nor raised
+    act(400, 300, 0, 0, 0);
+    CHECK(hand == HAND_CLICK && clicked.paper == page);      // but it can be clicked, and stamped
+    CHECK(click_stamp(400, 300, 0) && heard.paper == page);
+    act(400, 300, BUTTON_LEFT, 0, 0);
+    act(500, 300, BUTTON_LEFT, 0, 0);
+    act(500, 300, 0, 0, 0);
+    CHECK(hand == HAND_NOTHING && d.papers[0].x == 700 * 16);
+    CHECK(desk_slide_paper(&d, page, 710, 540, 1, &why));    // the game itself may move it
+    act(0, 0, 0, 0, 0);
+    CHECK_EQ(d.papers[0].x, 710 * 16);
+
+    act(700, 500, BUTTON_LEFT, 0, 0);
+    CHECK_EQ(d.held, 1);
+    CHECK(desk_lock_paper(&d, slip, true, &why) && d.held == -1);
+    CHECK(desk_lock_paper(&d, slip, false, &why));
+    act(0, 0, 0, 0, 0);
+    act(700, 500, BUTTON_LEFT, 0, 0);
+    CHECK_EQ(d.held, 1);
+
+    CHECK(desk_raise_paper(&d, page, &why) && d.papers[1].z == 1 && d.papers[0].z == 0);     // not above the one in the hand
+    act(700, 500, 0, 0, 0);
+    CHECK(desk_raise_paper(&d, page, &why) && d.papers[1].z == 0 && d.papers[0].z == 1);
+    CHECK(!desk_raise_paper(&d, 9, &why));
+}
+
+TEST(desk_tells_about_its_papers) {
+    fresh_with_areas();
+    ScriptPaper p;
+    const int a = add("page", 700, 700, 0), b = add("slip", 710, 690, 90), c = add("slip", 1600, 800, -30), e = add("page", 600, 600, 0);
+    CHECK(!desk_paper(&d, &docs, 99, &p));
+    CHECK(desk_paper(&d, &docs, b, &p) && p.id == b && strcmp(p.doc, "slip") == 0 && p.x == 710 && p.y == 690 && p.angle == 90);
+    CHECK(p.over == a && p.above == e && !p.area && !p.held && !p.locked);
+    CHECK(desk_paper(&d, &docs, a, &p) && p.over == 0 && p.above == b);                      // the next one, not the highest
+    CHECK(desk_paper(&d, &docs, c, &p) && p.angle == 330 && strcmp(p.area, "tray") == 0 && p.over == 0 && p.above == 0);
+    CHECK(desk_nth_paper(&d, &docs, NULL, 0, &why) == a && desk_nth_paper(&d, &docs, NULL, 3, &why) == e && desk_nth_paper(&d, &docs, NULL, 4, &why) == 0);
+    CHECK(desk_raise_paper(&d, b, &why));
+    CHECK(desk_nth_paper(&d, &docs, "slip", 0, &why) == c && desk_nth_paper(&d, &docs, "slip", 1, &why) == b && desk_nth_paper(&d, &docs, "slip", 2, &why) == 0);
+    CHECK(desk_nth_paper(&d, &docs, "what", 0, &why) == -1 && strstr(why, "no document"));
+}
+
+TEST(desk_areas_make_papers_small) {
+    fresh_with_areas();
+    const int slip = add("slip", 960, 200, 0);               // 620 x 300, so 247 x 119.5 on the counter
+    CHECK_EQ(desk_share(&d, &docs, 0), 102);
+    CHECK(desk_paper_at(&d, &docs, 960 * 16 + 1970, 200 * 16) == 0 && desk_paper_at(&d, &docs, 960 * 16 + 1980, 200 * 16) == -1);
+    CHECK(click_stamp(960 + 60, 200 + 20, 0));               // the print lands where the document says: 60 / 0.4 from the middle
+    CHECK(heard.x == 310 + 150 && heard.y == 150 + 50);
+
+    act(1060, 220, 0, 0, 0);
+    act(1060, 220, BUTTON_LEFT, 0, 0);
+    CHECK(d.held == 0 && d.papers[0].x == 960 * 16 && d.papers[0].y == 200 * 16);            // taking it does not move it
+    act(1060, 220, 0, 0, 0);
+    CHECK(hand == HAND_CLICK && clicked.x == 310 + 250 && d.papers[0].x == 960 * 16);
+    act(1060, 220, BUTTON_LEFT, 0, 0);
+    act(1060, 390, BUTTON_LEFT, 0, 0);
+    CHECK(desk_share(&d, &docs, 0) == 102 && d.papers[0].y == 370 * 16);
+    act(1060, 400, BUTTON_LEFT, 0, 0);                       // over the edge it is large, and held at the same place of the paper
+    CHECK(desk_share(&d, &docs, 0) == SHARE_ONE && d.papers[0].x < (1060 - 250) * 16 && d.papers[0].x > (1060 - 252) * 16);
+    act(1060, 440, BUTTON_LEFT, 0, 0);
+    act(1060, 440, 0, 0, 0);                                 // its middle is still on the counter: there it stays, and is small again
+    CHECK(hand == HAND_DROP && strcmp(dropped.area, "counter") == 0 && desk_share(&d, &docs, 0) == 102);
+
+    const int32_t at_x = d.papers[0].x / 16, at_y = d.papers[0].y / 16;
+    act(at_x, at_y + 50, BUTTON_LEFT, 0, 0);
+    act(1700, 699, BUTTON_LEFT, 0, 0);
+    act(1700, 720, BUTTON_LEFT, 0, 0);                       // the hand is in the tray, and the middle of the paper is above it
+    CHECK(d.papers[0].y < 700 * 16);
+    act(1700, 720, 0, 0, 0);
+    CHECK(hand == HAND_DROP && strcmp(dropped.area, "tray") == 0 && dropped.y == 700 && dropped.id == slip);
+    CHECK(desk_slide_paper(&d, slip, 1700, 100, 10, &why));
+    for (int i = 0; i < 10; i++) act(0, 0, 0, 0, 0);
+    CHECK(desk_share(&d, &docs, 0) == 102);
+
+    for (int32_t share = SHARE_MIN; share <= SHARE_ONE; share++) {                           // wherever and how small: a paper that is taken lies still
+        docs.desk.areas[0].share = share;
+        for (int k = 0; k < 40; k++) {
+            const int32_t x = d.papers[0].x + (k * 7919 % (600 * share / SHARE_ONE)) * 16 - 300 * 16 * share / SHARE_ONE + k % 16, y = d.papers[0].y + k * share / 16;
+            const InputFrame in = {.cursor_x = (int16_t)x, .cursor_y = (int16_t)y, .buttons = input_buttons(BUTTON_LEFT, 0)}, up = {.cursor_x = (int16_t)x, .cursor_y = (int16_t)y};
+            Press ended;
+            desk_input(&d, &docs, &in, &heard, &ended);
+            if (d.held != 0 || d.papers[0].x != 1700 * 16 || d.papers[0].y != 100 * 16) { CHECK_EQ(share * 100 + k, -1); break; }
+            desk_input(&d, &docs, &up, &heard, &ended);
+        }
+    }
 }
 
 TEST(desk_reload_without_a_document) {
@@ -330,14 +487,16 @@ static bool same_desk(const DeskState *a, const DeskState *b) {   // field by fi
            memcmp(a->stamps, b->stamps, a->stamp_count * sizeof(StampRec)) == 0 && memcmp(a->fields, b->fields, a->field_count * sizeof(FieldText)) == 0;
 }
 
-TEST(desk_save_load_and_replay) {
-    static uint8_t a[32768], b[32768];
-    fresh();
+static void random_play(const char *name) {
+    static uint8_t a[65536], b[65536];
     Pcg32 r;
     pcg32_seed(&r, 9, 9);
     uint64_t digest = HASH_START;
+    uint32_t clicks = 0, drops = 0;
     for (int i = 0; i < 20000; i++) {
         play(&r);
+        if (hand == HAND_CLICK) clicks++, digest = hash_bytes(digest, &clicked.x, 8);
+        if (hand == HAND_DROP) drops++, digest = hash_bytes(digest, &dropped.id, 7 * sizeof(int32_t));
         if (i % 97) continue;
         size_t n = desk_save(&d, a, sizeof a);
         static DeskState loaded;
@@ -350,11 +509,18 @@ TEST(desk_save_load_and_replay) {
         if (i % 194 == 0) d = loaded;                        // going on from the copy must make no difference
     }
     CHECK(d.stamps_refused + d.stamp_count > 100);
-    test_digest("desk_random_play", digest);
+    CHECK((clicks > 100 && drops > 100) == docs.hears_hand);
+    test_digest(name, digest);
+}
+TEST(desk_save_load_and_replay) {
+    fresh();
+    random_play("desk_random_play");
+    fresh_with_areas();
+    random_play("desk_random_hand");
 }
 
 TEST(desk_load_refuses_impossible_desks) {
-    static uint8_t bytes[32768];
+    static uint8_t bytes[65536];
     static DeskState bad, out;
 #define REFUSED(change) do { fresh(); add("slip", 1, 1, 0); add("slip", 2, 2, 0); act(1, 1, BUTTON_RIGHT, 0, 0); \
         desk_set_text(&d, &docs, 1, "note", "x", &why); bad = d; change; CHECK(!desk_load(&out, bytes, desk_save(&bad, bytes, sizeof bytes))); } while (0)
@@ -373,11 +539,26 @@ TEST(desk_load_refuses_impossible_desks) {
     REFUSED(memset(bad.fields[0].text, 'x', FIELD_TEXT_BYTES));
     REFUSED(bad.lens_zoom_8_8 = 255);
     REFUSED(bad.papers[0].x = 40000 * 16);
+    REFUSED(bad.papers[0].flags = 2);
+    REFUSED(bad.press.flags = PRESS_ON | PRESS_CARRIED);     // it has not ended
+
+    REFUSED((bad.press.flags = PRESS_ON, bad.press.area = DESK_AREAS + 1));
+    REFUSED((bad.press.flags = PRESS_ON, bad.press.paper = 3));
+    REFUSED((bad.press.flags = PRESS_ON, bad.press.x = 40000));
+    REFUSED((bad.press.flags = PRESS_ON, bad.press.at_y = 1 << 25));
+    fresh();
+    d.press = (Press){.flags = PRESS_ON};
+    const size_t n = desk_save(&d, bytes, sizeof bytes);
+    CHECK(desk_load(&out, bytes, n) && out.press.flags == PRESS_ON && !out.lens_on);
+    bytes[48 + 19] = PRESS_MOVED;                            // behind the twelve numbers of the hand: a press that never began
+    CHECK(!desk_load(&out, bytes, n));
+    bytes[48 + 19] = 0;
+    CHECK(!desk_load(&out, bytes, n));
 }
 
 TEST(desk_load_refuses_damage) {
-    static uint8_t a[32768], b[32768];
-    fresh();
+    static uint8_t a[65536], b[65536];
+    fresh_with_areas();
     Pcg32 r;
     pcg32_seed(&r, 3, 3);
     for (int i = 0; i < 3000; i++) play(&r);

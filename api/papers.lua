@@ -1,5 +1,5 @@
 ---@meta
--- What stands in game.docs: { letter = Doc, bill = Doc }, and in game.stamps. The engine refuses every other key, with the place of the mistake.
+-- What stands in game.docs: { letter = Doc, bill = Doc }, in game.stamps and in game.desk. The engine refuses every other key, with the place of the mistake.
 -- Places are whole units from the paper's top left corner. On the desk one unit of a paper is one unit of the canvas.
 
 ---One kind of paper: game.docs.letter = { w = 600, h = 800, items = { ... } }. qge.add_paper("letter", x, y) puts one on the desk.
@@ -36,7 +36,22 @@
 ---@field frame? "single"|"double"|"none" the line around it, "single"
 ---@field key? integer 1 to 9: the key that takes it
 
----An invisible area that knows when a stamp hits it: on_stamp then gets stamp.region = "yes" and stamp.value = 1.
+---The desk itself: game.desk = { color = 0x3A2A1EFF, mat = false }.
+---@class Desk
+---@field color? integer 0xRRGGBBAA, the wood
+---@field mat? boolean|integer the green mat on it: false takes it away, a colour gives it another one
+---@field areas? DeskArea[] at most 8. Where two overlap, the first one counts
+
+---A part of the desk with a name: { name = "counter", x = 0, y = 0, w = 1920, h = 380, small = 0.4 }. drop.area and qge.paper(id).area say which one a paper is in.
+---@class DeskArea
+---@field name string
+---@field x integer its top left corner on the desk
+---@field y integer
+---@field w integer
+---@field h integer
+---@field small? number 0.1 to 1: papers whose middle lies here are drawn so large, as if far away, and grow when they are taken out. 1 when left out
+
+---An invisible area that knows when a stamp or a click hits it: on_stamp then gets stamp.region = "yes" and stamp.value = 1, on_click the same.
 ---@class DocRegion
 ---@field region string its name
 ---@field value? integer 0 when left out

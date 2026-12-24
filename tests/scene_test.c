@@ -1223,6 +1223,7 @@ static void every_value(const PropTable *table, bool of_thing) {
             if (prop->from) pick_value(prop->name, "floor");
             else type_value(prop->name, value);
             break;
+        case PROP_PAIR: continue;                          // a room has none
         case PROP_THREE:
             for (int i = 0; i < 3; i++) {
                 snprintf(name, sizeof name, "%s %c", prop->name, (strcmp(prop->group, "light") == 0 ? "rgb" : "xyz")[i]);

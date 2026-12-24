@@ -10,7 +10,8 @@ enum {
     SCRIPT_FIELDS_CAP = 512 * 1024,                               // the own fields of all things together
     SCRIPT_SAVE_CAP = SCRIPT_STATE_CAP + SCRIPT_FIELDS_CAP,       // the most that script_save writes
     SCRIPT_MEMORY = 16 * 1024 * 1024 + 2 * SCRIPT_FIELDS_CAP,     // so Lua itself has as much as in v0.1
-    SCRIPT_MAX_FILES = 32, SCRIPT_MAX_KINDS = 256,
+    SCRIPT_MAX_LUA = 32, DOC_MAX = 128,                           // files with rules, and kinds of paper
+    SCRIPT_MAX_FILES = SCRIPT_MAX_LUA + DOC_MAX, SCRIPT_MAX_KINDS = 256,
 };
 enum {                                                            // what the host functions below can rely on
     SCRIPT_COORD_MAX = 1000000,                                   // positions, sizes and angles are within +- this
@@ -44,6 +45,14 @@ typedef struct {
     float       x, z;
 } ScriptPlay;
 
+// One paper as qge.paper and on_drop show it. The names are only good until the next call.
+typedef struct {
+    const char *doc, *area;                                       // area NULL = in none
+    int32_t     id, x, y, angle;                                  // the middle in whole canvas units; degrees from 0 to 359
+    int32_t     over, above;                                      // the next paper below its middle and the next one above it, 0 = none
+    bool        held, locked;
+} ScriptPaper;
+
 // What the qge functions do. M4's tests record the calls; the desk makes them real.
 // Arguments are checked before they get here. `false` or 0 means the desk refused, and becomes a Lua error with `why`.
 typedef struct {
@@ -70,6 +79,10 @@ typedef struct {
     bool        (*to_screen)(void *ctx, uint32_t id, const float at[3], int32_t place[2]);
     bool        (*hold_stamp)(void *ctx, const char *name);       // NULL = none, and the keys take none either
     bool        (*clear_stamps)(void *ctx, int32_t id);
+    bool        (*paper)(void *ctx, int32_t id, ScriptPaper *out);        // false: it is not there
+    int32_t     (*nth_paper)(void *ctx, const char *doc, uint32_t nth);   // the id of the nth of this kind from the lowest up, 0 = there are no more, -1 = refused. doc NULL = of all
+    bool        (*raise_paper)(void *ctx, int32_t id);
+    bool        (*lock_paper)(void *ctx, int32_t id, bool on);
     void        (*over_papers)(void *ctx);                        // during script_draw: what was drawn so far lies under the papers, what comes now over them
 } ScriptHost;
 
@@ -83,9 +96,9 @@ typedef struct {
     bool     aims;                                                // there is a room, so aim_x and aim_z mean something
     float    aim_x, aim_z;
 } ScriptInput;
-typedef struct {
-    const char *art, *doc, *region;                               // region NULL = none
-    int32_t     paper, value, x, y;                               // value counts only with a region
+typedef struct {                                                  // for on_stamp and on_click
+    const char *art, *doc, *region;                               // art NULL = a click; doc NULL = on the empty desk, only for a click; region NULL = none
+    int32_t     paper, value, x, y;                               // value counts only with a region. x, y: on the document, or on the empty desk
 } ScriptStamp;
 
 // One of game.stamps: what the player's right button prints.
@@ -101,25 +114,72 @@ typedef struct {
     uint32_t    color;                                            // 0xRRGGBBAA
 } StampDef;
 
-// game.docs and game.stamps, copied out of Lua. Names and texts point into `strings`.
-enum { DOC_MAX = 32, DOC_ITEM_MAX = 1024, DOC_STRINGS = 64 * 1024 };
-typedef enum { DOC_TEXT, DOC_FIELD, DOC_REGION } DocItemKind;
+// game.desk: how the desk looks, and where papers lie smaller on it.
+enum { DESK_AREAS = 8, SHARE_ONE = 256, SHARE_MIN = 26 };         // a share is how large a paper is drawn: 256 = one unit of it is one of the canvas
+typedef struct { const char *name; int32_t x, y, w, h, share; } DeskArea;                  // whole canvas units
 typedef struct {
-    DocItemKind kind;
-    const char *text;                    // the text, or the name of the field or region
-    int32_t     x, y, w, h;              // whole document units; w = wrap width for text and fields, 0 = none
-    int32_t     size, value;             // text size, or the region's value
+    uint32_t color, mat;                                          // 0xRRGGBBAA
+    bool     has_mat;
+    uint32_t area_count;
+    DeskArea areas[DESK_AREAS];                                   // as they are listed: where two overlap, the first one counts
+} DeskDef;
+
+// Kinds of paper, from game.docs and from the files documents/<name>.doc: a head, then blocks such as [paper], [text] and [region] with
+// a line for each property. One table for every block says all about its properties. Files, game.docs, the inspector and the help
+// read the tables and nothing else.
+enum { DOC_ITEM_MAX = 4096, DOC_STRINGS = 256 * 1024, DOC_PAGES = 16, DOC_SIDE_MAX = 8192 };
+enum { DOC_PLAIN, DOC_TYPED };           // fonts
+typedef enum { DOC_TEXT, DOC_FIELD, DOC_REGION, DOC_BOX, DOC_LINE, DOC_PAPER, DOC_PAGE, DOC_BLOCKS } DocBlockKind;    // up to DOC_LINE: what a document can hold
+typedef struct {                         // one block, as the tables fill it
+    int32_t  at[2], size[2], to[2];      // whole document units from the top left corner of the paper: right, down
+    int32_t  letters, width, value, corner, edge;
+    uint32_t color, edge_color;          // 0xRRGGBBAA
+    uint8_t  align, font, underline;     // ALIGN_..., DOC_PLAIN or DOC_TYPED, 0 or 1
+    char     name[SCRIPT_NAME_MAX + 1], text[SCRIPT_LINE_MAX + 1];
+} DocPart;
+typedef struct {
+    const char *head, *api, *help;       // [head] in a file; the name of the same thing in api/papers.lua; one sentence
+    const char *lua;                     // the key in game.docs that says what an item is, and
+    uint32_t    carries, needed;         // the property that stands there. The first so many properties have to be given
+    PropTable   table;                   // of DocPart
+} DocBlock;
+extern const DocBlock DOC_BLOCK[DOC_BLOCKS];
+
+// game.docs, game.stamps, game.desk and the files, checked. Names and texts point into `strings`.
+typedef struct {
+    DocBlockKind kind;
+    const char  *text;                   // the text, or the name of the field or region
+    int32_t      x, y, w, h;             // w of a text or field: where its lines break, 0 = nowhere. Of a line: how far its end is from its beginning, also below 0
+    int32_t      size, value;            // of the letters, or how wide a line is; the region's value
+    uint32_t     color, edge_color;      // 0xRRGGBBAA
+    int32_t      corner, edge;
+    uint8_t      align, font, underline, page;            // page: from 0
 } DocItem;
-typedef struct { const char *name; uint32_t hash; int32_t w, h; uint32_t first_item, item_count; } DocDef;
+typedef struct {
+    const char *name;
+    uint32_t    hash;
+    int32_t     w, h;
+    uint32_t    first_item, item_count, page_count;       // of all pages together; page_count: 1 to DOC_PAGES
+    uint32_t    color, page_color[DOC_PAGES];             // 0xRRGGBBAA; of a page 0 = that of the paper
+    int32_t     corner;
+    bool        in_lua;                                   // from game.docs, not from a file
+} DocDef;
 typedef struct {
     DocDef   docs[DOC_MAX];              // sorted by name
     DocItem  items[DOC_ITEM_MAX];
     StampDef stamps[STAMP_KINDS];        // sorted by name
+    DeskDef  desk;
     char     strings[DOC_STRINGS];
     uint32_t doc_count, item_count, stamp_count, string_bytes;
+    bool     hears_hand;                 // the game has on_click or on_drop
 } DocSet;
 
-typedef struct { const char *name; const char *text; size_t len; } ScriptFile;   // name without folder: "main.lua"
+// name: "main.lua" without a folder, or "documents/passport.doc". Everything of a game that is loaded at once.
+typedef struct { const char *name; const char *text; size_t len; } ScriptFile;
+bool        doc_name(const char *file, char name[SCRIPT_NAME_MAX + 1]);   // documents/passport.doc is passport. False: it is no document
+// Adds what one file says. The set keeps what it held before, but after an error it is good for nothing. docs_sort when all are there.
+bool        doc_read(DocSet *docs, const char *name, const char *text, size_t bytes, SceneError *error);
+void        docs_sort(DocSet *docs);
 
 // ---- the room: a game whose main.lua gives `kinds` or `scene` has one, see api/qge.lua ----
 // The script changes `world` through world.h and keeps the own fields of things in Lua. Both sides belong together: the caller
@@ -151,6 +211,8 @@ bool        script_load(Script *s, const ScriptFile *files, uint32_t count, DocS
 bool        script_next_require(const ScriptFile *file, size_t *at, char name[SCRIPT_NAME_MAX + 1]);
 bool        script_start(Script *s);                              // fresh state, the first room, then on_start
 bool        script_stamp(Script *s, const ScriptStamp *stamp);    // on_stamp, which a game with stamps has
+bool        script_click(Script *s, const ScriptStamp *click);    // on_click, if the game has it
+bool        script_drop(Script *s, const ScriptPaper *paper);     // on_drop, if the game has it
 bool        script_tick(Script *s, const ScriptInput *in);        // on_tick
 // The rest of a tick in a game with a room, after world_begin and script_tick: on_tick of every thing, world_tick, on_touch and
 // on_leave, and the next room if qge.load_scene asked for one. Things with an id of `born` or more came in this tick and wait

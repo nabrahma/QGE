@@ -146,7 +146,7 @@ void check_call(lua_State *L, int given) {
         if ((f->where & IN_ALL) == IN_DRAW) luaL_error(L, "%s works only in on_draw", name);
         if (s->where == IN_DRAW) luaL_error(L, "%s is not allowed in on_draw, which may only draw", name);
         if (f->where & IN_DRAW) luaL_error(L, "%s works only while the game runs", name);
-        luaL_error(L, "%s works only in on_start, on_stamp and on_tick", name);
+        luaL_error(L, "%s works only in on_start, on_tick, on_stamp, on_click and on_drop", name);
     }
     if (f->where & IN_ROOM && !s->kinds.has_room) luaL_error(L, "%s: this game has no room. Give main.lua a `scene` or `kinds`", name);
     if (given >= f->min && given <= f->max) return;
@@ -242,6 +242,63 @@ static int api_clear_stamps(lua_State *L) {
     const ScriptHost *host = &self(L)->host;
     const int32_t id = whole(L, 1, "id", 0, INT32_MAX);
     return host->clear_stamps && host->clear_stamps(host->ctx, id) ? 0 : refused(L);
+}
+
+static void set_whole(lua_State *L, const char *key, lua_Integer n) {
+    lua_pushinteger(L, n);
+    lua_setfield(L, -2, key);
+}
+static void set_id(lua_State *L, const char *key, int32_t id) { if (id) set_whole(L, key, id); }              // 0 is no paper, and that is nil
+static void set_words(lua_State *L, const char *key, const char *text) {
+    if (!text) return;
+    lua_pushstring(L, text);
+    lua_setfield(L, -2, key);
+}
+
+static int api_paper(lua_State *L) {
+    const ScriptHost *host = &self(L)->host;
+    ScriptPaper p;
+    const int32_t id = whole(L, 1, "id", 0, INT32_MAX);
+    if (!host->paper || !host->paper(host->ctx, id, &p)) return 0;
+    lua_createtable(L, 0, 9);
+    set_words(L, "doc", p.doc);
+    set_whole(L, "x", p.x);
+    set_whole(L, "y", p.y);
+    set_whole(L, "angle", p.angle);
+    lua_pushboolean(L, p.held);
+    lua_setfield(L, -2, "held");
+    lua_pushboolean(L, p.locked);
+    lua_setfield(L, -2, "locked");
+    set_words(L, "area", p.area);
+    set_id(L, "over", p.over);
+    set_id(L, "above", p.above);
+    return 1;
+}
+
+static int api_papers(lua_State *L) {
+    const ScriptHost *host = &self(L)->host;
+    const char *doc = lua_isnoneornil(L, 1) ? NULL : text_argument(L, 1, "doc", SCRIPT_NAME_MAX);
+    lua_newtable(L);
+    int32_t id = 0;
+    for (uint32_t n = 0; host->nth_paper && (id = host->nth_paper(host->ctx, doc, n)) > 0; n++) {
+        lua_pushinteger(L, id);
+        lua_rawseti(L, -2, (lua_Integer)n + 1);
+    }
+    return id < 0 ? refused(L) : 1;
+}
+
+static int api_raise(lua_State *L) {
+    const ScriptHost *host = &self(L)->host;
+    const int32_t id = whole(L, 1, "id", 0, INT32_MAX);
+    return host->raise_paper && host->raise_paper(host->ctx, id) ? 0 : refused(L);
+}
+
+static int api_lock(lua_State *L) {
+    const ScriptHost *host = &self(L)->host;
+    const int32_t id = whole(L, 1, "id", 0, INT32_MAX);
+    if (!lua_isnoneornil(L, 2) && !lua_isboolean(L, 2)) return bad_argument(L, "on", lua_pushfstring(L, "must be true or false, got a %s", type_name(L, 2)));
+    const bool on = lua_isnoneornil(L, 2) || lua_toboolean(L, 2);
+    return host->lock_paper && host->lock_paper(host->ctx, id, on) ? 0 : refused(L);
 }
 
 static int api_random(lua_State *L) {
@@ -344,6 +401,10 @@ static const ApiFunction API[] = {   // api/qge.lua is the contract; script_api_
     {"set_text", api_set_text, 3, 3, IN_RULES},
     {"hold", api_hold, 0, 1, IN_RULES},
     {"clear_stamps", api_clear_stamps, 1, 1, IN_RULES},
+    {"paper", api_paper, 1, 1, IN_RULES | IN_DRAW},
+    {"papers", api_papers, 0, 1, IN_RULES | IN_DRAW},
+    {"raise", api_raise, 1, 1, IN_RULES},
+    {"lock", api_lock, 1, 2, IN_RULES},
     {"random", api_random, 1, 1, IN_RULES | IN_NEW_STATE},
     {"play", api_play, 1, 2, IN_RULES},
     {"music", api_music, 0, 2, IN_RULES},
@@ -1180,7 +1241,7 @@ const char *place_of(lua_State *L, const char *file, const char *name) {
         lua_getinfo(L, ">S", &at);
         return lua_pushfstring(L, "%s:%d: ", at.short_src, at.linedefined);
     }
-    for (uint32_t i = 0; i < load->count; i++) {
+    for (uint32_t i = 0; i < load->count; i++) {                   // never a document: its name is not that of a file with rules
         const int line = strcmp(load->files[i].name, file) == 0 ? line_of(&load->files[i], name, WORD_GIVEN) : 0;
         if (line) return lua_pushfstring(L, "%s:%d: ", file, line);
     }
@@ -1188,15 +1249,16 @@ const char *place_of(lua_State *L, const char *file, const char *name) {
 }
 
 bool read_by_anybody(const Load *load, const char *name) {
+    char doc[SCRIPT_NAME_MAX + 1];
     for (uint32_t i = 0; i < load->count; i++)
-        if (line_of(&load->files[i], name, WORD_READ)) return true;
+        if (!doc_name(load->files[i].name, doc) && line_of(&load->files[i], name, WORD_READ)) return true;
     return false;
 }
 
 // Names in the table of main.lua that look as if QGE were meant to know them. Others are the game's own.
 static void remark_unknown(lua_State *L, int game) {
-    static const char *const KNOWN[] = {"new_state", "on_start", "on_tick", "on_stamp", "on_draw", "on_draw_under", "scene", "kinds", "docs", "stamps"};
-    enum { CALLBACKS = 6 };                                        // so many of them are functions
+    static const char *const KNOWN[] = {"new_state", "on_start", "on_tick", "on_stamp", "on_click", "on_drop", "on_draw", "on_draw_under", "scene", "kinds", "docs", "stamps", "desk"};
+    enum { CALLBACKS = 8 };                                        // so many of them are functions
     static const char *const OF_KINDS[] = {"on_spawn", "on_touch", "on_leave", "on_remove"};
     enum { KNOWN_COUNT = sizeof KNOWN / sizeof *KNOWN };
     uint32_t count;
@@ -1221,7 +1283,7 @@ static void remark_unknown(lua_State *L, int game) {
             const int32_t near = callback && !right ? nearest_word(name, keys[i].bytes, KNOWN, CALLBACKS) : -1;
             if (near >= 0) right = KNOWN[near];
             if (of_kinds) remark(L, place, "nothing ever calls '%s' of main.lua. It belongs to a kind", name);
-            else if (callback) remark(L, place, right ? "nothing ever calls '%s'. Did you mean '%s'?" : "nothing ever calls '%s'. There are on_start, on_tick, on_stamp, on_draw and on_draw_under", name, right);
+            else if (callback) remark(L, place, right ? "nothing ever calls '%s'. Did you mean '%s'?" : "nothing ever calls '%s'. There are on_start, on_tick, on_stamp, on_click, on_drop, on_draw and on_draw_under", name, right);
             else remark(L, place, "QGE does not know '%s'. Did you mean '%s'?", name, right);
             lua_pop(L, 1);
         }
@@ -1421,12 +1483,35 @@ static void push_new_state(lua_State *L, int game) {
     if (!lua_istable(L, -1)) luaL_error(L, "main.lua: new_state must return a table");
 }
 
+// The files in documents/, by name: the order of the list may differ between systems. They come after game.docs.
+static void read_documents(lua_State *L, const Load *load, DocSet *docs) {
+    char name[SCRIPT_NAME_MAX + 1], best[SCRIPT_NAME_MAX + 1], last[SCRIPT_NAME_MAX + 1] = "";
+    for (;;) {
+        const ScriptFile *next = NULL;
+        for (uint32_t i = 0; i < load->count; i++) {
+            if (!doc_name(load->files[i].name, name) || strcmp(name, last) <= 0 || (next && strcmp(name, best) >= 0)) continue;
+            next = &load->files[i];
+            memcpy(best, name, sizeof best);
+        }
+        if (!next) break;
+        SceneError error;
+        if (!utf8_valid(best, strlen(best))) luaL_error(L, "%s: this name is not valid UTF-8", next->name);
+        if (!doc_read(docs, best, next->text, next->len, &error)) luaL_error(L, "%s:%d: %s", next->name, (int)error.line, error.message);
+        memcpy(last, best, sizeof last);
+    }
+    docs_sort(docs);
+}
+
 static int p_load(lua_State *L) {
     Script *s = self(L);
     Load *load = lua_touserdata(L, 1);
+    char doc[SCRIPT_NAME_MAX + 1];
+    uint32_t scripts = 0;
     s->callback = "loading the files";
     s->where = IN_FILES;
-    if (load->count > SCRIPT_MAX_FILES) return luaL_error(L, "the game has %d files, the limit is %d", (int)load->count, SCRIPT_MAX_FILES);
+    for (uint32_t i = 0; i < load->count; i++) scripts += !doc_name(load->files[i].name, doc);
+    if (scripts > SCRIPT_MAX_LUA) return luaL_error(L, "the game has %d files, the limit is %d", (int)scripts, SCRIPT_MAX_LUA);
+    if (load->count - scripts > DOC_MAX) return luaL_error(L, "the game has %d documents, the limit is %d", (int)(load->count - scripts), DOC_MAX);
     lua_newtable(L);
     load->results = luaL_ref(L, LUA_REGISTRYINDEX);
     lua_newtable(L);
@@ -1434,6 +1519,7 @@ static int p_load(lua_State *L) {
     load->chunks = luaL_ref(L, LUA_REGISTRYINDEX);
     for (uint32_t i = 0; i < load->count; i++) {
         const char *name = load->files[i].name;
+        if (doc_name(name, doc)) continue;
         if (strlen(name) > SCRIPT_NAME_MAX) return luaL_error(L, "the file name %s is too long", name);
         if (lua_getfield(L, -1, name) != LUA_TNIL) return luaL_error(L, "%s is in the list of files twice", name);
         lua_pop(L, 1);
@@ -1453,24 +1539,31 @@ static int p_load(lua_State *L) {
     kinds_read(L, game, &load->kinds);
     const bool has_room = load->kinds.has_room;                    // then a game says only what it needs
     const bool has_stamps = lua_getfield(L, game, "stamps") != LUA_TNIL;
+    bool hears_hand = false;
     lua_pop(L, 1);
     static const struct { const char *name; bool stamps, may_miss; } functions[] = {
-        {"new_state", false, false}, {"on_start", false, false}, {"on_tick", false, false}, {"on_stamp", true, false}, {"on_draw", false, false}, {"on_draw_under", false, true}};
+        {"new_state", false, false}, {"on_start", false, false}, {"on_tick", false, false}, {"on_stamp", true, false}, {"on_draw", false, false}, {"on_draw_under", false, true},
+        {"on_click", false, true}, {"on_drop", false, true}};
     for (size_t i = 0; i < sizeof functions / sizeof *functions; i++) {
         const int type = lua_getfield(L, game, functions[i].name);
         const bool may_miss = functions[i].may_miss || (functions[i].stamps ? !has_stamps : has_room);
         if (type != LUA_TFUNCTION && !(may_miss && type == LUA_TNIL))
             return luaL_error(L, type == LUA_TNIL ? "main.lua: function %s is missing" : "main.lua: %s must be a function", functions[i].name);
+        hears_hand |= type == LUA_TFUNCTION && (strcmp(functions[i].name, "on_click") == 0 || strcmp(functions[i].name, "on_drop") == 0);
         if (type == LUA_TFUNCTION && functions[i].stamps && !has_stamps)
             remark(L, place_of(L, "main.lua", "on_stamp"), "nothing ever calls 'on_stamp': this game has no stamps. Give main.lua some, such as game.stamps = { yes = { text = \"YES\" } }"), lua_pop(L, 1);
         lua_pop(L, 1);
     }
     remark_unknown(L, game);
-    if (lua_getfield(L, game, "docs") == LUA_TNIL && has_room) lua_newtable(L), lua_replace(L, -2);
+    if (lua_getfield(L, game, "docs") == LUA_TNIL && (has_room || load->count > scripts)) lua_newtable(L), lua_replace(L, -2);
     docs_read(L, -1, "main.lua", &s->docs);
+    read_documents(L, load, &s->docs);
     lua_getfield(L, game, "stamps");
     stamps_read(L, -1, "main.lua", &s->docs);
-    lua_pop(L, 2);
+    lua_getfield(L, game, "desk");
+    desk_read(L, -1, "main.lua", &s->docs);
+    s->docs.hears_hand = hears_hand;
+    lua_pop(L, 3);
 
     s->where = IN_NEW_STATE;
     push_new_state(L, game);
@@ -1588,10 +1681,6 @@ bool script_start_in(Script *s, const char *scene) {
 }
 bool script_start(Script *s) { return script_start_in(s, NULL); }
 
-static void set_number(lua_State *L, const char *key, lua_Integer n) {
-    lua_pushinteger(L, n);
-    lua_setfield(L, -2, key);
-}
 
 static int p_tick(lua_State *L) {
     if (!push_callback(L, "on_tick")) return 0;
@@ -1608,20 +1697,29 @@ bool script_tick(Script *s, const ScriptInput *in) {
 
 static int p_stamp(lua_State *L) {
     const ScriptStamp *stamp = lua_touserdata(L, 1);
-    if (!push_callback(L, "on_stamp")) return 0;
+    if (!push_callback(L, stamp->art ? "on_stamp" : "on_click")) return 0;
     lua_createtable(L, 0, 7);
-    lua_pushstring(L, stamp->art);
-    lua_setfield(L, -2, "art");
-    set_number(L, "paper", stamp->paper);
-    lua_pushstring(L, stamp->doc);
-    lua_setfield(L, -2, "doc");
-    if (stamp->region) {
-        lua_pushstring(L, stamp->region);
-        lua_setfield(L, -2, "region");
-        set_number(L, "value", stamp->value);
-    }
-    set_number(L, "x", stamp->x);
-    set_number(L, "y", stamp->y);
+    set_words(L, "art", stamp->art);
+    set_id(L, "paper", stamp->paper);
+    set_words(L, "doc", stamp->doc);
+    set_words(L, "region", stamp->region);
+    if (stamp->region) set_whole(L, "value", stamp->value);
+    set_whole(L, "x", stamp->x);
+    set_whole(L, "y", stamp->y);
+    lua_call(L, 2, 0);
+    return 0;
+}
+
+static int p_drop(lua_State *L) {
+    const ScriptPaper *p = lua_touserdata(L, 1);
+    if (!push_callback(L, "on_drop")) return 0;
+    lua_createtable(L, 0, 6);
+    set_id(L, "paper", p->id);
+    set_words(L, "doc", p->doc);
+    set_whole(L, "x", p->x);
+    set_whole(L, "y", p->y);
+    set_id(L, "over", p->over);
+    set_words(L, "area", p->area);
     lua_call(L, 2, 0);
     return 0;
 }
@@ -1631,6 +1729,19 @@ bool script_stamp(Script *s, const ScriptStamp *stamp) {
     ScriptStamp copy = *stamp;
     s->dirty = true;
     return script_guarded(s, p_stamp, &copy);
+}
+
+bool script_click(Script *s, const ScriptStamp *click) {
+    assert(!click->art);
+    ScriptStamp copy = *click;
+    s->dirty = true;
+    return script_guarded(s, p_stamp, &copy);
+}
+
+bool script_drop(Script *s, const ScriptPaper *paper) {
+    ScriptPaper copy = *paper;
+    s->dirty = true;
+    return script_guarded(s, p_drop, &copy);
 }
 
 static int p_draw(lua_State *L) {

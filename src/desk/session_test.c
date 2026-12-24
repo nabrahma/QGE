@@ -341,6 +341,54 @@ TEST(desk_session_draws_under_and_over_the_papers) {
     close_game(s);
 }
 
+// Everything the left hand does, through a whole session: said in the right order, undone after an error, saved in the middle of it.
+TEST(desk_session_hears_the_hand) {
+#define HAND(tick) "local g = { stamps = { ink = {} }, desk = { color = 0x010203FF, mat = false, areas = { { name = 'counter', x = 0, y = 0, w = 1920, h = 400, small = 0.5 } } },\n" \
+        "docs = { page = { w = 400, h = 300, items = { { region = 'yes', x = 0, y = 0, w = 200, h = 300, value = 7 } } } } }\n" \
+        "function g.new_state() return { said = '', fail = false } end\n" \
+        "function g.on_start(state) state.page = qge.add_paper('page', 960, 200) end\n" \
+        "function g.on_stamp(state, stamp) state.said = state.said .. ' stamp ' .. stamp.x end\n" \
+        "function g.on_click(state, click) state.said = state.said .. ' click ' .. tostring(click.region) .. ' ' .. click.x .. ' ' .. click.y end\n" \
+        "function g.on_drop(state, drop) state.said = state.said .. ' drop ' .. tostring(drop.area) .. ' ' .. drop.x .. ' ' .. drop.y qge.set_text(1, state.fail, '') end\n" \
+        "function g.on_tick(state) " tick " end function g.on_draw(state) qge.draw_text(state.said, 0, 0, 30) end return g"
+    Session *s = session_create(aligned_block(session_bytes()), session_bytes(), 0, NULL), *other = session_create(aligned_block(session_bytes()), session_bytes(), 0, NULL);
+    const char *bad = HAND(""), *good = HAND("if state.fail then state.fail = false end");
+    char without[2048];                                            // the same rules without the mistake in on_drop
+    snprintf(without, sizeof without, "%s", good);
+    memcpy(strstr(without, "qge.set_text(1, state.fail, '')"), "                               ", 31);
+    CHECK(one_script(s, bad) && one_script(other, without) && session_start(s, 1) && session_start(other, 2));
+    SimRules rules = session_rules(s), twin = session_rules(other);
+    static uint8_t bytes[SAVE_BUFFER];
+#define HAND_AT(cx, cy, held) CHECK(rules.step(s, &(InputFrame){.cursor_x = (cx) * 16, .cursor_y = (cy) * 16, .buttons = (held)}))
+    HAND_AT(910, 200, 0);
+    HAND_AT(910, 200, BUTTON_LEFT);
+    HAND_AT(910, 200, BUTTON_RIGHT);                               // let go, and stamped in the same tick: the stamp comes first
+    CHECK(drawn(s, " stamp 100 click yes 100 150") && place_in_picture(0xFF030201, 1920) < desk_list.sorted_count);
+    const Inst *sheet = &desk_list.sorted[place_in_picture(0xFFCDE3EC, 400)];
+    CHECK(desk_list.xforms[sheet->xform].m[0] == 0.5f);            // half as large on the counter
+    HAND_AT(1000, 900, 0);
+    HAND_AT(1000, 900, BUTTON_LEFT);
+    HAND_AT(1000, 900, 0);
+    CHECK(drawn(s, " click nil 1000 900"));
+
+    HAND_AT(910, 200, BUTTON_LEFT);
+    HAND_AT(910, 700, BUTTON_LEFT);
+    CHECK_EQ(session_error(s)[0], 0);
+    session_draw(s, 1, plat_view(1920, 1080), 1920, 1080, 910 * 16, 700 * 16, &desk_list, &lens_list);
+    sheet = &desk_list.sorted[place_in_picture(0xFFCDE3EC, 400)];
+    CHECK(desk_list.xforms[sheet->xform].m[0] == 1 && session_desk(s)->papers[0].x == 1010 * 16);                    // large in the hand, held at the same place of the sheet
+    size_t n = rules.save(s, bytes, sizeof bytes);
+    CHECK(n && twin.load(other, bytes, n) && sim_hash(&twin) == sim_hash(&rules));
+
+    const uint64_t before = sim_hash(&rules);
+    const InputFrame up = {.cursor_x = 910 * 16, .cursor_y = 700 * 16};
+    CHECK(!rules.step(s, &up) && strstr(session_error(s), "main.lua:7: qge.set_text: field must be a text") && sim_hash(&rules) == before);
+    CHECK(one_script(s, without) && rules.step(s, &up) && drawn(s, " drop nil 1010 700"));                           // it is told again
+    CHECK(twin.step(other, &up) && sim_hash(&twin) == sim_hash(&rules));
+    close_game(s);
+    close_game(other);
+}
+
 static void open_font(void) {
     enum { FONT_CAP = 32 * 1024 * 1024 };
     static _Alignas(16) uint8_t memory[TEXT_ARENA_BYTES];

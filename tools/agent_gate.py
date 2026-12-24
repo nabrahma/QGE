@@ -635,7 +635,7 @@ def check(program, folder, sample_room):
     before = sorted(folder.rglob("*"))
     same(qge("export empty", 2), "FAIL qge export does not exist yet: it comes with a later version. Until then `qge run <folder>` plays the game in a window\n", "export")
     expect(sorted(folder.rglob("*")) == before, "export left something behind")
-    listed = re.findall(r"^(?:qge\.|\w+:)(\w+)\(", qge("api"), re.M)
+    listed = re.findall(r"\b(?:qge\.|input:|me:)(\w+)\(", qge("api"))
     expect(len(listed) > 30, f"qge api lists {listed}")
     for name in listed:
         expect("Example:\n" in qge(f"api {name}"), f"qge api {name} has no example")

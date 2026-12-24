@@ -4,7 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 
-enum { DOC_SIZE_MAX = 8192, TEXT_SIZE_MAX = 512 };   // document units
+enum { TEXT_SIZE_MAX = 512 };   // document units
 typedef struct {
     lua_State  *L;
     const char *file;
@@ -40,6 +40,24 @@ static int32_t number_field(const Reader *r, int table, const char *key, int32_t
     return n;
 }
 
+// On top of the stack: 0xRRGGBBAA, or "#rrggbb" as in a file.
+static uint32_t color_value(const Reader *r, const char *key) {
+    if (lua_type(r->L, -1) != LUA_TSTRING) return (uint32_t)whole_number(r, key, -1, 0, UINT32_MAX);
+    const Prop color = {.name = key, .kind = PROP_COLOR};
+    PropValue v;
+    char why[WORLD_WHY];
+    size_t bytes;
+    const char *text = lua_tolstring(r->L, -1, &bytes);
+    if (!prop_from_text(&color, text, (uint32_t)bytes, &v, why)) fail(r, "", why);
+    return (uint32_t)v.n[0];
+}
+static uint32_t color_field(const Reader *r, int table, const char *key) {
+    lua_getfield(r->L, table, key);
+    const uint32_t color = color_value(r, key);
+    lua_pop(r->L, 1);
+    return color;
+}
+
 static bool has(lua_State *L, int table, const char *key) {
     bool found = lua_getfield(L, table, key) != LUA_TNIL;
     lua_pop(L, 1);
@@ -47,11 +65,8 @@ static bool has(lua_State *L, int table, const char *key) {
 }
 
 static const char *keep_text(const Reader *r, const char *text, size_t bytes) {
-    DocSet *docs = r->docs;
-    if (DOC_STRINGS - docs->string_bytes < bytes + 1) fail(r, "", "all documents together hold more than 64 KiB of text");
-    char *kept = memcpy(docs->strings + docs->string_bytes, text, bytes);
-    kept[bytes] = 0;
-    docs->string_bytes += (uint32_t)bytes + 1;
+    const char *kept = docs_keep(r->docs, text, bytes);
+    if (!kept) fail(r, "", DOC_STRINGS_FULL);
     return kept;
 }
 
@@ -78,110 +93,164 @@ static void only_these_keys(const Reader *r, int table, const char *const *allow
     uint32_t count;
     const Key *keys = sorted_keys(r->L, table, &count);
     if (!keys) fail(r, "", lua_tostring(r->L, -1));
+    uint32_t words = 0;
+    while (allowed[words]) words++;
     for (uint32_t i = 0; i < count; i++) {
         bool known = false;
-        for (const char *const *a = allowed; *a && keys[i].is_text; a++) known |= strcmp(*a, keys[i].text) == 0;
+        for (uint32_t k = 0; k < words && keys[i].is_text; k++) known |= strcmp(allowed[k], keys[i].text) == 0;
         if (known) continue;
         char what[96];
-        if (keys[i].is_text) snprintf(what, sizeof what, "unknown key \"%.40s\"", keys[i].text);
+        const int32_t near = keys[i].is_text ? nearest_word(keys[i].text, keys[i].bytes, allowed, words) : -1;
+        if (near >= 0) snprintf(what, sizeof what, "unknown key \"%.40s\". Did you mean %s?", keys[i].text, allowed[near]);
+        else if (keys[i].is_text) snprintf(what, sizeof what, "unknown key \"%.40s\"", keys[i].text);
         else snprintf(what, sizeof what, "unknown key [%lld]", (long long)keys[i].number);
         fail(r, "", what);
     }
     keys_drop(r->L, keys);
 }
 
-static void read_item(Reader *r, DocDef *doc, int item) {
-    lua_State *L = r->L;
-    static const char *const kinds[] = {[DOC_TEXT] = "text", [DOC_FIELD] = "field", [DOC_REGION] = "region"};
-    static const char *const text_keys[] = {"text", "x", "y", "size", "width", NULL};
-    static const char *const field_keys[] = {"field", "x", "y", "size", "width", NULL};
-    static const char *const region_keys[] = {"region", "x", "y", "w", "h", "value", NULL};
-    static const char *const *const allowed[] = {[DOC_TEXT] = text_keys, [DOC_FIELD] = field_keys, [DOC_REGION] = region_keys};
+// Two numbers that are one property in a file have a name each in Lua: at = 40 60 is x = 40, y = 60. And one property stands behind the
+// word that says what an item is: { field = "request" } is [field] with name = request.
+static const char *lua_name(const DocBlock *b, uint32_t prop, uint32_t part) {
+    const Prop *p = &b->table.props[prop];
+    if (b->lua && prop == b->carries) return b->lua;
+    if (p->kind != PROP_PAIR) return p->name;
+    return strcmp(p->name, "at") == 0 ? part ? "y" : "x" : strcmp(p->name, "to") == 0 ? part ? "to_y" : "to_x" : part ? "h" : "w";
+}
 
+static void read_value(const Reader *r, const DocBlock *b, uint32_t prop, const DocDef *doc, int table, DocPart *part) {
+    lua_State *L = r->L;
+    const Prop *p = &b->table.props[prop];
+    PropValue v = {0};
+    size_t bytes;
+    char why[WORLD_WHY];
+    for (uint32_t k = 0; k < (p->kind == PROP_PAIR ? 2 : 1); k++) {
+        const char *key = lua_name(b, prop, k);
+        if (lua_getfield(L, table, key) == LUA_TNIL) {
+            if (prop < b->needed || k) fail(r, key, "is missing");
+            lua_pop(L, 1);
+            return;
+        }
+        switch (p->kind) {
+        case PROP_WHOLE:
+        case PROP_PAIR: {
+            const bool place = doc && (p->at == offsetof(DocPart, at) || p->at == offsetof(DocPart, to));
+            const lua_Integer high = p->high >= 2147483648.0f ? INT32_MAX : (lua_Integer)p->high;       // a float cannot say it
+            v.n[k] = (double)whole_number(r, key, -1, (lua_Integer)p->low, place ? k ? doc->h : doc->w : high);
+            break;
+        }
+        case PROP_COLOR: v.n[0] = color_value(r, key); break;
+        case PROP_YES_NO:
+            if (!lua_isboolean(L, -1)) fail(r, key, "must be true or false");
+            v.n[0] = lua_toboolean(L, -1);
+            break;
+        default:
+            v.text = checked_text(r, key, -1, p->at == offsetof(DocPart, name) || p->kind == PROP_CHOICE, &bytes);
+            v.bytes = (uint32_t)bytes;
+            if (p->kind == PROP_CHOICE && !prop_check(p, &v, why)) fail(r, "", why);
+        }
+        if (p->kind != PROP_PAIR || k) prop_store(p, part, &v);    // while the text is on the stack
+        lua_pop(L, 1);
+    }
+}
+
+// Every property of the block, and nothing but those and what is in `more`.
+static void read_part(const Reader *r, DocBlockKind kind, const DocDef *doc, int table, const char *const *more, DocPart *part) {
+    const DocBlock *b = &DOC_BLOCK[kind];
+    const char *allowed[24];
+    uint32_t count = 0;
+    for (uint32_t i = 0; i < b->table.count; i++)
+        for (uint32_t k = 0; k < (b->table.props[i].kind == PROP_PAIR ? 2 : 1); k++) allowed[count++] = lua_name(b, i, k);
+    while (*more) allowed[count++] = *more++;
+    allowed[count] = NULL;
+    only_these_keys(r, table, allowed);
+    doc_part_start(part, kind);
+    for (uint32_t i = 0; i < b->table.count; i++) read_value(r, b, i, doc, table, part);
+}
+
+static void read_item(Reader *r, const DocDef *doc, int item) {
+    lua_State *L = r->L;
+    static const char *const none[] = {NULL};
+    char why[WORLD_WHY];
+    DocPart part;
     if (!lua_istable(L, item)) fail(r, "", "must be a table");
     int kind = -1, found = 0;
-    for (int k = DOC_TEXT; k <= DOC_REGION; k++)
-        if (has(L, item, kinds[k])) { kind = k; found++; }
-    if (found != 1) fail(r, "", "needs exactly one of text, field and region");
-
-    size_t bytes;
-    lua_getfield(L, item, kinds[kind]);
-    const char *text = checked_text(r, kinds[kind], -1, kind != DOC_TEXT, &bytes);
-    size_t used = strlen(r->at);
-    snprintf(r->at + used, sizeof r->at - used, " (%s \"%.40s\")", kinds[kind], text);
-    only_these_keys(r, item, allowed[kind]);
-
-    if (r->docs->item_count == DOC_ITEM_MAX) fail(r, "", "all documents together have more than 1024 items");
-    DocItem *out = &r->docs->items[r->docs->item_count];
-    *out = (DocItem){.kind = (DocItemKind)kind, .text = keep_text(r, text, bytes)};
-    lua_pop(L, 1);
-    out->x = number_field(r, item, "x", 0, doc->w);
-    out->y = number_field(r, item, "y", 0, doc->h);
-    if (kind == DOC_REGION) {
-        out->w = number_field(r, item, "w", 1, DOC_SIZE_MAX);
-        out->h = number_field(r, item, "h", 1, DOC_SIZE_MAX);
-        if (has(L, item, "value")) out->value = number_field(r, item, "value", INT32_MIN, INT32_MAX);
+    for (int k = 0; k <= DOC_LINE; k++)
+        if (has(L, item, DOC_BLOCK[k].lua)) kind = k, found++;
+    if (found != 1) fail(r, "", "needs exactly one of text, field, region, box and line");
+    const size_t used = strlen(r->at);
+    if (kind == DOC_BOX || kind == DOC_LINE) {
+        snprintf(r->at + used, sizeof r->at - used, " (%s)", DOC_BLOCK[kind].lua);
     } else {
-        out->size = number_field(r, item, "size", 1, TEXT_SIZE_MAX);
-        if (has(L, item, "width")) out->w = number_field(r, item, "width", 1, DOC_SIZE_MAX);
+        size_t bytes;
+        lua_getfield(L, item, DOC_BLOCK[kind].lua);
+        snprintf(r->at + used, sizeof r->at - used, " (%s \"%.40s\")", DOC_BLOCK[kind].lua, checked_text(r, DOC_BLOCK[kind].lua, -1, kind != DOC_TEXT, &bytes));
+        lua_pop(L, 1);
     }
-    char what[96];
-    if (out->x + out->w > doc->w) {
-        snprintf(what, sizeof what, "ends at x = %d, outside its paper, which is %d wide", out->x + out->w, doc->w);
-        fail(r, "", what);
+    read_part(r, (DocBlockKind)kind, doc, item, none, &part);
+    if (!doc_item(r->docs, (DocBlockKind)kind, &part, why)) fail(r, "", why);
+}
+
+// A list without gaps is on the stack. Pushes nothing.
+static uint32_t list_length(const Reader *r, const char *key) {
+    lua_State *L = r->L;
+    if (!lua_istable(L, -1)) fail(r, key, "must be a list");
+    uint32_t count;
+    const Key *keys = sorted_keys(L, -1, &count);
+    if (!keys) fail(r, key, lua_tostring(L, -1));
+    for (uint32_t i = 0; i < count; i++)
+        if (keys[i].is_text || keys[i].number != (lua_Integer)i + 1) fail(r, key, "must be a list without gaps: { {...}, {...} }");
+    keys_drop(L, keys);
+    return count;
+}
+
+static void read_items(Reader *r, const DocDef *doc, const char *title, int table) {
+    lua_State *L = r->L;
+    if (lua_getfield(L, table, "items") != LUA_TNIL) {             // none: a blank sheet
+        const uint32_t count = list_length(r, "items");
+        for (uint32_t i = 0; i < count; i++) {
+            lua_rawgeti(L, -1, (lua_Integer)i + 1);
+            snprintf(r->at, sizeof r->at, "%s, item %u", title, (unsigned)i + 1);
+            read_item(r, doc, lua_absindex(L, -1));
+            lua_pop(L, 1);
+        }
     }
-    int32_t bottom = out->y + (kind == DOC_REGION ? out->h : out->size);
-    if (bottom > doc->h) {
-        snprintf(what, sizeof what, "ends at y = %d, outside its paper, which is %d high", bottom, doc->h);
-        fail(r, "", what);
-    }
-    if (kind == DOC_FIELD)   // set_text could not tell them apart
-        for (const DocItem *other = &r->docs->items[doc->first_item]; other < out; other++)
-            if (other->kind == DOC_FIELD && strcmp(other->text, out->text) == 0) fail(r, "", "this field is already on the document");
-    r->docs->item_count++;
-    doc->item_count++;
+    lua_pop(L, 1);
 }
 
 static void read_doc(Reader *r, const Key *name, int table) {
     lua_State *L = r->L;
-    static const char *const allowed[] = {"w", "h", "items", NULL};
+    static const char *const more[] = {"items", "pages", NULL}, *const of_page[] = {"items", NULL};
+    char title[SCRIPT_NAME_MAX + 16], side[SCRIPT_NAME_MAX + 32], why[WORLD_WHY];
+    DocPart part;
     size_t bytes;
     snprintf(r->at, sizeof r->at, "game.docs");
     if (!name->is_text) fail(r, "", "the name of a document must be a text");
     push_key(L, name);
-    const char *text = checked_text(r, "the name of a document", -1, true, &bytes);
-    char title[SCRIPT_NAME_MAX + 16];
+    const char *text = checked_text(r, "the name of a document", -1, true, &bytes);       // stays below, so that it stays alive
     snprintf(title, sizeof title, "document \"%s\"", text);
     snprintf(r->at, sizeof r->at, "%s", title);
     if (!lua_istable(L, table)) fail(r, "", "must be a table");
-    only_these_keys(r, table, allowed);
-
-    if (r->docs->doc_count == DOC_MAX) fail(r, "", "game.docs has more than 32 documents");
-    DocDef *doc = &r->docs->docs[r->docs->doc_count];
-    *doc = (DocDef){.name = keep_text(r, text, bytes), .hash = hash_name(text), .first_item = r->docs->item_count};
-    lua_pop(L, 1);
-    for (uint32_t i = 0; i < r->docs->doc_count; i++)
-        if (r->docs->docs[i].hash == doc->hash) fail(r, "", "please rename it, the engine cannot tell its name from another one");
-    doc->w = number_field(r, table, "w", 1, DOC_SIZE_MAX);
-    doc->h = number_field(r, table, "h", 1, DOC_SIZE_MAX);
-    r->docs->doc_count++;
-
-    lua_getfield(L, table, "items");
-    if (lua_isnil(L, -1)) { lua_pop(L, 1); return; }   // a blank sheet
-    if (!lua_istable(L, -1)) fail(r, "items", "must be a list");
-    uint32_t count;
-    const Key *keys = sorted_keys(L, -1, &count);
-    if (!keys) fail(r, "items:", lua_tostring(L, -1));
-    for (uint32_t i = 0; i < count; i++)
-        if (keys[i].is_text || keys[i].number != (lua_Integer)i + 1) fail(r, "items", "must be a list without gaps: { {...}, {...} }");
-    for (uint32_t i = 0; i < count; i++) {
-        lua_rawgeti(L, -1, (lua_Integer)i + 1);
-        snprintf(r->at, sizeof r->at, "%s, item %u", title, (unsigned)i + 1);
-        read_item(r, doc, lua_absindex(L, -1));
-        lua_pop(L, 1);
+    read_part(r, DOC_PAPER, NULL, table, more, &part);
+    if (!doc_begin(r->docs, text, true, &part, why)) fail(r, "", why);
+    const DocDef *doc = &r->docs->docs[r->docs->doc_count - 1];
+    if (lua_getfield(L, table, "pages") == LUA_TNIL) {
+        read_items(r, doc, title, table);
+    } else {
+        if (has(L, table, "items")) fail(r, "", "has items and pages. Every page has its own items: pages = { { items = { ... } }, { items = { ... } } }");
+        const uint32_t count = list_length(r, "pages");
+        for (uint32_t i = 0; i < count; i++) {
+            lua_rawgeti(L, -1, (lua_Integer)i + 1);
+            snprintf(side, sizeof side, "%s, page %u", title, (unsigned)i + 1);
+            snprintf(r->at, sizeof r->at, "%s", side);
+            if (!lua_istable(L, -1)) fail(r, "", "must be a table, such as { items = { ... } }");
+            read_part(r, DOC_PAGE, NULL, lua_absindex(L, -1), of_page, &part);
+            if (!doc_page(r->docs, i == 0, &part, why)) fail(r, "", why);
+            read_items(r, doc, side, lua_absindex(L, -1));
+            lua_pop(L, 1);
+        }
     }
-    keys_drop(L, keys);
-    lua_pop(L, 1);
+    lua_pop(L, 2);
 }
 
 void docs_read(lua_State *L, int index, const char *file, DocSet *docs) {
@@ -238,14 +307,10 @@ static void read_stamp(Reader *r, const Key *name, int table) {
         s->text = keep_text(r, text, bytes);
         lua_pop(L, 1);
     }
-    if (has(L, table, "color")) {
-        lua_getfield(L, table, "color");
-        s->color = (uint32_t)whole_number(r, "color", -1, 0, UINT32_MAX);
-        lua_pop(L, 1);
-    }
+    if (has(L, table, "color")) s->color = color_field(r, table, "color");
     if (has(L, table, "size")) s->size = number_field(r, table, "size", 8, TEXT_SIZE_MAX);
-    s->h = has(L, table, "h") ? number_field(r, table, "h", 8, DOC_SIZE_MAX) : s->size * STAMP_HEIGHT / STAMP_SIZE;
-    if (has(L, table, "w")) s->w = number_field(r, table, "w", 8, DOC_SIZE_MAX);
+    s->h = has(L, table, "h") ? number_field(r, table, "h", 8, DOC_SIDE_MAX) : s->size * STAMP_HEIGHT / STAMP_SIZE;
+    if (has(L, table, "w")) s->w = number_field(r, table, "w", 8, DOC_SIDE_MAX);
     if (has(L, table, "frame")) {
         lua_getfield(L, table, "frame");
         text = checked_text(r, "frame", -1, true, &bytes);
@@ -286,8 +351,64 @@ void stamps_read(lua_State *L, int index, const char *file, DocSet *docs) {
     }
 }
 
+// ---- game.desk ----
+static void read_area(Reader *r, int table) {
+    static const char *const allowed[] = {"name", "x", "y", "w", "h", "small", NULL};
+    lua_State *L = r->L;
+    DeskDef *desk = &r->docs->desk;
+    if (!lua_istable(L, table)) fail(r, "", "must be a table, such as { name = \"counter\", x = 0, y = 0, w = 1920, h = 400, small = 0.4 }");
+    only_these_keys(r, table, allowed);
+    if (desk->area_count == DESK_AREAS) fail(r, "", "a desk has at most 8 areas");
+    size_t bytes;
+    if (!has(L, table, "name")) fail(r, "name", "is missing");
+    lua_getfield(L, table, "name");
+    const char *name = checked_text(r, "name", -1, true, &bytes);
+    DeskArea *a = &desk->areas[desk->area_count];
+    *a = (DeskArea){.name = keep_text(r, name, bytes), .share = SHARE_ONE};
+    lua_pop(L, 1);
+    a->x = number_field(r, table, "x", 0, DOC_SIDE_MAX);
+    a->y = number_field(r, table, "y", 0, DOC_SIDE_MAX);
+    a->w = number_field(r, table, "w", 1, DOC_SIDE_MAX);
+    a->h = number_field(r, table, "h", 1, DOC_SIDE_MAX);
+    if (lua_getfield(L, table, "small") != LUA_TNIL) {
+        const double small = lua_type(L, -1) == LUA_TNUMBER ? lua_tonumber(L, -1) : 0;
+        if (!(small >= 0.1 && small <= 1)) fail(r, "small", "must be a number from 0.1 to 1: 0.5 is half as large");
+        a->share = (int32_t)(small * SHARE_ONE + 0.5);
+    }
+    lua_pop(L, 1);
+    desk->area_count++;
+}
+
+void desk_read(lua_State *L, int index, const char *file, DocSet *docs) {
+    static const char *const allowed[] = {"color", "mat", "areas", NULL};
+    Reader r = {.L = L, .file = file, .docs = docs, .at = "game.desk"};
+    index = lua_absindex(L, index);
+    docs->desk = (DeskDef){.color = 0x26201DFF, .mat = 0x31423CFF, .has_mat = true};
+    if (lua_isnil(L, index)) return;
+    luaL_checkstack(L, 16, "game.desk");
+    if (!lua_istable(L, index)) fail(&r, "", "must be a table, such as { color = 0x26201DFF, mat = false }");
+    only_these_keys(&r, index, allowed);
+    if (has(L, index, "color")) docs->desk.color = color_field(&r, index, "color");
+    if (lua_getfield(L, index, "mat") == LUA_TBOOLEAN) docs->desk.has_mat = lua_toboolean(L, -1);
+    else if (lua_type(L, -1) != LUA_TNIL && lua_type(L, -1) != LUA_TNUMBER) fail(&r, "mat", "must be false, or a color such as 0x31423CFF");
+    else if (!lua_isnil(L, -1)) docs->desk.mat = color_field(&r, index, "mat");
+    lua_pop(L, 1);
+    if (lua_getfield(L, index, "areas") != LUA_TNIL) {
+        const int list = lua_gettop(L);
+        const uint32_t count = list_length(&r, "areas");
+        for (uint32_t i = 0; i < count; i++) {
+            lua_rawgeti(L, list, (lua_Integer)i + 1);
+            snprintf(r.at, sizeof r.at, "game.desk, area %u", (unsigned)i + 1);
+            read_area(&r, lua_absindex(L, -1));
+            lua_pop(L, 1);
+        }
+    }
+    lua_pop(L, 1);
+}
+
 void docs_copy(DocSet *to, const DocSet *from) {
     memcpy(to, from, sizeof *to);
+    for (uint32_t i = 0; i < to->desk.area_count; i++) to->desk.areas[i].name = to->strings + (from->desk.areas[i].name - from->strings);
     for (uint32_t i = 0; i < to->stamp_count; i++) {
         to->stamps[i].name = to->strings + (from->stamps[i].name - from->strings);
         to->stamps[i].text = to->strings + (from->stamps[i].text - from->strings);
