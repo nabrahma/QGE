@@ -1645,6 +1645,102 @@ static void pull(float dx, float dz, float far) {          // one of the two arr
     let_go(), mark();
 }
 
+static bool new_yard(const char *name) {                   // an empty room in a project as people get it from "Room game"
+    if (!begin(name)) return false;
+    Editor *e = r->e;
+    v = &e->scene;
+    CHECK(ed_new_project(e, projects, "my first game", 2));
+    robot_frames(r, 3);
+    robot_key(r, UK_F1, 0);
+    robot_frames(r, 3);
+    robot_press(r, "New scene", 1);
+    robot_type(r, "yard\n");
+    robot_frames(r, 2);
+    CHECK(room() && room()->count == 0);
+    return room() != NULL;
+}
+TEST(scene_the_first_room_of_a_beginner) {                 // the goal of work order 007, without a line of code
+    if (!new_yard("a beginner")) return;
+    Editor *e = r->e;
+    add_by_name("floor");
+    static const char *const WALLS[4][3] = {{"0", "-6", "12"}, {"0", "6", "12"}, {"-6", "0", "0.5"}, {"6", "0", "0.5"}};       // at x, at z, scale x
+    for (int i = 0; i < 4; i++) {
+        add_by_name("wall");
+        type_value("at x", WALLS[i][0]), type_value("at z", WALLS[i][1]), type_value("scale x", WALLS[i][2]);
+        if (i > 1) type_value("scale z", "12");
+    }
+    static const char *const WHERE[3][2] = {{"-4", "-4"}, {"0", "-4"}, {"4", "-4"}};
+    for (int i = 0; i < 3; i++) add_by_name("imp"), type_value("at x", WHERE[i][0]), type_value("at z", WHERE[i][1]);
+    add_by_name("hero");
+    type_value("at x", "0"), type_value("at z", "3");
+    CHECK(room()->count == 9 && !world_thing(room(), chosen())->parent && strcmp(world_thing(room(), chosen())->name, "Hero") == 0);
+    const uint32_t hero = chosen();
+    ed_choose(e, 0, false);                                // nobody: then it is the room, and its light
+    robot_frames(r, 2);
+    type_value("sun_turn", "-60");
+    CHECK(strstr(tab_text(), "sun_turn = -60\n"));
+
+    robot_key(r, UK_F1 + 4, 0);
+    robot_frames(r, 10);
+    CHECK(e->play.started && !e->play.broken && strcmp(e->play.from, "yard") == 0);
+    const World *now = session_world(e->play.session);
+    CHECK(now && world_thing(now, hero) && now->count >= 9);
+    r->in.in.frame.move_x = 127;                           // to the right, until the wall stops him
+    robot_wait(r, 2);
+    const float x = world_thing(now, hero)->at[0];
+    CHECK(!e->play.broken && x > 3 && x < 6);
+    end();
+}
+TEST(scene_a_second_hero_gets_his_own_name) {              // scripts look for "Hero" and find one, so no other may have this name, whatever way he comes, and it is said
+    if (!new_yard("two heroes")) return;
+    Editor *e = r->e;
+    add_by_name("hero");
+    const uint32_t hero = chosen();
+    CHECK(strcmp(world_thing(room(), hero)->name, "Hero") == 0 && !strstr(tab_text(), "name = "));
+    static const char SAID[] = "Called %s, because there is a Hero already. Scripts that look for Hero find the first one";
+    char said[160];
+    const uint32_t before = steps();
+    add_by_name("hero");
+    snprintf(said, sizeof said, SAID, "Hero 2");
+    CHECK(strcmp(world_thing(room(), chosen())->name, "Hero 2") == 0 && strstr(tab_text(), "name = Hero 2\nkind = hero\n") && strcmp(e->status, said) == 0);
+    ed_choose(e, hero, false);
+    robot_key(r, 'd', UI_CTRL);
+    robot_frames(r, 2);
+    snprintf(said, sizeof said, SAID, "Hero 3");
+    CHECK(chosen() != hero && strcmp(world_thing(room(), chosen())->name, "Hero 3") == 0 && strcmp(e->status, said) == 0);
+    float px, py;
+    CHECK(pixel(2, 0, 3, &px, &py) && take_file("hero.lua", px, py));
+    robot_button(r, 1, false, 1);
+    robot_frames(r, 2);
+    snprintf(said, sizeof said, SAID, "Hero 4");
+    CHECK(strcmp(world_thing(room(), chosen())->name, "Hero 4") == 0 && strcmp(e->status, said) == 0 && steps() == before + 3);
+    ed_choose(e, hero, false);
+    robot_key(r, 'c', UI_CTRL), robot_key(r, 'v', UI_CTRL);
+    robot_frames(r, 2);
+    const Thing *pasted = world_thing(room(), chosen());   // beside the first one, not inside him where nobody sees him
+    CHECK(chosen() != hero && strcmp(pasted->name, "Hero 5") == 0 && hypotf(pasted->at[0] - world_thing(room(), hero)->at[0], pasted->at[2] - world_thing(room(), hero)->at[2]) > 0.3f);
+    robot_key(r, 'z', UI_CTRL);
+    add_by_name("imp");
+    CHECK(!world_thing(room(), chosen())->name[0]);
+    robot_key(r, UK_F1 + 1, 0);
+    robot_type(r, "Hero\n");
+    robot_frames(r, 2);
+    CHECK(strcmp(e->status, "Two things are called Hero now. Scripts that look for Hero find the first one") == 0);
+    robot_key(r, 'z', UI_CTRL);
+    pick_value("kind", "hero");
+    snprintf(said, sizeof said, SAID, "Hero 5");
+    CHECK(strcmp(world_thing(room(), chosen())->name, "Hero 5") == 0 && strcmp(e->status, said) == 0);
+    robot_key(r, 'z', UI_CTRL);
+    ed_choose(e, hero, false);                             // and a hero who becomes an imp does not take the name with him
+    pick_value("kind", "imp");
+    CHECK(!world_thing(room(), hero)->name[0] && !strstr(tab_text(), "name = Hero\n"));
+    robot_key(r, 'z', UI_CTRL);
+    robot_key(r, UK_F1 + 4, 0);
+    robot_frames(r, 30);
+    CHECK(e->play.started && !e->play.broken && strcmp(world_thing(session_world(e->play.session), hero)->name, "Hero") == 0);
+    end();
+}
+
 TEST(scene_a_whole_room_by_hand) {
     static char first[SCENE_CAP / 4], built[SCENE_CAP / 4];
     char full[ED_PATH];
