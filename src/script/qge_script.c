@@ -1183,7 +1183,12 @@ static void run_file(lua_State *L, const char *file) {   // pushes what the file
     } else {
         lua_pushnil(L);
     }
-    if (lua_isnil(L, -1)) luaL_error(L, "there is no %s in the game folder", file);
+    if (lua_isnil(L, -1)) {
+        lua_Debug by;                                              // whose line this is: only a bot, a file of tests/ itself, gets those of tests/
+        const bool bot = lua_getstack(L, 1, &by) && lua_getinfo(L, "S", &by) && strncmp(by.source, "@tests/", 7) == 0;
+        if (strncmp(file, "tests/", 6) == 0 && !bot) luaL_error(L, "a game cannot require %s: what is in tests/ is for bots alone, and whoever gets the finished game does not get it", file);
+        luaL_error(L, "there is no %s in the game folder", file);
+    }
     s->chain[s->chain_length++] = lua_pushstring(L, file);   // stays on the stack below the call, so the name stays alive
     lua_insert(L, -2);
     lua_call(L, 0, 1);

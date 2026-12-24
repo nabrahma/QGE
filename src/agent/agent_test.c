@@ -392,6 +392,62 @@ TEST(agent_bot_plays) {
     end();
 }
 
+TEST(agent_bot_requires_others) {
+    if (!begin("bot_requires")) return;
+    write_file("main.lua", GAME);
+    write_file("numbers.lua", "return { 3, 5 }\n");
+    write_file("tests/way.lua", "local more = require \"tests/more\"\nreturn { last = require(\"numbers\")[1] + more.n }\n");
+    write_file("tests/more.lua", "return { n = 4 }\n");
+    write_file("tests/win.lua", "local way = require \"tests/way\"\nreturn function(state, tick) if tick == way.last then return \"end\" end end\n");
+    write_file("tests/again.lua", "-- not require \"tests/gone\"\nlocal win = require \"tests/win\"\nreturn function(state, tick) return win(state, tick) end\n");
+    CHECK_EQ(qge("play @"), 0);
+    CHECK(says("passed @/tests/again.lua: 7 ticks, ") && says("passed @/tests/win.lua: 7 ticks, "));
+    CHECK(says("not played @/tests/way.lua: it returns a table, for the bots that require it\n") && says("\nOK 2 tests\n"));
+    CHECK_EQ(qge("check @"), 0);
+    CHECK(says(", 2 tests written,"));
+    CHECK_EQ(qge("play @ --bot way.lua"), 1);
+    CHECK(says("ERROR @/tests/way.lua: this file returns a table, so it only has something for the bots that require it. A bot ends with: return function(state, tick) ... end\n"));
+
+    static const struct { const char *bot, *text; } WRONG[] = {
+        {"return require \"tests/gone\"\n", "ERROR tests/bot.lua:1: there is no tests/gone.lua in the game folder\n"},
+        {"return require \"tests/Way\"\n", "ERROR tests/bot.lua:1: there is no tests/Way.lua in the game folder\n"},      // on every system
+        {"return require \"tests/bot\"\n", "files cannot require each other in a circle"},
+        {"return function() local a = require(\"tests/\" .. \"way\") end\n", "ERROR tests/bot.lua:1: there is no tests/way.lua in the game folder\n"},         // only known when it runs
+    };
+    for (size_t i = 0; i < sizeof WRONG / sizeof *WRONG; i++) {
+        write_file("tests/bot.lua", WRONG[i].bot);
+        CHECK_EQ(qge("play @ --bot bot.lua"), 1);
+        CHECK(says(WRONG[i].text));
+    }
+    write_file("tests/bot.lua", "return function(state, tick) if tick == require(\"num\" .. \"bers\")[1] then return \"end\" end end\n");
+    CHECK_EQ(qge("play @ --bot bot.lua"), 0);
+    CHECK(says("OK @/tests/bot.lua: 3 ticks"));
+    write_file("tests/bot.lua", "return function() return \"end\" end\n");
+    char name[32];
+    for (int i = 0; i < 30; i++) {                         // as many files as a game may have. The bot takes those that it needs
+        snprintf(name, sizeof name, "f%d.lua", i);
+        write_file(name, "return 1\n");
+    }
+    CHECK_EQ(qge("play @"), 0);
+    char all[2048] = "return function() return \"end\" end, 0";
+    for (int i = 0; i < 30; i++) snprintf(all + strlen(all), sizeof all - strlen(all), ", require \"f%d\"", i);
+    write_file("tests/bot.lua", all);
+    CHECK_EQ(qge("play @ --bot bot.lua"), 0);
+    snprintf(all + strlen(all), sizeof all - strlen(all), ", require \"numbers\"");
+    write_file("tests/bot.lua", all);
+    CHECK_EQ(qge("play @ --bot bot.lua"), 1);
+    CHECK(says("ERROR @/tests/bot.lua: the bot, what it requires and the game have more than 31 .lua files\n"));
+    for (int i = 0; i < 30; i++) {
+        snprintf(name, sizeof name, "/f%d.lua", i);
+        plat_delete(path_join(home, name, "").text);
+    }
+
+    write_file("numbers.lua", "return require \"tests/way\"\n");
+    CHECK_EQ(qge("play @"), 1);
+    CHECK(says("ERROR numbers.lua:1: a game cannot require tests/way.lua: what is in tests/ is for bots alone, and whoever gets the finished game does not get it\n"));
+    end();
+}
+
 TEST(agent_state_and_what_changed) {
     if (!begin("state")) return;
     write_file("main.lua", GAME);

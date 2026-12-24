@@ -172,6 +172,7 @@ typedef struct {
     bool          enough;                                  // whoever looks has seen what it wanted
     char          missing[2048];                           // "model 'tree'\nimage 'leaf'\n": the scene files name them, and it was said with their line
     bool          finished;                                // the bot said end
+    bool          helps;                                   // this file of tests/ returns a table: bots require it, and there is nothing to play
     bool          running, quiet;                          // for qge.log: the game has started; nobody wants to read it
     InputFrame    frame;                                   // of this tick
     InputFrame   *frames;                                  // of the first `kept` ticks, for survives_reload
@@ -188,7 +189,7 @@ Walk *walk_open(const Options *o, WalkFor purpose);        // NULL: the game doe
 bool  walk_fits(const Options *o);                         // false: more scenes, models or images than the engine takes, and it is said
 bool  walk_graphics(Walk *w, bool draw);                   // draw false: everything but the pictures. Before anything is stepped
 bool  walk_hands(Walk *w, const char *input, const char *bot);                         // both NULL: nobody. False: it is said why
-bool  walk_test(Walk *w, const char *name);                // the same for a file in tests/: a .play is a script, a .lua is a bot
+bool  walk_test(Walk *w, const char *name);                // the same for a file in tests/: a .play is a script, a .lua is a bot. False without a word: w->helps
 int64_t walk_tests(const Options *o, char names[TEST_NAMES]);                          // all of them, one per line, scripts first. The bytes; 0: none; less: they do not fit, and it is said
 bool  walk_to(Walk *w, uint32_t tick);                     // go no farther than this. False when the script is over by then. NOT_GIVEN: to its end, and without one 60 ticks
 bool  walk_run(Walk *w);                                   // from the start to `last`. False: a mistake was found, and it is said

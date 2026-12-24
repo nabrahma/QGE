@@ -116,11 +116,17 @@ int play_command(const Options *o) {
         w->writer.buf = NULL;
         if (count) session_load_scripts(w->app.session, w->app.scripts, w->app.script_count);        // no test sees what another one left behind
         w->running = false;
-        bool ok = play_one(w, at, line, sizeof line);
+        const bool ok = play_one(w, at, line, sizeof line);
+        if (w->helps) {
+            say("not played %s: it returns a table, for the bots that require it", w->name);
+            count--;
+            continue;
+        }
         say("%s %s", ok ? "passed" : "FAILED", line);
         failed += !ok;
     }
     walk_close(w);
+    if (!count) return end_fail("nothing was played: every file in tests/ only has something for others");
     if (failed) return end_fail("%u of %u test%s did not pass", failed, count, count == 1 ? "" : "s");
     return end_ok("%u test%s", count, count == 1 ? "" : "s");
 }

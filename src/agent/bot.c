@@ -10,6 +10,7 @@ static const char MAIN[] =
     "local bot = require \"%s\"\n"
     "local game = { docs = {} }\n"
     "%s"                                                    // ROOM, in a game with a room
+    "if type(bot) == \"table\" then error(\"\1\", 0) end\n"                             // it has something for other bots
     "if type(bot) ~= \"function\" then error(\"a bot file ends with: return function(state, tick) ... end\", 0) end\n"
     "function game.new_state() return {} end\n"
     "function game.on_start(state) end\n"
@@ -50,6 +51,7 @@ static int32_t see_papers(void *ctx, const char *doc, uint32_t nth) {
 static bool bot_stopped(Walk *w) {
     char text[4096];
     snprintf(text, sizeof text, "%s", script_error(w->bot));
+    if (text[0] == '\1') { w->helps = true; return false; }
     char *ours = strstr(text, "\n  at main.lua:");         // the lines of MAIN, which would be taken for those of the game
     if (ours) *ours = 0;
     const char *place = strstr(text, ".lua:");
@@ -62,6 +64,47 @@ static bool bot_stopped(Walk *w) {
 void bot_close(Walk *w) {
     if (w->bot) script_destroy(w->bot);
     w->bot = NULL;
+}
+
+// Everything that is required by name, beginning with MAIN and the bot itself: files of the game, and for a bot also those of tests/.
+// Then the rest of the game, for a name that is only known when its line runs. What is missing here Lua says, with file and line.
+static bool gather(Walk *w, ScriptFile files[SCRIPT_MAX_LUA], uint32_t *count) {
+    static char tests[TEST_NAMES + 1];
+    const App *a = &w->app;
+    tests[0] = '\n';
+    if (plat_list_files(path_join(w->o->folder, "/tests", "").text, ".lua", tests + 1, TEST_NAMES) < 0) tests[1] = 0;
+    for (uint32_t i = 0; i < *count; i++) {
+        const bool test = i == 1 || strncmp(files[i].name, "tests/", 6) == 0;
+        char name[SCRIPT_NAME_MAX + 1], line[SCRIPT_NAME_MAX + 3];
+        for (size_t at = 0; script_next_require(&files[i], &at, name);) {
+            ScriptFile found = {0};
+            bool known = false;
+            for (uint32_t k = 0; k < *count; k++) known |= strcmp(files[k].name, name) == 0;
+            for (uint32_t k = 0; k < a->script_count && !known; k++)
+                if (strcmp(strcmp(a->scripts[k].name, "main.lua") == 0 ? GAME_MODULE ".lua" : a->scripts[k].name, name) == 0) found = a->scripts[k];
+            snprintf(line, sizeof line, "\n%s\n", name + 6 * (strlen(name) > 6));
+            if (!known && !found.name && test && strncmp(name, "tests/", 6) == 0 && strstr(tests, line)) {
+                const Path path = path_join(w->o->folder, "/", name);
+                const int64_t size = plat_file_size(path.text);
+                char *text = size >= 0 && size <= SCRIPT_BYTES ? arena_push(&w->arena, (size_t)size + 1, 16) : NULL;
+                if (!text || plat_read_file(path.text, text, (size_t)size) != size) { mistake("%s: this file cannot be read, or it is too large", path.text); return false; }
+                found = (ScriptFile){.text = text, .len = (size_t)size};
+            }
+            if (!found.text) continue;
+            if (*count == SCRIPT_MAX_LUA) { mistake("%s: the bot, what it requires and the game have more than %d .lua files", w->name, SCRIPT_MAX_LUA - 1); return false; }
+            char *kept = arena_push(&w->arena, sizeof name, 1);
+            if (!kept) { mistake("not enough memory for the bot"); return false; }
+            memcpy(kept, name, sizeof name);
+            found.name = kept;
+            files[(*count)++] = found;
+        }
+    }
+    for (uint32_t i = 0; i < a->script_count && *count < SCRIPT_MAX_LUA; i++) {
+        bool known = is_document(&a->scripts[i]) || strcmp(a->scripts[i].name, "main.lua") == 0;
+        for (uint32_t k = 0; k < *count; k++) known |= strcmp(files[k].name, a->scripts[i].name) == 0;
+        if (!known) files[(*count)++] = a->scripts[i];
+    }
+    return true;
 }
 
 bool bot_open(Walk *w, const char *file, const char *text, size_t bytes) {
@@ -78,15 +121,9 @@ bool bot_open(Walk *w, const char *file, const char *text, size_t bytes) {
     const bool room = session_has_room(w->app.session);
     int length = snprintf(B.main, sizeof B.main, MAIN, B.module, room ? ROOM : "");
 
-    // The game's other files are there too, so a bot can require the data of the game.
-    ScriptFile files[SCRIPT_MAX_FILES] = {{"main.lua", B.main, (size_t)length}, {name, text, bytes}};
+    ScriptFile files[SCRIPT_MAX_LUA] = {{"main.lua", B.main, (size_t)length}, {name, text, bytes}};
     uint32_t count = 2;
-    for (uint32_t i = 0; i < w->app.script_count && count < SCRIPT_MAX_FILES; i++) {
-        if (strcmp(w->app.scripts[i].name, name) == 0 || is_document(&w->app.scripts[i])) continue;
-        files[count] = w->app.scripts[i];
-        if (strcmp(files[count].name, "main.lua") == 0) files[count].name = GAME_MODULE ".lua";
-        count++;
-    }
+    if (!gather(w, files, &count)) return false;
     void *memory = arena_push(&w->arena, SCRIPT_MEMORY, 64);
     w->bot = memory ? script_create(memory, SCRIPT_MEMORY, w->seed, &HOST) : NULL;
     if (!w->bot) { mistake("not enough memory for the bot"); return false; }
