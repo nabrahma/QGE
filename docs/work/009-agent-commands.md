@@ -79,7 +79,7 @@ Windows, on this PC, at the end. Another builder's checks ran at the same time f
 | `./check.cmd fast` | 0 | `353 tests passed`, `PASS in 9.3 s`. The limit is 10 s, and next to another builder's checks it took 9.9 to 20.9 s and failed for that alone. My 23 tests are 5 of the 78 seconds of all tests |
 | `./check.cmd _gcc` | 0 | `gcc accepts every file`, `PASS in 27.7 s` |
 | `./check.cmd _fuzz` | 0 | `agent_input_fuzz clean: 493537 inputs`, `agent_scan_fuzz clean: 54511 inputs`, `PASS in 73.5 s` |
-| `./check.cmd _sanitizers` | 0 | `353 tests passed`, `PASS in 83.9 s`, at 0fe436a, all rounds of the long tests |
+| `./check.cmd _sanitizers` | 0 | `353 tests passed`, `PASS in 46.6 s`, all rounds of the long tests |
 | `./check.cmd portable` | 0 | `made again it is the same, byte for byte: 7587328 bytes of program, 5731586 bytes of files` |
 
 **Faults planted.** Found by the small tests: turning of the camera forgotten in `aim`, flat cameras forgotten, a stick with the wrong sign, too few steps towards a point, a second game without `clips.txt`. Found by `./check agent`: exit code 0 after FAIL, a bot that never ends, a damaged checksum in a picture, a wrong command in a guide, `\r\n`, a part of a room one pixel beside its place, `clips.txt` not written. **Missed at first, and the gate made stronger:** all pictures of a sheet in the same place, texts of a room drawn beside their place, `clips.txt` not written.
