@@ -74,7 +74,6 @@ const char *parents_wrong(const World *w, uint32_t index) {
     return NULL;
 }
 
-// Scales multiply and places add up over 16 parents, so both are kept where floats still count in millimetres.
 // How much is left of a thing that fades. The picture goes from what it was to what it is, so the last tick in which the thing is
 // there has to end with nothing, or it would go out with a jump.
 static float shown(const Thing *t) {
@@ -82,6 +81,7 @@ static float shown(const Thing *t) {
     return t->fade_ticks > 1 ? (float)(t->fade_ticks - 1) / (float)(t->fade_from - 1) : 0;
 }
 
+// Scales multiply and places add up over 16 parents, so both are kept where floats still count in millimetres.
 static void place_of(const World *w, uint32_t index, Body *b) {
     const Thing *t = &w->things[index];
     uint32_t up = t->parent ? world_index(w, t->parent) : NO_THING;

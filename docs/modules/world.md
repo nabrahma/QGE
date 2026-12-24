@@ -4,7 +4,7 @@ One room full of things: what they are, where they are, how they move, touch and
 
 ## The idea
 
-- **One struct, one table.** `Thing` holds everything a thing can be. `THING_TABLE` in `props.c` names, limits and explains every property, `SCENE_TABLE` does the same for the room. Scene files, saves, hashes, the inspector, Lua and the help go through the tables. A new property is one line in the struct and one in the table; saving and files need nothing. Saves from before are then refused, scene files are not.
+- **One struct, one table.** `Thing` holds everything a thing can be. `THING_TABLE` in `props.c` names, limits and explains every property, `SCENE_TABLE` does the same for the room. Scene files, saves, hashes, the inspector, Lua and the help go through the tables. A new property is one line in the struct and one in the table; saving and files need nothing. Saves from before are then refused ("The saved game is damaged, or from another version"), scene files are not. `given` has 64 bits and 60 are used: after four more properties it needs a second number.
 - **One block.** `World` has no pointers. `*copy = *world` is a complete undo and takes 0.02 ms.
 - **`WorldWork` is only memory.** Fields and lists that save time. Nothing in it changes a result; a fresh one gives the same bits.
 - **Read freely, change through functions.** `bodies`, `walls` and `walls_hash` are made from the things. The functions keep them right; writing into `things` does not.
@@ -35,6 +35,8 @@ One room full of things: what they are, where they are, how they move, touch and
 - **Two solid things touch** at 1 cm and let go at 2 cm, so touches do not flicker.
 - **`low`** walls stop feet but not sight and shots. **`flies`** passes over them. **`ghost`** passes through everything but walls. A dash sets both.
 - **Ways.** One field of distances per goal on half-metre cells. Each cell knows 25 points where one can stand; cells are linked where these points meet, so no thin wall is missed. A goal is remembered in the world, and moves on to its target's new cell in its own tick of eight: one new field per tick at most. Whoever sees the target walks straight.
+- **Marks** (`mark`, `mark_...`) are for the picture alone. In C their kinds are `SIGN_...`, because `draw3d` has the names `MARK_...`. The scale of a thing does not change them: a warning of two metres is two metres.
+- **Fading.** `fade_ticks` counts down in `world_tick`. Whoever sets it starts it anew: `fade_from` remembers the whole, and is kept in saves outside of the table. As long as `fade_from` is not 0, the thing and all that hangs on it carry `BODY_FADES` and have no shape: no touch, no wall, nothing for `ask.c`. `Body.shown` is how much is left, that of all parents multiplied, and reaches 0 in the last tick in which the thing is there, so that it never goes out with a jump. The world removes nobody: `world_faded` names those whose time is over, and the script takes them away, with `on_remove`.
 - **Limits.** 1,024 things, 2,048 touching pairs, 8 goals, 4,096 own fields with 96 KB of text, 16 parents deep. Whatever does not fit is refused and counted in `refused`.
 
 ## Traps

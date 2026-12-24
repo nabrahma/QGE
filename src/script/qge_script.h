@@ -27,6 +27,15 @@ typedef struct {
     uint32_t color;                                               // 0xRRGGBBAA
 } ScriptSparks;
 
+// One qge.draw_text with everything that was said about it. In the middle or to the right, every line of the text by itself.
+enum { ALIGN_LEFT, ALIGN_MIDDLE, ALIGN_RIGHT };
+typedef struct {
+    const char *text;
+    int32_t     x, y, size;                                       // x is the left end of the text, its middle or its right end
+    uint32_t    color;                                            // 0xRRGGBBAA
+    int32_t     align;
+} ScriptText;
+
 // One qge.play with everything that was said about it. For the ears only: the game never hears of it again.
 typedef struct {
     const char *name;
@@ -54,6 +63,7 @@ typedef struct {
     float       (*clip_seconds)(void *ctx, const char *model, const char *clip);           // 0 = not known. The game depends on it, so it may not depend on what is loaded
     // For every game, and these may be NULL too.
     void        (*play_with)(void *ctx, const ScriptPlay *sound);  // instead of play, which knows only the name
+    void        (*draw_text_with)(void *ctx, const ScriptText *text);     // instead of draw_text, which begins every text at x
     bool        (*has_sound)(void *ctx, const char *name);        // false: the log says once that there is no such sound. The game goes on all the same
     // Where something is in the picture that is being drawn, in whole canvas units: `at` in the room, or counted from where the picture
     // of the thing `id` stands. False: not to be seen there. Only during script_draw, and for games with a room.
@@ -166,6 +176,7 @@ const char *script_kind_name(const Script *s, uint32_t nth);      // of the vers
 // gives. NULL: the game has no room. Good until the next script_load.
 const World *script_kinds(const Script *s);
 const char *script_first_scene(const Script *s);                  // game.scene; "" = none
+bool        script_start_in(Script *s, const char *scene);        // script_start with this room as the first one, whatever game.scene says. NULL = as script_start
 
 // The music that should be heard now, with its volume from 0 to 1; "" = none. It is part of the state: saved, undone and hashed.
 // fade_ticks: how the last change should sound, and that is not. A caller plays what is new since it asked the last time.

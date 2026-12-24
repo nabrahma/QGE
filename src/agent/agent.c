@@ -26,6 +26,7 @@ void print_start(bool all) {
     P.all = all;
 }
 void print_help_only(void) { P.lines_max = LINES_MAX + COMPLAINTS_MAX; }
+void print_all(void) { P.all = true; }
 void agent_capture(char *dst, size_t cap) {
     P.capture = dst;
     P.capture_cap = cap;

@@ -414,7 +414,7 @@ static void save_and_load(App *a, const PlatInput *in) {
             if (r.state != FILE_DONE) {
                 notice(a, "There is no saved game");
             } else if (!a->rules.load(a->session, a->save_buffer, (size_t)r.bytes)) {
-                notice(a, "The saved game is damaged");
+                notice(a, "The saved game is damaged, or from another version");
             } else {
                 notice(a, "Loaded");
                 new_segment(a, 0);

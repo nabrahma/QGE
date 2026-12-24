@@ -66,13 +66,14 @@ function qge.music(sound, options) end
 ---@param text string
 function qge.log(text) end
 
----Only inside on_draw. Or in on_draw_under, which draws below the papers. Colours are 0xRRGGBBAA.
+---Only inside on_draw. Or in on_draw_under, which draws below the papers. Colours are 0xRRGGBBAA. With "middle" the middle of every line is at x, with "right" its end.
 ---@param text string
 ---@param x integer
----@param y integer
+---@param y integer the top of the first line
 ---@param size integer 24 or more
----@param color? integer
-function qge.draw_text(text, x, y, size, color) end
+---@param color? integer nil = white
+---@param align? "left"|"middle"|"right" what of the text is at x: the left end if nothing is said
+function qge.draw_text(text, x, y, size, color, align) end
 
 ---Only inside on_draw. Or in on_draw_under, which draws below the papers.
 ---@param x integer
@@ -83,7 +84,7 @@ function qge.draw_text(text, x, y, size, color) end
 function qge.draw_rect(x, y, w, h, color) end
 
 ---Puts a new thing into the room and returns it. `fields` holds properties and own fields; what is missing comes from the kind. Its on_spawn runs at once, its first on_tick in the next tick.
----@param kind string a name from game.kinds
+---@param kind string a name from game.kinds, or "" for something that is only to be seen, such as a mark: it has no rules, and no body unless its fields name a shape
 ---@param x number
 ---@param z number
 ---@param fields? table such as { hp = 30, turn = 90, size = { 1, 2, 1 } }. With a mistake in it, nothing is spawned
@@ -109,6 +110,7 @@ function qge.nearest(kind, me, within) end
 
 ---Everything that a blow of this thing reaches, the oldest first: { distance = 2, width = 120 } is a swing in front of it, without a width it is all around.
 ---Left out are the thing itself, everybody in its own team, and things without a kind, because walls and floors have nobody to feel it. To hit exactly those, say kind = "".
+---Whoever is hurt first may take others of the list away with it: look at `other.gone` before you go on with the next one.
 ---@param me Thing
 ---@param options? table distance (metres, 1.5), width (degrees, 360), turn (where it looks), x, z (where it stands), kind, team (only this one, also its own)
 ---@return Thing[]
@@ -250,7 +252,8 @@ local me = {}
 ---@return boolean
 function me:move(dx, dz) end
 
----The way to another thing around walls: the direction to walk now, one metre long, and how far it is. Nothing when there is no way.
+---The way to another thing: the direction to walk now, one metre long, and how far it is. Nothing when there is no way.
+---It goes around whatever is solid and fixed, but not around other creatures, or a crate that can be pushed: those are in the way.
 ---@param other Thing
 ---@return number? dx
 ---@return number dz
@@ -295,7 +298,7 @@ function me:hang_on(other, joint) end
 ---@field id integer The number of this thing. It never changes and is never used again.
 ---@field name string What you call it. Other things and the camera can find it by this name.
 ---@field kind string Which Lua kind gives it its rules, such as player or imp. Empty: it is only there.
----@field parent Thing? The thing it hangs on. It then moves, turns, scales and disappears with it.
+---@field parent Thing? The thing it hangs on: in a scene file its number, in Lua the thing itself. It then moves, turns, scales and disappears with it.
 ---@field x number The first number of at. Its place in metres: right, up, towards the camera. Measured from the parent if there is one.
 ---@field y number The second number of at.
 ---@field z number The third number of at.
@@ -306,7 +309,7 @@ function me:hang_on(other, joint) end
 ---@field sy number The second number of scale.
 ---@field sz number The third number of scale.
 ---@field hidden boolean Not drawn, and its lamp is off. It is still there for the rules.
----@field model string A model from assets/models, or a built-in shape: box, sphere, cylinder, cone, capsule, plane, wedge.
+---@field model string A model from assets/models, or a built-in shape: box, sphere, cylinder, cone, capsule, plane, wedge. Such a shape is a metre wide, high and deep, only a capsule is half as wide, and it stands on its place.
 ---@field sprite string An image from assets/images that stands in the room and faces the camera. For pixel art write images = square into project.qge.
 ---@field sprite_way "stands"|"lies" Stands on the ground and faces the camera, or lies flat on it, like a carpet or a crack.
 ---@field sprite_height number The height of the sprite in metres. The width follows from the image.
@@ -322,7 +325,7 @@ function me:hang_on(other, joint) end
 ---@field flash_ticks integer Ticks the flash still lasts. It counts down by itself.
 ---@field glow number Light of its own, whatever the lamps do. Above 1 it blooms.
 ---@field shadow boolean Throws a shadow in the sun.
----@field fade_ticks integer Set to 8, it becomes see-through with all that hangs on it, and is removed 8 ticks later. Until then nothing hits or touches it. Back to 0: it is whole again.
+---@field fade_ticks integer Set to 8, it becomes see-through with all that hangs on it, and is removed 8 ticks later. Until then nothing hits or touches it, but its on_tick goes on. Back to 0: it is whole again.
 ---@field clip string The animation of the model that plays. A new one starts at 0 and blends in.
 ---@field clip_time number Seconds since the animation began. Set it to 0 to start again.
 ---@field clip_speed number How fast it plays. 0 holds it.
@@ -330,7 +333,7 @@ function me:hang_on(other, joint) end
 ---@field clip_length number Seconds the animation lasts, for the rules: clip_time then repeats or stops there. 0: a sprite's own length, or it counts on.
 ---@field clip_blend number Seconds it takes to go over from one animation to the next.
 ---@field joint string The joint of the parent's model that holds it, like a sword in a hand. Only the picture follows it.
----@field shape "none"|"circle"|"box" Its shape on the ground. With none, nothing can touch it.
+---@field shape "none"|"circle"|"box" Its shape on the ground. With none, nothing can touch it. Every thing has a circle of half a metre until it says something else.
 ---@field radius number Of the circle, in metres.
 ---@field width number The first number of size. Of the box in metres: width, height, depth. The height is only for looking at.
 ---@field height number The second number of size.
@@ -348,7 +351,7 @@ function me:hang_on(other, joint) end
 ---@field vz number The third number of velocity.
 ---@field drag number How quickly the velocity dies out: with 5, half of it is gone after 0.14 seconds. 0: never.
 ---@field bounce number How much of the velocity comes back from a wall. 0 slides along it.
----@field lamp integer The colour of its light.
+---@field lamp integer The colour of its light. 32 lamps shine in a picture at most: those whose light ends nearest to where the camera looks.
 ---@field lamp_range number How far its light reaches in metres. 0: no lamp.
 ---@field lamp_power number How bright it is.
 ---@field lamp_height number Metres above the thing's own place.

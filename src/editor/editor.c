@@ -330,9 +330,11 @@ static void top_bar(Editor *e, Rect r) {
     if (ed_tool(ui_cut_right(&tools, 32), ICON_PAUSE, p->paused ? "Go on (F6)" : "Pause (F6)", p->paused, p->started && !p->broken)) ed_do(e, DO_PAUSE);
     ui_cut_right(&tools, 6);
     Rect play = ui_cut_right(&tools, 92);
-    if (!p->on) {
+    const Tab *t = ed_tab(e);
+    const bool room = e->screen == SCREEN_SCENE && t && t->scene;
+    if (!p->on || (room && !ed_play_is_here(e))) {
         if (ui_button_icon(play, ICON_PLAY, "Play", true)) ed_do(e, DO_PLAY);
-        ui_tip(ui_id("Play"), play, "Saves everything and starts the game (F5)");
+        ui_tip(ui_id("Play"), play, !room ? "Saves everything and starts the game (F5)" : p->on ? "Starts the game again, in this room as it is now (F5)" : "Saves everything and starts the game in this room (F5)");
     } else if (p->broken || !p->started) {
         static const UiLook RED = {UI_RGB(0x40262A), UI_RGB(0x55323A), UI_RED, UI_TEXT, NULL, false};
         if (ui_button_look(play, ICON_CIRCLE_ALERT, "Stopped", &RED)) ed_go_to_error(e, p->error);
@@ -895,6 +897,7 @@ bool editor_frame(Editor *e, const EditorInput *in) {
     outside(e, in);
     shortcuts(e);
     ed_files_frame(e);
+    ed_assets_frame(e);
     ed_code_frame(e);
     e->small.shown_count = 0;
     layout(e);
@@ -929,6 +932,7 @@ float editor_rest(const Editor *e) {
     if (e->has_project) rest = fminf(rest, e->look_in);
     if (e->status_for > 0) rest = fminf(rest, e->status_for < 0.6f ? 0 : e->status_for - 0.5f);
     if (e->room.clips_in > 0) rest = fminf(rest, e->room.clips_in);
+    rest = fminf(rest, ed_assets_rest(e));
     if (e->folder_for) rest = fminf(rest, 0.1f);           // the answer comes from another thread, without an event
     for (int i = 0; i < e->tab_count; i++) {
         if (e->tabs[i].check_in > 0) rest = fminf(rest, e->tabs[i].check_in);
@@ -947,6 +951,8 @@ void editor_draw(Editor *e, GpuTexture target, int width, int height) {
     }
     if (p->room) {                                         // under what the game draws, as in desk/app.c
         session_draw_room(p->session, p->alpha, &e->room.list, e->room.art, (uint32_t)p->width, (uint32_t)p->height);
+        const World *w = session_world(p->session);
+        if (p->looked_at && (p->paused || p->broken) && world_index(w, p->looked_at) != NO_THING) ed_frame_thing(e, w, world_index(w, p->looked_at), UI_ACCENT);
         draw3d_upload(&(View3D){.list = &e->room.list, .target = e->view, .w = (uint32_t)p->width, .h = (uint32_t)p->height, .scale = e->room.scale}, 1);
     }
     const SceneView *s = &e->scene;                        // never together with the game: they are two screens
@@ -1122,19 +1128,6 @@ static int stop(void) {
     return 1;
 }
 
-static void load_sounds(Editor *e) {                       // of the engine; those of a project come with work order 004
-    char folder[ED_PATH], path[ED_PATH];
-    if (!audio_init(true) || !ed_join(folder, sizeof folder, plat_exe_folder(), "assets/sounds", "") || plat_list_files(folder, ".blob", e->listing, LISTING) < 0) return;
-    for (char *at = e->listing, *end; (end = strstr(at, ".blob\n")) != NULL; at = end + sizeof ".blob\n" - 1) {
-        end[sizeof ".blob" - 1] = 0;
-        int64_t bytes = ed_join(path, sizeof path, folder, "/", at) ? plat_file_size(path) : -1;
-        BlobHeader *blob = bytes > 0 ? arena_push(&e->permanent, (size_t)bytes, BLOB_ALIGN) : NULL;
-        if (!blob || plat_read_file(path, blob, (size_t)bytes) != bytes || !blob_valid(blob, (size_t)bytes, BLOB_SOUND)) continue;
-        *end = 0;
-        audio_add_sound(hash_name(at), (const int16_t *)(const void *)((const uint8_t *)blob + blob->gpu_offset), ((const SoundBlob *)(blob + 1))->frames);
-    }
-}
-
 int editor_main(const char *folder) {
     if (!plat_init(PLAT_SDL3, "QGE", 1440, 900, true)) {   // hidden until it knows its size
         ed_fail("no window", plat_error());
@@ -1143,7 +1136,8 @@ int editor_main(const char *folder) {
     Editor *e = editor_open(GPU_SDL3, plat_window(), plat_save_folder());
     if (!e) return stop();
     plat_leave_console();
-    load_sounds(e);
+    e->hears = HEARS_SPEAKERS;
+    ed_copy(e->program, sizeof e->program, plat_exe_path());
     gpu_seal();
     plat_place_window(e->window_w, e->window_h, e->maximised);
     if (folder && !editor_project(e, folder)) ed_status(e, SAY_BAD, e->ask_error);
@@ -1168,7 +1162,6 @@ int editor_main(const char *folder) {
         if (rest > 0) plat_wait((uint32_t)(fminf(rest, 10) * 1000) + 1);
     }
     e->maximised = plat_window_place(&e->window_w, &e->window_h);
-    audio_shutdown();
     editor_close(e);
     plat_shutdown();
     return 0;

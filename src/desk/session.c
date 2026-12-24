@@ -98,14 +98,15 @@ static DrawCommand *command(Session *s, int32_t x, int32_t y, uint32_t rgba, uin
     *c = (DrawCommand){.x = x, .y = y, .text = -1, .color = script_color(rgba)};
     return c;
 }
-static void host_draw_text(void *ctx, const char *text, int32_t x, int32_t y, int32_t size, uint32_t rgba) {
+static void host_draw_text(void *ctx, const ScriptText *t) {
     Session *s = ctx;
-    uint32_t bytes = (uint32_t)strlen(text) + 1;
-    DrawCommand *c = command(s, x, y, rgba, bytes);
+    uint32_t bytes = (uint32_t)strlen(t->text) + 1;
+    DrawCommand *c = command(s, t->x, t->y, t->color, bytes);
     if (!c) return;
-    c->size = size;
+    c->size = t->size;
+    c->align = t->align;
     c->text = (int32_t)s->command_bytes;
-    memcpy(s->command_text + s->command_bytes, text, bytes);
+    memcpy(s->command_text + s->command_bytes, t->text, bytes);
     s->command_bytes += bytes;
 }
 static void host_draw_rect(void *ctx, int32_t x, int32_t y, int32_t w, int32_t h, uint32_t rgba) {
@@ -197,7 +198,7 @@ Session *session_create(void *memory, size_t bytes, uint64_t seed, void (*log)(c
     s->why = "";
     const ScriptHost host = {
         .ctx = s, .add_paper = host_add_paper, .slide_paper = host_slide_paper, .remove_paper = host_remove_paper,
-        .set_text = host_set_text, .play_with = host_play, .has_sound = host_has_sound, .log = host_log, .draw_text = host_draw_text,
+        .set_text = host_set_text, .play_with = host_play, .has_sound = host_has_sound, .log = host_log, .draw_text_with = host_draw_text,
         .draw_rect = host_draw_rect, .why = host_why, .scene = host_scene, .sparks = host_sparks, .clip_seconds = host_clip_seconds, .to_screen = host_to_screen,
         .hold_stamp = host_hold_stamp, .clear_stamps = host_clear_stamps, .over_papers = host_over_papers,
     };
@@ -226,24 +227,27 @@ bool session_load_scripts(Session *s, const ScriptFile *files, uint32_t count) {
     s->has_scripts = true;
     s->has_room = script_has_room(s->script);
     s->said_too_much = false;
-    if (s->unstarted || new_room) return session_start(s, s->seed);     // a game that gets its first room has to enter it
+    if (s->unstarted || new_room) return session_start_in(s, s->seed, s->first[0] ? s->first : NULL);       // a game that gets its first room has to enter it
     s->paused = false;
     s->error[0] = 0;
     return true;
 }
 
-bool session_start(Session *s, uint64_t seed) {
+bool session_start_in(Session *s, uint64_t seed, const char *scene) {
     assert(s->has_scripts);
     desk_reset(&s->desk);
-    const StampDef *first = desk_first_stamp(&s->docs);
-    if (first) s->desk.tool = first->number;
+    const StampDef *stamp = desk_first_stamp(&s->docs);
+    if (stamp) s->desk.tool = stamp->number;
     s->sound_count = s->sounds_before = 0;
     s->seed = seed;
+    char first[ASSET_NAME] = {0};                                  // scene may be s->first
+    for (size_t i = 0; scene && scene[i] && i < sizeof first - 1; i++) first[i] = scene[i];
+    memcpy(s->first, first, sizeof first);
     script_seed(s->script, seed);
     s->actions = (Actions){0};
     s->sparks.next = 0;
     if (s->has_room) s->good_world = s->world;
-    bool ok = script_start(s->script);
+    bool ok = script_start_in(s->script, scene ? s->first : NULL);
     if (ok) {
         s->error[0] = 0;
     } else {                              // half a start is no game: nothing of it stays, so the fixed script can be loaded
@@ -257,6 +261,7 @@ bool session_start(Session *s, uint64_t seed) {
     settle(s);
     return ok;
 }
+bool session_start(Session *s, uint64_t seed) { return session_start_in(s, seed, NULL); }
 
 // ---- one tick: input, on_stamp, slides, on_tick (PRD section 7), then the room ----
 // The world begins its step before on_tick of main.lua, so that a thing which is moved there glides and touches like any other.
@@ -392,10 +397,12 @@ size_t session_describe(Session *s, char *dst, size_t cap) { return script_descr
 // Nobody sees what is nearly clear, or stands beside the canvas. Something that covers it is not found here: a picture shows that.
 static bool can_be_seen(const DrawCommand *c, const char *text) {
     enum { CLEAR = 16 };                                           // of 255
-    if (c->color >> 24 < CLEAR || c->x >= CANVAS_W || c->y >= CANVAS_H) return false;
-    if (c->x >= 0 && c->y >= 0) return true;
+    if (c->color >> 24 < CLEAR || c->y >= CANVAS_H || (c->align == ALIGN_LEFT && c->x >= CANVAS_W)) return false;
+    if (c->align == ALIGN_LEFT && c->x >= 0 && c->y >= 0) return true;
     const TextRun *run = text_layout(text, (float)c->size, 0);
-    return !run || ((float)c->x + run->width > 0 && (float)c->y + run->height > 0);
+    if (!run) return true;
+    const float left = aligned(c, run->width);
+    return left < CANVAS_W && left + run->width > 0 && (float)c->y + run->height > 0;
 }
 bool session_drew_text(const Session *s, const char *part) {
     text_make_room();

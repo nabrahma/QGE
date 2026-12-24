@@ -26,6 +26,7 @@ typedef struct {
 #define PRINTS(at, first) __attribute__((format(printf, at, first)))
 void print_start(bool all);                                // nothing was said and nothing is wrong yet. all: no limits
 void print_help_only(void);                                // no mistakes will come, so their lines are free too
+void print_all(void);                                      // as with --all
 void say(const char *format, ...) PRINTS(1, 2);            // one line that is good to know. After LINES_MAX of them they are only counted
 void mistake(const char *format, ...) PRINTS(1, 2);        // "ERROR ...": always printed, and the command cannot end with OK any more
 void warning(const char *format, ...) PRINTS(1, 2);        // "WARNING ...", printed at the end, behind all mistakes

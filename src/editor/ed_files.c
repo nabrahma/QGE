@@ -1,4 +1,5 @@
 // The project folder: the tree of files, creating, renaming and deleting, new projects, and what changed on disk.
+#include "agent/agent.h"
 #include "editor/ed.h"
 #include <assert.h>
 #include <math.h>
@@ -508,6 +509,8 @@ bool ed_open_project(Editor *e, const char *folder) {
     e->history_used = INT64_MAX / 2;
     ed_look_at_folder(e);
     ed_room_open_art(e);
+    ed_assets_open(e);
+    if (e->program[0]) agent_note_program(e->folder);      // QGE may have been moved since; and when it cannot be written, only agents miss it
     ed_remember_project(e);
     char title[NAME_BYTES + 8];
     ed_text(title, sizeof title, "%s - QGE", e->name);
@@ -527,6 +530,7 @@ void ed_close_project(Editor *e) {                         // whoever calls this
     ed_stop(e);
     ed_close_tabs(e);
     ed_scene_close(e);
+    ed_assets_close(e);
     ed_room_close_art(e);
     ed_no_problems(e, FROM_CHECK, NULL);
     e->has_project = false;

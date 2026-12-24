@@ -16,7 +16,7 @@ The last line of every command is `OK ...` or `FAIL ...`. After FAIL, read the l
 
 ## The files
 - `main.lua` has the rules: the functions that QGE calls. It must end with `return game`.
-- Every kind of thing has a file, with its numbers at the top: `hero.lua`, `imp.lua`, `mark.lua` (the light before a blow), `door.lua`, `torch.lua`, and `part.lua` for what is only to be seen. A new one needs its line in `game.kinds`.
+- Every kind of thing has a file, with its numbers at the top: `hero.lua`, `imp.lua`, `mark.lua` (the light before a blow), `door.lua`, `torch.lua`. A new one needs its line in `game.kinds`. What is only to be seen needs no kind: `qge.spawn("", x, z, { ... })`.
 - `scenes/*.scene` are the rooms: where everything stands, the light, the camera. They are text, `qge help scene` explains it, and a person changes them in the editor.
 - `tests/*.play` are scripts of what a player does, `tests/*.lua` are bots that look at the state and decide. `qge play` plays them all. Keep `start.play` true, and add more.
 - `.qge/` is made by `qge`: pictures, recordings. Do not write there. `project.qge` belongs to the editor.
@@ -26,7 +26,8 @@ The last line of every command is `OK ...` or `FAIL ...`. After FAIL, read the l
 - In every tick `on_tick` of `main.lua` runs first, then that of each thing, the oldest first, then `on_touch`. `qge api Game` and `qge api Kind` show all functions that QGE calls.
 - What stands in the table of a kind is what each of its things begins with. A scene or `qge.spawn` can say something else for one of them: the big imp in `crypt.scene` is an imp with other numbers. Try that before you write a new kind.
 - Whoever strikes asks `qge.hit` whom it reaches, and calls `other:hurt(1, me, state)`. What a hit does stands in `hurt` of the one who is hit: `freeze`, `shake`, `flash_ticks`, `sparks`, a push. This is what makes it feel good, so change it with care.
-- No enemy strikes without a warning: it spawns a `mark`, and the mark strikes.
+- No enemy strikes without a warning: it spawns a `mark`, and the mark strikes when its light is full.
+- Every thing can have a sign that lies on the ground: `mark = "disc"`, or a ring, an arc, a line, a soft spot. `mark_radius` is in metres, as in `qge.hit`, so one sees exactly what a blow reaches. `fade_ticks = 8` lets a thing fade away with all that hangs on it.
 - Look at it from the first day on: `qge shot` shows the room with its light and shadows, `qge state --path room` says where everybody is, in metres. What stands between the camera and the hero hides the hero: make walls at the near side low.
 - A thing looks like one of the built-in shapes, `model = "capsule"`, or like a file of yours: `assets/models/tree.glb` is `model = "tree"`, `assets/images/ghost.png` is `sprite = "ghost"`. `qge check` makes them ready. A bright pink box in a picture is one that is missing.
 
@@ -38,7 +39,8 @@ The last line of every command is `OK ...` or `FAIL ...`. After FAIL, read the l
 - Colours are `0xRRGGBBAA`: red, green, blue, and how solid it is. `0xFFCC00FF` is yellow, `0xFFCC00` cannot be seen.
 - `clips.txt` says how long each animation of a model lasts, for the rules. QGE writes it, sorted, and never takes a line away. Keep it in Git and do not correct it by hand: without it every animation counts as half a second.
 - Every thing has a body on the ground, a circle of half a metre, unless it says `shape = "none"`. `scale` makes the body larger, too, and whatever hangs on the thing.
-- A thing that was removed is gone, and to ask it for anything but `gone` is an error. If you keep one in a field, ask `me.mark.gone` first.
+- Flat things at the same height flicker, for none of them lies on top: put a path 5 mm above the floor. Not much more, for a mark lies 1 cm above the height of its thing, and what is higher covers it.
+- A thing that was removed is gone, and to ask it for anything but `gone` is an error. If you keep one in a field, ask `me.target.gone` first.
 - A sound of your own is a file `assets/sounds/<name>.wav` or `.ogg`. `qge check` makes it ready for the game. `qge.play("<name>")` plays it, and `qge.music("<name>")` plays it round and round.
 - Images are drawn smooth, which makes pixel art soft. For pixel art write `images = square` into `project.qge`. It holds for all images of the game.
 

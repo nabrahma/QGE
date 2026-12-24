@@ -105,7 +105,7 @@ TEST(app_lives_through_a_day_of_editing) {
     CHECK(sim_hash(&a.rules) == saved);
     CHECK(plat_write_file(a.save_path, "damaged", 7));
     app_update(&a, &(PlatInput){.load = true});
-    CHECK(wait_for_notice("The saved game is damaged"));
+    CHECK(wait_for_notice("The saved game is damaged, or from another version"));
     CHECK(sim_hash(&a.rules) == saved);
 
     // Quitting right after F5: the file is complete once the program is closed.

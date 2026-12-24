@@ -347,7 +347,6 @@ static int api_spawn(lua_State *L) {
     lua_settop(L, 4);
     const PropValue kind = {.text = kind_argument(L, 1), .bytes = (uint32_t)strlen(lua_tostring(L, 1))};
     const PropValue at = {.n = {metres(L, 2, "x"), 0, metres(L, 3, "z")}};
-    if (!kind.bytes) return bad_argument(L, "kind", "is empty");
     if (!lua_isnil(L, 4) && !lua_istable(L, 4)) return bad_argument(L, "fields", lua_pushfstring(L, "must be a table, such as { hp = 30 }, got a %s", type_name(L, 4)));
     if (s->coming_count == SPAWN_DEPTH) return luaL_error(L, "%s: %d things are being made inside of each other", running(L), SPAWN_DEPTH);
     const uint32_t id = world_add(w);
@@ -355,6 +354,10 @@ static int api_spawn(lua_State *L) {
     s->coming[s->coming_count++] = id;                             // until its on_spawn is over: safe_pcall takes away what was only begun
     world_set(w, id, (uint32_t)prop_find(&THING_TABLE, "at", 2), &at, NULL);
     world_set(w, id, (uint32_t)prop_find(&THING_TABLE, "kind", 4), &kind, NULL);
+    if (!kind.bytes) {                                             // only something to look at, unless its fields give it a shape
+        const PropValue none = {.n = {SHAPE_NONE}};
+        world_set_from_kind(w, id, (uint32_t)prop_find(&THING_TABLE, "shape", 5), &none, NULL);
+    }
     if (lua_isnil(L, 4)) {
         kind_given(s, id, NULL, -1);
     } else {
@@ -534,6 +537,7 @@ static int api_sparks(lua_State *L) {
     b.count = option(&o, "count") ? whole(L, -1, "count", 0, 1000) : 12;
     if (option(&o, "color")) b.color = (uint32_t)whole(L, -1, "color", 0, UINT32_MAX);
     options_end(&o);
+    if (place) b.color = (b.color & ~255u) | (uint32_t)((float)(b.color & 255) * place->shown + 0.5f);      // whoever fades does not throw bright sparks
     if (s->host.sparks && b.count) s->host.sparks(s->host.ctx, &b);
     return 0;
 }

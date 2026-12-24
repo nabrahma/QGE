@@ -81,6 +81,7 @@ Session     *session_create(void *memory, size_t bytes, uint64_t seed, void (*lo
 void         session_destroy(Session *s);
 bool         session_load_scripts(Session *s, const ScriptFile *files, uint32_t count);   // first load or reload; false keeps the old code
 bool         session_start(Session *s, uint64_t seed);                      // a fresh desk, new_state, the first room, on_start
+bool         session_start_in(Session *s, uint64_t seed, const char *scene);                      // the same in this room, for the editor. NULL = the one in main.lua
 // Gives the session the text of one scene, which it keeps. A room that is open does not notice: the new text counts when the
 // scene is entered the next time. name: "arena" or "arena.scene". False: too many, too large, or the name is too long.
 bool         session_set_scene(Session *s, const char *name, const char *text, size_t bytes);

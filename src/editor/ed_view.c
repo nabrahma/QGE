@@ -541,29 +541,29 @@ static void lamps_and_camera(Editor *e, const World *w, const SceneTab *t) {
     line(e, corner[1][0], corner[1][1], corner[1][2], tip[0], tip[1], tip[2], color, 1.4f);
 }
 
-static void frames(Editor *e, const World *w, const SceneTab *t) {        // around who is chosen: the corners of the box
+void ed_frame_thing(Editor *e, const World *w, uint32_t index, uint32_t color) {                  // the corners of the box around it
+    Place3D place;
+    float low[3], high[3], a[3], b[3], mid[3];
+    box_of(e, w, index, &place, low, high);
+    for (int from = 0; from < 8; from++) {
+        corner_of(&place, low, high, from, a);
+        for (int axis = 0; axis < 3; axis++) {
+            corner_of(&place, low, high, from ^ (1 << axis), b);
+            float far = 0;
+            for (int k = 0; k < 3; k++) far += (b[k] - a[k]) * (b[k] - a[k]);
+            far = sqrtf(far);
+            if (far < 0.01f) continue;
+            const float part = fminf(0.25f, fmaxf(0.6f, far * 0.08f) / far);
+            along(mid, a, (const float[3]){b[0] - a[0], b[1] - a[1], b[2] - a[2]}, part);
+            add3d_line(&e->room.list, a, mid, alpha(color, 0.35f), 1.5f * e->scale, true);       // through whatever stands before it
+            add3d_line(&e->room.list, a, mid, color, 2 * e->scale, false);
+        }
+    }
+}
+static void frames(Editor *e, const World *w, const SceneTab *t) {
     for (uint32_t n = 0; n < t->chosen_count; n++) {
         const uint32_t i = world_index(w, t->chosen[n]);
-        if (i == NO_THING) continue;
-        Place3D place;
-        float low[3], high[3], a[3], b[3], mid[3];
-        box_of(e, w, i, &place, low, high);
-        const bool last = n + 1 == t->chosen_count;
-        const uint32_t color = alpha(last ? UI_ACCENT : UI_RGB(0xE8CF9A), 1);
-        for (int from = 0; from < 8; from++) {
-            corner_of(&place, low, high, from, a);
-            for (int axis = 0; axis < 3; axis++) {
-                corner_of(&place, low, high, from ^ (1 << axis), b);
-                float far = 0;
-                for (int k = 0; k < 3; k++) far += (b[k] - a[k]) * (b[k] - a[k]);
-                far = sqrtf(far);
-                if (far < 0.01f) continue;
-                const float part = fminf(0.25f, fmaxf(0.6f, far * 0.08f) / far);
-                along(mid, a, (const float[3]){b[0] - a[0], b[1] - a[1], b[2] - a[2]}, part);
-                add3d_line(&e->room.list, a, mid, alpha(color, 0.35f), 1.5f * e->scale, true);   // through whatever stands before it
-                add3d_line(&e->room.list, a, mid, color, 2 * e->scale, false);
-            }
-        }
+        if (i != NO_THING) ed_frame_thing(e, w, i, n + 1 == t->chosen_count ? UI_ACCENT : UI_RGB(0xE8CF9A));
     }
 }
 

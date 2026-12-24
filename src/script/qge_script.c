@@ -166,7 +166,7 @@ const char *type_name(lua_State *L, int i) {
 int32_t whole(lua_State *L, int i, const char *argument, int64_t min, int64_t max) {
     if (!lua_isinteger(L, i)) {   // 10 / 2 is 5.0. Taking it would hide a mistake until the day the result is 5.5.
         if (lua_type(L, i) != LUA_TNUMBER) return bad_argument(L, argument, lua_pushfstring(L, "must be a whole number, got a %s", type_name(L, i)));
-        return bad_argument(L, argument, lua_pushfstring(L, "must be a whole number, got %f: use // or math.floor", lua_tonumber(L, i)));
+        return bad_argument(L, argument, lua_pushfstring(L, "must be a whole number, got %f: use math.floor", lua_tonumber(L, i)));
     }
     lua_Integer n = lua_tointeger(L, i);
     if (n < min || n > max) return bad_argument(L, argument, lua_pushfstring(L, "must be from %I to %I, got %I", (LUAI_UACINT)min, (LUAI_UACINT)max, (LUAI_UACINT)n));
@@ -310,11 +310,22 @@ static int api_log(lua_State *L) {
     return 0;
 }
 
+static int32_t alignment(lua_State *L, int i) {
+    static const char *const WORDS[] = {"left", "middle", "right"};       // ALIGN_...
+    if (lua_isnoneornil(L, i)) return ALIGN_LEFT;
+    const char *word = text_argument(L, i, "align", 64);
+    for (int32_t k = 0; k < 3; k++)
+        if (strcmp(word, WORDS[k]) == 0) return k;
+    return bad_argument(L, "align", lua_pushfstring(L, "must be \"left\", \"middle\" or \"right\", got \"%s\"", word));
+}
+
 static int api_draw_text(lua_State *L) {
     const ScriptHost *host = &self(L)->host;
     const char *text = text_argument(L, 1, "text", SCRIPT_LINE_MAX);
     int32_t x = coordinate(L, 2, "x"), y = coordinate(L, 3, "y"), size = whole(L, 4, "size", 24, 1024);   // 24 is 16 pixels at 1280x720
-    host->draw_text(host->ctx, text, x, y, size, lua_isnoneornil(L, 5) ? 0xFFFFFFFFu : colour(L, 5));
+    const ScriptText t = {.text = text, .x = x, .y = y, .size = size, .color = lua_isnoneornil(L, 5) ? 0xFFFFFFFFu : colour(L, 5), .align = alignment(L, 6)};
+    if (host->draw_text_with) host->draw_text_with(host->ctx, &t);
+    else host->draw_text(host->ctx, text, x, y, size, t.color);
     return 0;
 }
 
@@ -337,7 +348,7 @@ static const ApiFunction API[] = {   // api/qge.lua is the contract; script_api_
     {"play", api_play, 1, 2, IN_RULES},
     {"music", api_music, 0, 2, IN_RULES},
     {"log", api_log, 1, 1, IN_ALL},
-    {"draw_text", api_draw_text, 4, 5, IN_DRAW},
+    {"draw_text", api_draw_text, 4, 6, IN_DRAW},
     {"draw_rect", api_draw_rect, 5, 5, IN_DRAW},
 };
 enum { API_COUNT = sizeof API / sizeof *API };
@@ -1545,7 +1556,8 @@ static bool push_callback(lua_State *L, const char *name) {   // pushes the func
     return true;
 }
 
-static int p_start(lua_State *L) {
+static int p_start(lua_State *L) {                                 // argument: the name of the first room, or NULL for the one in main.lua
+    const char *scene = lua_touserdata(L, 1);
     Script *s = self(L);
     if (s->game == LUA_NOREF) return luaL_error(L, "no script is loaded");
     s->callback = "new_state";
@@ -1559,15 +1571,19 @@ static int p_start(lua_State *L) {
     s->next_scene[0] = 0;
     s->music = (Music){.name = ""};
     s->music_fade = MUSIC_FADE;
-    if (s->kinds.has_room) enter_room(L, s->kinds.scene);          // so that on_start finds its things
+    if (scene && !s->kinds.has_room) return luaL_error(L, "main.lua: this game has no room yet. Give it its first one: game.scene = \"%s\"", scene);
+    if (s->kinds.has_room) enter_room(L, scene ? scene : s->kinds.scene);                        // so that on_start finds its things
     if (push_callback(L, "on_start")) lua_call(L, 1, 0);
     return 0;
 }
 
-bool script_start(Script *s) {
+bool script_start_in(Script *s, const char *scene) {
+    char name[ASSET_NAME];
+    snprintf(name, sizeof name, "%s", scene ? scene : "");         // Lua wants a pointer that it may change
     s->dirty = true;
-    return script_guarded(s, p_start, NULL) && script_commit(s);
+    return script_guarded(s, p_start, scene ? name : NULL) && script_commit(s);
 }
+bool script_start(Script *s) { return script_start_in(s, NULL); }
 
 static void set_number(lua_State *L, const char *key, lua_Integer n) {
     lua_pushinteger(L, n);

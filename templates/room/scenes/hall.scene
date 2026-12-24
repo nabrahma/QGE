@@ -64,7 +64,7 @@ tint = #6e6660
 shape = none
 
 [thing]
-at = 0 -0.08 0
+at = 0 -0.095 0
 model = box
 scale = 2.6 0.1 14
 tint = #857868

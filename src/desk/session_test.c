@@ -2,6 +2,7 @@
 #include "base/test.h"
 #include "desk/desk.h"
 #include "text/text.h"
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -340,7 +341,7 @@ TEST(desk_session_draws_under_and_over_the_papers) {
     close_game(s);
 }
 
-TEST(desk_session_draws_new_texts_for_hours) {
+static void open_font(void) {
     enum { FONT_CAP = 32 * 1024 * 1024 };
     static _Alignas(16) uint8_t memory[TEXT_ARENA_BYTES];
     void *font = malloc(FONT_CAP);
@@ -349,6 +350,11 @@ TEST(desk_session_draws_new_texts_for_hours) {
     size_t bytes = f ? fread(font, 1, FONT_CAP, f) : 0;
     if (f) fclose(f);
     CHECK(bytes && text_init(&arena, font, bytes));
+    free(font);                                                    // text_init copied what it needs
+}
+
+TEST(desk_session_draws_new_texts_for_hours) {
+    open_font();
     Session *s = session_create(aligned_block(session_bytes()), session_bytes(), 0, count_log);
     CHECK(one_script(s, DRAWN_GAME("state.n = 100000", "", "state.n = state.n + 1", "qge.draw_text('Clock ' .. state.n, 100, 100, 30)")));
     CHECK(session_start(s, 1));
@@ -371,7 +377,59 @@ TEST(desk_session_draws_new_texts_for_hours) {
     for (int i = 0; i < 3; i++) drawn(s, "a a");
     CHECK_EQ(log_lines, 2);
     close_game(s);
-    free(font);                                                    // text_init copied what it needs
+}
+
+static uint32_t letters_of(const DrawList *l, Inst *out, uint32_t cap) {                     // in the colour that the test writes with
+    uint32_t n = 0;
+    for (uint32_t i = 0; i < l->inst_count; i++)
+        if (l->insts[i].kind == K_MSDF && l->insts[i].color == 0xFFBADCFE && n < cap) out[n++] = l->insts[i];
+    return n;
+}
+static bool draws(Session *s, const char *draw) {
+    char code[1024];
+    snprintf(code, sizeof code, DRAWN_GAME("", "", "", "%s"), draw);
+    return one_script(s, code) && session_start(s, 1);
+}
+
+// What is in the middle has as much to its left as to its right, every line by itself, and `expect drawn` knows where it lies.
+TEST(desk_session_aligns_texts) {
+    open_font();
+    Session *s = session_create(aligned_block(session_bytes()), session_bytes(), 0, count_log);
+    static Inst left[64], now[64];
+    static const char *const WORDS[] = {"'left'", "'middle'", "'right'"};
+    float height = 0;
+    for (int align = 0; align < 3; align++) {
+        char draw[200];
+        snprintf(draw, sizeof draw, "qge.draw_text('You fell\\nWillow and Moss iii\\n\\nR', 960, 470, 60, 0xFEDCBAFF, %s)", WORDS[align]);
+        CHECK(draws(s, draw) && drawn(s, "You fell"));
+        const TextRun *all = text_layout("You fell\nWillow and Moss iii\n\nR", 60, 0);
+        CHECK(all && all->line_count == 4 && letters_of(&desk_list, now, 64) == all->glyph_count && all->glyph_count < 64);
+        height = all->height / 4;
+        if (!align) { memcpy(left, now, sizeof left); continue; }
+        static const char *const LINES[] = {"You fell", "Willow and Moss iii", "", "R"};
+        for (uint32_t n = 0, i = 0; n < 4; n++) {
+            const TextRun *line = text_layout(LINES[n], 60, 0);
+            const float moved = line->width * (align == 1 ? 0.5f : 1);
+            CHECK(n == 2 || moved > 10);
+            for (uint32_t k = 0; k < line->glyph_count; k++, i++) {
+                const Inst *a = &left[i], *b = &now[i];
+                CHECK(fabsf(a->x - moved - b->x) < 0.01f && fabsf(a->y - b->y) < 0.01f && a->w == b->w && memcmp(a->uv, b->uv, sizeof a->uv) == 0);
+                CHECK(b->y > 470 + height * ((float)n - 0.5f) && b->y < 470 + height * ((float)n + 1));
+            }
+        }
+    }
+    static const struct { const char *call; bool seen; } PLACES[] = {
+        {"1919, 470, 60", true}, {"1921, 470, 60", false}, {"-150, 470, 60", true}, {"-300, 470, 60", false},
+        {"1921, 470, 60, nil, 'middle'", true}, {"2100, 470, 60, nil, 'middle'", false}, {"-1, 470, 60, nil, 'middle'", true}, {"-200, 470, 60, nil, 'middle'", false},
+        {"1921, 470, 60, nil, 'right'", true}, {"2300, 470, 60, nil, 'right'", false}, {"5, 470, 60, nil, 'right'", true}, {"0, 470, 60, nil, 'right'", false},
+        {"960, 1081, 60, nil, 'middle'", false}, {"960, -30, 60, nil, 'middle'", true}, {"960, -90, 60, nil, 'middle'", false}, {"960, 470, 60, 0xFFFFFF05, 'middle'", false}};
+    for (size_t i = 0; i < sizeof PLACES / sizeof *PLACES; i++) {
+        char draw[200];
+        snprintf(draw, sizeof draw, "qge.draw_text('You fell', %s)", PLACES[i].call);
+        CHECK(draws(s, draw));
+        if (drawn(s, "You fell") != PLACES[i].seen) printf("  %s\n", draw), CHECK(!"seen where it is");
+    }
+    close_game(s);
 }
 
 // What a paused game shows stays where it is, whatever the time between two ticks does.

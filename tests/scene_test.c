@@ -39,6 +39,105 @@ static void replace_in(const char *path, const char *what, const char *with) {  
     write_file(path, text);
 }
 
+// ---- the files in assets ----
+static bool find_program(char out[ED_PATH]) {              // the build with a sanitizer has none of its own
+#ifdef _WIN32
+#define EXE ".exe"
+#else
+#define EXE ""
+#endif
+    ed_copy(out, ED_PATH, QGE_BUILD "/qge" EXE);
+    if (plat_file_size(out) < 0) ed_copy(out, ED_PATH, QGE_BUILD "/../qge" EXE);
+    return plat_file_size(out) > 0;
+}
+static bool wait_for_cook(void) {                          // until it has looked, cooked, and looked again twice without finding anything
+    Assets *a = &r->e->assets;
+    for (int looks = 0, tries = 0; tries < 4000; tries++) {
+        a->wait = 0;
+        robot_frame(r);
+        if (a->running || a->last != a->cooked || !a->cooked) looks = 0;
+        else if (!a->looking && ++looks == 3) return true;
+        plat_sleep_ns(2000000);
+    }
+    return false;
+}
+static bool put_file(const char *from, const char *to) {   // into the project, as somebody does with the Explorer
+    char here[ED_PATH], full[ED_PATH];
+    ed_text(here, sizeof here, QGE_SOURCE "/tests/%s", from);
+    ed_full_path(r->e, to, full);
+    return plat_copy_file(here, full);
+}
+static bool make_folder(const char *path) {
+    char full[ED_PATH];
+    ed_full_path(r->e, path, full);
+    return plat_make_folder(full);
+}
+static bool has_art(const char *name, bool image) {
+    const char *n;
+    Handle handle;
+    for (uint32_t i = 0; (n = room_art_name(r->e->room.art, image, i, &handle)) != NULL; i++)
+        if (strcmp(n, name) == 0) return true;
+    return false;
+}
+static bool was_said(const char *text) {
+    for (uint32_t i = 0; i < r->e->message_count; i++)
+        if (strstr(r->e->messages[(r->e->message_first + i) % MAX_MESSAGES].text, text)) return true;
+    return false;
+}
+
+TEST(scene_new_assets_are_cooked) {
+    if (!begin("assets") || !make_room("room")) return;
+    Editor *e = r->e;
+    robot_frames(r, 30);
+    CHECK(!e->assets.running && !e->assets.cooked);        // nobody said which program does it
+    CHECK(find_program(e->program));
+    e->hears = HEARS_INSIDE;
+    CHECK(make_folder("assets/images") && make_folder("assets/sounds") && make_folder("assets/models"));
+    CHECK(put_file("room/assets/sounds/swing.wav", "assets/sounds/swing.wav"));
+    CHECK(editor_project(e, e->recent[0]));
+    CHECK(wait_for_cook());
+    CHECK(file_text(".qge/program")[0] != 0);              // for the agents that work on this project
+    CHECK(was_said("sounds/swing is ready"));
+    for (int i = 0; i < 400 && sounds_count(e->assets.sounds) == 0; i++) robot_frame(r), plat_sleep_ns(5000000);
+    CHECK(e->assets.sounds && sounds_count(e->assets.sounds) >= 1);
+
+    // A new file, while the editor is open. It comes into the lists by itself, and a mistake is said where one looks.
+    CHECK(!has_art("slope", true));
+    CHECK(put_file("corpus/cook/slope.jpg", "assets/images/slope.jpg"));
+    write_file("assets/models/tree.glb", "this is no model");
+    CHECK(wait_for_cook());
+    CHECK(was_said("assets/models/tree.glb: "));
+    CHECK_EQ(e->status_kind, SAY_BAD);
+    for (int i = 0; i < 400 && !has_art("slope", true); i++) robot_frame(r), plat_sleep_ns(5000000);
+    CHECK(has_art("slope", true));
+
+    // Nothing changed: nobody calls the tool again. A file that goes is work for it, for its blob goes too.
+    const uint64_t cooked = e->assets.cooked;
+    for (int i = 0; i < 20; i++) e->assets.wait = 0, robot_frame(r), CHECK(!e->assets.running);
+    CHECK_EQ(e->assets.cooked, cooked);
+    char tree[ED_PATH];
+    ed_full_path(e, "assets/models/tree.glb", tree);
+    CHECK(plat_delete(tree));
+    CHECK(wait_for_cook());
+    CHECK(e->assets.cooked != cooked);
+
+    // The game is heard: a stroke of the hero reaches the mixer.
+    static float stereo[2 * 4096];
+    float before = 0, after = 0;
+    robot_press(r, "Play", 1);
+    robot_frames(r, 10);
+    CHECK(e->play.started);
+    audio_mix(stereo, 4096);
+    for (int i = 0; i < 2 * 4096; i++) before = fmaxf(before, fabsf(stereo[i]));
+    r->in.in.frame.keys = KEY_PAD | KEY_ATTACK;
+    robot_frames(r, 4);
+    audio_mix(stereo, 4096);
+    for (int i = 0; i < 2 * 4096; i++) after = fmaxf(after, fabsf(stereo[i]));
+    CHECK(before == 0 && after > 0.01f);
+    e->hears = HEARS_NOTHING;
+    end();
+}
+
 // ---- playing a room ----
 TEST(scene_play_in_a_room) {
     if (!begin("play a room") || !make_room("room")) return;
@@ -255,6 +354,117 @@ TEST(scene_opens_as_a_room) {
     robot_frames(r, 3);
     CHECK_EQ(e->tab_count, open);
     CHECK(ed_tab(e) && ed_as_room(ed_tab(e)) && e->screen == SCREEN_SCENE && strcmp(ed_tab(e)->path, "scenes/attic.scene") == 0);
+    end();
+}
+
+// ---- F5 on the Scene screen ----
+static float far_from(const World *w, float x, float z) { return hypotf(found(w, "Zoe")->at[0] - x, found(w, "Zoe")->at[2] - z); }
+
+TEST(scene_play_the_room_that_is_open) {
+    if (!open_room("play this")) return;
+    Editor *e = r->e;
+    Play *p = &e->play;
+    ed_visit(e, "scenes/cellar.scene");
+    robot_frames(r, 2);
+    const uint32_t in_cellar = room()->count;
+    ed_choose(e, found(room(), "Zoe")->id, false);
+    robot_key(r, UK_RIGHT, 0);                             // a step to the side, and nobody saves it
+    robot_frames(r, 2);
+    const float x = found(room(), "Zoe")->at[0], z = found(room(), "Zoe")->at[2];               // the camera of this room is turned, so either may have changed
+    Rect at;
+    CHECK(ed_unsaved(e) && ui_find("Play", &at));
+    robot_key(r, UK_F1 + 4, 0);
+    CHECK(p->started && e->screen == SCREEN_GAME && strcmp(p->from, "cellar") == 0);
+    const World *w = session_world(p->session);
+    CHECK(w->count >= in_cellar && far_from(w, x, z) < 0.05f);
+    CHECK(strcmp(e->status, "Started in cellar") == 0);
+
+    // Back to the room: it runs already, so F5 only shows it. After a change it is another room, and F5 begins in that one.
+    robot_frames(r, 30);
+    robot_key(r, UK_F1, 0);
+    robot_frames(r, 2);
+    CHECK(ui_find("Playing", &at) && !ui_find("Play", &at));
+    uint32_t tick = p->tick;
+    robot_key(r, UK_F1 + 4, 0);
+    CHECK(e->screen == SCREEN_GAME && p->tick >= tick);
+    robot_key(r, UK_F1, 0);
+    robot_frames(r, 2);
+    robot_key(r, UK_RIGHT, 0);
+    robot_frames(r, 2);
+    CHECK(far_from(session_world(p->session), x, z) < 0.05f);                    // the running game notices nothing
+    CHECK(ui_find("Play", &at) && !ui_find("Playing", &at));
+    robot_key(r, 'z', UI_CTRL);                            // and after an undo it is the same one again
+    robot_frames(r, 2);
+    CHECK(ui_find("Playing", &at));
+    robot_key(r, 'y', UI_CTRL);
+    robot_frames(r, 2);
+    tick = p->tick;
+    robot_press(r, "Play", 1);
+    CHECK(p->started && p->tick < tick && far_from(session_world(p->session), x, z) > 0.2f);
+
+    // Ctrl+F5 begins again where it began. From another screen Play begins where the game does.
+    robot_key(r, UK_F1 + 4, UI_CTRL);
+    CHECK(strcmp(p->from, "cellar") == 0 && p->started);
+    robot_key(r, UK_F1 + 7, 0);
+    CHECK(!p->on);
+    robot_key(r, UK_F1 + 4, 0);
+    CHECK(p->started && !p->from[0] && session_world(p->session)->count > 200);
+
+    // Another room is open: that one, even when the game is paused.
+    robot_key(r, UK_F1 + 5, 0);
+    CHECK(p->paused);
+    robot_key(r, UK_F1, 0);
+    robot_frames(r, 2);
+    robot_key(r, UK_F1 + 4, 0);
+    CHECK(p->started && !p->paused && strcmp(p->from, "cellar") == 0);
+
+    // A mistake that only the game can find: it is repaired in the room, and F5 begins again.
+    robot_key(r, UK_F1, 0);
+    robot_frames(r, 2);
+    const uint32_t zoe = found(room(), "Zoe")->id;
+    ed_scene_begin(e);
+    CHECK(world_set_text(v->world, zoe, "kind", "ghost", NULL));
+    CHECK(ed_scene_done(e, "broke it"));
+    robot_key(r, UK_F1 + 4, 0);
+    CHECK(p->on && !p->started && strstr(p->error, "scenes/cellar.scene"));
+    robot_key(r, UK_F1, 0);
+    robot_frames(r, 2);
+    CHECK(e->screen == SCREEN_SCENE);
+    robot_key(r, 'z', UI_CTRL);
+    robot_key(r, UK_F1 + 4, 0);
+    CHECK(p->started && !p->broken && strcmp(p->from, "cellar") == 0);
+    end();
+}
+
+TEST(scene_values_of_a_clicked_thing) {                    // in the Game picture, while it is paused
+    if (!open_room("a click")) return;
+    Editor *e = r->e;
+    Play *p = &e->play;
+    Rect at;
+    ed_visit(e, "scenes/cellar.scene");
+    robot_frames(r, 2);
+    robot_key(r, UK_F1 + 4, 0);
+    robot_frames(r, 10);
+    const World *w = session_world(p->session);
+    const uint32_t zoe = found(w, "Zoe")->id;
+    float x = 0, y = 0;
+    const Body *b = &w->bodies[world_index(w, zoe)];
+    const Camera3D c = room_camera(w, 1, (uint32_t)p->width, (uint32_t)p->height);
+    CHECK(camera3d_pixel(&c, (const float[3]){b->at[0], b->at[1] + 0.5f, b->at[2]}, (float)p->width, (float)p->height, &x, &y));
+    x = (x + p->pixels_x) / e->scale, y = (y + p->pixels_y) / e->scale;
+    robot_click_at(r, x, y, 1);
+    CHECK_EQ(p->looked_at, 0);                             // a running game has the mouse for itself
+    robot_key(r, UK_F1 + 5, 0);
+    robot_frames(r, 2);
+    const uint32_t lines = e->room.list.line_count;
+    robot_click_at(r, x, y, 1);
+    robot_frames(r, 2);
+    CHECK_EQ(p->looked_at, zoe);
+    CHECK(ui_find("looked at", &at) && at.h > 5 * LINE);
+    CHECK(e->room.list.line_count > lines);                // corners around her
+    robot_press(r, "Only the state again", 1);
+    robot_frames(r, 2);
+    CHECK(!p->looked_at && !ui_find("looked at", &at) && e->room.list.line_count == lines);
     end();
 }
 
