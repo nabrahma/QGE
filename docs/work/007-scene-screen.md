@@ -50,5 +50,9 @@ Documents (008), exporting, terrain, painting of ground, curves, prefabs (a kind
 
 ---
 
+## Where it is
+Written by the technical director on 2026-12-24, because the first builder could not be woken again. All four steps are built and committed: rooms in the editor, scenes in tabs, moving, adding and the inspector, dragging from Files, F5 in the open room, assets that make themselves ready, a kind's own numbers in the inspector, marks that can be clicked, the robot of 40 things, the monkey, the bench with 1,000 things. Merged up to 01c188f. After it: 318b573 (undo keeps 32 MB), 12a13aa (marks, bench), ccc8589 and 71fc565 (a kind's own numbers), and the module pages, half written.
+Left: a picture of an imp whose value was set by hand beside those that its kind says, and the wishes of 016 for the inspector if one is missing (`mark` among the usual ones, its group open when there is a mark, "none" for the empty word); read the module pages against the code and finish them; `docs/features.json`; the gate of this order, line by line; the report, with the numbers of the bench and the five things a person should try first.
+
 ## Report
 Filled in by the owner.
