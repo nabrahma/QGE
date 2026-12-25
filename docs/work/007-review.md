@@ -1,6 +1,32 @@
 # Review of 007, the Scene screen (2026-12-25)
 
-`ui-designer`, `reviewer` and `qa-tester` on 491e612. The technical director accepts all twelve points of the designer. Order: faults that lose work, then faults that stop somebody, then design points 1 to 5, then the rest. Pictures: `build/editor_shots <folder> 4`, 21 states in four sizes. "Small" is 1280x720 at 150 %. Sizes are in units.
+`ui-designer`, `reviewer` and `qa-tester` on 491e612. The technical director accepts all twelve points of the designer. Order: C1, C3, C6, then U1, C2, C4, C5, the rest of U, then design points 1 to 5, then 6 to 12. One commit and one line to the technical director after each group. Pictures: `build/editor_shots <folder> 4`, 21 states in four sizes. "Small" is 1280x720 at 150 %. Sizes are in units.
+
+## Code
+
+By `reviewer`, all reproduced: `./b/engine_tests.exe --filter=<name>` in `agent-ad0c523595cb3ff41/build/tmp/review007`; the tests are at the end of `src/tests/scene_test.c` there. The last column is what the technical director decided.
+
+| # | What | Where | Repair |
+|---|---|---|---|
+| C1 | **Paste crashes the editor** when the only `[thing]` in the clipboard stands in a remark (`zy_paste_remark`) | `ed_change.c:198` | nothing to paste: say so |
+| C2 | **The first change rewrites the whole hand-written file:** sorts things and properties, `1.0 0.50` becomes `1 0.5`, indents and blank lines go, a remark leaves the line it speaks about (`zz_format`). Mixed line ends all become CRLF (`zz_crlf`) | `ed_scene.c:280` | breaks PRD R15. See "Only the lines it is about" |
+| C3 | **Copies lose their own fields without a word** when the room's 4,096 are used up (`zz_own_full`) | `ed_change.c:52` | all or nothing: the copy is refused with the reason. The same for every `world_set` there |
+| C4 | Table and its child Lamp are both chosen, Table is dragged onto Hall: Lamp hangs on Hall, too (`zz_hang_family`) | `ed_scene.c:511` | `ed_tops` |
+| C5 | Cut and paste drops the remarks of a thing (`zz_cut_remarks`) | `ed_change.c:36` | they go with it |
+| C6 | **The editor can write a scene that it cannot read:** more than 256 remark lines inside one thing (`zz_remarks`), a new thing when the highest id is 2147482496 (`zz_high_id`) | `ed_scene_done`, `scene.c:104` | read first, then into the document. What cannot be read back is refused, says why, and the room stays |
+| C7 | The id of the last thing is given again after it is deleted, though `props.c` says "never used again" (`zy_reuse`) | `props.c` | nothing can still point to it, so the sentence is wrong and not the code: "one of its own in this scene" |
+
+**Only the lines it is about (C2).** New in `src/world`, a file of its own: `scene_change(old text, world that it gives, world as it shall be, out)`.
+- A thing that did not change keeps its bytes. In a changed thing or in the head only the lines of changed properties are written anew, with their indent and the remark at their end; a new property goes behind the last one of its block; one that was taken back loses its line. A new thing goes to the end of the file, a deleted one takes the remarks directly above it along, without a blank line between.
+- The line ends are those of the line before.
+- Things without `id` get theirs from their order. When the new text would give somebody another id, and only then, `id = ` is written into those that have none.
+- **The proof, always and not only in tests:** the new text is read, and must give exactly the world that was wanted. If not, `scene_write` writes the whole file as today, and a debug build says so in the log. This is also C6.
+- Slow reference first: `scene_write` and this one must read as the same world. A fuzzer changes random things in random hand-written files; a second one counts the lines that differ.
+- A finished change may take 6 ms with 1,000 things. Update decision 7 with what it took.
+
+**What the 25 scene tests do not notice** (planted faults that passed; each needs a test): a thing hung under a turned or scaled parent changes its turn or size; a child pasted into another room loses its turn; a duplicated child loses its parent; redo brings back the wrong choice; no cancel when the file gets too large.
+
+**Held:** the monkey, 20,000 rounds with two more seeds; a failed write; renaming and deleting a changed open scene; a change on the disk during a drag; a value typed before another thing was clicked. **Not tested:** a really full disk, sanitizers, a real mouse.
 
 ## Use
 
