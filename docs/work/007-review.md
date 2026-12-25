@@ -2,6 +2,22 @@
 
 `ui-designer`, `reviewer` and `qa-tester` on 491e612. The technical director accepts all twelve points of the designer. Order: faults that lose work, then faults that stop somebody, then design points 1 to 5, then the rest. Pictures: `build/editor_shots <folder> 4`, 21 states in four sizes. "Small" is 1280x720 at 150 %. Sizes are in units.
 
+## Use
+
+By `qa-tester`, with the robot, in a copy of `tests/room`. Repeat with `bash run.sh sN` in `agent-ad0c523595cb3ff41/build/tmp/qa007`. No lost work was found.
+
+| # | What | How to see it | What should happen |
+|---|---|---|---|
+| U1 | **Dragging the chosen hero lifts her.** She goes to `0, 0.75, 3` instead of sideways, another time to 1.75 m under the floor. From above nobody sees it, and F5 saves it | s12: click Zoe, drag her by her middle 3 m to the right | A drag on the body moves it over the ground. The handles begin clear of the body (design point 4), and a click in the middle never takes the arrow that points up |
+| U2 | Alt+Backspace does nothing in a value of one's own (`speed`) | s17. `draw_line` in `ed_inspect.c` does it for `LINE_PROP` only | the kind's value again, as the button beside it does |
+| U3 | Letting go outside the picture keeps the move: Zoe at `-129.75, 0, -112.75` | s3, s11: release over the top bar or outside the window | outside the picture the thing stays at the last place inside it |
+| U4 | F5 during a drag starts the game with the old place; the move is made afterwards | s4 | Play ends the drag first, as `docs/modules/editor.md` says |
+| U5 | `1,5` and `abc` in a number are ignored without a word; `1e99` and `inf` become the limit | s6 | a comma counts as a point; for the rest the field says why not |
+| U6 | F5 in a new room without a hero ends in `main.lua:43 attempt to index a nil value (local 'hero')` | s2 | the template's `main.lua` goes on without a hero, and the picture says "This room has no hero" |
+| U7 | A name of 200 letters is cut to 31 without a word. Walls added one after another stand 1 m apart and look like one block | s1 | the field takes no more than 31; the next wall goes on at the end of the chosen one |
+
+**Held:** Ctrl+Z, Esc and Ctrl+P during a drag; everything undone and redone, byte for byte; a parent with children deleted and back; circles refused; quotes, umlauts, pasted line breaks; copying between scenes; a scene deleted on the disk; broken `.lua`, `.glb`, `.png`; 300 copies and the limit of 1,024; a tiny window. **Not tried:** the real mouse and window, dragging the handles for turning and scaling, a good `.glb`, a click on an imp in the Game picture.
+
 ## Design
 
 1. **What is chosen, and the helper lines, vanish on a light floor.** Contrast against the floor of 41 (3:1 is the least for a line): brass frame 1.23, second frame 0xE8CF9A 1.21, sun 1.23, camera lines 1.39; thin grid lines differ by 0 to 7 steps of 255. In the dark all of it reads well.
