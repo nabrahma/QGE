@@ -326,11 +326,20 @@ static bool take_lines(Walk *w, uint32_t tick) {
 }
 
 // ---- walking ----
+bool walk_tries_all(const Walk *w) { return w->purpose != FOR_PLAY || w->o->all || w->tick <= WHOLE_TICKS; }
+
+static bool expects(const Walk *w) {                       // it may ask for what is drawn now
+    for (uint32_t i = w->first_line; i < w->next_line; i++)
+        if (w->lines[i].act == ACT_EXPECT) return true;
+    return false;
+}
+
 static bool visit(Walk *w) {
     App *a = &w->app;
-    session_draw(a->session, 1, plat_view(VIEW_W, VIEW_H), VIEW_W, VIEW_H, w->frame.cursor_x, w->frame.cursor_y, &a->desk, &a->lens);
+    const bool drawn = walk_tries_all(w) || w->tick % 60 == 0 || expects(w);            // a long game: once in a second is enough to find a mistake in on_draw
+    if (drawn) session_draw(a->session, 1, plat_view(VIEW_W, VIEW_H), VIEW_W, VIEW_H, w->frame.cursor_x, w->frame.cursor_y, &a->desk, &a->lens);
     if (*session_error(a->session)) return stopped(w);     // on_draw has a mistake, and a player would see it now
-    if (a->room && w->purpose != FOR_SHOT && w->tick % ART_EVERY == 0) session_draw_room(a->session, 1, a->room, a->art, VIEW_W, VIEW_H);       // says which models and images nobody has
+    if (a->room && drawn && w->purpose != FOR_SHOT && w->tick % ART_EVERY == 0) session_draw_room(a->session, 1, a->room, a->art, VIEW_W, VIEW_H);       // says which models and images nobody has
     switch (w->purpose) {
     case FOR_CHECK: return true;
     case FOR_PLAY: return play_visit(w);
@@ -346,7 +355,22 @@ static void keep_start(Walk *w, uint64_t seed, const void *save, size_t save_byt
     if (!w->parts_full && w->kept == w->tick) w->parts[w->part_count++] = (WalkPart){seed, save, save_bytes, w->tick};
 }
 static void keep_frame(Walk *w) {
-    if (w->kept + 1 == w->tick && w->kept < FRAMES_KEPT && !w->parts_full) w->frames[w->kept++] = w->frame;             // without a gap
+    if (walk_tries_all(w) && w->kept + 1 == w->tick && w->kept < FRAMES_KEPT && !w->parts_full) w->frames[w->kept++] = w->frame;             // without a gap
+}
+
+// One tick of the game, with a clock next to it for --times.
+static bool step(Walk *w) {
+    const uint64_t before = w->times ? plat_now_ns() : 0;
+    const bool ok = w->app.rules.step(w->app.session, &w->frame);
+    if (!w->times || w->timed == TICKS_MAX) return ok;
+    const float ms = (float)(plat_now_ns() - before) * 1e-6f;
+    w->times[w->timed++] = ms;
+    if (ms > w->slowest) {
+        w->slowest = ms;
+        w->slowest_tick = w->tick;
+        memcpy(w->slowest_name, w->name, sizeof w->name);
+    }
+    return ok;
 }
 
 // A replay goes through sim's own reader, which compares the state with the recording every second. These rules are the game's, and the visitor sees each tick.
@@ -364,7 +388,7 @@ static bool replay_step(void *state, const InputFrame *in) {
     w->tick++;
     w->frame = *in;
     keep_frame(w);
-    if (!w->app.rules.step(w->app.session, in)) return stopped(w);
+    if (!step(w)) return stopped(w);
     return visit(w);
 }
 static bool run_replay(Walk *w) {
@@ -398,7 +422,7 @@ bool walk_run(Walk *w) {
         w->frame = hand_frame(&w->hand, session_has_room(a->session) ? session_world(a->session) : NULL, w->tick + 1);
         w->tick++;
         keep_frame(w);
-        if (!a->rules.step(a->session, &w->frame)) return stopped(w);
+        if (!step(w)) return stopped(w);
         if (w->writer.buf) replay_tick(&w->writer, &a->rules, &w->frame);
         if (!visit(w)) return false;
         if (w->finished && w->must_reach && w->tick < w->last) {

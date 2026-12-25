@@ -67,6 +67,9 @@ void        plat_log(const char *text);                    // one line to stderr
 void        plat_log_into(void (*reader)(const char *text));                          // who gets those lines instead, for commands that print them in their own way. NULL = stderr again
 void        plat_print(const char *text, size_t bytes);    // to stdout at once, byte for byte: a pipe gets UTF-8 and no \r, a Windows console its letters
 void        plat_time_text(char out[20]);                  // the time of day here: "2026-12-23 13.05.22"
+typedef struct { uint64_t all, idle, own; } PlatWork;       // time of all processor cores together, and how much of it nobody used, or this program
+PlatWork    plat_work(void);                               // until now. All 0 where the system does not say it
+float       plat_work_of_others(PlatWork before);          // since then, as a part of the whole processor, 0 to 1. The longer ago, the truer
 uint64_t    plat_random_seed(void);                        // from the system, never 0; only for the seed of a new game
 
 // Where the canvas is on the screen: pixel = canvas * scale + offset, uniform and centred.

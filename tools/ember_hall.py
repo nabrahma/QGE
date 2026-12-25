@@ -34,7 +34,7 @@ def start(pool, run, program, hall, work):
     def ten_minutes():
         game = copy_with(hall, work / "again", ("tests/win.lua", "local AGAIN = false", "local AGAIN = true"))
         replay = work / "ten_minutes.replay"
-        n = ticks(run([program, "play", game, "--bot", game / "tests/win.lua", "--out", replay], "ten minutes of the bot failed"))
+        n = ticks(run([program, "play", game, "--bot", game / "tests/win.lua", "--out", replay, "--all"], "ten minutes of the bot failed"))
         run([program, "replay", game, replay], "ten minutes of the bot do not replay")
         return n
 

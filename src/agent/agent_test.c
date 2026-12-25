@@ -358,6 +358,59 @@ TEST(agent_records_and_plays_again) {
     end();
 }
 
+// A long game: a minute of it is drawn, saved and loaded, with --all every tick. What a test expects is looked at in any case.
+TEST(agent_plays_long_games) {
+    if (!begin("long")) return;
+    char game[sizeof GAME + 256] = "local lost = 0\n";
+    strcat(game, GAME);
+    char *rest = strstr(game, "  if input.pressed");
+    memmove(rest + strlen("  lost = lost + 1 if lost > 3700 then state.seen = lost end\n"), rest, strlen(rest) + 1);
+    memcpy(rest, "  lost = lost + 1 if lost > 3700 then state.seen = lost end\n", strlen("  lost = lost + 1 if lost > 3700 then state.seen = lost end\n"));
+    write_file("main.lua", GAME);
+    write_file("tests/long.play", "3650 click 5 5\n3651 expect drawn \"clicks 1\"\n3700 end\n");
+    CHECK_EQ(qge("play @"), 0);
+    CHECK(says("3700 ticks, 1 expectation, hash ") && says(", drawing, saving and loading tried with the first 3600, --all tries every one, replay "));
+    const unsigned long long hash = printed_hash();
+    CHECK_EQ(qge("play @ --all"), 0);
+    CHECK(printed_hash() == hash && !strstr(printed, "tried with"));
+    write_file("tests/long.play", "3600 end\n");
+    CHECK_EQ(qge("play @"), 0);
+    CHECK(!strstr(printed, "tried with"));
+
+    write_file("main.lua", game);                          // what is lost only shows after a minute
+    write_file("tests/long.play", "3800 end\n");
+    CHECK_EQ(qge("play @"), 0);
+    CHECK_EQ(qge("play @ --all"), 1);
+    CHECK(says("script state differs at tick 3701 "));
+    write_file("main.lua", GAME);
+    char wrong[sizeof GAME + 64];
+    snprintf(wrong, sizeof wrong, "%.*s if state.ticks > 3650 then error(\"late\") end%s", (int)(strstr(GAME, "game.on_draw(state)") + 19 - GAME), GAME, strstr(GAME, "game.on_draw(state)") + 19);
+    write_file("main.lua", wrong);                         // and what on_draw does wrong shows within a second
+    CHECK_EQ(qge("play @"), 1);
+    CHECK(says("late") && says("the game stopped in tick 3660"));
+    end();
+}
+
+TEST(agent_measures_ticks) {
+    if (!begin("times")) return;
+    write_file("main.lua", GAME);
+    write_file("tests/a.play", "100 end\n");
+    write_file("tests/b.play", "50 end\n");
+    unsigned ticks = 0, tick = 0;
+    double p99 = -1, worst = -1;
+    CHECK_EQ(qge("play @ --ticks 200 --times"), 0);
+    CHECK(sscanf(printed, "%u ticks, p99 %lf ms, worst %lf ms in tick %u", &ticks, &p99, &worst, &tick) == 4 && ticks == 200 && p99 >= 0 && worst >= p99 && tick >= 1 && tick <= 200);
+    CHECK(strstr(printed, "\nOK nobody at the desk: 200 ticks"));
+    CHECK_EQ(qge("play @ --times"), 0);
+    CHECK(says("\n150 ticks, p99 ") && (strstr(printed, " of @/tests/a.play") || strstr(printed, " of @/tests/b.play")));
+    CHECK_EQ(qge("play @ --input .qge/replays/a.play.replay --times"), 0);
+    CHECK(says("100 ticks, p99 "));
+    CHECK_EQ(qge("play @"), 0);
+    CHECK(!strstr(printed, "p99"));
+    CHECK_EQ(qge("state @ --times"), 2);
+    end();
+}
+
 TEST(agent_bot_plays) {
     if (!begin("bot")) return;
     write_file("main.lua", GAME);
@@ -726,7 +779,7 @@ TEST(agent_finds_names_that_do_not_exist) {
     CHECK(scan_says("qge.get_time()", "ERROR main.lua:1: qge.get_time does not exist. `qge api` lists what does\n"));
     CHECK(scan_says("local a = \"x\\\ny\" .. 'it\\'s' .. \"a\\z\n  b\" qge.x()", "ERROR main.lua:3: qge.x does not exist. `qge api` lists what does\n"));
     CHECK(scan_says("local x = math.random(5) + math.floor(1)", "ERROR main.lua:1: math.random is not there. Use qge.random(n), which is saved and replayed with the game\n"));
-    CHECK(scan_says("if input.clicked and input.x > 5 and my.input.any then end", "WARNING main.lua:1: input has no field clicked. It has x, y, pressed, move_x, move_z, aim_x, aim_z, down, released\n"));
+    CHECK(scan_says("if input.clicked and input.x > 5 and my.input.any then end", "WARNING main.lua:1: input has no field clicked. It has x, y, pressed, move_x, move_z, aim_x, aim_z, gamepad, down, released\n"));
     CHECK(scan_says("qge.add_paper(\"card\", 1, 2) qge.add_paper(\"card\" .. n, 1, 2) qge.add_paper(kind, 1, 2) qge.add_paper(\"crad\", 1, 2)", "ERROR main.lua:1: game.docs has no \"crad\". Did you mean \"card\"? There is card\n"));
     CHECK(scan_says("if drop.doc == 'a' and drop.region then end if click.region and click.over then end", "WARNING main.lua:1: drop has no field region. It has paper, doc, x, y, over, area\n"
                     "WARNING main.lua:1: click has no field over. It has paper, doc, region, value, x, y\n"));

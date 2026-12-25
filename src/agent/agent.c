@@ -235,7 +235,7 @@ static const struct { const char *name; int (*run)(const Options *); unsigned ne
 enum { COMMAND_COUNT = sizeof COMMANDS / sizeof *COMMANDS };
 
 static const struct { const char *name, *commands; } OPTIONS[] = {
-    {"--template", "new"}, {"--input", "play shot state"}, {"--bot", "play shot state"}, {"--seed", "play shot state"}, {"--ticks", "play"},
+    {"--template", "new"}, {"--input", "play shot state"}, {"--bot", "play shot state"}, {"--seed", "play shot state"}, {"--ticks", "play"}, {"--times", "play"},
     {"--at", "shot state"}, {"--diff", "state"}, {"--path", "state"}, {"--sheet", "shot"}, {"--crop", "shot"}, {"--size", "shot"},
     {"--cpu", "shot"}, {"--out", "play shot"}, {"--all", "new check play shot state api help"},
 };
@@ -325,6 +325,7 @@ static int read_options(Options *o, int argc, char **argv) {
         if (k == OPTION_COUNT || !has_word(OPTIONS[k].commands, o->command)) return no_such_option(word, bytes, o->command);
         if (strcmp(OPTIONS[k].name, "--all") == 0) { o->all = true; continue; }
         if (strcmp(OPTIONS[k].name, "--cpu") == 0) { o->cpu = true; continue; }
+        if (strcmp(OPTIONS[k].name, "--times") == 0) { o->times = true; continue; }
         if (equals) value = equals + 1;
         else if (i + 1 < argc) value = argv[++i];
         if (!value || !*value) return wrong_use("%s needs something after it. See qge help %s", OPTIONS[k].name, o->command);

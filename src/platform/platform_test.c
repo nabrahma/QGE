@@ -648,6 +648,18 @@ static FileResult wait_for(int32_t request) {
     return r;
 }
 
+TEST(platform_work_of_others) {
+    const PlatWork before = plat_work();
+    const uint64_t start = plat_now_ns();
+    volatile uint32_t n = 0;
+    while (plat_now_ns() - start < 100000000) n = n + 1;       // a tenth of a second of our own work
+    const PlatWork after = plat_work();
+    CHECK(after.all > before.all && after.idle >= before.idle && after.own - before.own <= after.all);       // both systems that we have say it
+    const float others = plat_work_of_others(before);
+    CHECK(others >= 0 && others <= 1);
+    CHECK(plat_work_of_others((PlatWork){.all = UINT64_MAX}) == 0);
+}
+
 TEST(platform_lists_files) {
     CHECK(start_files());
     const char *names[] = {"main.lua", "a b.lua", "\xC3\xA9t\xC3\xA9.lua", "B.lua", "docs.lua", "docs.lua.bak", "doc.lua", "lua", ".lua"};

@@ -19,7 +19,7 @@ typedef struct {
     int32_t     crop[4];                                   // canvas units; width 0 = everything
     uint32_t    width, height;                             // of a picture
     uint64_t    seed;
-    bool        sheet, all, cpu;
+    bool        sheet, all, cpu, times;
 } Options;
 #define NOT_GIVEN UINT32_MAX
 
@@ -143,6 +143,7 @@ void ask_for(const World *w, const char *top);             // what --path says: 
 bool asked_for(const char *path);
 
 // ---- walk.c: a game, tick by tick, in the hands of a script, a bot, a recording, or nobody ----
+enum { WHOLE_TICKS = 3600 };                               // a minute: so many ticks `play` draws, and saves and loads. With --all every one
 enum { FRAMES_KEPT = TICKS_MAX, PARTS_KEPT = 64, BOT_LINES = 64, TEST_NAMES = 64 * 1024 };
 typedef enum { HANDS_NOBODY, HANDS_SCRIPT, HANDS_BOT, HANDS_REPLAY } Hands;
 typedef enum { FOR_CHECK, FOR_PLAY, FOR_STATE, FOR_SHOT } WalkFor;                      // who looks at the game after each tick
@@ -181,6 +182,10 @@ typedef struct {
     WalkPart      parts[PARTS_KEPT];                       // one, or as many as a recording has segments
 
     ReplayWriter  writer;                                  // play only
+    float        *times;                                   // --times: milliseconds that each tick took, of all games of this command; NULL otherwise
+    uint32_t      timed, slowest_tick;                     // how many there are
+    float         slowest;
+    char          slowest_name[AGENT_PATH];                // in which game
     uint32_t      expected, missed;                        // expectations looked at, and those that were wrong
 } Walk;
 enum { SCRATCH_BYTES = 4 * 1024 * 1024 };
@@ -192,6 +197,7 @@ bool  walk_hands(Walk *w, const char *input, const char *bot);                  
 bool  walk_test(Walk *w, const char *name);                // the same for a file in tests/: a .play is a script, a .lua is a bot. False without a word: w->helps
 int64_t walk_tests(const Options *o, char names[TEST_NAMES]);                          // all of them, one per line, scripts first. The bytes; 0: none; less: they do not fit, and it is said
 bool  walk_to(Walk *w, uint32_t tick);                     // go no farther than this. False when the script is over by then. NOT_GIVEN: to its end, and without one 60 ticks
+bool  walk_tries_all(const Walk *w);                       // every tick so far was drawn, saved and loaded. False: only WHOLE_TICKS of them
 bool  walk_run(Walk *w);                                   // from the start to `last`. False: a mistake was found, and it is said
 void  walk_close(Walk *w);
 bool  is_wide(const char *file, const char *text, size_t bytes);                       // UTF-16, as PowerShell writes it when nobody says how. Then that is said as a mistake

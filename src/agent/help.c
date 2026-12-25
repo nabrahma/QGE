@@ -425,6 +425,8 @@ static const struct { const char *command, *text; } PAGES[] = {
              "qge play [folder] --ticks <n>           nobody plays\n"
              "  --seed <n>  other random numbers. It is 1 otherwise, so a test always goes the same way\n"
              "  --out <file.replay>  where the recording goes, .qge/replays/ otherwise\n"
+             "  --times     one more line: how long the rules took, without the picture: 16.67 ms are all there is for both\n"
+             "  --all       tries every tick with drawing, saving and loading. Otherwise only the first 3600 of each game, a minute\n"
              "A script (tests/<name>.play) has one thing in each line, with the tick in front. 60 ticks are a second, the first tick is 1.\n"
              "  30 click 960 540             press and let go. `right` at the end for the right button\n"
              "  40 drag 960 540 300 700 20   take, move for 20 ticks, let go\n"

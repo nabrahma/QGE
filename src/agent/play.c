@@ -1,6 +1,7 @@
 // `qge play`: runs input and looks at what must be true.
 #include "agent/inner.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 bool play_visit(Walk *w) {
@@ -80,11 +81,24 @@ static bool play_one(Walk *w, const char *test, char *line, size_t cap) {       
         scan_files(w->app.scripts, w->app.script_count, &(Known){0}, SCAN_LOCALS, &w->arena);
         snprintf(line, cap, "%s: played, but the game does not survive saving and loading", name);
     } else {
-        char part[64] = "";
-        if (w->kept < w->tick) snprintf(part, sizeof part, ", saving and loading tried only up to tick %u", w->kept);
+        char part[128] = "";
+        if (!walk_tries_all(w) && w->kept == WHOLE_TICKS) snprintf(part, sizeof part, ", drawing, saving and loading tried with the first %d, --all tries every one", WHOLE_TICKS);
+        else if (w->kept < w->tick) snprintf(part, sizeof part, ", saving and loading tried only up to tick %u", w->kept);
         snprintf(line, cap, "%s: %u ticks, %u expectation%s, hash %016llx%s%s", name, w->tick, w->expected, w->expected == 1 ? "" : "s", (unsigned long long)hash, part, replay);
     }
     return mistakes() == before;
+}
+
+// --times: only the rules, for a picture takes another time in a window. The only line of a command that is not the same every time.
+static int by_time(const void *a, const void *b) { const float x = *(const float *)a, y = *(const float *)b; return (x > y) - (x < y); }
+static void say_times(Walk *w, PlatWork before, bool many) {
+    if (!w->times || !w->timed) return;
+    const float others = plat_work_of_others(before);
+    char busy[128] = "";
+    if (others > 0.15f) snprintf(busy, sizeof busy, ". Other programs used %d%% of the processor meanwhile, so this says little", (int)(others * 100));
+    qsort(w->times, w->timed, sizeof *w->times, by_time);
+    say("%u tick%s, p99 %.2f ms, worst %.2f ms in tick %u%s%s%s", w->timed, w->timed == 1 ? "" : "s", (double)w->times[(w->timed - 1) * 99ull / 100], (double)w->slowest, w->slowest_tick,
+        many ? " of " : "", many ? w->slowest_name : "", busy);
 }
 
 int play_command(const Options *o) {
@@ -102,8 +116,11 @@ int play_command(const Options *o) {
     if (!w) return end_fail("the game does not load");
     if (!walk_graphics(w, false)) { walk_close(w); return end_fail("the game does not start"); }
     gpu_seal();
+    if (o->times && !(w->times = arena_push(&w->arena, TICKS_MAX * sizeof *w->times, 16))) mistake("not enough memory for --times");
+    const PlatWork before = plat_work();
     if (!all) {
         bool ok = play_one(w, NULL, line, sizeof line);
+        say_times(w, before, false);
         walk_close(w);
         return ok ? end_ok("%s", line) : end_fail("%s", line);
     }
@@ -125,6 +142,7 @@ int play_command(const Options *o) {
         say("%s %s", ok ? "passed" : "FAILED", line);
         failed += !ok;
     }
+    say_times(w, before, true);
     walk_close(w);
     if (!count) return end_fail("nothing was played: every file in tests/ only has something for others");
     if (failed) return end_fail("%u of %u test%s did not pass", failed, count, count == 1 ? "" : "s");

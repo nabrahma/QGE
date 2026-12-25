@@ -381,7 +381,8 @@ def fault_2(qge):
     """Saving and loading is tried with everything that was played, also with a recording."""
     late = SMALL.replace("local game = {}", "local game = {}\nlocal lost = 0").replace("  if input.pressed", "  lost = lost + 1\n  if state.ticks > 4000 then state.seen = lost end\n  if input.pressed")
     small_game(qge, "late", main_lua=late, tests_long_play="4100 end\n")
-    text = qge("play late", 1)
+    expect(", drawing, saving and loading tried with the first 3600, --all tries every one, " in qge("play late"), "play does not say what it left out")
+    text = qge("play late --all", 1)
     expect("ERROR the game is not the same after saving and loading: script state differs at tick 4001 " in text, text)
     clicked = SMALL.replace("local game = {}", "local game = {}\nlocal lost = 0").replace("state.clicks = state.clicks + 1", "state.clicks = state.clicks + 1 lost = lost + 1 state.seen = lost")
     folder = small_game(qge, "clicked", main_lua=clicked, tests_click_play="20 click 5 5\n40 click 5 5\n60 end\n")
