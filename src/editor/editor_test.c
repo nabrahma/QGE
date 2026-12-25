@@ -116,6 +116,73 @@ TEST(editor_e01_makes_a_project) {
     end();
 }
 
+// ---- the finished game as one file. What `qge export` does is tested by ./check export; here is who asks for it ----
+TEST(editor_exports) {
+    if (!begin("export") || !make_project("ember")) return;
+    Editor *e = r->e;
+    Export *x = &e->export;
+    write_file("project.qge", "\xEF\xBB\xBF# mine\r\nname = ember\r\nimages = square\r\nmaker =   Me \r\n");
+    char images[ED_PATH];
+    ed_full_path(e, "assets/images", images);
+    CHECK(plat_make_folder(images));
+    write_file("assets/images/flame.png", "no picture, but nobody looks at that here");
+    robot_click_at(r, 40, 22, 1);                          // the name of the project: its menu
+    robot_press(r, "Export...", 1);
+    CHECK(e->ask == ASK_EXPORT && x->step == EXPORT_ASKS && strcmp(x->about.title, "ember") == 0 && strcmp(x->about.maker, "Me") == 0 && strcmp(x->about.version, "1.0") == 0);
+    robot_key(r, UK_ESCAPE, 0);
+    CHECK_EQ(e->ask, ASK_NOTHING);
+    CHECK(strstr(file_text("project.qge"), "title") == NULL);
+
+    ed_do(e, DO_EXPORT);
+    robot_frames(r, 2);
+    robot_type(r, " Ember / Hall ");                       // the title is chosen, so this takes its place
+    robot_press(r, "icon", 1);
+    robot_press(r, "assets/images/flame.png", 1);
+    robot_press(r, "Export", 1);
+    CHECK(e->ask_error[0] && x->step == EXPORT_ASKS);      // no program: most tests have none
+    ed_copy(e->program, sizeof e->program, "/there/is/no such program");
+    robot_press(r, "Export", 1);
+    CHECK(strcmp(file_text("project.qge"), "\xEF\xBB\xBF# mine\r\nname = ember\r\nimages = square\r\nmaker =   Me \r\ntitle = Ember / Hall\r\nicon = assets/images/flame.png\r\n") == 0);
+    CHECK(strstr(x->file, "/export/Ember Hall") != NULL);
+    robot_wait(r, 0.2f);
+    CHECK(x->step == EXPORT_FAILED && x->why_count == 1 && strstr(x->why[0], "cannot be started") && e->ask == ASK_EXPORT);
+    robot_press(r, "Once more", 1);
+    CHECK(x->step == EXPORT_ASKS && x->icon == 1 && strcmp(x->about.title, "Ember / Hall") == 0);
+    robot_key(r, UK_ESCAPE, 0);
+
+    x->unseen = true;                                      // what the program says, without the program
+    ed_copy(x->output, sizeof x->output, "the game has no mistakes: OK 1 file\nexporting Ember\nERROR main.lua:3: one\nERROR two\nERROR three\nERROR four\nFAIL nothing was exported\n");
+    ed_export_heard(e, 1);
+    CHECK(x->step == EXPORT_FAILED && x->why_count == 4 && strcmp(x->why[2], "three") == 0 && e->status_kind == SAY_BAD);
+    ed_do(e, DO_EXPORT);                                   // it was closed meanwhile: how it went comes first
+    robot_frames(r, 2);
+    CHECK(x->step == EXPORT_FAILED);
+    robot_press(r, "Close", 1);
+    CHECK_EQ(e->ask, ASK_NOTHING);
+    ed_do(e, DO_EXPORT);
+    robot_frames(r, 2);
+    CHECK(x->step == EXPORT_ASKS);
+    robot_key(r, UK_ESCAPE, 0);
+    ed_copy(x->output, sizeof x->output, "OK\n");
+    ed_copy(x->file, sizeof x->file, "/there/is/no such game");
+    ed_export_heard(e, 0);
+    x->unseen = true;
+    ed_do(e, DO_EXPORT);
+    robot_frames(r, 2);
+    CHECK(x->step == EXPORT_DONE && e->status_kind == SAY_GOOD);
+    robot_press(r, "Play it", 1);
+    CHECK(e->ask == ASK_EXPORT && e->ask_error[0]);        // the file is not there: it says so and stays
+    robot_press(r, "Close", 1);
+    CHECK_EQ(e->ask, ASK_NOTHING);
+
+    CHECK(ed_new_project(e, projects, "other", 1));        // another project begins with its own words
+    ed_do(e, DO_EXPORT);
+    robot_frames(r, 2);
+    CHECK(strcmp(x->about.title, "other") == 0 && strstr(x->to, "other/export") && x->icon == 0);
+    e->program[0] = 0;
+    end();
+}
+
 // ---- E02 ----
 TEST(editor_e02_files) {
     if (!begin("e02") || !make_project("files")) return;

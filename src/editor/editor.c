@@ -68,6 +68,7 @@ static const struct { const char *name, *keys, *icon; uint16_t key; uint8_t mods
     [DO_DELETE] = {"Delete the file", "", ICON_TRASH_2, 0, 0, true},
     [DO_HISTORY] = {"Earlier versions of the file", "", ICON_HISTORY, 0, 0, true},
     [DO_SHOW_FILE] = {"Show the project's folder", "", ICON_EXTERNAL_LINK, 0, 0, true},
+    [DO_EXPORT] = {"Export...", "", ICON_PACKAGE, 0, 0, true},
     [DO_BOTTOM] = {"Show or hide messages", "Ctrl+J", ICON_TERMINAL, 'j', UI_CTRL, true},
     [DO_NEW_PROJECT] = {"New project", "Ctrl+Shift+N", ICON_PLUS, 'n', UI_CTRL | UI_SHIFT, false},
     [DO_OPEN_PROJECT] = {"Open a project", "Ctrl+O", ICON_FOLDER_OPEN, 'o', UI_CTRL, false},
@@ -143,6 +144,7 @@ void ed_do(Editor *e, Command command) {
     case DO_DELETE: if (*file_in_hand(e)) ed_ask_delete(e, file_in_hand(e)); break;
     case DO_HISTORY: if (*file_in_hand(e)) ed_ask_history(e, file_in_hand(e)); break;
     case DO_SHOW_FILE: plat_show_in_folder(e->folder); break;
+    case DO_EXPORT: ed_ask_export(e); break;
     case DO_BOTTOM: e->bottom_open = !e->bottom_open; break;
     case DO_NEW_PROJECT: ed_ask_new_project(e); break;
     case DO_OPEN_PROJECT: e->folder_for = FOLDER_OPEN; plat_ask_folder(); break;
@@ -272,8 +274,8 @@ static void project_menu(Editor *e) {
     uint32_t others = 0;
     for (uint32_t i = 1; i < e->recent_count; i++) others += e->recent_there[i];
     if (others > 5) others = 5;
-    if (!ui_popup("project menu", 260, 10 + 7 * UI_ROW + 2 * 9 + (others ? (float)others * UI_ROW + 9 : 0), &menu)) return;
-    static const Command FIRST[] = {DO_NEW_PROJECT, DO_OPEN_PROJECT, DO_PROJECTS}, LAST[] = {DO_COMMANDS, DO_SHOW_FILE, DO_KEYS};
+    if (!ui_popup("project menu", 260, 10 + 8 * UI_ROW + 2 * 9 + (others ? (float)others * UI_ROW + 9 : 0), &menu)) return;
+    static const Command FIRST[] = {DO_NEW_PROJECT, DO_OPEN_PROJECT, DO_PROJECTS}, LAST[] = {DO_EXPORT, DO_SHOW_FILE, DO_COMMANDS, DO_KEYS};
     for (int i = 0; i < 3; i++)
         if (ui_item(&menu, COMMANDS[FIRST[i]].icon, COMMANDS[FIRST[i]].name, COMMANDS[FIRST[i]].keys, true)) ed_do(e, FIRST[i]);
     ui_item_line(&menu);
@@ -289,7 +291,7 @@ static void project_menu(Editor *e) {
         shown++;
     }
     if (others) ui_item_line(&menu);
-    for (int i = 0; i < 3; i++)
+    for (size_t i = 0; i < sizeof LAST / sizeof *LAST; i++)
         if (ui_item(&menu, COMMANDS[LAST[i]].icon, COMMANDS[LAST[i]].name, COMMANDS[LAST[i]].keys, true)) ed_do(e, LAST[i]);
     if (ui_item(&menu, COMMANDS[DO_QUIT].icon, "Quit", "Ctrl+Q", true)) ed_do(e, DO_QUIT);
     ui_popup_end();
@@ -770,6 +772,7 @@ static void dialogs(Editor *e) {
     case ASK_UNSAVED: unsaved_dialog(e); break;
     case ASK_KEYS: keys_dialog(e); break;
     case ASK_HISTORY: ed_history_dialog(e); break;
+    case ASK_EXPORT: ed_export_dialog(e); break;
     case ASK_DELETE: delete_dialog(e); break;
     case ASK_CREATE:
         if (e->ask_path[0]) ed_text(text, sizeof text, "In the folder %s", e->ask_path);
@@ -880,6 +883,7 @@ static void outside(Editor *e, const EditorInput *in) {    // what comes from th
     if (e->folder_for && plat_folder_answer(folder, sizeof folder)) {
         if (e->folder_for == FOLDER_OPEN) ed_leave(e, THEN_OPEN, folder);
         else if (e->folder_for == FOLDER_MOVED) ed_project_moved(e, folder);
+        else if (e->folder_for == FOLDER_EXPORT) ed_copy(e->export.to, sizeof e->export.to, folder);
         else ed_copy(e->ask_path, sizeof e->ask_path, folder);
         e->folder_for = FOLDER_NOBODY;
         e->awake = 3;
@@ -899,6 +903,7 @@ bool editor_frame(Editor *e, const EditorInput *in) {
     shortcuts(e);
     ed_files_frame(e);
     ed_assets_frame(e);
+    ed_export_frame(e);
     ed_code_frame(e);
     e->small.shown_count = 0;
     layout(e);
@@ -934,6 +939,7 @@ float editor_rest(const Editor *e) {
     if (e->status_for > 0) rest = fminf(rest, e->status_for < 0.6f ? 0 : e->status_for - 0.5f);
     if (e->room.clips_in > 0) rest = fminf(rest, e->room.clips_in);
     rest = fminf(rest, ed_assets_rest(e));
+    if (ed_export_runs(e)) rest = fminf(rest, 0.05f);
     if (e->folder_for) rest = fminf(rest, 0.1f);           // the answer comes from another thread, without an event
     for (int i = 0; i < e->tab_count; i++) {
         if (e->tabs[i].check_in > 0) rest = fminf(rest, e->tabs[i].check_in);

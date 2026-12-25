@@ -28,6 +28,7 @@ From `qge.play("hit", { x = me.x, z = me.z })` to the speakers. Contracts: the a
 - **Pitch** is a 32.32 fixed point step and a straight line between two samples. At pitch 1 the samples are copied exactly.
 - **Loops of one length stay in step.** The new piece begins at the moment where the old one is, so a calm and a fight version can take turns. Others begin at 0. No fade is shorter than 10 ms, so nothing clicks.
 - **A third piece** that is asked for while two are fading waits for the first one to be gone. Turning round in the middle of a fade goes back from where the volume is. The piece that ends keeps its own fade, whatever is asked of the new one. Only silence or a third piece can make it end sooner, and nothing makes it end later.
+- **The player's two levels**, `audio_levels`, are taken before the limiter, sounds and music each for itself. A change takes a tenth of a second, so a slider does not crackle. At full they change no bit.
 - **The limiter.** Many loud sounds add up to more than speakers can play. What stays below 0.8 of full goes through bit for bit. A higher peak is bent so that it never reaches 1.0, and everything together, both ears alike, is softer from then on; it lets go by 13 decibels in a second. Sixteen full sounds stay a clean sine within 0.3 %.
 - **A project's file goes before the engine's** of the same name (`paper`, `ring`, `stamp`).
 - `sounds_open`, `sounds_update` and `sounds_hear` know no App: the editor's Play uses the same ones.

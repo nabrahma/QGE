@@ -1,6 +1,6 @@
-# M22 ship: one file (the first part)
+# M22 ship: one file, and finished games
 
-`build/qge` is the whole of QGE. Copied alone into an empty folder it finds its fonts, shaders, sounds, templates and help. Export of games is order 012.
+`build/qge` is the whole of QGE. Copied alone into an empty folder it finds its fonts, shaders, sounds, templates and help. `qge export` makes a finished game out of it in the same way: that is the second half of this page.
 
 ## The pack
 
@@ -45,7 +45,7 @@ matches with everything before, then Huffman codes of at most 12 bits. The reade
   `SDL-<commit>-win32-static`, and without `-static` for the sanitizer build, which insists on the DLL.
 - The manifest (`tools/cook/qge.manifest`) makes UTF-8 the code page of the program. Without it, a project in a folder called `日本` could not be opened from the command line.
 - Two builds of the same code are equal byte for byte. `/Brepro` keeps the time out of the file. `./check portable` tests it.
-- Data behind a program is what Godot does too. A signature would have to be made with the pack in place, and it would then stand behind the trailer: order 012 has to look at that.
+- Data behind a program is what Godot does too. A signature is made with the pack in place and then stands behind the trailer. `pack_open` finds the pack before it: see "Trust" below.
 - The clang variants and the sanitizer build of `./check` take `build/cook` instead of building it again (`QGE_COOK`), and have no program of their own. It would be the
   same one, and `selftest` on Linux makes all of them three times within a limit. gcc builds everything itself.
 - **A file that goes away changes no time**, so a build does not notice it. That is what `pack.list` and `assets.list` are for. A `.spv` whose shader is gone stays in `build/shaders`,
@@ -58,3 +58,62 @@ Lists the libraries that the program asks the system for, copies it alone into a
 its own templates too, compares state and picture with the build folder, compares all templates and the help inside with the project (and shows that a program without one of
 them fails), replaces the program while it runs, and builds it again to the same bytes.
 `qge run <folder> --ticks <n>` is what it uses to play without a window: one line with the hash of the state and of the last picture.
+
+# A finished game
+
+`qge export <project> [--to <file>]`, or "Export..." in the menu of the editor. Order: [`../work/012-export.md`](../work/012-export.md).
+
+| File | What it does |
+|---|---|
+| `src/agent/export.c` | the command: `check` first, then `qge cook export` in a process of its own |
+| `tools/cook/export.cpp` | chooses the files, makes the pack, writes the new program next to its target and renames it |
+| `tools/cook/program.cpp` | icon, name and version in the resources of a Windows program, without any other tool |
+| `src/ship/ship.c` | the program of the player: window, saves, log, second start, mistakes |
+| `src/ship/pause.c`, `settings.c` | the pages over the game; what the player likes, in a file |
+| `src/desk/splash.c` | the small window while the graphics card wakes up. Also of the editor and `qge run` |
+| `src/editor/ed_export.c` | the dialog. It runs `qge export` and reads what it prints |
+
+**It is the program that exports it**: the same code with another pack. A pack with `game/main.lua` in it makes it a finished game, and then `main` knows no
+commands but `--version`. In a finished game what is in the pack is never read from the disk beside it, so a folder `game/` next to it changes nothing. The whole
+pack is hashed at the start (10 ms), so a file that was cut or changed says so in one sentence.
+
+**In it:** the scripts as text, `scenes/`, `documents/`, `clips.txt`, `project.qge`, everything cooked, the engine's shaders, fonts and three sounds. Lua as bytecode would
+be no quicker (a large game has 100 kB of it) and is unsafe to load. The code font is in it because papers use it as their typewriter.
+**Not in it:** `tests/`, `.qge/`, `AGENTS.md`, sources of models and pictures, names with a dot in front, templates, the help. `.qge/export.txt` lists what is.
+
+| 2026-12-25, Linux | Size | |
+|---|---|---|
+| `game/`, the templates | 11.4 MB | 8.1 MB program, 3.0 MB fonts |
+| Ember Hall | 19.3 MB | 6 MB of it two loops of music |
+| Start of `game/` with `--version` | | 0.02 s, with the look through the whole pack |
+
+## What the player has
+
+- `%APPDATA%\<maker>\<title>`, on Linux `~/.local/share/<maker>/<title>`: `save.qgs`, `settings.txt`, `log.txt`. `running` is locked by the game that runs, `front` is what a second start
+  writes to bring the first one to the front.
+- **The game saves itself**: once in a minute, when it is paused, and when it is left. It opens where it was, on the pause page. "Start over" is on that page. No game can say no to it yet.
+- **Settings are no part of the game.** `session_for_player`, `session_set_shake`, `audio_levels` and `plat_bind` stand between the state and what is seen, heard and pressed. A recording has what a key means, never the key.
+- **Pause** stops the clock, not the session. `game.own_pause = true` keeps Esc and Start for the game, and then it has to offer everything itself, leaving too.
+- **A tick that fails** is undone and tried again with the next input. After 120 in a row the page "Something went wrong" comes. The log has the Lua, the page has none.
+- **Keys**: a control has two keys or mouse buttons and one button of the gamepad. A key that somebody else has asks first: swap, both, or no. A control is never left without any. Esc and Start stay.
+  A game that draws its own hints ("E: open") shows the usual keys, also when they were changed: `api/qge.lua` has no way to ask yet.
+
+## Trust
+
+Windows shows "Windows protected your PC" for a program without a signature that many people have not started yet. The friend presses **More info**, then **Run anyway**. A browser may say that the file is not often downloaded.
+Both stop when the file is signed, and that costs money: a certificate for code from a public authority, or Microsoft's signing service, both of which check who you are.
+It is signed last, `signtool sign /fd SHA256 /tr <time server> /td SHA256 "Ember Hall.exe"`. `platform_pack_stands_before_a_signature` and `./check export` show that the pack is still found behind one.
+Steam needs no signature: it starts the game itself.
+
+**Licences.** The game carries SDL, Lua, stb, kb, miniaudio, cgltf and the fonts Noto Sans and JetBrains Mono. Some of them (Lua, the fonts) want their notice to come with every copy. Nothing shows them yet: to be decided before a game is sold.
+
+## A Linux file made on Windows
+
+Not possible today: the program that exports is the program that is exported. It would need the other system's `build/bare/qge` as one more file of the pack (8 MB), and `cook export` would take that one instead of itself.
+Nothing else in it is of one system: pack and resources are written byte by byte.
+
+## `./check export`
+
+Exports the templates, `game/` and `tests/room`, copies each alone into a folder with a space and an umlaut, and compares state and picture after 600 ticks with the project. A finished game knows one hidden word for that: `--try play|state|run`, with the options of `qge play` and the rest.
+On Linux each also opens its window (nobody sees it), is started twice, is told to end, and comes back. Then: twice the same bytes, no path of this computer and no user in the file, seven kinds of damage, resources read back (on Windows with Windows' own functions).
+Pictures for people: `build/ship_shots <game> <folder>`.

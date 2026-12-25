@@ -147,7 +147,7 @@ void ed_assets_frame(Editor *e) {
     // A file that is being written changes from one look to the next: wait until it stands still. The first time nobody waits.
     const bool still = a->sum == a->last || !a->cooked;
     a->last = a->sum;
-    if (still && a->sum != a->cooked) cook(e);
+    if (still && a->sum != a->cooked && e->export.step != EXPORT_RUNS) cook(e);          // the export asks for the end of its program itself
 }
 
 float ed_assets_rest(const Editor *e) {

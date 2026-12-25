@@ -1,6 +1,6 @@
 # 012: A finished game is one file
 
-**Owner:** pipeline-programmer. **Module:** M22 `ship`. **State:** ordered. **Needs:** 004, 005, 009 and 014 merged. The button in the editor waits for 007.
+**Owner:** pipeline-programmer. **Module:** M22 `ship`. **State:** done on `duet`. **Needs:** 004, 005, 009 and 014 merged. The button in the editor waits for 007.
 
 ## Goal
 The director presses "Export", gets `Ember Hall.exe`, sends it to a friend, and the friend plays it: no QGE, no installer, no folder next to it, its own name and picture in the taskbar, sound that can be turned down.
@@ -50,4 +50,23 @@ Installers, stores, updates, macOS, consoles, languages, encryption of the pack,
 
 ## Report
 
-**Done on the branch `duet`, 2026-12-25:** the window of `qge run` has the name of the game (`app_name`, `name` in `project.qge`, else the folder). All the rest is open.
+**Done on the branch `duet`, 2026-12-25**, by another hand than the owner's, because the PC was off. How it works: [`../modules/ship.md`](../modules/ship.md).
+
+- **`qge export`**: checks, packs, writes next to the target, renames. Ember Hall is 19.3 MB and takes 2.5 s, `game/` 11.4 MB. Twice the same bytes.
+- **The file's own name**: icon in nine sizes, name, maker, version, written byte by byte. The program becomes one without a console. A project without an icon gets QGE's, a new `assets/images/qge.png` (drawn by `tools/cook/make_logo.py`).
+- **The player's side** (`src/ship`): splash, title, full screen, Alt+Enter and F11, a folder of its own, a second start that brings up the first, pause with volumes, shake, window and controls, a page after a mistake.
+- **The editor**: "Export..." in the menu of the project and in the list of commands. What it asks for goes into `project.qge`. It can be closed while it works.
+- **`./check export`** belongs to `full`, `ready` and the Windows checks on GitHub.
+
+**Decided on the way, to be looked at by the director:**
+1. The game saves itself, once a minute, at every pause and when it is left, and opens on the pause page where it was. The order speaks of "the last save" and nobody else makes one. "Start over" begins anew.
+2. The code font stays in, because papers use it as a typewriter. Lua stays text.
+3. The engine's pause also comes in Ember Hall, which has none of its own. Our samples say nothing about `own_pause`.
+4. In a room a mouse button that no control has does nothing.
+5. The button in the editor did not wait for 007. It is a file of its own and a few lines in `editor.c`.
+
+**Open:**
+- Nobody has seen it on a real Windows screen: the icon in Explorer, the splash within 200 ms, the sound sliders by ear, a real gamepad.
+- Hints that a game draws itself ("E") do not follow keys that were changed. It needs a question in `api/qge.lua`.
+- Notices of licences: see the end of "Trust" in `ship.md`.
+- Tests: `ship_*` (7), `editor_exports`, `platform_keys_can_be_given_away`, `platform_splash_and_full_screen`, `platform_mix_has_two_levels`, `platform_pack_stands_before_a_signature`, `platform_a_game_reads_its_own_files`, `session_room_goes_on_for_a_player`, `app_*`; fuzzers `ship_settings_fuzz` and a seed for `platform_pack_fuzz`.

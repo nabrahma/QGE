@@ -7,6 +7,11 @@
 #include "cooked.h"
 #include "editor/robot.h"
 
+#ifdef _WIN32
+#define PROGRAM_END ".exe"
+#else
+#define PROGRAM_END ""
+#endif
 typedef struct { int w, h; float scale; const char *name; } Size;
 static const Size SIZES[] = {{1280, 720, 1, "1280x720"}, {1920, 1080, 1, "1920x1080"}, {2560, 1440, 1.5f, "2560x1440"}, {1280, 720, 1.5f, "1280x720-at-150"}};       // the last one is about the smallest window
 enum { SIZE_COUNT = sizeof SIZES / sizeof *SIZES };
@@ -350,6 +355,24 @@ static void draw_all(const Size *s, const char *settings, const char *projects) 
     robot_key(r, UK_F12, 0);
     robot_frames(r, 2);
     shot(r, s, "18-keys");
+    robot_key(r, UK_ESCAPE, 0);
+    ed_do(e, DO_EXPORT);
+    robot_frames(r, 3);
+    shot(r, s, "22-export");
+    if (ed_join(e->program, sizeof e->program, plat_exe_folder(), "qge", PROGRAM_END) && plat_file_size(e->program) > 0) {              // really, when QGE is built, too
+        press(r, "Export");
+        for (int i = 0; i < 3000 && !strstr(e->export.output, "has no mistakes"); i++) robot_frame(r), plat_sleep_ns(2000000);
+        shot(r, s, "23-exporting");
+        for (int i = 0; i < 30000 && ed_export_runs(e); i++) robot_frame(r), plat_sleep_ns(2000000);
+        if (e->export.step != EXPORT_DONE) printf("editor_shots: the game was not exported: %s\n", e->export.why[0]), exit(1);
+        robot_frames(r, 2);
+        shot(r, s, "24-exported");
+    }
+    e->program[0] = 0;
+    ed_copy(e->export.output, sizeof e->export.output, "ERROR main.lua:12: attempt to index a nil value (field 'count')\nERROR assets/images/title.png: only 8-bit png files are read, and this one has 16 bits. Save it again with 8 bits per channel\n");
+    ed_export_heard(e, 1);
+    robot_frames(r, 2);
+    shot(r, s, "25-not-exported");
     robot_key(r, UK_ESCAPE, 0);
     static const char *const OTHERS[] = {"Night train", "paper-hero", "Lamp test"};
     for (int i = 0; i < 3; i++) {

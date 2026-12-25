@@ -547,6 +547,25 @@ bool plat_folder_answer(char *dst, size_t cap) {
 }
 
 // ---- other programs ----
+bool plat_open_program(const char *path) {
+    char folder[1024];
+    const char *slash = strrchr(path, '/');
+    const size_t n = slash ? (size_t)(slash - path) + 1 : 0;
+    if (n >= sizeof folder) return plat_fail(path, "the path is too long");
+    memcpy(folder, path, n);
+    folder[n] = 0;
+    const char *const args[] = {path, NULL};
+    SDL_PropertiesID p = SDL_CreateProperties();
+    SDL_SetPointerProperty(p, SDL_PROP_PROCESS_CREATE_ARGS_POINTER, (void *)(uintptr_t)args);
+    if (n) SDL_SetStringProperty(p, SDL_PROP_PROCESS_CREATE_WORKING_DIRECTORY_STRING, folder);
+    SDL_SetBooleanProperty(p, SDL_PROP_PROCESS_CREATE_BACKGROUND_BOOLEAN, true);
+    SDL_Process *process = SDL_CreateProcessWithProperties(p);
+    SDL_DestroyProperties(p);
+    if (!process) return plat_fail(path, SDL_GetError());
+    SDL_DestroyProcess(process);
+    return true;
+}
+
 bool plat_run(const char *const *args) {
     if (D.process) return plat_fail(args[0], "another program is still running");
     SDL_PropertiesID p = SDL_CreateProperties();
@@ -578,14 +597,15 @@ RunState plat_run_poll(int *exit_code, char *output, size_t cap) {
     if (!D.process) return RUN_NONE;
     int code = 0;
     read_output();
-    if (!SDL_WaitProcess(D.process, false, &code)) return RUN_BUSY;
-    read_output();
-    if (exit_code) *exit_code = code;
+    const bool over = SDL_WaitProcess(D.process, false, &code);
+    if (over) read_output();
     if (output && cap) {                              // the end of the output says what went wrong
         size_t n = D.output_bytes < cap ? D.output_bytes : cap - 1;
         if (n) memcpy(output, D.output + D.output_bytes - n, n);
         output[n] = 0;
     }
+    if (!over) return RUN_BUSY;
+    if (exit_code) *exit_code = code;
     SDL_DestroyProcess(D.process);
     D.process = NULL;
     return RUN_DONE;

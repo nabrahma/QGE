@@ -45,6 +45,7 @@ int export_command(const Options *o) {
     plat_make_folder(path_join(full.text, "/.qge", "").text);
     say("exporting %s %s%s%s", about.title, about.version, about.maker[0] ? " by " : "", about.maker);
     const char *const words[] = {plat_exe_path(), "cook", "export", plat_exe_path(), full.text, target.text, about.title, about.maker, about.version, about.icon, list.text, NULL};
+    fflush(stdout);                                          // the editor shows how far it is
     if (!plat_run(words)) { mistake("the game cannot be put together: %s", plat_error()); return end_fail("nothing was exported"); }
     while (plat_run_poll(&code, output, sizeof output) == RUN_BUSY) plat_sleep_ns(2000000);
     for (char *at = output, *end; *at; at = end) {

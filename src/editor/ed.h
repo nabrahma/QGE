@@ -2,6 +2,7 @@
 #ifndef QGE_ED_H
 #define QGE_ED_H
 #include "assets/assets.h"
+#include "desk/app.h"
 #include "desk/desk.h"
 #include "draw2d/draw2d.h"
 #include "editor/editor.h"
@@ -149,6 +150,23 @@ typedef struct {
     SoundBank  *sounds;                                    // NULL: nobody listens
 } Assets;
 
+// ---- the finished game as one file, see ed_export.c ----
+enum { EXPORT_ICONS = 64, EXPORT_WHY = 3 };
+typedef enum { EXPORT_ASKS, EXPORT_WAITS, EXPORT_RUNS, EXPORT_DONE, EXPORT_FAILED } ExportStep;                 // WAITS: for the cook tool, as only one program runs at a time
+typedef struct {
+    ExportStep  step;
+    bool        unseen;                                    // nobody has closed the dialog since it is ready
+    GameAbout   was, about;                                // what project.qge says, and what stands in the dialog
+    char        folder[ED_PATH], to[ED_PATH], file[ED_PATH];                     // the project it is about; where the game goes, and with its name
+    char        icons[EXPORT_ICONS][PATH_IN];              // the .png files of the project; the first one is QGE's own
+    uint32_t    icon_count, icon;
+    float       ran_for;                                   // seconds
+    char        output[COOK_OUTPUT], text[64 * 1024];      // what it printed so far; project.qge while it is changed
+    char        why[EXPORT_WHY][MESSAGE_BYTES];            // the first mistakes
+    uint32_t    why_count;                                 // of all of them
+    int64_t     bytes;
+} Export;
+
 // ---- small pictures for lists, see ed_small.c ----
 enum { SMALL_PLACES = 256, SMALL_SHOWN = 32 };
 typedef enum { SMALL_WAITS, SMALL_DRAWN, SMALL_NOTHING } SmallState;
@@ -246,7 +264,7 @@ typedef struct { uint32_t path, value; float changed; } Seen;                   
 typedef enum {
     DO_FILES, DO_COMMANDS, DO_GO_TO_LINE, DO_SAVE, DO_SAVE_ALL, DO_CLOSE_TAB, DO_NEXT_TAB, DO_LAST_TAB, DO_FIND, DO_REPLACE, DO_COMMENT, DO_LARGER, DO_SMALLER,
     DO_USUAL_SIZE, DO_PLAY, DO_PAUSE, DO_STEP, DO_STOP, DO_RESTART, DO_SLOWER, DO_FASTER, DO_BIG_PICTURE, DO_SCENE, DO_PAPER, DO_CODE, DO_GAME,
-    DO_NEW_SCRIPT, DO_NEW_SCENE, DO_NEW_FOLDER, DO_RENAME, DO_DELETE, DO_HISTORY, DO_SHOW_FILE, DO_BOTTOM, DO_NEW_PROJECT, DO_OPEN_PROJECT, DO_PROJECTS, DO_KEYS,
+    DO_NEW_SCRIPT, DO_NEW_SCENE, DO_NEW_FOLDER, DO_RENAME, DO_DELETE, DO_HISTORY, DO_SHOW_FILE, DO_EXPORT, DO_BOTTOM, DO_NEW_PROJECT, DO_OPEN_PROJECT, DO_PROJECTS, DO_KEYS,
     DO_QUIT, COMMAND_COUNT
 } Command;
 
@@ -328,6 +346,7 @@ struct Editor {
     Play        play;
     Room        room;
     Assets      assets;
+    Export      export;
     char        program[ED_PATH];                          // for `qge cook`; "" = nothing is cooked, as in most tests
     enum { HEARS_NOTHING, HEARS_INSIDE, HEARS_SPEAKERS } hears;                       // inside: mixed, but no device is opened
     Small       small;
@@ -347,11 +366,11 @@ struct Editor {
     bool        state_crowd;                               // so many things with values that all of them begin closed
 
     // dialogs
-    enum { ASK_NOTHING, ASK_NEW, ASK_UNSAVED, ASK_RENAME, ASK_CREATE, ASK_DELETE, ASK_HISTORY, ASK_KEYS } ask;
+    enum { ASK_NOTHING, ASK_NEW, ASK_UNSAVED, ASK_RENAME, ASK_CREATE, ASK_DELETE, ASK_HISTORY, ASK_KEYS, ASK_EXPORT } ask;
     char        ask_name[PATH_IN], ask_path[ED_PATH], ask_error[MESSAGE_BYTES];
     uint32_t    ask_kind;                                  // template, or what to create
     bool        ask_focus;                                 // the dialog has just opened: its field gets the keyboard
-    enum { FOLDER_NOBODY, FOLDER_OPEN, FOLDER_NEW, FOLDER_MOVED } folder_for;
+    enum { FOLDER_NOBODY, FOLDER_OPEN, FOLDER_NEW, FOLDER_MOVED, FOLDER_EXPORT } folder_for;
     enum { THEN_NOTHING, THEN_QUIT, THEN_OPEN, THEN_LIST, THEN_CLOSE_TAB } then;    // after the question about unsaved work
     char        then_path[ED_PATH];
     bool        palette, palette_new;
@@ -380,6 +399,13 @@ void  ed_leave(Editor *e, int then, const char *path);     // asks first when so
 void  ed_start_screen(Editor *e, Rect r);
 void  ed_ask_new_project(Editor *e);
 void  ed_new_dialog(Editor *e);
+
+// ---- ed_export.c ----
+void  ed_ask_export(Editor *e);
+void  ed_export_frame(Editor *e);
+bool  ed_export_runs(const Editor *e);
+void  ed_export_heard(Editor *e, int code);                // it has ended, and e->export.output is all it said
+void  ed_export_dialog(Editor *e);
 
 // ---- ed_files.c ----
 bool  ed_join(char *dst, size_t cap, const char *a, const char *b, const char *c);

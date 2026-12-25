@@ -52,6 +52,7 @@ The program one works in: projects, code, the running game and its past. `qge ed
 - **F5** plays the scene that is open, as it stands there, saved or not. When it runs already, F5 only goes to the game; when the room is another one than at the start, it starts anew. Ctrl+F5 begins again where the game began. On the other screens F5 is as before, with `game.scene`. A change in the Scene screen never touches the running game.
 - **`assets/`.** Every 1.5 s somebody asks for the file times, three folders and 32 files at once, never waiting. Two equal looks after a change start `qge cook`, one at a time. When another program cooks, it is tried again after 10 s.
 - **Rest.** Clips that play, a camera on its way and small pictures that are still missing keep the window awake. A still room asks for no new picture.
+- **One program at a time.** The cook tool and the export share `plat_run`. Whoever wants it waits until the other has ended, and only the one that started it asks `plat_run_poll` for its end.
 
 ## Traps
 

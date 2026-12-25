@@ -145,10 +145,12 @@ void        plat_unlock(void *lock);                       // NULL is fine. The 
 int64_t     plat_list_folder(const char *folder, char *dst, size_t cap);              // as plat_list_files, everything in it; folders end with '/'
 void        plat_ask_folder(void);                         // the system's dialog. It does not block
 bool        plat_folder_answer(char *dst, size_t cap);     // true once, when a folder was chosen
-// Another program, without a window. One at a time.
+// Another program: it goes on by itself, in the folder where it lies.
+bool        plat_open_program(const char *path);
+// Another one, without a window, whose end somebody waits for. One at a time.
 bool        plat_run(const char *const *args);             // args[0] is the program, NULL ends the list; false while one runs
 typedef enum { RUN_NONE, RUN_BUSY, RUN_DONE } RunState;
-RunState    plat_run_poll(int *exit_code, char *output, size_t cap);                  // RUN_DONE once; output: all it printed, cut to fit
+RunState    plat_run_poll(int *exit_code, char *output, size_t cap);                  // RUN_DONE once; output: all it printed until now, cut to fit
 
 // While the game runs: one thread, one queue, the main thread only polls.
 enum { FILE_REQUESTS = 64 };

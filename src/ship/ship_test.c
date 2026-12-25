@@ -1,11 +1,11 @@
 // A player who never saw a line of the game: pauses, turns the music down, gives a key away, quits, comes back, and meets mistakes.
 #include "base/test.h"
 #include "ship/robot.h"
-#include "desk/session.h"
+#include "desk/desk.h"
 #include <stdio.h>
 #include <stdlib.h>
 
-#define FOLDER QGE_BUILD "/ship_test/"
+static char home[200];                                     // of one test, with a slash at its end: several of them run side by side
 enum { K_E = 8, K_K = 14, K_ESCAPE = 41, K_SPACE = 44, K_UP = 82 };        // where these keys are
 
 static const char DESK[] = "local g = { docs = {} } function g.new_state() return { n = 0, clicks = 0 } end function g.on_start(state) end "
@@ -17,36 +17,44 @@ static const char SCENE[] = "qge scene 1\n[scene]\n[thing]\nname = Zoe\nkind = h
 
 static void put(const char *name, const char *text) {
     char path[300];
-    snprintf(path, sizeof path, FOLDER "%s", name);
+    snprintf(path, sizeof path, "%s%s", home, name);
     CHECK(plat_write_file(path, text, strlen(text)));
 }
 static void forget(void) {                                 // nobody played before
     static const char *const FILES[] = {"save.qgs", "save.qgs.damaged", "settings.txt", "log.txt", "front"};
     for (size_t i = 0; i < sizeof FILES / sizeof *FILES; i++) {
         char path[300];
-        snprintf(path, sizeof path, FOLDER "saves/%s", FILES[i]);
+        snprintf(path, sizeof path, "%ssaves/%s", home, FILES[i]);
         remove(path);
     }
 }
 static const char *file(const char *name) {
     static char text[64 * 1024];
     char path[300];
-    snprintf(path, sizeof path, FOLDER "saves/%s", name);
+    snprintf(path, sizeof path, "%ssaves/%s", home, name);
     const int64_t n = plat_read_file(path, text, sizeof text - 1);
     text[n > 0 ? n : 0] = 0;
     return n < 0 ? NULL : text;
 }
+static const char *in_home(const char *name) {             // two at a time
+    static char path[2][300];
+    static int turn;
+    turn = !turn;
+    snprintf(path[turn], sizeof path[0], "%s%s", home, name);
+    return path[turn];
+}
 static ShipRobot begin(const char *game) {
     char path[300];
-    snprintf(path, sizeof path, FOLDER "%s", game);
+    snprintf(path, sizeof path, "%s%s", home, game);
     CHECK(plat_init(PLAT_NULL, "test", 1280, 720, true));
-    Ship *s = ship_open(path, FOLDER "saves/", GPU_NULL, NULL);
+    Ship *s = ship_open(path, in_home("saves/"), GPU_NULL, NULL);
     if (!s) printf("  %s\n", ship_error());
     CHECK(s != NULL);
     return robot_start(s, 1280, 720);
 }
-static void make_games(void) {
-    CHECK(plat_make_folder(FOLDER "desk") && plat_make_folder(FOLDER "room/scenes") && plat_make_folder(FOLDER "saves") && plat_make_folder(FOLDER "wrong"));
+static void make_games(const char *test) {
+    snprintf(home, sizeof home, QGE_BUILD "/ship_test/%s/", test);
+    CHECK(plat_make_folder(in_home("desk")) && plat_make_folder(in_home("room/scenes")) && plat_make_folder(in_home("saves")) && plat_make_folder(in_home("wrong")));
     put("desk/main.lua", DESK);
     put("desk/project.qge", "title = The Desk\nversion = 2\n");
     put("room/main.lua", ROOM);
@@ -72,7 +80,7 @@ static int state_of(ShipRobot *r, const char *name) {      // a number in `state
 }
 
 TEST(ship_pauses_and_goes_on) {
-    make_games();
+    make_games("pauses");
     ShipRobot r = begin("desk");
     robot_frames(&r, 30);
     const uint64_t before = ship_hash(r.s);
@@ -106,7 +114,7 @@ TEST(ship_pauses_and_goes_on) {
 }
 
 TEST(ship_keeps_what_the_player_likes) {
-    make_games();
+    make_games("likes");
     ShipRobot r = begin("room");
     robot_frames(&r, 5);
     robot_key(&r, PKEY_ESCAPE, K_ESCAPE);
@@ -133,7 +141,7 @@ TEST(ship_keeps_what_the_player_likes) {
 }
 
 TEST(ship_gives_keys_away) {
-    make_games();
+    make_games("keys");
     ShipRobot r = begin("room");
     robot_frames(&r, 5);
     robot_key(&r, PKEY_ESCAPE, K_ESCAPE);
@@ -185,7 +193,7 @@ TEST(ship_gives_keys_away) {
 }
 
 TEST(ship_comes_back_tomorrow) {
-    make_games();
+    make_games("tomorrow");
     ShipRobot r = begin("desk");
     robot_frames(&r, 200);
     r.in.in.save = r.in.in.load = true;                    // F5 and F9 are for people who make games
@@ -213,7 +221,7 @@ TEST(ship_comes_back_tomorrow) {
     leave(&r);
 
     char path[300];                                        // half of it is gone
-    snprintf(path, sizeof path, FOLDER "saves/save.qgs");
+    snprintf(path, sizeof path, "%ssaves/save.qgs", home);
     CHECK(plat_write_file(path, "QGES nonsense", 13));
     r = begin("desk");
     CHECK(!ship_paused(r.s));
@@ -225,7 +233,7 @@ TEST(ship_comes_back_tomorrow) {
 }
 
 TEST(ship_waits_while_nobody_looks) {
-    make_games();
+    make_games("waits");
     ShipRobot r = begin("room");
     robot_frames(&r, 5);
     r.in.focus = false;
@@ -257,7 +265,7 @@ TEST(ship_waits_while_nobody_looks) {
 }
 
 TEST(ship_lives_through_mistakes) {
-    make_games();
+    make_games("mistakes");
     // While the button is down every tick fails. Then it goes on as if nothing had been.
     put("wrong/main.lua", "local g = { docs = {} } function g.new_state() return { n = 0 } end function g.on_start(state) end "
                           "function g.on_tick(state, input) state.n = state.n + 1 if input.pressed then state.x.y = 1 end if state.n >= 100 then state.gone.far = 1 end end function g.on_draw(state) end return g");
@@ -299,7 +307,7 @@ TEST(ship_lives_through_mistakes) {
 
     put("wrong/main.lua", "local g = {");                  // `qge export` refuses this one
     CHECK(plat_init(PLAT_NULL, "test", 1280, 720, true));
-    CHECK(ship_open(FOLDER "wrong", FOLDER "saves/", GPU_NULL, NULL) == NULL && strstr(ship_error(), "main.lua:1"));
+    CHECK(ship_open(in_home("wrong"), in_home("saves/"), GPU_NULL, NULL) == NULL && strstr(ship_error(), "main.lua:1"));
     plat_log_into(NULL);
     plat_shutdown();
 }

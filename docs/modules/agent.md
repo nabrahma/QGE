@@ -1,6 +1,6 @@
 # M23 agent: the commands without a window
 
-`qge new`, `check`, `play`, `shot`, `state`, `api` and `help`. A coding agent, a test or a person in a shell makes a game with them. `export` is order 012 and says so.
+`qge new`, `check`, `play`, `shot`, `state`, `api`, `export` and `help`. A coding agent, a test or a person in a shell makes a game with them. `export` makes the finished game: [`ship.md`](ship.md).
 Contract: this page and `qge help <command>`; the code around it: `src/agent/agent.h`. Reasons: [`../research/agent-made-games.md`](../research/agent-made-games.md). Order and numbers: [`../work/009-agent-commands.md`](../work/009-agent-commands.md).
 
 ## The idea

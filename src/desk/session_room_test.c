@@ -2,6 +2,7 @@
 #include "base/test.h"
 #include "desk/robot.h"
 #include "desk/session.h"
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -314,6 +315,56 @@ TEST(session_room_undoes_a_failed_tick) {
     // Sparks are no part of the game, but those of a tick that never was are not shown either.
     CHECK(one_script(s, GAME("", "qge.sparks { x = 1, z = 2, count = 5 }")) && rules.step(s, &in) && s->sparks.next == 1);
     CHECK(one_script(s, GAME("", "qge.sparks { x = 1, z = 2 } local x = nil + 1")) && !rules.step(s, &in) && s->sparks.next == 1);
+    free_session(s);
+}
+
+// In front of a player a mistake costs its tick and nothing else, and how much of a shake somebody wants to see is no part of the game.
+TEST(session_room_goes_on_for_a_player) {
+    static const char *const game = GAME("function imp.on_tick(me, state) me.x = me.x + 1 state.n = state.n + 1 end", "if input:down('attack') then local x = nil + 1 end");
+    Session *s = new_session();
+    SimRules rules = session_rules(s);
+    session_for_player(s);
+    CHECK(session_set_scene(s, "one", ONE, strlen(ONE)) && one_script(s, game) && session_start(s, 1));
+    CHECK(!session_own_pause(s));
+    uint32_t bad = 0, row = 0;
+    for (int i = 0; i < 40; i++) {
+        const uint64_t before = sim_hash(&rules);
+        const bool ok = rules.step(s, &(InputFrame){.keys = i % 7 > 3 ? KEY_ATTACK : 0});
+        row = ok ? 0 : row + 1;
+        CHECK(!session_paused(s) && session_failures(s) == row);
+        CHECK(ok ? sim_hash(&rules) != before : sim_hash(&rules) == before);
+        CHECK(ok ? !session_error(s)[0] : strstr(session_error(s), "arithmetic on a nil value") != NULL);
+        bad += !ok;
+    }
+    CHECK_EQ(bad, 16);
+    CHECK(one_script(s, GAME("", "end g.own_pause = true do")) && session_own_pause(s));
+    CHECK(!one_script(s, GAME("", "end g.own_pause = 1 do")) && strstr(session_error(s), "own_pause must be true or false") && session_own_pause(s));
+    free_session(s);
+    const InputFrame in = {0};
+
+    s = new_session();
+    rules = session_rules(s);
+    CHECK(session_set_scene(s, "one", ONE, strlen(ONE)) && one_script(s, GAME("", "if state.n == 0 then qge.shake(0.5, 60) end state.n = 1")) && session_start(s, 1));
+    float widest = 0;
+    for (int i = 0; i < 20; i++) {
+        CHECK(rules.step(s, &in));
+        const uint64_t hash = sim_hash(&rules);
+        const Camera3D whole = drawn_camera(s, 1, 1920, 1080);
+        session_set_shake(s, 0);
+        const Camera3D none = drawn_camera(s, 1, 1920, 1080);
+        session_set_shake(s, 0.5f);
+        const Camera3D half = drawn_camera(s, 1, 1920, 1080);
+        session_set_shake(s, 1);
+        const Camera3D same = drawn_camera(s, 1, 1920, 1080);
+        const WorldView v = world_view(session_world(s), 1);
+        CHECK(sim_hash(&rules) == hash && memcmp(&same, &whole, sizeof same) == 0);
+        for (int k = 0; k < 3; k++) {
+            const float off = whole.at[k] - v.at[k];
+            if (off > widest) widest = off;
+            CHECK(fabsf(none.at[k] - v.at[k]) < 1e-4f && fabsf(half.at[k] - v.at[k] - off / 2) < 1e-4f);
+        }
+    }
+    CHECK(widest > 0.05f);
     free_session(s);
 }
 
