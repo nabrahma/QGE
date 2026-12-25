@@ -11,6 +11,8 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <shellapi.h>
+#undef MOD_SHIFT                                     // these two are numbers of its own there, 4 and 1, and Shift was taken for Alt
+#undef MOD_ALT
 #else
 #include <stdlib.h>
 #include <sys/resource.h>
