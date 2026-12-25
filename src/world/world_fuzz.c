@@ -73,7 +73,7 @@ static void as_damaged_save(const uint8_t *data, size_t size) {
         for (uint32_t i = 0; i < 90; i++) brawl_step(&b, &(InputFrame){.cursor_x = 900, .cursor_y = (int16_t)(i * 300)});
         world_set_own(&b.w, b.hero, "hp", "30", NULL);
         world_set_text(&b.w, b.hero, "clip", "hit", NULL);
-        world_shake(&b.w, 1, 30);
+        world_shake_along(&b.w, 1, 30, 200);
         world_slow(&b.w, 0.3f, 20);
         bytes = world_save(&b.w, good, sizeof good);
         assert(bytes);

@@ -149,8 +149,10 @@ typedef struct {
     int32_t  slow, slow_left, slow_ticks; // slow: thousandths of the usual speed, see world_pace; 0 = nothing is slow
     uint32_t flash;
     float    view_was[4];                 // the scene's distance, pitch, turn and angle at the start of this step, for the picture
+    float    shake_turn;                  // when shake_along: the way of the blow, in degrees
     bool     placed;                      // false: it jumps to its place instead of gliding
-    uint8_t  pad[7];                      // named, see Thing
+    bool     shake_along;
+    uint8_t  pad[2];                      // named, see Thing
 } Camera;
 
 typedef struct {
@@ -261,6 +263,7 @@ void  world_direction(float turn, float *dx, float *dz);         // one long; ex
 // ---- feeling ----
 void world_follow(World *w, uint32_t id);                        // 0 = whom the scene names
 void world_shake(World *w, float metres, int32_t ticks);         // dies out; a weaker one does not end a stronger one
+void world_shake_along(World *w, float metres, int32_t ticks, float turn);        // the same, but first this way and then back and forth on this line
 void world_freeze(World *w, int32_t ticks);                      // hit stop: the next steps are frozen. Keep the player's presses for later
 void world_flash(World *w, uint32_t color, int32_t ticks);       // over the whole picture, dies out
 // Slow time: for so many steps a second has 60 x factor of them, 0.1 to 1, and in the last quarter it gets faster again. A new one takes
@@ -277,6 +280,7 @@ typedef struct {
 } Place;                                                 // flat: what hangs on something that leans is moved by room_place in src/desk
 typedef struct {
     float    at[3], right, up;            // look at this point, then move the picture by right and up metres (shake)
+    float    push[2];                     // and by x and z metres in the room (shake with a direction)
     float    distance, pitch, turn, angle;   // angle: height of the picture in degrees. pitch: 90 looks straight down
     bool     flat;                        // no perspective: the picture is as high as `angle` shows at `distance`
     uint32_t flash;                       // 0xRRGGBBAA over everything

@@ -501,7 +501,9 @@ static int api_follow(lua_State *L) {
 
 static int api_shake(lua_State *L) {
     const float far = (float)number(L, 1, "metres", 0, 10);
-    world_shake(self(L)->room.world, far, whole(L, 2, "ticks", 0, 3600));
+    const int32_t ticks = whole(L, 2, "ticks", 0, 3600);
+    if (lua_isnoneornil(L, 3)) world_shake(self(L)->room.world, far, ticks);
+    else world_shake_along(self(L)->room.world, far, ticks, (float)number(L, 3, "turn", -1e6, 1e6));
     return 0;
 }
 
@@ -616,7 +618,7 @@ const ApiFunction ROOM_API[] = {
     {"find", api_find, 1, 1, IN_RULES | IN_DRAW | IN_ROOM},
     {"room", api_room, 0, 0, IN_RULES | IN_DRAW | IN_ROOM},
     {"follow", api_follow, 0, 1, IN_RULES | IN_ROOM},
-    {"shake", api_shake, 2, 2, IN_RULES | IN_ROOM},
+    {"shake", api_shake, 2, 3, IN_RULES | IN_ROOM},
     {"freeze", api_freeze, 1, 1, IN_RULES | IN_ROOM},
     {"slow", api_slow, 1, 2, IN_RULES | IN_ROOM},
     {"flash", api_flash, 2, 2, IN_RULES | IN_ROOM},

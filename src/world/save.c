@@ -101,13 +101,18 @@ static void camera_bytes(Bytes *b, Camera *c) {
         expect(b, in_range(c->at[i], -8 * WORLD_FAR, 8 * WORLD_FAR) && in_range(c->speed[i], -1e6f, 1e6f));
     }
     N(c->follow); N(c->shake); N(c->shake_left); N(c->shake_ticks); N(c->freeze); N(c->flash); N(c->flash_left); N(c->flash_ticks);
-    uint8_t kept = (c->placed ? 1 : 0) | (c->slow_left > 0 ? 2 : 0);                          // what came later is only there when it says something
+    uint8_t kept = (c->placed ? 1 : 0) | (c->slow_left > 0 ? 2 : 0) | (c->shake_along ? 4 : 0);        // what came later is only there when it says something
     N(kept);
-    expect(b, kept <= 3);
+    expect(b, kept <= 7);
     c->placed = kept & 1;
+    c->shake_along = kept & 4;
     if (kept & 2) {
         N(c->slow); N(c->slow_left); N(c->slow_ticks);
         expect(b, c->slow >= 100 && c->slow < 1000 && c->slow_left > 0 && c->slow_left <= c->slow_ticks && c->slow_ticks <= 3600);
+    }
+    if (kept & 4) {
+        N(c->shake_turn);
+        expect(b, c->shake_left > 0 && in_range(c->shake_turn, -1e6f, 1e6f));
     }
     expect(b, in_range(c->shake, 0, 100) && c->shake_left >= 0 && c->shake_left <= c->shake_ticks && c->shake_ticks <= 3600);
     expect(b, c->flash_left >= 0 && c->flash_left <= c->flash_ticks && c->flash_ticks <= 3600 && c->freeze >= 0 && c->freeze <= 3600);

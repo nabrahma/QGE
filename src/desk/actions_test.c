@@ -86,6 +86,7 @@ TEST(desk_actions_aim_at_the_cursor) {
         world.camera.placed = true;
         for (int k = 0; k < 3; k++) world.camera.at[k] = world.camera.was[k] = k == 1 ? (float)pcg32_below(&r, 20) / 10 : (float)pcg32_below(&r, 300) / 10 - 15;
         world.camera.shake = 3, world.camera.shake_left = world.camera.shake_ticks = 60;            // the hand does not shake with the picture
+        world.camera.shake_along = i % 2, world.camera.shake_turn = 90;
         const int32_t x = (int32_t)pcg32_below(&r, 36000) - 4000, y = (int32_t)pcg32_below(&r, 22000) - 2000;
         const ScriptInput got = ask((InputFrame){.cursor_x = (int16_t)x, .cursor_y = (int16_t)y});
 
