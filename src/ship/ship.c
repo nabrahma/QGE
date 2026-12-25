@@ -205,7 +205,7 @@ Ship *ship_open(const char *folder, const char *saves, GpuBackend backend, void 
     if (!s->has_save) s->other_version = true, new_game(s);
     else if (s->other_version) keep_game(s);               // with the new fields, before anything else happens
     if (!s->has_save) return s;
-    if (!s->own_pause) {                              // one comes back to a game that waits, not into the middle of a fight
+    if (!s->own_pause) {                                   // one comes back to a game that waits, not into the middle of a fight
         s->paused = true;
         pause_open(&s->pause, PAGE_PAUSE);
     }
@@ -253,7 +253,7 @@ static void obey(Ship *s, Wish wish) {
     case WISH_GO_ON: go_on(s); break;
     case WISH_LAST_SAVE: {
         const Loaded loaded = load_game(s);
-        if (loaded == LOAD_BUSY) { s->pause.trouble = "The saved game cannot be read just now. Another program may be holding it. Try again in a moment"; break; }
+        if (loaded == LOAD_BUSY) { s->pause.trouble = "The saved game cannot be read just now. Try again in a moment"; break; }
         s->pause.trouble = NULL;
         s->has_save = loaded == LOAD_DONE;
         if (!s->has_save) new_game(s);
