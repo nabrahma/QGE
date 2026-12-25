@@ -5,7 +5,7 @@ local feel = require "feel"
 local sound = require "sound"
 
 local Ember = {
-  model = "sphere", tint = "#ffa600", glow = 1.8, shadow = false, scale = { 0.34, 0.34, 0.34 },
+  model = "coal", tint = "#ffa600", glow = 1.8, shadow = false, scale = { 0.34, 0.34, 0.34 },
   shape = "circle", radius = 0.6, sensor = true, flies = true,                       -- the radius grows with the scale
   lamp = "#ffa04c", lamp_range = 4, lamp_power = 4, lamp_height = 0,
   left = 90,                                               -- ticks until it burns out

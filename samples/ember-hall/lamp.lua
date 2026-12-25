@@ -16,7 +16,7 @@ local function begin(me, doing) me.doing, me.time = doing, 0 end
 local function fly(me, state)
   local part = me.time / my.fly
   if me.time == 1 then
-    me.spark = qge.spawn("", state.fell_x, state.fell_z, { model = "sphere", tint = "#ffc070", glow = 4, shadow = false,
+    me.spark = qge.spawn("", state.fell_x, state.fell_z, { model = "coal", tint = "#ffc070", glow = 4, shadow = false,
       scale = { 0.24, 0.24, 0.24 }, lamp = "#ffa04c", lamp_range = 5, lamp_power = 5 })
     sound("spark_flies", me.spark)
   end
@@ -31,9 +31,10 @@ local function catch_fire(me, state)
   me.spark = nil
   begin(me, "burn")
   me.cold, me.tongues = {}, {}
+  me.model = "lamp_burning"
   for name in pairs(WARM) do me.cold[name] = qge.room()[name] end
   for i, tongue in ipairs(TONGUES) do
-    me.tongues[i] = qge.spawn("", me.x + tongue[1], me.z + tongue[2], { y = 1.35, model = "cone", scale = { 0.01, 0.01, 0.01 },
+    me.tongues[i] = qge.spawn("", me.x + tongue[1], me.z + tongue[2], { y = 1.25, model = "tongue", scale = { 0.01, 0.01, 0.01 },
       tint = i == 1 and "#ffd040" or "#ffa600", glow = i == 1 and 1.8 or 1, shadow = false })
   end
   sound("lamp_catches", me)
@@ -58,7 +59,7 @@ local function burn(me)
   end
   local pillar = me.time % my.each == 0 and qge.things("pillar")[me.time // my.each]
   if pillar then                                           -- the fire goes on from pillar to pillar
-    qge.spawn("flame", pillar.x, pillar.z, { y = pillar.sy, high = 1.1, scale = { 0.55, 0.01, 0.55 }, lamp = "#ffa04c", lamp_range = 7, lamp_power = 7 })
+    qge.spawn("flame", pillar.x, pillar.z, { y = pillar.sy + (pillar.sy < 1.8 and -0.1 or 0.16), high = 1.1, scale = { 0.55, 0.01, 0.55 }, lamp = "#ffa04c", lamp_range = 7, lamp_power = 7 })
     qge.sparks { at = pillar, y = pillar.sy + 0.2, count = 14, speed = 2, up = 4, gravity = 4, seconds = 0.8 }
     sound("pillar_catches", pillar)
   end

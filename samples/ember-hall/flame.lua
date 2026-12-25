@@ -3,7 +3,7 @@
 local look = require "look"
 
 local Flame = {
-  model = "cone", tint = "#ffc030", glow = 1.3, shadow = false, shape = "none", scale = { 0.4, 0.01, 0.4 },
+  model = "tongue", tint = "#ffc030", glow = 1.3, shadow = false, shape = "none", scale = { 0.4, 0.01, 0.4 },
   lamp_height = 0.4, lamp_flicker = 0.3, high = 0.8, time = 0,
 }
 

@@ -5,8 +5,9 @@
 23 expect room.Keeper.row == 2
 45 press attack
 46 expect room.Keeper.row == 3
-61 expect room.Keeper.staff_pitch < 0         # the staff is still behind him
-64 expect room.Keeper.staff_pitch > 60        # and now it came down
+61 expect room.Figure.clip == "hit3"      # what one sees is this hit,
+61 expect room.Figure.clip_time < 0.27    # and the staff is still behind him: 16 ticks
+64 expect room.Figure.clip_time > 0.31    # and now it came down. That the lamp is there: make/make.py --check
 91 expect room.Keeper.doing == "walk"
 92 press attack                               # the row begins again after the third
 92 expect room.Keeper.row == 1

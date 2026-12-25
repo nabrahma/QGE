@@ -13,7 +13,6 @@ local Warden = foe.kind { radius = 0.8, weight = 50 }
 function Warden.on_spawn(me, state)
   foe.come(me, my)
   figures.warden(me)
-  figures.pose_warden(me, 0, 0, 0)
 end
 
 local function walk(me, keeper, state)
@@ -30,7 +29,7 @@ local function walk(me, keeper, state)
     sound("warden_announces", me)
     return
   end
-  figures.pose_warden(me, 5, 4 * look.wave(me.steps, 9), 0)
+  figures.go(me, 2)
 end
 
 local function announce(me)
@@ -41,8 +40,8 @@ local function announce(me)
     sign.mark_glow, sign.mark_width = 1.6, 0.16
     sound("foe_is_sure", me)
   end
-  local up = look.out(me.time / 30)
-  figures.pose_warden(me, -14 * up, 0, up, me.time / my.announce)
+  figures.show(me, "announce", me.time)
+  figures.heat_warden(me, me.time / my.announce)
   if me.time >= my.announce then foe.begin(me, "strike") end
 end
 
@@ -62,9 +61,8 @@ local function strike(me, state)
       if one.hurt then one:hurt(1, me, state) end
     end
   end
-  local down = look.out(me.time / 4)
-  local back = look.mix(0, 1, (me.time - my.rest * 0.65) / (my.rest * 0.35))
-  figures.pose_warden(me, look.mix(look.mix(-14, 38, down), 5, back), 0, look.mix(1, look.mix(-0.35, 0, back), down), look.mix(1, 0, me.time / 14))
+  figures.show(me, "attack", me.time)
+  figures.heat_warden(me, look.mix(1, 0, me.time / 14))
   if me.time >= my.rest then
     turns.give_back(me)
     foe.begin(me, "walk")
@@ -74,12 +72,11 @@ end
 function Warden.on_tick(me, state)
   me.time = me.time + 1
   local keeper = qge.find("Keeper")
-  if me.doing == "arrive" then
-    foe.rise(me, keeper, my)
-    figures.pose_warden(me, 0, 0, 0)
+  if me.doing == "arrive" then foe.rise(me, keeper, my)
   elseif me.doing == "announce" then announce(me)
   elseif me.doing == "strike" then strike(me, state)
-  elseif keeper.hp > 0 then walk(me, keeper, state) end
+  elseif keeper.hp > 0 then walk(me, keeper, state)
+  else figures.loop(me, "idle") end
 end
 
 function Warden.hurt(me, hit, from, state) foe.hurt(me, hit, from, state, my, false) end

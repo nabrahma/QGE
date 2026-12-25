@@ -1,5 +1,4 @@
--- How the figures stand: built from simple shapes until they have models. A figure is a thing with a body and without a shape
--- of its own, and its parts hang on it. The engine leans one part at a time (`pitch`), so what sits on top is carried along here.
+-- What is only to be seen: the parts that hang on a thing, the sweep of the lamp, what stays behind a dash, and the pieces of who falls.
 local look = {}
 
 function look.mix(from, to, part) return from + (to - from) * math.max(0, math.min(1, part)) end
@@ -18,44 +17,6 @@ function look.part(me, model, scale, tint, more)
   local fields = { parent = me, model = model, scale = scale, tint = tint }
   for name, value in pairs(more or {}) do fields[name] = value end
   return qge.spawn("", 0, 0, fields)                       -- every pose puts it where it belongs
-end
-
--- A stick that stands on (x, y, z), turned and leaned. Gives back where its other end is.
-function look.stick(thing, x, y, z, turn, pitch, long)
-  local dx, dz = qge.direction(turn)
-  local up, along = qge.cos(pitch) * long, qge.sin(pitch) * long
-  thing.x, thing.y, thing.z, thing.turn, thing.pitch, thing.sy = x, y, z, turn, pitch, long
-  return x + dx * along, y + up, z + dz * along
-end
-
--- ---- the keeper: a cloak, a hood and the staff with the lamp ----
-local STAFF = 1.95
-
-function look.keeper(me)
-  me.cloak = look.part(me, "cone", { 0.95, 1.5, 0.95 }, "#4a6cb0")
-  me.hood = look.part(me, "sphere", { 0.52, 0.52, 0.52 }, "#6f92d8")
-  me.face = look.part(me, "sphere", { 0.34, 0.34, 0.34 }, "#0a0c14", { shadow = false })
-  me.staff = look.part(me, "cylinder", { 0.07, STAFF, 0.07 }, "#8a7a68")
-  me.fire = look.part(me, "sphere", { 0.3, 0.3, 0.3 }, "#ffa600", { glow = 1.8, shadow = false,
-    lamp = "#ffa04c", lamp_range = 10, lamp_power = 6, lamp_height = 0.35, lamp_flicker = 0.15 })
-end
-
--- lean: degrees forwards. high: 1 as he is, less when he crouches. staff_turn beside the way he looks, staff_pitch: 0 is upright,
--- 90 level. grip: metres above the ground.
-function look.pose_keeper(me, lean, high, staff_turn, staff_pitch, grip)
-  local tall = 1.5 * high
-  me.cloak.pitch, me.cloak.sy = lean, tall
-  local wide = 0.95 * (1 + (1 - high) * 0.6)
-  me.cloak.sx, me.cloak.sz = wide, wide
-  me.cloak.x, me.hood.x = 0, 0
-  local ahead, up = qge.sin(lean), qge.cos(lean)
-  me.hood.y, me.hood.z = up * tall * 0.72, ahead * tall * 0.72
-  me.face.y, me.face.z = me.hood.y + 0.06, me.hood.z + 0.15
-  local dx, dz = qge.direction(staff_turn)
-  local level = math.abs(qge.sin(staff_pitch))             -- a level staff is held in front of him, an upright one at his side
-  local x, z = look.mix(0.5, dx * 0.15, level), look.mix(0.1, dz * 0.15, level)
-  local tx, ty, tz = look.stick(me.staff, x, grip, z, staff_turn, staff_pitch, STAFF)
-  me.fire.x, me.fire.y, me.fire.z = tx, math.max(0.02, ty - 0.12), tz
 end
 
 -- The light that the lamp leaves in the air when it sweeps from one angle to another in this tick: short flat pieces along the
@@ -85,36 +46,24 @@ end
 
 -- What stays in the air behind a dash.
 function look.shade(me)
-  local fields = { turn = me.turn, fade_ticks = 14, glow = 0.35, shadow = false }
-  for _, one in ipairs { me.cloak, me.hood } do
-    local dx, dz = qge.direction(me.turn)
-    fields.model, fields.tint, fields.pitch = one.model, "#5f8cf048", one.pitch
-    fields.scale, fields.y = { one.sx, one.sy, one.sz }, one.y
-    qge.spawn("", me.x + dx * one.z, me.z + dz * one.z, fields)
-  end
-end
-
--- Everything of a figure that shows a wound.
-local SOLID = { "trunk", "head", "arm", "idle", "shield", "leg", "foot" }
-
-function look.flash(me, ticks)
-  for _, name in ipairs(SOLID) do
-    if me[name] then me[name].flash_ticks = ticks end
-  end
+  qge.spawn("", me.x, me.z, { turn = me.turn, fade_ticks = 14, glow = 0.35, shadow = false, model = "keeper", tint = "#5f8cf048",
+    clip = "dash", clip_loop = false, clip_speed = 0, clip_time = me.body.clip_time })
 end
 
 -- While time stands still, whoever was just hurt trembles: every second tick to the other side.
 function look.tremble(left, foes)
   local x = left % 2 == 0 and 0.06 or -0.06
   for _, foe in ipairs(foes) do
-    if foe.trunk.flash_ticks > 0 then foe.trunk.x, foe.head.x = x, x end
+    if foe.body.flash_ticks > 0 then foe.body.x = x end
   end
   local keeper = qge.find("Keeper")
-  if keeper.reel == 10 then keeper.cloak.x, keeper.hood.x = x, x end
+  if keeper.reel == 10 then keeper.body.x = x end
 end
 
--- It falls apart: pieces that fly on, and ash that stays on the ground for a while.
+-- It falls apart: its body breaks down, pieces fly on, and ash stays on the ground for a while.
 function look.fall_apart(me, turn, speed, pieces)
+  qge.spawn("", me.x, me.z, { model = me.body.model, tint = me.body.tint, turn = me.turn, scale = { me.sx, me.sy, me.sz }, clip = "die", clip_loop = false,
+    fade_ticks = 20, flash = "#ffffff70", flash_ticks = 5, vx = me.vx, vz = me.vz })
   for i = 1, pieces do
     local dx, dz = qge.direction(turn + (qge.random(100) - 50) * 1.1)
     local fast, size = speed * (0.3 + qge.random(100) / 110), 0.12 + qge.random(100) / 550

@@ -347,7 +347,7 @@ scale = 1.35 0.16 1.35
 name = Lamp
 kind = lamp
 at = 0 0 -0.6
-model = cylinder
+model = lamp_cold
 scale = 1.5 0.5 1.5
 tint = #4a5464
 shape = circle
@@ -355,26 +355,6 @@ radius = 0.55
 solid = yes
 fixed = yes
 low = yes
-
-[thing]
-kind = foot
-at = 0 0.5 -0.6
-model = cylinder
-scale = 0.5 0.5 0.5
-
-[thing]
-kind = foot
-at = 0 1 -0.6
-model = cylinder
-scale = 1.3 0.28 1.3
-tint = #59657a
-
-[thing]
-kind = foot
-at = 0 1.2 -0.6
-model = sphere
-scale = 0.95 0.5 0.95
-tint = #0c0e14
 
 # Rags that once were banners.
 [thing]
@@ -402,68 +382,58 @@ scale = 1.1 1.65 0.06
 kind = rubble
 at = 6.811 0 -5.9
 turn = 33
-model = box
 scale = 0.36 0.32 0.43
 
 [thing]
 kind = rubble
 at = -11.3 0 -0.545
 turn = 49
-model = wedge
 scale = 0.65 0.48 0.78
 
 [thing]
 kind = rubble
 at = -11.3 0 -0.21
 turn = 35
-model = box
 scale = 0.83 0.73 1.0
 
 [thing]
 kind = rubble
 at = -11.3 0 -4.778
 turn = 57
-model = box
 scale = 0.72 0.56 0.86
 
 [thing]
 kind = rubble
 at = -11.3 0 1.795
 turn = 35
-model = wedge
 scale = 0.73 0.47 0.88
 
 [thing]
 kind = rubble
 at = -11.3 0 -3.593
 turn = 80
-model = box
 scale = 0.81 0.46 0.97
 
 [thing]
 kind = rubble
 at = -6.536 0 -5.9
 turn = 60
-model = wedge
 scale = 0.74 0.55 0.89
 
 [thing]
 kind = rubble
 at = 11.3 0 1.022
 turn = 33
-model = box
 scale = 0.62 0.54 0.74
 
 [thing]
 kind = rubble
 at = 8.558 0 -5.9
 turn = 69
-model = wedge
 scale = 0.36 0.26 0.43
 
 [thing]
 kind = rubble
 at = -9.557 0 -5.9
 turn = 82
-model = wedge
 scale = 0.62 0.33 0.74

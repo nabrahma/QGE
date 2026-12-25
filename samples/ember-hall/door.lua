@@ -4,10 +4,14 @@ local look = require "look"
 local sound = require "sound"
 
 local Door = {
-  model = "box", tint = "#1d222c", shape = "box", solid = true, fixed = true,
+  model = "door", tint = "#4a4650", shape = "box", solid = true, fixed = true,
   lamp = "#ffb060", lamp_power = 9, lamp_height = 1.2,
   time = 0,
 }
+
+function Door.on_spawn(me, state)
+  qge.spawn("", me.x, me.z - 0.1, { model = "frame", tint = "#3a4250", fixed = true })
+end
 
 function Door.on_tick(me, state)
   if state.open == 0 then return end

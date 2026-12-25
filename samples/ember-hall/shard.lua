@@ -1,6 +1,6 @@
 -- A piece of somebody who fell apart, or the ash that is left of him. Nobody can touch it, and after a while it is gone.
 return {
-  model = "box", tint = "#93a3b4", shape = "none", drag = 2.5,
+  model = "splinter", tint = "#93a3b4", shape = "none", drag = 2.5,
   life = 55, stays = false,
   on_tick = function(me, state)
     me.life = me.life - 1

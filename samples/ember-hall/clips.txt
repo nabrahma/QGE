@@ -1,0 +1,42 @@
+# Written by QGE: how many seconds each animation lasts, for the rules. Keep this file together with the scripts.
+
+[husk]
+announce = 0.5
+attack = 0.7
+die = 0.3
+hurt = 0.6666667
+idle = 1.5
+rise = 0.6666667
+run = 0.5
+
+[keeper]
+dash = 0.2
+die = 0.6666667
+hit1 = 0.3
+hit2 = 0.4
+hit3 = 0.76666665
+hurt = 0.26666668
+idle = 2
+run = 0.46666667
+throw = 0.23333333
+
+[spitter]
+announce = 0.5
+attack = 0.8333333
+die = 0.3
+hurt = 0.6666667
+idle = 1.5
+rise = 0.76666665
+run = 0.4
+
+[warden]
+aim = 0.8
+announce = 1
+attack = 1.3333334
+call = 1.2666667
+charge = 0.33333334
+dazed = 2
+die = 0.5
+hurt = 0.26666668
+idle = 2
+run = 0.9

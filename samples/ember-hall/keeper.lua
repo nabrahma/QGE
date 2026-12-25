@@ -1,6 +1,7 @@
 -- The keeper of the lamps: runs, dashes and has three hits in a row. All his numbers stand in feel.lua.
 local boons = require "boons"
 local feel = require "feel"
+local figures = require "figures"
 local leap = require "leap"
 local moment = require "moment"
 local look = require "look"
@@ -20,14 +21,15 @@ local Keeper = {
   most = 0, embers = 0, warm = 0,                          -- the same for embers, and hits since the last one came back
   swing = 0,                                               -- counts his hits, so that one hit hurts nobody twice
   reel = 0,                                                -- ticks that he still leans back from a wound
-  steps = 0,                                               -- how far he ran, for the bobbing and the dust
-  staff_turn = 25, staff_pitch = 12, grip = 0.05,          -- where the staff is, so that it comes back smoothly
+  steps = 0,                                               -- how far he ran, for the dust
 }
 
 function Keeper.on_spawn(me, state)
   me.most, me.life = boons.embers(state), boons.life(state)
   me.hp, me.embers = state.hp, state.embers                -- as he left the room before
-  look.keeper(me)
+  figures.body(me, "keeper", { name = "Figure" })               -- the tests ask what one sees of him
+  me.fire = look.part(me.body, "coal", { 0.24, 0.3, 0.24 }, "#ffa600", { joint = "lamp", glow = 1.8, shadow = false,
+    lamp = "#ffa04c", lamp_range = 10, lamp_power = 6, lamp_height = 0.35, lamp_flicker = 0.15 })
 end
 
 -- The big lamp burns, or he took a boon.
@@ -47,13 +49,13 @@ local function walk(me, input)
     me:look_at(me.x + input.move_x, me.z + input.move_z)
     me.steps = me.steps + 1
     if me.steps % 14 == 0 then
+      sound("step", me)
       qge.sparks { at = me, y = 0.08, count = 3, speed = 0.8, up = 0.7, gravity = 1, size = 0.16, seconds = 0.4, color = 0x8C96A890, cover = 1, glow = 0 }
     end
   end
-  me.staff_turn, me.staff_pitch = look.mix(me.staff_turn, 25, 0.3), look.mix(me.staff_pitch, moving and 32 or 12, 0.3)
-  me.grip = look.mix(me.grip, 0.12, 0.3)
-  local bob = moving and look.wave(me.steps, 26) * 0.035 or look.wave(me.time, 3) * 0.012
-  look.pose_keeper(me, (moving and 17 or 0) - 3 * me.reel, 1 + bob, me.staff_turn, me.staff_pitch, me.grip + bob)
+  if me.reel > 0 then figures.show(me, "hurt", 11 - me.reel)
+  elseif moving then figures.loop(me, "run")
+  else figures.loop(me, "idle") end
 end
 
 -- ---- the dash ----
@@ -67,10 +69,9 @@ local function dash(me, state)
     local x, z = leap.out(me)
     if x then me:move(x * 0.25, z * 0.25) end
   end
-  if me.time % 3 == 1 then look.shade(me) end
   if me.time % 2 == 0 and boons.sum(state, "trail") > 0 then qge.spawn("fire", me.x, me.z, { turn = me.turn }) end
-  me.staff_turn, me.staff_pitch, me.grip = 180, 62, 0.7                              -- the lamp streams behind him
-  look.pose_keeper(me, 42, 0.86, me.staff_turn, me.staff_pitch, me.grip)
+  figures.show(me, "dash", me.time)                        -- the lamp streams behind him
+  if me.time % 3 == 1 then look.shade(me) end
   if me.time >= n and (not leap.out(me) or me.time > 2 * n) then
     begin(me, "walk")
     me.tired, me.safe = feel.keeper.dash_rest + boons.sum(state, "dash_rest"), math.max(me.safe, feel.keeper.dash_safe)
@@ -87,9 +88,7 @@ local function throw(me)
     sound("throw", me)
     qge.sparks { at = me, turn = me.turn, width = 50, count = 10, speed = 5, up = 1 }
   end
-  local out = look.out((me.time - ember.windup) / 4)
-  me.staff_turn, me.staff_pitch, me.grip = 10, look.mix(-35, 72, out), look.mix(0.8, 0.6, out)       -- he flings it off the staff
-  look.pose_keeper(me, look.mix(-12, 20, out), 1, me.staff_turn, me.staff_pitch, me.grip)
+  figures.show(me, "throw", me.time)                       -- he flings it off the staff
   if me.time >= ember.windup + ember.recover then begin(me, "walk") end
 end
 
@@ -127,8 +126,7 @@ function Keeper.on_tick(me, state, input)
   me.time, me.tired, me.safe, me.open = me.time + 1, me.tired - 1, me.safe - 1, me.open - 1
   me.reel = math.max(0, me.reel - 1)
   if me.hp <= 0 then
-    local down = look.out(me.time / 26)
-    look.pose_keeper(me, 86 * down, 1 - 0.25 * down, 70, look.mix(10, 92, down), 0.12)
+    figures.show(me, "die", me.time)
     me.fire.glow, me.fire.lamp_power = look.mix(2, 0.2, me.time / 70), look.mix(6, 0.6, me.time / 70)
     return
   end
@@ -177,7 +175,7 @@ function Keeper.hurt(me, amount, from, state)
   state.wounds = state.wounds + 1
   local x, z = qge.direction(from.turn)
   me.vx, me.vz = x * my.hurt_push * me.drag, z * my.hurt_push * me.drag
-  me.cloak.flash_ticks, me.hood.flash_ticks = 5, 5
+  me.body.flash_ticks = 5
   state.now.red = 40
   moment.stop(state, my.hurt_stop)
   moment.slow(state, my.hurt_slow)

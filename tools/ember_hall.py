@@ -1,7 +1,8 @@
-"""The gate of samples/ember-hall: its tests, every boon alone, five seeds from the first room to the end, and ten minutes that
-replay the same. Called by `./check slice`."""
+"""The gate of samples/ember-hall: its models against the numbers in feel.lua, its tests, every boon alone, five seeds
+from the first room to the end, and ten minutes that replay the same. Called by `./check slice`."""
 import re
 import shutil
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -9,7 +10,7 @@ from pathlib import Path
 def copy_with(hall, to, *changes):
     """A copy of the game in which one line of a file is another. That the line is there is part of the test."""
     shutil.rmtree(to, ignore_errors=True)
-    shutil.copytree(hall, to, ignore=shutil.ignore_patterns(".qge"))
+    shutil.copytree(hall, to, ignore=shutil.ignore_patterns(".qge", "make", "__pycache__"))
     for name, old, new in changes:
         text = (to / name).read_text(encoding="utf-8")
         if text.count(old) != 1:
@@ -68,8 +69,10 @@ def start(pool, run, program, hall, work):
              *(pool.submit(one_wave, room, "H", "pit.lua", f"something throws him about in the {room}", ("feel.lua", 'room = "porch"', f'room = "{room}"'), ("feel.lua", "  life = 5,", "  life = 99,"))
                for room in ("cistern", "chapel"))]
     small += [pool.submit(boon, name) for name in boons]
+    looks = pool.submit(run, [sys.executable, hall / "make/make.py", "--check"], "what one sees does not fit the rules")
 
     def lines():
+        yield "looks: " + looks.result().strip()
         text = tests.result()
         yield "tests: " + text.splitlines()[-1]
         for one in small:

@@ -80,7 +80,15 @@ local function after_the_fight(state, input, keeper)
   end
 end
 
+-- Two pieces of the same length and with the same chords, so one can take over from the other in the middle of a bar. The wild one
+-- plays from the first foe of a room to the last.
+local function music(state)
+  local begun = state.come.sent > 0 or state.come.wave > 1
+  if begun and not state.won then qge.music("fight", { fade = 50 }) else qge.music("calm", { fade = 150, volume = 0.9 }) end
+end
+
 function game.on_tick(state, input)
+  music(state)
   if pause.tick(state, input) then return end
   local still = moment.tick(state, input)
   local keeper = qge.find("Keeper")

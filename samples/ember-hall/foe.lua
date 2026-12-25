@@ -18,7 +18,7 @@ function foe.kind(more)
     turn_of = "",                                          -- whether it may strike, see turns.lua
     swing = 0,                                             -- the last hit of the keeper that hurt it
     stun = 0,                                              -- ticks that the last hit stops it
-    side = 1, steps = 0,
+    side = 1, fast = 0,                                    -- where it goes around him, and its speed in this tick
     burnt = 0,                                             -- until then no other flame hurts it
   }
   for name, value in pairs(more) do kind[name] = value end
@@ -30,7 +30,7 @@ function foe.begin(me, doing) me.doing, me.time = doing, 0 end
 function foe.come(me, my)
   me.hp, me.signs = my.life, {}
   me.side = qge.random(2) * 2 - 3
-  me.steps = qge.random(60)                                -- they do not limp in step
+  me.phase = qge.random(60)                                -- they do not limp in step
   me.y = -my.tall
   sound("foe_rises", me)
 end
@@ -52,7 +52,7 @@ function foe.rise(me, keeper, my)
 end
 
 function foe.step(me, dx, dz, speed)
-  me.steps = me.steps + speed / 4
+  me.fast = speed
   return me:move(dx * speed / 60, dz * speed / 60)
 end
 
@@ -91,9 +91,10 @@ end
 function foe.hurt(me, hit, from, state, my, stops)
   me.hp = me.hp - hit.damage
   me.y = 0
-  look.flash(me, my.flash or 4)
+  me.body.flash_ticks = my.flash or 4
   moment.kick(state, from.turn, hit.shake)
-  sound(hit.heavy and "hit_heavy" or "hit_light", me)
+  sound(my.made_of, me)
+  if hit.heavy then sound("hit_heavy", me) end
   qge.sparks { at = me, y = 0.9, turn = from.turn, width = hit.heavy and 150 or 80, count = hit.heavy and 34 or 14,
     speed = hit.heavy and 9 or 7, up = 2, seconds = 0.35 }
   if me.hp <= 0 then

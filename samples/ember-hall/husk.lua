@@ -12,7 +12,7 @@ local Husk = foe.kind { radius = 0.34 }
 function Husk.on_spawn(me, state)
   foe.come(me, my)
   figures.husk(me)
-  figures.pose_husk(me, 60, 0, 170, 0)
+  figures.show(me, "rise", 0)
 end
 
 local function walk(me, keeper, state)
@@ -44,7 +44,7 @@ local function walk(me, keeper, state)
   else
     foe.circle(me, my.stroll, far < my.ring - 0.6 and 0.8 or 0)
   end
-  figures.pose_husk(me, 27 + 4 * look.wave(me.steps, 14), 9 * look.wave(me.steps, 7), 160 + 14 * look.wave(me.steps, 7), 0)
+  figures.go(me, 4)
 end
 
 local function announce(me, keeper)
@@ -57,8 +57,8 @@ local function announce(me, keeper)
     qge.sparks { at = me.claw, y = 0, count = 12, speed = 3, up = 1, size = 0.06, color = 0xFF7A30FF }
     sound("foe_is_sure", me)
   end
-  local up = look.out(me.time / 12)
-  figures.pose_husk(me, look.mix(27, -16, up), 0, look.mix(160, -28, up), look.mix(0.3, 1, me.time / my.announce))
+  figures.show(me, "announce", me.time)
+  figures.heat_husk(me, look.mix(0.3, 1, me.time / my.announce))
   if me.time >= my.announce then foe.begin(me, "strike") end
 end
 
@@ -79,9 +79,8 @@ local function strike(me, state)
     local x, z = qge.direction(me.turn)
     me:move(x * my.lunge / 5, z * my.lunge / 5)
   end
-  local down = look.out(me.time / 4)
-  local back = look.mix(0, 1, (me.time - my.rest * 0.6) / (my.rest * 0.4))
-  figures.pose_husk(me, look.mix(look.mix(-16, 58, down), 27, back), 0, look.mix(look.mix(-28, 112, down), 160, back), look.mix(1, 0, me.time / 10))
+  figures.show(me, "attack", me.time)
+  figures.heat_husk(me, look.mix(1, 0, me.time / 10))
   if me.time >= my.rest then
     me.signs = {}
     turns.give_back(me)
@@ -90,19 +89,21 @@ local function strike(me, state)
 end
 
 local function stunned(me)
-  local away = 1 - look.out(me.time / me.stun)
-  figures.pose_husk(me, 27 - 62 * away, 14 * away * me.side, 160 - 90 * away, 0)
+  figures.show(me, "hurt", me.time, 24 / me.stun)
+  figures.heat_husk(me, 0)
   if me.time >= me.stun then foe.begin(me, "walk") end
 end
 
 function Husk.on_tick(me, state)
   me.time = me.time + 1
   local keeper = qge.find("Keeper")
-  if me.doing == "arrive" then figures.pose_husk(me, look.mix(60, 24, foe.rise(me, keeper, my)), 0, 170, 0)
+  if me.doing == "arrive" then
+    foe.rise(me, keeper, my)
+    figures.show(me, "rise", me.time)
   elseif me.doing == "announce" then announce(me, keeper)
   elseif me.doing == "strike" then strike(me, state)
   elseif me.doing == "hurt" then stunned(me)
-  elseif keeper.hp <= 0 then figures.pose_husk(me, 30, 0, 168, 0)
+  elseif keeper.hp <= 0 then figures.loop(me, "idle")
   else walk(me, keeper, state) end
 end
 

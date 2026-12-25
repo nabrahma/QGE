@@ -40,6 +40,7 @@ feel.ember = {
 }
 
 feel.husk = {
+  made_of = "hit_bone",                                    -- what one hears when it is hit
   life = 4,                                                -- one whole row of hits
   tall = 1.7, light = 1, pieces = 8,                       -- how deep it rises from, how far a hit pushes it, what is left of it
   speed = 4.2, stroll = 2,                                 -- metres per second: when it is its turn, and while it waits for it
@@ -57,6 +58,7 @@ feel.husk = {
 }
 
 feel.spitter = {
+  made_of = "hit_bone",
   life = 3, tall = 1.8, light = 1.2, pieces = 9, arrive = 45, fall_stop = 6,
   speed = 3, stroll = 1.6,
   too_near = 4.5, sight = 9.5,                             -- it walks away from him when he is nearer, and shoots from here
@@ -66,6 +68,7 @@ feel.spitter = {
 }
 
 feel.warden = {
+  made_of = "hit_stone",
   life = 14, tall = 2.9, light = 0, pieces = 18, arrive = 70, fall_stop = 12,
   speed = 2, near = 2.3, flash = 2,                        -- it is so large that a long flash would blind
   announce = 60, active = 3, reach = 3.5,                  -- a whole second with the shield up, then everything around it
@@ -73,6 +76,7 @@ feel.warden = {
 }
 
 feel.elder = {
+  made_of = "hit_stone",
   life = 44, tall = 4.2, light = 0, pieces = 34, arrive = 100, fall_stop = 14, flash = 2,
   speed = 2.2, angry = 3,                                  -- metres per second, whole and broken
   near = 3, announce = 60, quick = 46, active = 3, reach = 4.3, rest = 75,           -- the shield, whole and broken

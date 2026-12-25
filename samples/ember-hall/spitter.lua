@@ -12,7 +12,7 @@ local Spitter = foe.kind { radius = 0.45 }
 function Spitter.on_spawn(me, state)
   foe.come(me, my)
   figures.spitter(me)
-  figures.pose_spitter(me, 0, 0, 0)
+  figures.show(me, "rise", 0)
 end
 
 local function walk(me, keeper, state)
@@ -32,7 +32,7 @@ local function walk(me, keeper, state)
   else
     foe.circle(me, my.stroll, 0)
   end
-  figures.pose_spitter(me, 6 + 5 * look.wave(me.steps, 14), 5 * look.wave(me.steps, 7), 0)
+  figures.go(me, 3)
 end
 
 local function announce(me, keeper)
@@ -44,8 +44,8 @@ local function announce(me, keeper)
     sign.x, sign.z, sign.turn = me.x, me.z, me.turn + (i - (my.shots + 1) / 2) * my.fan
     sign.mark_fill = me.time / my.announce
   end
-  local heat = look.mix(0.2, 1, me.time / my.announce)
-  figures.pose_spitter(me, look.mix(6, -22, look.out(me.time / 14)), 0, heat)
+  figures.show(me, "announce", me.time)
+  figures.heat_spitter(me, look.mix(0.2, 1, me.time / my.announce))
   if me.time < my.announce then return end
   for i = 1, my.shots do
     local turn = me.turn + (i - (my.shots + 1) / 2) * my.fan
@@ -60,14 +60,14 @@ local function announce(me, keeper)
 end
 
 local function rest(me)
-  local back = me.time / my.rest
-  figures.pose_spitter(me, look.mix(40, 6, look.out(back)), 0, look.mix(1, 0, back * 3))
+  figures.show(me, "attack", me.time)
+  figures.heat_spitter(me, look.mix(1, 0, me.time / my.rest * 3))
   if me.time >= my.rest then foe.begin(me, "walk") end
 end
 
 local function stunned(me)
-  local away = 1 - look.out(me.time / me.stun)
-  figures.pose_spitter(me, -48 * away, 16 * away * me.side, 0)
+  figures.show(me, "hurt", me.time, 30 / me.stun)
+  figures.heat_spitter(me, 0)
   if me.time >= me.stun then foe.begin(me, "walk") end
 end
 
@@ -76,11 +76,12 @@ function Spitter.on_tick(me, state)
   local keeper = qge.find("Keeper")
   if me.doing == "arrive" then
     foe.rise(me, keeper, my)
-    figures.pose_spitter(me, 0, 0, 0)
+    figures.show(me, "rise", me.time)
   elseif me.doing == "announce" then announce(me, keeper)
   elseif me.doing == "rest" then rest(me)
   elseif me.doing == "hurt" then stunned(me)
-  elseif keeper.hp > 0 then walk(me, keeper, state) end
+  elseif keeper.hp > 0 then walk(me, keeper, state)
+  else figures.loop(me, "idle") end
 end
 
 function Spitter.hurt(me, hit, from, state)                -- whoever gets near can always stop it: that is the answer to it
