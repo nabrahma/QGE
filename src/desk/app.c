@@ -576,6 +576,27 @@ static int stop(const char *what) {
     return 1;
 }
 
+void app_name(const char *folder, char *name, size_t cap) {
+    static const char OURS[] = "QGE";
+    static char text[64 * 1024];                             // more than a person writes there
+    char path[1024];
+    size_t end = strlen(folder);
+    while (end && (folder[end - 1] == '/' || folder[end - 1] == '\\')) end--;
+    size_t first = end;
+    while (first && folder[first - 1] != '/' && folder[first - 1] != '\\') first--;
+    const bool says_nothing = end - first == 0 || end - first >= cap || memcmp(folder + first, "..", end - first < 2 ? end - first : 2) == 0;       // qge run .
+    const size_t bytes = says_nothing ? sizeof OURS - 1 : end - first;
+    memcpy(name, says_nothing ? OURS : folder + first, bytes);
+    name[bytes] = 0;
+    const int64_t size = join(path, sizeof path, folder, "/", "project.qge") ? plat_read_file(path, text, sizeof text) : -1;
+    const char *at = text;
+    for (TextLine l = {0}; size > 0 && text_line(&at, text + size, &l);)
+        if (l.key && text_is(l.key, l.key_bytes, "name") && l.value_bytes && l.value_bytes < cap) {
+            memcpy(name, l.value, l.value_bytes);
+            name[l.value_bytes] = 0;
+        }
+}
+
 static int run_game(const char *folder, const char *record) {
     if (!plat_init(PLAT_SDL3, "QGE", 1600, 900, true)) {     // hidden: show_window
         fail(plat_error());
@@ -583,6 +604,9 @@ static int run_game(const char *folder, const char *record) {
     }
     static App a;
     if (!app_open(&a, folder)) return stop("qge: cannot load the game");
+    char name[128];
+    app_name(folder, name, sizeof name);
+    plat_set_title(name);
     a.writes_clips = true;
     if (!app_open_graphics(&a, GPU_SDL3, plat_window())) return stop("qge: cannot start the graphics");
     gpu_seal();

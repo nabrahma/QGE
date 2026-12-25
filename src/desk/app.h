@@ -83,6 +83,7 @@ const char *app_error(void);
 // Loading time: the names of the files that script_load wants, one per line. First the .lua files, then "documents/passport.doc" and the
 // like. False: the folder cannot be read, or the names do not fit; SCRIPT_NAMES_BYTES is what the game itself has.
 bool app_list_game(const char *folder, char *names, size_t cap);
+void app_name(const char *folder, char *name, size_t cap);  // what the game is called: `name` in its project.qge, else its folder, else QGE
 bool app_open(App *a, const char *folder);                 // memory, session, scripts, the names of the sounds; nothing is started yet
 bool app_open_graphics(App *a, GpuBackend backend, void *window);               // the caller ends loading with gpu_seal
 void app_close(App *a);                                    // also the platform, whose file thread may still be writing into this memory

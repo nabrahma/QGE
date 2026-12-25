@@ -49,4 +49,5 @@ Installers, stores, updates, macOS, consoles, languages, encryption of the pack,
 ---
 
 ## Report
-Filled in by the owner.
+
+**Done on the branch `duet`, 2026-12-25:** the window of `qge run` has the name of the game (`app_name`, `name` in `project.qge`, else the folder). All the rest is open.

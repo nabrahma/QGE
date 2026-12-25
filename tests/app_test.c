@@ -231,3 +231,25 @@ TEST(app_time_can_run_slower) {
     CHECK(strstr(state, wanted));                                  // no press is lost between two ticks
     app_close(&a);
 }
+
+TEST(app_knows_the_name_of_a_game) {
+    char name[16];
+    CHECK(plat_make_folder(FOLDER "named"));
+    remove_script("named/project.qge");
+    app_name(FOLDER "named", name, sizeof name);
+    CHECK(strcmp(name, "named") == 0);
+    app_name(FOLDER "named//", name, sizeof name);
+    CHECK(strcmp(name, "named") == 0);
+    static const char *const NOTHING[] = {".", "..", "", "/", "a/./", "a/a folder with a long name"};
+    for (size_t i = 0; i < sizeof NOTHING / sizeof *NOTHING; i++) {
+        app_name(NOTHING[i], name, sizeof name);
+        CHECK(strcmp(name, "QGE") == 0);
+    }
+    static const struct { const char *text, *name; } FILES[] = {{"# mine\nname = Ember Hall\nimages = square\n", "Ember Hall"}, {"images = square\n", "named"}, {"name =\n", "named"},
+                                                                {"name = a name that is too long\n", "named"}, {"name = \xc3\x9c" "ber", "\xc3\x9c" "ber"}};
+    for (size_t i = 0; i < sizeof FILES / sizeof *FILES; i++) {
+        write_script("named/project.qge", FILES[i].text, strlen(FILES[i].text));
+        app_name(FOLDER "named/", name, sizeof name);
+        CHECK(strcmp(name, FILES[i].name) == 0);
+    }
+}
