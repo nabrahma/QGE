@@ -341,7 +341,7 @@ static void start(Editor *e, const char *scene) {          // "" = where the gam
     ed_stop(e);
     ed_copy(p->from, sizeof p->from, from);
     listener = e;
-    p->seed = plat_random_seed();
+    p->seed = e->seed ? e->seed : plat_random_seed();
     p->session = session_create(p->memory, session_bytes(), p->seed, on_log);
     if (!p->session) return;
     p->rules = session_rules(p->session);

@@ -31,6 +31,7 @@ static inline bool open_editor(void) {
     }
     gpu_seal();
     robot_start(r, e, 1600, 900, 1.25f);
+    e->seed = (uint64_t)test_option("robot_seed", 1);
     ed_copy(e->projects_folder, sizeof e->projects_folder, projects);
     robot_frames(r, 2);
     return true;

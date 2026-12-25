@@ -17,6 +17,7 @@ typedef struct {
 
 static inline void robot_start(Robot *r, Editor *e, int width, int height, float scale) {
     *r = (Robot){.e = e, .open = true, .in = {.width = width, .height = height, .scale = scale, .now_ns = 1000000000, .mouse_x = 2, .mouse_y = 2}};
+    e->seed = 1;                                           // the same game in every run
 }
 static inline void robot_frame(Robot *r) {
     r->in.events = r->events;

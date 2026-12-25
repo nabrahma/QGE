@@ -264,6 +264,7 @@ struct Editor {
 
     // settings
     char        settings_folder[ED_PATH], recent[MAX_RECENT][ED_PATH], projects_folder[ED_PATH];
+    uint64_t    seed;                                      // of every game that starts; 0 = another one each time
     bool        recent_there[MAX_RECENT];                  // the folder still exists
     uint32_t    recent_count;
     int         recent_at;                                 // chosen with the arrow keys
