@@ -224,7 +224,7 @@ void ship_close(Ship *s) {
 
 bool ship_paused(const Ship *s) { return s->paused; }
 Session *ship_session(Ship *s) { return s->app.session; }
-bool ship_saving(const Ship *s) { return app_saving(&s->app); }
+bool ship_writes(const Ship *s) { return app_saving(&s->app) || s->settings_request >= 0 || s->pause.changed || journal.request >= 0 || journal.gone != journal.bytes; }
 Settings *ship_settings(Ship *s) { return &s->settings; }
 uint64_t ship_hash(Ship *s) { return sim_hash(&s->app.rules); }
 

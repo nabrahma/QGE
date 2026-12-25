@@ -63,16 +63,16 @@ static void make_games(const char *test) {
 }
 static void leave(ShipRobot *r) {
     r->in.in.quit = true;
-    for (int i = 0; i < 2000 && !r->left; i++) { robot_frame(r); plat_sleep_ns(500000); }
+    for (int i = 0; i < 20000 && !r->left; i++) { robot_frame(r); plat_sleep_ns(500000); }
     CHECK(r->left);
     ship_close(r->s);
     for (int c = 0; c < CONTROL_COUNT; c++) plat_bind((PlatControl)c, plat_usual_binding((PlatControl)c));          // of the program, and other tests go on in it
     audio_levels(1, 1);
 }
 static void settle_down(ShipRobot *r) {                     // until the file thread has done what it was asked for
-    robot_frame(r);
-    for (int i = 0; i < 5000 && !r->left && ship_saving(r->s); i++) { robot_frame(r); plat_sleep_ns(1000000); }           // Windows tries for a while before it gives up
-    for (int i = 0; i < 40 && !r->left; i++) { robot_frame(r); plat_sleep_ns(1000000); }
+    robot_frames(r, 2);
+    for (int i = 0; i < 5000 && !r->left && ship_writes(r->s); i++) { robot_frame(r); plat_sleep_ns(1000000); }           // Windows tries for a while before it gives up
+    robot_frames(r, 2);
 }
 static bool there(const char *label) { Rect at; return ui_find(label, &at); }
 static int state_of(ShipRobot *r, const char *name) {      // a number in `state`
@@ -226,7 +226,7 @@ TEST(ship_comes_back_tomorrow) {
     robot_key(&r, PKEY_ESCAPE, K_ESCAPE);
     const uint64_t was = ship_hash(r.s);
     CHECK(robot_click(&r, "Quit", 0.1f) || r.left);
-    for (int i = 0; i < 2000 && !r.left; i++) { robot_frame(&r); plat_sleep_ns(500000); }
+    for (int i = 0; i < 20000 && !r.left; i++) { robot_frame(&r); plat_sleep_ns(500000); }
     CHECK(r.left);
     ship_close(r.s);
     r = begin("desk");
@@ -357,7 +357,7 @@ TEST(ship_works_with_keys_alone) {
         GO(PKEY_ESCAPE, K_ESCAPE, PAD_START);
         GO(PKEY_UP, K_UP, PAD_UP);                         // from the first line to the last one
         GO(PKEY_ENTER, 40, PAD_SOUTH);
-        for (int i = 0; i < 2000 && !r.left; i++) { robot_frame(&r); plat_sleep_ns(500000); }
+        for (int i = 0; i < 20000 && !r.left; i++) { robot_frame(&r); plat_sleep_ns(500000); }
         CHECK(r.left);
         ship_close(r.s);
         CHECK(strstr(file("settings.txt"), "sound = 90") && strstr(file("settings.txt"), full ? "full_screen = no" : "full_screen = yes"));

@@ -54,7 +54,7 @@ typedef struct {
 } Pause;
 Session  *ship_session(Ship *s);                                             // ship.c, for tests
 Settings *ship_settings(Ship *s);
-bool      ship_saving(const Ship *s);
+bool      ship_writes(const Ship *s);                                         // the game, the settings or the log is on its way to the disk
 
 void pause_open(Pause *p, Page page);
 Wish pause_frame(Pause *p, const PauseInput *in, DrawList *list);          // one frame of it, drawn into the list. After ui_start
