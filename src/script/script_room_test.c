@@ -1012,7 +1012,7 @@ TEST(script_room_api_matches_contract) {
     CHECK_EQ(in_c, count);
 
     // The fields of an input in a room.
-    CHECK(load_text(st, ROOM("", "local s = '' for k in pairs(input) do s = s .. k .. ' ' end assert(s == 'aim_x aim_z move_x move_z pressed x y ', s)")) && start(st) && tick(st));
+    CHECK(load_text(st, ROOM("", "local s = '' for k in pairs(input) do s = s .. k .. ' ' end assert(s == 'aim_x aim_z gamepad move_x move_z pressed x y ', s)")) && start(st) && tick(st));
     free(text);
     stage_free(st);
 }

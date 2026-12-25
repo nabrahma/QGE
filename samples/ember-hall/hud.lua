@@ -8,6 +8,9 @@ local waves = require "waves"
 
 local hud = {}
 
+-- What he has in his hands: the names of the keys, or those of the buttons.
+local function key(state, keyboard, gamepad) return state.gamepad and gamepad or keyboard end
+
 local function candle(x, y, burns, flicker)
   qge.draw_rect(x - 3, y - 3, 34, 70, 0x05070CC0)
   qge.draw_rect(x, y, 28, 64, burns and 0xD8CDB8FF or 0x3A4150FF)
@@ -56,10 +59,10 @@ end
 
 local function keys(state)
   local new = {}
-  if not state.walked then new[#new + 1] = "W A S D  walk" end
-  if not state.struck then new[#new + 1] = "Left mouse  hit" end
-  if not state.dashed then new[#new + 1] = "Space  dash" end
-  if not state.threw then new[#new + 1] = "Right mouse  ember" end
+  if not state.walked then new[#new + 1] = key(state, "W A S D", "Left stick") .. "  walk" end
+  if not state.struck then new[#new + 1] = key(state, "Left mouse", "X") .. "  hit" end
+  if not state.dashed then new[#new + 1] = key(state, "Space", "A") .. "  dash" end
+  if not state.threw then new[#new + 1] = key(state, "Right mouse", "Y") .. "  ember" end
   if #new > 0 then qge.draw_text(table.concat(new, "        "), 1240, 985, 36, 0xE8ECF4FF, "middle") end
 end
 
@@ -79,7 +82,7 @@ local function ending(state)
   for i, id in ipairs(state.boons) do names[i] = boons.get(id).name end
   band(612, 1, "The hall is warm again",
     ("%d:%02d minutes, %s, %s"):format(state.ticks // 3600, state.ticks // 60 % 60, count(state.wounds, "wound"), count(state.falls, "fall")),
-    #names > 0 and table.concat(names, ",  ") or "without any boon", "E: once more")
+    #names > 0 and table.concat(names, ",  ") or "without any boon", key(state, "E", "B") .. ": once more")
 end
 
 -- How much life the oldest warden has, at the top, with a line at the half where it breaks.
@@ -93,7 +96,7 @@ local function elder()
   qge.draw_rect(959, 86, 3, 26, 0x05070CFF)
 end
 
-local function gifts()
+local function gifts(state)
   local mine = gift.nearest()
   for _, one in ipairs(qge.things("gift")) do
     local x, y = qge.to_screen(one, one == mine and 2.75 or 2.1)
@@ -101,9 +104,9 @@ local function gifts()
   end
   if mine then
     local boon = boons.get(mine.boon)
-    band(700, 1, boon.name, boon.says .. ".   E: take it")
+    band(700, 1, boon.name, boon.says .. ".   " .. key(state, "E", "B") .. ": take it")
   elseif #qge.things("gift") > 0 then
-    band(700, 1, "Choose one", "Walk to a flame and press E")
+    band(700, 1, "Choose one", "Walk to a flame and press " .. key(state, "E", "B"))
   end
 end
 
@@ -115,7 +118,7 @@ function hud.draw(state)
   if red > 0 then edge(red) end
   status(state, keeper)
   if #qge.things("gift") == 0 then keys(state) end         -- one thing at a time
-  gifts()
+  gifts(state)
   elder()
 
   local room = waves.room(state)

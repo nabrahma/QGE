@@ -93,6 +93,7 @@ typedef struct {
     bool     pressed;                                             // the left button went down
     uint8_t  down, went_down, went_up;                            // ACTION_...; the last two since the same functions were asked before
     float    move_x, move_z;                                      // on the ground, one long at most
+    bool     gamepad;                                             // the last press came from one
     bool     aims;                                                // there is a room, so aim_x and aim_z mean something
     float    aim_x, aim_z;
 } ScriptInput;

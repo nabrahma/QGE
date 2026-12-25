@@ -706,7 +706,7 @@ void push_input(lua_State *L, const ScriptInput *in) {
     Script *s = self(L);
     s->input = *in;
     s->has_input = true;
-    lua_createtable(L, 0, in->aims ? 7 : 3);
+    lua_createtable(L, 0, in->aims ? 8 : 3);
     lua_pushinteger(L, in->x);
     lua_setfield(L, -2, "x");
     lua_pushinteger(L, in->y);
@@ -719,6 +719,8 @@ void push_input(lua_State *L, const ScriptInput *in) {
             lua_pushnumber(L, ROOM[i].n);
             lua_setfield(L, -2, ROOM[i].name);
         }
+        lua_pushboolean(L, in->gamepad);
+        lua_setfield(L, -2, "gamepad");
     }
     lua_rawgetp(L, LUA_REGISTRYINDEX, &INPUT_KEY);
     lua_setmetatable(L, -2);

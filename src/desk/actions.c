@@ -81,6 +81,7 @@ void room_input(const World *w, const InputFrame *in, Actions *a, ScriptInput *o
     const WorldView v = world_view(w, 1);
     on_ground(v.turn, in->move_x, in->move_y, &out->move_x, &out->move_z);
     out->aims = true;
+    out->gamepad = (in->keys & KEY_PAD) != 0;
     if (in->keys & KEY_PAD) aim_with_pad(w, &v, in, out, &out->aim_x, &out->aim_z);
     else aim_at_cursor(&v, in, &out->aim_x, &out->aim_z);
 }

@@ -19,6 +19,7 @@ function game.new_state()
 end
 
 function game.on_tick(state, input)
+  state.gamepad = input.gamepad                            -- which names of the keys on_draw shows
   if state.over then
     if input:pressed("use") then
       for name, value in pairs(game.new_state()) do state[name] = value end
@@ -44,14 +45,14 @@ function game.on_draw(state)
     qge.draw_rect(20 + i * 50, 990, 42, 42, i <= hero.hp and 0xF04A3CFF or 0x000000A0)
   end
   qge.draw_text(enemies > 0 and enemies .. " left" or "The door is open", 70, 920, 44)
-  local keys = ""                                          -- only those that he has not tried yet
-  if not state.walked then keys = keys .. "W A S D: walk      " end
-  if not state.struck then keys = keys .. "Left mouse: strike      " end
-  if not state.dashed then keys = keys .. "Space: dash" end
+  local keys, pad = "", state.gamepad                       -- only those that he has not tried yet
+  if not state.walked then keys = keys .. (pad and "Left stick" or "W A S D") .. ": walk      " end
+  if not state.struck then keys = keys .. (pad and "X" or "Left mouse") .. ": strike      " end
+  if not state.dashed then keys = keys .. (pad and "A" or "Space") .. ": dash" end
   qge.draw_text(keys, 1060, 990, 34)
   local banner
   if state.over then
-    banner = ("You are out. %d seconds, %d falls. E: play again"):format(state.ticks // 60, state.falls)
+    banner = ("You are out. %d seconds, %d falls. %s: play again"):format(state.ticks // 60, state.falls, state.gamepad and "B" or "E")
   elseif hero.hp <= 0 then
     banner = "You fell"
   end

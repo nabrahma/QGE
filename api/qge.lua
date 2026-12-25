@@ -233,6 +233,7 @@ function qge.sqrt(n) end
 ---@field move_z number see move_x
 ---@field aim_x number the point on the ground under the cursor. On a gamepad 5 metres from the one the camera follows, where the right stick points, else where he goes or looks. Only in a room
 ---@field aim_z number see aim_x
+---@field gamepad boolean from the last press or stick of a gamepad until the next of a key or the mouse: for the names of the keys that you show. Only in a room
 local input = {}
 
 ---True on the tick in which an action began. A press is never lost: not between two ticks, and not while the room is frozen.

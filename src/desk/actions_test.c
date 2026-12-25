@@ -62,6 +62,7 @@ TEST(desk_actions_go_where_the_camera_looks) {
         got = ask((InputFrame){.keys = KEY_PAD, .move_x = 20});
         CHECK(near(got.aim_x, 3 + 5 * right[0], 1e-4f) && near(got.aim_z, -2 + 5 * right[1], 1e-4f));
         got = ask((InputFrame){.keys = KEY_PAD});
+        CHECK(got.gamepad && !ask((InputFrame){.keys = KEY_USE}).gamepad);
         CHECK(near(got.aim_x, 8, 1e-4f) && near(got.aim_z, -2, 1e-4f));
     }
     CHECK(world_remove(&world, 1));                                 // nobody is there: from the middle of the picture, away from the camera

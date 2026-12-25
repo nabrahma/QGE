@@ -88,6 +88,7 @@ local function music(state)
 end
 
 function game.on_tick(state, input)
+  state.gamepad = input.gamepad                            -- for the names of the keys that hud.lua shows
   music(state)
   if pause.tick(state, input) then return end
   local still = moment.tick(state, input)
