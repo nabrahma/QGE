@@ -163,9 +163,10 @@ function qge.room() end
 function qge.follow(thing) end
 
 ---Shakes the camera. It dies out; a weaker one does not end a stronger one.
----@param metres number 0.1 is a blow, 0.5 an explosion
+---@param metres number 0.1 is a blow, 0.5 an explosion. It never goes further
 ---@param ticks integer
-function qge.shake(metres, ticks) end
+---@param turn? number the way of a blow, in degrees like `turn` of a thing: the camera is pushed there at once, then swings back and forth on this line, 7.5 times a second. Without it, it trembles in all directions
+function qge.shake(metres, ticks, turn) end
 
 ---Stops everything in the room for a moment, so that a hit is felt. on_tick of main.lua goes on, and no press is lost.
 ---@param ticks integer 3 to 6 for a hit

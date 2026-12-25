@@ -227,8 +227,9 @@ function examples.follow(me)
   qge.follow(me)
 end
 
-function examples.shake()
+function examples.shake(me)
   qge.shake(0.1, 10)
+  qge.shake(0.2, 16, me.turn)
 end
 
 function examples.freeze()

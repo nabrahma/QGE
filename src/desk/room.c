@@ -183,6 +183,7 @@ Camera3D room_camera(const World *w, float alpha, uint32_t width, uint32_t heigh
     const float right[3] = {ct, 0, -st}, up[3] = {-st * sp, cp, -ct * sp};
     Camera3D c = {.distance = v.distance, .turn = turn, .tilt = tilt};
     for (int i = 0; i < 3; i++) c.at[i] = v.at[i] + right[i] * v.right + up[i] * v.up;
+    c.at[0] += v.push[0], c.at[2] += v.push[1];
     // The angle counts for the 1080 units of the canvas, as aiming does. A window that is taller than 16:9 sees more above and below.
     const PlatView canvas = plat_view((int)width, (int)height);
     const float half = v.angle * 0.5f * DEGREE, tangent = eng_sinf(half) / eng_cosf(half) * ((float)height / (canvas.scale * CANVAS_H));

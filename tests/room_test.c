@@ -626,6 +626,21 @@ TEST(room_camera_agrees_with_aiming) {
     CHECK(worst < 0.1f);
 }
 
+// A blow with a direction moves the camera that way in the room, however it is turned, and nothing else of it.
+TEST(room_camera_is_pushed_by_a_blow) {
+    room("qge scene 1\n[scene]\ncamera_turn = 30\n[thing]\nid = 1\n");
+    static World shaken;
+    shaken = world;
+    world_shake_along(&shaken, 0.5f, 10, 90);
+    for (int i = 0; i <= 2; i++) {                                 // 90 is to the right in the room, not in the picture
+        const Camera3D still = room_camera(&world, (float)i / 2, 1920, 1080);
+        Camera3D c = room_camera(&shaken, (float)i / 2, 1920, 1080);
+        CHECK(fabsf(c.at[0] - still.at[0] - 0.25f * (float)i) < 1e-6f && fabsf(c.at[2] - still.at[2]) < 1e-6f);
+        c.at[0] = still.at[0], c.at[2] = still.at[2];
+        CHECK(memcmp(&c, &still, sizeof c) == 0);
+    }
+}
+
 // Drawn between two ticks, at every shape of window: a bar over a head is where the picture has the head, and not where it was at the
 // last tick. The room is as restless as it gets: everybody runs, the camera follows softly, turns and shakes.
 TEST(room_to_screen_sticks_to_what_is_drawn) {

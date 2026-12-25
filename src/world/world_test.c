@@ -319,7 +319,7 @@ TEST(world_save_holds_everything) {
 // Numbers that no function lets in, written past the functions: every one must be refused when it is loaded.
 TEST(world_load_refuses_impossible_numbers) {
     static World w, back;
-    for (int fault = 0; fault <= 32; fault++) {
+    for (int fault = 0; fault <= 36; fault++) {
         world_init(&w);
         for (int i = 0; i < 3; i++) world_add(&w);
         world_set_text(&w, 3, "parent", "1", why);
@@ -358,6 +358,10 @@ TEST(world_load_refuses_impossible_numbers) {
         case 30: w.camera.slow = 99, w.camera.slow_left = 1, w.camera.slow_ticks = 2; break;
         case 31: w.camera.slow = 500, w.camera.slow_left = 3, w.camera.slow_ticks = 2; break;
         case 32: w.camera.slow = 500, w.camera.slow_left = 3, w.camera.slow_ticks = 3601; break;
+        case 33: w.camera.shake_along = true; break;               // but nothing shakes
+        case 34: w.camera.shake = 1, w.camera.shake_left = w.camera.shake_ticks = 5, w.camera.shake_along = true, w.camera.shake_turn = NAN; break;
+        case 35: w.camera.shake = 1, w.camera.shake_left = w.camera.shake_ticks = 5, w.camera.shake_along = true, w.camera.shake_turn = 1.1e6f; break;
+        case 36: w.camera.shake = 1, w.camera.shake_left = w.camera.shake_ticks = 3601, w.camera.shake_along = true; break;
         case 27: t->mark = 6; break;
         default: break;                                            // nothing wrong
         }
@@ -402,7 +406,8 @@ TEST(world_save_takes_what_the_functions_take) {
         world_set_text(&w, 1 + pcg32_below(&r, 4), "clip", "other", why);
         const float strength = pcg32_below(&r, 2) ? 1e-45f : 1e9f;
         const int32_t shake = (int32_t)pcg32_below(&r, 9) - 2, flash = (int32_t)pcg32_below(&r, 9) - 2;
-        world_shake(&w, strength, shake);
+        if (pcg32_below(&r, 2)) world_shake(&w, strength, shake);
+        else world_shake_along(&w, strength, shake, (float)pcg32_below(&r, 2000001) - 1e6f);
         world_flash(&w, pcg32_next(&r), flash);
         world_follow(&w, pcg32_below(&r, 6));
         const float factor = (float)pcg32_below(&r, 12) / 10;
@@ -513,6 +518,55 @@ TEST(world_camera_freeze_shake_flash) {
     world_shake(&w, 1, -5);
     world_freeze(&w, -5);
     CHECK(w.camera.shake == 0 && w.camera.freeze == 0);
+}
+
+TEST(world_shake_with_a_direction) {
+    static World w, plain;
+    static const float TURNS[] = {0, 90, 180, -45, 30, 750, -999999};
+    for (int n = 0; n < 7; n++) {
+        world_init(&w);
+        plain = w;
+        float dx, dz, before = 0;
+        world_direction(TURNS[n], &dx, &dz);
+        world_shake_along(&w, 0.5f, 24, TURNS[n]);
+        for (int k = 0; k <= 24; k++) {
+            const WorldView was = world_view(&w, 0), half = world_view(&w, 0.5f), v = world_view(&w, 1);
+            const float way = v.push[0] * dx + v.push[1] * dz, beside = v.push[0] * dz - v.push[1] * dx, part = (float)(23 - k) / 23, most = k < 24 ? 0.5f * part * part : 0;
+            if (k == 0) CHECK(absf(way - 0.5f) < 1e-6f);           // all of it at once, and that way
+            if (k % 8 == 4) CHECK(absf(way + most) < 1e-6f);       // then to the other side
+            if (k % 8 == 0) CHECK(absf(way - most) < 1e-6f);
+            CHECK(absf(way) <= most + 1e-6f && absf(beside) < 1e-6f && v.right == 0 && v.up == 0);
+            CHECK(absf(was.push[0] * dx + was.push[1] * dz - before) < 1e-6f && absf(half.push[0] * dx + half.push[1] * dz - (before + way) / 2) < 1e-6f);     // no jump between the steps
+            before = way;
+            if (k % 7 == 3) {                                      // saved in the middle
+                const size_t bytes = world_save(&w, save, sizeof save);
+                CHECK(bytes > 0 && world_load(&w, &work, save, bytes) && world_save(&w, again, sizeof again) == bytes && memcmp(save, again, bytes) == 0);
+            }
+            CHECK((world_hash(&w) == world_hash(&plain)) == (k == 24));       // at the end nothing of it is left
+            step(&w), step(&plain);
+        }
+    }
+    // The stronger one counts, with a direction or without.
+    world_shake_along(&w, 0.5f, 24, 90);
+    world_shake(&w, 0.4f, 60);
+    CHECK(world_view(&w, 1).push[0] == 0.5f && w.camera.shake_left == 24);
+    world_shake_along(&w, 0.4f, 60, 0);
+    CHECK(world_view(&w, 1).push[0] == 0.5f);
+    world_shake(&w, 0.6f, 60);
+    CHECK(world_view(&w, 1).push[0] == 0 && world_view(&w, 1).push[1] == 0 && w.camera.shake_left == 60 && !w.camera.shake_along && w.camera.shake_turn == 0);
+    // Without a direction it is the trembling that it always was, to the last bit.
+    world_init(&plain);
+    world_shake(&plain, 0.6f, 60);
+    world_init(&w);
+    world_shake_along(&w, 0.6f, 60, NAN);                          // nowhere is no direction
+    for (int32_t left = 60; left > 0; left--) {
+        const int32_t mixed[2] = {left, 60};
+        const uint16_t angle = (uint16_t)(hash_bytes(HASH_START, mixed, sizeof mixed) >> 24);
+        const float part = (float)left / 60.0f, strength = 0.6f * part * part / 32768;
+        const WorldView v = world_view(&plain, 1);
+        CHECK(v.right == strength * (float)cos_q15(angle) && v.up == strength * (float)sin_q15(angle) && v.push[0] == 0 && v.push[1] == 0 && world_hash(&w) == world_hash(&plain));
+        step(&w), step(&plain);
+    }
 }
 
 TEST(world_slow_time) {

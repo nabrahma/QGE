@@ -509,7 +509,7 @@ void camera_begin(World *w) {
     Camera *c = &w->camera;
     camera_remember(w);
     if (c->slow_left > 0 && --c->slow_left == 0) c->slow = c->slow_ticks = 0;
-    if (c->shake_left > 0 && --c->shake_left == 0) c->shake = 0, c->shake_ticks = 0;
+    if (c->shake_left > 0 && --c->shake_left == 0) c->shake = c->shake_turn = 0, c->shake_ticks = 0, c->shake_along = false;
     if (c->flash_left > 0 && --c->flash_left == 0) c->flash = 0, c->flash_ticks = 0;
 }
 
@@ -548,13 +548,17 @@ static float shake_now(const Camera *c, int32_t left) {
     return c->shake * part * part;
 }
 
-void world_shake(World *w, float metres, int32_t ticks) {
+static void shake(World *w, float metres, int32_t ticks, bool along, float turn) {
     Camera *c = &w->camera;
     ticks = ticks_ok(ticks);
     if (!(metres > 0) || ticks == 0 || metres <= shake_now(c, c->shake_left)) return;
     c->shake = metres > 100 ? 100 : metres;
     c->shake_left = c->shake_ticks = ticks;
+    c->shake_along = along;
+    c->shake_turn = along ? turn : 0;
 }
+void world_shake(World *w, float metres, int32_t ticks) { shake(w, metres, ticks, false, 0); }
+void world_shake_along(World *w, float metres, int32_t ticks, float turn) { shake(w, metres, ticks, turn > -1e6f && turn < 1e6f, turn); }
 
 void world_freeze(World *w, int32_t ticks) {
     ticks = ticks_ok(ticks);
@@ -613,7 +617,13 @@ Place world_place(const World *w, uint32_t index, float alpha) {
     return p;
 }
 
-// Where the shake is after `left` more steps: another direction every step, the same one every time.
+// How far a shake with a direction is out there when `left` steps remain. All of it at once, then to the other side and back in eight
+// steps, always weaker, and at rest in the last one: the picture never jumps back.
+static float shake_way(const Camera *c, int32_t left) {
+    const float part = c->shake_ticks > 1 ? (float)(left - 1) / (float)(c->shake_ticks - 1) : 1;
+    return c->shake * part * part * ((float)cos_q15((uint16_t)((c->shake_ticks - left) * 8192)) / 32768);
+}
+// One without: another direction in every step, the same one every time.
 static void shake_at(const Camera *c, int32_t left, float *right, float *up) {
     const int32_t mixed[2] = {left, c->shake_ticks};
     const uint16_t angle = (uint16_t)(hash_bytes(HASH_START, mixed, sizeof mixed) >> 24);
@@ -630,12 +640,19 @@ WorldView world_view(const World *w, float alpha) {
                    .angle = mix(was[3], s->camera_angle, glide), .flat = s->camera_flat};
     if (!c->placed) camera_goal(w, v.at);                          // no step yet: where the first one will put it
     for (int i = 0; i < 3 && c->placed; i++) v.at[i] = mix(c->was[i], c->at[i], alpha);
-    float right[2], up[2];
-    shake_at(c, c->shake_left + 1, &right[0], &up[0]);
-    shake_at(c, c->shake_left, &right[1], &up[1]);
-    if (c->shake_left == c->shake_ticks) right[0] = up[0] = 0;     // it begins now
-    v.right = mix(right[0], right[1], alpha);
-    v.up = mix(up[0], up[1], alpha);
+    const bool begins = c->shake_left == c->shake_ticks;           // in this step: it comes from nowhere
+    if (c->shake_along) {
+        world_direction(c->shake_turn, &v.push[0], &v.push[1]);
+        const float way = mix(begins ? 0 : shake_way(c, c->shake_left + 1), shake_way(c, c->shake_left), alpha);
+        v.push[0] *= way, v.push[1] *= way;
+    } else {
+        float right[2], up[2];
+        shake_at(c, c->shake_left + 1, &right[0], &up[0]);
+        shake_at(c, c->shake_left, &right[1], &up[1]);
+        if (begins) right[0] = up[0] = 0;
+        v.right = mix(right[0], right[1], alpha);
+        v.up = mix(up[0], up[1], alpha);
+    }
     const float left = (float)c->flash_left + (alpha < 1 ? 1 - alpha : 0), whole = (float)c->flash_ticks;
     if (c->flash_left > 0) v.flash = (c->flash & 0xFFFFFF00u) | (uint32_t)((float)(c->flash & 255) * (left < whole ? left : whole) / whole);
     return v;
