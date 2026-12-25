@@ -524,6 +524,27 @@ TEST(room_picture_blends_clips) {
     close_art();
 }
 
+TEST(room_picture_blends_from_the_end_of_a_clip) {
+    cook_figures(FOLDER "end/");
+    RoomArt *art = open_art(FOLDER "end/");
+    room("qge scene 1\n[thing]\nid = 1\nmodel = hero\nclip = swing\nclip_length = 0.5\nclip_loop = no\nclip_blend = 0.2\n");
+    ticks(200);                                                     // long over: it stands as in the last picture of the blow
+    const Handle model = art_find(art, "hero", false)->handle;
+    Pose3D end;
+    static Place3D skin[JOINTS_3D];
+    CHECK(pose3d_sample(model, draw3d_clip(model, "swing"), 1000, false, &end));
+    pose_skin(model_find(model), &end, skin);
+    float most = 0;
+    for (int clip = 0; clip < 2; clip++) {                          // and so it does in the first moment of the next clip
+        show(art);
+        const Place3D *got = &list.joints[item(1)->gpu.joints - 1];
+        for (int j = 0; j < FIGURE_JOINTS; j++) for (int k = 0; k < 12; k++) most = max3f(most, fabsf(got[j].m[k] - skin[j].m[k]));
+        set(1, "clip", "idle");
+    }
+    CHECK(most < 1e-4f);
+    close_art();
+}
+
 TEST(room_picture_of_a_crowd) {
     cook_figures(FOLDER "crowd/");
     RoomArt *art = open_art(FOLDER "crowd/");

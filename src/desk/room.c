@@ -44,7 +44,9 @@ static bool pose_of(RoomArt *art, const Thing *t, const Place *p, Handle model, 
     if (!pose3d_sample(model, clip, p->clip_time, t->clip_loop, pose)) return false;
     const int32_t was = t->clip_left > 0 && t->clip_was[0] ? draw3d_clip(model, t->clip_was) : -1;
     Pose3D old;
-    if (was >= 0 && pose3d_sample(model, was, t->clip_was_time, true, &old)) pose3d_blend(pose, &old, t->clip_blend > 0 ? p->clip_left / t->clip_blend : 0);
+    // One that is over stands at its end. Only a time behind the end, which nobody has cut to the length of the clip, goes round.
+    const bool round = was >= 0 && t->clip_was_time > draw3d_clip_seconds(model, was) + 0.001f;
+    if (was >= 0 && pose3d_sample(model, was, t->clip_was_time, round, &old)) pose3d_blend(pose, &old, t->clip_blend > 0 ? p->clip_left / t->clip_blend : 0);
     return true;
 }
 
