@@ -250,6 +250,8 @@ bool session_load_scripts(Session *s, const ScriptFile *files, uint32_t count) {
     return true;
 }
 
+void session_set_first(Session *s, const ScriptSet *sets, uint32_t count) { script_set_first(s->script, sets, count); }
+
 bool session_start_in(Session *s, uint64_t seed, const char *scene) {
     assert(s->has_scripts);
     desk_reset(&s->desk);

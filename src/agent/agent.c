@@ -235,7 +235,7 @@ static const struct { const char *name; int (*run)(const Options *); unsigned ne
 enum { COMMAND_COUNT = sizeof COMMANDS / sizeof *COMMANDS };
 
 static const struct { const char *name, *commands; } OPTIONS[] = {
-    {"--template", "new"}, {"--input", "play shot state"}, {"--bot", "play shot state"}, {"--seed", "play shot state"}, {"--ticks", "play"}, {"--times", "play"},
+    {"--template", "new"}, {"--input", "play shot state"}, {"--bot", "play shot state"}, {"--seed", "play shot state"}, {"--ticks", "play"}, {"--times", "play"}, {"--set", "play shot state"},
     {"--at", "shot state"}, {"--diff", "state"}, {"--path", "state"}, {"--sheet", "shot"}, {"--crop", "shot"}, {"--size", "shot"},
     {"--cpu", "shot"}, {"--out", "play shot"}, {"--all", "new check play shot state api help"},
 };
@@ -286,6 +286,12 @@ static int read_option(Options *o, const char *name, const char *value) {       
     else if (strcmp(name, "--out") == 0) o->out = with_slashes(value);
     else if (strcmp(name, "--path") == 0) o->path = value;
     else if (strcmp(name, "--template") == 0) o->template = value;
+    else if (strcmp(name, "--set") == 0) {
+        const char *equals = strchr(value, '=');
+        if (!equals || equals == value) return wrong_use("--set takes a name in state and its value, such as --set room=hearth, not %s", value);
+        if (o->set_count == SCRIPT_SETS) return wrong_use("there are more than %d --set", SCRIPT_SETS);
+        o->sets[o->set_count++] = (ScriptSet){.path = value, .path_bytes = (uint32_t)(equals - value), .value = equals + 1, .value_bytes = (uint32_t)strlen(equals + 1)};
+    }
     else if (strcmp(name, "--seed") == 0) {
         if (numbers(value, "", INT64_MAX, n, 1) != 1) return wrong_use("--seed takes a whole number, not %s", value);
         o->seed = (uint64_t)n[0];

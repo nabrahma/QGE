@@ -405,13 +405,31 @@ static bool run_replay(Walk *w) {
     return false;
 }
 
+// Those of the script, and then those of the command, which so has the last word.
+static bool take_sets(Walk *w) {
+    w->set_count = 0;
+    for (uint32_t i = 0; i < w->line_count + w->o->set_count; i++) {
+        const bool of_script = i < w->line_count;
+        if (of_script && (w->hands != HANDS_SCRIPT || w->lines[i].act != ACT_SET)) continue;
+        if (w->set_count == SCRIPT_SETS) { mistake("there are more than %d values to set", SCRIPT_SETS); return false; }
+        w->sets[w->set_count++] = of_script ? w->lines[i].set : w->o->sets[i - w->line_count];
+    }
+    session_set_first(w->app.session, w->sets, w->set_count);
+    return true;
+}
+
 bool walk_run(Walk *w) {
     App *a = &w->app;
     w->tick = w->first_line = w->next_line = w->expected = w->missed = w->kept = w->part_count = 0;
     w->enough = w->finished = w->parts_full = false;
     w->running = true;
     w->frame = (InputFrame){.cursor_x = CANVAS_W / 2 * 16, .cursor_y = CANVAS_H / 2 * 16};
-    if (w->hands == HANDS_REPLAY) return run_replay(w);
+    if (w->hands == HANDS_REPLAY) {
+        if (w->o->set_count) { mistake("%s: a recording knows what was set when it was made. --set is for scripts, bots and nobody", w->name); return false; }
+        session_set_first(a->session, NULL, 0);
+        return run_replay(w);
+    }
+    if (!take_sets(w)) return false;
     if (!session_start(a->session, w->seed)) return stopped(w);
     keep_start(w, w->seed, NULL, 0);
     hand_start(&w->hand);
@@ -458,6 +476,7 @@ bool survives_reload(Walk *w, char why[WHY_BYTES]) {
     if (!second) { snprintf(why, WHY_BYTES, "not enough memory for a second game"); plat_free(memory); return false; }
     session_copy_scenes(second, w->app.session);
     session_set_clips(second, w->app.clips, w->app.clips_bytes);
+    if (w->hands != HANDS_REPLAY) session_set_first(second, w->sets, w->set_count);
     w->quiet = true;                                       // it was all said before
     bool ok = true;
     for (uint32_t i = 0; i < w->part_count && ok; i++) {

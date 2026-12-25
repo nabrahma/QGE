@@ -55,6 +55,8 @@ struct Script {
     const char *callback;            // "on_tick", for error messages
     const char *callback_kind;       // of which kind, or NULL
     const char *draws;               // "on_draw", or both functions when the game has them, for error messages
+    const ScriptSet *sets;           // script_set_first
+    uint32_t    set_count;
     bool        dirty;               // the live state or the random generator may differ from the commit
     uint8_t    *commit, *work;       // SCRIPT_SAVE_CAP each
     size_t      commit_bytes;        // 0 = no commit yet

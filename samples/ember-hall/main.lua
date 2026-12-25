@@ -53,6 +53,11 @@ local function enter(state, room)
   qge.load_scene(room)
 end
 
+-- `qge shot --set room=hearth` begins there.
+function game.on_start(state)
+  if state.room ~= game.scene then enter(state, state.room) end
+end
+
 -- Three boons in front of the door.
 local function offer(state)
   local door, three = qge.find("Door"), boons.offer(state)

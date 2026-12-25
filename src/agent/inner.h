@@ -20,6 +20,8 @@ typedef struct {
     uint32_t    width, height;                             // of a picture
     uint64_t    seed;
     bool        sheet, all, cpu, times;
+    ScriptSet   sets[SCRIPT_SETS];                         // --set, in this order
+    uint32_t    set_count;
 } Options;
 #define NOT_GIVEN UINT32_MAX
 
@@ -55,7 +57,7 @@ bool folder_is_project(const Options *o);                  // or says what is wr
 // ---- input.c: an input script, line by line, and the hand that follows it ----
 // "30 click 960 540": in tick 30, the thirtieth from the start. A bot says the same without the number.
 enum { INPUT_BYTES = 1024 * 1024, INPUT_LINES = 16384, WHY_BYTES = 256 };
-typedef enum { ACT_NONE, ACT_MOUSE, ACT_CLICK, ACT_DRAG, ACT_BUTTON, ACT_WHEEL, ACT_KEY, ACT_MOVE, ACT_AIM, ACT_EXPECT, ACT_END } Act;
+typedef enum { ACT_NONE, ACT_MOUSE, ACT_CLICK, ACT_DRAG, ACT_BUTTON, ACT_WHEEL, ACT_KEY, ACT_MOVE, ACT_AIM, ACT_EXPECT, ACT_SET, ACT_END } Act;
 typedef enum { HOW_TAP, HOW_DOWN, HOW_UP } How;            // tap: down for this one tick
 typedef enum { EXPECT_VALUE, EXPECT_COUNT, EXPECT_DRAWN, EXPECT_NOT_DRAWN } ExpectKind;
 typedef enum { OP_EQUAL, OP_NOT_EQUAL, OP_LESS, OP_LESS_EQUAL, OP_MORE, OP_MORE_EQUAL, OP_HAS } ExpectOp;
@@ -76,6 +78,7 @@ typedef struct {
     const char *words;                                     // as they were written, without the tick; points into the text
     uint32_t words_bytes;
     Expect   expect;                                       // points into the text
+    ScriptSet set;                                         // as well
 } InputLine;
 typedef struct { const char *at, *end; uint32_t line, tick; } InputReader;                              // start: the text, 0, 0
 bool input_next(InputReader *r, InputLine *out, char why[WHY_BYTES]);                  // false at the end. A line that is wrong is ACT_NONE, and `why` says why
@@ -166,6 +169,8 @@ typedef struct {
     size_t        replay_bytes;
     Script       *bot;
     Hand          hand;
+    ScriptSet     sets[SCRIPT_SETS];                       // of the script, and after them those of --set
+    uint32_t      set_count;
 
     uint32_t      tick, last;                              // ticks that are done, and how many there will be
     uint64_t      seed, part_seed;                         // part_seed: of the segment that a recording is in

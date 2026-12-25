@@ -9,6 +9,7 @@ Work done in the cloud while the director's PC rests, from 2f8a333 on. The direc
 | Order | State |
 |---|---|
 | [011 the look of Ember Hall](work/011-ember-hall-look.md) | done 2026-12-25: figures, hall, sounds, two loops. Reviewed by a reviewer and a designer, their points are repaired. Open: somebody has to listen to it |
+| [018 slow time](work/018-slow-time.md) | points 6 to 9 done 2026-12-25: `--set`, `input.gamepad`, `--times`, long games. Points 3 and 10 are left to its owner on the PC |
 
 ## Being built
 

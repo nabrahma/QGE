@@ -116,7 +116,7 @@ function STEPS.peace(state)
 end
 
 return function(state, tick)
-  if feel.start.room ~= "hearth" then return "end" end
+  if state.room ~= "hearth" then return "end" end
   if tick - began > 2400 then error("the step '" .. step .. "' does not come to its end") end
   local move, next = STEPS[step](state, qge.find("Keeper"), qge.things("elder")[1])
   if next == "end" then return "end" end

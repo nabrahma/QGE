@@ -44,4 +44,13 @@ Time that is slow for some things only. Slower sounds. Physics of leaning bodies
 ---
 
 ## Report
-Filled in by the owner.
+
+### Points 6 to 9, on the branch `duet`, 2026-12-25
+By another hand than points 1, 2, 4 and 5, because the owner's worktree lay on a PC that was off. Points 3 and 10 are open.
+
+- **6, `--set`:** `qge play`, `shot` and `state` take it, up to 32 times, and a script says `0 set state.room = "hearth"`. A wrong name gets the nearest right one and the names there are; a value of another type is refused. `state.list[2]` and `state.deep["my key"]` work. `tools/ember_hall.py` no longer changes `main.lua` for a year of ticks, nor `feel.lua` for the room. It still copies the game for what does not stand in `state`: lives, waves and boons. Ember Hall has an `on_start` for it.
+  The gate now also asks that the bots of the last fight and of the pits have played: `elder.lua` looked at `feel.start.room`, said end in its first tick and passed.
+- **7, `input.gamepad`:** only in a room, for a desk game may keep its input. Ember Hall and the template `room` name the buttons that are in somebody's hands.
+- **8, `--times`:** ticks, p99, worst and in which tick; with all tests one line for all of them. `plat_work` says how much of the processor other programs used, on Windows and Linux. Above 15 % the line says that it says little.
+- **9, long games:** 3,600 ticks are drawn, saved and loaded, `--all` does every one. One thing differs from the order: after them `on_draw` still runs once a second, so that a mistake in it is found in minute five, too. The check of fault 2 in `./check agent` (what is lost only after 4,000 ticks) now says `--all`, and the ten minutes of Ember Hall do, too.
+- **Tests:** `agent_sets_values`, `agent_plays_long_games`, `agent_measures_ticks`, `platform_work_of_others`; `actions_test` and `script_room_test` know the new field; the fuzzer of scripts knows `set`.

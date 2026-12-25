@@ -31,6 +31,13 @@ def start(pool, run, program, hall, work):
     def ticks(text):
         return int(re.search(r"win\.lua: (\d+) ticks", text)[1])
 
+    def plays(command, wrong):
+        """A bot in the wrong room says end at once, and nothing would be tested."""
+        text = run(command, wrong)
+        n = int(re.search(r"\.lua: (\d+) ticks", text)[1])
+        if n < 500:
+            raise SystemExit(f"tools/ember_hall.py: {command[4]} was over after {n} ticks, so it has tested nothing")
+
     def ten_minutes():
         game = copy_with(hall, work / "again", ("tests/win.lua", "local AGAIN = false", "local AGAIN = true"))
         replay = work / "ten_minutes.replay"
@@ -42,18 +49,18 @@ def start(pool, run, program, hall, work):
         return ticks(run([program, "play", hall, "--bot", hall / "tests/win.lua", "--seed", str(n), "--out", work / f"seed{n}.replay"], f"the bot does not come to the end with seed {n}"))
 
     def last_fight():
-        game = copy_with(hall, work / "last_fight", ("feel.lua", 'room = "porch"', 'room = "hearth"'), ("feel.lua", "  life = 5,", "  life = 99,"))
-        run([program, "play", game, "--bot", game / "tests/elder.lua"], "the last fight breaks one of its rules")
+        game = copy_with(hall, work / "last_fight", ("feel.lua", "  life = 5,", "  life = 99,"))
+        plays([program, "play", game, "--bot", game / "tests/elder.lua", "--set", "room=hearth"], "the last fight breaks one of its rules")
 
-    def one_wave(name, foes, bot, wrong, *changes):
+    def one_wave(name, foes, bot, wrong, *changes, room="porch"):
         """Every room with one small wave, so that a bot sees doors, boons and pits soon. The game has run for a year already."""
-        game = copy_with(hall, work / name, ("main.lua", "ticks = 0, wounds", "ticks = 1900000000, wounds"), *changes)
+        game = copy_with(hall, work / name, *changes)
         text = (game / "waves.lua").read_text(encoding="utf-8")
         text, rooms = re.subn(r"waves = \{ .+ \},", f"waves = {{ {{ {foes} }} }},", text)
         if rooms != 5:
             raise SystemExit(f"tools/ember_hall.py: waves.lua has {rooms} rooms and not five")
         (game / "waves.lua").write_text(text, encoding="utf-8", newline="\n")
-        run([program, "play", game, "--bot", game / "tests" / bot], wrong)
+        plays([program, "play", game, "--bot", game / "tests" / bot, "--set", "ticks=1900000000", "--set", f"room={room}"], wrong)
 
     def boon(name):
         game = copy_with(hall, work / name, ("feel.lua", "boons = {} }", f'boons = {{ "{name}" }} }}'))
@@ -66,7 +73,7 @@ def start(pool, run, program, hall, work):
     small = [pool.submit(last_fight),
              pool.submit(one_wave, "way", "H, S", "way.lua", "from one room to the next something is wrong"),
              pool.submit(one_wave, "all_boons", "H, S", "way.lua", "with all nine boons the way is closed", ("feel.lua", "boons = {} }", everything)),
-             *(pool.submit(one_wave, room, "H", "pit.lua", f"something throws him about in the {room}", ("feel.lua", 'room = "porch"', f'room = "{room}"'), ("feel.lua", "  life = 5,", "  life = 99,"))
+             *(pool.submit(one_wave, room, "H", "pit.lua", f"something throws him about in the {room}", ("feel.lua", "  life = 5,", "  life = 99,"), room=room)
                for room in ("cistern", "chapel"))]
     small += [pool.submit(boon, name) for name in boons]
     looks = pool.submit(run, [sys.executable, hall / "make/make.py", "--check"], "what one sees does not fit the rules")

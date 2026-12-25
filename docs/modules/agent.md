@@ -18,7 +18,7 @@ Contract: this page and `qge help <command>`; the code around it: `src/agent/age
 | `ERROR file:line: what. The repair` | file and line when they are known. Makes the command fail |
 | `WARNING ...` | works, but is probably not meant so. Does not make it fail |
 | Length | 40 lines, 8 mistakes and 8 warnings, but never more than 48 together, then `... 12 more, use --all`. Warnings are counted apart and come last, just before the last line, so they hide no mistake |
-| Never | times, paths of this computer, addresses: the same command prints the same text again. Lines end with `\n`, also on Windows, also in a pipe |
+| Never | times (but for `play --times`, which is there for them), paths of this computer, addresses: the same command prints the same text again. Lines end with `\n`, also on Windows, also in a pipe |
 
 Change these texts only with a reason in the report: agents and `./check agent` read them.
 
@@ -55,6 +55,7 @@ Next to the code: `api/examples.lua` has an example for every function (a test r
 `<tick> <word> ...`, one thing per line; `qge help play` has the list. The first tick is 1. What is expected in tick n is looked at after tick n.
 
 - `mouse`, `click`, `drag` and `wheel` are places on the canvas of 1920 x 1080.
+- `0 set state.room = "hearth"`, or `--set room=hearth` for `play`, `shot` and `state`: a value in `state` after `new_state` and before the first room and `on_start`. Only what `new_state` made, and only a value of the same type: a number, a text, true or false. `script_set_first` does it, for every start of that `Session`; so whoever makes a second one gives it the same. The command goes before the script. A recording begins with a save, so it knows.
 - `move x z` and `aim x z` are places on the ground. A window sends a stick and a cursor instead, so `room_hand` turns them into those with the camera of that tick (`world_view`), and the game cannot tell the difference. A point outside of the picture is aimed at from the edge.
 - `press`, `down` and `up` take `attack special dash use first second menu`. `down` and `up` may be said again; pressing what is held is an error for `key` and `button`, because a script that does it has lost count.
 - A bot says the same words without the tick. It gets a copy of the state, and the functions that only look: `qge.paper`, `qge.papers`, and those of a room. It is not asked during a drag, nor in the tick after a click or press, so it writes `tick >= 600` and never `tick == 600`.
@@ -64,7 +65,7 @@ Next to the code: `api/examples.lua` has an example for every function (a test r
 ## Recordings
 
 - `play` writes `.qge/replays/<whole name>.replay`: `start.play.replay` and `start.lua.replay` are two games.
-- After a run the game is played a second time and saved, reloaded and loaded all the time: every tick, also those of a recording with its seeds and saves. That doubles the time of a long run. When memory ends before (a million ticks, or 64 parts of a recording) the line says up to which tick it was tried.
+- After a run the game is played a second time and saved, reloaded and loaded all the time: the first 3,600 ticks (`WHOLE_TICKS`), also those of a recording with its seeds and saves, and with `--all` every one. `on_draw` is called in the same ticks, then once a second, and whenever something is expected. The line that `play` prints says what was left out. When memory ends before (a million ticks, or 64 parts of a recording) the line says up to which tick it was tried.
 - `--out` takes only `.replay` for `play` and only `.png` for `shot`. It replaces a file only when it begins like a recording, or is a picture with the text `Software: qge shot` in it.
 
 ## Pictures

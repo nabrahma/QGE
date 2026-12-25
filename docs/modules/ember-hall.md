@@ -58,5 +58,5 @@
 - Whoever flies passes over everything `low`: pits, benches, the lamp. Something new that is low belongs into the list in `leap.lua`, or a dash ends in it.
 - What appears in a room may appear where he stands. It must not be solid at once, or he is thrown out sideways.
 - Never `qge.sin(count * n)`: use `look.wave`. A game runs for hours.
-- `tests/boons.lua`, `elder.lua`, `way.lua` and `pit.lua` need another beginning. In the game as it is they end at once; `tools/ember_hall.py` plays them in a copy with another `feel.start` or smaller waves.
+- `tests/boons.lua`, `elder.lua`, `way.lua` and `pit.lua` need another beginning. In the game as it is they end at once; `tools/ember_hall.py` plays them with `--set room=hearth` and the like, in a copy with more lives or smaller waves.
 - Tuning is measured with two players, one who steps out of the light and one who only hits. The table is in the report; whoever tunes makes it again.

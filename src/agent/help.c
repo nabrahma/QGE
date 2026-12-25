@@ -425,6 +425,7 @@ static const struct { const char *command, *text; } PAGES[] = {
              "qge play [folder] --ticks <n>           nobody plays\n"
              "  --seed <n>  other random numbers. It is 1 otherwise, so a test always goes the same way\n"
              "  --out <file.replay>  where the recording goes, .qge/replays/ otherwise\n"
+             "  --set room=hearth    a value in state before the first tick. Only what new_state() made. In a script: 0 set state.room = \"hearth\"\n"
              "  --times     one more line: how long the rules took, without the picture: 16.67 ms are all there is for both\n"
              "  --all       tries every tick with drawing, saving and loading. Otherwise only the first 3600 of each game, a minute\n"
              "A script (tests/<name>.play) has one thing in each line, with the tick in front. 60 ticks are a second, the first tick is 1.\n"
@@ -465,6 +466,7 @@ static const struct { const char *command, *text; } PAGES[] = {
              "  --out <file.png>           where it goes, .qge/shots/ otherwise\n"
              "  --cpu                      draw without the graphics card. It looks the same, but the things of a room are missing\n"
              "  --seed <n>                 other random numbers\n"
+             "  --set room=hearth          a value in state before the first tick, as in qge help play\n"
              "It prints the name of the picture. Look at it with the tool that shows you pictures.\n"
              "A room is drawn as in the window. A bright pink box: this model or image is not there, or `qge cook` was not called yet."},
     {"state", "qge state [folder]                      what the game remembers after tick 60: state, desk with the papers on it, and room\n"
@@ -473,6 +475,7 @@ static const struct { const char *command, *text; } PAGES[] = {
               "  --path state.letters       only this, and what is in it. --path room.imp: all things of a kind, room.Zoe: one of them\n"
               "  --diff <tick>              only what changed since this earlier tick\n"
               "  --seed <n>                 other random numbers\n"
+              "  --set room=hearth          a value in state before the first tick, as in qge help play\n"
               "  --all                      every line, also when there are more than 40\n"
               "The names it prints are those that `expect` takes in a script. (kind) behind a value: the thing has it from the table of its\n"
               "kind, because it has not changed it yet. `expect` finds it there too."},

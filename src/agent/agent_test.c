@@ -137,7 +137,7 @@ TEST(agent_knows_a_wrong_command) {
         {"chek @", "ERROR there is no command chek. Did you mean check? `qge help` lists them\nFAIL nothing was done, because the command is not right\n"},
         {"check @/nowhere", "ERROR @/nowhere: there is no such folder. `qge new @/nowhere` makes a game there\nFAIL nothing was done, because the command is not right\n"},
         {"check @", "ERROR @: this folder has no main.lua, so it is not a game\nFAIL nothing was done, because the command is not right\n"},
-        {"shot @ --ticks 5", "ERROR qge shot has no option --ticks. It has --input, --bot, --seed, --at, --sheet, --crop, --size, --cpu, --out, --all\nFAIL nothing was done, because the command is not right\n"},
+        {"shot @ --ticks 5", "ERROR qge shot has no option --ticks. It has --input, --bot, --seed, --set, --at, --sheet, --crop, --size, --cpu, --out, --all\nFAIL nothing was done, because the command is not right\n"},
         {"shot @ --at", "ERROR --at needs something after it. See qge help shot\nFAIL nothing was done, because the command is not right\n"},
         {"shot @ --at 1.5", "ERROR --at takes a tick from 0 to 1000000, not 1.5\nFAIL nothing was done, because the command is not right\n"},
         {"shot @ --sheet 5:5", "ERROR --sheet takes from:to:step in ticks, such as 0:600:50, not 5:5\nFAIL nothing was done, because the command is not right\n"},
@@ -193,7 +193,7 @@ TEST(agent_reads_what_a_player_does) {
     static const struct { const char *text, *why; } WRONG[] = {
         {"click 1 2", "a line starts with its tick, from 0 to 1000000, such as `30 click 960 540`, not with \"click\""},
         {"1000001 end", "a line starts with its tick, from 0 to 1000000, such as `30 click 960 540`, not with \"1000001\""},
-        {"5", "\"\" is unknown. There is mouse, click, drag, button, wheel, key, move, aim, press, down, up, expect and end"},
+        {"5", "\"\" is unknown. There is mouse, click, drag, button, wheel, key, move, aim, press, down, up, expect, set and end"},
         {"5 clik 1 2", "\"clik\" is unknown. Did you mean click?"},
         {"5 click 1920 2", "x must be a whole number from 0 to 1919, not 1920"},
         {"5 click 5", "y is missing"},
@@ -388,6 +388,64 @@ TEST(agent_plays_long_games) {
     write_file("main.lua", wrong);                         // and what on_draw does wrong shows within a second
     CHECK_EQ(qge("play @"), 1);
     CHECK(says("late") && says("the game stopped in tick 3660"));
+    end();
+}
+
+// --set and `0 set`: a value in state before the first tick.
+TEST(agent_sets_values) {
+    if (!begin("set")) return;
+    char game[sizeof GAME + 256];
+    const char *start = strstr(GAME, "function game.on_start(state)") + strlen("function game.on_start(state)");
+    snprintf(game, sizeof game, "%.*s state.early = state.name .. state.ticks%s", (int)(start - GAME), GAME, start);
+    write_file("main.lua", game);                          // on_start finds them already
+    CHECK_EQ(qge("state @ --at 5 --set ticks=100 --set name=Bo --set deep.list[2]=-7.5 --set state.deep[\"my_key\"]=1"), 1);
+    CHECK(says("ERROR set state.deep[\"my_key\"]: new_state() made no 'my_key'. Did you mean 'my key'? There is list, my key\n"));
+    CHECK_EQ(qge("state @ --at 5 --set ticks=100 --set name=Bo --set deep.list[2]=-7.5 --path state"), 0);
+    CHECK(says("state.ticks = 105\n") && says("state.name = \"Bo\"\n") && says("state.early = \"Bo100\"\n") && says("state.deep.list[2] = -7.5\n") && says("state.deep.list[1] = 3\n"));
+
+    write_file("tests/a.play", "# from a year later\n0 set state.ticks = 1000000\n0 set state.name = \"Eve # 1\"\n0 set state.deep[\"my key\"] = false\n0 expect state.ticks == 1000000\n"
+                               "10 click 5 5\n20 expect state.ticks == 1000020\n20 expect state.name == \"Eve # 1\"\n20 expect state.deep[\"my key\"] == false\n");
+    write_file("tests/b.play", "20 expect state.ticks == 20\n");                     // the next test begins as ever
+    CHECK_EQ(qge("play @"), 0);
+    CHECK_EQ(qge("play @ --input a.play"), 0);
+    const unsigned long long hash = printed_hash();
+    CHECK_EQ(qge("play @ --input .qge/replays/a.play.replay"), 0);                   // the recording knows it
+    CHECK(printed_hash() == hash && says("OK @/.qge/replays/a.play.replay: 20 ticks, "));
+    CHECK_EQ(qge("play @ --input .qge/replays/a.play.replay --set ticks=1"), 1);
+    CHECK(says("a recording knows what was set when it was made"));
+    CHECK_EQ(qge("play @ --input a.play --set ticks=0"), 1);                         // the command has the last word
+    CHECK(says("a.play:5: tick 0: expect state.ticks == 1000000: it is 0\n"));
+    CHECK_EQ(qge("play @ --ticks 5 --set clicks=5"), 0);
+
+    static const char *const WRONG[][2] = {
+        {"tiks=5", "ERROR set tiks: new_state() made no 'tiks'. Did you mean 'ticks'? There is clicks, deep, name, ticks\n"}, {"deep.list[4]=5", "ERROR set deep.list[4]: new_state() made no '4'\n"},
+        {"ticks=soon", "ERROR set ticks: new_state() made it a number\n"}, {"ticks=\"5\"", "ERROR set ticks: new_state() made it a number\n"}, {"ticks=1e999", "ERROR set ticks: new_state() made it a number\n"},
+        {"ticks=5x", "made it a number\n"}, {"deep=5", "ERROR set deep: new_state() made it a table: say which value in it, such as deep.score or list[2]\n"},
+        {"ticks.x=5", "ERROR set ticks.x: there is nothing in ticks, which is a number\n"}, {"deep..list=5", "this is no name of a value"}, {"deep.list[x]=5", "this is no name of a value"}, {"deep.list[=5", "this is no name of a value"},
+    };
+    for (size_t i = 0; i < sizeof WRONG / sizeof *WRONG; i++) {
+        char command[128];
+        snprintf(command, sizeof command, "play @ --ticks 5 --set %s", WRONG[i][0]);
+        CHECK_EQ(qge(command), 1);
+        CHECK(says(WRONG[i][1]));
+    }
+    CHECK_EQ(qge("play @ --set ticks"), 2);
+    CHECK(says("--set takes a name in state and its value, such as --set room=hearth, not ticks\n"));
+    static const char *const LINES[][2] = {
+        {"1 set state.ticks = 5\n", "a value can only be set before the first tick, in a script: `0 set state.score = 5`\n"}, {"0 set ticks = 5\n", "write `set state.score = 5`\n"},
+        {"0 set state.name = Bo\n", "a value is a number, a text in quotes, true or false, not \"Bo\"\n"}, {"0 set state.ticks 5\n", "write `set state.score = 5`\n"}, {"0 set\n", "write `set state.score = 5`\n"},
+    };
+    for (size_t i = 0; i < sizeof LINES / sizeof *LINES; i++) {
+        write_file("tests/c.play", LINES[i][0]);
+        CHECK_EQ(qge("play @ --input c.play"), 1);
+        CHECK(says(LINES[i][1]));
+    }
+    write_file("tests/c.play", "0 set state.tiks = 5\n");
+    CHECK_EQ(qge("play @"), 1);                            // and the tests after it are played
+    CHECK(says("passed @/tests/a.play") && says("passed @/tests/b.play") && says("FAILED @/tests/c.play") && says("FAIL 1 of 3 tests did not pass\n"));
+    write_file("tests/c.lua", "return function(state, tick) return \"set state.ticks = 5\" end\n");
+    CHECK_EQ(qge("play @ --bot c.lua"), 1);
+    CHECK(says("a value can only be set before the first tick"));
     end();
 }
 

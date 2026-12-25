@@ -36,6 +36,10 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
             const Expect *e = &l.expect;
             expect(e->all >= copy && e->all + e->all_bytes <= copy + size && e->value >= e->all && e->value + e->value_bytes <= e->all + e->all_bytes, "an expectation is a part of the text");
         }
+        if (l.act == ACT_SET) {
+            const ScriptSet *v = &l.set;
+            expect(l.tick == 0 && v->path >= l.words && v->path + v->path_bytes < v->value && v->value + v->value_bytes <= l.words + l.words_bytes && v->value_bytes, "a value to set is a part of its line");
+        }
         for (uint32_t tick = before + 1; tick < l.tick && tick < before + 100; tick++) f = hand_frame(&h, NULL, tick);
         before = l.tick;
         if (!l.tick || !hand_do(&h, &l, l.tick, why)) continue;

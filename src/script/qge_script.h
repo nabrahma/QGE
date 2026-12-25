@@ -263,6 +263,11 @@ const char *script_kind_name(const Script *s, uint32_t nth);      // of the vers
 // gives. NULL: the game has no room. Good until the next script_load.
 const World *script_kinds(const Script *s);
 const char *script_first_scene(const Script *s);                  // game.scene; "" = none
+// A value that a test wants in `state`, before the first room and on_start. path: score, state.list[2] or deep["my key"]. value: 5, true,
+// "a text", or the same text without quotes. Only what new_state() made can get another value, and only one of the same type.
+typedef struct { const char *path, *value; uint32_t path_bytes, value_bytes; } ScriptSet;
+enum { SCRIPT_SETS = 32 };
+void        script_set_first(Script *s, const ScriptSet *sets, uint32_t count);      // for every script_start from now on. They stay where they are, and the caller keeps them
 bool        script_start_in(Script *s, const char *scene);        // script_start with this room as the first one, whatever game.scene says. NULL = as script_start
 
 // The music that should be heard now, with its volume from 0 to 1; "" = none. It is part of the state: saved, undone and hashed.

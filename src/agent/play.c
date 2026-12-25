@@ -131,6 +131,7 @@ int play_command(const Options *o) {
         bot_close(w);
         arena_pop_to(&w->arena, mark);
         w->writer.buf = NULL;
+        session_set_first(w->app.session, NULL, 0);
         if (count) session_load_scripts(w->app.session, w->app.scripts, w->app.script_count);        // no test sees what another one left behind
         w->running = false;
         const bool ok = play_one(w, at, line, sizeof line);

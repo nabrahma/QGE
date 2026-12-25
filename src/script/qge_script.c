@@ -7,6 +7,7 @@
 #include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 enum {
@@ -1659,6 +1660,116 @@ static bool push_callback(lua_State *L, const char *name) {   // pushes the func
     return true;
 }
 
+// ---- values that a test wants before the first tick ----
+void script_set_first(Script *s, const ScriptSet *sets, uint32_t count) {
+    s->sets = sets;
+    s->set_count = count;
+}
+
+static int by_text(const void *a, const void *b) { return strcmp(*(const char *const *)a, *(const char *const *)b); }
+
+// The next key of the path goes on the stack. False: this is no path.
+static bool push_path_key(lua_State *L, const char **at, const char *end, bool first) {
+    const char *c = *at;
+    if (c < end && *c == '[') {
+        const char *close = c + 1 < end && c[1] == '"' ? memchr(c + 2, '"', (size_t)(end - c - 2)) : memchr(c, ']', (size_t)(end - c));
+        if (!close) return false;
+        if (c[1] == '"') {
+            if (close + 1 >= end || close[1] != ']') return false;
+            lua_pushlstring(L, c + 2, (size_t)(close - c - 2));
+            *at = close + 2;
+            return true;
+        }
+        lua_Integer n = 0;
+        if (close == c + 1 || close - c > 10) return false;
+        for (const char *digit = c + 1; digit < close; digit++) {
+            if (*digit < '0' || *digit > '9') return false;
+            n = n * 10 + (*digit - '0');
+        }
+        lua_pushinteger(L, n);
+        *at = close + 1;
+        return true;
+    }
+    if (!first && (c == end || *c++ != '.')) return false;
+    const char *name = c;
+    while (c < end && in_name(*c)) c++;
+    if (c == name) return false;
+    lua_pushlstring(L, name, (size_t)(c - name));
+    *at = c;
+    return true;
+}
+
+// "new_state() made no 'rom'. Did you mean 'room'? There is boons, hp, room". The table is on the top, `key` is the index of what it lacks.
+static int no_such_value(lua_State *L, const char *who, int key) {
+    enum { MOST = 256, SHOWN = 24 };
+    const char *names[MOST];
+    uint32_t count = 0;
+    const int table = lua_gettop(L);
+    for (lua_pushnil(L); lua_next(L, table); lua_pop(L, 1))
+        if (count < MOST && lua_type(L, -2) == LUA_TSTRING) names[count++] = lua_tostring(L, -2);
+    qsort(names, count, sizeof *names, by_text);
+    luaL_Buffer b;
+    lua_pushvalue(L, key);
+    const char *word = lua_tostring(L, -1);                        // of a copy: a number becomes a text
+    const int32_t near = lua_type(L, key) == LUA_TSTRING ? nearest_word(word, strlen(word), names, count) : -1;
+    luaL_buffinit(L, &b);
+    for (uint32_t i = 0; i < count && i < SHOWN; i++) {
+        luaL_addstring(&b, i ? ", " : ". There is ");
+        luaL_addstring(&b, names[i]);
+    }
+    if (count > SHOWN) luaL_addstring(&b, " and more");
+    luaL_pushresult(&b);
+    if (near >= 0) return luaL_error(L, "%s: new_state() made no '%s'. Did you mean '%s'?%s", who, word, names[near], lua_tostring(L, -1) + 1);
+    return luaL_error(L, "%s: new_state() made no '%s'%s", who, word, lua_tostring(L, -1));
+}
+
+static void push_value(lua_State *L, const char *who, const ScriptSet *set, int type) {
+    const bool quoted = set->value_bytes >= 2 && set->value[0] == '"' && set->value[set->value_bytes - 1] == '"';
+    lua_pushlstring(L, set->value + quoted, set->value_bytes - 2 * quoted);
+    const char *text = lua_tostring(L, -1);
+    if (type == LUA_TSTRING) {
+        if (!utf8_valid(text, lua_rawlen(L, -1))) luaL_error(L, "%s: this text is not valid UTF-8", who);
+        return;
+    }
+    if (type == LUA_TBOOLEAN && !quoted && (strcmp(text, "true") == 0 || strcmp(text, "false") == 0)) {
+        lua_pushboolean(L, text[0] == 't');
+        return;
+    }
+    if (type == LUA_TNUMBER && !quoted && lua_stringtonumber(L, text) == set->value_bytes + 1u && isfinite(lua_tonumber(L, -1))) return;
+    luaL_error(L, "%s: new_state() made it a %s", who, type == LUA_TBOOLEAN ? "true or false" : type == LUA_TNUMBER ? "number" : "table: say which value in it, such as deep.score or list[2]");
+}
+
+static void set_value(lua_State *L, const ScriptSet *set, int state) {
+    const int top = lua_gettop(L);
+    const char *at = set->path, *end = at + set->path_bytes;
+    lua_pushliteral(L, "set ");
+    lua_pushlstring(L, set->path, set->path_bytes < 80 ? set->path_bytes : 80);
+    lua_concat(L, 2);
+    const char *who = lua_tostring(L, -1);
+    if (set->path_bytes > 6 && memcmp(at, "state.", 6) == 0) at += 6;
+    lua_pushvalue(L, state);
+    for (bool first = true;; first = false) {                      // the table is on the top
+        const int table = lua_gettop(L);
+        if (!push_path_key(L, &at, end, first)) luaL_error(L, "%s: this is no name of a value. Write score, deep.score or list[2]", who);
+        lua_pushvalue(L, table + 1);
+        const int type = lua_rawget(L, table);
+        if (type == LUA_TNIL) {
+            lua_pushvalue(L, table);
+            no_such_value(L, who, table + 1);
+        }
+        if (at < end) {
+            if (type != LUA_TTABLE) luaL_error(L, "%s: there is nothing in %s, which is a %s", who, lua_tostring(L, table + 1), lua_typename(L, type));
+            continue;
+        }
+        push_value(L, who, set, type);
+        lua_pushvalue(L, table + 1);
+        lua_insert(L, -2);
+        lua_rawset(L, table);
+        break;
+    }
+    lua_settop(L, top);
+}
+
 static int p_start(lua_State *L) {                                 // argument: the name of the first room, or NULL for the one in main.lua
     const char *scene = lua_touserdata(L, 1);
     Script *s = self(L);
@@ -1667,6 +1778,8 @@ static int p_start(lua_State *L) {                                 // argument: 
     s->where = IN_NEW_STATE;
     lua_rawgeti(L, LUA_REGISTRYINDEX, s->game);
     push_new_state(L, lua_gettop(L));
+    luaL_checkstack(L, 200, NULL);
+    for (uint32_t i = 0; i < s->set_count; i++) set_value(L, &s->sets[i], lua_gettop(L));
     int state = luaL_ref(L, LUA_REGISTRYINDEX);
     drop_ref(L, &s->state);
     s->state = state;

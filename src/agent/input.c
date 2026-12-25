@@ -142,6 +142,26 @@ static bool read_expect(Rest *r, Expect *e, char *why) {
     return true;
 }
 
+static bool read_set(Rest *r, ScriptSet *set, char *why) {   // state.room = "hearth"
+    while (r->at < r->end && is_gap(*r->at)) r->at++;
+    set->path = r->at;
+    for (bool text = false; r->at < r->end && (text || !strchr("= \t", *r->at)); r->at++)
+        if (*r->at == '"') text = !text;
+    set->path_bytes = (uint32_t)(r->at - set->path);
+    while (r->at < r->end && is_gap(*r->at)) r->at++;
+    if (!starts_with(set->path, set->path_bytes, "state") || set->path_bytes < 7 || r->at == r->end || *r->at != '=') REFUSE("write `set state.score = 5`");
+    r->at++;
+    while (r->at < r->end && is_gap(*r->at)) r->at++;
+    while (r->end > r->at && is_gap(r->end[-1])) r->end--;
+    const Word value = {r->at, (uint32_t)(r->end - r->at)};
+    const bool quoted = value.bytes >= 2 && value.at[0] == '"' && value.at[value.bytes - 1] == '"' && !memchr(value.at + 1, '"', value.bytes - 2);
+    if (!quoted && !is_number(value) && !is_color(value) && !is(value, "true") && !is(value, "false")) REFUSE("a value is a number, a text in quotes, true or false, not \"%.*s\"", shown(value), value.at);
+    set->value = value.at;
+    set->value_bytes = value.bytes;
+    r->at = r->end;
+    return true;
+}
+
 bool input_words(const char *at, const char *end, InputLine *out, char why[WHY_BYTES]) {
     while (at < end && is_gap(*at)) at++;
     while (end > at && is_gap(end[-1])) end--;
@@ -151,7 +171,7 @@ bool input_words(const char *at, const char *end, InputLine *out, char why[WHY_B
         {"3", KEY_THIRD}, {"4", KEY_THIRD << 1}, {"5", KEY_THIRD << 2}, {"6", KEY_THIRD << 3}, {"7", KEY_THIRD << 4}, {"8", KEY_THIRD << 5}, {"9", KEY_THIRD << 6}};
     static const struct { const char *word; uint16_t bit; } ACTIONS[] = {               // as input:pressed calls them
         {"attack", KEY_ATTACK}, {"special", KEY_SPECIAL}, {"dash", KEY_LENS}, {"use", KEY_USE}, {"first", KEY_CONNECT}, {"second", KEY_REFUSE}, {"menu", KEY_MENU}};
-    static const char *const ACTS[] = {"mouse", "click", "drag", "button", "wheel", "key", "move", "aim", "press", "down", "up", "expect", "end"};
+    static const char *const ACTS[] = {"mouse", "click", "drag", "button", "wheel", "key", "move", "aim", "press", "down", "up", "expect", "set", "end"};
     Rest r = {at, end};
     Word act = next_word(&r);
     bool ok = true;
@@ -205,6 +225,10 @@ bool input_words(const char *at, const char *end, InputLine *out, char why[WHY_B
     } else if (is(act, "expect")) {
         out->act = ACT_EXPECT;
         ok = read_expect(&r, &out->expect, why);
+    } else if (is(act, "set")) {
+        out->act = ACT_SET;
+        if (out->tick) REFUSE("a value can only be set before the first tick, in a script: `0 set state.score = 5`");
+        ok = read_set(&r, &out->set, why);
     } else if (is(act, "end")) {
         out->act = ACT_END;
     } else {
@@ -213,7 +237,7 @@ bool input_words(const char *at, const char *end, InputLine *out, char why[WHY_B
         for (size_t i = 0; i < sizeof ACTS / sizeof *ACTS; i++) nearest_try(&near, ACTS[i], strlen(ACTS[i]));
         const char *found = nearest_found(&near);
         if (found) REFUSE("\"%.*s\" is unknown. Did you mean %s?", shown(act), act.at, found);
-        REFUSE("\"%.*s\" is unknown. There is mouse, click, drag, button, wheel, key, move, aim, press, down, up, expect and end", shown(act), act.at);
+        REFUSE("\"%.*s\" is unknown. There is mouse, click, drag, button, wheel, key, move, aim, press, down, up, expect, set and end", shown(act), act.at);
     }
     if (!ok) {
         out->act = ACT_NONE;
@@ -252,7 +276,7 @@ bool input_next(InputReader *r, InputLine *out, char why[WHY_BYTES]) {
         out->tick = r->tick = (uint32_t)n;
         if (!input_words(rest.at, rest.end, out, why)) {
             out->act = ACT_NONE;                           // `why` is written
-        } else if (n == 0 && out->act != ACT_EXPECT && out->act != ACT_END) {
+        } else if (n == 0 && out->act != ACT_EXPECT && out->act != ACT_SET && out->act != ACT_END) {
             out->act = ACT_NONE;
             snprintf(why, WHY_BYTES, "tick 0 is the start, before anybody can do something. The first tick is 1");
         }
