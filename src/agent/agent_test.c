@@ -403,8 +403,8 @@ TEST(agent_sets_values) {
     CHECK_EQ(qge("state @ --at 5 --set ticks=100 --set name=Bo --set deep.list[2]=-7.5 --path state"), 0);
     CHECK(says("state.ticks = 105\n") && says("state.name = \"Bo\"\n") && says("state.early = \"Bo100\"\n") && says("state.deep.list[2] = -7.5\n") && says("state.deep.list[1] = 3\n"));
 
-    write_file("tests/a.play", "# from a year later\n0 set state.ticks = 1000000\n0 set state.name = \"Eve # 1\"\n0 set state.deep[\"my key\"] = false\n0 expect state.ticks == 1000000\n"
-                               "10 click 5 5\n20 expect state.ticks == 1000020\n20 expect state.name == \"Eve # 1\"\n20 expect state.deep[\"my key\"] == false\n");
+    write_file("tests/a.play", "# from a year later\n0 set state.ticks = 1000000\n0 set state.name = \"Eve # 1\"\n0 set state.deep[\"my key\"] = false\n0 set state[\"clicks\"] = 7\n0 expect state.ticks == 1000000\n"
+                               "10 click 5 5\n20 expect state.ticks == 1000020\n20 expect state.name == \"Eve # 1\"\n20 expect state.deep[\"my key\"] == false\n20 expect state.clicks == 8\n");
     write_file("tests/b.play", "20 expect state.ticks == 20\n");                     // the next test begins as ever
     CHECK_EQ(qge("play @"), 0);
     CHECK_EQ(qge("play @ --input a.play"), 0);
@@ -414,7 +414,7 @@ TEST(agent_sets_values) {
     CHECK_EQ(qge("play @ --input .qge/replays/a.play.replay --set ticks=1"), 1);
     CHECK(says("a recording knows what was set when it was made"));
     CHECK_EQ(qge("play @ --input a.play --set ticks=0"), 1);                         // the command has the last word
-    CHECK(says("a.play:5: tick 0: expect state.ticks == 1000000: it is 0\n"));
+    CHECK(says("a.play:6: tick 0: expect state.ticks == 1000000: it is 0\n"));
     CHECK_EQ(qge("play @ --ticks 5 --set clicks=5"), 0);
 
     static const char *const WRONG[][2] = {
@@ -466,6 +466,15 @@ TEST(agent_measures_ticks) {
     CHECK_EQ(qge("play @"), 0);
     CHECK(!strstr(printed, "p99"));
     CHECK_EQ(qge("state @ --times"), 2);
+    CHECK(strcmp(play_busy(0.4f, 1000000000), ". Other programs used 40% of the processor meanwhile, so this says little") == 0);
+    CHECK(!*play_busy(0.1f, 1000000000) && !*play_busy(0.4f, 100000000));            // little, and too short to know
+
+    char talks[sizeof GAME + 64];                          // a game that says much does not hide what was asked for
+    const char *body = strstr(GAME, "  state.ticks = state.ticks + 1");
+    snprintf(talks, sizeof talks, "%.*s  qge.log(\"tick\")\n%s", (int)(body - GAME), GAME, body);
+    write_file("main.lua", talks);
+    CHECK_EQ(qge("play @ --ticks 100 --times"), 0);
+    CHECK(says("\n100 ticks, p99 ") && says("more, use --all\n"));
     end();
 }
 

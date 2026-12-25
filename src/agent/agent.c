@@ -69,6 +69,13 @@ void say(const char *format, ...) {
     put_line("", format, arguments);
     va_end(arguments);
 }
+void print_reserve(void) { P.lines_max--; }
+void say_surely(const char *format, ...) {
+    va_list arguments;
+    va_start(arguments, format);
+    put_line("", format, arguments);
+    va_end(arguments);
+}
 void mistake(const char *format, ...) {
     P.mistakes++;
     if (!room_for(&P.complaints, COMPLAINTS_MAX)) return;

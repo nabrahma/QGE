@@ -1,7 +1,6 @@
 // `qge play`: runs input and looks at what must be true.
 #include "agent/inner.h"
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
 bool play_visit(Walk *w) {
@@ -90,15 +89,21 @@ static bool play_one(Walk *w, const char *test, char *line, size_t cap) {       
 }
 
 // --times: only the rules, for a picture takes another time in a window. The only line of a command that is not the same every time.
-static int by_time(const void *a, const void *b) { const float x = *(const float *)a, y = *(const float *)b; return (x > y) - (x < y); }
-static void say_times(Walk *w, PlatWork before, bool many) {
+const char *play_busy(float others, uint64_t ns) {
+    static char text[128];
+    text[0] = 0;                                           // the system counts in hundredths of a second, so of a short game it knows nothing
+    if (others > 0.15f && ns > 500000000) snprintf(text, sizeof text, ". Other programs used %d%% of the processor meanwhile, so this says little", (int)(others * 100));
+    return text;
+}
+typedef struct { PlatWork work; uint64_t ns; } Since;
+static void say_times(const Walk *w, Since start, bool many) {
     if (!w->times || !w->timed) return;
-    const float others = plat_work_of_others(before);
-    char busy[128] = "";
-    if (others > 0.15f) snprintf(busy, sizeof busy, ". Other programs used %d%% of the processor meanwhile, so this says little", (int)(others * 100));
-    qsort(w->times, w->timed, sizeof *w->times, by_time);
-    say("%u tick%s, p99 %.2f ms, worst %.2f ms in tick %u%s%s%s", w->timed, w->timed == 1 ? "" : "s", (double)w->times[(w->timed - 1) * 99ull / 100], (double)w->slowest, w->slowest_tick,
-        many ? " of " : "", many ? w->slowest_name : "", busy);
+    uint64_t faster = 0;
+    uint32_t at = 0;
+    while (at < TIMES - 1 && (faster += w->times[at]) * 100 < w->timed * 99) at++;
+    const double end = (at + 1) * 0.01, p99 = at == TIMES - 1 || end > (double)w->slowest ? (double)w->slowest : end;
+    say_surely("%llu tick%s, p99 %.2f ms, worst %.2f ms in tick %u%s%s%s", (unsigned long long)w->timed, w->timed == 1 ? "" : "s", p99, (double)w->slowest, w->slowest_tick,
+               many ? " of " : "", many ? w->slowest_name : "", play_busy(plat_work_of_others(start.work), plat_now_ns() - start.ns));
 }
 
 int play_command(const Options *o) {
@@ -116,11 +121,12 @@ int play_command(const Options *o) {
     if (!w) return end_fail("the game does not load");
     if (!walk_graphics(w, false)) { walk_close(w); return end_fail("the game does not start"); }
     gpu_seal();
-    if (o->times && !(w->times = arena_push(&w->arena, TICKS_MAX * sizeof *w->times, 16))) mistake("not enough memory for --times");
-    const PlatWork before = plat_work();
+    if (o->times && !(w->times = arena_push(&w->arena, TIMES * sizeof *w->times, 16))) mistake("not enough memory for --times");
+    if (w->times) memset(w->times, 0, TIMES * sizeof *w->times), print_reserve();
+    const Since start = {plat_work(), plat_now_ns()};
     if (!all) {
         bool ok = play_one(w, NULL, line, sizeof line);
-        say_times(w, before, false);
+        say_times(w, start, false);
         walk_close(w);
         return ok ? end_ok("%s", line) : end_fail("%s", line);
     }
@@ -143,7 +149,7 @@ int play_command(const Options *o) {
         say("%s %s", ok ? "passed" : "FAILED", line);
         failed += !ok;
     }
-    say_times(w, before, true);
+    say_times(w, start, true);
     walk_close(w);
     if (!count) return end_fail("nothing was played: every file in tests/ only has something for others");
     if (failed) return end_fail("%u of %u test%s did not pass", failed, count, count == 1 ? "" : "s");

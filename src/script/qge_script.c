@@ -1746,7 +1746,7 @@ static void set_value(lua_State *L, const ScriptSet *set, int state) {
     lua_pushlstring(L, set->path, set->path_bytes < 80 ? set->path_bytes : 80);
     lua_concat(L, 2);
     const char *who = lua_tostring(L, -1);
-    if (set->path_bytes > 6 && memcmp(at, "state.", 6) == 0) at += 6;
+    if (set->path_bytes > 6 && memcmp(at, "state", 5) == 0 && (at[5] == '.' || at[5] == '[')) at += 5 + (at[5] == '.');
     lua_pushvalue(L, state);
     for (bool first = true;; first = false) {                      // the table is on the top
         const int table = lua_gettop(L);

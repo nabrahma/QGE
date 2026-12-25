@@ -762,7 +762,7 @@ static void api_parse(ApiFile *api, char *text) {
             a->is_bool = strcmp(type, "boolean") == 0;
             snprintf(a->name, sizeof a->name, "%.*s", (int)strcspn(name, "?"), name);
         } else if (sscanf(line, "---@field %31s %31s", name, type) == 2) {
-            if (strcmp(type, "number") == 0 || (strcmp(owner, "Input") != 0 && strcmp(owner, "Stamp") != 0 && strcmp(owner, "Click") != 0 && strcmp(owner, "Drop") != 0 && strcmp(owner, "Paper") != 0)) continue;    // only in a room
+            if (strcmp(type, "number") == 0 || strstr(line, "Only in a room") || (strcmp(owner, "Input") != 0 && strcmp(owner, "Stamp") != 0 && strcmp(owner, "Click") != 0 && strcmp(owner, "Drop") != 0 && strcmp(owner, "Paper") != 0)) continue;    // only in a room
             ApiField *f = &api->fields[api->field_count++];
             snprintf(f->owner, sizeof f->owner, "%s", owner);
             snprintf(f->name, sizeof f->name, "%s", name);

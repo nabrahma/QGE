@@ -362,9 +362,11 @@ static void keep_frame(Walk *w) {
 static bool step(Walk *w) {
     const uint64_t before = w->times ? plat_now_ns() : 0;
     const bool ok = w->app.rules.step(w->app.session, &w->frame);
-    if (!w->times || w->timed == TICKS_MAX) return ok;
+    if (!w->times) return ok;
     const float ms = (float)(plat_now_ns() - before) * 1e-6f;
-    w->times[w->timed++] = ms;
+    const uint32_t hundredths = ms < 100 ? (uint32_t)(ms * 100) : TIMES - 1;
+    w->times[hundredths < TIMES ? hundredths : TIMES - 1]++;
+    w->timed++;
     if (ms > w->slowest) {
         w->slowest = ms;
         w->slowest_tick = w->tick;

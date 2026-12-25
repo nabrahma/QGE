@@ -740,9 +740,9 @@ TEST(script_room_plays_and_music) {
 TEST(script_room_input) {
     Stage *st = stage_new(1);
     CHECK(load_text(st, ROOM("function hero.on_tick(me, state, input) assert(input:pressed('dash') and input:down('attack') and not input:down('dash') and input:released('menu')) state.n = state.n + 1 end",
-                             "assert(input:pressed('dash') and not input:pressed('attack') and input.pressed == false and input.move_x == 0.5 and input.move_z == -0.25 and input.aim_x == 3 and input.aim_z == 4 and input.x == 7)")));
+                             "assert(input:pressed('dash') and not input:pressed('attack') and input.pressed == false and input.move_x == 0.5 and input.move_z == -0.25 and input.aim_x == 3 and input.aim_z == 4 and input.x == 7 and input.gamepad == true)")));
     CHECK(start(st));
-    const ScriptInput in = {.x = 7, .y = 8, .down = ACTION_ATTACK, .went_down = ACTION_DASH, .went_up = ACTION_MENU, .move_x = 0.5f, .move_z = -0.25f, .aims = true, .aim_x = 3, .aim_z = 4};
+    const ScriptInput in = {.x = 7, .y = 8, .down = ACTION_ATTACK, .went_down = ACTION_DASH, .went_up = ACTION_MENU, .move_x = 0.5f, .move_z = -0.25f, .aims = true, .aim_x = 3, .aim_z = 4, .gamepad = true};
     if (!step(st, &in)) { show(st); CHECK(!"the input arrives"); }
     static const char *const bad[][2] = {
         {"input:pressed('dahs')", "input:pressed: there is no action 'dahs'. Did you mean 'dash'?"},
@@ -1012,7 +1012,7 @@ TEST(script_room_api_matches_contract) {
     CHECK_EQ(in_c, count);
 
     // The fields of an input in a room.
-    CHECK(load_text(st, ROOM("", "local s = '' for k in pairs(input) do s = s .. k .. ' ' end assert(s == 'aim_x aim_z gamepad move_x move_z pressed x y ', s)")) && start(st) && tick(st));
+    CHECK(load_text(st, ROOM("", "local s = '' for k in pairs(input) do s = s .. k .. ' ' end assert(s == 'aim_x aim_z gamepad move_x move_z pressed x y ' and input.gamepad == false, s)")) && start(st) && tick(st));
     free(text);
     stage_free(st);
 }

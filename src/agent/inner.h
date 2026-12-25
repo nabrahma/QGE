@@ -30,6 +30,8 @@ void print_start(bool all);                                // nothing was said a
 void print_help_only(void);                                // no mistakes will come, so their lines are free too
 void print_all(void);                                      // as with --all
 void say(const char *format, ...) PRINTS(1, 2);            // one line that is good to know. After LINES_MAX of them they are only counted
+void print_reserve(void);                                  // one of those lines is for say_surely
+void say_surely(const char *format, ...) PRINTS(1, 2);     // a line that somebody asked for, so it is never only counted. print_reserve comes first
 void mistake(const char *format, ...) PRINTS(1, 2);        // "ERROR ...": always printed, and the command cannot end with OK any more
 void warning(const char *format, ...) PRINTS(1, 2);        // "WARNING ...", printed at the end, behind all mistakes
 void print_rest(void);                                     // the warnings that wait, and how many lines were left out. The last line does it by itself
@@ -187,13 +189,14 @@ typedef struct {
     WalkPart      parts[PARTS_KEPT];                       // one, or as many as a recording has segments
 
     ReplayWriter  writer;                                  // play only
-    float        *times;                                   // --times: milliseconds that each tick took, of all games of this command; NULL otherwise
-    uint32_t      timed, slowest_tick;                     // how many there are
-    float         slowest;
+    uint32_t     *times;                                   // --times: how many ticks took so many hundredths of a millisecond, of all games of this command; NULL otherwise
+    uint64_t      timed;                                   // how many ticks that are
+    uint32_t      slowest_tick;
+    float         slowest;                                 // milliseconds
     char          slowest_name[AGENT_PATH];                // in which game
     uint32_t      expected, missed;                        // expectations looked at, and those that were wrong
 } Walk;
-enum { SCRATCH_BYTES = 4 * 1024 * 1024 };
+enum { SCRATCH_BYTES = 4 * 1024 * 1024, TIMES = 10001 };    // the last of `times` is for all that took longer than 100 ms
 
 Walk *walk_open(const Options *o, WalkFor purpose);        // NULL: the game does not load, and it is said why
 bool  walk_fits(const Options *o);                         // false: more scenes, models or images than the engine takes, and it is said
@@ -222,6 +225,7 @@ size_t png_room(uint32_t w, uint32_t h);                   // the most bytes tha
 size_t png_write(const uint8_t *rgba, uint32_t w, uint32_t h, uint8_t *out);           // without its alpha; the same bytes everywhere
 bool   png_is_ours(const uint8_t *file, size_t bytes);     // written by png_write
 
+const char *play_busy(float others, uint64_t ns);         // what --times adds when other programs used so much of the processor for so long; "" = nothing
 int play_command(const Options *o);                        // play.c
 int state_command(const Options *o);                       // look.c
 int check_command(const Options *o);                       // check.c

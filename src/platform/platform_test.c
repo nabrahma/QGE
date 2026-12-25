@@ -658,6 +658,7 @@ TEST(platform_work_of_others) {
     const float others = plat_work_of_others(before);
     CHECK(others >= 0 && others <= 1);
     CHECK(plat_work_of_others((PlatWork){.all = UINT64_MAX}) == 0);
+    CHECK(plat_work_of_others((PlatWork){0}) > 0);              // since the computer was started somebody else has worked, too
 }
 
 TEST(platform_lists_files) {

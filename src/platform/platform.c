@@ -8,13 +8,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#ifdef _WIN32
-#define WIN32_LEAN_AND_MEAN
-#include <windows.h>
-#else
+#ifndef _WIN32
 #include <sys/random.h>
-#include <sys/resource.h>
-#include <unistd.h>
 #endif
 
 // A button or key. At most one change is shown per poll, so a click shorter than a frame is held for one frame,
@@ -363,35 +358,6 @@ static void drop_line(void *user, int category, SDL_LogPriority priority, const 
 void plat_log_into(void (*reader)(const char *text)) {
     log_reader = reader;
     SDL_SetLogOutputFunction(reader ? drop_line : SDL_GetDefaultLogOutputFunction(), NULL);          // remarks of SDL about the driver would stand between the lines of a command
-}
-
-#ifdef _WIN32
-static uint64_t units(FILETIME t) { return (uint64_t)t.dwHighDateTime << 32 | t.dwLowDateTime; }
-PlatWork plat_work(void) {
-    FILETIME idle, kernel, user, born, died, own_kernel, own_user;
-    if (!GetSystemTimes(&idle, &kernel, &user) || !GetProcessTimes(GetCurrentProcess(), &born, &died, &own_kernel, &own_user)) return (PlatWork){0};
-    return (PlatWork){.all = units(kernel) + units(user), .idle = units(idle), .own = units(own_kernel) + units(own_user)};       // the time of the kernel contains that of nobody
-}
-#else
-PlatWork plat_work(void) {
-    unsigned long long n[8] = {0};                            // user, nice, system, idle, waiting for a disk, and three more, in ticks of the system
-    FILE *file = fopen("/proc/stat", "r");
-    const int got = file ? fscanf(file, "cpu %llu %llu %llu %llu %llu %llu %llu %llu", &n[0], &n[1], &n[2], &n[3], &n[4], &n[5], &n[6], &n[7]) : 0;
-    if (file) fclose(file);
-    struct rusage own;
-    const long second = sysconf(_SC_CLK_TCK);
-    if (got != 8 || second <= 0 || getrusage(RUSAGE_SELF, &own) != 0) return (PlatWork){0};
-    PlatWork w = {.own = (uint64_t)(own.ru_utime.tv_sec + own.ru_stime.tv_sec) * 1000000 + (uint64_t)(own.ru_utime.tv_usec + own.ru_stime.tv_usec)};
-    for (int i = 0; i < 8; i++) w.all += n[i] * 1000000 / (uint64_t)second;
-    w.idle = (n[3] + n[4]) * 1000000 / (uint64_t)second;
-    return w;
-}
-#endif
-float plat_work_of_others(PlatWork before) {
-    const PlatWork now = plat_work();
-    if (now.all <= before.all || now.idle < before.idle || now.own < before.own) return 0;
-    const uint64_t all = now.all - before.all, known = now.idle - before.idle + now.own - before.own;
-    return known >= all ? 0 : (float)(all - known) / (float)all;
 }
 
 uint64_t plat_random_seed(void) {
