@@ -1,15 +1,15 @@
 # Status
 
-**2026-12-24. v0.1 (the desk game) is built and waits for the director's playtest. v0.2 (editor, 3D, action games) is being built.**
+**2026-12-25. v0.1 (the desk game) is built and waits for the director's playtest. v0.2 (editor, 3D, action games) is being built.**
 
 ## Being built
 
 | Order | Who | Where | State |
 |---|---|---|---|
 | [016 marks and fading](work/016-marks-and-fading.md) | engine-programmer | merged | [reviewed](work/016-review.md) and repaired 2026-12-24. The template became 295 lines |
-| [010 Ember Hall](work/010-ember-hall.md) | gameplay-programmer `ab53afec9a4f7649e` | merged 2026-12-25, whole | [reviewed and tested](work/010-review.md): nine faults, the same builder repairs them since 00:46. The director's copy in `D:\For coding\QGE\play` is still the first room: replace it after that |
-| [018 slow time](work/018-slow-time.md) | engine-programmer `af499e46c44544fcc` | worktree `agent-af499e46c44544fcc` | since 2026-12-25, 00:35; nine points, one line to me after each |
-| [007 Scene screen](work/007-scene-screen.md) | done: 491e612 | merged 2026-12-25 | `reviewer`, `ui-designer` and `qa-tester` are at it since 01:00. After their faults: [008 Document screen](work/008-document-screen.md) needs step 5 of 013 |
+| [010 Ember Hall](work/010-ember-hall.md) | gameplay-programmer `ab53afec9a4f7649e` | merged 2026-12-25, whole | [reviewed and tested](work/010-review.md): nine faults, the same builder repairs them (goes on since 2026-12-25, 09:10, after the usage limit). The director's copy in `D:\For coding\QGE\play` is still the first room: replace it after that |
+| [018 slow time](work/018-slow-time.md) | engine-programmer `af499e46c44544fcc` | worktree `agent-af499e46c44544fcc` | points 4 and 5 merged; point 1 (`qge.slow`) nearly green; then 2, 3, 10, 6 to 9 |
+| [007 Scene screen](work/007-scene-screen.md) | done: 491e612 | merged 2026-12-25 | [the designer's twelve points](work/007-review.md) are accepted; `reviewer` `ad278aea0a45ed30c` and `qa-tester` `a068689683a0194ea` finish their reports since 09:20. Then one repair round by a tools-programmer. After it: [008 Document screen](work/008-document-screen.md) needs step 5 of 013 |
 | [015 room template](work/015-room-template.md) | gameplay-programmer | merged | done: 313 lines of Lua, the bot wins in 2,294 ticks, who does nothing falls. Its wishes became [016](work/016-marks-and-fading.md), its two engine faults went to 009 and 007 |
 | [017 a stranger makes a game](work/017-stranger-test.md) | the technical director | `D:\For coding\QGE\stranger\desk` and `room` | **round 1 passed 2026-12-24:** two agents that knew nothing made two whole games in 6 and 14 minutes. What stood in their way is repaired or stands in 013 and 016. Round 2 with new agents and new wishes after those two |
 | [013 papers of your own](work/013-papers.md) | engine-programmer `a340a20934a19a5d1` | worktree `agent-a340a20934a19a5d1`; the old one `agent-abd2d4501aaac34c7` is merged into it | steps 1 to 3 merged (own stamps, the hand, areas, `documents/*.doc` as files with boxes, lines and a typewriter font). Now step 4: pages and pictures |
@@ -18,7 +18,7 @@ Worktrees are in `.claude/worktrees/`, the technical director's own is `agent-a7
 
 ## Next
 
-1. **GitHub: e62a0ab was green everywhere on 2026-12-24**, and the director's folder stands there, built and tried. Red since then, each time for another reason in the checks and never in the engine: 46ed31a failed on Linux because a test hashed two bytes of padding (repaired), and because all tests under the sanitizers now need 1,000 s of a small machine (repaired in `tools/check.py`: small portions, and the self-test no longer repeats what `full` does). When the newest run is green: `git -C <folder> merge --ff-only origin/main`, build there, open the editor once, tell the director.
+1. **GitHub: e62a0ab was green everywhere on 2026-12-24**, and the director's folder stands there, built and tried. Red since then, each time for another reason in the checks and never in the engine: hashed padding, sanitizers too slow for a small machine, padding again (now found by `gaps()` in `_gcc`), and on 8e66f62 a test whose game had a random seed (one crowd in sixty pushed the hero too far; `--robot_seed=19` shows it). When the newest run is green: `git -C <folder> merge --ff-only origin/main`, build there, open the editor once, replace the copy in `play`, tell the director.
 2. The director asked on 2026-12-24 how long until it feels finished like Godot: told 3 to 5 days for all planned features at this pace, then one or two weeks of making games with it.
 3. When one of the three builders is done: [011 the look of Ember Hall](work/011-ember-hall-look.md). After 007 and 013: [008 Document screen](work/008-document-screen.md). Then [012 export](work/012-export.md) (written).
 4. The rare crash of the picture tests was a thread inside NVIDIA's driver (decision 13); each test has a process of its own now. If `CRASH` ever stands in `build/ready/*.log` again, its lines name the function.
