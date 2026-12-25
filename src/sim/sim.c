@@ -73,19 +73,45 @@ InputFrame input_take(InputQueue *q, uint32_t tick) {
 }
 
 // ---- real time to ticks ----
-// `left` counts in 1/60 ns. A tick is then a whole number of them, 10^9, and nothing is ever rounded away.
-enum { TICK_PARTS = 1000000000 };
+// `time` and `part` are what a picture still has to give, in nanoseconds and in 1/60,000 of one. `left` is how much of the next tick is
+// done: a tick is 10^15, and that is what 1/60 s at full speed gives. So at full speed nothing is ever rounded, and slow ticks come at
+// most 1/60,000 ns late, which does not add up: what a tick took too much is there for the next one.
+enum { TIME_PARTS = SIM_HZ * SIM_PACE, SECOND_NS = 1000000000 };
+#define TICK_PARTS ((uint64_t)SECOND_NS * SIM_PACE * SIM_PACE)
+
+void sim_clock_add(SimClock *c, uint64_t elapsed_ns) {
+    c->time = elapsed_ns;
+    c->part = c->steps = 0;
+}
+
+bool sim_clock_tick(SimClock *c, uint32_t pace) {
+    assert(pace > 0 && pace <= SIM_PACE);
+    const uint64_t need = (TICK_PARTS - c->left + pace - 1) / pace, need_ns = need / TIME_PARTS;
+    const uint32_t need_part = (uint32_t)(need % TIME_PARTS);
+    if (c->steps < SIM_MAX_STEPS_PER_FRAME && (c->time > need_ns || (c->time == need_ns && c->part >= need_part))) {
+        c->time -= need_ns + (c->part < need_part);
+        c->part = c->part + (c->part < need_part ? TIME_PARTS : 0) - need_part;
+        c->left = c->left + need * pace - TICK_PARTS;
+        c->steps++;
+        return true;
+    }
+    // The picture comes first. Whole ticks are only left over when it ran as many as it may. In two pieces, so no input can overflow.
+    const uint64_t seconds = c->time / SECOND_NS * SIM_HZ * pace;
+    const uint64_t parts = c->left + seconds % SIM_PACE * (TICK_PARTS / SIM_PACE) + (c->time % SECOND_NS * TIME_PARTS + c->part) * pace;
+    c->dropped_ticks += seconds / SIM_PACE + parts / TICK_PARTS;
+    c->left = parts % TICK_PARTS;
+    c->time = c->part = 0;
+    return false;
+}
+
+float sim_clock_alpha(const SimClock *c) { return (float)(c->left / (SIM_PACE * SIM_PACE)) / (float)SECOND_NS; }
 
 uint32_t sim_clock_advance(SimClock *c, uint64_t elapsed_ns, float *alpha) {
-    uint64_t parts = c->left + elapsed_ns % TICK_PARTS * SIM_HZ;                       // split, so no input can overflow
-    uint64_t ticks = elapsed_ns / TICK_PARTS * SIM_HZ + parts / TICK_PARTS;
-    c->left = parts % TICK_PARTS;
-    if (ticks > SIM_MAX_STEPS_PER_FRAME) {
-        c->dropped_ticks += ticks - SIM_MAX_STEPS_PER_FRAME;
-        ticks = SIM_MAX_STEPS_PER_FRAME;
-    }
-    if (alpha) *alpha = (float)c->left / (float)TICK_PARTS;
-    return (uint32_t)ticks;
+    uint32_t ticks = 0;
+    sim_clock_add(c, elapsed_ns);
+    while (sim_clock_tick(c, SIM_PACE)) ticks++;
+    if (alpha) *alpha = sim_clock_alpha(c);
+    return ticks;
 }
 
 // ---- replay files ----

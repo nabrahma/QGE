@@ -319,7 +319,7 @@ TEST(world_save_holds_everything) {
 // Numbers that no function lets in, written past the functions: every one must be refused when it is loaded.
 TEST(world_load_refuses_impossible_numbers) {
     static World w, back;
-    for (int fault = 0; fault <= 28; fault++) {
+    for (int fault = 0; fault <= 32; fault++) {
         world_init(&w);
         for (int i = 0; i < 3; i++) world_add(&w);
         world_set_text(&w, 3, "parent", "1", why);
@@ -354,6 +354,10 @@ TEST(world_load_refuses_impossible_numbers) {
         case 24: t->fade_ticks = 5; break;                         // out of how many?
         case 25: t->fade_ticks = 5, t->fade_from = 4; break;
         case 26: t->fade_from = 3601; break;
+        case 29: w.camera.slow = 1000, w.camera.slow_left = 1, w.camera.slow_ticks = 2; break;
+        case 30: w.camera.slow = 99, w.camera.slow_left = 1, w.camera.slow_ticks = 2; break;
+        case 31: w.camera.slow = 500, w.camera.slow_left = 3, w.camera.slow_ticks = 2; break;
+        case 32: w.camera.slow = 500, w.camera.slow_left = 3, w.camera.slow_ticks = 3601; break;
         case 27: t->mark = 6; break;
         default: break;                                            // nothing wrong
         }
@@ -401,6 +405,8 @@ TEST(world_save_takes_what_the_functions_take) {
         world_shake(&w, strength, shake);
         world_flash(&w, pcg32_next(&r), flash);
         world_follow(&w, pcg32_below(&r, 6));
+        const float factor = (float)pcg32_below(&r, 12) / 10;
+        world_slow(&w, factor, shake);
         for (int tick = 0; tick < 4; tick++) {
             const size_t bytes = world_save(&w, save, sizeof save);
             const bool loaded = bytes && world_load(&back, &work, save, bytes) && world_save(&back, again, sizeof again) == bytes && memcmp(save, again, bytes) == 0;
@@ -507,6 +513,81 @@ TEST(world_camera_freeze_shake_flash) {
     world_shake(&w, 1, -5);
     world_freeze(&w, -5);
     CHECK(w.camera.shake == 0 && w.camera.freeze == 0);
+}
+
+TEST(world_slow_time) {
+    static World w, plain;
+    world_init(&w);
+    const uint32_t id = world_add(&w);
+    CHECK(world_set_text(&w, id, "velocity", "6 0 0", why));
+    plain = w;
+    CHECK(world_pace(&w) == 1000);
+    world_slow(&w, 0.25f, 40);
+    world_freeze(&w, 3);                                           // both count: a frozen step is a step
+    world_freeze(&plain, 3);
+    for (int left = 40; left > 0; left--) {                        // 30 at a quarter, then 10 that get faster, and none like the one before
+        CHECK_EQ(world_pace(&w), left > 10 ? 250u : 1000u - 750u * (uint32_t)left / 11);
+        if (left % 7 == 0) {                                       // saved in the middle
+            const size_t bytes = world_save(&w, save, sizeof save);
+            CHECK(bytes > 0 && world_load(&w, &work, save, bytes));
+        }
+        CHECK(world_hash(&w) != world_hash(&plain));
+        step(&w), step(&plain);
+    }
+    CHECK(world_pace(&w) == 1000 && w.tick == 37 && world_hash(&w) == world_hash(&plain));      // nothing of it is left
+    world_slow(&w, 0.5f, 100);
+    world_slow(&w, 0.7f, 3);                                       // the new one counts, and three steps are too few to get faster in
+    CHECK(world_pace(&w) == 700 && w.camera.slow_left == 3);
+    world_slow(&w, 1, 100);
+    CHECK(world_hash(&w) == world_hash(&plain));
+    world_slow(&w, NAN, 99999);
+    CHECK(world_pace(&w) == 100 && w.camera.slow_left == 3600);
+    world_slow(&w, 0.5f, 0);
+    world_slow(&w, 0.5f, -3);
+    CHECK(world_hash(&w) == world_hash(&plain));
+    const size_t bytes = world_save(&w, save, sizeof save), usual = world_save(&plain, again, sizeof again);
+    CHECK(bytes == usual && memcmp(save, again, bytes) == 0);      // a save without slow time is as it was before there was any
+}
+
+// What the picture shows between two steps goes the straight way, and what began anew is not between anything.
+TEST(world_glides_between_steps) {
+    static World w;
+    world_init(&w);
+    const uint32_t id = world_add(&w);
+    CHECK(world_set_text(&w, id, "pitch", "10", why) && world_set_text(&w, id, "roll", "350", why) && world_set_text(&w, id, "mark", "disc", why));
+    CHECK(world_set_text(&w, id, "clip", "run", why) && world_set_text(&w, id, "clip_length", "0.8", why) && world_set_text(&w, id, "mark_fill", "0.2", why));
+    Place p = world_place(&w, 0, 0);
+    CHECK(p.pitch == 10 && p.roll == 350 && p.mark_fill == 0.2f);  // it came with this
+    step(&w);
+    world_set_text(&w, 0, "camera_distance", "20", why);
+    step(&w);
+    world_begin(&w);
+    world_set_text(&w, id, "pitch", "20", why), world_set_text(&w, id, "roll", "10", why), world_set_text(&w, id, "mark_fill", "0.4", why);
+    world_set_text(&w, id, "scale", "3 1 1", why), world_set_text(&w, id, "mark_radius", "5", why), world_set_text(&w, 0, "camera_distance", "10", why);
+    world_tick(&w, &work);
+    p = world_place(&w, 0, 0.25f);
+    CHECK(p.pitch == 12.5f && absf(p.roll - 355) < 1e-3f && absf(p.mark_fill - 0.25f) < 1e-6f && p.scale[0] == 1.5f && p.scale[1] == 1);
+    CHECK(absf(p.clip_time - 2.25f / 60) < 1e-6f && world_view(&w, 0.25f).distance == 17.5f);
+    p = world_place(&w, 0, 1);
+    CHECK(p.pitch == 20 && p.roll == 10 && p.mark_fill == 0.4f && p.mark_radius == 5 && p.scale[0] == 3 && p.clip_time == w.things[0].clip_time && world_view(&w, 1).distance == 10);
+    float last = p.clip_time;
+    for (int i = 3; i < 200; i++) {                                // around its end, too, it goes on by the same way
+        step(&w);
+        for (int k = 0; k < 4; k++) {
+            float at = world_place(&w, 0, (float)k / 4).clip_time;
+            at += at < 0 ? 0.8f : 0;
+            const float gone = at - last + (at < last - 0.4f ? 0.8f : 0);
+            CHECK(gone > -1e-5f && gone < 0.0043f);
+            last = at;
+        }
+    }
+    world_begin(&w);
+    world_set_text(&w, id, "clip", "bite", why);
+    world_tick(&w, &work);
+    CHECK(world_place(&w, 0, 0).clip_time == w.things[0].clip_time);                        // another clip is not on the way from the last one
+    world_freeze(&w, 1);
+    step(&w);
+    CHECK(world_place(&w, 0, 0).clip_time == w.things[0].clip_time);
 }
 
 TEST(world_place_between_steps) {

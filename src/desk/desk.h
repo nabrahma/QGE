@@ -110,6 +110,7 @@ bool         session_start_in(Session *s, uint64_t seed, const char *scene);    
 bool         session_set_scene(Session *s, const char *name, const char *text, size_t bytes);
 bool         session_has_room(const Session *s);                            // the game has kinds or a scene
 const World *session_world(const Session *s);                               // its room; empty without one
+uint32_t     session_pace(const Session *s);                                // how fast its time runs until the next tick, for sim_clock_tick. Slow only by qge.slow
 SimRules     session_rules(Session *s);
 const char  *session_error(const Session *s);                               // "" = none
 void         session_set_error(Session *s, const char *text);               // from outside: why there are no new scripts. The next good reload clears it

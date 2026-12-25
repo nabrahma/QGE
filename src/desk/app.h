@@ -67,6 +67,10 @@ typedef struct {
     int32_t      clips_request;                            // -1 = none
     bool         writes_clips, clips_dirty;                // set by whoever plays in a window, before app_open_graphics: clips.txt follows the models
 
+    SimClock     clock;                                    // of app_tick
+    InputQueue   input;
+    uint32_t     ticks;                                    // so far, for InputFrame.tick
+
     void        *sound_block;                              // memory of the sounds
     SoundBank   *sounds;                                   // NULL while nobody opened them
 
@@ -84,6 +88,9 @@ bool app_open_graphics(App *a, GpuBackend backend, void *window);               
 void app_close(App *a);                                    // also the platform, whose file thread may still be writing into this memory
 void app_update(App *a, const PlatInput *in);              // once per frame: saving, loading, changed scripts and assets
 bool app_saving(const App *a);                             // quitting waits for this
+// The ticks that are due after so much time, at most 5, with everything that was pressed since the last ones. How long a tick takes is up
+// to the game: qge.slow. Returns alpha for app_draw.
+float app_tick(App *a, uint64_t elapsed_ns, const InputFrame *polled);
 void app_draw(App *a, float alpha, PlatView view, int width, int height, int16_t cursor_x, int16_t cursor_y, GpuTexture target);
 int  app_main(int argc, char **argv);
 #endif

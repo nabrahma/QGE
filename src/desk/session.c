@@ -412,6 +412,7 @@ bool session_paused(const Session *s) { return s->paused; }
 const DeskState *session_desk(const Session *s) { return &s->desk; }
 bool session_has_room(const Session *s) { return s->has_room; }
 const World *session_world(const Session *s) { return &s->world; }
+uint32_t session_pace(const Session *s) { return s->has_room ? world_pace(&s->world) : SIM_PACE; }
 
 uint32_t session_take_sounds(Session *s, uint32_t *names, uint32_t cap) {
     uint32_t n = s->sound_count < cap ? s->sound_count : cap;

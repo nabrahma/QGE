@@ -31,6 +31,8 @@ const char *parents_wrong(const World *w, uint32_t index);         // NULL = eve
 uint32_t own_first(const World *w, uint32_t owner);                // the first own field of this owner or a later one
 bool     own_insert(World *w, uint32_t before, uint32_t owner, uint8_t what, const char *name, uint32_t name_bytes, const char *value, uint32_t value_bytes);
 void     camera_begin(World *w);
+void     camera_remember(World *w);                                // where the picture glides from in this step
+void     remember(World *w, uint32_t index);                       // the same for one thing
 void     camera_tick(World *w);
 
 // ---- shape.c: exact answers for round-cornered boxes, circles among them ----

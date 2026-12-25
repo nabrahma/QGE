@@ -36,15 +36,15 @@ static Handle model_of(const RoomArt *art, const Thing *t) {
     return f ? f->handle : shape_of(t->model);
 }
 
-// How the figure stands at this moment. False: `pose` is how it was modelled. Clips go in whole ticks: they stand still while the
-// room is frozen, and a sixtieth of a second is too short to be seen.
-static bool pose_of(RoomArt *art, const Thing *t, Handle model, Pose3D *pose) {
+// How the figure stands at this moment. False: `pose` is how it was modelled. A clip glides between two ticks like a place, for in slow
+// time a tick is long enough to be seen.
+static bool pose_of(RoomArt *art, const Thing *t, const Place *p, Handle model, Pose3D *pose) {
     const int32_t clip = t->clip[0] ? draw3d_clip(model, t->clip) : -1;
     if (clip < 0 && t->clip[0] && art) art_missing(art, "clip", t->clip, t->model);
-    if (!pose3d_sample(model, clip, t->clip_time, t->clip_loop, pose)) return false;
+    if (!pose3d_sample(model, clip, p->clip_time, t->clip_loop, pose)) return false;
     const int32_t was = t->clip_left > 0 && t->clip_was[0] ? draw3d_clip(model, t->clip_was) : -1;
     Pose3D old;
-    if (was >= 0 && pose3d_sample(model, was, t->clip_was_time, true, &old)) pose3d_blend(pose, &old, t->clip_blend > 0 ? t->clip_left / t->clip_blend : 0);
+    if (was >= 0 && pose3d_sample(model, was, t->clip_was_time, true, &old)) pose3d_blend(pose, &old, t->clip_blend > 0 ? p->clip_left / t->clip_blend : 0);
     return true;
 }
 
@@ -68,7 +68,8 @@ static Place3D place_of(RoomArt *art, const World *w, uint32_t i, float alpha, i
             Pose3D pose;
             Place3D hand;
             if (joint < 0 && art) art_missing(art, "joint", t->joint, w->things[holder].model);
-            pose_of(art, &w->things[holder], model, &pose);
+            const Place held = world_place(w, holder, alpha);
+            pose_of(art, &w->things[holder], &held, model, &pose);
             if (joint >= 0 && pose3d_joint(model, &pose, joint, &hand)) outer = place3d_mul(&outer, &hand);
         }
         const Place3D inner = placed(t->at, t->turn, t->pitch, t->roll, t->scale);
@@ -88,14 +89,14 @@ static uint32_t flash_of(const Thing *t) {
 // `left` in all of these: how much of a fading thing is still there, 1 = all of it.
 static float see_through(const Thing *t, float left) { return 1 - (float)(t->tint & 255) / 255 * left; }
 
-static void add_model(List3D *l, RoomArt *art, const Thing *t, const Place3D *place, float left, uint32_t flags) {
+static void add_model(List3D *l, RoomArt *art, const Thing *t, const Place *p, const Place3D *place, uint32_t flags) {
     Pose3D pose;
-    Model3D m = {.model = model_of(art, t), .place = *place, .tint = solid(t->tint), .fade = see_through(t, left), .glow = t->glow,
+    Model3D m = {.model = model_of(art, t), .place = *place, .tint = solid(t->tint), .fade = see_through(t, p->shown), .glow = t->glow,
                  .flash = flash_of(t), .flags = flags, .id = t->id};
     if (!m.model) {
         if (art) art_missing(art, "model", t->model, "");
-        m.model = MODEL_BOX, m.tint = ART_MISSING_COLOR, m.flags |= UNLIT_3D, m.fade = 1 - left, m.glow = 0;
-    } else if (m.model > MODEL_SHAPES && pose_of(art, t, m.model, &pose)) {
+        m.model = MODEL_BOX, m.tint = ART_MISSING_COLOR, m.flags |= UNLIT_3D, m.fade = 1 - p->shown, m.glow = 0;
+    } else if (m.model > MODEL_SHAPES && pose_of(art, t, p, m.model, &pose)) {
         m.pose = &pose;
     }
     const uint32_t refused = l->refused;
@@ -131,10 +132,10 @@ static void add_sprite(List3D *l, RoomArt *art, const Thing *t, const Place *p, 
 
 // The sign of a thing: flat where the thing is, and turned with it. Its size is its own, so that a warning of two metres is two
 // metres, however large whoever threatens was made.
-static void add_sign(List3D *l, const Thing *t, const Place3D *place, float turn, float left) {
-    Mark3D m = {.kind = (MarkKind3D)(t->mark - SIGN_DISC), .at = {place->m[3], place->m[7], place->m[11]}, .radius = t->mark_radius, .width = t->mark_width,
-                .turn = turn, .open = t->mark_open * DEGREE, .fill = t->mark_fill, .glow = 1 + t->mark_glow};
-    m.color = (uint32_t)((float)(t->mark_color & 255) * left + 0.5f) << 24 | (solid(t->mark_color) & 0xFFFFFF);
+static void add_sign(List3D *l, const Thing *t, const Place *p, const Place3D *place, float turn) {
+    Mark3D m = {.kind = (MarkKind3D)(t->mark - SIGN_DISC), .at = {place->m[3], place->m[7], place->m[11]}, .radius = p->mark_radius, .width = t->mark_width,
+                .turn = turn, .open = t->mark_open * DEGREE, .fill = p->mark_fill, .glow = 1 + t->mark_glow};
+    m.color = (uint32_t)((float)(t->mark_color & 255) * p->shown + 0.5f) << 24 | (solid(t->mark_color) & 0xFFFFFF);
     if (m.kind == MARK_LINE) {
         m.to[0] = m.at[0] + eng_sinf(turn) * m.radius, m.to[1] = m.at[1], m.to[2] = m.at[2] + eng_cosf(turn) * m.radius;
         m.radius = t->mark_width / 2, m.width = LINE_EDGE;
@@ -227,7 +228,7 @@ void room_picture(List3D *l, const World *w, float alpha, RoomArt *art, const Ca
         const float at[3] = {place.m[3], place.m[7], place.m[11]};
         const bool figure = !(b->flags & BODY_ROOTED) && (t->kind[0] || t->clip[0]);
         const uint32_t flags = (figure ? FIGURE_3D : 0) | (t->shadow ? 0 : NO_SHADOW_3D);
-        if (t->model[0]) add_model(l, art, t, &place, p.shown, flags);
+        if (t->model[0]) add_model(l, art, t, &p, &place, flags);
         if (t->sprite[0]) add_sprite(l, art, t, &p, at, camera->turn / DEGREE, flags);
         // A soft dark spot sets it on the ground, also where the sun does not reach. It gets lighter when somebody jumps. The signs
         // that the game shows are what a player has to see: in a crowd they keep their place, and spots are missing.
@@ -242,7 +243,7 @@ void room_picture(List3D *l, const World *w, float alpha, RoomArt *art, const Ca
         const Place p = world_place(w, i, alpha);
         if (p.shown <= 0) continue;
         const Place3D place = place_of(art, w, i, alpha, 0);
-        add_sign(l, t, &place, on_joint(w, i) ? eng_atan2f(place.m[2], place.m[10]) : p.turn * DEGREE, p.shown);
+        add_sign(l, t, &p, &place, on_joint(w, i) ? eng_atan2f(place.m[2], place.m[10]) : p.turn * DEGREE);
     }
     add_lamps(l, art, w, alpha);
 }

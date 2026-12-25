@@ -240,7 +240,7 @@ static void say_short(const ApiEntry *e) {                 // one line about a f
 // Functions that explain themselves share a line, so that all of them together fit on a page.
 static bool say_joined(uint32_t *entry) {
     static const struct { const char *first, *last, *about; } JOINED[] = {
-        {"qge.shake", "qge.flash", "a blow that is felt: the camera shakes, everything stops for a moment, the picture lights up"},
+        {"qge.shake", "qge.flash", "a blow that is felt: the camera shakes, everything stops for a moment or runs slowly, the picture lights up"},
         {"qge.sin", "qge.sqrt", "the same on every computer"},
         {"input:pressed", "input:released", "has it begun in this tick, does it last, has it ended"},
     };

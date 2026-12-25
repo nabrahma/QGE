@@ -123,12 +123,15 @@ enum {
     BODY_NEW = 1024,                      // added in this step: it did not come from anywhere
     BODY_FADES = 2048,                    // it or something it hangs on is on its way out: it has no shape any more, whatever it says
 };
+// What only the picture needs to glide between two steps, as it was at the start of this one.
+typedef struct { float pitch, roll, scale[3], clip_time, clip_left, mark_radius, mark_fill; } Glide;
 typedef struct {
     float    at[3], turn, scale[3], was[3], was_turn;    // was: at the start of this step
     float    sine, cosine, half_x, half_z, radius, reach;   // reach: of a circle around all of the shape
     float    shown, was_shown;            // 1 = whole, 0 = nothing is left of it. Only for the picture, with that of its parents
     uint32_t root, kind, flags;           // root: id of the topmost parent; kind: hash_name
     int32_t  team;
+    Glide    from;
     uint64_t wall;                        // hash of the shape while it is a wall, or 0
     uint64_t clear_of;                    // walls_hash when it was last found to stand in no wall, here and with this shape
 } Body;
@@ -137,14 +140,17 @@ typedef struct {
 // when: how far into the tick it was, 0 to 1. Touches come by rising `when`, then a, then b, so rules that remove an arrow at
 // its first touch, and skip every touch with a thing that is gone, never hurt somebody behind the wall it hit. Whoever stopped
 // touching did so at 0. `when` looks at the straight way of both since the step began.
-typedef struct { uint32_t a, b; float when, nx, nz; bool began; } Touch;
+typedef struct { uint32_t a, b; float when, nx, nz; bool began; uint8_t pad[3]; } Touch;
 typedef struct {
     float    at[3], speed[3], was[3];     // the point it looks at
     uint32_t follow;                      // a thing's id; 0 = scene.camera_follow says who
     float    shake;                       // metres
     int32_t  shake_left, shake_ticks, freeze, flash_left, flash_ticks;
+    int32_t  slow, slow_left, slow_ticks; // slow: thousandths of the usual speed, see world_pace; 0 = nothing is slow
     uint32_t flash;
+    float    view_was[4];                 // the scene's distance, pitch, turn and angle at the start of this step, for the picture
     bool     placed;                      // false: it jumps to its place instead of gliding
+    uint8_t  pad[7];                      // named, see Thing
 } Camera;
 
 typedef struct {
@@ -257,10 +263,18 @@ void world_follow(World *w, uint32_t id);                        // 0 = whom the
 void world_shake(World *w, float metres, int32_t ticks);         // dies out; a weaker one does not end a stronger one
 void world_freeze(World *w, int32_t ticks);                      // hit stop: the next steps are frozen. Keep the player's presses for later
 void world_flash(World *w, uint32_t color, int32_t ticks);       // over the whole picture, dies out
+// Slow time: for so many steps a second has 60 x factor of them, 0.1 to 1, and in the last quarter it gets faster again. A new one takes
+// the place of the last, 1 ends it. The steps themselves do not change, and frozen ones count. Whoever calls them by a clock asks world_pace.
+void     world_slow(World *w, float factor, int32_t ticks);
+uint32_t world_pace(const World *w);                             // how fast time runs until the next step, in thousandths: 1 to 1000
 
 // ---- for drawing ----
 // alpha: the way from the last step to the next one, 0 to 1. 1 is exactly where things are, for the editor.
-typedef struct { float at[3], turn, pitch, roll, scale[3], shown; bool hidden; } Place;      // shown: how much of it a fading thing still has, 1 = all
+typedef struct {
+    float at[3], turn, pitch, roll, scale[3], shown;     // shown: how much of it a fading thing still has, 1 = all
+    float clip_time, clip_left, mark_radius, mark_fill;  // clip_time may be a little below 0 while a clip begins again: count back from its end
+    bool  hidden;
+} Place;                                                 // flat: what hangs on something that leans is moved by room_place in src/desk
 typedef struct {
     float    at[3], right, up;            // look at this point, then move the picture by right and up metres (shake)
     float    distance, pitch, turn, angle;   // angle: height of the picture in degrees. pitch: 90 looks straight down

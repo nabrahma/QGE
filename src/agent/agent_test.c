@@ -854,7 +854,7 @@ TEST(agent_api_examples_are_true) {
     static const char ROOM[] =                             // one example in each tick, then the hero goes, and with 10 points the next room comes
         "local examples = require \"examples\"\n"
         "local hero = { model = \"capsule\", radius = 0.35, solid = true, team = 1, speed = 4 }\n"
-        "local calls = { \"Thing\", \"Room\", \"spawn\", \"things\", \"nearest\", \"hit\", \"ray\", \"find\", \"room\", \"follow\", \"shake\", \"freeze\", \"flash\", \"sparks\", \"turn_to\",\n"
+        "local calls = { \"Thing\", \"Room\", \"spawn\", \"things\", \"nearest\", \"hit\", \"ray\", \"find\", \"room\", \"follow\", \"shake\", \"freeze\", \"slow\", \"flash\", \"sparks\", \"turn_to\",\n"
         "  \"direction\", \"sqrt\", \"input_pressed\", \"input_down\", \"input_released\", \"me_move\", \"me_way_to\", \"me_look_at\", \"me_distance\", \"me_sees\", \"me_play\",\n"
         "  \"me_clip_done\", \"me_hang_on\", \"sin\", \"cos\" }\n"
         "function hero.on_spawn(me) me.hp = 100 end\n"
@@ -877,7 +877,7 @@ TEST(agent_api_examples_are_true) {
         CHECK_EQ(qge(words), 0);                           // and all are about something that exists, and are shown
         CHECK(says("Example:\n"));
     }
-    CHECK_EQ(count, 59);
+    CHECK_EQ(count, 60);
     write_file("examples.lua", examples);
     write_file("main.lua", MAIN);
     write_file("tests/all.play", "3 expect state.name ~= nil\n40 click 700 450\n41 expect state.score == 1\n41 expect drawn \"Score 1\"\n45 expect drawn \"Ada Finch, Mill Lane\"\n"

@@ -3,6 +3,7 @@
 #include "base/test.h"
 #include "desk/app.h"
 #include "desk/session.h"
+#include <math.h>
 #include <stdio.h>
 
 #define FOLDER QGE_BUILD "/app_test/"
@@ -196,5 +197,37 @@ TEST(app_documents_arrive_while_it_runs) {
     CHECK(wait_for_documents(2, 500));
     app_close(&a);
     CHECK(app_open(&a, FOLDER "papers") && session_start(a.session, 5) && a.session->docs.doc_count == 2 && a.session->desk.paper_count == 1);     // loaded at once at the start
+    app_close(&a);
+}
+
+// 144 pictures a second for ten seconds, with qge.slow(0.1, 40) in tick 60: the program's own clock asks the game how fast it goes.
+TEST(app_time_can_run_slower) {
+    static const char SLOW[] = "local g = { kinds = {} } function g.new_state() return { n = 0, hits = 0 } end function g.on_start(state) end function g.on_draw(state) end "
+                               "function g.on_tick(state, input) state.n = state.n + 1 if state.n == 60 then qge.slow(0.1, 40) end if input:pressed 'attack' then state.hits = state.hits + 1 end end return g";
+    char state[4096];
+    CHECK(plat_make_folder(FOLDER "slow"));
+    write_script("slow/main.lua", SLOW, sizeof SLOW - 1);
+    CHECK(plat_init(PLAT_NULL, "test", 1920, 1080, true));
+    CHECK(app_open(&a, FOLDER "slow") && session_start(a.session, 5));
+    double due = 60;                                               // ticks that the slow ones take the place of
+    for (int left = 40; left > 0; left--) due += 1000.0 / (left > 10 ? 100 : 1000 - 900 * left / 11);
+    uint32_t at_60 = 0, at_100 = 0, clicks = 0;
+    for (uint32_t picture = 1; picture <= 1440; picture++) {
+        const bool click = a.ticks > 60 && a.ticks < 90 && picture % 60 == 0;                  // for one picture, much shorter than a tick
+        clicks += click;
+        const float alpha = app_tick(&a, 6944444 + (picture % 9 < 4), &(InputFrame){.buttons = click ? BUTTON_LEFT : 0});
+        CHECK(alpha >= 0 && alpha <= 1);
+        if (!at_60 && a.ticks >= 60) at_60 = picture;
+        if (!at_100 && a.ticks >= 100) at_100 = picture;
+    }
+    CHECK(at_60 >= 143 && at_60 <= 145);
+    if (fabs(at_100 / 144.0 - due / 60) > 1.5 / 144) printf("  tick 100 came after %.3f s, it was due after %.3f\n", at_100 / 144.0, due / 60);
+    CHECK(fabs(at_100 / 144.0 - due / 60) <= 1.5 / 144 && a.ticks == 100 + (uint32_t)(600 - due));
+    CHECK(session_describe(a.session, state, sizeof state) > 0);
+    char wanted[32];
+    snprintf(wanted, sizeof wanted, "hits\t%u", clicks);
+    CHECK(clicks > 10);
+    if (!strstr(state, wanted)) printf("  %u clicks, but: %s\n", clicks, state);
+    CHECK(strstr(state, wanted));                                  // no press is lost between two ticks
     app_close(&a);
 }

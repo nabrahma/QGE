@@ -379,7 +379,7 @@ static bool before(uint32_t a, uint32_t b, uint32_t c, uint32_t d) { return a < 
 
 static void add_touch(World *w, uint32_t a, uint32_t b, float when, float nx, float nz, bool began) {
     if (w->touch_count == MAX_TOUCHES) w->refused++;               // cannot happen: both lists of pairs fit
-    else w->touches[w->touch_count++] = (Touch){a, b, when, nx, nz, began};
+    else w->touches[w->touch_count++] = (Touch){a, b, when, nx, nz, began, {0}};
 }
 
 // By `when`; those at the same time keep their order by a, then b. Sorted runs become longer until there is one.
@@ -512,9 +512,7 @@ bool world_begin(World *w) {
     w->touch_count = 0;
     for (uint32_t i = 0; i < w->count; i++) {
         Body *b = &w->bodies[i];
-        memcpy(b->was, b->at, sizeof b->was);
-        b->was_turn = b->turn;
-        b->was_shown = b->shown;
+        remember(w, i);
         b->flags &= ~(uint32_t)BODY_NEW;
     }
     if (w->camera.freeze == 0) return true;

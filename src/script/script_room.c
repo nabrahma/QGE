@@ -510,6 +510,12 @@ static int api_freeze(lua_State *L) {
     return 0;
 }
 
+static int api_slow(lua_State *L) {
+    const float factor = (float)number(L, 1, "factor", 0.1, 1);
+    world_slow(self(L)->room.world, factor, factor == 1 && lua_isnoneornil(L, 2) ? 0 : whole(L, 2, "ticks", 0, 3600));
+    return 0;
+}
+
 static int api_flash(lua_State *L) {
     const uint32_t color = (uint32_t)whole(L, 1, "color", 0, UINT32_MAX);
     world_flash(self(L)->room.world, color, whole(L, 2, "ticks", 0, 3600));
@@ -612,6 +618,7 @@ const ApiFunction ROOM_API[] = {
     {"follow", api_follow, 0, 1, IN_RULES | IN_ROOM},
     {"shake", api_shake, 2, 2, IN_RULES | IN_ROOM},
     {"freeze", api_freeze, 1, 1, IN_RULES | IN_ROOM},
+    {"slow", api_slow, 1, 2, IN_RULES | IN_ROOM},
     {"flash", api_flash, 2, 2, IN_RULES | IN_ROOM},
     {"sparks", api_sparks, 1, 1, IN_RULES | IN_ROOM},
     {"to_screen", api_to_screen, 1, 3, IN_DRAW | IN_ROOM},

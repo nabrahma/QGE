@@ -378,6 +378,48 @@ TEST(sim_clock_is_exact) {
     CHECK_EQ(c.left, 0);
 }
 
+// Every tick at another speed. It comes at the nanosecond at which it is due, however long the pictures take, and none is lost.
+TEST(sim_clock_runs_slower) {
+    enum { TICKS = 4000 };
+    static double due[TICKS + 1];                              // in ns; a double still knows the millionth part of one
+    static uint32_t pace[TICKS];
+    Pcg32 r;
+    pcg32_seed(&r, 18, 1);
+    for (int i = 0; i < TICKS; i++) {
+        pace[i] = i % 50 < 10 ? SIM_PACE : 100 + pcg32_below(&r, 901);
+        due[i + 1] = due[i] + 1e9 / 60 * 1000 / pace[i];
+    }
+    for (int round = 0; round < 3; round++) {                  // pictures of a slow screen, of a fast one, and right before and after each tick
+        SimClock c = {0};
+        uint64_t time = 0;
+        uint32_t tick = 0;
+        bool right = true;
+        while (tick < TICKS && right) {
+            const uint64_t before = (uint64_t)(due[tick + 1] - 0.01), after = (uint64_t)(due[tick + 1] + 0.01) + 1;
+            uint64_t next = round == 0 ? time + 1 + pcg32_below(&r, 40000000) : round == 1 ? time + 6944444 : time < before ? before : after;
+            if (round == 0 && tick < 3000 && pcg32_below(&r, 50) == 0 && tick % 50 > 10 && tick % 50 < 40) next = time + 60000000;
+            sim_clock_add(&c, next - time);
+            time = next;
+            while (tick < TICKS && sim_clock_tick(&c, pace[tick])) {
+                tick++;
+                right &= due[tick] <= (double)time + 0.01;     // not too early
+            }
+            right &= tick == TICKS || due[tick + 1] >= (double)time - 0.01;       // and not too late
+            const double part = tick < TICKS ? ((double)time - due[tick]) / (due[tick + 1] - due[tick]) : 0;
+            right &= tick == TICKS || (sim_clock_alpha(&c) > part - 1e-6 && sim_clock_alpha(&c) < part + 1e-6);
+        }
+        if (!right) printf("  round %d, tick %u at %llu ns, due at %.3f\n", round, tick, (unsigned long long)time, due[tick]);
+        CHECK(right && c.dropped_ticks == 0);
+    }
+    SimClock c = {0};                                          // a long stall: five ticks, and the rest is dropped at the speed there is then
+    uint32_t ticks = 0;
+    for (sim_clock_add(&c, 2000000000); sim_clock_tick(&c, 250); ticks++) {}
+    CHECK(ticks == 5 && c.dropped_ticks == 25 && c.left == 0);
+    for (sim_clock_add(&c, UINT64_MAX); sim_clock_tick(&c, 999); ticks++) {}
+    CHECK(ticks == 10 && c.left < (uint64_t)1000000000 * 1000000);
+    CHECK(c.dropped_ticks - 25 + 5 == (uint64_t)((double)(UINT64_MAX / 1000000000) * 60 * 0.999 + 0.709551615 * 60 * 0.999));
+}
+
 TEST(sim_timestep_does_not_change_the_result) {
     enum { TICKS = 3000 };
     static InputFrame log[TICKS];

@@ -504,11 +504,17 @@ void ed_play_frame(Editor *e, const EditorInput *in) {
     } else if (!p->broken && (!p->paused || p->steps)) {
         uint64_t elapsed = p->fresh ? 0 : (uint64_t)((double)e->seconds * (double)ED_SPEEDS[p->speed] * 1e9);
         p->fresh = false;
-        uint32_t steps = p->paused ? 1 : sim_clock_advance(&p->clock, elapsed, &p->alpha);
+        bool more = p->paused;                             // one step by hand. Otherwise the clock says when, and the game how fast it goes
         if (p->paused) p->steps--, p->alpha = 1;
+        else sim_clock_add(&p->clock, elapsed);
         input_add(&p->queue, &now);
-        if (steps) cut_future(e);
-        for (uint32_t i = 0; i < steps && run_tick(p, input_take(&p->queue, p->tick)); i++) p->goal = p->tick;
+        while (more || (!p->paused && sim_clock_tick(&p->clock, session_pace(p->session)))) {
+            more = false;
+            cut_future(e);
+            if (!run_tick(p, input_take(&p->queue, p->tick))) break;
+            p->goal = p->tick;
+        }
+        if (!p->paused) p->alpha = sim_clock_alpha(&p->clock);
         heard = true;
     }
     ed_sounds_frame(e, heard ? p->session : NULL);         // a game that stands still is silent

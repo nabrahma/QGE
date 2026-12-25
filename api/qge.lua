@@ -171,6 +171,13 @@ function qge.shake(metres, ticks) end
 ---@param ticks integer 3 to 6 for a hit
 function qge.freeze(ticks) end
 
+---Slow time: the last one of a room falls. Ticks stay ticks, 40 of them are 40 and every rule goes on as always. Only fewer of them fit into a second, so nothing that counts ticks has to know, and the picture stays smooth.
+---In the last quarter it gets faster again. A new one takes the place of the last, qge.slow(1) ends it, and so does another room. Ticks that qge.freeze holds count too.
+---For looking, not for playing: a press is answered in the next tick, and at 0.1 that is up to 0.17 seconds away. Sounds keep their speed: `pitch` in qge.play makes them deeper.
+---@param factor number 0.1 to 1, 0.25 is a quarter of the usual speed
+---@param ticks? integer how long, in ticks. Only qge.slow(1) can leave it out
+function qge.slow(factor, ticks) end
+
 ---Lights up the whole picture. It dies out.
 ---@param color integer 0xRRGGBBAA, the last two digits say how strongly
 ---@param ticks integer
