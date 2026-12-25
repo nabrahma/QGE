@@ -131,16 +131,16 @@ typedef struct {
     float    shown, was_shown;            // 1 = whole, 0 = nothing is left of it. Only for the picture, with that of its parents
     uint32_t root, kind, flags;           // root: id of the topmost parent; kind: hash_name
     int32_t  team;
+    Glide    from;
     uint64_t wall;                        // hash of the shape while it is a wall, or 0
     uint64_t clear_of;                    // walls_hash when it was last found to stand in no wall, here and with this shape
-    Glide    from;
 } Body;
 
 // Two things that began or stopped touching in this tick. a and b are ids, a < b; (nx, nz) points from b to a where they met.
 // when: how far into the tick it was, 0 to 1. Touches come by rising `when`, then a, then b, so rules that remove an arrow at
 // its first touch, and skip every touch with a thing that is gone, never hurt somebody behind the wall it hit. Whoever stopped
 // touching did so at 0. `when` looks at the straight way of both since the step began.
-typedef struct { uint32_t a, b; float when, nx, nz; bool began; } Touch;
+typedef struct { uint32_t a, b; float when, nx, nz; bool began; uint8_t pad[3]; } Touch;
 typedef struct {
     float    at[3], speed[3], was[3];     // the point it looks at
     uint32_t follow;                      // a thing's id; 0 = scene.camera_follow says who
@@ -150,6 +150,7 @@ typedef struct {
     uint32_t flash;
     float    view_was[4];                 // the scene's distance, pitch, turn and angle at the start of this step, for the picture
     bool     placed;                      // false: it jumps to its place instead of gliding
+    uint8_t  pad[7];                      // named, see Thing
 } Camera;
 
 typedef struct {
