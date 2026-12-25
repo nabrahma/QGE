@@ -48,9 +48,9 @@ local function burn(me)
   local high = grown * (1 + 0.7 * (1 - look.out(me.time / 45)))                      -- it leaps up, then it burns calmly
   for i, one in ipairs(me.tongues) do
     local _, _, tall, wide = table.unpack(TONGUES[i])
-    one.sy = tall * high * (1 + 0.14 * qge.sin(me.time * 17 + i * 95))
+    one.sy = tall * high * (1 + 0.14 * look.wave(me.time, 17, i * 95))
     one.sx, one.sz = wide * grown, wide * grown
-    one.pitch, one.roll = 9 * qge.sin(me.time * 9 + i * 130), 9 * qge.sin(me.time * 7 + i * 50)
+    one.pitch, one.roll = 9 * look.wave(me.time, 9, i * 130), 9 * look.wave(me.time, 7, i * 50)
   end
   me.lamp_range = my.range * grown * (1 + 0.25 * (1 - look.out(me.time / 60)))
   if me.time % 7 == 0 then

@@ -102,22 +102,41 @@ local function watch()
   if near > feel.turns.near or far > feel.turns.far then error(("%d have a turn from near and %d from afar"):format(near, far)) end
 end
 
+local ROOMS = { "porch", "gallery", "cistern", "chapel", "hearth" }
+local way, wounds = {}, 0                                  -- the rooms that he saw, and his wounds when the last foe fell
 local ends, asked = 0, false                               -- how often he came to the end, and whether he asked for a new game
+
+local function must(right, words, ...) if not right then error(words:format(...)) end end
+
+-- All rooms in their order, one boon for each door, and no danger once a room is won.
+local function account(state)
+  if state.room ~= way[#way] then
+    way[#way + 1] = state.room
+    must(state.room == ROOMS[#way], "room %d is %s", #way, state.room)
+  end
+  must(#state.boons == #way - 1 + state.open, "in %s, door open %d, he has %d boons", state.room, state.open, #state.boons)
+  if not state.won then wounds = state.wounds return end
+  must(state.wounds == wounds, "a wound in %s after the last foe fell", state.room)
+  must(#qge.things("spit") + #qge.things("ring") == 0, "something still flies in %s after the last foe fell", state.room)
+  must(state.quiet < 20 or #qge.things("sign") == 0, "a sign still lies on the ground in %s", state.room)
+end
 
 return function(state, tick)
   if asked and state.quiet == 0 then
-    asked = false
+    asked, way = false, {}
     if state.room ~= feel.start.room or #state.boons > 0 or state.wounds + state.falls > 0 then error("a new game begins with something from the old one") end
   end
-  if AGAIN and tick >= 36000 then
+  if AGAIN and tick >= 35900 then                          -- the engine stops in tick 36000, and he is not asked in every tick
     if ends == 0 then error("ten minutes, and he never came to the end") end
     return "end"
   end
   watch()
+  account(state)
   local keeper = qge.find("Keeper")
   if state.quiet == 0 then return fight(keeper) end
   if not waves.room(state).next then                       -- the last room
     if state.quiet < 320 then return "move 0 0" end
+    must(#way == #ROOMS, "he saw only %d rooms", #way)
     if not AGAIN then return "end" end
     if not asked then ends, asked = ends + 1, true end
     return "press use"

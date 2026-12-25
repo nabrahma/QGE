@@ -30,7 +30,7 @@ local function walk(me, keeper, state)
     sound("warden_announces", me)
     return
   end
-  figures.pose_warden(me, 5, 4 * qge.sin(me.steps * 9), 0)
+  figures.pose_warden(me, 5, 4 * look.wave(me.steps, 9), 0)
 end
 
 local function announce(me)

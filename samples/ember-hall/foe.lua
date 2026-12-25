@@ -3,6 +3,7 @@
 local feel = require "feel"
 local moment = require "moment"
 local look = require "look"
+local peace = require "peace"
 local sound = require "sound"
 local turns = require "turns"
 local waves = require "waves"
@@ -62,10 +63,12 @@ function foe.circle(me, speed, back)
   if not foe.step(me, x - bx * back, z - bz * back, speed) then me.side = -me.side end
 end
 
--- A light on the ground that says where it will strike. It goes when the blow is over or somebody stops it.
+-- A light on the ground that says where it will strike. It goes when the blow is over or somebody stops it. It is a kind of its
+-- own, so that peace.lua finds all of them.
+foe.SIGN = { shape = "none", mark_color = 0xFF4A18A0, mark_glow = 0.7 }
+
 function foe.sign(me, fields)
-  fields.mark_color, fields.mark_glow = 0xFF4A18A0, 0.7
-  local sign = qge.spawn("", me.x, me.z, fields)
+  local sign = qge.spawn("sign", me.x, me.z, fields)
   me.signs[#me.signs + 1] = sign
   return sign
 end
@@ -75,6 +78,13 @@ function foe.drop_signs(me, ticks)
     if not sign.gone then sign.fade_ticks = ticks end
   end
   me.signs = {}
+end
+
+-- It falls apart, and what it had announced will not come.
+function foe.fall(me, turn, speed, my)
+  foe.drop_signs(me, 6)
+  look.fall_apart(me, turn, speed, my.pieces)
+  me:remove()
 end
 
 -- Whoever hits it calls foe:hurt with one of feel.hits, and that is this. True when it was stopped in what it did.
@@ -87,12 +97,15 @@ function foe.hurt(me, hit, from, state, my, stops)
   qge.sparks { at = me, y = 0.9, turn = from.turn, width = hit.heavy and 150 or 80, count = hit.heavy and 34 or 14,
     speed = hit.heavy and 9 or 7, up = 2, seconds = 0.35 }
   if me.hp <= 0 then
-    foe.drop_signs(me, 6)
     state.fell_x, state.fell_z = me.x, me.z                -- from here the last spark flies to the lamp
-    if waves.last(state) then moment.last(state) else moment.stop(state, math.max(hit.stop, my.fall_stop)) end
     sound("foe_falls", me)
-    look.fall_apart(me, from.turn, hit.heavy and 9 or 5, my.pieces)
-    me:remove()
+    foe.fall(me, from.turn, hit.heavy and 9 or 5, my)
+    if waves.over(state) then
+      moment.last(state)
+      peace(state)
+    else
+      moment.stop(state, math.max(hit.stop, my.fall_stop))
+    end
     return false
   end
   local x, z = qge.direction(from.turn)

@@ -46,7 +46,7 @@ local function walk(me, keeper, state)
   local dx, dz = me:way_to(keeper)
   if dx and far > my.near then foe.step(me, dx, dz, me.broken and my.angry or my.speed) end
   if far > my.near and dx then me.turn = qge.turn_to(dx, dz) else me:look_at(keeper) end
-  pose(me, 5, 4 * qge.sin(me.steps * 9), 0)
+  pose(me, 5, 4 * look.wave(me.steps, 9), 0)
   if me.time < my.think or not turns.ask(me, "near") then return end
   if far <= my.near + 0.3 then
     if turns.may_begin(state) then begin(me, "announce", "warden_announces") end
@@ -111,7 +111,7 @@ local function run(me, state)
 end
 
 local function dazed(me)
-  pose(me, 24 + 4 * qge.sin(me.time * 12), 8 * qge.sin(me.time * 7), -0.2)
+  pose(me, 24 + 4 * look.wave(me.time, 12), 8 * look.wave(me.time, 7), -0.2)
   if me.time >= me.stun then
     turns.give_back(me)
     foe.begin(me, "walk")
@@ -120,7 +120,7 @@ end
 
 -- ---- it breaks open and calls ----
 local function call(me, state)
-  pose(me, -20 * look.out(me.time / 15), 3 * qge.sin(me.time * 40), look.out(me.time / 15), 1)
+  pose(me, -20 * look.out(me.time / 15), 3 * look.wave(me.time, 40), look.out(me.time / 15), 1)
   if me.time % 12 == 1 then qge.spawn("ripple", me.x, me.z, { from = 1, to = 6, life = 26, mark_width = 0.25, mark_color = 0xFF7A3890 }) end
   if me.time == 1 then qge.shake(0.2, 60) end
   if me.time >= 20 and me.time % 14 == 6 and #qge.things("husk") < my.calls then waves.come(state, "husk") end
@@ -148,8 +148,7 @@ end
 function Elder.hurt(me, hit, from, state)
   if me.hp <= hit.damage then                              -- with it, everybody whom it called falls apart
     for _, husk in ipairs(qge.things("husk")) do
-      look.fall_apart(husk, qge.turn_to(husk.x - me.x, husk.z - me.z), 4, feel.husk.pieces)
-      husk:remove()
+      foe.fall(husk, qge.turn_to(husk.x - me.x, husk.z - me.z), 4, feel.husk)
     end
   end
   foe.hurt(me, hit, from, state, my, false)

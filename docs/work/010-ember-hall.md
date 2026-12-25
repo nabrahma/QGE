@@ -97,7 +97,7 @@ Lua with `api/qge.lua` alone, as a customer would write it. No file above 300 li
 - **The oldest warden asks all of them at once:** whoever is near meets the shield, whoever stays away is run down over 11 m. If he steps aside it runs into the wall and stands dazed for 95 ticks. At half its life it breaks open, calls three husks, and every blow sends a ring that only a dash goes through. When it falls, they fall with it.
 - **Between two rooms** three of the nine boons that he does not have yet. All embers come back, one candle burns again when a lamp catches fire. Whoever falls begins the same room again with all candles, embers and boons.
 - **Whoever strikes together comes from different sides** (remark after step 1): 111 to 120 degrees apart on average, before 35 to 48.
-- **All words stand on a dark band** above the candles or at the top. The names of the rooms lay over the lamp before, and a key hint stood below an offer.
+- **All words stand on a dark band** above the candles. The names of the rooms lay over the lamp before, and a key hint stood below an offer.
 - **In the last room the camera stands 20 m away, not 17,** and goes back to 23 at the end: the run of 11 m was longer than the picture.
 - **The fire goes on from the lamp to the pillars,** one every 14 ticks. Before, only the lamp burned in a room that was suddenly bright, and the end looked empty.
 
@@ -150,6 +150,24 @@ The slice took 82 s with step 3. It is 39.6 s on a PC with 12 % to do, and 96 s 
 - A person, beyond the first room. A screen with more than 60 pictures a second. Linux: this gate ran on Windows only.
 - Whether nine boons are equally good. Each does what it says, that is all.
 
+### After the review
+
+[`010-review.md`](010-review.md) found nine faults and six holes in the gate.
+
+| | What happens now | Proven by |
+|---|---|---|
+| 1, 2, 3 | `peace.lua`: in the tick in which the last foe falls, shots and rings become sparks, every sign goes, and nothing hurts him until the next room | `way.lua` kills the last spitter while its shots fly; `elder.lua` ends while a husk lifts its arm; `win.lua` counts wounds after every won room |
+| 4 | every counted angle goes round (`look.wave`) | three runs begin with a game that has counted 1.9 thousand million ticks |
+| 5 | the whole room hears the keys through the keeper, who knows what was pressed in the pause | `way.lua` presses E in the pause, in front of a gift |
+| 6 | `leap.lua`: a dash goes up to 1.5 m farther and is across, or it stops at the edge | `pit.lua` dashes about in the cistern and in the chapel |
+| 7 | with all nine boons the door opens by itself | `way.lua` with nine boons |
+| 8 | the list of boons is larger and on a plate; the end names them in its band | pictures |
+| 9 | waits for `input.gamepad` (order 018, point 7) | |
+
+**Found on the way, and repaired:** a dash also ended inside the lamp and on benches. A gift that appeared where he stood threw him aside by 0.56 m. In the last picture the camera hung on him, wherever he stood, and half of it was black; now it shows the hall, and the words stand below. On a screen that is not 16 to 9 the bands, the pause, the black between two rooms and the red edge ended inside the picture; now they go on to its edge.
+
+**The gate** names the rooms in their order and counts the boons, falls with a boon in the second room, sees the lamp heal, and an ember end at a pillar and at a wall. The ten minutes end in tick 35,900. The six faults of the review were planted again, and each repair was taken out again: all caught by the gate. That nothing hurts him after a won fight was tried with the bot of the review, for the gate sees the shot that stays before it sees the wound.
+
 ### Wishes and faults of the engine
 
 1. **Fault: `qge check` takes a field in a table for a local.** `local waves = require "waves"` and in `new_state` a line of its own `return { n = 0, waves = waves.new() }` gives "`waves` is a local of the file and changes during the game". The field is called `come` here because of it.
@@ -158,9 +176,10 @@ The slice took 82 s with step 3. It is 39.6 s on a PC with 12 % to do, and 96 s 
 4. **Wish: `pitch` and `roll` that carry children along.** `me.hood.parent = me.cloak`, then `me.cloak.pitch = 30`. Now every part on top of a leaning one is placed with sine and cosine in `look.lua`. Models with a skeleton (011) will not need it.
 5. **Wish: a shake with a direction,** `qge.shake(0.2, 12, { turn = from.turn })`. The one there is jumps to a new random side in every tick; now the camera is pushed through `camera_at` as well.
 
-All of them are in order 018. New since step 1:
+Points 1 to 9 are in order 018. New since step 1:
 
 6. **Wish: a test that begins in a given room.** `qge play . --scene hearth --bot tests/elder.lua`, or as the first line of a script `0 set state.room = "hearth"`. Now `feel.lua` has a line for it, and `tools/ember_hall.py` copies the game and changes that line ten times. A customer cannot do this with `qge play` at all.
 7. **Wish: which hands play.** `if input.gamepad then keys = PAD else keys = KEYS end`, true from the last press of a gamepad until the next one of a key or the mouse. It would have to be in the recorded input, for it is shown and not decided with.
 8. **Wish: how long ticks take.** `qge play . --times` with a line such as `36000 ticks, p99 0.40 ms, worst 2.8 ms in tick 14196`. The order asks for a p99, and only a C program next to the engine could say it.
 9. **`qge play` is slow with long games.** 9,900 ticks take 1.4 s to play and 7 s with `qge play`, for it plays all of it twice more, once with the scripts loaded anew every second, and draws every tick. That is a good test, but for 36,000 ticks it is the longest part of `./check slice`. `qge play . --bot x.lua --reload_ticks 3600` would try only the first minute of a long game.
+10. **Wish: how large the picture is.** `local left, top, right, bottom = qge.view()` in `on_draw`: on a screen of 21 to 9 it goes from -240 to 2160. The red edge of a wound begins at 1920 now, and beyond it is all red. Candles and boons could stand in the real corners.

@@ -44,7 +44,7 @@ local function walk(me, keeper, state)
   else
     foe.circle(me, my.stroll, far < my.ring - 0.6 and 0.8 or 0)
   end
-  figures.pose_husk(me, 27 + 4 * qge.sin(me.steps * 14), 9 * qge.sin(me.steps * 7), 160 + 14 * qge.sin(me.steps * 7), 0)
+  figures.pose_husk(me, 27 + 4 * look.wave(me.steps, 14), 9 * look.wave(me.steps, 7), 160 + 14 * look.wave(me.steps, 7), 0)
 end
 
 local function announce(me, keeper)

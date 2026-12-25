@@ -80,10 +80,10 @@ function waves.tick(state)
   return false
 end
 
--- Whether the one who falls now is the last of the room.
-function waves.last(state)
+-- Whether everybody has come and everybody has fallen.
+function waves.over(state)
   local now, all = state.come, ROOMS[state.room].waves
-  return now.wave == #all and now.sent == #all[now.wave] and waves.left() == 1
+  return now.wave == #all and now.sent == #all[now.wave] and waves.left() == 0
 end
 
 return waves

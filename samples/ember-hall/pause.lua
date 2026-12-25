@@ -22,7 +22,7 @@ function pause.tick(state, input)
 end
 
 function pause.draw(state)
-  qge.draw_rect(0, 0, 1920, 1080, 0x05070CD8)
+  qge.draw_rect(-1000, -1000, 3920, 3080, 0x05070CD8)
   qge.draw_text("Pause", 960, 130, 96, 0xFFD8A0FF, "middle")
   qge.draw_text("Keys", 970, 290, 38, 0x9AA8C0FF)
   qge.draw_text("Gamepad", 1380, 290, 38, 0x9AA8C0FF)

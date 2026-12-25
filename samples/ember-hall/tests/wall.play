@@ -1,0 +1,9 @@
+# An ember ends at a pillar and at a wall. It flies 17 metres in a second and would burn for 90 ticks.
+5 aim 5 2.8                                    # a pillar, 5 metres away
+5 press special
+14 expect count room.ember == 1
+32 expect count room.ember == 0
+35 aim -9 5.5                                  # nothing in between until the wall, 10 metres away
+35 press special
+50 expect count room.ember == 1
+85 expect count room.ember == 0

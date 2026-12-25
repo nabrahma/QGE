@@ -44,6 +44,16 @@ def start(pool, run, program, hall, work):
         game = copy_with(hall, work / "last_fight", ("feel.lua", 'room = "porch"', 'room = "hearth"'), ("feel.lua", "  life = 5,", "  life = 99,"))
         run([program, "play", game, "--bot", game / "tests/elder.lua"], "the last fight breaks one of its rules")
 
+    def one_wave(name, foes, bot, wrong, *changes):
+        """Every room with one small wave, so that a bot sees doors, boons and pits soon. The game has run for a year already."""
+        game = copy_with(hall, work / name, ("main.lua", "ticks = 0, wounds", "ticks = 1900000000, wounds"), *changes)
+        text = (game / "waves.lua").read_text(encoding="utf-8")
+        text, rooms = re.subn(r"waves = \{ .+ \},", f"waves = {{ {{ {foes} }} }},", text)
+        if rooms != 5:
+            raise SystemExit(f"tools/ember_hall.py: waves.lua has {rooms} rooms and not five")
+        (game / "waves.lua").write_text(text, encoding="utf-8", newline="\n")
+        run([program, "play", game, "--bot", game / "tests" / bot], wrong)
+
     def boon(name):
         game = copy_with(hall, work / name, ("feel.lua", "boons = {} }", f'boons = {{ "{name}" }} }}'))
         run([program, "play", game, "--bot", game / "tests/boons.lua"], f"the boon {name} does not do what it says")
@@ -51,14 +61,20 @@ def start(pool, run, program, hall, work):
     long = pool.submit(ten_minutes)
     tests = pool.submit(run, [program, "play", hall], "a test failed")               # win.lua is one of them, with seed 1
     seeds = [pool.submit(seed, n) for n in range(2, 6)]
-    small = [pool.submit(last_fight)] + [pool.submit(boon, name) for name in boons]
+    everything = "boons = { " + ", ".join(f'"{name}"' for name in boons) + " } }"
+    small = [pool.submit(last_fight),
+             pool.submit(one_wave, "way", "H, S", "way.lua", "from one room to the next something is wrong"),
+             pool.submit(one_wave, "all_boons", "H, S", "way.lua", "with all nine boons the way is closed", ("feel.lua", "boons = {} }", everything)),
+             *(pool.submit(one_wave, room, "H", "pit.lua", f"something throws him about in the {room}", ("feel.lua", 'room = "porch"', f'room = "{room}"'), ("feel.lua", "  life = 5,", "  life = 99,"))
+               for room in ("cistern", "chapel"))]
+    small += [pool.submit(boon, name) for name in boons]
 
     def lines():
         text = tests.result()
         yield "tests: " + text.splitlines()[-1]
         for one in small:
             one.result()
-        yield f"the last fight keeps its rules, and {len(boons)} boons do what they say"
+        yield f"the way from room to room, the pits and the last fight keep their rules, and {len(boons)} boons do what they say"
         yield f"five seeds from the first room to the end: {', '.join(map(str, [ticks(text)] + [one.result() for one in seeds]))} ticks"
         yield f"{long.result()} ticks of a bot replay the same in another process"
     return lines()
