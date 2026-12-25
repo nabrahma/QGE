@@ -4,7 +4,7 @@
 
 enum { PATH_BYTES = 1024, LOG_BYTES = 48 * 1024 };
 enum { KEEP_TICKS = 60 * SIM_HZ, HOPELESS_TICKS = 2 * SIM_HZ };            // the game is kept once in a minute; after two seconds of nothing but mistakes it cannot go on
-static const uint64_t LOOK_NS = 250000000, NOTICE_NS = 6000000000u;
+static const uint64_t LOOK_NS = 250000000, NOTICE_NS = 6000000000u, HOLD_NS = 1000000000;       // HOLD: so long on Escape, and the page comes although the game has one of its own
 
 struct Ship {
     App       app;
@@ -14,9 +14,13 @@ struct Ship {
     bool      paused, broken, room, own_pause;
     bool      deaf;                                        // what is still held was meant for the pause screen
     bool      menu_before, quits;
-    bool      has_save;
+    bool      has_save;                                    // there is one on the disk that this version can read
+    bool      unsaved, warned;                             // the last try failed; and the player knows it and leaves all the same
+    bool      other_version;                               // the save on the disk was made by other scripts than these
     uint32_t  kept_at;                                     // the tick of the last save
-    uint64_t  last_ns, looked_ns, notice_ns;
+    uint32_t  saved, not_saved;                            // as in App, when they were looked at last
+    uint32_t  game;                                        // a number for these scripts
+    uint64_t  last_ns, looked_ns, notice_ns, menu_ns;
     float     alpha;
     InputFrame frame;                                      // the last one
     char      settings_path[PATH_BYTES], front_path[PATH_BYTES], folder[PATH_BYTES];
@@ -25,7 +29,8 @@ struct Ship {
     char      said[512];                                   // the mistake that is in the log already
 };
 static Ship the_ship;
-static char error_text[600];
+static char error_text[1400];
+static bool error_is_a_sentence;
 const char *ship_error(void) { return error_text; }
 
 static bool path_of(char out[PATH_BYTES], const char *folder, const char *name) { return (size_t)snprintf(out, PATH_BYTES, "%s%s", folder, name) < PATH_BYTES; }
@@ -47,6 +52,13 @@ static void journal_begin(const char *path) {
     journal.bytes = journal.gone = 0;
     journal.request = -1;
     snprintf(journal.path, sizeof journal.path, "%s", path);
+    const int64_t size = plat_file_size(path), before = size >= 0 && size <= (int64_t)sizeof journal.text ? plat_read_file(path, journal.text, sizeof journal.text) : -1;
+    if (before > 0) {                                      // what happened the last times: who wants to send it has often started the game again
+        size_t n = (size_t)before, from = n > LOG_BYTES / 3 ? n - LOG_BYTES / 3 : 0;
+        while (from && from < n && journal.text[from - 1] != '\n') from++;
+        memmove(journal.text, journal.text + from, n - from);
+        journal.bytes = n - from;
+    }
     plat_log_into(write_down);
 }
 static void journal_frame(void) {
@@ -64,34 +76,60 @@ static void journal_end(void) {                            // the file thread ha
 
 // ---- keeping the game ----
 static void keep_game(Ship *s) {
-    if (session_failures(s->app.session) || app_saving(&s->app)) return;
-    s->app.wanted = WANT_SAVE;                             // app_update writes it
+    if (app_saving(&s->app) || (session_failures(s->app.session) && s->has_save)) return;               // where nothing but mistakes comes is no place to come back to, if there is another one
+    s->app.wanted = WANT_SAVE;                             // app_update writes it, and look_at_saving hears how it went
     s->kept_at = s->app.ticks;
-    s->has_save = true;
 }
-static bool load_game(Ship *s) {                           // blocks: at the start, or on a page where nothing moves
+static const char NOT_SAVED[] = "The game could not be saved. Is the disk full?", LEAVE[] = "The game could not be saved. Is the disk full? Quit once more to leave all the same";
+// It stays on the disk under a name of its own, for whoever wants to look at it. False: it cannot be moved.
+static bool put_aside(const char *path) {
+    char aside[PATH_BYTES + 16];
+    for (int i = 1; i < 100; i++) {
+        snprintf(aside, sizeof aside, i == 1 ? "%s.damaged" : "%s.damaged%d", path, i);
+        if (plat_file_size(aside) < 0) return plat_rename(path, aside);
+    }
+    return false;
+}
+typedef enum { LOAD_NONE, LOAD_DONE, LOAD_BAD, LOAD_BUSY } Loaded;                     // BUSY: it is there, and nobody can read it now. Then nothing may be written over it
+static Loaded load_game(Ship *s) {                         // blocks: at the start, or on a page where nothing moves
     App *a = &s->app;
     plat_file_finish();                                    // the save may still be on its way
     a->save_request = -1;
     a->wanted = WANT_NOTHING;
     s->settings_request = s->front_request = journal.request = -1;
-    const int64_t bytes = plat_file_size(a->save_path) < 0 ? -1 : plat_read_file(a->save_path, a->save_buffer, SESSION_SAVE_BYTES);
-    if (bytes < 0) return false;
-    if (a->rules.load(a->session, a->save_buffer, (size_t)bytes)) return true;
-    char aside[PATH_BYTES + 16];
-    snprintf(aside, sizeof aside, "%s.damaged", a->save_path);
-    plat_delete(aside);
-    plat_rename(a->save_path, aside);                      // for whoever wants to look at it
+    const int64_t size = plat_file_size(a->save_path);
+    if (size < 0) return LOAD_NONE;
+    int64_t bytes = -1;
+    for (int i = 0; i < 40 && size <= SESSION_SAVE_BYTES; i++) {                        // a program that looks for viruses, or copies files elsewhere, may hold it for a moment
+        if (i) plat_sleep_ns(50000000);
+        if ((bytes = plat_read_file(a->save_path, a->save_buffer, SESSION_SAVE_BYTES)) >= 0) break;
+    }
+    if (bytes < 0 && size <= SESSION_SAVE_BYTES) return LOAD_BUSY;
+    if (bytes >= 0 && a->rules.load(a->session, a->save_buffer, (size_t)bytes)) {
+        if (s->other_version && !session_add_fields(a->session)) plat_log("the saved game is of another version, and what is new in this one could not be added to it");
+        return LOAD_DONE;
+    }
+    if (!put_aside(a->save_path)) return LOAD_BUSY;
     plat_log("the saved game is damaged, or of another version of this game, and was put aside");
     session_notice(a->session, "The saved game could not be read. This is a new one");
     s->notice_ns = plat_now_ns() + NOTICE_NS;
-    return false;
+    return LOAD_BAD;
 }
 static void new_game(Ship *s) {
     session_start(s->app.session, plat_random_seed());
     s->app.clock = (SimClock){0};
     s->app.input = (InputQueue){0};
     s->said[0] = 0;
+}
+
+static uint32_t number_of(const App *a) {                  // of all scripts: another one means another version
+    uint64_t h = HASH_START;
+    for (uint32_t i = 0; i < a->script_count; i++) {
+        h = hash_bytes(h, a->scripts[i].name, strlen(a->scripts[i].name) + 1);
+        h = hash_bytes(h, a->scripts[i].text, a->scripts[i].len);
+    }
+    const uint32_t n = (uint32_t)(h ^ h >> 32);
+    return n ? n : 1;
 }
 
 static void keep_settings(Ship *s) {
@@ -104,7 +142,8 @@ static void keep_settings(Ship *s) {
 
 // ---- start and end ----
 static Ship *fail(const char *text) {
-    snprintf(error_text, sizeof error_text, "%s", text);   // it may lie in the memory that goes now
+    error_is_a_sentence = false;
+    snprintf(error_text, sizeof error_text, "%.*s", (int)sizeof error_text - 1, text);   // it may lie in the memory that goes now
     plat_log(text);
     plat_file_finish();
     journal_end();
@@ -131,7 +170,7 @@ Ship *ship_open(const char *folder, const char *saves, GpuBackend backend, void 
     if (!path_of(path, saves, "log.txt")) return fail("the path of the saved games is too long");
     journal_begin(path);
     app_about(folder, &s->about);
-    snprintf(path, sizeof path, "%s %s", s->about.title, s->about.version);
+    snprintf(path, sizeof path, "%.*s %.*s", (int)sizeof s->about.title, s->about.title, (int)sizeof s->about.version, s->about.version);
     plat_log(path);
     snprintf(s->folder, sizeof s->folder, "%s", saves);
     if (!path_of(s->settings_path, saves, "settings.txt") || !path_of(s->front_path, saves, "front")) return fail("the path of the saved games is too long");
@@ -153,9 +192,20 @@ Ship *ship_open(const char *folder, const char *saves, GpuBackend backend, void 
     s->pause = (Pause){.title = s->about.title, .folder = s->folder, .room = s->room, .settings = &s->settings};
     for (int c = 0; c < CONTROL_MENU; c++) s->pause.used[c] = c <= CONTROL_DOWN || asks_for(a, ACTIONS[c - CONTROL_ATTACK]);
 
-    s->has_save = load_game(s);
-    if (!s->has_save) new_game(s);
-    else if (!s->own_pause) {                              // one comes back to a game that waits, not into the middle of a fight
+    s->game = number_of(a);
+    s->other_version = s->settings.game != s->game;
+    const Loaded loaded = load_game(s);
+    if (loaded == LOAD_BUSY) {
+        snprintf(text, sizeof text, "The saved game cannot be read just now. Another program may be holding it. Start the game again in a moment. It lies in %s", saves);
+        fail(text);
+        error_is_a_sentence = true;
+        return NULL;
+    }
+    s->has_save = loaded == LOAD_DONE;
+    if (!s->has_save) s->other_version = true, new_game(s);
+    else if (s->other_version) keep_game(s);               // with the new fields, before anything else happens
+    if (!s->has_save) return s;
+    if (!s->own_pause) {                              // one comes back to a game that waits, not into the middle of a fight
         s->paused = true;
         pause_open(&s->pause, PAGE_PAUSE);
     }
@@ -174,6 +224,8 @@ void ship_close(Ship *s) {
 
 bool ship_paused(const Ship *s) { return s->paused; }
 Session *ship_session(Ship *s) { return s->app.session; }
+bool ship_saving(const Ship *s) { return app_saving(&s->app); }
+Settings *ship_settings(Ship *s) { return &s->settings; }
 uint64_t ship_hash(Ship *s) { return sim_hash(&s->app.rules); }
 
 // ---- a frame ----
@@ -188,7 +240,7 @@ void ship_break(Ship *s, const char *why) {
     stop_here(s, PAGE_BROKEN);
 }
 static void go_on(Ship *s) {
-    s->paused = s->broken = false;
+    s->paused = s->broken = s->warned = false;
     s->deaf = true;
     s->app.input = (InputQueue){0};
     settings_apply(&s->settings, s->app.session);
@@ -199,11 +251,16 @@ static void obey(Ship *s, Wish wish) {
     switch (wish) {
     case WISH_NOTHING: break;
     case WISH_GO_ON: go_on(s); break;
-    case WISH_LAST_SAVE:
-        if (!load_game(s)) new_game(s);
+    case WISH_LAST_SAVE: {
+        const Loaded loaded = load_game(s);
+        if (loaded == LOAD_BUSY) { s->pause.trouble = "The saved game cannot be read just now. Another program may be holding it. Try again in a moment"; break; }
+        s->pause.trouble = NULL;
+        s->has_save = loaded == LOAD_DONE;
+        if (!s->has_save) new_game(s);
         s->said[0] = 0;
         go_on(s);
         break;
+    }
     case WISH_NEW_GAME:
         new_game(s);
         go_on(s);
@@ -242,6 +299,34 @@ static void look_for_second(Ship *s, uint64_t now) {
     }
 }
 
+// The save is on the disk, or it is not and the player hears of it. Whoever was about to leave is asked once more.
+static void look_at_saving(Ship *s) {
+    const App *a = &s->app;
+    if (a->saved != s->saved) {
+        s->saved = a->saved;
+        s->has_save = true;
+        s->unsaved = s->warned = false;
+        s->pause.trouble = NULL;
+        s->other_version = false;
+        if (s->settings.game != s->game) s->settings.game = s->game, s->pause.changed = true;            // only now, or a crash would leave an old save with a new number
+    }
+    if (a->not_saved == s->not_saved) return;
+    s->not_saved = a->not_saved;
+    plat_log("the game could not be saved");
+    const bool leaves = s->quits && !s->warned;
+    s->unsaved = true;
+    s->pause.trouble = leaves ? LEAVE : NOT_SAVED;
+    if (leaves) {
+        s->quits = false;
+        s->warned = true;
+        s->kept_at = a->ticks;
+        if (!s->paused) s->paused = true, pause_open(&s->pause, PAGE_PAUSE);
+    } else if (!s->paused) {
+        session_notice(a->session, NOT_SAVED);
+        s->notice_ns = s->last_ns + NOTICE_NS;
+    }
+}
+
 bool ship_frame(Ship *s, const ShipInput *in) {
     App *a = &s->app;
     PlatInput input = in->in;
@@ -252,8 +337,10 @@ bool ship_frame(Ship *s, const ShipInput *in) {
     if (wants_window(in)) obey(s, WISH_FULL);
     const bool menu = input.frame.keys & KEY_MENU, opens = menu && !s->menu_before && !s->deaf;
     s->menu_before = menu;
+    if (opens) s->menu_ns = in->now_ns;
+    const bool insists = menu && !s->deaf && s->menu_ns && in->now_ns - s->menu_ns >= HOLD_NS;           // a game may have a pause that lets nobody out
     if (!s->own_pause) input.frame.keys &= (uint16_t)~KEY_MENU;
-    if (!s->paused && !s->own_pause && (opens || (s->room && !in->focus))) stop_here(s, PAGE_PAUSE);
+    if (!s->paused && (insists || (!s->own_pause && (opens || (s->room && !in->focus))))) stop_here(s, PAGE_PAUSE);
     else if (s->paused) {
         s->pause.has_save = s->has_save;
         const PauseInput page = {.events = in->events, .event_count = in->event_count, .mouse_x = in->mouse_x, .mouse_y = in->mouse_y, .width = in->width, .height = in->height, .pressed = in->pressed,
@@ -280,11 +367,12 @@ bool ship_frame(Ship *s, const ShipInput *in) {
     }
     if ((input.quit || s->quits) && !s->quits) s->quits = true;
     if (s->quits && !s->broken && s->kept_at != UINT32_MAX) {
-        if (!s->paused) keep_game(s);                      // a page has kept it already
+        if (!(s->unsaved && s->warned) && (!s->paused || s->unsaved)) keep_game(s);                 // else a page has kept it already, or it was tried and the player knows
         s->kept_at = UINT32_MAX;
     }
     input.save = input.load = false;
     app_update(a, &input);
+    look_at_saving(s);
     look_for_second(s, in->now_ns);
     keep_settings(s);
     journal_frame();
@@ -318,7 +406,8 @@ static ShipInput listen(void) {
 
 static int stop(const char *title, const char *why) {
     char text[1600];
-    snprintf(text, sizeof text, "%s cannot start on this computer: %s", title, why);
+    if (error_is_a_sentence) snprintf(text, sizeof text, "%s", why);
+    else snprintf(text, sizeof text, "%s cannot start on this computer: %s", title, why);
     plat_stop_message(title, text);
     plat_shutdown();
     return 1;

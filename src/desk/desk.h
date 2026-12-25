@@ -187,6 +187,8 @@ void         sounds_update(SoundBank *bank);                                 // 
 void         sounds_hear(SoundBank *bank, Session *s);                       // hands on what the game wants to play since the last call, and its music. NULL = no game runs: the music ends
 uint32_t     sounds_count(const SoundBank *bank);
 
+float        session_shake(const Session *s);                              // what session_set_shake was told last
+bool         session_add_fields(Session *s);                               // see script_add_fields
 size_t       session_describe(Session *s, char *dst, size_t cap);           // the script's state as lines, see script_describe
 size_t       session_look(Session *s, char *dst, size_t cap, bool *cut);     // the same whole, see script_look
 const DocSet *session_docs(const Session *s);                                // of the scripts that run now

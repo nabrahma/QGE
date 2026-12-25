@@ -245,6 +245,7 @@ bool        script_tick(Script *s, const ScriptInput *in);        // on_tick
 bool        script_room_tick(Script *s, const ScriptInput *in, uint32_t born, bool frozen);
 bool        script_draw(Script *s);                               // on_draw_under, then on_draw. They may not change state; if they do, the change is undone
 size_t      script_save(Script *s, void *dst, size_t cap);        // random generator and state; 0 on error
+bool        script_add_fields(Script *s);                  // after script_restore of a save that an older version of the game wrote: what only the new_state() of this one has. False: script_error, and nothing has changed
 bool        script_restore(Script *s, const void *src, size_t len);   // false on malformed input, then nothing has changed
 void        script_hash(Script *s, uint64_t *random, uint64_t *state);
 const char *script_error(const Script *s);                        // file, line and message; "" after a successful call

@@ -34,6 +34,7 @@ typedef struct { uint16_t keys[2], pad; } PlatBinding;                    // key
 PlatBinding plat_binding(PlatControl c);                                  // what it is now
 PlatBinding plat_usual_binding(PlatControl c);                            // and in a new program. In a desk game nobody changes it
 void        plat_bind(PlatControl c, PlatBinding b);
+bool        plat_is_choice(uint16_t code);                 // a digit from 3 to 9: a game takes them for its choices, and no control has them
 bool        plat_can_bind(uint16_t press);                                // false: F1 to F12, Alt and the like, which belong to the window or the system
 uint16_t    plat_pressed(void);                                           // the first thing that went down since the poll before the last one, 0 = nothing
 bool        plat_pad_down(uint16_t press);                                // this button of any gamepad is held now
@@ -81,7 +82,7 @@ typedef enum { CURSOR_ARROW, CURSOR_TEXT, CURSOR_HAND, CURSOR_SIZE_X, CURSOR_SIZ
 void        plat_cursor(PlatCursor cursor);
 bool        plat_copy_text(const char *text);              // the clipboard
 const char *plat_paste_text(void);                         // "" when there is none; valid until the next call
-void        plat_show_in_folder(const char *path);         // opens the system's own file window
+void        plat_show_in_folder(const char *path);         // opens the system's own file window there; a file is chosen in it, and never started
 
 uint64_t    plat_now_ns(void);                             // monotonic
 void        plat_sleep_ns(uint64_t ns);

@@ -61,12 +61,18 @@ Installers, stores, updates, macOS, consoles, languages, encryption of the pack,
 **Decided on the way, to be looked at by the director:**
 1. The game saves itself, once a minute, at every pause and when it is left, and opens on the pause page where it was. The order speaks of "the last save" and nobody else makes one. "Start over" begins anew.
 2. The code font stays in, because papers use it as a typewriter. Lua stays text.
-3. The engine's pause also comes in Ember Hall, which has none of its own. Our samples say nothing about `own_pause`.
-4. In a room a mouse button that no control has does nothing.
+3. The engine's pause takes the place of Ember Hall's own (`pause.lua`) in an exported game. To keep its own, `game.own_pause = true`.
+4. In a room a mouse button that no control has does nothing, so `input.pressed` stops there when the attack gets another key.
 5. The button in the editor did not wait for 007. It is a file of its own and a few lines in `editor.c`.
 
 **Open:**
 - Nobody has seen it on a real Windows screen: the icon in Explorer, the splash within 200 ms, the sound sliders by ear, a real gamepad.
 - Hints that a game draws itself ("E") do not follow keys that were changed. It needs a question in `api/qge.lua`.
 - Notices of licences: see the end of "Trust" in `ship.md`.
-- Tests: `ship_*` (7), `editor_exports`, `platform_keys_can_be_given_away`, `platform_splash_and_full_screen`, `platform_mix_has_two_levels`, `platform_pack_stands_before_a_signature`, `platform_a_game_reads_its_own_files`, `session_room_goes_on_for_a_player`, `app_*`; fuzzers `ship_settings_fuzz` and a seed for `platform_pack_fuzz`.
+- The writer of Windows resources has no fuzzer in `./check`: it only ever reads QGE itself. The reviewer ran one for 1.4 million rounds without a finding.
+- `./check export` opens no window on Windows: the saves of the try-out would land in the real `%APPDATA%`.
+- Tests: `ship_*` (10), `editor_exports`, `platform_keys_can_be_given_away`, `platform_splash_and_full_screen`, `platform_mix_has_two_levels`, `platform_pack_stands_before_a_signature`, `platform_a_game_reads_its_own_files`, `session_room_goes_on_for_a_player`, `app_*`; fuzzers `ship_settings_fuzz` and a seed for `platform_pack_fuzz`.
+
+**The review** (2026-12-25, by one who had not seen it before) found nine faults, all repaired: a save that could not be read for a moment was written over; saves of an older version broke the game; pixel art was drawn smooth, for `images = square` was
+left behind; "Show in folder" would have started the game on Windows; a failed save was not told; an `export/.gitignore` of one's own was replaced; a second damaged save deleted the first; the log was gone at the next start; and nothing was kept when
+somebody quit while ticks failed. Ten tests did not notice when their feature was gone; for seven of them there is one now, and the picture without the script's error, the full screen at the start and the window that comes to the front are seen by people only.

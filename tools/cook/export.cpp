@@ -88,7 +88,16 @@ static int export_game(const std::string &program, const std::string &project, c
                                          {".qge/cooked/images/", ".blob"}, {".qge/cooked/models/", ".blob"}, {".qge/cooked/sounds/", ".blob"}})
         if (!take(project, folder, ending, files, error)) { std::printf("ERROR %s\n", error.c_str()); return 1; }
     if (fs::exists(fs::u8path(project + "/clips.txt"), none) && !read_file(project + "/clips.txt", files["game/clips.txt"].content)) return fail("clips.txt", "cannot be read");
-    const std::string about = "title = " + dress.title + "\nmaker = " + dress.maker + "\nversion = " + dress.version + "\n";
+    Bytes said;
+    std::string about = "title = " + dress.title + "\nmaker = " + dress.maker + "\nversion = " + dress.version + "\n";
+    if (read_file(project + "/project.qge", said)) {       // the game reads `images` there, and one day more. Remarks stay at home
+        const char *at = reinterpret_cast<const char *>(said.data()), *const end = at + said.size();
+        for (TextLine l = {}; text_line(&at, end, &l);) {
+            if (!l.key || l.section) continue;
+            const std::string key(l.key, l.key_bytes);
+            if (key != "name" && key != "title" && key != "maker" && key != "version" && key != "icon") about += key + " = " + std::string(l.value, l.value_bytes) + "\n";
+        }
+    }
     files["game/project.qge"].content.assign(about.begin(), about.end());
     const size_t of_game = files.size();
     for (uint32_t i = 0; i < own.count; i++) {

@@ -414,9 +414,11 @@ SimRules session_rules(Session *s) {
 const char *session_error(const Session *s) { return s->error; }
 void session_notice(Session *s, const char *text) { s->notice = text; }
 bool session_paused(const Session *s) { return s->paused; }
+bool session_add_fields(Session *s) { return !s->has_scripts || script_add_fields(s->script); }
 void session_for_player(Session *s) { s->for_player = true; }
 uint32_t session_failures(const Session *s) { return s->paused ? UINT32_MAX : s->failures; }
 bool session_own_pause(const Session *s) { return s->has_scripts && script_own_pause(s->script); }
+float session_shake(const Session *s) { return 1 - s->still; }
 void session_set_shake(Session *s, float part) { s->still = part > 0 ? part < 1 ? 1 - part : 0 : 1; }
 const DeskState *session_desk(const Session *s) { return &s->desk; }
 bool session_has_room(const Session *s) { return s->has_room; }

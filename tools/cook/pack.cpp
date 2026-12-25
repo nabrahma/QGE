@@ -89,14 +89,14 @@ int pack_command(int argc, char **argv) {
 }
 
 const char *write_program(const std::string &target, const Bytes &all, const std::string &like) {
-    const std::string fresh = target + ".new";
+    const std::string fresh = target + ".qge-new";
     if (!write_file(fresh, all.data(), all.size())) return "cannot be written";
     std::error_code error, ignored_too;
     fs::permissions(fs::u8path(fresh), fs::status(fs::u8path(like)).permissions(), error);
 
     fs::path parked;                     // a free name for a program that is running
     for (int i = 0; i < 10; i++) {
-        const fs::path old_name = fs::u8path(target + ".old" + std::to_string(i));
+        const fs::path old_name = fs::u8path(target + ".qge-old" + std::to_string(i));
         fs::remove(old_name, error);     // it was running at an earlier build, and is not any more
         if (!fs::exists(old_name, error)) parked = old_name;
     }

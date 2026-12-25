@@ -286,8 +286,24 @@ const char *plat_documents_folder(void) {
 
 void plat_show_in_folder(const char *path) {
     if (plat_is_null()) return;
-    char url[PATH_BYTES + 16];
-    snprintf(url, sizeof url, "file:///%s", path[0] == '/' ? path + 1 : path);
+    char url[PATH_BYTES + 16], folder[PATH_BYTES];
+    snprintf(folder, sizeof folder, "%s", path);
+    if (!plat_is_folder(path)) {                           // a file. To open it would start it, when it is a program
+#ifdef _WIN32
+        wchar_t wide[PATH_BYTES], words[PATH_BYTES + 16];
+        if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, wide, PATH_BYTES) > 0) {
+            for (wchar_t *c = wide; *c; c++)
+                if (*c == L'/') *c = L'\\';
+            swprintf_s(words, PATH_BYTES + 16, L"/select,\"%ls\"", wide);
+            ShellExecuteW(NULL, NULL, L"explorer.exe", words, NULL, SW_SHOWNORMAL);
+        }
+        return;
+#else
+        char *slash = strrchr(folder, '/');
+        if (slash) slash[1] = 0;
+#endif
+    }
+    snprintf(url, sizeof url, "file:///%s", folder[0] == '/' ? folder + 1 : folder);
     SDL_OpenURL(url);
 }
 

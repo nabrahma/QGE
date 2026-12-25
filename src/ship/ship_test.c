@@ -21,7 +21,7 @@ static void put(const char *name, const char *text) {
     CHECK(plat_write_file(path, text, strlen(text)));
 }
 static void forget(void) {                                 // nobody played before
-    static const char *const FILES[] = {"save.qgs", "save.qgs.damaged", "settings.txt", "log.txt", "front"};
+    static const char *const FILES[] = {"save.qgs", "save.qgs.damaged", "settings.txt", "log.txt", "front", "save.qgs.damaged2"};
     for (size_t i = 0; i < sizeof FILES / sizeof *FILES; i++) {
         char path[300];
         snprintf(path, sizeof path, "%ssaves/%s", home, FILES[i]);
@@ -68,6 +68,11 @@ static void leave(ShipRobot *r) {
     ship_close(r->s);
     for (int c = 0; c < CONTROL_COUNT; c++) plat_bind((PlatControl)c, plat_usual_binding((PlatControl)c));          // of the program, and other tests go on in it
     audio_levels(1, 1);
+}
+static void settle_down(ShipRobot *r) {                     // until the file thread has done what it was asked for
+    robot_frame(r);
+    for (int i = 0; i < 5000 && !r->left && ship_saving(r->s); i++) { robot_frame(r); plat_sleep_ns(1000000); }           // Windows tries for a while before it gives up
+    for (int i = 0; i < 40 && !r->left; i++) { robot_frame(r); plat_sleep_ns(1000000); }
 }
 static bool there(const char *label) { Rect at; return ui_find(label, &at); }
 static int state_of(ShipRobot *r, const char *name) {      // a number in `state`
@@ -136,7 +141,25 @@ TEST(ship_keeps_what_the_player_likes) {
     const char *kept = file("settings.txt");
     CHECK(kept && strstr(kept, "\nsound = 70\nmusic = 25\nshake = 0\nfull_screen = no\n"));
     r = begin("room");                                     // and it is there tomorrow
+    static int16_t loud[4000];
+    static float heard[2 * 3000];
+    for (int i = 0; i < 4000; i++) loud[i] = 10000;
+    CHECK(session_shake(ship_session(r.s)) == 0 && audio_init(false) && audio_add_sound(7, loud, 4000));
+    audio_play(7);
+    audio_mix(heard, 3000);
+    CHECK(heard[5998] * 32768 > 4890 && heard[5998] * 32768 < 4910);                         // 0.7 squared
+    audio_shutdown();
+    const bool full = ship_settings(r.s)->full;            // F11, and Alt with Enter
+    robot_key(&r, PKEY_F1 + 10, 68);
+    CHECK(ship_settings(r.s)->full != full);
+    robot_event(&r, EVENT_KEY)->key = PKEY_ENTER;
+    r.events[0].mods = MOD_ALT;
+    robot_frame(&r);
+    CHECK(ship_settings(r.s)->full == full);
+    put("room/main.lua", "local g = {");                   // nobody looks at the files of a finished game again
+    for (int i = 0; i < 100; i++) { robot_frame(&r); plat_sleep_ns(5000000); }
     leave(&r);
+    CHECK(!strstr(file("log.txt"), "main.lua"));
     CHECK(file("settings.txt") && strstr(file("settings.txt"), "sound = 70\n"));
 }
 
@@ -215,21 +238,133 @@ TEST(ship_comes_back_tomorrow) {
     CHECK(robot_click(&r, "Start over", 0.1f) && robot_click(&r, "Start over from the beginning", 0.1f));
     CHECK(!ship_paused(r.s) && state_of(&r, "n") < 5);
 
-    robot_frames(&r, 3700);                                // it is kept once in a minute, also when the power goes off
-    for (int i = 0; i < 100; i++) { robot_frame(&r); plat_sleep_ns(500000); }
+    char path[300];
+    snprintf(path, sizeof path, "%ssaves/save.qgs", home);
+    remove(path);                                          // the one of the first evening
+    robot_frames(&r, 3500);
+    settle_down(&r);
+    CHECK(!file("save.qgs"));
+    robot_frames(&r, 200);                                 // it is kept once in a minute, also when the power goes off
+    settle_down(&r);
     CHECK(file("save.qgs"));
     leave(&r);
 
-    char path[300];                                        // half of it is gone
-    snprintf(path, sizeof path, "%ssaves/save.qgs", home);
-    CHECK(plat_write_file(path, "QGES nonsense", 13));
+    CHECK(plat_write_file(path, "QGES nonsense", 13));     // half of it is gone
     r = begin("desk");
     CHECK(!ship_paused(r.s));
     robot_frames(&r, 10);
     CHECK(state_of(&r, "n") < 15);
     CHECK(file("save.qgs.damaged") && strcmp(file("save.qgs.damaged"), "QGES nonsense") == 0);
     leave(&r);
+    CHECK(plat_write_file(path, "QGES again", 10));        // a second one does not take the place of the first
+    r = begin("desk");
+    leave(&r);
+    CHECK(strcmp(file("save.qgs.damaged"), "QGES nonsense") == 0 && strcmp(file("save.qgs.damaged2"), "QGES again") == 0);
     CHECK(strstr(file("log.txt"), "The Desk 2\n") && strstr(file("log.txt"), "damaged"));
+}
+
+// A new version of the game has more in new_state() than the saved game knows.
+TEST(ship_takes_an_older_save) {
+    make_games("versions");
+    ShipRobot r = begin("desk");
+    robot_frames(&r, 50);
+    leave(&r);
+    CHECK(strstr(file("settings.txt"), "game = ") && !strstr(file("settings.txt"), "game = 00000000"));
+    put("desk/main.lua", "local g = { docs = {} } function g.new_state() return { n = 0, clicks = qge.random(5), gold = 5, bag = { rope = 1 } } end function g.on_start(state) end "
+                         "function g.on_tick(state) state.n = state.n + 1 state.gold = state.gold + 1 if state.gold > 20 then state.bag = nil end end function g.on_draw(state) end return g");
+    int from = 0;
+    for (int turn = 0; turn < 2; turn++) {
+        r = begin("desk");
+        const int n = state_of(&r, "n"), clicks = state_of(&r, "clicks");
+        int gold = state_of(&r, "gold");
+        if (!turn) from = n - 5;                           // the new field begins at 5 beside a counter that goes on
+        CHECK(ship_paused(r.s) && n >= (turn ? 75 : 50) && gold == n - from && clicks == 0);
+        CHECK((state_of(&r, "rope") == 1) == !turn);       // what the game has taken away does not come back
+        settle_down(&r);
+        robot_key(&r, PKEY_ESCAPE, K_ESCAPE);
+        robot_frames(&r, 29);
+        gold = state_of(&r, "gold");
+        CHECK(gold > (turn ? 55 : 30) && gold == state_of(&r, "n") - from);
+        leave(&r);
+    }
+}
+
+// The disk is full, or another program holds the file: nothing is lost without a word.
+TEST(ship_says_when_it_cannot_save) {
+    make_games("disk");
+    CHECK(plat_make_folder(in_home("saves/save.qgs")));    // no file can take its place, for anybody
+    CHECK(plat_make_folder(in_home("saves/save.qgs/x")));
+    ShipRobot r = begin("desk");
+    CHECK(!ship_paused(r.s));
+    robot_frames(&r, 30);
+    robot_key(&r, PKEY_ESCAPE, K_ESCAPE);
+    settle_down(&r);
+    CHECK(ship_paused(r.s) && strstr(file("log.txt"), "could not be saved"));
+    robot_click(&r, "Quit", 0.1f);
+    settle_down(&r);
+    CHECK(!r.left && ship_paused(r.s));                    // it was tried again, and now somebody has to decide
+    robot_click(&r, "Quit", 0.1f);
+    for (int i = 0; i < 100 && !r.left; i++) robot_frame(&r);
+    CHECK(r.left);
+    ship_close(r.s);
+
+    r = begin("desk");                                     // the same with the window's own button, out of the middle of the game
+    robot_frames(&r, 30);
+    r.in.in.quit = true;
+    robot_frame(&r);
+    settle_down(&r);
+    CHECK(!r.left && ship_paused(r.s));
+    plat_delete(in_home("saves/save.qgs/x")), plat_delete(in_home("saves/save.qgs"));                    // somebody makes room
+    robot_click(&r, "Continue", 0.1f);
+    robot_frames(&r, 30);
+    leave(&r);
+    CHECK(file("save.qgs") != NULL);
+}
+
+TEST(ship_works_with_keys_alone) {
+    make_games("alone");
+    for (int pad = 0; pad < 2; pad++) {
+        #define GO(key, code, button) (pad ? robot_pad(&r, button) : robot_key(&r, key, code))
+        forget();
+        ShipRobot r = begin("room");
+        Settings *s = ship_settings(r.s);
+        r.in.mouse_x = r.in.mouse_y = -1;
+        robot_frames(&r, 5);
+        GO(PKEY_ESCAPE, K_ESCAPE, PAD_START);
+        CHECK(ship_paused(r.s));
+        GO(PKEY_DOWN, 81, PAD_DOWN);                       // sound
+        GO(PKEY_LEFT, 80, PAD_LEFT);
+        GO(PKEY_LEFT, 80, PAD_LEFT);
+        CHECK(s->sound > 0.89f && s->sound < 0.91f);
+        for (int i = 0; i < 3; i++) GO(PKEY_DOWN, 81, PAD_DOWN);
+        const bool full = s->full;
+        GO(PKEY_ENTER, 40, PAD_SOUTH);
+        CHECK(s->full != full);
+        GO(PKEY_DOWN, 81, PAD_DOWN);
+        GO(PKEY_ENTER, 40, PAD_SOUTH);
+        CHECK(there("Dash"));
+        while (!there("Reset all")) robot_frame(&r);
+        for (int i = 0; i < 5; i++) GO(PKEY_DOWN, 81, PAD_DOWN);               // four ways to walk, attack, and then the dash
+        if (pad) robot_pad(&r, PAD_RIGHT);
+        GO(PKEY_ENTER, 40, PAD_SOUTH);
+        if (pad) robot_pad(&r, PAD_NORTH);
+        else robot_key(&r, '5', 34), CHECK(plat_binding(CONTROL_DASH).keys[0] == K_SPACE), robot_key(&r, 'k', K_K);           // a five belongs to the game
+        CHECK(pad ? plat_binding(CONTROL_DASH).pad == PAD_NORTH : plat_binding(CONTROL_DASH).keys[0] == K_K);
+        GO(PKEY_ESCAPE, K_ESCAPE, PAD_EAST);
+        GO(PKEY_UP, K_UP, PAD_UP), GO(PKEY_UP, K_UP, PAD_UP);
+        GO(PKEY_ESCAPE, K_ESCAPE, PAD_EAST);
+        CHECK(!ship_paused(r.s));
+        GO(PKEY_ESCAPE, K_ESCAPE, PAD_START);
+        GO(PKEY_UP, K_UP, PAD_UP);                         // from the first line to the last one
+        GO(PKEY_ENTER, 40, PAD_SOUTH);
+        for (int i = 0; i < 2000 && !r.left; i++) { robot_frame(&r); plat_sleep_ns(500000); }
+        CHECK(r.left);
+        ship_close(r.s);
+        CHECK(strstr(file("settings.txt"), "sound = 90") && strstr(file("settings.txt"), full ? "full_screen = no" : "full_screen = yes"));
+        for (int c = 0; c < CONTROL_COUNT; c++) plat_bind((PlatControl)c, plat_usual_binding((PlatControl)c));
+        audio_levels(1, 1);
+        #undef GO
+    }
 }
 
 TEST(ship_waits_while_nobody_looks) {
@@ -257,6 +392,12 @@ TEST(ship_waits_while_nobody_looks) {
     robot_frames(&r, 5);
     robot_key(&r, PKEY_ESCAPE, K_ESCAPE);
     CHECK(!ship_paused(r.s) && state_of(&r, "menus") == 1);
+    for (int i = 0; i < 70 && !ship_paused(r.s); i++) { r.in.in.frame.keys |= KEY_MENU; robot_frame(&r); }
+    robot_frame(&r);
+    CHECK(ship_paused(r.s) && there("Quit"));              // whoever holds it for a second gets out of any game
+    robot_frames(&r, 2);
+    CHECK(robot_click(&r, "Continue", 0.1f) && !ship_paused(r.s));
+    robot_frames(&r, 2);
     const uint64_t was = ship_hash(r.s);
     r.in.focus = false;                                    // it cannot be asked to pause, so its time stops
     robot_frames(&r, 60);
@@ -289,6 +430,7 @@ TEST(ship_lives_through_mistakes) {
     robot_key(&r, PKEY_ESCAPE, K_ESCAPE);                  // which keeps it
     robot_key(&r, PKEY_ESCAPE, K_ESCAPE);
     robot_frames(&r, 250);
+    settle_down(&r);                                       // the save may be on its way longer than these frames took
     CHECK(there("Back to the last save") && robot_click(&r, "Back to the last save", 0.1f));
     CHECK(!ship_paused(r.s) && state_of(&r, "n") < 60);
     robot_frames(&r, 250);

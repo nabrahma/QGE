@@ -203,6 +203,7 @@ static void wait_for_key(Pause *p, const PauseInput *in) {
     const PlatBinding menu = plat_usual_binding(CONTROL_MENU);
     if (in->pressed == menu.keys[0] || in->pressed == menu.pad) { p->waits = 0; return; }
     if (!plat_can_bind(in->pressed) || (in->pressed >= PRESS_PAD) != p->waits_pad) return;
+    if (plat_is_choice(in->pressed)) return;               // the game would lose it without a word
     if (in->pressed >= PAD_UP && in->pressed <= PAD_RIGHT && c <= CONTROL_DOWN) return;
     p->waits = 0;
     take_key(p, c, in->pressed);
@@ -271,6 +272,7 @@ Wish pause_frame(Pause *p, const PauseInput *in, DrawList *list) {
         if (l.nav.start) wish = WISH_GO_ON;
         break;
     case PAGE_BROKEN: {
+        if (p->trouble) ui_text_font((Rect){l.area.x, h * unit - 70, WIDE, 40}, FONT_TEXT, 24, p->trouble, BRASS, UI_CENTRE);
         char text[1400];
         snprintf(text, sizeof text, "The game cannot go on from here, and that is not your fault.\nWhat happened is written down for the people who made it, in\n%s", p->folder);
         words((Rect){l.area.x - 200, top + 150, WIDE + 400, 0}, LETTERS - 4, text, DIM);
@@ -286,7 +288,7 @@ Wish pause_frame(Pause *p, const PauseInput *in, DrawList *list) {
     else p->lines = 0;
     if (page == PAGE_PAUSE) {
         const char *hint = in->gamepad ? "Start or B goes back to the game. It is saved when you quit" : "Escape goes back to the game. It is saved when you quit";
-        ui_text_font((Rect){l.area.x, h * unit - 70, WIDE, 40}, FONT_TEXT, 24, hint, DIM, UI_CENTRE);
+        ui_text_font((Rect){l.area.x, h * unit - 70, WIDE, 40}, FONT_TEXT, 24, p->trouble ? p->trouble : hint, p->trouble ? BRASS : DIM, UI_CENTRE);
     }
     if (page == PAGE_KEYS && !open) ui_text_font((Rect){l.area.x, h * unit - 70, WIDE, 40}, FONT_TEXT, 24, p->waits_pad ? "Start leaves it as it was" : "Escape leaves it as it was", DIM, UI_CENTRE);
     ui_end();

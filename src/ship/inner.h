@@ -10,6 +10,7 @@ enum { SETTINGS_BYTES = 4096 };
 typedef struct {
     float       sound, music, shake;                       // 0 to 1
     bool        full;                                      // the whole screen
+    uint32_t    game;                                      // a number for the scripts that wrote the saved game, 0 = nobody knows
     PlatBinding keys[CONTROL_COUNT];                       // that of CONTROL_MENU stays as it is, so there is always a way back
 } Settings;
 void   settings_usual(Settings *s);
@@ -33,6 +34,7 @@ typedef struct {
 typedef struct {
     const char *title, *folder;                            // of the game; where its log lies
     bool        room, has_save;
+    const char *trouble;                                   // stands at the bottom of the first page until it is over, NULL = none
     bool        used[CONTROL_COUNT];                       // the game asks for this action
     Settings   *settings;
     bool        changed;                                   // the settings. Whoever saves them sets it back
@@ -50,7 +52,9 @@ typedef struct {
     uint64_t    steer_ns, last_ns;
     UiEvent     events[PLAT_EVENTS];
 } Pause;
-Session *ship_session(Ship *s);                                              // ship.c, for tests
+Session  *ship_session(Ship *s);                                             // ship.c, for tests
+Settings *ship_settings(Ship *s);
+bool      ship_saving(const Ship *s);
 
 void pause_open(Pause *p, Page page);
 Wish pause_frame(Pause *p, const PauseInput *in, DrawList *list);          // one frame of it, drawn into the list. After ui_start

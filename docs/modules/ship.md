@@ -38,8 +38,8 @@ matches with everything before, then Huffman codes of at most 12 bits. The reade
 
 ## Traps
 
-- **The program runs while the build replaces it.** Windows does not allow to overwrite it, but to rename it. `cook join` writes `qge.exe.new`, gives the old one the
-  name `qge.exe.old0` and the new one its place. The next build removes the old one. A file is complete from the moment it has its name.
+- **The program runs while the build replaces it.** Windows does not allow to overwrite it, but to rename it. `cook join` writes `qge.exe.qge-new`, gives the old one the
+  name `qge.exe.qge-old0` and the new one its place. The next build removes the old one. A file is complete from the moment it has its name.
 - On Linux `/proc/self/exe` says `qge (deleted)` after that. `plat_exe_path` takes the remark off, so the editor starts the new program.
 - **The runtimes are inside**: `/MT` on Windows, `-static-libgcc -static-libstdc++` on Linux. SDL must be built the same way, so there are two of it on Windows:
   `SDL-<commit>-win32-static`, and without `-static` for the sanitizer build, which insists on the DLL.
@@ -77,7 +77,7 @@ them fails), replaces the program while it runs, and builds it again to the same
 commands but `--version`. In a finished game what is in the pack is never read from the disk beside it, so a folder `game/` next to it changes nothing. The whole
 pack is hashed at the start (10 ms), so a file that was cut or changed says so in one sentence.
 
-**In it:** the scripts as text, `scenes/`, `documents/`, `clips.txt`, `project.qge`, everything cooked, the engine's shaders, fonts and three sounds. Lua as bytecode would
+**In it:** the scripts as text, `scenes/`, `documents/`, `clips.txt`, what `project.qge` says without its remarks, everything cooked, the engine's shaders, fonts and three sounds. Lua as bytecode would
 be no quicker (a large game has 100 kB of it) and is unsafe to load. The code font is in it because papers use it as their typewriter.
 **Not in it:** `tests/`, `.qge/`, `AGENTS.md`, sources of models and pictures, names with a dot in front, templates, the help. `.qge/export.txt` lists what is.
 
@@ -92,10 +92,15 @@ be no quicker (a large game has 100 kB of it) and is unsafe to load. The code fo
 - `%APPDATA%\<maker>\<title>`, on Linux `~/.local/share/<maker>/<title>`: `save.qgs`, `settings.txt`, `log.txt`. `running` is locked by the game that runs, `front` is what a second start
   writes to bring the first one to the front.
 - **The game saves itself**: once in a minute, when it is paused, and when it is left. It opens where it was, on the pause page. "Start over" is on that page. No game can say no to it yet.
+- **No save is lost without a word.** One that cannot be read just now ends the start with a sentence, for a new game would be written over it. One that is damaged gets the name `save.qgs.damaged`, the next one `.damaged2`. When saving
+  fails the page says so, and whoever quits is asked once more. While ticks fail, the last save stays, if there is one.
+- **A new version of the game reads the saves of the old one.** `settings.txt` has a number for the scripts that made the save. When it is another one, the fields that only the new `new_state()` has are added, as at a reload. A field that the game
+  had set to nil comes back once, then. Things and kinds that are gone are another matter: such a save is put aside.
 - **Settings are no part of the game.** `session_for_player`, `session_set_shake`, `audio_levels` and `plat_bind` stand between the state and what is seen, heard and pressed. A recording has what a key means, never the key.
-- **Pause** stops the clock, not the session. `game.own_pause = true` keeps Esc and Start for the game, and then it has to offer everything itself, leaving too.
-- **A tick that fails** is undone and tried again with the next input. After 120 in a row the page "Something went wrong" comes. The log has the Lua, the page has none.
-- **Keys**: a control has two keys or mouse buttons and one button of the gamepad. A key that somebody else has asks first: swap, both, or no. A control is never left without any. Esc and Start stay.
+- **Pause** stops the clock, not the session. `game.own_pause = true` keeps Esc and Start for the game. Whoever holds them for a second gets the engine's page all the same: scripts have no way to change the volume or to leave.
+- **A tick that fails** is undone and tried again with the next input. After 120 in a row the page "Something went wrong" comes. The log has the Lua, the page has none. `log.txt` keeps the last 16 kB of earlier starts.
+- **Keys**: a control has two keys or mouse buttons and one button of the gamepad. A key that somebody else has asks first: swap, both, or no. A control is never left without any. Esc and Start stay, and 3 to 9 belong to the choices of a game.
+  In a room the left mouse button is the attack: when somebody gives the attack another key, `input.pressed` does not come from the mouse any more. A room asks `input:pressed("attack")`.
   A game that draws its own hints ("E: open") shows the usual keys, also when they were changed: `api/qge.lua` has no way to ask yet.
 
 ## Trust

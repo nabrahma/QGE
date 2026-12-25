@@ -459,7 +459,7 @@ void app_draw(App *a, float alpha, PlatView view, int width, int height, int16_t
 }
 
 static void notice(App *a, const char *text) {
-    if (a->finished) return;                                 // src/ship saves by itself, and says something only when that fails
+    if (a->finished) return;                                 // src/ship saves by itself, and says something when that fails
     session_notice(a->session, text);
     a->notice_ns = plat_now_ns();
 }
@@ -469,6 +469,7 @@ static void save_and_load(App *a, const PlatInput *in) {
         FileState state = plat_file_poll(a->save_request).state;
         if (state != FILE_PENDING) {
             a->save_request = -1;
+            *(state == FILE_DONE ? &a->saved : &a->not_saved) += 1;
             notice(a, state == FILE_DONE ? "Saved" : "The game could not be saved");
         }
     }
@@ -491,7 +492,7 @@ static void save_and_load(App *a, const PlatInput *in) {
     if (a->wanted == WANT_SAVE) {
         size_t n = a->rules.save(a->session, a->save_buffer, SESSION_SAVE_BYTES);
         if (n) a->save_request = plat_file_write(a->save_path, a->save_buffer, n);
-        if (a->save_request < 0) notice(a, "The game could not be saved");
+        if (a->save_request < 0) a->not_saved++, notice(a, "The game could not be saved");
     } else if (a->wanted == WANT_LOAD) {
         a->load_request = plat_file_read(a->save_path, a->save_buffer, SESSION_SAVE_BYTES);
         if (a->load_request < 0) notice(a, "The game could not be loaded");

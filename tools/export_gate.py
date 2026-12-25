@@ -250,12 +250,25 @@ def check(program, cook, root, folder):
     for number, (name, source) in enumerate(projects.items()):
         project = folder / "made here by somebody" / name
         make_project(source, project, number % 2 == 0)
+        if name == "large room":                           # pixel art, and it has to stay so
+            (project / "assets/images").mkdir(parents=True, exist_ok=True)
+            (project / "assets/images/dots.png").write_bytes(png(16))
+            with open(project / "project.qge", "a", encoding="utf-8") as file:
+                file.write("images = square\n")
+            with open(project / "scenes/arena.scene", "a", encoding="utf-8") as file:
+                file.write("\n[thing]\nat = 0 1 0\nsprite = dots\n")
+        else:                                              # what somebody keeps there stays as it is
+            (project / "export").mkdir()
+            (project / "export/.gitignore").write_text("*.zip\n")
+            (project / "export" / (FILE_NAME + EXE + ".new")).write_text("mine")
         before = sorted(path.relative_to(project).as_posix() for path in project.rglob("*"))
         text = run([program, "export", project], folder)
         target = project / "export" / (FILE_NAME + EXE)
         expect(target.is_file() and re.search(r"\nOK .*, \d+\.\d MB\. What is in it: \.qge/export\.txt\n$", text), f"{name}: {text}")
+        said = (project / "export/.gitignore").read_text()
+        expect(said == ("*\n" if name == "large room" else "*.zip\n"), f"{name}: export/.gitignore says {said}")
         after = sorted(path.relative_to(project).as_posix() for path in project.rglob("*") if not path.relative_to(project).as_posix().startswith(".qge"))
-        expect(after == sorted([*(path for path in before if path != "clips.txt"), *(["clips.txt"] if (project / "clips.txt").exists() else []), "export", "export/.gitignore", f"export/{target.name}"]),
+        expect(after == sorted([*(path for path in before if path != "clips.txt"), *(["clips.txt"] if (project / "clips.txt").exists() else []), *(["export", "export/.gitignore"] if name == "large room" else []), f"export/{target.name}"]),
                f"{name}: it left something behind: {after}")
         again = folder / "again" / name / target.name
         run([program, "export", ".", "--to", again], project)
@@ -269,6 +282,7 @@ def check(program, cook, root, folder):
         expect(sorted(listed) == names, f"{name}: export.txt does not say what is inside")
         strange = [one for one in names if re.search(r"tests/|AGENTS|CLAUDE|\.png|\.glb|\.wav|\.ogg|templates/|^api/|lucide|semibold|/\.(?!qge/cooked/)|test_", one)]
         expect(not strange and "game/main.lua" in names and "assets/fonts/noto-sans.blob" in names, f"{name}: this does not belong into a game: {strange}")
+        expect(("images = square" in (inside / "game/project.qge").read_text(encoding="utf-8")) == (name == "large room"), f"{name}: the game is not told how to draw its images")
         whole = data + b"".join((inside / one).read_bytes() for one in names)
         for word in (*traces(), str(project), project.as_posix(), "made here by somebody", "nobody reads this", "only for us"):
             for code in ("utf-8", "utf-16-le"):
@@ -336,9 +350,9 @@ def in_a_window(copy, home, title):
             first.kill()
             first.communicate()
         left = sorted(path.name for path in saves.iterdir())
-        expect(left == ["log.txt", "running", "save.qgs"], f"{copy.name}: in its folder there is {left}")
+        expect(left == ["log.txt", "running", "save.qgs", "settings.txt"], f"{copy.name}: in its folder there is {left}")
         log = (saves / "log.txt").read_text(encoding="utf-8")
-        expect(len(log.splitlines()) == 1, f"{copy.name}: the log says\n{log}")
+        expect(len(log.splitlines()) == turn + 1, f"{copy.name}: the log says\n{log}")
     broken = start(VK_DRIVER_FILES="/nowhere.json", VK_ICD_FILENAMES="/nowhere.json")
     said = broken.communicate(timeout=60)[1].decode()
     expect(broken.returncode == 1 and "cannot start on this computer" in said, f"{copy.name}: without a graphics card it says {said}")

@@ -21,6 +21,16 @@ static bool read_numbers(const TextLine *l, uint32_t out[3], uint32_t count) {
     }
     return at == l->value_bytes;
 }
+static bool read_game(const TextLine *l, uint32_t *out) {   // eight digits, 0 to 9 and a to f
+    uint32_t n = 0;
+    for (uint32_t i = 0; i < l->value_bytes; i++) {
+        const char c = l->value[i];
+        if (!(c >= '0' && c <= '9') && !(c >= 'a' && c <= 'f')) return false;
+        n = n << 4 | (uint32_t)(c <= '9' ? c - '0' : c - 'a' + 10);
+    }
+    *out = n;
+    return l->value_bytes == 8;
+}
 static bool is_key(uint32_t code) { return code < PRESS_PAD && plat_can_bind((uint16_t)code); }
 
 void settings_read(Settings *s, const char *text, size_t bytes) {
@@ -31,6 +41,8 @@ void settings_read(Settings *s, const char *text, size_t bytes) {
         if (text_is(l.key, l.key_bytes, "sound") && read_numbers(&l, n, 1) && n[0] <= 100) s->sound = (float)n[0] / 100;
         if (text_is(l.key, l.key_bytes, "music") && read_numbers(&l, n, 1) && n[0] <= 100) s->music = (float)n[0] / 100;
         if (text_is(l.key, l.key_bytes, "shake") && read_numbers(&l, n, 1) && n[0] <= 100) s->shake = (float)n[0] / 100;
+        uint32_t game;
+        if (text_is(l.key, l.key_bytes, "game") && read_game(&l, &game)) s->game = game;
         if (text_is(l.key, l.key_bytes, "full_screen")) s->full = !text_is(l.value, l.value_bytes, "no");
         for (int c = 0; c < CONTROL_MENU; c++) {
             if (!text_is(l.key, l.key_bytes, NAMES[c]) || !read_numbers(&l, n, 3)) continue;
@@ -43,8 +55,8 @@ void settings_read(Settings *s, const char *text, size_t bytes) {
 
 static int percent(float v) { return (int)(v * 100 + 0.5f); }
 size_t settings_write(const Settings *s, char *out, size_t cap) {
-    int n = snprintf(out, cap, "# What you chose in the game. The numbers behind the actions stand for two keys and a button.\nsound = %d\nmusic = %d\nshake = %d\nfull_screen = %s\n",
-                     percent(s->sound), percent(s->music), percent(s->shake), s->full ? "yes" : "no");
+    int n = snprintf(out, cap, "# What you chose in the game. The numbers behind the actions stand for two keys and a button.\nsound = %d\nmusic = %d\nshake = %d\nfull_screen = %s\ngame = %08x\n",
+                     percent(s->sound), percent(s->music), percent(s->shake), s->full ? "yes" : "no", s->game);
     for (int c = 0; c < CONTROL_MENU && n >= 0 && (size_t)n < cap; c++) {
         const int more = snprintf(out + n, cap - (size_t)n, "%s = %u %u %u\n", NAMES[c], s->keys[c].keys[0], s->keys[c].keys[1], s->keys[c].pad);
         n = more < 0 ? -1 : n + more;

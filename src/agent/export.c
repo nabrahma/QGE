@@ -25,8 +25,9 @@ static bool find_target(const Options *o, const GameAbout *about, Path *target) 
     if (!wish.text[0] || !plat_full_path(wish.text, target->text, sizeof target->text)) { wrong_use("the path of the new file is too long"); return false; }
     Path folder = *target;
     folder.text[path_name(folder.text) - folder.text] = 0;
+    const bool there = plat_is_folder(folder.text);
     if (!plat_make_folder(folder.text)) { wrong_use("--to %s: its folder cannot be made: %s", o->target ? o->target : "", plat_error()); return false; }
-    if (!o->target) plat_write_file(path_join(folder.text, ".gitignore", "").text, "*\n", 2);                 // nobody wants every version of it in a repository, and without this file it works as well
+    if (!o->target && !there) plat_write_file(path_join(folder.text, ".gitignore", "").text, "*\n", 2);                 // nobody wants every version of it in a repository, and without this file it works as well
     return true;
 }
 

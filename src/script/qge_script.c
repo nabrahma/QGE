@@ -1775,6 +1775,39 @@ static void set_value(lua_State *L, const ScriptSet *set, int state) {
     lua_settop(L, top);
 }
 
+static int p_add_fields(lua_State *L) {
+    Script *s = self(L);
+    if (s->game == LUA_NOREF || s->state == LUA_NOREF) return luaL_error(L, "no game has been started");
+    s->callback = "new_state";
+    s->where = IN_NEW_STATE;
+    lua_rawgeti(L, LUA_REGISTRYINDEX, s->game);
+    push_new_state(L, lua_gettop(L));
+    const int defaults = lua_gettop(L);
+    Out check = {.bytes = s->work, .cap = SCRIPT_SAVE_CAP, .limit = SCRIPT_STATE_CAP, .root = "new_state()", .kinds = &s->kinds};
+    write_table(L, &check, defaults);
+    uint32_t count;
+    const Key *keys = sorted_keys(L, defaults, &count);
+    drop_ref(L, &s->fields);                                       // nobody knows which fields the other version had: each one that is missing counts as new
+    add_new_fields(L, defaults, keys, count);
+    lua_createtable(L, 0, (int)count);
+    for (uint32_t i = 0; i < count; i++) {
+        push_key(L, &keys[i]);
+        lua_pushboolean(L, 1);
+        lua_rawset(L, -3);
+    }
+    s->fields = luaL_ref(L, LUA_REGISTRYINDEX);
+    return 0;
+}
+
+bool script_add_fields(Script *s) {
+    const uint64_t random = s->random.state;                       // new_state() may use it
+    const bool ok = script_guarded(s, p_add_fields, NULL);
+    s->random.state = random;
+    if (ok && script_commit(s)) return true;
+    script_rollback(s);
+    return false;
+}
+
 static int p_start(lua_State *L) {                                 // argument: the name of the first room, or NULL for the one in main.lua
     const char *scene = lua_touserdata(L, 1);
     Script *s = self(L);

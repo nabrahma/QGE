@@ -170,10 +170,11 @@ static bool press(uint16_t code, bool down) {
     for (int c = 0; c < CONTROL_COUNT; c++)
         for (int slot = 0; slot < 3; slot++)
             if (code_of((PlatControl)c, slot) == code) change(&plat.controls[c][slot], down), known = true;
-    if (!known && code >= SDL_SCANCODE_3 && code <= SDL_SCANCODE_9) change(&plat.digits[code - SDL_SCANCODE_3], down), known = true;
+    if (!known && plat_is_choice(code)) change(&plat.digits[code - SDL_SCANCODE_3], down), known = true;
     return known;
 }
 
+bool plat_is_choice(uint16_t code) { return code >= SDL_SCANCODE_3 && code <= SDL_SCANCODE_9; }
 bool plat_can_bind(uint16_t code) {
     if (code >= PRESS_MOUSE) return code < PRESS_END;
     return code >= SDL_SCANCODE_A && code < SDL_SCANCODE_LGUI && !(code >= SDL_SCANCODE_F1 && code <= SDL_SCANCODE_PAUSE) && !(code >= SDL_SCANCODE_F13 && code <= SDL_SCANCODE_F24)
