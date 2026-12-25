@@ -44,7 +44,7 @@ local function walk(me, keeper, state)
   else
     foe.circle(me, my.stroll, far < my.ring - 0.6 and 0.8 or 0)
   end
-  figures.go(me, 4)
+  figures.go(me, 3.2)
 end
 
 local function announce(me, keeper)
@@ -54,7 +54,7 @@ local function announce(me, keeper)
   sign.mark_fill = me.time / my.announce
   if me.time == my.announce - my.sure + 1 then             -- from now on only a heavy hit stops it, and one can see it
     sign.mark_glow, sign.mark_width = 1.6, 0.13
-    qge.sparks { at = me.claw, y = 0, count = 12, speed = 3, up = 1, size = 0.06, color = 0xFF7A30FF }
+    qge.sparks { at = me, y = 1.8, count = 12, speed = 3, up = 1, size = 0.06, color = 0xFF7A30FF }
     sound("foe_is_sure", me)
   end
   figures.show(me, "announce", me.time)

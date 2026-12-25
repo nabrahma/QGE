@@ -4,7 +4,7 @@ local look = require "look"
 local sound = require "sound"
 
 local Door = {
-  model = "door", tint = "#4a4650", shape = "box", solid = true, fixed = true,
+  model = "door", tint = "#3a465a", shape = "box", solid = true, fixed = true,
   lamp = "#ffb060", lamp_power = 9, lamp_height = 1.2,
   time = 0,
 }
@@ -18,7 +18,7 @@ function Door.on_tick(me, state)
   me.time = me.time + 1
   if me.time == 1 then
     me.solid, me.shape = false, "none"
-    me.light = qge.spawn("", me.x, me.z + 1.5, { mark = "spot", mark_radius = 2.6, mark_color = 0xFFB06060, mark_glow = 0.6 })
+    me.light = qge.spawn("", me.x, me.z + 1.5, { mark = "spot", mark_radius = 1.8, mark_color = 0xFFB06038, mark_glow = 0.6 })
     sound("door", me)
     qge.shake(0.05, feel.door.sinks)
   end

@@ -5,7 +5,7 @@ import struct
 from functools import lru_cache
 from math import sqrt
 
-from exact import Chance, mix, sin, two_to
+from exact import Chance, sin, two_to
 
 HZ = 32000                                                  # of the short ones
 MUSIC_HZ = 24000

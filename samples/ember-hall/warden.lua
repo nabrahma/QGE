@@ -29,7 +29,7 @@ local function walk(me, keeper, state)
     sound("warden_announces", me)
     return
   end
-  figures.go(me, 2)
+  figures.go(me, 1.67)
 end
 
 local function announce(me)

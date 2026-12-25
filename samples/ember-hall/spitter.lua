@@ -32,7 +32,7 @@ local function walk(me, keeper, state)
   else
     foe.circle(me, my.stroll, 0)
   end
-  figures.go(me, 3)
+  figures.go(me, 2.4)
 end
 
 local function announce(me, keeper)

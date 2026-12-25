@@ -6,8 +6,8 @@ import re
 from math import sqrt
 from pathlib import Path
 
-from exact import Chance, add, back, between, cos, length, mix, out, pitch, roll, sin, soft, sub, then, times, towards, turn, turned, unit
-from shapes import box, bevelled, loft, moved, ring, rough, shaded, spike, stone, tube, varied
+from exact import add, around, back, between, cos, length, mix, out, pitch, roll, sin, soft, sub, then, times, towards, turn, turned, unit
+from shapes import box, loft, moved, ring, rough, shaded, spike, stone, tube, varied
 
 FEEL = (Path(__file__).resolve().parent.parent / "feel.lua").read_text(encoding="utf-8")
 PLAIN = ("plain", None)
@@ -99,7 +99,7 @@ STAFF = 1.95
 
 
 def keeper():
-    cloak, light, dark, wood, iron = "#4a6cb0", "#7598dc", "#1b2338", "#8a7a68", "#3a4252"
+    cloak, light, dark, wood, iron = "#3458a8", "#5580d8", "#1b2338", "#4a5262", "#3a4252"
     joints = {
         "root": (None, (0.0, 0.0, 0.0)), "hips": ("root", (0.0, 0.8, 0.0)), "skirt": ("hips", (0.0, 0.05, 0.0)), "chest": ("hips", (0.0, 0.14, 0.0)),
         "head": ("chest", (0.0, 0.42, 0.03)), "cape": ("chest", (0.0, 0.36, -0.13)), "tail": ("cape", (0.0, -0.46, -0.03)),
@@ -185,7 +185,7 @@ def keeper():
         part, bob = t / 28, sin(t * 360 / 14 - 40)
         feet = []
         for shift, x in ((0.0, 0.1), (0.5, -0.1)):
-            z, y = step(part + shift, 0.95, 0.24, 0.42)
+            z, y = step(part + shift, 0.95, 0.24, 0.33)
             feet.append((x, y, z - 0.06))
         stand(p, 17, 0.98 + 0.03 * bob, 52, 32 + 3 * bob, 0.24 + 0.03 * bob, feet, blow=30 + 8 * sin(t * 360 / 14), swing=11 * sin(t * 360 / 28))
 
@@ -200,12 +200,12 @@ def keeper():
             swung = t - windup
             if swung <= 0:
                 b = out(t / windup)
-                stand(p, -7 * b, 1 - 0.07 * b, side * mix(60, 135, b), 86, 0.72, WIDE if side > 0 else tuple((-x, y, z) for x, y, z in WIDE),
+                stand(p, -7 * b, 1 - 0.07 * b, side * mix(60, 130, b), 86, 0.72, WIDE if side > 0 else tuple((-x, y, z) for x, y, z in WIDE),
                       both=1, blow=6, swing=side * 34 * b)
             else:
-                d = out(swung / (active + 1))
+                d = around(swung / (active + 1))
                 r = soft((swung - active - loose) / (recover - loose))
-                at = side * mix(135, -95, d)
+                at = side * mix(130, -90, d)
                 stand(p, 18 * (1 - r), mix(0.93, 0.98, r), at, mix(86, 60, r), 0.72, (WIDE if side > 0 else tuple((-x, y, z) for x, y, z in WIDE)),
                       both=1 - r, blow=mix(26, 6, swung / 12), swing=side * mix(34, -38, d) * (1 - 0.6 * r))
         return windup + active + recover, hit
@@ -246,7 +246,7 @@ def keeper():
 
 # ---- the husk: thin and bent, one arm hangs, the other one strikes ----
 def husk():
-    bone, pale, limb, dark = "#93a3b4", "#c9d4de", "#7f8fa0", "#262d3a"
+    bone, pale, limb, dark = "#74869c", "#9aaabc", "#5f7188", "#262d3a"
     joints = {
         "root": (None, (0.0, 0.0, 0.0)), "hips": ("root", (0.0, 0.76, 0.0)), "chest": ("hips", (0.0, 0.16, 0.0)), "head": ("chest", (0.0, 0.46, 0.08)),
         "jaw": ("head", (0.0, 0.02, 0.05)),
@@ -316,7 +316,7 @@ def husk():
     def run(p, t):                                          # it drags one leg
         a = t * 360 / 30
         z1, y1 = step(t / 30, 0.8, 0.2, 0.5)
-        z2, y2 = step(t / 30 + 0.46, 0.66, 0.08, 0.56)
+        z2, y2 = step(t / 30 + 0.46, 0.66, 0.08, 0.4125)
         stand(p, 32 + 5 * sin(2 * a), 10 * sin(a), 156 + 16 * sin(a), ((0.13, y1, z1), (-0.15, y2, z2)), 0.07 + 0.035 * sin(2 * a), 10, twist=12 * sin(a))
 
     def rise(p, t):
@@ -394,8 +394,8 @@ def spitter():
 
     def run(p, t):
         a = t * 360 / 24
-        z1, y1 = step(t / 24, 0.4, 0.13)
-        z2, y2 = step(t / 24 + 0.5, 0.4, 0.13)
+        z1, y1 = step(t / 24, 0.46, 0.13, 0.48)
+        z2, y2 = step(t / 24 + 0.5, 0.46, 0.13, 0.48)
         stand(p, 8 + 4 * sin(2 * a), 11 * sin(a), 6 + 4 * sin(2 * a), ((0.27, y1, z1), (-0.27, y2, z2)), -0.03 * abs(sin(a)))
 
     def rise(p, t):
@@ -547,10 +547,18 @@ ALL = {"keeper": keeper, "husk": husk, "spitter": spitter, "warden": warden}
 
 def promises():
     """(what, where, whether it is true): the moments in which a picture has to agree with the rules."""
+    made = {name: make() for name, make in ALL.items()}
+
     def at(figure, clip, tick, joint):
-        joints, _, clips = ALL[figure]()
-        pose = Pose(joints)
-        pose.set = next(fill for name, _, fill in clips if name == clip)(tick)
+        """As the engine shows it: a file has every second tick, and what is between two of them goes the short way."""
+        joints, _, clips = made[figure]
+        fill = next(fill for name, _, fill in clips if name == clip)
+        pose, first, second = Pose(joints), fill(int(tick) // 2 * 2), fill((int(tick) + 1) // 2 * 2)
+        for name, (place, way) in first.items():
+            place2, way2 = second[name]
+            side = 1 if sum(a * b for a, b in zip(way, way2)) >= 0 else -1
+            way = tuple(a + b * side for a, b in zip(way, way2))
+            pose.set[name] = (between(place, place2, 0.5), tuple(n / sqrt(sum(n * n for n in way)) for n in way))
         return pose.where(joint)[0]
 
     windup = hit_number(3, "windup")
@@ -559,8 +567,10 @@ def promises():
     yield "three ticks later it is on the ground before him", down, down[2] > 1.4 and down[1] < 0.5
     for row, side in ((1, 1), (2, -1)):
         windup, active = hit_number(row, "windup"), hit_number(row, "active")
-        begins, ends = at("keeper", f"hit{row}", windup, "lamp"), at("keeper", f"hit{row}", windup + active, "lamp")
-        yield f"hit {row} goes from one side to the other", (begins[0], ends[0]), begins[0] * side > 0.8 and ends[0] * side < -1.2
+        for swung in range(1, int(active) + 1):                                        # the light in the air is drawn there by strike.lua
+            x, _, z = at("keeper", f"hit{row}", windup + swung, "lamp")
+            true = side * mix(130, -90, around(swung / (active + 1)))
+            yield f"hit {row}, {swung} ticks after the windup: the lamp is where its light is", (x, z, true), x * sin(true) + z * cos(true) > 0.85 * sqrt(x * x + z * z) > 0.85
     up, blow, head = at("husk", "announce", feel("husk", "announce"), "claw"), at("husk", "attack", 4, "claw"), at("husk", "announce", feel("husk", "announce"), "head")
     yield "the claw of a husk is above its head before the blow", up, up[1] > head[1] + 0.2
     yield "and low before it when it strikes", blow, blow[2] > 0.7 and blow[1] < 0.7

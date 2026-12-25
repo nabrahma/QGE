@@ -65,6 +65,12 @@ def out(part):
     return 1 - part * part * part
 
 
+def around(part):
+    """look.around in the game: the way of the lamp in the first two hits."""
+    part = 1 - max(0.0, min(1.0, part))
+    return 1 - part * part
+
+
 def soft(part):
     """Slow at both ends."""
     part = max(0.0, min(1.0, part))

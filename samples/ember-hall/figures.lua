@@ -28,7 +28,7 @@ function figures.loop(me, clip, fast)
   body.clip_speed, body.x = fast or 1, 0
 end
 
--- Runs as fast as it really went in this tick, so that no foot slides. `usual`: the speed for which the animation was made.
+-- Runs as fast as it really went in this tick, so that no foot slides. `usual`: how fast a foot on the ground goes back in the clip.
 function figures.go(me, usual)
   if me.fast == 0 then return figures.loop(me, "idle") end
   if me.body.clip ~= "run" then
@@ -68,7 +68,7 @@ function figures.heat_spitter(me, heat) heat_up(me.mouth, heat, 0.3 + heat * 0.2
 -- So large that all of it in white would blind.
 function figures.warden(me)
   figures.body(me, "warden", { flash = "#ffffff80" })
-  me.seam = hot(me, "shield", "cracks", { 1, 1, 1 }, 6, { y = -0.04, lamp_power = 8 })
+  me.seam = hot(me, "shield", "cracks", { 1, 1, 1 }, 6, { y = -0.04, lamp_power = 4 })
   me.crack = hot(me, "shield", "cracks", { 1.05, 1, 1.05 }, 0, { y = 0.215 })
 end
 function figures.heat_warden(me, heat)

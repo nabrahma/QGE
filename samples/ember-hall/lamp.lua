@@ -4,8 +4,8 @@ local look = require "look"
 local sound = require "sound"
 
 local my = feel.lamp
-local WARM = { sun_r = 1.2, sun_g = 0.8, sun_b = 0.46, sky_r = 0.62, sky_g = 0.42, sky_b = 0.27, ground_r = 0.4, ground_g = 0.24, ground_b = 0.14,
-  exposure = 1.5, vignette = 0.25 }
+local WARM = { sun_r = 0.95, sun_g = 0.62, sun_b = 0.40, sky_r = 0.24, sky_g = 0.25, sky_b = 0.36, ground_r = 0.16, ground_g = 0.11, ground_b = 0.10,
+  exposure = 1.4, rim = 0.4, vignette = 0.42 }
 local TONGUES = { { 0, 0, 1.5, 0.75 }, { 0.22, 0.1, 1.05, 0.5 }, { -0.2, 0.14, 1.15, 0.48 }, { 0.02, -0.2, 1.25, 0.5 } }  -- x, z, high, wide
 
 local Lamp = { lamp = "#ffa04c", lamp_height = 1.9, lamp_flicker = 0.25, lamp_power = 16, doing = "cold", time = 0 }
@@ -35,12 +35,12 @@ local function catch_fire(me, state)
   for name in pairs(WARM) do me.cold[name] = qge.room()[name] end
   for i, tongue in ipairs(TONGUES) do
     me.tongues[i] = qge.spawn("", me.x + tongue[1], me.z + tongue[2], { y = 1.25, model = "tongue", scale = { 0.01, 0.01, 0.01 },
-      tint = i == 1 and "#ffd040" or "#ffa600", glow = i == 1 and 1.8 or 1, shadow = false })
+      tint = i == 1 and "#ffb020" or "#ff9010", glow = i == 1 and 1.3 or 0.9, shadow = false })
   end
   sound("lamp_catches", me)
   qge.find("Keeper"):warm_up(state, my)
   qge.shake(0.07, 30)
-  qge.spawn("ripple", me.x, me.z, { from = 0.8, to = 9, life = 46, mark_width = 0.5, mark_color = 0xFFB05890 })
+  qge.spawn("ripple", me.x, me.z, { from = 0.8, to = 9, life = 46, mark_width = 0.2, mark_color = 0xFFB05860 })
   qge.sparks { at = me, y = 1.5, count = 70, speed = 4, up = 7, gravity = 5, seconds = 1.3, size = 0.1 }
 end
 

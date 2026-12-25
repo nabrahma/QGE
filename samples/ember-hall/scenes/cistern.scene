@@ -46,13 +46,13 @@ tint = #3d4654
 kind = plate
 at = 9 -0.045 -4
 scale = 1.94 0.05 1.94
-tint = #333b48
+tint = #39424f
 
 [thing]
 kind = plate
 at = -3 -0.045 -6
 scale = 1.94 0.05 1.94
-tint = #333b48
+tint = #39424f
 
 [thing]
 kind = plate
@@ -64,7 +64,7 @@ tint = #424c5b
 kind = plate
 at = -9 -0.045 -6
 scale = 1.94 0.05 1.94
-tint = #333b48
+tint = #39424f
 
 [thing]
 kind = plate
@@ -82,13 +82,13 @@ tint = #424c5b
 kind = plate
 at = 7 -0.045 6
 scale = 1.94 0.05 1.94
-tint = #465161
+tint = #424c5b
 
 [thing]
 kind = plate
 at = 9 -0.045 0
 scale = 1.94 0.05 1.94
-tint = #465161
+tint = #424c5b
 
 [thing]
 kind = plate
@@ -112,25 +112,25 @@ tint = #3d4654
 kind = plate
 at = 1 -0.045 -2
 scale = 1.94 0.05 1.94
-tint = #333b48
+tint = #39424f
 
 [thing]
 kind = plate
 at = -9 -0.045 0
 scale = 1.94 0.05 1.94
-tint = #465161
+tint = #424c5b
 
 [thing]
 kind = plate
 at = -9 -0.045 3
 scale = 1.94 0.05 3.94
-tint = #465161
+tint = #424c5b
 
 [thing]
 kind = plate
 at = 9 -0.045 -6
 scale = 1.94 0.05 1.94
-tint = #333b48
+tint = #39424f
 
 [thing]
 kind = plate
@@ -142,7 +142,7 @@ tint = #424c5b
 kind = plate
 at = -1 -0.045 0
 scale = 1.94 0.05 1.94
-tint = #465161
+tint = #424c5b
 
 [thing]
 kind = plate
@@ -160,7 +160,7 @@ tint = #3d4654
 kind = plate
 at = -1 -0.045 5
 scale = 1.94 0.05 3.94
-tint = #465161
+tint = #424c5b
 
 [thing]
 kind = plate
@@ -172,7 +172,7 @@ tint = #424c5b
 kind = plate
 at = -1 -0.045 -2
 scale = 1.94 0.05 1.94
-tint = #465161
+tint = #424c5b
 
 [thing]
 kind = plate
@@ -235,7 +235,7 @@ tint = #0a0c12
 kind = plate
 at = 0 -0.2 -8.5
 scale = 2.6 0.2 2
-tint = #2b3240
+tint = #303a4c
 
 # Pits. Nobody walks over them, but a dash does, and so do embers.
 [thing]

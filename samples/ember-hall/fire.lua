@@ -3,11 +3,11 @@
 local feel = require "feel"
 
 local Fire = {
-  shape = "none", mark = "spot", mark_radius = 0.8, mark_color = 0xFF8A20B0, mark_glow = 1, team = 1, time = 0,
+  shape = "none", mark = "spot", mark_radius = 0.7, mark_color = 0xFF701060, mark_glow = 0.4, team = 1, time = 0,
 }
 
 function Fire.on_spawn(me, state)
-  qge.spawn("flame", 0, 0, { parent = me, high = 0.55 })
+  qge.spawn("flame", 0, 0, { parent = me, high = 0.8 })
 end
 
 function Fire.on_tick(me, state)

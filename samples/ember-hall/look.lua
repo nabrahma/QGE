@@ -13,6 +13,13 @@ function look.out(part)
   return 1 - part * part * part
 end
 
+-- The way of the lamp in the first two hits. Slower at first than look.out, because a clip has a picture every second tick: with
+-- more than half a turn between two of them the staff would come around behind his back.
+function look.around(part)
+  part = 1 - math.max(0, math.min(1, part))
+  return 1 - part * part
+end
+
 function look.part(me, model, scale, tint, more)
   local fields = { parent = me, model = model, scale = scale, tint = tint }
   for name, value in pairs(more or {}) do fields[name] = value end
@@ -23,13 +30,13 @@ end
 -- way, wider at the head than at the tail. They fade one after the other, so the sweep closes up behind the lamp.
 -- level: around him, from side to side. Otherwise over his head, from behind to the front.
 function look.sweep(me, level, from, to, head, reach)
-  local n = math.max(1, math.floor(math.abs(to - from) / 15 + 0.5))
+  local n = math.max(1, math.floor(math.abs(to - from) / 5 + 0.5))
   local step = (to - from) / n
-  local long = reach * math.abs(step) * 3.1416 / 180 + 0.03
+  local long = reach * math.abs(step) * 3.1416 / 180
   for i = 1, n do
     local at = from + step * (i - 0.5)
-    local wide = 0.07 + 0.42 * qge.sin(170 * (head - (n - i) / n * 0.4))
-    local fields = { model = "box", tint = "#ffd9a0", glow = 1.5, shadow = false, fade_ticks = 7 + math.floor(head * 3) }
+    local wide = math.max(0.03, 0.05 + 0.3 * qge.sin(170 * (head - (n - i) / n * 0.4)))
+    local fields = { model = "box", tint = "#ffc068", glow = 1.1, shadow = false, fade_ticks = 7 + math.floor(head * 3) }
     local r = reach - wide / 2 - 0.1
     if level then
       local x, z = qge.direction(me.turn + at)
@@ -72,7 +79,7 @@ function look.fall_apart(me, turn, speed, pieces)
   end
   qge.sparks { at = me, turn = turn, width = 130, count = 34, speed = 5.5, up = 2.5, size = 0.17, seconds = 0.7, color = 0x9AA8B8FF, cover = 1, glow = 0 }
   qge.sparks { at = me, turn = turn, width = 90, count = 18, speed = 8, size = 0.07, seconds = 0.5 }
-  qge.spawn("shard", me.x, me.z, { stays = true, y = 0, model = "", mark = "spot", mark_radius = 0.9 + me.radius, mark_color = 0x05060AB0, mark_glow = 0 })
+  qge.spawn("shard", me.x, me.z, { stays = true, y = 0, model = "", mark = "spot", mark_radius = 0.5 + me.radius, mark_color = 0x05060A70, mark_glow = 0 })
 end
 
 return look

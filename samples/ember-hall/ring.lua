@@ -3,7 +3,7 @@ local feel = require "feel"
 
 local my = feel.ring
 local Ring = {
-  shape = "none", mark = "ring", mark_width = my.wide, mark_color = 0xFF5A20E0, mark_glow = 1.3, team = 2, time = 0,
+  shape = "none", mark = "ring", mark_width = my.wide, mark_color = 0xFF4010B0, mark_glow = 0.6, team = 2, time = 0,
 }
 
 function Ring.on_tick(me, state)

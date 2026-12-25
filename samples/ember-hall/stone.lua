@@ -1,7 +1,7 @@
 -- What the halls are built of. Nothing here has rules: a kind says what each of these looks like and whether it is in the way, so
 -- that a scene needs four lines for a wall, and a new look is one change here. The models are made by make/hall.py.
 local function wall(more)
-  local kind = { model = "box", tint = "#2b3240", shape = "box", solid = true, fixed = true }
+  local kind = { model = "box", tint = "#303a4c", shape = "box", solid = true, fixed = true }
   for name, value in pairs(more or {}) do kind[name] = value end
   return kind
 end
@@ -54,11 +54,11 @@ end
 return {
   wall = wall { on_spawn = build },
   pillar = wall { model = "pillar", tint = "#4a5464", shape = "circle", radius = 0.45, on_spawn = pillar },
-  bench = wall { model = "bench", tint = "#4b4650", low = true },                    -- one sees and shoots over it
+  bench = wall { model = "bench", tint = "#3b4658", low = true },                    -- one sees and shoots over it
   pit = wall { tint = "#040509", low = true, shadow = false },                       -- a hole. A dash goes over it
   edge = { model = "kerb", tint = "#59657a", shape = "none", fixed = true, shadow = false, on_spawn = edge },
   plate = { model = "plate_a", tint = "#424c5b", shape = "none", fixed = true, shadow = false, on_spawn = one_of("plate_a", "plate_b", "plate_a", "plate_c", "plate_a") },
   foot = { model = "foot", tint = "#3c4553", shape = "none", fixed = true },
   rubble = { model = "rubble_a", tint = "#465060", shape = "none", fixed = true, on_spawn = one_of("rubble_a", "rubble_b", "rubble_c") },
-  banner = { model = "banner_a", tint = "#3a3540", shape = "none", fixed = true, on_spawn = one_of("banner_a", "banner_b") },
+  banner = { model = "banner_a", tint = "#2c3c5c", shape = "none", fixed = true, on_spawn = one_of("banner_a", "banner_b") },
 }

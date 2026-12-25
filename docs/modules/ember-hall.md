@@ -1,6 +1,6 @@
 # M22 Ember Hall: the sample action game
 
-`samples/ember-hall/`, made with `api/qge.lua` alone: five rooms, a keeper, three kinds of foe and the oldest warden, nine boons. Order, steps and report: [`../work/010-ember-hall.md`](../work/010-ember-hall.md). `qge run samples/ember-hall` plays it.
+`samples/ember-hall/`, made with `api/qge.lua` alone: five rooms, a keeper, three kinds of foe and the oldest warden, nine boons. Orders, steps and reports: [`../work/010-ember-hall.md`](../work/010-ember-hall.md) for the game, [`../work/011-ember-hall-look.md`](../work/011-ember-hall-look.md) for how it looks and sounds. `qge run samples/ember-hall` plays it.
 
 ## The files
 
@@ -17,16 +17,20 @@
 | `ember.lua`, `fire.lua`, `ring.lua` | what flies, burns and runs over the ground |
 | `lamp.lua`, `flame.lua`, `door.lua`, `gift.lua`, `boons.lua` | after a fight: the lamp catches fire, the pillars follow, three gifts, the door sinks |
 | `moment.lua` | hit stop, slow time, the camera's lean, kick and closeness. Goes on while the room stands still |
-| `look.lua`, `figures.lua` | poses, built from simple shapes until there are models; the sweep of the lamp, the pieces of who falls |
-| `sound.lua` | name of a sound to the file that plays for it, in layers |
+| `figures.lua` | the bodies: which clip is shown when, and what glows on them before a blow |
+| `look.lua` | the sweep of the lamp, the shadow of a dash, the pieces of who falls |
+| `sound.lua` | name of a sound to the file that plays for it, in layers and in kinds |
+| `make/make.py` | makes everything in `assets/`, byte for byte: `figures.py` the four figures with their clips, `hall.py` the building, `sounds.py` sounds and music. `shapes.py`, `glb.py` and `exact.py` are what they need |
 | `hud.lua`, `pause.lua` | what is written over the picture |
 | `stone.lua`, `ripple.lua`, `shard.lua` | the building, and things that are only to be seen |
 
-`tools/ember_hall.py` is its gate, called by `./check slice`: all tests, each boon alone, the last fight, the way from room to room, dashes over pits and benches, five seeds from the first room to the end, and ten minutes that replay the same in another process.
+`tools/ember_hall.py` is its gate, called by `./check slice`: `make.py --check` (the models are those of the scripts, and the lamp, a claw and a shield are where the rules hit), all tests, each boon alone, the last fight, the way from room to room, dashes over pits and benches, five seeds from the first room to the end, and ten minutes that replay the same in another process.
 
 ## The ideas
 
-- **Rules and looks are apart.** The clock of a state decides, `look.pose_...` and `figures.pose_...` only show. With models from 011 the bodies change and nothing else.
+- **Rules and looks are apart.** The clock of a state decides, and `figures.show` puts the clip at this very tick. A thing on the ground has the rules, its child `body` has the model. When the models came, the bot needed the same 9,991 ticks as before.
+- **Clips are as long as `feel.lua` says,** because `figures.py` reads it.
+- **Two loops, one clock.** `calm` and `fight` have the same key, speed and length, so one fades into the other.
 - **What lies on the ground is what is hit:** the same place, reach and width go into the mark and into `qge.hit`.
 - **A husk that is `sure` cannot be stopped by a light hit.** In the last 16 ticks of its announcement its blow comes all the same. Without this, whoever hits without looking wins unhurt.
 - **Two who strike come from different sides,** 75 degrees apart if there is room, and never begin at the same moment. So there is always a step that leads out of both.
@@ -42,7 +46,13 @@
 - `begin()` must not forget the remembered press: a hit ends in the same tick in which the next one was asked for.
 - The camera's spring stands still during a hit stop. So the kick may only fade in ticks that are not frozen, or a heavy hit has none.
 - A bot sees the same state again in frozen ticks. A test that counts beginnings has to remember who and when.
-- Children follow `turn`, not `pitch`. Whatever sits on a leaning part is placed by hand in `look.lua` and `figures.lua`.
+- After a change of ticks in `feel.lua`, or of a script in `make/`: `python3 make/make.py`, then `qge check`. The gate says so, too, but only for models: sounds would take it 20 seconds.
+- A clip has a picture every second tick, and between two of them everything turns the short way. More than half a turn in two ticks goes around behind his back. That is why hits 1 and 2 use `look.around` and not `look.out`.
+- What hangs on a joint follows it in the picture only. For the rules it is where its parent stands: sparks `at` a claw come out of the ground.
+- Which kind of a sound plays may not come from `qge.random`: that belongs to the rules.
+- Walls build themselves of pieces when the room begins. In the Scene screen they are the boxes that the rules know.
+- `fixed = true` also keeps the light of the edge away, which is for figures only.
+- The clip `hurt` of the warden is made and not used: nothing stops a warden.
 - The tone of the picture turns orange with much glow into pink. Fire is yellower than one thinks and has a `glow` below 2.
 - `tests/early.play`, `row.play` and `cancel.play` count in the ticks of `feel.hits`. Whoever changes these numbers changes the ticks there, too.
 - Whoever flies passes over everything `low`: pits, benches, the lamp. Something new that is low belongs into the list in `leap.lua`, or a dash ends in it.

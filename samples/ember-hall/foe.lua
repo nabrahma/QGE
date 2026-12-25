@@ -35,10 +35,9 @@ function foe.come(me, my)
   sound("foe_rises", me)
 end
 
--- Rises out of the floor. Says how much of it is there, from 0 to 1.
+-- Rises out of the floor.
 function foe.rise(me, keeper, my)
-  local up = look.out(me.time / my.arrive)
-  me.y = look.mix(-my.tall, 0, up)
+  me.y = look.mix(-my.tall, 0, look.out(me.time / my.arrive))
   if me.time % 5 == 1 then
     qge.sparks { at = me, y = 0.05, count = 6, speed = 1.6 + me.radius, up = 1.8, gravity = 4, size = 0.16, seconds = 0.5,
       color = 0x6E7888C0, cover = 1, glow = 0 }
@@ -48,7 +47,6 @@ function foe.rise(me, keeper, my)
     me.y = 0
     foe.begin(me, "walk")
   end
-  return up
 end
 
 function foe.step(me, dx, dz, speed)
@@ -65,7 +63,7 @@ end
 
 -- A light on the ground that says where it will strike. It goes when the blow is over or somebody stops it. It is a kind of its
 -- own, so that peace.lua finds all of them.
-foe.SIGN = { shape = "none", mark_color = 0xFF4A18A0, mark_glow = 0.7 }
+foe.SIGN = { shape = "none", mark_color = 0xFF4A1868, mark_glow = 0.7 }
 
 function foe.sign(me, fields)
   local sign = qge.spawn("sign", me.x, me.z, fields)

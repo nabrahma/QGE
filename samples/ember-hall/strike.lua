@@ -35,7 +35,7 @@ end
 
 -- Where the lamp is, as in hit1, hit2 and hit3 of make/figures.py. The first two sweep from one side to the other, the third comes down from above.
 local function side_of(me) return me.row == 2 and -1 or 1 end
-local function swept(me, hit, swung) return side_of(me) * look.mix(135, -95, look.out(swung / (hit.active + 1))) end
+local function swept(me, hit, swung) return side_of(me) * look.mix(130, -90, look.around(swung / (hit.active + 1))) end
 local function lifted(hit, swung) return look.mix(-58, 100, look.out(swung / 3)) end
 
 -- One tick of a hit. True in its last one.

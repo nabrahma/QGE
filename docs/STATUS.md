@@ -2,6 +2,14 @@
 
 **2026-12-25. v0.1 (the desk game) is built and waits for the director's playtest. v0.2 (editor, 3D, action games) is being built.**
 
+## On the branch `duet`
+
+Work done in the cloud while the director's PC rests, from 2f8a333 on. The director looks at it and merges it into `main`; nothing else goes there from it.
+
+| Order | State |
+|---|---|
+| [011 the look of Ember Hall](work/011-ember-hall-look.md) | done 2026-12-25: figures, hall, sounds, two loops. Reviewed by a reviewer and a designer, their points are repaired. Open: somebody has to listen to it |
+
 ## Being built
 
 | Order | Who | Where | State |
@@ -20,7 +28,7 @@ Worktrees are in `.claude/worktrees/`, the technical director's own is `agent-a7
 
 1. **GitHub: e62a0ab was green everywhere on 2026-12-24**, and the director's folder stands there, built and tried. Red since then, each time for another reason in the checks and never in the engine: hashed padding, sanitizers too slow for a small machine, padding again (now found by `gaps()` in `_gcc`), and on 8e66f62 a test whose game had a random seed (one crowd in sixty pushed the hero too far; `--robot_seed=19` shows it). When the newest run is green: `git -C <folder> merge --ff-only origin/main`, build there, open the editor once, replace the copy in `play`, tell the director.
 2. The director asked on 2026-12-24 how long until it feels finished like Godot: told 3 to 5 days for all planned features at this pace, then one or two weeks of making games with it.
-3. When one of the three builders is done: [011 the look of Ember Hall](work/011-ember-hall-look.md). After 007 and 013: [008 Document screen](work/008-document-screen.md). Then [012 export](work/012-export.md) (written).
+3. [011 the look of Ember Hall](work/011-ember-hall-look.md) is done on `duet`. After 007 and 013: [008 Document screen](work/008-document-screen.md). Then [012 export](work/012-export.md) (written).
 4. The rare crash of the picture tests was a thread inside NVIDIA's driver (decision 13); each test has a process of its own now. If `CRASH` ever stands in `build/ready/*.log` again, its lines name the function.
 5. Small: the editor's tests open the editor about 50 times, 1 to 2 s each. Make opening cheaper before `fast` reaches its limit of 10 s again. `fast` measures 7.6 to 8.2 s on a quiet PC on mains power; while builders compile it takes longer, that is no fault.
 

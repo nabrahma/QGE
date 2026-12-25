@@ -34,11 +34,11 @@ local SOUNDS = {
   door = { { "door", 1, 1, 0 } },
 }
 
--- Plays it where `at` is, or everywhere without it. Which of its kinds it is comes from the place: qge.random belongs to
--- the rules, and a sound must not change them.
+-- Plays it where `at` is, or everywhere without it. Which of its kinds it is comes from the place and from how much life is
+-- left, for a warden does not move when it is hit. qge.random belongs to the rules, and a sound must not change them.
 return function(name, at)
   for _, layer in ipairs(SOUNDS[name]) do
-    local kind = at and math.floor(math.abs(at.x * 7 + at.z * 13)) % (layer.kinds or 3) + 1 or 1
+    local kind = at and math.floor(math.abs(at.x * 7 + at.z * 13) + (at.hp or 0)) % (layer.kinds or 3) + 1 or 1
     qge.play(layer[1]:gsub("%*", tostring(kind)), { volume = layer[2], pitch = layer[3], vary = layer[4], x = at and at.x, z = at and at.z })
   end
 end

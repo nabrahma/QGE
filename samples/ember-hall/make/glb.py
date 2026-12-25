@@ -2,7 +2,7 @@
 import json
 import struct
 
-from exact import add, cross, sub, turned, unit
+from exact import add, cross, sub, unit
 
 HZ = 30                                                     # the cook looks at a clip this often, so that is how often it is written
 

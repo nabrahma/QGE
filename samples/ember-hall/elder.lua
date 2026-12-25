@@ -19,7 +19,7 @@ local Elder = foe.kind {
 function Elder.on_spawn(me, state)
   foe.come(me, my)
   figures.warden(me)
-  me.body.tint = "#f2ccce"                                 -- an older stone than that of the others
+  me.body.tint = "#b9c4d4"                                 -- an older stone than that of the others
 end
 
 -- Once it is broken, the stone never stops glowing.
@@ -42,7 +42,7 @@ local function walk(me, keeper, state)
   local dx, dz = me:way_to(keeper)
   if dx and far > my.near then foe.step(me, dx, dz, me.broken and my.angry or my.speed) end
   if far > my.near and dx then me.turn = qge.turn_to(dx, dz) else me:look_at(keeper) end
-  figures.go(me, 2 * me.sx)                                -- its legs are longer
+  figures.go(me, 1.67 * me.sx)                                -- its legs are longer
   heat(me, 0)
   if me.time < my.think or not turns.ask(me, "near") then return end
   if far <= my.near + 0.3 then

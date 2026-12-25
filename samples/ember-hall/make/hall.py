@@ -1,6 +1,6 @@
 """What the hall is built of. Stones are nearly white here: the scene gives them their colour, so one model serves every room.
 Those called `unit` below are one metre wide, high and deep, as the built-in shapes are, and a scene stretches them."""
-from exact import Chance, add, cos, mix, pitch, sin, turn, then
+from exact import Chance, cos, pitch, sin, turn, then
 from shapes import bevelled, box, loft, moved, ring, rough, shaded, spike, stone, tube, varied
 
 STONE, DARK, IRON = "#e8ecf2", "#8a90a0", "#59616e"
@@ -108,7 +108,7 @@ def door():
     pieces = []
     for k in range(6):
         x = -0.5 + k / 6
-        pieces.append(varied(box((x + 0.004, 0.0, -0.3), (x + 1 / 6 - 0.004, 1.0, 0.3), "#c4bcb6"), 0.16, 91 + k))
+        pieces.append(varied(box((x + 0.004, 0.0, -0.3), (x + 1 / 6 - 0.004, 1.0, 0.3), "#b8c0cc"), 0.16, 91 + k))
     for y in (0.16, 0.74):
         pieces.append(box((-0.5, y, -0.44), (0.5, y + 0.09, 0.44), IRON))
         pieces += [moved(loft([ring(0, 0.02, 0.02, 5), ring(0.12, 0.008, 0.008, 5)], IRON), (x, y + 0.045, 0.42), pitch(90)) for x in (-0.42, -0.25, -0.08, 0.08, 0.25, 0.42)]
