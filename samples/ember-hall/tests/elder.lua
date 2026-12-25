@@ -99,11 +99,20 @@ function STEPS.again(state, keeper, elder)
   if not elder then
     must(seen.husks > 0, "nobody was there to fall with it")
     must(#qge.things("husk") == 0, "%d still stand", #qge.things("husk"))
-    return "move 0 0", state.quiet > 0 and "end"
+    return "move 0 0", "peace"
   end
-  seen.husks = #qge.things("husk")
-  if elder.hp <= 4 and seen.husks == 0 then return elder.doing == "announce" and away(keeper, elder) or "move 0 0" end
+  seen.husks, seen.wounds = #qge.things("husk"), state.wounds
+  local lifted = false                                     -- it falls while a husk lifts its arm, and that sign has to go, too
+  for _, husk in ipairs(qge.things("husk")) do lifted = lifted or husk.doing == "announce" and husk.time < 15 end
+  if elder.hp <= 2 and not lifted then return "move 0 0" end
   return hit(keeper, elder)
+end
+
+function STEPS.peace(state)
+  must(state.won and #qge.things("ring") == 0, "it fell, and the danger is not over")
+  must(state.wounds <= seen.wounds + 1, "a wound after its fall")                     -- the one may be from the tick before
+  must(state.quiet < 20 or #qge.things("sign") == 0, "a sign still lies on the ground")
+  return "move 0 0", state.quiet > 60 and "end"
 end
 
 return function(state, tick)
