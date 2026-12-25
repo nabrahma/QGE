@@ -1017,8 +1017,35 @@ def in_linux(name, text, **variables):
     return found
 
 
+def gaps():
+    """No struct that is compared byte by byte may have a gap between its members: what lies there is up to the compiler, and differs."""
+    tidy = shutil.which("clang-tidy")
+    if not tidy:
+        print("  clang-tidy not found: nobody looks for gaps in structs that are compared")
+        return
+    build(BUILD, need(CLANG_NAMES, 18))
+    known = {Path(entry["file"]) for entry in json.loads((BUILD / "compile_commands.json").read_text(encoding="utf-8"))}
+    files = [path for path in sorted((ROOT / "src").glob("*/*.c")) + sorted((ROOT / "tests").glob("*.c")) if path in known and "memcmp(" in path.read_text(encoding="utf-8")]
+
+    def one(path):
+        return subprocess.run([tidy, "-p", BUILD, "--quiet", "--checks=-*,bugprone-suspicious-memory-comparison,clang-diagnostic-padded", "--extra-arg=-Wpadded", "--extra-arg=-Wno-error",
+                               "--header-filter=.*", path], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, errors="replace", timeout=TEST_TIMEOUT_S).stdout
+
+    with ThreadPoolExecutor(max(1, (os.cpu_count() or 2) // 2)) as pool:
+        said = "\n".join(pool.map(one, files))
+    if "padding struct" not in said or "object representation" not in said:
+        raise Fail("clang-tidy says nothing, not even about structs that are known to it")
+    gap = set(re.findall(r"padding struct '(\w+)'", said)) | set(re.findall(r"padding size of '(\w+)'", said))
+    wrong = sorted(set(line for line in re.findall(r"^(.*comparing object representation of type '\w+')", said, re.M) if re.search(r"'(\w+)'$", line)[1] in gap))
+    if wrong:
+        print("\n".join("  " + line for line in wrong))
+        raise Fail("a struct with gaps is compared byte by byte: compare its members, or give the gap a name such as pad[3]")
+    print(f"  no struct with a gap is compared byte by byte, in {len(files)} files")
+
+
 def gcc():
     """Compiles every C file with gcc, without linking. On Windows through WSL: what Linux refuses is known before GitHub says it."""
+    gaps()
     errors = [line for line in in_linux("gcc.sh", GCC_SCRIPT).splitlines() if "error" in line]
     if errors:
         print("\n".join("  " + line[:240] for line in errors[:20]))
