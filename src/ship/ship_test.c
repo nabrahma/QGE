@@ -20,12 +20,19 @@ static void put(const char *name, const char *text) {
     snprintf(path, sizeof path, "%s%s", home, name);
     CHECK(plat_write_file(path, text, strlen(text)));
 }
+static bool take_away(const char *path) {                  // on Windows somebody who looks for viruses may hold a new file for a moment
+    for (int i = 0; i < 300 && plat_file_size(path) >= 0; i++) {
+        if (i) plat_sleep_ns(10000000);
+        remove(path);
+    }
+    return plat_file_size(path) < 0;
+}
 static void forget(void) {                                 // nobody played before
     static const char *const FILES[] = {"save.qgs", "save.qgs.damaged", "settings.txt", "log.txt", "front", "save.qgs.damaged2"};
     for (size_t i = 0; i < sizeof FILES / sizeof *FILES; i++) {
         char path[300];
         snprintf(path, sizeof path, "%ssaves/%s", home, FILES[i]);
-        remove(path);
+        CHECK(take_away(path));
     }
 }
 static const char *file(const char *name) {
@@ -240,7 +247,8 @@ TEST(ship_comes_back_tomorrow) {
 
     char path[300];
     snprintf(path, sizeof path, "%ssaves/save.qgs", home);
-    remove(path);                                          // the one of the first evening
+    settle_down(&r);                                       // nothing is on its way there any more
+    CHECK(take_away(path));                                // the one of the first evening
     robot_frames(&r, 3500);
     settle_down(&r);
     CHECK(!file("save.qgs"));
