@@ -135,6 +135,7 @@ typedef struct {                         // one block, as the tables fill it
     int32_t  letters, width, value, corner, edge;
     uint32_t color, edge_color;          // 0xRRGGBBAA
     uint8_t  align, font, underline;     // ALIGN_..., DOC_PLAIN or DOC_TYPED, 0 or 1
+    uint8_t  pad;                        // named, because blocks are compared byte by byte
     char     name[SCRIPT_NAME_MAX + 1], text[SCRIPT_LINE_MAX + 1];
 } DocPart;
 typedef struct {

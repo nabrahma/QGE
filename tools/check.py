@@ -11,6 +11,7 @@ if sys.version_info < (3, 10):
 import json
 import os
 import re
+import shlex
 import shutil
 import struct
 import subprocess
@@ -1017,6 +1018,65 @@ def in_linux(name, text, **variables):
     return found
 
 
+SIZES = {"_Bool": 1, "char": 1, "signed char": 1, "unsigned char": 1, "int8_t": 1, "uint8_t": 1, "short": 2, "unsigned short": 2, "int16_t": 2, "uint16_t": 2, "int": 4, "unsigned int": 4,
+         "int32_t": 4, "uint32_t": 4, "float": 4, "double": 8, "int64_t": 8, "uint64_t": 8, "size_t": 8, "long long": 8, "unsigned long long": 8}
+
+
+def layouts(entry):
+    """What clang says about every struct that one file knows, with the names from its typedefs."""
+    command = re.sub(r" -o \S+", " ", entry["command"]) + " -fsyntax-only -Wno-error -Xclang -fdump-record-layouts-complete"
+    return subprocess.run(command if os.name == "nt" else shlex.split(command), cwd=BUILD, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+                          errors="replace", timeout=TEST_TIMEOUT_S).stdout
+
+
+def structs_with_gaps(said):
+    """From what layouts() returned: the structs with bytes that belong to no member, their own ones or those of a struct inside. -Wpadded does not do:
+    on Windows it is silent about a gap at the end, and nowhere does it speak of the structs inside."""
+    names = {}
+
+    def name_of(at):                                       # typedef struct { ... } Name;
+        if at[0] not in names:
+            lines = Path(at[1]).read_text(encoding="utf-8", errors="replace").split("\n")
+            text, depth = "\n".join([lines[int(at[2]) - 1][int(at[3]) - 1:]] + lines[int(at[2]):]), 0
+            for i, c in enumerate(text):
+                depth += (c == "{") - (c == "}")
+                if c == "}" and depth == 0:
+                    break
+            after = re.match(r"\}\s*(\w+)", text[i:])
+            typedef = lines[int(at[2]) - 1][:int(at[3]) - 1].endswith("typedef ")
+            names[at[0]] = (after[1] if after else "unnamed") + ("" if typedef else f"_of_line_{at[2]}")      # not a type's name, and many share it
+        return names[at[0]]
+
+    said = re.sub(r"\(unnamed (?:struct |union )?at (.+?):(\d+):(\d+)\)", name_of, said)
+    size, members = {}, {}
+    for block in said.split("*** Dumping AST Record Layout")[1:]:
+        lines = re.findall(r"^ *(\d+) \| ( *)(.*)$", block, re.M)
+        total = re.search(r"\[sizeof=(\d+)", block)
+        if not lines or not total or lines[0][2].startswith("union "):
+            continue
+        name = lines[0][2].removeprefix("struct ").strip()
+        size[name] = int(total[1])
+        members[name] = [(int(at), what.removeprefix("struct ").removeprefix("union ")) for at, deep, what in lines[1:] if len(deep) == 2]
+
+    def held(what):                                        # "Touch[64] touches" -> Touch, 64
+        kind = what.rsplit(" ", 1)[0]
+        count = 1
+        for n in re.findall(r"\[(\d+)\]", kind):
+            count *= int(n)
+        return re.sub(r"\[\d+\]", "", kind).strip(), count
+
+    gap = {}                                               # name -> where
+    for name, all_of in members.items():
+        for (at, what), after in zip(all_of, [at for at, _ in all_of[1:]] + [size[name]]):
+            kind, count = held(what)
+            bytes_ = 8 if "*" in kind else SIZES.get(kind, size.get(kind))
+            if bytes_ and at + bytes_ * count < after:
+                gap.setdefault(name, f"{after - at - bytes_ * count} bytes behind '{what}'")
+    while more := {name: f"{held(what)[0]} inside of it: {gap[held(what)[0]]}" for name, all_of in members.items() if name not in gap for _, what in all_of if held(what)[0] in gap}:
+        gap |= more
+    return gap, size
+
+
 def gaps():
     """No struct that is compared byte by byte may have a gap between its members: what lies there is up to the compiler, and differs."""
     tidy = shutil.which("clang-tidy")
@@ -1024,22 +1084,22 @@ def gaps():
         print("  clang-tidy not found: nobody looks for gaps in structs that are compared")
         return
     build(BUILD, need(CLANG_NAMES, 18))
-    known = {Path(entry["file"]) for entry in json.loads((BUILD / "compile_commands.json").read_text(encoding="utf-8"))}
+    known = {Path(entry["file"]): entry for entry in json.loads((BUILD / "compile_commands.json").read_text(encoding="utf-8"))}
     files = [path for path in sorted((ROOT / "src").glob("*/*.c")) + sorted((ROOT / "tests").glob("*.c")) if path in known and "memcmp(" in path.read_text(encoding="utf-8")]
 
-    def one(path):
-        return subprocess.run([tidy, "-p", BUILD, "--quiet", "--checks=-*,bugprone-suspicious-memory-comparison,clang-diagnostic-padded", "--extra-arg=-Wpadded", "--extra-arg=-Wno-error",
-                               "--header-filter=.*", path], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, errors="replace", timeout=TEST_TIMEOUT_S).stdout
+    def compared(path):
+        return subprocess.run([tidy, "-p", BUILD, "--quiet", "--checks=-*,bugprone-suspicious-memory-comparison", "--extra-arg=-Wno-error", "--header-filter=.*", path],
+                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, errors="replace", timeout=TEST_TIMEOUT_S).stdout
 
     with ThreadPoolExecutor(max(1, (os.cpu_count() or 2) // 2)) as pool:
-        said = "\n".join(pool.map(one, files))
-    if "padding struct" not in said or "object representation" not in said:
-        raise Fail("clang-tidy says nothing, not even about structs that are known to it")
-    gap = set(re.findall(r"padding struct '(\w+)'", said)) | set(re.findall(r"padding size of '(\w+)'", said))
-    wrong = sorted(set(line for line in re.findall(r"^(.*comparing object representation of type '\w+')", said, re.M) if re.search(r"'(\w+)'$", line)[1] in gap))
+        said = "\n".join(pool.map(compared, files))
+        gap, size = structs_with_gaps("\n".join(pool.map(layouts, [known[path] for path in files])))
+    if "object representation" not in said or "World" not in size or not gap:
+        raise Fail("clang says nothing, not even about structs that are known to it")
+    wrong = sorted({f"{line}, {gap[kind]}" for line, kind in re.findall(r"^(.*comparing object representation of type '(?:struct )?(\w+)')", said, re.M) if kind in gap})
     if wrong:
         print("\n".join("  " + line for line in wrong))
-        raise Fail("a struct with gaps is compared byte by byte: compare its members, or give the gap a name such as pad[3]")
+        raise Fail("a struct with gaps is compared byte by byte: compare its members, or give the gap a name such as pad[3], also in the structs inside of it")
     print(f"  no struct with a gap is compared byte by byte, in {len(files)} files")
 
 

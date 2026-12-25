@@ -168,7 +168,7 @@ typedef struct {
     struct { uint32_t a, b; } pairs[MAX_PAIRS];               // who touches whom
     struct { float x, z, reach; } wall_spots[MAX_THINGS];     // of the walls in `walls`
     struct { uint32_t to, asked, cell; uint16_t size; uint8_t point; bool flies; } ways[MAX_WAYS];   // the goals that somebody walks to, see world_way
-    struct { uint32_t owner, text; uint8_t what; } own[MAX_OWN];           // see world_own
+    struct { uint32_t owner, text; uint8_t what, pad[3]; } own[MAX_OWN];   // see world_own
     char     own_text[OWN_TEXT];
 } World;
 
