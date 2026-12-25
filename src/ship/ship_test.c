@@ -78,7 +78,11 @@ static void leave(ShipRobot *r) {
 }
 static void settle_down(ShipRobot *r) {                     // until the file thread has done what it was asked for
     robot_frames(r, 2);
-    for (int i = 0; i < 5000 && !r->left && ship_writes(r->s); i++) { robot_frame(r); plat_sleep_ns(1000000); }           // Windows tries for a while before it gives up
+    for (int i = 0; i < 5000 && !r->left && ship_writes(r->s); i++) {       // Windows tries for a while before it gives up
+        r->in.now_ns -= 16666667;                          // a slow disk is no time in the game
+        robot_frame(r);
+        plat_sleep_ns(1000000);
+    }
     robot_frames(r, 2);
 }
 static bool there(const char *label) { Rect at; return ui_find(label, &at); }
