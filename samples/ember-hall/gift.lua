@@ -4,7 +4,8 @@ local feel = require "feel"
 local sound = require "sound"
 
 local Gift = {
-  model = "cylinder", scale = { 0.6, 0.55, 0.6 }, tint = "#59657a", shape = "circle", radius = 0.5, solid = true, fixed = true,
+  model = "cylinder", scale = { 0.6, 0.55, 0.6 }, tint = "#59657a", shape = "circle", radius = 0.5, fixed = true,
+  solid = false,                                           -- until he is not where it stands, or it would throw him aside
   lamp = "#ffa04c", lamp_range = 4, lamp_power = 4, lamp_height = 1.1, lamp_flicker = 0.3,
   boon = "", time = 0,
 }
@@ -24,6 +25,7 @@ end
 function Gift.on_tick(me, state)
   me.time = me.time + 1
   local keeper, mine = qge.find("Keeper"), Gift.nearest() == me
+  me.solid = me.solid or keeper:distance(me) > me.radius * me.sx + keeper.radius + 0.05
   me.tongue.high = mine and 1.4 or 0.9
   if mine and me.time > 20 and state.open == 0 and keeper.takes then
     state.boons[#state.boons + 1] = me.boon

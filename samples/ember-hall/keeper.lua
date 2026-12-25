@@ -59,14 +59,19 @@ end
 -- ---- the dash ----
 local function dash(me, state)
   local n = feel.keeper.dash
-  local x, z = qge.direction(me.turn)
-  local way = me.leap / n * (1.6 - 1.2 * (me.time - 1) / (n - 1))                    -- fast at first. All of it together is me.leap
-  me:move(x * way, z * way)
+  if me.time <= n then
+    local x, z = qge.direction(me.turn)
+    local way = me.leap / n * (1.6 - 1.2 * (me.time - 1) / (n - 1))                  -- fast at first. All of it together is me.leap
+    me:move(x * way, z * way)
+  else                                                     -- he slid along a wall and is over a pit
+    local x, z = leap.out(me)
+    if x then me:move(x * 0.25, z * 0.25) end
+  end
   if me.time % 3 == 1 then look.shade(me) end
   if me.time % 2 == 0 and boons.sum(state, "trail") > 0 then qge.spawn("fire", me.x, me.z, { turn = me.turn }) end
   me.staff_turn, me.staff_pitch, me.grip = 180, 62, 0.7                              -- the lamp streams behind him
   look.pose_keeper(me, 42, 0.86, me.staff_turn, me.staff_pitch, me.grip)
-  if me.time >= n then
+  if me.time >= n and (not leap.out(me) or me.time > 2 * n) then
     begin(me, "walk")
     me.tired, me.safe = feel.keeper.dash_rest + boons.sum(state, "dash_rest"), math.max(me.safe, feel.keeper.dash_safe)
   end
@@ -134,7 +139,7 @@ function Keeper.on_tick(me, state, input)
     if me.doing == "hit" then me.open = feel.keeper.dash + feel.keeper.open end      -- a dash does not end the row
     begin(me, "dash")
     me.time, me.wish = 1, ""
-    me.leap = leap(me, feel.keeper.dash_way + boons.sum(state, "dash_way"))
+    me.leap = leap.way(me, feel.keeper.dash_way + boons.sum(state, "dash_way"))
     sound("dash", me)
     qge.sparks { at = me, y = 0.1, turn = me.turn + 180, width = 80, count = 9, speed = 2.5, up = 1, gravity = 1,
       size = 0.22, seconds = 0.45, color = 0x8C96A8B0, cover = 1, glow = 0 }

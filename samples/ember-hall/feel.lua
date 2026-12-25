@@ -9,7 +9,7 @@ feel.keeper = {
   life = 5,                                                -- how many wounds until he falls
   speed = 6.2,                                             -- metres per second. He runs and turns at once
   dash = 12, dash_way = 4.4, dash_rest = 12,               -- ticks, metres, ticks until the next one. Nothing hurts him in a dash
-  dash_over = 1.5,                                         -- so much farther at most, when it would end in a pit
+  dash_over = 1.5,                                         -- so much farther at most, when it would end in a pit or on a bench
   dash_safe = 3,                                           -- and nothing hurts him in the last tick of it and two more
   early = 8,                                               -- ticks that a press is remembered when it comes too early
   open = 24,                                               -- ticks after a hit in which the next press goes on with the row
