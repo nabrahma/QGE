@@ -1,0 +1,9 @@
+# What you chose
+sound = 70
+music = 25
+shake = 0
+full_screen = no
+left = 4 80 0
+dash = 14 0 1024
+attack = 513 0 1026
+use = 8 0 1025

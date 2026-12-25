@@ -67,6 +67,8 @@ typedef struct {
     int32_t      clips_request;                            // -1 = none
     bool         writes_clips, clips_dirty;                // set by whoever plays in a window, before app_open_graphics: clips.txt follows the models
 
+    bool         finished;                                 // a game that somebody plays who does not make it: no file is looked at again, and nothing is said about saving. Set it between app_open and app_open_graphics
+    DrawList     over;                                     // drawn over everything, when it has something in it. Only in a finished game
     SimClock     clock;                                    // of app_tick
     InputQueue   input;
     uint32_t     ticks;                                    // so far, for InputFrame.tick
@@ -86,6 +88,11 @@ bool app_list_game(const char *folder, char *names, size_t cap);
 // What project.qge says about the game. title: else its `name`, else the folder, else QGE. version: else 1.0. The others: "" = nothing.
 typedef struct { char title[128], maker[128], version[32], icon[256]; } GameAbout;
 void app_about(const char *folder, GameAbout *out);
+// A small window with the picture that this program carries and two lines, until app_splash_end: the graphics card takes seconds to wake
+// up. After plat_init. The big window gets the picture as its icon, too.
+void app_splash(const char *title, const char *below);
+bool app_draw_splash(const char *title, const char *below, uint8_t *rgba, int w, int h);          // the same into memory, 460 x 170 or larger. False: this program carries no picture
+void app_splash_end(void);                                 // once there is something else to see
 void app_file_name(const char *title, char *out, size_t cap);                   // the title as the name of a file or folder, on every system. cap: 8 more than its length
 bool app_open(App *a, const char *folder);                 // memory, session, scripts, the names of the sounds; nothing is started yet
 bool app_open_graphics(App *a, GpuBackend backend, void *window);               // the caller ends loading with gpu_seal
@@ -95,6 +102,8 @@ bool app_saving(const App *a);                             // quitting waits for
 // The ticks that are due after so much time, at most 5, with everything that was pressed since the last ones. How long a tick takes is up
 // to the game: qge.slow. Returns alpha for app_draw.
 float app_tick(App *a, uint64_t elapsed_ns, const InputFrame *polled);
+void app_open_sounds(App *a);                               // after audio_init. A missing sound or a missing sound card is no reason to stop
+void app_hear(App *a);                                     // once per frame, after app_tick: what the game wants to be heard
 void app_draw(App *a, float alpha, PlatView view, int width, int height, int16_t cursor_x, int16_t cursor_y, GpuTexture target);
 int  app_main(int argc, char **argv);
 #endif

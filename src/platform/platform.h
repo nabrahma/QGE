@@ -23,6 +23,23 @@ PlatInput   plat_poll(void);                               // once per frame; wh
 void        plat_null_input(const InputFrame *in);         // what the next plat_poll returns under the null backend
                                                            // later polls repeat it without the wheel
 
+// ---- which key does what ----
+// The simulation knows controls and no keys: whoever presses K for a dash sends the same InputFrame as somebody with the space bar.
+typedef enum {
+    CONTROL_LEFT, CONTROL_RIGHT, CONTROL_UP, CONTROL_DOWN, CONTROL_ATTACK, CONTROL_SPECIAL, CONTROL_DASH, CONTROL_USE, CONTROL_FIRST, CONTROL_SECOND, CONTROL_MENU, CONTROL_COUNT
+} PlatControl;
+enum { PRESS_MOUSE = 512, PRESS_PAD = 1024, PRESS_END = 1100 };           // anything one can press, as a number: a key by its place, then buttons of the mouse, then of a gamepad. 0 = nothing
+enum { PAD_SOUTH = PRESS_PAD, PAD_EAST, PAD_WEST, PAD_NORTH, PAD_START = PRESS_PAD + 6, PAD_UP = PRESS_PAD + 11, PAD_DOWN, PAD_LEFT, PAD_RIGHT };          // SOUTH is A, or the cross; the last four are the small cross
+typedef struct { uint16_t keys[2], pad; } PlatBinding;                    // keys: also buttons of the mouse
+PlatBinding plat_binding(PlatControl c);                                  // what it is now
+PlatBinding plat_usual_binding(PlatControl c);                            // and in a new program. In a desk game nobody changes it
+void        plat_bind(PlatControl c, PlatBinding b);
+bool        plat_can_bind(uint16_t press);                                // false: F1 to F12, Alt and the like, which belong to the window or the system
+uint16_t    plat_pressed(void);                                           // the first thing that went down since the poll before the last one, 0 = nothing
+bool        plat_pad_down(uint16_t press);                                // this button of any gamepad is held now
+const char *plat_press_name(uint16_t press);                              // for people, as it is printed on their keyboard or gamepad; valid until the next call
+bool        plat_has_focus(void);                                         // false: another window has the keyboard
+
 // ---- for programs with buttons and text fields: the editor ----
 // Everything that happened since the last poll, in order. The simulation never sees these, only PlatInput.frame.
 typedef enum { EVENT_KEY, EVENT_KEY_UP, EVENT_TEXT, EVENT_BUTTON, EVENT_BUTTON_UP, EVENT_WHEEL, EVENT_FILE } PlatEventKind;
@@ -45,6 +62,16 @@ void        plat_mouse(float *x, float *y);                // now, in pixels
 uint8_t     plat_mods(void);                               // MOD_ bits that are held now: Shift alone is no event
 float       plat_ui_scale(void);                           // how large the person wants things: 1, 1.25, 1.5, 2
 void        plat_set_title(const char *title);
+void        plat_set_icon(const uint8_t *rgba, int side);                 // of the window, where the system does not take it from the program
+void        plat_fullscreen(bool on);                                     // without a border, over everything; false gives the window back as it was
+bool        plat_is_fullscreen(void);
+void        plat_to_front(void);
+void        plat_let_front(void);                          // another program that runs already may come to the front now: only the one that was just started may allow that
+// Something to see while the graphics card wakes up, which takes seconds: a small window in the middle, drawn without it. After plat_init,
+// for a window that is still hidden. `w` and `h` come out in pixels. False: there is none, and nobody has to care.
+bool        plat_splash_open(int width, int height, int *w, int *h);
+void        plat_splash_show(const uint8_t *rgba);
+void        plat_splash_close(void);
 void        plat_place_window(int width, int height, bool maximised);             // when it opens again as it was closed; shows a hidden one. 0 = as it is
 bool        plat_window_place(int *width, int *height);                           // true: it is maximised, and the size is the one it goes back to
 void        plat_smallest_window(int width, int height);
@@ -95,6 +122,7 @@ const char *plat_documents_folder(void);                   // where people keep 
 // The user's own folder for saved games, created if missing, ends with '/'. plat_exe_folder under the null backend
 // and on systems that have none. Loading time.
 const char *plat_save_folder(void);
+void        plat_name_save_folder(const char *maker, const char *title);              // before that: a game has one of its own. Both are names of folders; maker "" = none. They must stay
 // The names in a folder that end in suffix, not recursive, without the folder, sorted by byte value: each followed
 // by '\n', then a zero. Returns the bytes without the zero, or -1 when the folder cannot be read or they do not fit.
 int64_t     plat_list_files(const char *folder, const char *suffix, char *dst, size_t cap);
@@ -154,6 +182,7 @@ void        audio_play(uint32_t name);                     // as it was recorded
 // The one loop that plays, 0 = none. What played before fades out while this one fades in; one of the same length goes on at the same
 // moment of the piece. Asking for the piece that plays only changes its volume. false: the queue is full, ask again.
 bool        audio_music(uint32_t name, float volume, uint32_t fade_ticks);
+void        audio_levels(float sounds, float music);       // 0 to 1 each, of everything that plays, as the player wants it: at any time, also before audio_init. Nothing clicks
 void        audio_mix(float *stereo, uint32_t frames);     // what the device callback runs; tests call it directly. Never reaches 1.0: a sum above 0.8 makes all of it softer for a moment
 uint32_t    audio_refused(void);                           // plays that found 16 sounds already playing, or a full queue
 #endif

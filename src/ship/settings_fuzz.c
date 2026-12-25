@@ -1,0 +1,24 @@
+// settings.txt lies in a folder of the player's. Whatever stands in it, every action keeps a key, and what is written is read back.
+#include "ship/inner.h"
+#include <stdlib.h>
+#include <string.h>
+
+int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size);
+
+int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
+    Settings s, again;
+    char out[SETTINGS_BYTES], second[SETTINGS_BYTES];
+    char *text = malloc(size + 1);                         // exactly as long as it is, so that reading behind it is noticed
+    memcpy(text, data, size);
+    settings_usual(&s);
+    settings_read(&s, text, size);
+    free(text);
+    if (!(s.sound >= 0 && s.sound <= 1 && s.music >= 0 && s.music <= 1 && s.shake >= 0 && s.shake <= 1)) abort();
+    for (int c = 0; c < CONTROL_COUNT; c++)
+        if (!s.keys[c].keys[0] || s.keys[c].keys[0] >= PRESS_PAD || (c > CONTROL_DOWN && s.keys[c].pad < PRESS_PAD)) abort();
+    const size_t bytes = settings_write(&s, out, sizeof out);
+    settings_usual(&again);
+    settings_read(&again, out, bytes);
+    if (!bytes || settings_write(&again, second, sizeof second) != bytes || memcmp(out, second, bytes) != 0) abort();
+    return 0;
+}

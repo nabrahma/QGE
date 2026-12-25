@@ -219,6 +219,7 @@ Script     *script_create(void *memory, size_t bytes, uint64_t seed, const Scrip
 void        script_destroy(Script *s);
 void        script_use_room(Script *s, const ScriptRoom *room);   // before the first script_load. Without it, kinds and scenes are refused
 bool        script_has_room(const Script *s);                     // the version that is loaded has kinds or a scene
+bool        script_own_pause(const Script *s);                    // and it says own_pause = true
 uint32_t    script_room(const Script *s);                         // the number of the room: another one after every change, 0 = none yet
 void        script_seed(Script *s, uint64_t seed);                // restarts the random generator, exactly as script_create does
 

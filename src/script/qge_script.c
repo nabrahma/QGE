@@ -988,6 +988,7 @@ void script_use_room(Script *s, const ScriptRoom *room) {
     s->kinds.gives = room->kinds[0];
 }
 bool script_has_room(const Script *s) { return s->kinds.has_room; }
+bool script_own_pause(const Script *s) { return s->own_pause; }
 uint32_t script_room(const Script *s) { return s->room_number; }
 
 const char *script_error(const Script *s) { return s->error; }
@@ -1263,7 +1264,7 @@ bool read_by_anybody(const Load *load, const char *name) {
 
 // Names in the table of main.lua that look as if QGE were meant to know them. Others are the game's own.
 static void remark_unknown(lua_State *L, int game) {
-    static const char *const KNOWN[] = {"new_state", "on_start", "on_tick", "on_stamp", "on_click", "on_drop", "on_draw", "on_draw_under", "scene", "kinds", "docs", "stamps", "desk"};
+    static const char *const KNOWN[] = {"new_state", "on_start", "on_tick", "on_stamp", "on_click", "on_drop", "on_draw", "on_draw_under", "scene", "kinds", "docs", "stamps", "desk", "own_pause"};
     enum { CALLBACKS = 8 };                                        // so many of them are functions
     static const char *const OF_KINDS[] = {"on_spawn", "on_touch", "on_leave", "on_remove"};
     enum { KNOWN_COUNT = sizeof KNOWN / sizeof *KNOWN };
@@ -1562,6 +1563,9 @@ static int p_load(lua_State *L) {
             remark(L, place_of(L, "main.lua", "on_stamp"), "nothing ever calls 'on_stamp': this game has no stamps. Give main.lua some, such as game.stamps = { yes = { text = \"YES\" } }"), lua_pop(L, 1);
         lua_pop(L, 1);
     }
+    if (lua_getfield(L, game, "own_pause") != LUA_TNIL && !lua_isboolean(L, -1)) return luaL_error(L, "main.lua: own_pause must be true or false");
+    load->own_pause = lua_toboolean(L, -1);
+    lua_pop(L, 1);
     remark_unknown(L, game);
     if (lua_getfield(L, game, "docs") == LUA_TNIL && (has_room || load->count > scripts)) lua_newtable(L), lua_replace(L, -2);
     docs_read(L, -1, "main.lua", &s->docs);
@@ -1626,6 +1630,7 @@ bool script_load(Script *s, const ScriptFile *files, uint32_t count, DocSet *doc
     s->game = load.game;
     s->results = load.results;
     s->fields = load.fields;
+    s->own_pause = load.own_pause;
     Kinds old = s->kinds;
     s->kinds = load.kinds;
     kinds_changed(s, &old);

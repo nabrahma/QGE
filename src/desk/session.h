@@ -20,6 +20,7 @@ typedef struct {                        // the actions of a room, ACTION_... bit
     uint8_t went_down, went_up;         // since the kinds ran last: more than one tick when the room is frozen
     uint8_t zero;
 } Actions;
+Camera3D drawn_camera(const Session *s, float alpha, uint32_t width, uint32_t height);      // view.c: room_camera, with as much of a shake as the player wants
 void room_input(const World *w, const InputFrame *in, Actions *a, ScriptInput *out);        // actions.c; for on_tick of main.lua
 void room_input_for_kinds(Actions *a, bool frozen, ScriptInput *in);                        // then the same for the kinds
 bool actions_ok(const Actions *a);      // read from a file
@@ -47,6 +48,9 @@ struct Session {
     char        command_text[DRAW_TEXT_BYTES];
     uint32_t    command_count, command_bytes, under_count;  // under_count: so many of them lie under the papers
     bool        has_scripts, paused;
+    bool        for_player;             // see session_for_player
+    uint32_t    failures;
+    float       still;                  // how much of a shake is not drawn, 0 to 1
     bool        unstarted;              // on_start failed: the next good reload starts again, with the same seed
     bool        said_too_much;          // on_draw drew more than fits, and the log says so once per reload
     uint64_t    seed;

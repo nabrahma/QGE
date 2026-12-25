@@ -1,5 +1,6 @@
 // The window: what is where, the bars, the messages, the dialogs, the palette, and the loop of the program.
 #include "editor/ed.h"
+#include "desk/app.h"
 #include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -1133,6 +1134,7 @@ int editor_main(const char *folder) {
         ed_fail("no window", plat_error());
         return stop();
     }
+    app_splash("QGE", "Quietide Games Engine");
     Editor *e = editor_open(GPU_SDL3, plat_window(), plat_save_folder());
     if (!e) return stop();
     plat_leave_console();
@@ -1155,6 +1157,7 @@ int editor_main(const char *folder) {
         if (gpu_begin(&w, &h)) {
             editor_draw(e, (GpuTexture){0}, (int)w, (int)h);
             gpu_end();
+            app_splash_end();
         } else plat_sleep_ns(10000000);                    // minimised
         plat_cursor((PlatCursor)ui_cursor());
         plat_text_input(ui_wants_text());

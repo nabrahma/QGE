@@ -142,7 +142,7 @@ static bool host_to_screen(void *ctx, uint32_t id, const float at[3], int32_t pl
         const Place p = world_place(&s->world, world_index(&s->world, id), s->picture.alpha);
         for (int i = 0; i < 3; i++) where[i] += p.at[i];
     }
-    const Camera3D camera = room_camera(&s->world, s->picture.alpha, (uint32_t)s->picture.width, (uint32_t)s->picture.height);
+    const Camera3D camera = drawn_camera(s, s->picture.alpha, (uint32_t)s->picture.width, (uint32_t)s->picture.height);
     place[0] = place[1] = -FAR_OUT;
     if (!camera3d_pixel(&camera, where, w, h, &px, &py)) return false;                // behind the eye it has no place
     const float canvas[2] = {(px - s->picture.view.x) / s->picture.view.scale, (py - s->picture.view.y) / s->picture.view.scale};
@@ -329,9 +329,12 @@ static bool step(void *state, const InputFrame *in) {
         s->desk = s->good;
         s->sound_count = sounds;
         s->sparks.next = sparks;
-        s->paused = true;
+        s->paused = !s->for_player;
+        if (s->failures < UINT32_MAX - 1) s->failures++;
         return false;
     }
+    s->failures = 0;
+    if (s->for_player) s->error[0] = 0;
     memcpy(s->before, s->good.papers, sizeof s->before);
     s->before_count = s->good.paper_count;
     return true;
@@ -411,6 +414,10 @@ SimRules session_rules(Session *s) {
 const char *session_error(const Session *s) { return s->error; }
 void session_notice(Session *s, const char *text) { s->notice = text; }
 bool session_paused(const Session *s) { return s->paused; }
+void session_for_player(Session *s) { s->for_player = true; }
+uint32_t session_failures(const Session *s) { return s->paused ? UINT32_MAX : s->failures; }
+bool session_own_pause(const Session *s) { return s->has_scripts && script_own_pause(s->script); }
+void session_set_shake(Session *s, float part) { s->still = part > 0 ? part < 1 ? 1 - part : 0 : 1; }
 const DeskState *session_desk(const Session *s) { return &s->desk; }
 bool session_has_room(const Session *s) { return s->has_room; }
 const World *session_world(const Session *s) { return &s->world; }

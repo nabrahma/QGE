@@ -487,3 +487,4 @@ function me:hang_on(other, joint) end
 ---@field on_draw_under? fun(state: table) the same under the papers: on the desk, or in the room
 ---@field kinds? table<string, Kind> the kinds of things in the room, such as { player = require "player" }
 ---@field scene? string the first room, a file in scenes/. With kinds or a scene, everything above may be left out
+---@field own_pause? boolean true: the game makes something of Escape and Start itself. Without it a finished game (`qge export`) shows a pause screen with volumes and keys, and input:pressed("menu") never comes

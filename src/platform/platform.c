@@ -25,7 +25,8 @@ static struct {
     int         width, height;                                // in pixels
     float       density;                                      // pixels per unit of SDL's mouse position
     PlatView    view;
-    Held        buttons[2], keys[5], digits[7], ways[8], pad_keys[7];     // digits: 3 to 9. ways: the letters and the arrows for left, right, up, down
+    Held        controls[CONTROL_COUNT][3], digits[7];        // each control with its two keys and its button on the gamepad; 3 to 9
+    uint16_t    pressed;                                      // what went down in this poll, the first of all
     float       x, y;                                         // the mouse, in pixels
     int         wheel;                                        // steps not reported yet
     Pad         pads[MAX_PADS];
@@ -115,6 +116,7 @@ void plat_shutdown(void) {
 }
 
 void *plat_window(void) { return plat.window; }
+bool plat_has_focus(void) { return !plat.away; }
 void plat_mouse(float *x, float *y) { *x = plat.x, *y = plat.y; }
 void plat_size(int *width, int *height) {
     *width = plat.width;
@@ -135,44 +137,83 @@ static bool show(Held *h) {
     return h->shown;
 }
 
-static Held *button(uint8_t number) {
-    return number == SDL_BUTTON_LEFT ? &plat.buttons[0] : number == SDL_BUTTON_RIGHT ? &plat.buttons[1] : NULL;
-}
-static Held *key(SDL_Scancode code) {                         // where the key is, so 1 is 1 on a French keyboard too
-    switch (code) {
-    case SDL_SCANCODE_1: return &plat.keys[0];                // KEY_CONNECT
-    case SDL_SCANCODE_2: return &plat.keys[1];                // KEY_REFUSE
-    case SDL_SCANCODE_SPACE: return &plat.keys[2];            // KEY_LENS
-    case SDL_SCANCODE_E: return &plat.keys[3];                // KEY_USE
-    case SDL_SCANCODE_ESCAPE: return &plat.keys[4];           // KEY_MENU
-    case SDL_SCANCODE_3: case SDL_SCANCODE_4: case SDL_SCANCODE_5: case SDL_SCANCODE_6: case SDL_SCANCODE_7: case SDL_SCANCODE_8: case SDL_SCANCODE_9:
-        return &plat.digits[code - SDL_SCANCODE_3];
-    case SDL_SCANCODE_A: return &plat.ways[0];
-    case SDL_SCANCODE_LEFT: return &plat.ways[1];
-    case SDL_SCANCODE_D: return &plat.ways[2];
-    case SDL_SCANCODE_RIGHT: return &plat.ways[3];
-    case SDL_SCANCODE_W: return &plat.ways[4];
-    case SDL_SCANCODE_UP: return &plat.ways[5];
-    case SDL_SCANCODE_S: return &plat.ways[6];
-    case SDL_SCANCODE_DOWN: return &plat.ways[7];
-    default: return NULL;
-    }
-}
-static Held *pad_key(uint8_t number) {                        // where the button is: SOUTH is A, or the cross
-    switch (number) {
-    case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: return &plat.pad_keys[0];
-    case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: return &plat.pad_keys[1];
-    case SDL_GAMEPAD_BUTTON_SOUTH: return &plat.pad_keys[2];
-    case SDL_GAMEPAD_BUTTON_EAST: return &plat.pad_keys[3];
-    case SDL_GAMEPAD_BUTTON_START: return &plat.pad_keys[4];
-    case SDL_GAMEPAD_BUTTON_WEST: return &plat.pad_keys[5];   // KEY_ATTACK
-    case SDL_GAMEPAD_BUTTON_NORTH: return &plat.pad_keys[6];  // KEY_SPECIAL
-    default: return NULL;
-    }
-}
-_Static_assert(BUTTON_LEFT == 1 && BUTTON_RIGHT == 2 && KEY_CONNECT == 1 && KEY_REFUSE == 2 && KEY_LENS == 4 && KEY_USE == 8 && KEY_MENU == 16 &&
-               KEY_ATTACK == 32 && KEY_SPECIAL == 64, "bit i is entry i");
+// ---- what a key or a button does ----
+#define MOUSE(n) (uint16_t)(PRESS_MOUSE + SDL_BUTTON_##n)
+#define PAD(n) (uint16_t)(PRESS_PAD + SDL_GAMEPAD_BUTTON_##n)
+#define KEY(n) (uint16_t)SDL_SCANCODE_##n                     // where the key is, so 1 is 1 on a French keyboard too
+static const PlatBinding USUAL[CONTROL_COUNT] = {             // SOUTH is A, or the cross
+    [CONTROL_LEFT] = {{KEY(A), KEY(LEFT)}, 0}, [CONTROL_RIGHT] = {{KEY(D), KEY(RIGHT)}, 0}, [CONTROL_UP] = {{KEY(W), KEY(UP)}, 0}, [CONTROL_DOWN] = {{KEY(S), KEY(DOWN)}, 0},
+    [CONTROL_ATTACK] = {{MOUSE(LEFT), 0}, PAD(WEST)}, [CONTROL_SPECIAL] = {{MOUSE(RIGHT), 0}, PAD(NORTH)}, [CONTROL_DASH] = {{KEY(SPACE), 0}, PAD(SOUTH)},
+    [CONTROL_USE] = {{KEY(E), 0}, PAD(EAST)}, [CONTROL_FIRST] = {{KEY(1), 0}, PAD(LEFT_SHOULDER)}, [CONTROL_SECOND] = {{KEY(2), 0}, PAD(RIGHT_SHOULDER)},
+    [CONTROL_MENU] = {{KEY(ESCAPE), 0}, PAD(START)},
+};
+static const uint16_t BITS[CONTROL_COUNT] = {0, 0, 0, 0, KEY_ATTACK, KEY_SPECIAL, KEY_LENS, KEY_USE, KEY_CONNECT, KEY_REFUSE, KEY_MENU};
+_Static_assert((int)SDL_SCANCODE_COUNT <= (int)PRESS_MOUSE && (int)PRESS_PAD + (int)SDL_GAMEPAD_BUTTON_COUNT <= (int)PRESS_END, "every press has a number of its own");
 _Static_assert(SDL_SCANCODE_9 - SDL_SCANCODE_3 == 6 && KEY_THIRD << 6 <= UINT16_MAX, "seven digits in a row");
+
+static struct { bool changed; PlatBinding own[CONTROL_COUNT]; } bindings;               // of the program, not of a window
+PlatBinding plat_usual_binding(PlatControl c) { return USUAL[c]; }
+PlatBinding plat_binding(PlatControl c) { return bindings.changed ? bindings.own[c] : USUAL[c]; }
+void plat_bind(PlatControl c, PlatBinding b) {
+    if (!bindings.changed) memcpy(bindings.own, USUAL, sizeof USUAL);
+    bindings.changed = true;
+    for (int i = 0; i < 3; i++) change(&plat.controls[c][i], false);                     // whoever holds the old one lets go of it now
+    bindings.own[c] = b;
+}
+static uint16_t code_of(PlatControl c, int slot) {
+    const PlatBinding *b = bindings.changed ? &bindings.own[c] : &USUAL[c];
+    return slot < 2 ? b->keys[slot] : b->pad;
+}
+// The same key may do two things, when the player wants it so. True: it does something.
+static bool press(uint16_t code, bool down) {
+    bool known = false;
+    for (int c = 0; c < CONTROL_COUNT; c++)
+        for (int slot = 0; slot < 3; slot++)
+            if (code_of((PlatControl)c, slot) == code) change(&plat.controls[c][slot], down), known = true;
+    if (!known && code >= SDL_SCANCODE_3 && code <= SDL_SCANCODE_9) change(&plat.digits[code - SDL_SCANCODE_3], down), known = true;
+    return known;
+}
+
+bool plat_can_bind(uint16_t code) {
+    if (code >= PRESS_MOUSE) return code < PRESS_END;
+    return code >= SDL_SCANCODE_A && code < SDL_SCANCODE_LGUI && !(code >= SDL_SCANCODE_F1 && code <= SDL_SCANCODE_PAUSE) && !(code >= SDL_SCANCODE_F13 && code <= SDL_SCANCODE_F24)
+        && code != SDL_SCANCODE_LALT && code != SDL_SCANCODE_APPLICATION;                 // the system or the window has these
+}
+uint16_t plat_pressed(void) { return plat.pressed; }
+_Static_assert((int)PAD_START == (int)PRESS_PAD + (int)SDL_GAMEPAD_BUTTON_START && (int)PAD_NORTH == (int)PRESS_PAD + (int)SDL_GAMEPAD_BUTTON_NORTH && (int)PAD_UP == (int)PRESS_PAD + (int)SDL_GAMEPAD_BUTTON_DPAD_UP &&
+               (int)PAD_RIGHT == (int)PRESS_PAD + (int)SDL_GAMEPAD_BUTTON_DPAD_RIGHT, "the names in platform.h are SDL's");
+bool plat_pad_down(uint16_t code) {
+    bool down = false;
+    for (int i = 0; i < MAX_PADS && !plat.away && code >= PRESS_PAD && code < PRESS_END; i++)
+        down |= plat.pads[i].open && SDL_GetGamepadButton(plat.pads[i].open, (SDL_GamepadButton)(code - PRESS_PAD));
+    return down;
+}
+const char *plat_press_name(uint16_t code) {
+    static const char *const MICE[] = {"Left mouse", "Middle mouse", "Right mouse", "Mouse 4", "Mouse 5"};
+    static const char *const PADS[SDL_GAMEPAD_BUTTON_COUNT] = {
+        [SDL_GAMEPAD_BUTTON_BACK] = "Back", [SDL_GAMEPAD_BUTTON_GUIDE] = "Guide", [SDL_GAMEPAD_BUTTON_START] = "Start", [SDL_GAMEPAD_BUTTON_LEFT_STICK] = "Left stick, pressed",
+        [SDL_GAMEPAD_BUTTON_RIGHT_STICK] = "Right stick, pressed", [SDL_GAMEPAD_BUTTON_LEFT_SHOULDER] = "Left shoulder", [SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER] = "Right shoulder",
+        [SDL_GAMEPAD_BUTTON_DPAD_UP] = "Up", [SDL_GAMEPAD_BUTTON_DPAD_DOWN] = "Down", [SDL_GAMEPAD_BUTTON_DPAD_LEFT] = "Left", [SDL_GAMEPAD_BUTTON_DPAD_RIGHT] = "Right"};
+    if (code == 0 || code >= PRESS_END) return "";
+    if (code >= PRESS_PAD) {
+        const int button = code - PRESS_PAD;
+        if (button <= SDL_GAMEPAD_BUTTON_NORTH) {             // what is printed on them depends on who made it
+            static const char *const FACES[][2] = {{"A", "Cross"}, {"B", "Circle"}, {"X", "Square"}, {"Y", "Triangle"}};
+            const SDL_GamepadButtonLabel label = plat.pad >= 0 && plat.pads[plat.pad].open ? SDL_GetGamepadButtonLabel(plat.pads[plat.pad].open, (SDL_GamepadButton)button) : SDL_GAMEPAD_BUTTON_LABEL_UNKNOWN;
+            if (label >= SDL_GAMEPAD_BUTTON_LABEL_A && label <= SDL_GAMEPAD_BUTTON_LABEL_Y) return FACES[label - SDL_GAMEPAD_BUTTON_LABEL_A][0];
+            if (label >= SDL_GAMEPAD_BUTTON_LABEL_CROSS && label <= SDL_GAMEPAD_BUTTON_LABEL_TRIANGLE) return FACES[label - SDL_GAMEPAD_BUTTON_LABEL_CROSS][1];
+            return FACES[button][0];
+        }
+        return button < SDL_GAMEPAD_BUTTON_COUNT && PADS[button] ? PADS[button] : "Another button";
+    }
+    if (code >= PRESS_MOUSE) return code - PRESS_MOUSE >= 1 && code - PRESS_MOUSE <= 5 ? MICE[code - PRESS_MOUSE - 1] : "Another button";
+    if (code >= SDL_SCANCODE_RIGHT && code <= SDL_SCANCODE_UP) {
+        static const char *const ARROWS[] = {"Right arrow", "Left arrow", "Down arrow", "Up arrow"};
+        return ARROWS[code - SDL_SCANCODE_RIGHT];
+    }
+    const char *name = SDL_GetKeyName(SDL_GetKeyFromScancode((SDL_Scancode)code, SDL_KMOD_NONE, false));               // what is printed on this keyboard
+    return name && *name ? name : "Another key";
+}
 
 // A row of them as bits.
 static uint32_t show_all(Held *h, int n) {
@@ -182,6 +223,10 @@ static uint32_t show_all(Held *h, int n) {
 }
 static void let_go(Held *h, int n) {
     for (int i = 0; i < n; i++) change(&h[i], false);
+}
+static void let_go_of_all(int first) {                        // first: 0, or 2 for the gamepad alone
+    for (int c = 0; c < CONTROL_COUNT; c++) let_go(&plat.controls[c][first], 3 - first);
+    if (first == 0) let_go(plat.digits, 7);
 }
 
 // ---- gamepads ----
@@ -206,7 +251,7 @@ bool pad_stick(int x, int y, float rest, int8_t *out_x, int8_t *out_y) {
     return length > 0.5f;
 }
 
-static void sticks(InputFrame *f) {
+static void sticks(InputFrame *f, const bool way[4]) {        // way: left, right, up and down of the keys
     for (int i = 0; i < MAX_PADS && !plat.away; i++) {
         if (!plat.pads[i].open) continue;
         int8_t v[4];
@@ -216,12 +261,16 @@ static void sticks(InputFrame *f) {
         if (left || right) use_pad(i);                            // a worn stick walks a little, but it does not take the aim from the mouse
         f->move_x = v[0], f->move_y = v[1], f->aim_x = v[2], f->aim_y = v[3];
     }
-    const uint32_t ways = show_all(plat.ways, 8);
-    const int x = ((ways & 12) != 0) - ((ways & 3) != 0), y = ((ways & 192) != 0) - ((ways & 48) != 0);
+    const int x = way[1] - way[0], y = way[3] - way[2];
     if (!x && !y) return;
     const int far = x && y ? 90 : 127;                        // 90 = 127 / sqrt 2: slantwise is not faster
     f->move_x = (int8_t)(x * far);
     f->move_y = (int8_t)(y * far);
+}
+
+static bool of_splash(const SDL_Event *e) { return e->window.windowID && e->window.windowID != SDL_GetWindowID(plat.window); }
+static void went(uint16_t code, bool down) {
+    if (down && !plat.pressed) plat.pressed = code;
 }
 
 static PlatInput poll_window(void) {
@@ -229,29 +278,27 @@ static PlatInput poll_window(void) {
     bool pressed = false;
     float press_x = 0, press_y = 0;
     SDL_Event e;
+    plat.pressed = 0;
     // Looking for gamepads takes 0.1 s, so the first picture comes before it. Without this there are no pads, and that is all.
     if (plat.polls < 2 && ++plat.polls == 2) SDL_InitSubSystem(SDL_INIT_GAMEPAD);
     events_clear();
     while (SDL_PollEvent(&e)) {
         events_add(&e, plat.density);
         switch (e.type) {
-        case SDL_EVENT_QUIT:
-        case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
-            in.quit = true;
-            break;
+        case SDL_EVENT_QUIT: in.quit = true; break;
+        case SDL_EVENT_WINDOW_CLOSE_REQUESTED: in.quit |= !of_splash(&e); break;
         case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
         case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:
             in.resized |= measure();
             break;
         case SDL_EVENT_WINDOW_FOCUS_LOST:                     // nobody tells this window when they are let go now
-            let_go(plat.buttons, 2);
-            let_go(plat.keys, 5);
-            let_go(plat.digits, 7);
-            let_go(plat.ways, 8);
-            let_go(plat.pad_keys, 7);
+            if (of_splash(&e)) break;
+            let_go_of_all(0);
             plat.away = true;
             break;
-        case SDL_EVENT_WINDOW_FOCUS_GAINED: plat.away = false; break;
+        case SDL_EVENT_WINDOW_FOCUS_GAINED:
+            if (!of_splash(&e)) plat.away = false;
+            break;
         case SDL_EVENT_GAMEPAD_ADDED: {
             const int i = find_pad(0);
             if (i < 0 || find_pad(e.gdevice.which) >= 0) break;
@@ -264,15 +311,14 @@ static PlatInput poll_window(void) {
             if (i < 0) break;
             SDL_CloseGamepad(plat.pads[i].open);
             plat.pads[i] = (Pad){0};
-            let_go(plat.pad_keys, 7);                         // it may have been unplugged with a button down
+            let_go_of_all(2);                                 // it may have been unplugged with a button down
             if (plat.pad == i) plat.pad = -1;
             break;
         }
         case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
         case SDL_EVENT_GAMEPAD_BUTTON_UP:
-            if (!pad_key(e.gbutton.button)) break;
-            if (e.gbutton.down) use_pad(find_pad(e.gbutton.which));
-            change(pad_key(e.gbutton.button), e.gbutton.down);
+            went((uint16_t)(PRESS_PAD + e.gbutton.button), e.gbutton.down);
+            if (press((uint16_t)(PRESS_PAD + e.gbutton.button), e.gbutton.down) && e.gbutton.down) use_pad(find_pad(e.gbutton.which));
             break;
         case SDL_EVENT_MOUSE_MOTION:
             plat.x = e.motion.x * plat.density;
@@ -284,13 +330,13 @@ static PlatInput poll_window(void) {
             plat.x = e.button.x * plat.density;
             plat.y = e.button.y * plat.density;
             plat.pad = -1;
-            if (!button(e.button.button)) break;
+            went((uint16_t)(PRESS_MOUSE + e.button.button), e.button.down);
+            if (!press((uint16_t)(PRESS_MOUSE + e.button.button), e.button.down)) break;
             if (e.button.down && !pressed) {                  // a click counts where it happened, not where the mouse went next
                 pressed = true;
                 press_x = plat.x;
                 press_y = plat.y;
             }
-            change(button(e.button.button), e.button.down);
             break;
         case SDL_EVENT_MOUSE_WHEEL:
             plat.wheel += e.wheel.integer_y;                  // whole steps; SDL adds up the fractions of a trackpad
@@ -301,18 +347,27 @@ static PlatInput poll_window(void) {
                 in.save |= e.key.scancode == SDL_SCANCODE_F5;
                 in.load |= e.key.scancode == SDL_SCANCODE_F9;
             }
-            if (key(e.key.scancode)) {
-                if (e.key.down) plat.pad = -1;
-                change(key(e.key.scancode), e.key.down);
-            }
+            if (e.key.down && e.key.scancode == SDL_SCANCODE_RETURN && e.key.mod & SDL_KMOD_ALT) break;              // changes the window, and is no Enter
+            if (!e.key.repeat) went((uint16_t)e.key.scancode, e.key.down);
+            if (press((uint16_t)e.key.scancode, e.key.down) && e.key.down) plat.pad = -1;
             break;
         default: break;
         }
     }
-    sticks(&in.frame);
-    const uint32_t keys = show_all(plat.keys, 5) | show_all(plat.digits, 7) * KEY_THIRD, pad_keys = show_all(plat.pad_keys, 7);
-    in.frame.keys = (uint16_t)(keys | pad_keys | (plat.pad >= 0 ? KEY_PAD : 0));
-    in.frame.buttons = input_buttons(show_all(plat.buttons, 2), plat.wheel);
+    uint32_t keys = show_all(plat.digits, 7) * KEY_THIRD, buttons = 0;
+    bool way[4] = {false};
+    for (int c = 0; c < CONTROL_COUNT; c++)
+        for (int slot = 0; slot < 3; slot++) {
+            const uint16_t code = code_of((PlatControl)c, slot);
+            if (!show(&plat.controls[c][slot])) continue;
+            if (c < 4) way[c] = true;
+            else if (code == MOUSE(LEFT) && c == CONTROL_ATTACK) buttons |= BUTTON_LEFT;                              // a hand on the desk, and a blow in a room
+            else if (code == MOUSE(RIGHT) && c == CONTROL_SPECIAL) buttons |= BUTTON_RIGHT;
+            else keys |= BITS[c];
+        }
+    sticks(&in.frame, way);
+    in.frame.keys = (uint16_t)(keys | (plat.pad >= 0 ? KEY_PAD : 0));
+    in.frame.buttons = input_buttons(buttons, plat.wheel);
     plat.wheel -= input_wheel(&in.frame);
     plat_to_canvas(plat.view, pressed ? press_x : plat.x, pressed ? press_y : plat.y, &in.frame.cursor_x, &in.frame.cursor_y);
     return in;

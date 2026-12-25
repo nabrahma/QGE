@@ -116,6 +116,12 @@ SimRules     session_rules(Session *s);
 const char  *session_error(const Session *s);                               // "" = none
 void         session_set_error(Session *s, const char *text);               // from outside: why there are no new scripts. The next good reload clears it
 void         session_notice(Session *s, const char *text);                  // a short line at the bottom until the next call, like "Saved"; NULL = none. Not copied
+// Somebody plays who cannot repair a script. A tick that fails is undone as always, but the next one is tried, for with other input it may
+// work; and the picture says nothing of it. session_error still does, until a tick works.
+void         session_for_player(Session *s);
+uint32_t     session_failures(const Session *s);                            // so many ticks failed one after the other, 0 = the last one worked. UINT32_MAX: on_start failed, so there is no game
+bool         session_own_pause(const Session *s);                           // main.lua says own_pause = true
+void         session_set_shake(Session *s, float part);                     // how much of qge.shake is drawn, 0 to 1. The rules never see it
 bool         session_paused(const Session *s);                              // a tick or on_start failed; it runs again after a good reload
 const DeskState *session_desk(const Session *s);
 uint32_t     session_take_sounds(Session *s, uint32_t *names, uint32_t cap);   // since the last call

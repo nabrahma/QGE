@@ -112,6 +112,9 @@ target_compile_definitions(room_shots PRIVATE "QGE_BUILD=\"${CMAKE_BINARY_DIR}\"
 add_executable(editor_shots tests/editor_shots.c)   # the same for the editor: editor_shots <folder>
 target_link_libraries(editor_shots PRIVATE qge_engine)
 
+add_executable(ship_shots tests/ship_shots.c)   # the pause screen of a finished game: ship_shots <game> <folder>
+target_link_libraries(ship_shots PRIVATE qge_engine)
+
 # What the editor finds next to the program: the help, and what new projects start from. The template "desk" is the game itself.
 file(GLOB_RECURSE editor_files CONFIGURE_DEPENDS api/*.lua templates/* game/*.lua)
 add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/editor_files.stamp DEPENDS ${editor_files} VERBATIM

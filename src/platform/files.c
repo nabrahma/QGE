@@ -500,10 +500,12 @@ static bool portable_folder(char out[PATH_CAP]) {
     if ((size_t)snprintf(path, sizeof path, "%sqge_portable", plat_exe_folder()) >= sizeof path || !file_info(path, &info)) return false;
     return (size_t)snprintf(out, PATH_CAP, "%sqge_data/", plat_exe_folder()) < PATH_CAP && SDL_CreateDirectory(out);
 }
+static const char *save_maker = "Quietide Games", *save_title = "QGE";
+void plat_name_save_folder(const char *maker, const char *title) { save_maker = maker, save_title = title; }
 const char *plat_save_folder(void) {
     static char folder[PATH_CAP];
     if (!plat_is_null() && portable_folder(folder)) return folder;
-    char *found = plat_is_null() ? NULL : SDL_GetPrefPath("Quietide Games", "QGE");
+    char *found = plat_is_null() ? NULL : SDL_GetPrefPath(save_maker, save_title);
     bool ok = copy_folder(folder, found);
     SDL_free(found);
     return ok ? folder : plat_exe_folder();

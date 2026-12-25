@@ -40,6 +40,7 @@ typedef struct {
     Kinds             kinds;
     size_t            commit_bytes;                    // of the state with its new fields, in `work`
     bool              merged;
+    bool              own_pause;
 } Load;
 
 struct Script {
@@ -48,6 +49,7 @@ struct Script {
     Heap        heap;
     Pcg32       random;
     uint64_t    first_random;        // where script_seed put it, for a rollback before the first commit
+    bool        own_pause;                        // of the game: Escape and Start are its own
     int         game, results, fields, state;   // registry references: what main.lua returned, what every file returned,
                                                 // the names in new_state(), the live state
     long        steps;

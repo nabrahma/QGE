@@ -34,13 +34,16 @@ static struct {
     Loop     music[MUSIC_VOICES];                // the one that plays and the one that is ending
     Piece    next;                               // waits until one of the two is free; no samples = nothing waits
     int32_t  softer;                             // what the limiter leaves of everything, in WHOLE
+    int32_t  level[2];                           // of sounds and of music, on their way to `levels`, in FULL
 } audio;
+static _Atomic int32_t levels[2] = {FULL, FULL};           // as the player wants it: of the program, so it is there before anything plays
 
 static void start(void) {
     assert(!audio.on);
     memset(&audio, 0, sizeof audio);
     pcg32_seed(&audio.chance, 1, 1);
     audio.softer = WHOLE;
+    for (int i = 0; i < 2; i++) audio.level[i] = atomic_load_explicit(&levels[i], memory_order_relaxed);
     audio.on = true;
 }
 
@@ -94,6 +97,11 @@ static uint32_t send(const Command *command) {
 static float   between(float v, float low, float high) { return !(v > low) ? low : v > high ? high : v; }
 static int32_t volume_of(float v) { return (int32_t)(between(v, 0, 1) * FULL + 0.5f); }
 static float   by_chance(void) { return (float)pcg32_below(&audio.chance, 65537) / 65536.0f; }   // 0 to 1
+
+void audio_levels(float sounds, float music) {
+    atomic_store_explicit(&levels[0], volume_of(sounds), memory_order_relaxed);
+    atomic_store_explicit(&levels[1], volume_of(music), memory_order_relaxed);
+}
 
 void audio_play_with(const AudioPlay *play) {
     const Sound *sound = audio.on ? find(play->name) : NULL;
@@ -253,21 +261,35 @@ static void limit(int32_t *left, int32_t *right) {
     *right = (int32_t)((int64_t)*right * audio.softer / WHOLE);
 }
 
+// Adds one of the two kinds to all of it, as loud as the player wants it. A new level is reached in a tenth of a second at most.
+static void add_level(int32_t *sum, const int32_t *part, uint32_t frames, int kind) {
+    enum { STEP = FULL / (AUDIO_HZ / 10) + 1 };
+    const int32_t to = atomic_load_explicit(&levels[kind], memory_order_relaxed);
+    int32_t now = audio.level[kind];
+    for (uint32_t i = 0; i < frames; i++) {
+        now = now < to ? to - now > STEP ? now + STEP : to : now - to > STEP ? now - STEP : to;
+        for (int ear = 0; ear < 2; ear++) sum[2 * i + ear] += now == FULL ? part[2 * i + ear] : (int32_t)((int64_t)part[2 * i + ear] * now / FULL);
+    }
+    audio.level[kind] = now;
+}
+
 void audio_mix(float *stereo, uint32_t frames) {
     take_commands();
     while (frames > 0) {
-        int32_t sum[2 * MIX_BLOCK] = {0};        // 18 voices of 16 bits need 21
+        int32_t sum[2 * MIX_BLOCK] = {0}, sounds[2 * MIX_BLOCK] = {0}, music[2 * MIX_BLOCK] = {0};        // 18 voices of 16 bits need 21
         uint32_t block = frames < MIX_BLOCK ? frames : MIX_BLOCK;
         for (uint32_t v = 0; v < audio.voice_count;) {
-            if (mix_voice(&audio.voices[v], sum, block)) v++;
+            if (mix_voice(&audio.voices[v], sounds, block)) v++;
             else audio.voices[v] = audio.voices[--audio.voice_count];
         }
         for (int i = 0; i < MUSIC_VOICES; i++)
-            if (audio.music[i].on && !mix_music(&audio.music[i], sum, block)) audio.music[i] = (Loop){0};
+            if (audio.music[i].on && !mix_music(&audio.music[i], music, block)) audio.music[i] = (Loop){0};
         if (audio.next.sound.samples && !(audio.music[0].on && audio.music[1].on)) {
             Piece next = audio.next;
             start_music(&next);
         }
+        add_level(sum, sounds, block, 0);
+        add_level(sum, music, block, 1);
         for (uint32_t i = 0; i < 2 * block; i += 2) {
             limit(&sum[i], &sum[i + 1]);
             stereo[i] = (float)sum[i] / 32768.0f;                    // exact

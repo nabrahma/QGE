@@ -400,6 +400,94 @@ TEST(platform_letters_and_arrows_move) {
     plat_shutdown();
 }
 
+TEST(platform_keys_can_be_given_away) {
+    const PlatBinding dash = {{SDL_SCANCODE_K, SDL_SCANCODE_7}, PAD_NORTH}, hit = {{PRESS_MOUSE + SDL_BUTTON_X1, 0}, PAD_WEST}, special = {{PRESS_MOUSE + SDL_BUTTON_LEFT, 0}, PAD_NORTH};
+    CHECK(start_sdl(1920, 1080));
+    plat_poll();
+    CHECK_EQ(plat_pressed(), 0);
+    push_key(SDL_SCANCODE_SPACE, true, false);
+    CHECK_EQ(plat_poll().frame.keys, KEY_LENS);
+    CHECK_EQ(plat_pressed(), SDL_SCANCODE_SPACE);
+    plat_bind(CONTROL_DASH, dash);                              // whoever holds the old key lets go of it
+    CHECK_EQ(plat_poll().frame.keys, 0);
+    push_key(SDL_SCANCODE_SPACE, false, false);
+    push_key(SDL_SCANCODE_SPACE, true, false);                  // means nothing now, but it can be asked for
+    push_key(SDL_SCANCODE_8, true, false);
+    CHECK_EQ(plat_poll().frame.keys, key_of_digit(8));
+    CHECK_EQ(plat_pressed(), SDL_SCANCODE_SPACE);
+    push_key(SDL_SCANCODE_8, false, false);
+    push_key(SDL_SCANCODE_K, true, false);
+    push_key(SDL_SCANCODE_7, true, false);                      // both do it, and it is no seven any more
+    CHECK_EQ(plat_poll().frame.keys, KEY_LENS);
+    push_key(SDL_SCANCODE_K, false, false);
+    CHECK_EQ(plat_poll().frame.keys, KEY_LENS);
+    push_key(SDL_SCANCODE_7, false, false);
+    CHECK_EQ(plat_poll().frame.keys, 0);
+    plat_bind(CONTROL_ATTACK, hit);
+    plat_bind(CONTROL_SPECIAL, special);
+    push_button(SDL_BUTTON_X1, true, 0, 0);
+    PlatInput in = plat_poll();
+    CHECK(in.frame.keys == KEY_ATTACK && in.frame.buttons == 0);
+    push_button(SDL_BUTTON_X1, false, 0, 0);
+    push_button(SDL_BUTTON_LEFT, true, 0, 0);
+    in = plat_poll();
+    CHECK(in.frame.keys == KEY_SPECIAL && in.frame.buttons == 0);
+    push_button(SDL_BUTTON_LEFT, false, 0, 0);
+    plat_bind(CONTROL_USE, dash);                               // one key for two things
+    push_key(SDL_SCANCODE_K, true, false);
+    CHECK_EQ(plat_poll().frame.keys, KEY_LENS | KEY_USE);
+    push_key(SDL_SCANCODE_K, false, false);
+    for (int c = 0; c < CONTROL_COUNT; c++) plat_bind((PlatControl)c, plat_usual_binding((PlatControl)c));
+
+    plat_bind(CONTROL_DASH, (PlatBinding){{SDL_SCANCODE_RETURN, 0}, PAD_SOUTH});
+    push((SDL_Event){.key = {.type = SDL_EVENT_KEY_DOWN, .scancode = SDL_SCANCODE_RETURN, .key = SDLK_RETURN, .mod = SDL_KMOD_LALT, .down = true}});       // full screen, and no dash
+    const PlatEvent *events;
+    CHECK(plat_poll().frame.keys == 0 && plat_pressed() == 0);
+    CHECK(plat_events(&events) == 1 && events[0].key == PKEY_ENTER && events[0].mods == MOD_ALT);
+    push_key(SDL_SCANCODE_RETURN, false, false);
+    push_key(SDL_SCANCODE_RETURN, true, false);
+    CHECK_EQ(plat_poll().frame.keys, KEY_LENS);
+    push_key(SDL_SCANCODE_RETURN, false, false);
+    plat_poll();
+    plat_bind(CONTROL_DASH, plat_usual_binding(CONTROL_DASH));
+
+    CHECK(plat_can_bind(SDL_SCANCODE_A) && plat_can_bind(SDL_SCANCODE_LSHIFT) && plat_can_bind(PRESS_MOUSE + 5) && plat_can_bind(PAD_UP));
+    CHECK(!plat_can_bind(0) && !plat_can_bind(SDL_SCANCODE_F11) && !plat_can_bind(SDL_SCANCODE_LALT) && !plat_can_bind(SDL_SCANCODE_LGUI) && !plat_can_bind(PRESS_END) && !plat_can_bind(UINT16_MAX));
+    CHECK(strcmp(plat_press_name(SDL_SCANCODE_SPACE), "Space") == 0 && strcmp(plat_press_name(PRESS_MOUSE + SDL_BUTTON_RIGHT), "Right mouse") == 0 && strcmp(plat_press_name(SDL_SCANCODE_UP), "Up arrow") == 0);
+    for (uint32_t code = 1; code < PRESS_END; code++) CHECK(plat_press_name((uint16_t)code)[0]);
+    CHECK(!plat_press_name(0)[0] && !plat_press_name(UINT16_MAX)[0]);
+    plat_shutdown();
+}
+
+TEST(platform_splash_and_full_screen) {
+    int w = 0, h = 0;
+    static uint8_t rgba[4000 * 600];
+    CHECK(start_sdl(800, 600));
+    plat_poll();
+    CHECK(plat_splash_open(400, 150, &w, &h) && w >= 400 && h >= 150 && (size_t)w * (size_t)h * 4 <= sizeof rgba);
+    CHECK(!plat_splash_open(400, 150, &w, &h));                 // one is enough
+    plat_splash_show(rgba);
+    push((SDL_Event){.window = {.type = SDL_EVENT_WINDOW_CLOSE_REQUESTED, .windowID = 9999}});       // that is not the game
+    push((SDL_Event){.window = {.type = SDL_EVENT_WINDOW_FOCUS_LOST, .windowID = 9999}});
+    CHECK(!plat_poll().quit && plat_has_focus());
+    plat_splash_close();
+    plat_splash_close();
+    plat_set_icon(rgba, 16);
+    plat_place_window(0, 0, false);
+    CHECK(!plat_is_fullscreen());
+    plat_fullscreen(true);
+    plat_poll();
+    CHECK(plat_is_fullscreen());
+    plat_fullscreen(false);
+    plat_poll();
+    CHECK(!plat_is_fullscreen());
+    plat_to_front();
+    CHECK(plat_splash_open(400, 150, &w, &h));                  // and it goes with everything else
+    plat_shutdown();
+    CHECK(plat_init(PLAT_NULL, "test", 1, 1, true) && !plat_splash_open(400, 150, &w, &h));
+    plat_shutdown();
+}
+
 TEST(platform_stick_has_a_middle_and_an_end) {
     static const struct { int x, y, out_x, out_y; } WANT[] = {
         {0, 0, 0, 0}, {7800, 0, 0, 0}, {-5000, 5000, 0, 0},                               // at rest
@@ -813,6 +901,16 @@ TEST(platform_save_folder_is_created) {
     else SDL_UnsetEnvironmentVariable(SDL_GetEnvironment(), "XDG_DATA_HOME");
     SDL_free(old);
     plat_shutdown();
+
+    SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "XDG_DATA_HOME", test_folder(), true);
+    CHECK(start_sdl(100, 100));                                 // a game has a folder of its own
+    plat_name_save_folder("", "Ember Hall");
+    snprintf(want, sizeof want, "%sEmber Hall/", test_folder());
+    CHECK(strcmp(plat_save_folder(), want) == 0);
+    plat_name_save_folder("Quietide Games", "QGE");
+    CHECK(SDL_RemovePath(in_folder("Ember Hall")) && SDL_RemovePath(test_folder()));
+    SDL_UnsetEnvironmentVariable(SDL_GetEnvironment(), "XDG_DATA_HOME");
+    plat_shutdown();
 }
 #endif
 
@@ -883,6 +981,34 @@ TEST(platform_mix_adds_and_limits) {
     audio_mix(out, 1);
     CHECK(out[0] == 0);
     audio_shutdown();
+}
+
+// As loud as the player wants it, sounds and music each for itself, and on the way there nothing jumps.
+TEST(platform_mix_has_two_levels) {
+    enum { FRAMES = 12000 };
+    static int16_t one[FRAMES], other[FRAMES];
+    static float out[2 * FRAMES];
+    for (int i = 0; i < FRAMES; i++) one[i] = 8000, other[i] = 4000;
+    audio_levels(0.5f, 0);
+    CHECK(audio_init(false) && audio_add_sound(1, one, FRAMES) && audio_add_sound(2, other, FRAMES));
+    audio_play(1);
+    audio_music(2, 1, 0);
+    audio_mix(out, 100);
+    CHECK(out[2] * 32768 == 4000 && out[199] * 32768 == 4000);  // from the first sample on
+    audio_levels(2, 1);
+    audio_mix(out, 6000);
+    int32_t steepest = 0;
+    for (int i = 1; i < 6000; i++) {
+        const int32_t step = (int32_t)(out[2 * i] * 32768) - (int32_t)(out[2 * i - 2] * 32768);
+        if (step > steepest) steepest = step;
+        CHECK(step >= 0);
+    }
+    CHECK(steepest <= 4 && out[2 * 5999] * 32768 == 12000);
+    audio_levels(0, 0);
+    audio_mix(out, 5000);
+    CHECK(out[9998] == 0);
+    audio_shutdown();
+    audio_levels(1, 1);
 }
 
 static void put_u32(uint8_t *p, uint32_t v) { memcpy(p, &v, 4); }

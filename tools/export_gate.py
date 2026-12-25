@@ -6,6 +6,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import time
 import zlib
 from pathlib import Path
 
@@ -297,10 +298,50 @@ def check(program, cook, root, folder):
         expect(sorted(path.name for path in alone.iterdir()) == sorted([copy.name, "game", "assets"]), f"{name}: it left something behind")
         print(f"  {name}: {len(data) / 1e6:.1f} MB, {len(names)} files. Alone, after {TICKS} ticks, it is at {hashes[1][1]}, as in the project; {pictures[1][0].split(", ")[1]}")
 
+        if not WINDOWS:
+            in_a_window(copy, folder / f"home {number}", TITLE)
+    if not WINDOWS:
+        print("  each opens its window, is there once however often one starts it, keeps the game when it is told to end, and comes back to it")
     refusals(program, folder, project)
     damage(program, cook, folder, copy)
     if not WINDOWS:
         dress_on_other_systems(program, cook, root, folder, project)
+
+
+def in_a_window(copy, home, title):
+    """With a window that nobody sees, which needs a graphics card or lavapipe, and no speakers: what a double click does."""
+    home.mkdir()
+    env = dict(os.environ, XDG_DATA_HOME=str(home), SDL_VIDEO_DRIVER="offscreen")
+    saves = home / MAKER / FILE_NAME
+
+    def start(**more):
+        return subprocess.Popen([copy], cwd=copy.parent, env=dict(env, **more), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
+    def until(what, ok):
+        end = time.monotonic() + 60
+        while not ok():
+            expect(time.monotonic() < end and first.poll() is None, f"{copy.name}: {what}: {first.poll()}\n{first.stderr.read().decode() if first.poll() is not None else ''}")
+            time.sleep(0.05)
+    for turn in range(2):
+        first = start()
+        try:
+            until("it writes no log", lambda: (saves / "log.txt").exists() and title in (saves / "log.txt").read_text(encoding="utf-8"))
+            time.sleep(0.5)
+            second = start()
+            expect(second.wait(20) == 0 and first.poll() is None, f"{copy.name}: a second start does not make way for the first")
+            until("the first one does not hear of the second", lambda: not (saves / "front").exists())
+            first.terminate()
+            expect(first.wait(20) == 0, f"{copy.name}: it does not end well: {first.returncode}\n{first.stderr.read().decode()}")
+        finally:
+            first.kill()
+            first.communicate()
+        left = sorted(path.name for path in saves.iterdir())
+        expect(left == ["log.txt", "running", "save.qgs"], f"{copy.name}: in its folder there is {left}")
+        log = (saves / "log.txt").read_text(encoding="utf-8")
+        expect(len(log.splitlines()) == 1, f"{copy.name}: the log says\n{log}")
+    broken = start(VK_DRIVER_FILES="/nowhere.json", VK_ICD_FILENAMES="/nowhere.json")
+    said = broken.communicate(timeout=60)[1].decode()
+    expect(broken.returncode == 1 and "cannot start on this computer" in said, f"{copy.name}: without a graphics card it says {said}")
 
 
 def refusals(program, folder, project):

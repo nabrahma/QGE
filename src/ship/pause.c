@@ -1,0 +1,295 @@
+// The pause screen: large, calm, and to be used with the mouse, the keys or a gamepad alone. Laid out for 1920 x 1080 units, of which
+// a larger window shows more around it. One line is chosen at any time; the mouse chooses by moving over it.
+#include "ship/inner.h"
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+
+enum { WIDE = 1100, ROW = 66, LETTERS = 34, TITLE = 76 };
+static const uint32_t SHADE = UI_RGBA(8, 9, 12, 232), PALE = UI_RGBA(236, 233, 226, 255), DIM = UI_RGBA(160, 162, 168, 255), BRASS = UI_RGBA(217, 164, 65, 255),
+                      GROOVE = UI_RGBA(255, 255, 255, 36), CHOSEN = UI_RGBA(255, 255, 255, 20);
+static const uint64_t FIRST_NS = 380000000, NEXT_NS = 70000000;            // a direction that is held: until it counts again, and from then on
+static const char *const ACTIONS[CONTROL_COUNT] = {"Left", "Right", "Up", "Down", "Attack", "Special", "Dash", "Use", "First", "Second", "Pause"};
+
+// What was wanted in this frame, whichever way.
+typedef struct { int down, side; bool accept, back, start, moved; } Nav;
+typedef struct { Pause *p; Nav nav; Rect area; int line; float y; bool open; } Lines;    // open: nothing waits for a key
+
+void pause_open(Pause *p, Page page) {
+    if (p->page == PAGE_PAUSE) p->came_from = p->chosen;    // the line that leads there
+    p->page = page;
+    p->chosen = page == PAGE_AGAIN ? 1 : 0;                // whoever hurries does not lose a game
+    p->side = p->waits = 0;
+}
+static void go_back(Pause *p) {
+    const int line = p->came_from;
+    pause_open(p, PAGE_PAUSE);
+    p->chosen = line;
+}
+
+static Nav read_nav(Pause *p, const PauseInput *in) {
+    Nav n = {0};
+    for (uint32_t i = 0; i < in->event_count; i++) {
+        const PlatEvent *e = &in->events[i];
+        if (e->kind != EVENT_KEY || e->mods & (MOD_ALT | MOD_CTRL)) continue;
+        switch (e->key) {
+        case PKEY_UP: case 'w': n.down--; break;
+        case PKEY_DOWN: case 's': n.down++; break;
+        case PKEY_LEFT: case 'a': n.side--; break;
+        case PKEY_RIGHT: case 'd': n.side++; break;
+        case PKEY_TAB: n.down += e->mods & MOD_SHIFT ? -1 : 1; break;
+        case PKEY_ENTER: case PKEY_SPACE: n.accept |= !e->repeat; break;
+        case PKEY_ESCAPE: n.back |= !e->repeat; break;
+        default: break;
+        }
+    }
+    n.accept |= in->pressed == PAD_SOUTH;
+    n.back |= in->pressed == PAD_EAST;
+    n.start = in->pressed == PAD_START;
+    if (in->steer_x != p->steered_x || in->steer_y != p->steered_y) {
+        n.side += in->steer_x, n.down += in->steer_y;
+        p->steered_x = in->steer_x, p->steered_y = in->steer_y;
+        p->steer_ns = in->now_ns + FIRST_NS;
+    } else if ((in->steer_x || in->steer_y) && in->now_ns >= p->steer_ns) {
+        n.side += in->steer_x, n.down += in->steer_y;
+        p->steer_ns = in->now_ns + NEXT_NS;
+    }
+    n.moved = in->mouse_x != p->mouse_x || in->mouse_y != p->mouse_y;
+    p->mouse_x = in->mouse_x, p->mouse_y = in->mouse_y;
+    return n;
+}
+
+// ---- lines ----
+typedef struct { Rect r; bool chosen, done; UiMouse mouse; } Line;         // done: it was clicked, or accepted
+static Line next_line(Lines *l, const char *label) {
+    Pause *p = l->p;
+    Line out = {.r = {l->area.x, l->y, l->area.w, ROW}};
+    const int line = l->line++;
+    out.mouse = ui_mouse(ui_id(label), out.r);
+    if (l->open && out.mouse.over && (l->nav.moved || out.mouse.pressed)) p->chosen = line;
+    out.chosen = p->chosen == line;
+    out.done = l->open && (out.mouse.clicked || (out.chosen && l->nav.accept));
+    ui_note(label, out.r);
+    if (out.chosen) {
+        ui_fill((Rect){out.r.x, out.r.y + 3, out.r.w, ROW - 6}, CHOSEN, 6);
+        ui_fill((Rect){out.r.x, out.r.y + 12, 5, ROW - 24}, BRASS, 2);
+    }
+    if (out.mouse.over && l->open) ui_set_cursor(UI_CURSOR_HAND);
+    ui_text_font((Rect){out.r.x + 32, out.r.y, 470, ROW}, FONT_TEXT, LETTERS, label, out.chosen ? PALE : DIM, UI_LEFT);
+    l->y += ROW;
+    return out;
+}
+static bool button(Lines *l, const char *label) { return next_line(l, label).done; }
+
+static bool slider(Lines *l, const char *label, float *value) {            // true: it has another value now
+    enum { STEPS = 20 };
+    const Line line = next_line(l, label);
+    const Rect bar = {line.r.x + 520, line.r.y + ROW / 2 - 4, 400, 8};
+    float now = *value;
+    if (l->open && line.chosen) now += (float)l->nav.side / STEPS;
+    if (l->open && line.mouse.held && ui_mouse_x() >= bar.x - 40) now = (ui_mouse_x() - bar.x) / bar.w;
+    now = floorf(fminf(fmaxf(now, 0), 1) * STEPS + 0.5f) / STEPS;
+    const bool changed = now != *value;
+    *value = now;
+    char text[16];
+    snprintf(text, sizeof text, "%d", (int)(now * 100 + 0.5f));
+    ui_fill(bar, GROOVE, 4);
+    if (now > 0) ui_fill((Rect){bar.x, bar.y, bar.w * now, bar.h}, line.chosen ? BRASS : DIM, 4);
+    ui_fill(ui_middle((Rect){bar.x + bar.w * now, bar.y + 4, 0, 0}, 24, 24), line.chosen ? PALE : DIM, 12);
+    ui_text_font((Rect){bar.x + bar.w + 40, line.r.y, 100, ROW}, FONT_TEXT, LETTERS, text, line.chosen ? PALE : DIM, UI_RIGHT);
+    return changed;
+}
+
+static bool choice(Lines *l, const char *label, const char *value) {       // true: the other one
+    const Line line = next_line(l, label);
+    ui_text_font((Rect){line.r.x + 520, line.r.y, 540, ROW}, FONT_TEXT, LETTERS, value, line.chosen ? PALE : DIM, UI_LEFT);
+    return line.done || (l->open && line.chosen && l->nav.side != 0);
+}
+
+static void words(Rect r, float size, const char *text, uint32_t color) {  // in the middle, over several lines
+    text_draw(ui_list(), text_layout_aligned(FONT_TEXT, text, size, r.w, TEXT_MIDDLE), r.x, r.y, color, ui_xform(), ui_clip_index(), TEXT_AUTO);
+}
+
+// ---- the page of the keys ----
+static uint16_t *place_of(Settings *s, PlatControl c, bool pad) { return pad ? &s->keys[c].pad : &s->keys[c].keys[0]; }
+
+static bool has_key(const Settings *s, PlatControl c, uint16_t code) { return s->keys[c].keys[0] == code || s->keys[c].keys[1] == code || s->keys[c].pad == code; }
+
+static void take_key(Pause *p, PlatControl c, uint16_t code) {
+    Settings *s = p->settings;
+    uint16_t *place = place_of(s, c, code >= PRESS_PAD);
+    if (has_key(s, c, code)) {                             // it is one of its own: the two change places
+        if (code < PRESS_PAD && s->keys[c].keys[1] == code) s->keys[c].keys[1] = *place, *place = code, p->changed = true;
+        return;
+    }
+    for (int other = 0; other < CONTROL_COUNT; other++)
+        if (p->used[other] && has_key(s, (PlatControl)other, code)) {
+            p->both = code, p->one = c, p->other = (PlatControl)other;
+            const int line = p->chosen, side = p->side;
+            pause_open(p, PAGE_BOTH);
+            p->key_line = line, p->side = side;
+            return;
+        }
+    *place = code;
+    p->changed = true;
+}
+
+static void key_name(uint16_t code, char *out, size_t cap) { snprintf(out, cap, "%s", plat_press_name(code)); }
+
+static void keys_page(Lines *l) {
+    Pause *p = l->p;
+    Settings *s = p->settings;
+    const float first = l->area.x + 430, second = l->area.x + 800;
+    if (l->open && l->nav.side) p->side = l->nav.side > 0;
+    ui_text_font((Rect){first, l->y - 54, 340, 50}, FONT_TEXT, 26, "Keys and mouse", DIM, UI_LEFT);
+    ui_text_font((Rect){second, l->y - 54, 300, 50}, FONT_TEXT, 26, "Gamepad", DIM, UI_LEFT);
+    for (int c = 0; c < CONTROL_MENU; c++) {
+        if (!p->used[c]) continue;
+        const bool walks = c <= CONTROL_DOWN;
+        const Line line = next_line(l, ACTIONS[c]);
+        if (line.mouse.over && l->open && (l->nav.moved || line.mouse.pressed)) p->side = !walks && ui_mouse_x() >= second - 20;
+        const int side = walks ? 0 : p->side;
+        for (int k = 0; k < 2; k++) {
+            const Rect cell = {(k ? second : first) - 16, line.r.y + 8, k ? 300 : 350, ROW - 16};
+            const bool here = line.chosen && side == k, asks = p->waits == c + 1 && p->waits_pad == (k == 1);
+            char text[96], more[48];
+            key_name(k ? s->keys[c].pad : s->keys[c].keys[0], text, sizeof text - 50);
+            if (!k && s->keys[c].keys[1]) {
+                key_name(s->keys[c].keys[1], more, sizeof more);
+                snprintf(text + strlen(text), sizeof text - strlen(text), " or %s", more);
+            }
+            if (k && walks) snprintf(text, sizeof text, "Left stick");
+            if (asks) snprintf(text, sizeof text, k ? "Press a button" : "Press a key");
+            if (here) ui_frame(cell, asks ? BRASS : GROOVE, 6, 2);
+            ui_text_font((Rect){cell.x + 16, line.r.y, cell.w - 24, ROW}, FONT_TEXT, LETTERS - 4, text, asks ? BRASS : here ? PALE : DIM, UI_LEFT);
+        }
+        if (line.done) p->waits = -(c + 1), p->waits_pad = side == 1;       // from the next frame on, or the key that chose this line would be the answer
+    }
+    if (button(l, "Reset all")) {
+        for (int c = 0; c < CONTROL_COUNT; c++) s->keys[c] = plat_usual_binding((PlatControl)c);
+        p->changed = true;
+    }
+    if (button(l, "Back") || (l->open && l->nav.back)) go_back(p);
+}
+
+static void both_page(Lines *l) {
+    Pause *p = l->p;
+    Settings *s = p->settings;
+    char text[256], name[48];
+    key_name(p->both, name, sizeof name);
+    snprintf(text, sizeof text, "%s is there for \"%s\" already", name, ACTIONS[p->other]);
+    words((Rect){l->area.x, l->y - 120, l->area.w, 0}, LETTERS, text, PALE);
+    const bool pad = p->both >= PRESS_PAD, swap = button(l, "Swap the two"), share = button(l, "Use it for both"), none = button(l, "Leave it as it was") || l->nav.back;
+    if (!swap && !share && !none) return;
+    if (swap || share) {
+        uint16_t *mine = place_of(s, p->one, pad);
+        if (swap) {
+            PlatBinding *other = &s->keys[p->other];
+            if (pad) other->pad = *mine;
+            else other->keys[other->keys[0] != p->both] = *mine;
+        }
+        *mine = p->both;
+        p->changed = true;
+    }
+    p->page = PAGE_KEYS;
+    p->chosen = p->key_line;
+}
+
+// A key is asked for. Escape and Start take the question back, so they can never be given away.
+static void wait_for_key(Pause *p, const PauseInput *in) {
+    if (p->waits < 0) { p->waits = -p->waits; return; }
+    if (!in->pressed) return;
+    const PlatControl c = (PlatControl)(p->waits - 1);
+    const PlatBinding menu = plat_usual_binding(CONTROL_MENU);
+    if (in->pressed == menu.keys[0] || in->pressed == menu.pad) { p->waits = 0; return; }
+    if (!plat_can_bind(in->pressed) || (in->pressed >= PRESS_PAD) != p->waits_pad) return;
+    if (in->pressed >= PAD_UP && in->pressed <= PAD_RIGHT && c <= CONTROL_DOWN) return;
+    p->waits = 0;
+    take_key(p, c, in->pressed);
+}
+
+// ---- a frame ----
+static float page_height(const Pause *p) {
+    int lines = 2;
+    if (p->page == PAGE_PAUSE) lines = p->room ? 8 : 6;
+    if (p->page == PAGE_KEYS) for (int c = 0; c < CONTROL_MENU; c++) lines += p->used[c];
+    if (p->page == PAGE_BOTH) lines = 3;
+    if (p->page == PAGE_BROKEN) lines = 3 + p->has_save;
+    return (float)lines * ROW;
+}
+
+Wish pause_frame(Pause *p, const PauseInput *in, DrawList *list) {
+    const float w = (float)(in->width > 0 ? in->width : 1), h = (float)(in->height > 0 ? in->height : 1);
+    const float scale = fminf(w / CANVAS_W, h / CANVAS_H), unit = 1 / scale;
+    const uint32_t count = in->event_count < PLAT_EVENTS ? in->event_count : PLAT_EVENTS;
+    for (uint32_t i = 0; i < count; i++) {
+        const PlatEvent *e = &in->events[i];
+        p->events[i] = (UiEvent){.kind = e->kind, .button = e->button, .clicks = e->clicks, .mods = e->mods, .key = e->key, .repeat = e->repeat, .x = e->x * unit, .y = e->y * unit, .text = e->text};
+    }
+    draw_list_clear(list);
+    ui_begin(list, &(UiInput){.events = p->events, .count = count, .x = in->mouse_x * unit, .y = in->mouse_y * unit, .w = w * unit, .h = h * unit, .scale = scale,
+                              .seconds = p->last_ns ? fminf((float)((double)(in->now_ns - p->last_ns) * 1e-9), 1) : 0});
+    p->last_ns = in->now_ns;
+    Wish wish = WISH_NOTHING;
+    const bool open = p->waits == 0;
+    Lines l = {.p = p, .open = open};
+    if (open) l.nav = read_nav(p, in);
+    else read_nav(p, in), wait_for_key(p, in);
+    if (l.nav.down && p->lines) p->chosen = ((p->chosen + l.nav.down) % p->lines + p->lines) % p->lines;
+
+    const Page page = p->page;
+    ui_fill((Rect){0, 0, w * unit, h * unit}, SHADE, 0);
+    const float high = page_height(p), above = page == PAGE_KEYS ? 190 : page == PAGE_BROKEN ? 330 : page == PAGE_BOTH ? 250 : 170;
+    const float top = fmaxf((h * unit - high - above - 60) / 2, 20);
+    l.area = (Rect){(w * unit - WIDE) / 2, top + above, WIDE, high};
+    l.y = l.area.y;
+    const Rect head = {l.area.x, top, WIDE, TITLE * 1.4f};
+    ui_text_font(head, FONT_TEXT, TITLE, page == PAGE_KEYS || page == PAGE_BOTH ? "Controls" : page == PAGE_BROKEN ? "Something went wrong" : p->title, PALE, UI_CENTRE);
+    ui_fill((Rect){w * unit / 2 - 60, top + TITLE * 1.4f + 14, 120, 3}, BRASS, 1);
+    ui_push_number((uint32_t)page);
+    switch (page) {
+    case PAGE_PAUSE:
+        if (button(&l, "Continue") || l.nav.back || l.nav.start) wish = WISH_GO_ON;
+        p->changed |= slider(&l, "Sound", &p->settings->sound);
+        p->changed |= slider(&l, "Music", &p->settings->music);
+        if (p->room) p->changed |= slider(&l, "Screen shake", &p->settings->shake);
+        if (choice(&l, "Display", p->settings->full ? "Full screen" : "Window")) wish = WISH_FULL;
+        if (p->room && button(&l, "Controls")) pause_open(p, PAGE_KEYS);
+        if (button(&l, "Start over")) pause_open(p, PAGE_AGAIN);
+        if (button(&l, "Quit")) wish = WISH_QUIT;
+        break;
+    case PAGE_KEYS:
+        keys_page(&l);
+        if (l.nav.start) wish = WISH_GO_ON;
+        break;
+    case PAGE_BOTH: both_page(&l); break;
+    case PAGE_AGAIN:
+        words((Rect){l.area.x, top + above - 50, WIDE, 0}, LETTERS - 4, "Where you are now will be lost.", DIM);
+        l.y += 30;
+        if (button(&l, "Start over from the beginning")) wish = WISH_NEW_GAME;
+        if (button(&l, "Keep playing this one") || l.nav.back) go_back(p);
+        if (l.nav.start) wish = WISH_GO_ON;
+        break;
+    case PAGE_BROKEN: {
+        char text[1400];
+        snprintf(text, sizeof text, "The game cannot go on from here, and that is not your fault.\nWhat happened is written down for the people who made it, in\n%s", p->folder);
+        words((Rect){l.area.x - 200, top + 150, WIDE + 400, 0}, LETTERS - 4, text, DIM);
+        if (p->has_save && button(&l, "Back to the last save")) wish = WISH_LAST_SAVE;
+        if (button(&l, "Start over")) wish = WISH_NEW_GAME;
+        if (button(&l, "Show me the folder")) wish = WISH_SHOW_FOLDER;
+        if (button(&l, "Quit")) wish = WISH_QUIT;
+        break;
+    }
+    }
+    ui_pop();
+    if (p->page == page) p->lines = l.line;
+    else p->lines = 0;
+    if (page == PAGE_PAUSE) {
+        const char *hint = in->gamepad ? "Start or B goes back to the game. It is saved when you quit" : "Escape goes back to the game. It is saved when you quit";
+        ui_text_font((Rect){l.area.x, h * unit - 70, WIDE, 40}, FONT_TEXT, 24, hint, DIM, UI_CENTRE);
+    }
+    if (page == PAGE_KEYS && !open) ui_text_font((Rect){l.area.x, h * unit - 70, WIDE, 40}, FONT_TEXT, 24, p->waits_pad ? "Start leaves it as it was" : "Escape leaves it as it was", DIM, UI_CENTRE);
+    ui_end();
+    draw_list_finish(list);
+    return wish;
+}

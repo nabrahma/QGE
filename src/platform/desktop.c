@@ -35,6 +35,7 @@ static struct {
     char         answer[PATH_BYTES];
     bool         answered;
     int          width, height;                       // of the window when it is not maximised
+    SDL_Window  *splash;
 } D;
 
 // ---- events ----
@@ -147,6 +148,51 @@ bool plat_window_place(int *width, int *height) {
     if (window && !maximised) SDL_GetWindowSize(window, &D.width, &D.height);
     *width = D.width, *height = D.height;
     return maximised;
+}
+
+void plat_set_icon(const uint8_t *rgba, int side) {
+    SDL_Surface *icon = plat_window() ? SDL_CreateSurfaceFrom(side, side, SDL_PIXELFORMAT_RGBA32, (void *)(uintptr_t)rgba, side * 4) : NULL;
+    if (icon) SDL_SetWindowIcon(plat_window(), icon);
+    SDL_DestroySurface(icon);
+}
+
+void plat_fullscreen(bool on) {
+    if (plat_window()) SDL_SetWindowFullscreen(plat_window(), on);              // the mode of the desktop: no other resolution, and Alt+Tab is quick
+}
+bool plat_is_fullscreen(void) { return plat_window() && SDL_GetWindowFlags(plat_window()) & SDL_WINDOW_FULLSCREEN; }
+
+void plat_to_front(void) {
+    if (!plat_window()) return;
+    if (SDL_GetWindowFlags(plat_window()) & SDL_WINDOW_MINIMIZED) SDL_RestoreWindow(plat_window());
+    SDL_RaiseWindow(plat_window());
+}
+void plat_let_front(void) {
+#ifdef _WIN32
+    AllowSetForegroundWindow(ASFW_ANY);
+#endif
+}
+
+// ---- the splash ----
+bool plat_splash_open(int width, int height, int *w, int *h) {
+    if (plat_is_null() || D.splash) return false;
+    const float scale = SDL_GetDisplayContentScale(SDL_GetPrimaryDisplay()), units = scale > 0 ? scale : 1;
+    D.splash = SDL_CreateWindow("", (int)((float)width * units), (int)((float)height * units), SDL_WINDOW_BORDERLESS | SDL_WINDOW_HIDDEN);
+    SDL_Surface *surface = D.splash ? SDL_GetWindowSurface(D.splash) : NULL;
+    if (!surface) { plat_splash_close(); return false; }
+    *w = surface->w, *h = surface->h;
+    return true;
+}
+void plat_splash_show(const uint8_t *rgba) {
+    SDL_Surface *surface = D.splash ? SDL_GetWindowSurface(D.splash) : NULL;
+    if (!surface || !SDL_ConvertPixels(surface->w, surface->h, SDL_PIXELFORMAT_RGBA32, rgba, surface->w * 4, surface->format, surface->pixels, surface->pitch)) return;
+    SDL_ShowWindow(D.splash);
+    SDL_UpdateWindowSurface(D.splash);
+    SDL_PumpEvents();                                      // or some systems show it only when somebody asks for events the next time
+    SDL_UpdateWindowSurface(D.splash);
+}
+void plat_splash_close(void) {
+    if (D.splash) SDL_DestroyWindow(D.splash);
+    D.splash = NULL;
 }
 
 void plat_smallest_window(int width, int height) {
@@ -552,6 +598,7 @@ void desktop_stop(void) {
     SDL_free(D.pasted);
     SDL_free(D.copied);
     SDL_free(D.output);
+    plat_splash_close();
     if (D.answer_lock) SDL_DestroyMutex(D.answer_lock);
     SDL_zero(D);
 }

@@ -7,7 +7,7 @@
 // This file and art.c are not part of the simulation. They may see the clock and files,
 // but only through platform.h, and nothing it learns there reaches a Session except as an InputFrame.
 
-enum { MAX_INSTS = 32768, MAX_XFORMS = 2048, MAX_CLIPS = 256 };
+enum { MAX_INSTS = 32768, MAX_XFORMS = 2048, MAX_CLIPS = 256, OVER_INSTS = 4096 };
 enum { READ_TRIES = 5 };
 static const uint64_t LIST_EVERY_NS = 500000000, READ_AGAIN_NS = 100000000, NOTICE_NS = 2000000000;
 
@@ -368,8 +368,7 @@ bool app_open(App *a, const char *folder) {
     return load_scenes_now(a) && load_scripts_now(a);
 }
 
-// After audio_init. A missing sound or a missing sound card is no reason to stop.
-static void open_sounds(App *a) {
+void app_open_sounds(App *a) {
     const size_t bytes = sounds_bytes(a->folder);
     a->sound_block = plat_allocate(bytes);
     if (!a->sound_block) { plat_log("qge: not enough memory for the sounds"); return; }
@@ -416,7 +415,9 @@ bool app_open_graphics(App *a, GpuBackend backend, void *window) {
     if (!fonts[0].blob || !fonts[1].blob || !text_init_fonts(p, fonts, 2)) return fail("a font is missing or damaged. Run ./check cook");
     DrawSources sources = {0};
     text_sources(&sources);
-    if (!draw2d_init(2 * MAX_INSTS, 2 * MAX_XFORMS, 2 * MAX_CLIPS, &sources)) return fail(gpu_error());
+    const uint32_t more = a->finished ? OVER_INSTS : 0;
+    if (!draw2d_init(2 * MAX_INSTS + more, 2 * MAX_XFORMS + more, 2 * MAX_CLIPS + more, &sources)) return fail(gpu_error());
+    if (a->finished && !draw_list_init(&a->over, p, OVER_INSTS, OVER_INSTS, OVER_INSTS)) return fail("not enough memory to draw");
     if (!draw_list_init(&a->desk, p, MAX_INSTS, MAX_XFORMS, MAX_CLIPS) || !draw_list_init(&a->lens, p, MAX_INSTS, MAX_XFORMS, MAX_CLIPS))
         return fail("not enough memory to draw");
     if (session_has_room(a->session) && !open_room(a)) return false;
@@ -438,8 +439,10 @@ void app_close(App *a) {
 // ---- a frame ----
 void app_draw(App *a, float alpha, PlatView view, int width, int height, int16_t cursor_x, int16_t cursor_y, GpuTexture target) {
     session_draw(a->session, alpha, view, width, height, cursor_x, cursor_y, &a->desk, &a->lens);
-    const DrawList *lists[2] = {&a->desk, &a->lens};
-    uint32_t count = a->lens.inst_count ? 2 : 1;
+    const DrawList *lists[3] = {&a->desk};
+    uint32_t count = 1;
+    if (a->lens.inst_count) lists[count++] = &a->lens;
+    if (a->over.inst_count) lists[count++] = &a->over;
     const bool room = a->room && session_has_room(a->session);
     if (room) {
         session_draw_room(a->session, alpha, a->room, a->art, (uint32_t)width, (uint32_t)height);
@@ -456,6 +459,7 @@ void app_draw(App *a, float alpha, PlatView view, int width, int height, int16_t
 }
 
 static void notice(App *a, const char *text) {
+    if (a->finished) return;                                 // src/ship saves by itself, and says something only when that fails
     session_notice(a->session, text);
     a->notice_ns = plat_now_ns();
 }
@@ -482,7 +486,7 @@ static void save_and_load(App *a, const PlatInput *in) {
             }
         }
     }
-    if (!a->wanted) a->wanted = in->save ? WANT_SAVE : in->load ? WANT_LOAD : WANT_NOTHING;
+    if (!a->wanted && !a->finished) a->wanted = in->save ? WANT_SAVE : in->load ? WANT_LOAD : WANT_NOTHING;
     if (a->save_request >= 0 || a->load_request >= 0) return;   // both use one buffer; the key is not forgotten
     if (a->wanted == WANT_SAVE) {
         size_t n = a->rules.save(a->session, a->save_buffer, SESSION_SAVE_BYTES);
@@ -503,10 +507,12 @@ void app_update(App *a, const PlatInput *in) {
         a->notice_ns = 0;
     }
     save_and_load(a, in);
-    reload_scenes(a);
-    reload_scripts(a);
-    if (a->art && room_art_update(a->art)) a->clips_dirty = a->writes_clips;
-    reload_clips(a);
+    if (!a->finished) {
+        reload_scenes(a);
+        reload_scripts(a);
+        if (a->art && room_art_update(a->art)) a->clips_dirty = a->writes_clips;
+        reload_clips(a);
+    }
     if (a->room) {
         int w, h;
         plat_size(&w, &h);
@@ -518,6 +524,7 @@ void app_update(App *a, const PlatInput *in) {
             draw3d_resize(a->room_w, a->room_h);             // without the memory for it the picture is coarser
         }
     }
+    if (a->finished) return;
     if (a->sounds) sounds_update(a->sounds);
     assets_update();
 }
@@ -536,8 +543,9 @@ static void show_window(App *a) {
     const InputFrame nobody = {0};
     draw_frame(a, 1, &nobody);
     plat_place_window(0, 0, false);
+    app_splash_end();
     draw_frame(a, 1, &nobody);                               // some systems throw away what was drawn into a hidden window
-    if (audio_init(true)) open_sounds(a);
+    if (audio_init(true)) app_open_sounds(a);
 }
 
 float app_tick(App *a, uint64_t elapsed_ns, const InputFrame *polled) {
@@ -548,6 +556,10 @@ float app_tick(App *a, uint64_t elapsed_ns, const InputFrame *polled) {
         if (a->rules.step(a->session, &frame) && a->record_path) replay_tick(&a->replay, &a->rules, &frame);
     }
     return sim_clock_alpha(&a->clock);
+}
+
+void app_hear(App *a) {
+    if (a->sounds) sounds_hear(a->sounds, a->session);
 }
 
 static void play(App *a) {
@@ -563,7 +575,7 @@ static void play(App *a) {
         app_update(a, &in);
         const float alpha = app_tick(a, now - last, &in.frame);
         last = now;
-        if (a->sounds) sounds_hear(a->sounds, a->session);
+        app_hear(a);
 
         memory_next_frame(&a->memory);
         if (!draw_frame(a, alpha, &in.frame)) plat_sleep_ns(10000000);
@@ -632,10 +644,11 @@ static int run_game(const char *folder, const char *record) {
         return stop("qge: cannot open a window");
     }
     static App a;
-    if (!app_open(&a, folder)) return stop("qge: cannot load the game");
     GameAbout about;
     app_about(folder, &about);
     plat_set_title(about.title);
+    app_splash(about.title, about.maker);
+    if (!app_open(&a, folder)) return stop("qge: cannot load the game");
     a.writes_clips = true;
     if (!app_open_graphics(&a, GPU_SDL3, plat_window())) return stop("qge: cannot start the graphics");
     gpu_seal();
@@ -681,7 +694,7 @@ static int run_ticks(const char *folder, uint32_t ticks) {
     if (!app_open_graphics(&a, draws ? GPU_OFFSCREEN : GPU_NULL, NULL)) return stop("qge: cannot start the graphics");
     gpu_seal();
     audio_init(false);
-    open_sounds(&a);
+    app_open_sounds(&a);
     session_start(a.session, 1);
     for (uint32_t i = 0; i < ticks; i++) a.rules.step(a.session, &(InputFrame){.tick = i, .cursor_x = W / 2, .cursor_y = H / 2});
     bool ok = !*session_error(a.session);

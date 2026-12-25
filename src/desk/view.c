@@ -249,9 +249,18 @@ static void draw_flash(const Session *s, const Target *t, float w, float h) {
     draw_inst(t->list, K_RECT, 0, 0, 0, 0, w, h, RGBA(flash >> 24, flash >> 16 & 255, flash >> 8 & 255, flash & 255));
 }
 
+Camera3D drawn_camera(const Session *s, float alpha, uint32_t width, uint32_t height) {
+    Camera3D camera = room_camera(&s->world, alpha, width, height);
+    if (s->still > 0) {
+        const WorldView v = world_view(&s->world, alpha);      // at: where it is without the shake
+        for (int i = 0; i < 3; i++) camera.at[i] += (v.at[i] - camera.at[i]) * s->still;
+    }
+    return camera;
+}
+
 void session_draw_room(Session *s, float alpha, List3D *list, RoomArt *art, uint32_t width, uint32_t height) {
     if (s->paused) alpha = 1;
-    const Camera3D camera = room_camera(&s->world, alpha, width, height);
+    const Camera3D camera = drawn_camera(s, alpha, width, height);
     room_picture(list, &s->world, alpha, art, &camera);
     sparks_draw(list, &s->sparks, s->desk.tick, script_room(s->script), alpha);
 }
@@ -283,7 +292,7 @@ void session_draw(Session *s, float alpha, PlatView view, int width, int height,
     s->picture.view = view, s->picture.width = width, s->picture.height = height, s->picture.alpha = alpha;
     if (s->has_scripts && !s->paused && !script_draw(s->script)) {
         session_set_error(s, script_error(s->script));
-        s->paused = true;
+        s->paused = !s->for_player;
     }
     if (s->paused) alpha = 1;                                // no tick is coming, so nothing is on its way to one
 
@@ -331,7 +340,7 @@ void session_draw(Session *s, float alpha, PlatView view, int width, int height,
     } else if (tool_on) {
         draw_tool(in_hand, desk, view.scale, cx, cy);
     }
-    if (s->error[0]) draw_error(s, &targets[0]);
+    if (s->error[0] && !s->for_player) draw_error(s, &targets[0]);
     if (s->notice) draw_notice(desk, view, s->notice);
     draw_list_finish(desk);
     draw_list_finish(lens);
