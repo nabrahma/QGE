@@ -27,6 +27,7 @@ DEPENDS = {
     "assets": ["base", "sim", "platform", "gpu", "text"],  # platform: the watcher and the loader read files
     "desk": ["base", "sim", "platform", "script", "gpu", "draw2d", "text", "assets", "world", "draw3d"],
     "editor": ["base", "sim", "platform", "script", "gpu", "draw2d", "text", "assets", "world", "draw3d", "desk", "ui", "agent"],
+    "ship": ["base", "sim", "platform", "gpu", "draw2d", "text", "assets", "desk", "ui"],
     "agent": ["base", "sim", "platform", "script", "gpu", "draw2d", "text", "assets", "world", "draw3d", "desk"],
 }
 PUBLIC_HEADER = {"script": "qge_script.h"}  # every other module: <name>.h

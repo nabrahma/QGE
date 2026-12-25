@@ -633,13 +633,11 @@ def check(program, folder, sample_room):
     for fault in FAULTS:
         fault(qge)
     print(f"  {len(FAULTS)} faults of the review do not come back")
-    before = sorted(folder.rglob("*"))
-    same(qge("export empty", 2), "FAIL qge export does not exist yet: it comes with a later version. Until then `qge run <folder>` plays the game in a window\n", "export")
-    expect(sorted(folder.rglob("*")) == before, "export left something behind")
+    qge("export empty")                                      # ./check export looks at what it makes
     listed = re.findall(r"\b(?:qge\.|input:|me:)(\w+)\(", qge("api"))
     expect(len(listed) > 30, f"qge api lists {listed}")
     for name in listed:
         expect("Example:\n" in qge(f"api {name}"), f"qge api {name} has no example")
     print(f"  a room is played and its files are checked, and {seen}")
-    print(f"  {len(listed)} functions with an example; export says that it does not exist")
+    print(f"  {len(listed)} functions with an example")
     print(f"  {qge.count} commands: exit codes, one last line, at most {LINES_MAX} lines, no path and no address of this computer")

@@ -3,12 +3,14 @@
 //
 //   program | each file, squeezed | PackEntry[count], sorted by name | the names, each with a zero | PackTrailer
 //
-// Whoever looks for a pack reads the trailer at the very end of the file. Offsets count from the first packed file.
+// Whoever looks for a pack reads the trailer at the very end of the file, or before the signature of a signed Windows program.
+// Offsets count from the first packed file.
 #ifndef QGE_PLATFORM_PACK_H
 #define QGE_PLATFORM_PACK_H
 #include "base/base.h"
 
 enum { PACK_VERSION = 1, PACK_MAX_FILES = 4096, PACK_NAME = 256 };   // PACK_NAME: bytes with the zero
+#define PACK_GAME "game/main.lua"                          // a program with this file is a finished game, see plat_has_game. tools/cook/export.cpp puts it there
 typedef struct {
     uint32_t name, offset;                                 // where it starts, in the names and in the files
     uint32_t packed, bytes;                                // equal: stored as it is
@@ -32,6 +34,7 @@ const char *pack_name(const Pack *p, uint32_t i);
 int32_t     pack_find(const Pack *p, const char *name);           // -1 = not in it
 uint32_t    pack_first(const Pack *p, const char *start);         // the first name that is not before `start`, by byte value; count = none
 bool        pack_read(const Pack *p, uint32_t i, void *dst);      // all .bytes of the entry; false when they are damaged
+bool        pack_whole(const Pack *p);                             // none of them is damaged. Looks at every byte
 bool        pack_unsqueeze(const void *src, size_t packed, void *dst, size_t bytes);
 
 // ---- writing, not while a game runs ----

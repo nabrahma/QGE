@@ -290,7 +290,11 @@ static struct {
     Pack   pack, first;                                    // first: the program's own, while a test uses another one
     char   folder[PATH_CAP];
     size_t folder_bytes;
+    bool   sealed;                                         // a finished game: what is in the pack is never looked for on the disk, for that is a folder of the player's
+    char   wrong[PATH_CAP];                                // "" = the pack is as it was made
 } own;
+
+static void look_for_game(void) { own.sealed = pack_find(&own.pack, PACK_GAME) >= 0; }
 
 static void find_own_files(void) {                         // from whichever thread comes first
     if (!SDL_ShouldInit(&own.once)) return;
@@ -298,20 +302,29 @@ static void find_own_files(void) {                         // from whichever thr
     const void *program = map_program(&bytes);
     const char *why = program ? pack_open(&own.pack, program, bytes) : NULL;
     if (why) {
-        char line[PATH_CAP];
-        snprintf(line, sizeof line, "ERROR %s: %s. Get a new copy of this program", plat_exe_path(), why);
-        plat_log(line);
+        snprintf(own.wrong, sizeof own.wrong, "ERROR %s: %s. Get a new copy of this program", plat_exe_path(), why);
+        plat_log(own.wrong);
     }
     own.first = own.pack;
     snprintf(own.folder, sizeof own.folder, "%s", plat_exe_folder());
     own.folder_bytes = strlen(own.folder);
+    look_for_game();
     SDL_SetInitialized(&own.once, true);
 }
 
 bool files_use_pack(const void *bytes, size_t size) {
     find_own_files();
     own.pack = own.first;
-    return !bytes || !pack_open(&own.pack, bytes, size);
+    const bool ok = !bytes || !pack_open(&own.pack, bytes, size);
+    look_for_game();
+    return ok;
+}
+bool plat_has_game(void) {
+    find_own_files();
+    return own.sealed;
+}
+bool plat_is_whole(void) {
+    return plat_file_size("pack:/assets/fonts/noto-sans.blob") > 0 && !own.wrong[0] && (!own.sealed || pack_whole(&own.pack));       // better now than in the middle of a game
 }
 
 typedef struct {
@@ -349,15 +362,14 @@ static bool locate(const char *path, Place *p) {
 }
 static int32_t only_packed(const Place *p) {               // its number in the pack, or -1 when the disk has it or nobody
     FileInfo info;
-    return p->packed && !file_info(p->disk, &info) ? pack_find(&own.pack, p->packed) : -1;
+    return p->packed && (own.sealed || !file_info(p->disk, &info)) ? pack_find(&own.pack, p->packed) : -1;
 }
 
 static bool find_info(const char *path, FileInfo *info) {
     Place p;
     if (!locate(path, &p)) return false;
-    if (file_info(p.disk, info)) return true;
-    int32_t i = p.packed ? pack_find(&own.pack, p.packed) : -1;
-    if (i < 0) return false;
+    const int32_t i = only_packed(&p);
+    if (i < 0) return file_info(p.disk, info);
     *info = (FileInfo){.bytes = pack_entry(&own.pack, (uint32_t)i).bytes};
     return true;
 }
@@ -395,7 +407,7 @@ bool files_on_disk(const char *path, char disk[PATH_CAP]) {
 static int64_t find_and_list(const char *folder, const char *suffix, char *dst, size_t cap) {
     Place p;
     if (cap == 0 || !locate(folder, &p)) return NOT_THERE;
-    int64_t bytes = list_files(p.disk, suffix, dst, cap);
+    int64_t bytes = own.sealed && strncmp(folder, "pack:/", 6) == 0 ? NOT_THERE : list_files(p.disk, suffix, dst, cap);
     if (!p.packed || bytes == NO_ROOM) return bytes;
     size_t used = bytes < 0 ? 0 : (size_t)bytes;
     char name[PACK_NAME];

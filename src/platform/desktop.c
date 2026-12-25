@@ -255,6 +255,17 @@ static bool own_console(void) {
 #endif
 }
 
+// What this program says goes into a file or to another program, which would wait for ever while a box waits for a person.
+static bool somebody_reads(void) {
+#ifdef _WIN32
+    HANDLE out = GetStdHandle(STD_ERROR_HANDLE);
+    const DWORD type = out && out != INVALID_HANDLE_VALUE ? GetFileType(out) : FILE_TYPE_UNKNOWN;
+    return type == FILE_TYPE_DISK || type == FILE_TYPE_PIPE;
+#else
+    return true;
+#endif
+}
+
 void plat_leave_console(void) {
 #ifdef _WIN32
     if (own_console()) FreeConsole();
@@ -264,7 +275,7 @@ void plat_leave_console(void) {
 void plat_stop_message(const char *title, const char *text) {
     plat_log(title);
     plat_log(text);
-    if (own_console()) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, title, text, plat_window());
+    if (own_console() && !somebody_reads()) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, title, text, plat_window());
 }
 
 // Not printf: Windows would write \r\n into pipes, and a console there reads the letters of an old code page.

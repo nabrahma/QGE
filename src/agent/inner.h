@@ -13,7 +13,7 @@ typedef struct {
     const char *command, *folder;                          // folder without a '/' at its end; "" when the command has none
     const char *given[2];                                  // words that are no options: the folder, the name for `api`
     uint32_t    given_count;
-    const char *input, *bot, *out, *path, *template;       // NULL = not given
+    const char *input, *bot, *out, *path, *template, *target;                          // NULL = not given. target: --to of export
     uint32_t    at, diff, ticks;                           // NOT_GIVEN = not given
     uint32_t    from, to, step;                            // --sheet; step NOT_GIVEN = as many pictures as fit
     int32_t     crop[4];                                   // canvas units; width 0 = everything
@@ -229,6 +229,8 @@ const char *play_busy(float others, uint64_t ns);         // what --times adds w
 int play_command(const Options *o);                        // play.c
 int state_command(const Options *o);                       // look.c
 int check_command(const Options *o);                       // check.c
+bool check_game(const Options *o, char *said_last, size_t cap);                        // all of it but the last line, which is in said_last
+int export_command(const Options *o);                      // export.c
 int shot_command(const Options *o);                        // shot.c
 
 // ---- scan.c: mistakes in Lua files that only show when their line runs, or never ----

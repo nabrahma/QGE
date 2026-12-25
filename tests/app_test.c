@@ -232,24 +232,41 @@ TEST(app_time_can_run_slower) {
     app_close(&a);
 }
 
-TEST(app_knows_the_name_of_a_game) {
-    char name[16];
+TEST(app_knows_what_a_game_says_about_itself) {
+    GameAbout g;
     CHECK(plat_make_folder(FOLDER "named"));
     remove_script("named/project.qge");
-    app_name(FOLDER "named", name, sizeof name);
-    CHECK(strcmp(name, "named") == 0);
-    app_name(FOLDER "named//", name, sizeof name);
-    CHECK(strcmp(name, "named") == 0);
-    static const char *const NOTHING[] = {".", "..", "", "/", "a/./", "a/a folder with a long name"};
+    app_about(FOLDER "named", &g);
+    CHECK(strcmp(g.title, "named") == 0 && strcmp(g.version, "1.0") == 0 && !g.maker[0] && !g.icon[0]);
+    app_about(FOLDER "named//", &g);
+    CHECK(strcmp(g.title, "named") == 0);
+    static const char *const NOTHING[] = {".", "..", "", "/", "a/./"};
     for (size_t i = 0; i < sizeof NOTHING / sizeof *NOTHING; i++) {
-        app_name(NOTHING[i], name, sizeof name);
-        CHECK(strcmp(name, "QGE") == 0);
+        app_about(NOTHING[i], &g);
+        CHECK(strcmp(g.title, "QGE") == 0);
     }
-    static const struct { const char *text, *name; } FILES[] = {{"# mine\nname = Ember Hall\nimages = square\n", "Ember Hall"}, {"images = square\n", "named"}, {"name =\n", "named"},
-                                                                {"name = a name that is too long\n", "named"}, {"name = \xc3\x9c" "ber", "\xc3\x9c" "ber"}};
+    char longer[256] = "name = ";
+    memset(longer + 7, 'x', 200);
+    const struct { const char *text, *title; } FILES[] = {{"# mine\nname = Ember Hall\nimages = square\n", "Ember Hall"}, {"images = square\n", "named"}, {"name =\n", "named"},
+                                                          {longer, "named"}, {"name = \xc3\x9c" "ber", "\xc3\x9c" "ber"}, {"title = Ember Hall: The Last Night\nname = ember\n", "Ember Hall: The Last Night"}};
     for (size_t i = 0; i < sizeof FILES / sizeof *FILES; i++) {
         write_script("named/project.qge", FILES[i].text, strlen(FILES[i].text));
-        app_name(FOLDER "named/", name, sizeof name);
-        CHECK(strcmp(name, FILES[i].name) == 0);
+        app_about(FOLDER "named/", &g);
+        CHECK(strcmp(g.title, FILES[i].title) == 0);
+    }
+    static const char ALL[] = "name = ember\nmaker = Quietide Games\nversion = 0.3 beta\nicon = art/icon.png\n";
+    write_script("named/project.qge", ALL, sizeof ALL - 1);
+    app_about(FOLDER "named/", &g);
+    CHECK(strcmp(g.maker, "Quietide Games") == 0 && strcmp(g.version, "0.3 beta") == 0 && strcmp(g.icon, "art/icon.png") == 0);
+}
+
+TEST(app_makes_a_file_name_of_a_title) {
+    static const struct { const char *title, *name; } CASES[] = {
+        {"Ember Hall", "Ember Hall"}, {"Papers: Please?", "Papers Please"}, {"A / B", "A B"}, {"..", "Game"}, {"", "Game"}, {"<>", "Game"}, {"../../etc", "....etc"}, {"The End...", "The End"},
+        {"CON", "_CON"}, {"com1", "_com1"}, {"Com1.x", "_Com1.x"}, {"common", "common"}, {"nul", "_nul"}, {" a\tb ", "ab"}, {"Gr\xC3\xBC\xC3\x9F" "e", "Gr\xC3\xBC\xC3\x9F" "e"}};
+    for (size_t i = 0; i < sizeof CASES / sizeof *CASES; i++) {
+        char name[128];
+        app_file_name(CASES[i].title, name, sizeof name);
+        CHECK(strcmp(name, CASES[i].name) == 0);
     }
 }

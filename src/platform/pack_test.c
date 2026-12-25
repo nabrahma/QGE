@@ -135,6 +135,34 @@ TEST(platform_pack_finds_damage) {
     }
 }
 
+TEST(platform_pack_stands_before_a_signature) {
+    enum { FRONT = 512, PE = 128, SIGNATURE = PE + 24 + 112 + 4 * 8 };
+    const char *why;
+    size_t bytes = make_pack(FRONT);
+    memset(packed_files, 0, FRONT);
+    memcpy(packed_files, "MZ", 2);
+    packed_files[60] = PE;
+    memcpy(packed_files + PE, "PE\0", 4);
+    packed_files[PE + 24] = 0x0B, packed_files[PE + 25] = 2;
+    CHECK_EQ(readable(packed_files, bytes, &why), FILE_COUNT);
+    for (uint32_t zeros = 0; zeros < 8; zeros++) {
+        const uint32_t at[2] = {(uint32_t)bytes + zeros, 300};
+        memset(packed_files + bytes, 0, zeros);
+        memset(packed_files + at[0], 0xAB, at[1]);
+        memcpy(packed_files + SIGNATURE, at, sizeof at);
+        CHECK_EQ(readable(packed_files, at[0] + at[1], &why), FILE_COUNT);
+        CHECK_EQ(readable(packed_files, at[0] + at[1] + 1, &why), 0);                     // what stands behind it is no signature
+        CHECK_EQ(readable(packed_files, at[0] + at[1] - 1, &why), 0);
+    }
+    for (uint32_t i = 0; i < 2; i++) {                     // it says nonsense
+        const uint32_t at[2] = {i ? UINT32_MAX : 0, i ? 300 : UINT32_MAX};
+        memcpy(packed_files + SIGNATURE, at, sizeof at);
+        CHECK_EQ(readable(packed_files, bytes, &why), FILE_COUNT);
+    }
+    memset(packed_files + 60, 0xFF, 4);
+    CHECK_EQ(readable(packed_files, bytes, &why), FILE_COUNT);
+}
+
 static FileResult wait_for(int32_t request) {
     FileResult r = {FILE_PENDING, 0, 0};
     for (uint64_t start = plat_now_ns(); r.state == FILE_PENDING && plat_now_ns() - start < 20000000000ull; plat_sleep_ns(100000)) r = plat_file_poll(request);
@@ -223,4 +251,41 @@ TEST(platform_reads_files_packed_into_the_program) {
     CHECK_EQ(plat_read_file("pack:/packtest/desk/main.lua", text, sizeof text), 8);
     plat_shutdown();
     files_use_pack(NULL, 0);
+}
+
+// A finished game never reads what lies next to it. A program that is still being made does.
+TEST(platform_a_game_reads_its_own_files) {
+    static const PackFile GAME[] = {{"assets/fonts/noto-sans.blob", "font", 4, 4}, {"game/a.lua", "a", 1, 1}, {PACK_GAME, "return 1", 8, 8}};
+    static uint8_t pack[1024];
+    char path[1024], text[64];
+    CHECK(pack_room(GAME, 3) <= sizeof pack && pack_build(GAME, 3, pack));
+    CHECK(!plat_has_game());
+    CHECK(files_use_pack(pack, pack_room(GAME, 3)));
+    CHECK(plat_has_game() && plat_is_whole());
+    CHECK(plat_init(PLAT_NULL, "test", 1, 1, true));
+    snprintf(path, sizeof path, "%sgame", plat_exe_folder());
+    CHECK(plat_make_folder(path));
+    static const char *const OTHERS[] = {"main.lua", "b.lua"};
+    for (int i = 0; i < 2; i++) {
+        snprintf(path, sizeof path, "%sgame/%s", plat_exe_folder(), OTHERS[i]);
+        CHECK(plat_write_file(path, "of somebody else", 16));
+    }
+    CHECK_EQ(plat_read_file("pack:/game/main.lua", text, sizeof text), 8);
+    CHECK_EQ(plat_file_size("pack:/game/main.lua"), 8);
+    snprintf(path, sizeof path, "%sgame/main.lua", plat_exe_folder());
+    CHECK_EQ(plat_read_file(path, text, sizeof text), 8);
+    CHECK(lists("pack:/game", ".lua", "a.lua\nmain.lua\n"));
+    FileResult r = wait_for(plat_file_stat("pack:/game/main.lua"));
+    CHECK(r.state == FILE_DONE && r.bytes == 8 && r.mtime_ns == 0);
+    for (int i = 0; i < 2; i++) {
+        snprintf(path, sizeof path, "%sgame/%s", plat_exe_folder(), OTHERS[i]);
+        CHECK(SDL_RemovePath(path));
+    }
+    snprintf(path, sizeof path, "%sgame", plat_exe_folder());
+    CHECK(SDL_RemovePath(path));
+    pack[4] ^= 1;                                          // in a.lua
+    CHECK(!plat_is_whole());
+    plat_shutdown();
+    files_use_pack(NULL, 0);
+    CHECK(!plat_has_game());
 }

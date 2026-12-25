@@ -236,6 +236,7 @@ static const struct { const char *name; int (*run)(const Options *); unsigned ne
     {"play", play_command, HAS_FOLDER},
     {"shot", shot_command, HAS_FOLDER},
     {"state", state_command, HAS_FOLDER},
+    {"export", export_command, HAS_FOLDER},
     {"api", api_command, HAS_NAME},
     {"help", help_command, HAS_NAME},
 };
@@ -244,7 +245,7 @@ enum { COMMAND_COUNT = sizeof COMMANDS / sizeof *COMMANDS };
 static const struct { const char *name, *commands; } OPTIONS[] = {
     {"--template", "new"}, {"--input", "play shot state"}, {"--bot", "play shot state"}, {"--seed", "play shot state"}, {"--ticks", "play"}, {"--times", "play"}, {"--set", "play shot state"},
     {"--at", "shot state"}, {"--diff", "state"}, {"--path", "state"}, {"--sheet", "shot"}, {"--crop", "shot"}, {"--size", "shot"},
-    {"--cpu", "shot"}, {"--out", "play shot"}, {"--all", "new check play shot state api help"},
+    {"--cpu", "shot"}, {"--out", "play shot"}, {"--to", "export"}, {"--all", "new check play shot state api help export"},
 };
 enum { OPTION_COUNT = sizeof OPTIONS / sizeof *OPTIONS };
 
@@ -277,11 +278,11 @@ static uint32_t numbers(const char *text, const char *between, int64_t max, int6
 
 // tests\\b.lua is tests/b.lua. Everything behind the command line knows only the second.
 static const char *with_slashes(const char *path) {
-    static char kept[4][AGENT_PATH];                       // the folder, --input, --bot, --out
+    static char kept[5][AGENT_PATH];                       // the folder, --input, --bot, --out, --to
     static uint32_t next;
     const size_t n = strlen(path);
     if (!strchr(path, '\\') || n >= AGENT_PATH) return path;                            // too long is said by whoever wants to use it
-    char *to = kept[next++ % 4];
+    char *to = kept[next++ % 5];
     for (size_t i = 0; i <= n; i++) to[i] = path[i] == '\\' ? '/' : path[i];
     return to;
 }
@@ -291,6 +292,7 @@ static int read_option(Options *o, const char *name, const char *value) {       
     if (strcmp(name, "--input") == 0) o->input = with_slashes(value);
     else if (strcmp(name, "--bot") == 0) o->bot = with_slashes(value);
     else if (strcmp(name, "--out") == 0) o->out = with_slashes(value);
+    else if (strcmp(name, "--to") == 0) o->target = with_slashes(value);
     else if (strcmp(name, "--path") == 0) o->path = value;
     else if (strcmp(name, "--template") == 0) o->template = value;
     else if (strcmp(name, "--set") == 0) {
@@ -353,14 +355,10 @@ int agent_main(int argc, char **argv) {
     Options o = {.command = argc > 1 ? argv[1] : "help", .folder = "", .at = NOT_GIVEN, .diff = NOT_GIVEN, .ticks = NOT_GIVEN, .step = NOT_GIVEN, .seed = 1};
     print_start(false);
     if (strcmp(o.command, "--help") == 0 || strcmp(o.command, "-h") == 0) o.command = "help";
-    if (strcmp(o.command, "export") == 0) {
-        end_fail("qge export does not exist yet: it comes with a later version. Until then `qge run <folder>` plays the game in a window");
-        return 2;
-    }
     size_t k = 0;
     while (k < COMMAND_COUNT && strcmp(COMMANDS[k].name, o.command) != 0) k++;
     if (k == COMMAND_COUNT) {
-        static const char *const OTHERS[] = {"run", "edit", "replay", "cook", "export"};
+        static const char *const OTHERS[] = {"run", "edit", "replay", "cook"};
         Nearest near;
         nearest_start(&near, o.command, strlen(o.command));
         for (size_t i = 0; i < COMMAND_COUNT; i++) nearest_try(&near, COMMANDS[i].name, strlen(COMMANDS[i].name));

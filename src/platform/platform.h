@@ -81,6 +81,9 @@ void        plat_to_canvas(PlatView v, float px, float py, int16_t *x, int16_t *
 // The program carries its own files: fonts, shaders, sounds, templates, help. Whatever reads finds them at their place next to
 // the program, at plat_exe_folder() or, for short, at pack:/. A file that really lies there wins: that is how live reload
 // works while developing QGE. Nothing can be written into the pack.
+// Only a finished game (`qge export`) never looks next to itself for what it carries: it lies in a folder of the player's.
+bool        plat_has_game(void);                           // this program is one: it carries a project at pack:/game
+bool        plat_is_whole(void);                           // false: the end of this file is missing, or damaged, and it cannot do anything
 // Loading time only: blocks. Returns bytes read, or -1, also when the file is bigger than cap.
 int64_t     plat_read_file(const char *path, void *dst, size_t cap);
 int64_t     plat_file_size(const char *path);

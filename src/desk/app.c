@@ -1,5 +1,6 @@
 #include "desk/app.h"
 #include "text/text.h"
+#include <assert.h>
 #include <math.h>
 #include <string.h>
 
@@ -576,25 +577,53 @@ static int stop(const char *what) {
     return 1;
 }
 
-void app_name(const char *folder, char *name, size_t cap) {
-    static const char OURS[] = "QGE";
+static void keep_value(const TextLine *l, const char *key, char *to, size_t cap) {
+    if (!text_is(l->key, l->key_bytes, key) || !l->value_bytes || l->value_bytes >= cap) return;
+    memcpy(to, l->value, l->value_bytes);
+    to[l->value_bytes] = 0;
+}
+void app_about(const char *folder, GameAbout *out) {
     static char text[64 * 1024];                             // more than a person writes there
-    char path[1024];
+    char path[1024], name[sizeof out->title] = "";
     size_t end = strlen(folder);
     while (end && (folder[end - 1] == '/' || folder[end - 1] == '\\')) end--;
     size_t first = end;
     while (first && folder[first - 1] != '/' && folder[first - 1] != '\\') first--;
-    const bool says_nothing = end - first == 0 || end - first >= cap || memcmp(folder + first, "..", end - first < 2 ? end - first : 2) == 0;       // qge run .
-    const size_t bytes = says_nothing ? sizeof OURS - 1 : end - first;
-    memcpy(name, says_nothing ? OURS : folder + first, bytes);
-    name[bytes] = 0;
+    const bool says_nothing = end - first == 0 || end - first >= sizeof name || memcmp(folder + first, "..", end - first < 2 ? end - first : 2) == 0;       // qge run .
+    *out = (GameAbout){.version = "1.0"};
+    if (says_nothing) memcpy(name, "QGE", 4);
+    else memcpy(name, folder + first, end - first);
     const int64_t size = join(path, sizeof path, folder, "/", "project.qge") ? plat_read_file(path, text, sizeof text) : -1;
     const char *at = text;
-    for (TextLine l = {0}; size > 0 && text_line(&at, text + size, &l);)
-        if (l.key && text_is(l.key, l.key_bytes, "name") && l.value_bytes && l.value_bytes < cap) {
-            memcpy(name, l.value, l.value_bytes);
-            name[l.value_bytes] = 0;
-        }
+    for (TextLine l = {0}; size > 0 && text_line(&at, text + size, &l);) {
+        if (!l.key) continue;
+        keep_value(&l, "name", name, sizeof name);
+        keep_value(&l, "title", out->title, sizeof out->title);
+        keep_value(&l, "maker", out->maker, sizeof out->maker);
+        keep_value(&l, "version", out->version, sizeof out->version);
+        keep_value(&l, "icon", out->icon, sizeof out->icon);
+    }
+    if (!out->title[0]) memcpy(out->title, name, sizeof name);
+}
+
+void app_file_name(const char *title, char *out, size_t cap) {
+    static const char *const TAKEN[] = {"con", "prn", "aux", "nul"};                          // Windows opens devices with these, also with an ending behind them
+    size_t n = 0;
+    assert(strlen(title) + 8 <= cap);
+    for (const char *c = title; *c; c++) {
+        const bool bad = (uint8_t)*c < 32 || *c == 127 || strchr("<>:\"/\\|?*", *c);
+        if (!bad && !(*c == ' ' && (n == 0 || out[n - 1] == ' '))) out[n++] = *c;               // "Papers: Please" and "A / B" stay readable
+    }
+    while (n && (out[n - 1] == ' ' || out[n - 1] == '.')) n--;                                // Windows drops them, and then does not find the file
+    out[n] = 0;
+    const size_t stem = strcspn(out, ".");
+    bool taken = false;
+    char low[5] = "";
+    for (size_t i = 0; i < stem && stem <= 4; i++) low[i] = (char)(out[i] >= 'A' && out[i] <= 'Z' ? out[i] + 32 : out[i]);
+    for (size_t i = 0; i < sizeof TAKEN / sizeof *TAKEN; i++) taken |= strcmp(low, TAKEN[i]) == 0;
+    taken |= stem == 4 && (memcmp(low, "com", 3) == 0 || memcmp(low, "lpt", 3) == 0) && low[3] >= '0' && low[3] <= '9';
+    if (n == 0) memcpy(out, "Game", 5);
+    else if (taken) memmove(out + 1, out, n + 1), out[0] = '_';
 }
 
 static int run_game(const char *folder, const char *record) {
@@ -604,9 +633,9 @@ static int run_game(const char *folder, const char *record) {
     }
     static App a;
     if (!app_open(&a, folder)) return stop("qge: cannot load the game");
-    char name[128];
-    app_name(folder, name, sizeof name);
-    plat_set_title(name);
+    GameAbout about;
+    app_about(folder, &about);
+    plat_set_title(about.title);
     a.writes_clips = true;
     if (!app_open_graphics(&a, GPU_SDL3, plat_window())) return stop("qge: cannot start the graphics");
     gpu_seal();

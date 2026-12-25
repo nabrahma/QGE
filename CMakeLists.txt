@@ -35,7 +35,7 @@ else()
   endif()
 endif()
 if(WIN32)
-  add_link_options(LINKER:/Brepro)   # no time in the file: the same code gives the same program
+  add_link_options(LINKER:/Brepro LINKER:/PDBALTPATH:%_PDB%)   # neither a time nor a folder of this PC in the file: the same code gives the same program
 endif()
 
 add_compile_options(

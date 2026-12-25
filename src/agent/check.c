@@ -277,9 +277,9 @@ static uint32_t check_tests(Walk *w) {
     return count;
 }
 
-int check_command(const Options *o) {
+bool check_game(const Options *o, char *said_last, size_t cap) {
     Walk *w = walk_open(o, FOR_CHECK);
-    if (!w) return end_fail("the game does not load");
+    if (!w) { snprintf(said_last, cap, "the game does not load"); return false; }
     App *a = &w->app;
     char why[WHY_BYTES];
     if (!w->loaded) check_files(w);
@@ -325,7 +325,13 @@ int check_command(const Options *o) {
     uint32_t wrong = mistakes();
     plat_unlock(lock);
     walk_close(w);
-    if (stopped) return end_fail("%s", stopped);
-    if (wrong) return end_fail("%u mistake%s in %u .lua file%s%s and %u test%s", wrong, wrong == 1 ? "" : "s", files, files == 1 ? "" : "s", others, tests, tests == 1 ? "" : "s");
-    return end_ok("%u .lua file%s%s, %u test%s written, %u ticks without input", files, files == 1 ? "" : "s", others, tests, tests == 1 ? "" : "s", CHECK_TICKS);
+    if (stopped) snprintf(said_last, cap, "%s", stopped);
+    else if (wrong) snprintf(said_last, cap, "%u mistake%s in %u .lua file%s%s and %u test%s", wrong, wrong == 1 ? "" : "s", files, files == 1 ? "" : "s", others, tests, tests == 1 ? "" : "s");
+    else snprintf(said_last, cap, "%u .lua file%s%s, %u test%s written, %u ticks without input", files, files == 1 ? "" : "s", others, tests, tests == 1 ? "" : "s", CHECK_TICKS);
+    return !stopped && !wrong;
+}
+
+int check_command(const Options *o) {
+    char last[2 * WHY_BYTES];
+    return check_game(o, last, sizeof last) ? end_ok("%s", last) : end_fail("%s", last);
 }

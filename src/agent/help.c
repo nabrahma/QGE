@@ -534,7 +534,18 @@ static const struct { const char *command, *text; } PAGES[] = {
                  "Places and sizes are whole units, right and down from the upper left corner of the paper. One unit is one unit of the desk.\n"
                  "What comes later lies over what comes earlier. A text is one line, \\n in it begins a new one. A remark has a line of its own.\n"
                  "game.docs in Lua can say the same, see `qge api Doc`. A name can stand in one of the two only. The parts of a document:"},
-    {"export", "qge export does not exist yet: it comes with a later version."},
+    {"export", "qge export [folder]                     the finished game as one file, for people who have no QGE\n"
+               "  --to <file>                instead of export/<title>, with .exe at its end on Windows\n"
+               "It looks for mistakes first, as `qge check` does, and makes nothing of a game that has some. The file needs nothing next to it. It\n"
+               "plays on the system on which it was made: for a Windows game, export on Windows. tests/, AGENTS.md and what assets/ was made of\n"
+               "stay out. .qge/export.txt lists what went in, with sizes.\n"
+               "project.qge says what the player reads:\n"
+               "  title = Ember Hall\n"
+               "  maker = Quietide Games\n"
+               "  version = 1.0\n"
+               "  # a square .png of at least 256 pixels, in the folder of the game\n"
+               "  icon = icon.png\n"
+               "Without a title it is `name`. Saved games lie in a folder named after maker and title, so do not change these two afterwards."},
 };
 
 const char *help_of(const char *command) {

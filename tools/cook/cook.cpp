@@ -116,6 +116,16 @@ static bool make_blob(const Kind &kind, const Cooked &parts, Bytes &blob, std::s
     return true;
 }
 
+bool image_blob(uint32_t side, const Bytes &rgba, Bytes &blob) {
+    const ImageBlob image = {side, side, 1, 1};
+    Cooked parts;
+    std::string error;
+    parts.cpu.resize(sizeof image);
+    std::memcpy(parts.cpu.data(), &image, sizeof image);
+    parts.gpu = rgba;
+    return make_blob(KINDS[1], parts, blob, error);
+}
+
 // ---- one folder ----
 struct Found { std::string file, name, ending; uint32_t columns = 1, rows = 1; };   // file: as it is called on the disk
 

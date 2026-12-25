@@ -22,6 +22,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import agent_gate
+import export_gate
 import ember_hall
 import lint_includes
 import lint_random
@@ -489,6 +490,7 @@ def full():
     cook_twice()
     portable()
     agent()
+    export()
     text()
     image_tests()
     slice()
@@ -767,6 +769,16 @@ def agent():
         try:
             agent_gate.check(PROGRAM, Path(folder).resolve(), ROOT / "tests/room")
         except agent_gate.Wrong as wrong:
+            raise Fail(wrong)
+
+
+def export():
+    """Makes finished games of four projects, takes each to a folder with nothing else in it, plays it there, and damages it."""
+    build(BUILD, need(CLANG_NAMES, 18))
+    with tempfile.TemporaryDirectory(prefix="qge-export-", ignore_cleanup_errors=True) as folder:
+        try:
+            export_gate.check(PROGRAM, BUILD / ("cook" + EXE), ROOT, Path(folder).resolve())
+        except export_gate.Wrong as wrong:
             raise Fail(wrong)
 
 
@@ -1139,7 +1151,7 @@ def ready():
     failed = one("fast")                                 # alone: it builds what the others use, and its time is measured
     if not failed:
         # Side by side; within a row they share files or the processor. What GitHub runs and this leaves out can only be tried there: the other compilers.
-        rows = (("_sanitizers", "_fuzz"), ("rules", "agent", "slice"), ("_gcc", "cook_twice", "text"), ("_images", "cook"))
+        rows = (("_sanitizers", "_fuzz"), ("rules", "agent", "slice", "export"), ("_gcc", "cook_twice", "text"), ("_images", "cook"))
         with ThreadPoolExecutor(len(rows)) as pool:
             failed = [name for row in pool.map(lambda row: [name for step in row for name in one(step)], rows) for name in row]
         failed += one("script")                          # alone: it measures how soon a saved file is in the game
@@ -1151,7 +1163,7 @@ def ready():
 COMMANDS = {
     "setup": setup, "fast": fast, "full": full, "selftest": selftest, "rules": rules, "script": script, "text": text,
     "cook": cook, "cook_twice": cook_twice, "portable": portable, "bless": bless, "bench": bench, "slice": slice,
-    "agent": agent, "ready": ready,
+    "agent": agent, "export": export, "ready": ready,
 }
 STEPS = {"_gcc": gcc, "_sanitizers": sanitizers, "_images": lambda: (build(BUILD, need(CLANG_NAMES, 18)), image_tests()), "_fuzz": gcc_fuzz if WINDOWS else lambda: (sanitizers(), fuzz_parsers())}  # single steps
 

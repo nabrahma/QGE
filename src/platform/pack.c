@@ -11,10 +11,30 @@ PackEntry pack_entry(const Pack *p, uint32_t i) {
 }
 const char *pack_name(const Pack *p, uint32_t i) { return p->names + pack_entry(p, i).name; }
 
+// A signature stands at the very end of a signed Windows program, and its header says where it begins. Whoever signed it filled up to 8
+// bytes before that with zeros.
+static uint32_t number_at(const uint8_t *from) {
+    uint32_t v;
+    memcpy(&v, from, sizeof v);
+    return v;
+}
+static size_t bytes_without_signature(const uint8_t *file, size_t bytes) {
+    enum { HEADER = 24 + 112 + 5 * 8, SIGNATURE = 24 + 112 + 4 * 8 };           // from "PE" to the end of the fifth directory, and to where that begins
+    if (bytes < 64 || memcmp(file, "MZ", 2) != 0) return bytes;
+    const size_t pe = number_at(file + 60);
+    if (pe > bytes || bytes - pe < HEADER || memcmp(file + pe, "PE\0", 4) != 0 || file[pe + 24] != 0x0B || file[pe + 25] != 2) return bytes;
+    const size_t at = number_at(file + pe + SIGNATURE), size = number_at(file + pe + SIGNATURE + 4);
+    if (size == 0 || at > bytes || bytes - at != size) return bytes;
+    size_t end = at;
+    while (end > 0 && at - end < 7 && file[end - 1] == 0) end--;
+    return end;
+}
+
 const char *pack_open(Pack *p, const void *file, size_t bytes) {
     static const char DAMAGED[] = "the list of the packed files is damaged";
     PackTrailer t;
     *p = (Pack){0};
+    bytes = bytes_without_signature(file, bytes);
     if (bytes < sizeof t) return NULL;
     const uint8_t *end = (const uint8_t *)file + bytes - sizeof t;
     memcpy(&t, end, sizeof t);
@@ -52,6 +72,14 @@ uint32_t pack_first(const Pack *p, const char *start) {
 int32_t pack_find(const Pack *p, const char *name) {
     uint32_t i = pack_first(p, name);
     return i < p->count && strcmp(pack_name(p, i), name) == 0 ? (int32_t)i : -1;
+}
+
+bool pack_whole(const Pack *p) {
+    for (uint32_t i = 0; i < p->count; i++) {
+        const PackEntry e = pack_entry(p, i);
+        if (hash_bytes(HASH_START, p->files + e.offset, e.packed) != e.hash) return false;
+    }
+    return true;
 }
 
 bool pack_read(const Pack *p, uint32_t i, void *dst) {

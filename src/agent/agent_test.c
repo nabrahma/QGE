@@ -147,7 +147,7 @@ TEST(agent_knows_a_wrong_command) {
         {"new", "ERROR qge new needs a name for the folder, such as `qge new my-game`\nFAIL nothing was done, because the command is not right\n"},
         {"new @/x --template hades", "ERROR there is no template hades. There is desk, empty, room\nFAIL nothing was done, because the command is not right\n"},
         {"help nothing", "ERROR there is no help about nothing. `qge help` lists the commands\nFAIL nothing was done, because the command is not right\n"},
-        {"export @", "FAIL qge export does not exist yet: it comes with a later version. Until then `qge run <folder>` plays the game in a window\n"},
+        {"export @", "ERROR @: this folder has no main.lua, so it is not a game\nFAIL nothing was done, because the command is not right\n"},
     };
     for (size_t i = 0; i < sizeof CASES / sizeof *CASES; i++) {
         CHECK_EQ(qge(CASES[i].words), 2);

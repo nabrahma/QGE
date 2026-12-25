@@ -18,15 +18,13 @@ extern "C" {
 
 namespace fs = std::filesystem;
 
-struct Item { Bytes content, squeezed; };
-
 static int fail(const std::string &file, const char *why) {
     std::printf("ERROR %s: %s\n", file.c_str(), why);
     return 1;
 }
 
 // <name>=<file>, or <name>=<folder>*<ending> for everything below the folder with this ending. Files called test_... stay out.
-static bool collect(const std::string &wish, std::map<std::string, Item> &items) {
+static bool collect(const std::string &wish, std::map<std::string, Packed> &items) {
     const size_t equals = wish.find('='), star = wish.rfind('*');
     if (equals == std::string::npos) return false;
     const std::string name = wish.substr(0, equals);
@@ -43,19 +41,10 @@ static bool collect(const std::string &wish, std::map<std::string, Item> &items)
     return !error;
 }
 
-int pack_command(int argc, char **argv) {
-    Bytes list;
-    if (argc != 3) return fail("pack", "needs a name for the pack and a list of files");
-    if (!read_file(argv[2], list)) return fail(argv[2], "cannot be read");
-    std::map<std::string, Item> items;   // sorted by byte value, as the pack wants it
-    std::istringstream lines(std::string(list.begin(), list.end()));
-    for (std::string line; std::getline(lines, line);) {
-        if (!line.empty() && line.back() == '\r') line.pop_back();
-        if (!line.empty() && !collect(line, items)) return fail(line, "cannot be read");
-    }
+bool make_pack(std::map<std::string, Packed> &items, Bytes &out, std::string &error) {
     std::vector<std::future<void>> work;
     for (auto &[name, item] : items) {
-        if (item.content.size() > INT_MAX) return fail(name, "is too large");
+        if (item.content.size() > INT_MAX) { error = name + ": is too large"; return false; }
         work.push_back(std::async(std::launch::async, [one = &item] {
             one->squeezed.resize(one->content.size());
             one->squeezed.resize(pack_squeeze(one->content.data(), one->content.size(), one->squeezed.data()));
@@ -63,41 +52,47 @@ int pack_command(int argc, char **argv) {
     }
     for (std::future<void> &one : work) one.get();
     std::vector<PackFile> files;
-    size_t bytes = 0;
     for (const auto &[name, item] : items) {
         const Bytes &stored = item.squeezed.empty() ? item.content : item.squeezed;
         files.push_back({name.c_str(), stored.data(), static_cast<uint32_t>(stored.size()), static_cast<uint32_t>(item.content.size())});
-        bytes += item.content.size();
     }
-    Bytes out(pack_room(files.data(), static_cast<uint32_t>(files.size())));
-    if (!pack_build(files.data(), static_cast<uint32_t>(files.size()), out.data())) return fail(argv[1], "too many files, or a name is too long");
+    out.resize(pack_room(files.data(), static_cast<uint32_t>(files.size())));
+    if (!pack_build(files.data(), static_cast<uint32_t>(files.size()), out.data())) { error = "too many files, or a name is too long"; return false; }
     Pack check;
     Bytes again;
-    if (const char *why = pack_open(&check, out.data(), out.size())) return fail(argv[1], why);
+    if (const char *why = pack_open(&check, out.data(), out.size())) { error = why; return false; }
     for (uint32_t i = 0; i < check.count; i++) {
         const Bytes &content = items[pack_name(&check, i)].content;
         again.assign(content.size(), 0);
-        if (!pack_read(&check, i, again.data()) || again != content) return fail(pack_name(&check, i), "does not come out of the pack as it went in");
+        if (!pack_read(&check, i, again.data()) || again != content) { error = std::string(pack_name(&check, i)) + ": does not come out of the pack as it went in"; return false; }
     }
+    return true;
+}
+
+int pack_command(int argc, char **argv) {
+    Bytes list, out;
+    if (argc != 3) return fail("pack", "needs a name for the pack and a list of files");
+    if (!read_file(argv[2], list)) return fail(argv[2], "cannot be read");
+    std::map<std::string, Packed> items;
+    std::istringstream lines(std::string(list.begin(), list.end()));
+    for (std::string line; std::getline(lines, line);) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (!line.empty() && !collect(line, items)) return fail(line, "cannot be read");
+    }
+    std::string error;
+    if (!make_pack(items, out, error)) return fail(argv[1], error.c_str());
     if (!write_file(argv[1], out.data(), out.size())) return fail(argv[1], "cannot be written");
-    std::printf("packed %zu files, %zu bytes, into %zu\n", files.size(), bytes, out.size());
+    size_t bytes = 0;
+    for (const auto &[name, item] : items) bytes += item.content.size();
+    std::printf("packed %zu files, %zu bytes, into %zu\n", items.size(), bytes, out.size());
     return 0;
 }
 
-int join_command(int argc, char **argv) {
-    if (argc != 4) return fail("join", "needs a program, a pack and a name for the new program");
-    const std::string program = argv[1], target = argv[3], fresh = target + ".new";
-    Bytes all, pack;
-    if (!read_file(program, all)) return fail(program, "cannot be read");
-    if (!read_file(argv[2], pack)) return fail(argv[2], "cannot be read");
-    Pack old;
-    if (const char *why = pack_open(&old, all.data(), all.size())) return fail(program, why);
-    if (old.count) all.resize(static_cast<size_t>(old.files - all.data()));   // the same program with another pack
-    if (pack_open(&old, pack.data(), pack.size()) || !old.count) return fail(argv[2], "is no pack that this program can read. Delete it and build again");
-    all.insert(all.end(), pack.begin(), pack.end());
-    if (!write_file(fresh, all.data(), all.size())) return fail(fresh, "cannot be written");
-    std::error_code error;
-    fs::permissions(fs::u8path(fresh), fs::status(fs::u8path(program)).permissions(), error);
+const char *write_program(const std::string &target, const Bytes &all, const std::string &like) {
+    const std::string fresh = target + ".new";
+    if (!write_file(fresh, all.data(), all.size())) return "cannot be written";
+    std::error_code error, ignored_too;
+    fs::permissions(fs::u8path(fresh), fs::status(fs::u8path(like)).permissions(), error);
 
     fs::path parked;                     // a free name for a program that is running
     for (int i = 0; i < 10; i++) {
@@ -112,7 +107,23 @@ int join_command(int argc, char **argv) {
         fs::rename(fs::u8path(fresh), fs::u8path(target), error);
         if (error) fs::rename(parked, fs::u8path(target), ignored);
     }
-    return error ? fail(target, "cannot be replaced") : 0;
+    if (error) fs::remove(fs::u8path(fresh), ignored_too);
+    return error ? "cannot be replaced" : nullptr;
+}
+
+int join_command(int argc, char **argv) {
+    if (argc != 4) return fail("join", "needs a program, a pack and a name for the new program");
+    const std::string program = argv[1], target = argv[3];
+    Bytes all, pack;
+    if (!read_file(program, all)) return fail(program, "cannot be read");
+    if (!read_file(argv[2], pack)) return fail(argv[2], "cannot be read");
+    Pack old;
+    if (const char *why = pack_open(&old, all.data(), all.size())) return fail(program, why);
+    if (old.count) all.resize(static_cast<size_t>(old.files - all.data()));   // the same program with another pack
+    if (pack_open(&old, pack.data(), pack.size()) || !old.count) return fail(argv[2], "is no pack that this program can read. Delete it and build again");
+    all.insert(all.end(), pack.begin(), pack.end());
+    const char *why = write_program(target, all, program);
+    return why ? fail(target, why) : 0;
 }
 
 int unpack_command(int argc, char **argv) {

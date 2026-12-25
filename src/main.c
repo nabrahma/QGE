@@ -2,35 +2,61 @@
 // it opens the editor; `qge run <folder>` plays the game in that folder, `qge cook <from> <to>` imports assets, and
 // `qge help` lists the commands that need no window.
 #include "agent/agent.h"
+#include "desk/app.h"
 #include "desk/desk.h"
 #include "editor/editor.h"
 #include "platform/platform.h"
+#include "ship/ship.h"
 #include <stdio.h>
 #include <string.h>
 
 int cook_main(int argc, char **argv);                      // tools/cook/cook.cpp, the only C++ in this program
+int export_main(int argc, char **argv);                    // tools/cook/export.cpp
 
 // Two at once would write the same files, and one of them would call that a mistake. The lock lies beside the folder: what is in it goes
 // into finished games, and two cooks of the same files have to be equal.
+// `qge cook export <...>`, called by `qge export`, reads what was cooked and waits for the same lock.
 static int cook(int argc, char **argv) {
     char path[1024], holder[128] = "", text[256];
     void *lock = NULL;
+    const bool exports = argc > 3 && strcmp(argv[1], "export") == 0;
     size_t n = argc == 3 ? strlen(argv[2]) : 0;
     while (n > 1 && (argv[2][n - 1] == '/' || argv[2][n - 1] == '\\')) n--;
-    if (argc == 3 && plat_is_folder(argv[1]) && plat_make_folder(argv[2]) && (size_t)snprintf(path, sizeof path, "%.*s.lock", (int)n, argv[2]) < sizeof path)
+    const int written = exports ? snprintf(path, sizeof path, "%s/.qge/cooked.lock", argv[3]) : snprintf(path, sizeof path, "%.*s.lock", (int)n, n ? argv[2] : "");
+    if (written < (int)sizeof path && (exports || (argc == 3 && plat_is_folder(argv[1]) && plat_make_folder(argv[2]))))
         lock = plat_lock(path, "qge cook", 30000, holder, sizeof holder);
     if (!lock && holder[0]) {
         const int m = snprintf(text, sizeof text, "ERROR for 30 seconds somebody else has been making these assets ready: %s. Wait for it or stop it, then try again\n", holder);
         plat_print(text, (size_t)m < sizeof text ? (size_t)m : sizeof text - 1);
         return 1;
     }
-    const int code = cook_main(argc, argv);                // without a lock, when there is nothing to lock: it says what is wrong
+    const int code = exports ? export_main(argc - 1, argv + 1) : cook_main(argc, argv);         // without a lock, when there is nothing to lock: it says what is wrong
     plat_unlock(lock);
     return code;
 }
 
+// A finished game knows one word that is not for players: `--try play --ticks 600` does what `qge play` does with the project it was
+// made of, so the two can be compared. ./check export needs that.
+static int game(int argc, char **argv) {
+    static const char *const WORDS[] = {"play", "state", "run"};
+    if (argc >= 3 && argc <= 16 && strcmp(argv[1], "--try") == 0)
+        for (size_t i = 0; i < sizeof WORDS / sizeof *WORDS; i++) {
+            if (strcmp(argv[2], WORDS[i]) != 0) continue;
+            static char folder[] = "pack:/game";
+            argv[1] = argv[2];
+            argv[2] = folder;
+            return i == 2 ? app_main(argc, argv) : agent_main(argc, argv);
+        }
+    return ship_main(argc, argv);
+}
+
 int main(int argc, char **argv) {
     argv = plat_arguments(argc, argv);
+    if (!plat_is_whole()) {
+        plat_stop_message("This program is not complete", "The end of the file is missing or damaged. Get a new copy of it.");
+        return 1;
+    }
+    if (plat_has_game()) return game(argc, argv);
     if (argc == 1) return editor_main(NULL);               // a double click
     if (argc <= 3 && strcmp(argv[1], "edit") == 0) return editor_main(argc == 3 ? argv[2] : NULL);
     if (strcmp(argv[1], "cook") == 0) return cook(argc - 1, argv + 1);
