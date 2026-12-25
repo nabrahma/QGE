@@ -27,6 +27,11 @@ local function edge(strong)
     qge.draw_rect(a, a + b, b, 1080 - 2 * (a + b), color)
     qge.draw_rect(1920 - a - b, a + b, b, 1080 - 2 * (a + b), color)
   end
+  local color = 0xE0281800 + math.floor(strong * 150)      -- a screen of another shape shows more than 1920 x 1080: all of that, too
+  qge.draw_rect(-1000, -1000, 3920, 1000, color)
+  qge.draw_rect(-1000, 1080, 3920, 1000, color)
+  qge.draw_rect(-1000, 0, 1000, 1080, color)
+  qge.draw_rect(1920, 0, 1000, 1080, color)
 end
 
 local function status(state, keeper)
@@ -62,7 +67,7 @@ end
 -- that the game says stands in one, above his candles and never on them. `seen` is 0 to 1.
 local function band(y, seen, large, ...)
   local alpha, small = math.floor(seen * 255), { ... }
-  qge.draw_rect(0, y, 1920, 130 + 60 * #small, 0x05070C00 + alpha * 200 // 255)
+  qge.draw_rect(-1000, y, 3920, 130 + 60 * #small, 0x05070C00 + alpha * 200 // 255)                  -- over the edge, for screens wider than 16 to 9
   qge.draw_text(large, 960, y + 18, 66, 0xFFD8A000 + alpha, "middle")
   for i, line in ipairs(small) do qge.draw_text(line, 960, y + 58 + 58 * i, 38, 0xE8ECF400 + alpha, "middle") end
 end
@@ -120,7 +125,7 @@ function hud.draw(state)
   end
   if not room.next and state.quiet > feel.lamp.told then ending(state) else chosen(state) end
   local dark = math.max(1 - state.age / feel.fade.come, state.leaving / feel.fade.out, keeper.hp <= 0 and (keeper.time - feel.keeper.again + 15) / 15 or 0)
-  if dark > 0 then qge.draw_rect(0, 0, 1920, 1080, math.floor(math.min(1, dark) * 255)) end        -- black, and how much of it
+  if dark > 0 then qge.draw_rect(-1000, -1000, 3920, 3080, math.floor(math.min(1, dark) * 255)) end        -- black, and how much of it
 end
 
 return hud

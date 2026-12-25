@@ -3,7 +3,7 @@
 return function(state)
   state.won = true
   for _, spit in ipairs(qge.things("spit")) do
-    qge.sparks { at = spit, y = 0, count = 24, speed = 3, up = 3, gravity = 3, seconds = 0.8, color = spit.tint }
+    qge.sparks { at = spit, y = 0, count = 30, speed = 3, up = 3, gravity = 3, size = 0.16, seconds = 0.8, color = spit.tint }
     spit:remove()
   end
   for _, ring in ipairs(qge.things("ring")) do
