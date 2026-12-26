@@ -274,6 +274,35 @@ at = -4.8 0 4.2
 turn = -14
 scale = 3 0.55 0.6
 
+# The moon behind two windows of the left wall. What stands in their light throws a shadow.
+[thing]
+name = First window
+at = -8.6 6.4 -3.4
+turn = 96
+lamp = #bcd0ff
+lamp_height = 0
+lamp_range = 24
+lamp_power = 100
+lamp_angle = 38
+lamp_tilt = 42
+lamp_soft = 0
+lamp_picture = window
+lamp_shadow = 1
+
+[thing]
+name = Second window
+at = -8.6 6.4 3
+turn = 84
+lamp = #bcd0ff
+lamp_height = 0
+lamp_range = 24
+lamp_power = 100
+lamp_angle = 38
+lamp_tilt = 42
+lamp_soft = 0
+lamp_picture = window
+lamp_shadow = 1
+
 # The big lamp. It is cold until the last foe has fallen.
 [thing]
 name = Lamp

@@ -1,4 +1,5 @@
 -- Ember Hall: a keeper of lamps walks through a burnt hall. The rules of the game; what a hit feels like stands in feel.lua.
+local awards = require "awards"
 local boons = require "boons"
 local ember = require "ember"
 local feel = require "feel"
@@ -23,6 +24,7 @@ game.kinds = {
   plate = stone.plate, foot = stone.foot, rubble = stone.rubble, banner = stone.banner,
 }
 game.scene = feel.start.room
+game.achievements = awards.list
 
 -- What begins anew with every room.
 local function fresh(state)
@@ -33,6 +35,7 @@ local function fresh(state)
   state.quiet = 0                                          -- ticks since then
   state.open, state.leaving = 0, 0                         -- 1 when he has chosen, and ticks since he stands in the door
   state.age = 0                                            -- ticks since he came in
+  state.came_with = state.wounds                           -- wounds, for awards.lua
 end
 
 function game.new_state()
@@ -83,6 +86,7 @@ local function after_the_fight(state, input, keeper)
     if state.quiet == feel.gifts.after then offer(state) end
   elseif state.quiet == feel.gifts.after then
     state.now.whole = true
+    awards.whole(state)
   elseif state.quiet > feel.lamp.told and input:pressed("use") then
     for name, value in pairs(game.new_state()) do state[name] = value end
     qge.load_scene(state.room)
@@ -117,6 +121,7 @@ function game.on_tick(state, input)
     after_the_fight(state, input, keeper)
   elseif waves.tick(state) then
     state.quiet = 1
+    awards.won(state, not waves.room(state).next)
   end
 end
 

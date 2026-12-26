@@ -20,10 +20,12 @@ end
 
 -- Whoever is in reach and was not hurt by this very hit yet.
 local function reach(me, hit, state)
+  local hurt = 0
   for _, foe in ipairs(qge.hit(me, { distance = hit.reach, width = hit.wide, team = 2 })) do
     if not foe.gone and foe.hurt and foe.swing ~= me.swing and me:sees(foe) then
       foe.swing = me.swing
       foe:hurt(hit, me, state)
+      hurt = hurt + 1
       if me.embers < me.most then me.warm = me.warm + 1 end
       if me.warm >= feel.ember.back + boons.sum(state, "back") then
         me.warm, me.embers = 0, me.embers + 1
@@ -31,6 +33,7 @@ local function reach(me, hit, state)
       end
     end
   end
+  if hurt >= 3 then qge.achieve("MANY_HITS") end
 end
 
 -- Where the lamp is, as in hit1, hit2 and hit3 of make/figures.py. The first two sweep from one side to the other. The third comes down from above.

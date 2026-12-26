@@ -1,5 +1,5 @@
-"""The painted effects of Ember Hall: the swing of the lamp and a cloud of dust. Each is a sheet, one picture per moment, drawn in a few
-flat tones with rough edges, as with a brush. The swing is light on black, because it is drawn with `shine`."""
+"""The painted effects of Ember Hall: the swing of the lamp and a cloud of dust, each a sheet with one picture per moment, drawn in a few
+flat tones with rough edges, as with a brush, and what the moon throws through a window. The swing is light on black, because it is drawn with `shine`."""
 import struct
 import zlib
 from exact import cos, power, sin
@@ -119,7 +119,34 @@ def dust(frame, x, y):
     return 0.60, 0.63, 0.70, 1
 
 
-ALL = {"swing@4x2": (4, 2, 256, swing), "dust@4x4": (4, 4, 128, dust)}
+# What the moon throws through a window of the chapel: two pointed lights and a round one above them, with lead between the panes.
+# Solid all over, because a lamp reads its colours. Black is the wall.
+def window(frame, x, y):
+    glass, lead = 0.0, 1.0
+    for middle in (-0.36, 0.36):
+        across, up = (x - middle) / 0.29, y
+        if up > -0.05:
+            inside = 1 - abs(across) if up < 0.86 else 0
+        else:                                               # two circles that meet in a point
+            inside = 1 - ((abs(across) + 0.9) ** 2 + ((up + 0.05) / 0.42 * 1.62) ** 2) ** 0.5 / 1.9
+            inside *= 1.9
+        glass = max(glass, step(0.0, 0.08, inside))
+    far = (x * x + (y + 0.66) ** 2) ** 0.5 / 0.24
+    glass = max(glass, step(1.0, 0.9, far))
+    for line in ((x + y * 0.62) * 3.1, (x - y * 0.62) * 3.1):
+        near = abs(line - int(line + 40.5) + 40)
+        lead *= step(0.03, 0.09, near)
+    old = 0.62 + 0.55 * clouds(x * 3 + 7, y * 3 + 7, 5)     # no two panes are equally clean
+    v = glass * (0.12 + 0.88 * lead) * min(1, old)
+    tint = lattice(int((x + y * 0.62) * 3.1 + 40.5), int((x - y * 0.62) * 3.1 + 40.5), 9)
+    if tint > 0.78:
+        return v, v * 0.55, v * 0.40, 1
+    if tint > 0.6:
+        return v * 0.45, v * 0.75, v, 1
+    return v * 0.86, v * 0.95, v, 1
+
+
+ALL = {"swing@4x2": (4, 2, 256, swing), "dust@4x4": (4, 4, 128, dust), "window": (1, 1, 256, window)}
 
 
 def one(name):
