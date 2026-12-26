@@ -286,7 +286,11 @@ static void any_change(Pcg32 *r, World *a) {
     const uint32_t id = a->count ? a->ids[pcg32_below(r, a->count)] : 0, what = pcg32_below(r, 12);
     if (what == 0) { world_add(a); return; }
     if (what == 1) { world_remove(a, id); return; }
-    if (what == 2) { world_set_own(a, id, pcg32_below(r, 2) ? "hp" : "leads_to", TEXTS[pcg32_below(r, 5)], NULL); return; }
+    if (what == 2) {
+        const char *name = pcg32_below(r, 2) ? "hp" : "leads_to";
+        world_set_own(a, id, name, TEXTS[pcg32_below(r, 5)], NULL);
+        return;
+    }
     if (what == 3) { world_set_own(a, id, pcg32_below(r, 2) ? "hp" : "leads_to", NULL, NULL); return; }
     const uint32_t whose = pcg32_below(r, 8) ? id : 0;
     const PropTable *table = whose ? &THING_TABLE : &SCENE_TABLE;
