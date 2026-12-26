@@ -7,7 +7,7 @@ local Drop = {
 
 function Drop.on_tick(me, state)
   me.time = me.time + 1
-  me.roll = -qge.turn_to(me.vx, me.vy)
+  me.roll = qge.turn_to(me.vx, me.vy)
   if me.on_ground or me.on_wall ~= 0 or me.on_ceiling or me.time > 300 then Drop.burst(me) end
 end
 

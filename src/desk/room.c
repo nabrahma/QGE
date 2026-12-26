@@ -145,6 +145,16 @@ static bool on_leaning(const World *w, uint32_t i) {
     }
     return false;
 }
+// How far a sprite leans on the screen: with everything that it hangs on, as models do.
+static float leans(const World *w, uint32_t i, float alpha, float roll) {
+    if (!on_leaning(w, i) || on_joint(w, i)) return roll;
+    for (int depth = 0; depth < MAX_DEPTH && w->things[i].parent; depth++) {
+        i = world_index(w, w->things[i].parent);
+        if (i == NO_THING) break;
+        roll += world_place(w, i, alpha).roll;
+    }
+    return roll;
+}
 // The rules keep everything upright: where a child is, is a way over the ground of its parent. Here this way is measured, and gone
 // again from the parent as it is seen. Scales are multiplied along each thing's own sides, as in the rules, so nothing gets skewed.
 static Place3D leaned_place(const World *w, uint32_t i, float alpha, int depth) {
@@ -255,8 +265,9 @@ static void add_sprite(List3D *l, RoomArt *art, const Thing *t, const Place *p, 
         t = &cut;
     }
     const float aspect = (float)f->w * (float)t->rows / ((float)f->h * (float)t->columns);
+    // A roll leans a model to the left on the screen, and a sprite does the same, whose own numbers count to the right.
     Sprite3D s = {.image = f->handle, .at = {at[0], at[1], at[2]}, .width = t->sprite_height * aspect * p->scale[0], .height = t->sprite_height * p->scale[lies ? 2 : 1],
-                  .turn = (lies ? p->turn : p->roll) * DEGREE, .tint = solid(t->tint), .fade = see_through(t, p->shown), .glow = t->glow, .flash = flash_of(t),
+                  .turn = (lies ? p->turn : -p->roll) * DEGREE, .tint = solid(t->tint), .fade = see_through(t, p->shown), .glow = t->glow, .flash = flash_of(t),
                   .flags = flags | (lies ? LYING_3D : 0) | (t->flip ? MIRROR_3D : 0) | (t->shine ? SHINE_3D : 0), .id = t->id};
     sheet3d(s.part, (uint32_t)t->columns, (uint32_t)t->rows, (uint32_t)thing_frame(t, p->turn, camera_turn));
     add3d_sprite(l, &s);
@@ -404,13 +415,14 @@ void room_picture(List3D *l, const World *w, float alpha, RoomArt *art, const Ca
         const Thing *t = &w->things[i];
         const Body *b = &w->bodies[i];
         if ((b->flags & BODY_HIDDEN) || (!t->model[0] && !t->sprite[0])) continue;
-        const Place p = world_place(w, i, alpha);
+        Place p = world_place(w, i, alpha);
         if (p.shown <= 0) continue;
         const Place3D place = place_of(art, w, i, alpha, 0);
         const float at[3] = {place.m[3], place.m[7], place.m[11]};
         const bool figure = !(b->flags & BODY_ROOTED) && (t->kind[0] || t->clip[0]);
         const uint32_t flags = (figure ? FIGURE_3D : 0) | (t->shadow && !w->scene.side ? 0 : NO_SHADOW_3D) | (w->scene.side && !figure ? FLAT_3D : 0);
         if (t->model[0]) add_model(l, w, art, t, &p, &place, alpha, flags);
+        p.roll = leans(w, i, alpha, p.roll);
         if (t->sprite[0]) add_sprite(l, art, t, &p, at, camera->turn / DEGREE, flags);
         // A soft dark spot sets it on the ground, also where the sun does not reach. It gets lighter when somebody jumps. The signs
         // that the game shows are what a player has to see: in a crowd they keep their place, and spots are missing.

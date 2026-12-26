@@ -1334,6 +1334,22 @@ TEST(room_feet_stand_on_stairs) {
     close_art();
 }
 
+TEST(room_sprites_lean_as_models_do) {
+    cook_figures(FOLDER "lean/");
+    RoomArt *art = open_art(FOLDER "lean/");
+    room("qge scene 1\n[scene]\nside = yes\n[thing]\nid = 1\nmodel = box\nroll = 30\n[thing]\nid = 2\nsprite = ghost\nroll = 30\n"
+         "[thing]\nid = 3\nmodel = box\nroll = 20\n[thing]\nid = 4\nparent = 3\nat = 0 1 0\nsprite = ghost\nroll = 10\n");
+    ticks(2);
+    show(art);
+    const float right[2] = {item(1)->gpu.row[0][0], item(1)->gpu.row[1][0]};                    // where the right side of the box is
+    CHECK(near(right[1] / right[0], 0.57735f, 1e-3f));                                          // it leans to the left, so its right side is up
+    for (uint32_t id = 2; id <= 4; id += 2) {
+        const float *side = item(id)->gpu.row[0];
+        CHECK(near(side[1] / side[0], right[1] / right[0], 1e-3f) && side[0] > 0);
+    }
+    close_art();
+}
+
 // ---- rooms seen from the side ----
 #define SIDE_ROOM "qge scene 1\n\n[scene]\nside = yes\ncamera_soft = 0\ncamera_at = 3 3 0\ncamera_inside = no\ncamera_distance = 10\nland_deep = #10203080\nland_round = 0.2\n"  \
                   "\n[land]\nat = -2 1\nrow = ......\nrow = ..==..\nrow = ######\n"

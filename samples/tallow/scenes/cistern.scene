@@ -281,7 +281,7 @@ shape = none
 shadow = no
 shine = yes
 tint = #b0ffe060
-roll = 14
+roll = -14
 
 [thing]
 id = 32
@@ -292,7 +292,7 @@ shape = none
 shadow = no
 shine = yes
 tint = #b0ffe050
-roll = 14
+roll = -14
 
 [thing]
 id = 33

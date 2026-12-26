@@ -488,7 +488,7 @@ function me:hang_on(other, joint) end
 ---@field z number The third number of at.
 ---@field turn number Degrees around the upright axis. 0 looks towards the camera, 90 to the right.
 ---@field pitch number Leans the picture forwards, in degrees, and what hangs on it with it. The body on the ground stays as it is.
----@field roll number Leans the picture to the side, in degrees, and what hangs on it with it. The body on the ground stays as it is.
+---@field roll number Leans the picture to the left, below 0 to the right, in degrees, and what hangs on it with it. The body on the ground stays as it is.
 ---@field sx number The first number of scale. How many times wider, higher and deeper it is. Its body grows with it.
 ---@field sy number The second number of scale.
 ---@field sz number The third number of scale.

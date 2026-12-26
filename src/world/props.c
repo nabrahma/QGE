@@ -16,7 +16,7 @@ static const Prop THING_PROPS[] = {
     {"at", PROP_THREE, T(at), -WORLD_FAR, WORLD_FAR, 0.25f, {0}, NULL, "place", "Its place in metres: right, up, towards the camera. Measured from the parent if there is one."},
     {"turn", PROP_NUMBER, T(turn), -36000, 36000, 15, {0}, NULL, "place", "Degrees around the upright axis. 0 looks towards the camera, 90 to the right."},
     {"pitch", PROP_NUMBER, T(pitch), -360, 360, 5, {0}, NULL, "place", "Leans the picture forwards, in degrees, and what hangs on it with it. The body on the ground stays as it is."},
-    {"roll", PROP_NUMBER, T(roll), -360, 360, 5, {0}, NULL, "place", "Leans the picture to the side, in degrees, and what hangs on it with it. The body on the ground stays as it is."},
+    {"roll", PROP_NUMBER, T(roll), -360, 360, 5, {0}, NULL, "place", "Leans the picture to the left, below 0 to the right, in degrees, and what hangs on it with it. The body on the ground stays as it is."},
     {"scale", PROP_THREE, T(scale), 0.01f, 100, 0.1f, {1, 1, 1}, NULL, "place", "How many times wider, higher and deeper it is. Its body grows with it."},
     {"hidden", PROP_YES_NO, T(hidden), 0, 1, 1, {0}, NULL, "place", "Not drawn, and its lamp is off. It is still there for the rules."},
 

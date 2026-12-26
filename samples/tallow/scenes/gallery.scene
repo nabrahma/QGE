@@ -189,7 +189,7 @@ shape = none
 shadow = no
 shine = yes
 tint = #ffc88880
-roll = 14
+roll = -14
 
 [thing]
 id = 21
@@ -200,7 +200,7 @@ shape = none
 shadow = no
 shine = yes
 tint = #ffc88870
-roll = 14
+roll = -14
 
 [thing]
 id = 22
@@ -211,7 +211,7 @@ shape = none
 shadow = no
 shine = yes
 tint = #ffc88880
-roll = 14
+roll = -14
 
 [thing]
 id = 23
