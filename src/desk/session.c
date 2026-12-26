@@ -31,6 +31,15 @@ static bool host_set_text(void *ctx, int32_t id, const char *field, const char *
     Session *s = ctx;
     return desk_set_text(&s->desk, &s->docs, id, field, text, &s->why);
 }
+static bool host_set_picture(void *ctx, int32_t id, const char *name, const char *picture) {
+    Session *s = ctx;
+    s->asked_pictures = true;
+    return desk_set_picture(&s->desk, &s->docs, id, name, picture, &s->why);
+}
+static bool host_set_page(void *ctx, int32_t id, int32_t page) {
+    Session *s = ctx;
+    return desk_set_page(&s->desk, &s->docs, id, page, &s->why);
+}
 static bool host_hold_stamp(void *ctx, const char *name) {
     Session *s = ctx;
     return desk_hold(&s->desk, &s->docs, name, &s->why);
@@ -104,29 +113,44 @@ static void host_log(void *ctx, const char *text) {
     if (s->log) s->log(text);
 }
 _Static_assert(DRAW_COMMANDS == 1024 && DRAW_TEXT_BYTES == 8192, "the text below says so");
-static DrawCommand *command(Session *s, int32_t x, int32_t y, uint32_t rgba, uint32_t text_bytes) {   // NULL when it does not fit
+static DrawCommand *command(Session *s, Draws what, int32_t x, int32_t y, uint32_t rgba, uint32_t text_bytes) {   // NULL when it does not fit
     if (s->command_count == DRAW_COMMANDS || text_bytes > DRAW_TEXT_BYTES - s->command_bytes) {
         if (!s->said_too_much && s->log) s->log("qge: on_draw drew more than 1024 things or 8 KiB of text, and the rest is missing");
         s->said_too_much = true;
         return NULL;
     }
     DrawCommand *c = &s->commands[s->command_count++];
-    *c = (DrawCommand){.x = x, .y = y, .text = -1, .color = script_color(rgba)};
+    *c = (DrawCommand){.what = what, .x = x, .y = y, .text = -1, .color = script_color(rgba)};
+    return c;
+}
+static DrawCommand *worded(Session *s, Draws what, const char *text, int32_t x, int32_t y, uint32_t rgba) {
+    const uint32_t bytes = (uint32_t)strlen(text) + 1;
+    DrawCommand *c = command(s, what, x, y, rgba, bytes);
+    if (!c) return NULL;
+    c->text = (int32_t)s->command_bytes;
+    memcpy(s->command_text + s->command_bytes, text, bytes);
+    s->command_bytes += bytes;
     return c;
 }
 static void host_draw_text(void *ctx, const ScriptText *t) {
     Session *s = ctx;
-    uint32_t bytes = (uint32_t)strlen(t->text) + 1;
-    DrawCommand *c = command(s, t->x, t->y, t->color, bytes);
+    DrawCommand *c = worded(s, DRAWS_TEXT, t->text, t->x, t->y, t->color);
     if (!c) return;
     c->size = t->size;
     c->align = t->align;
-    c->text = (int32_t)s->command_bytes;
-    memcpy(s->command_text + s->command_bytes, t->text, bytes);
-    s->command_bytes += bytes;
+}
+static void host_draw_image(void *ctx, const ScriptImage *i) {
+    Session *s = ctx;
+    s->asked_pictures = true;
+    DrawCommand *c = worded(s, DRAWS_IMAGE, i->name, i->x, i->y, i->color);
+    if (!c) return;
+    c->w = i->w, c->h = i->h;
+    c->frame = i->frame, c->columns = i->columns, c->rows = i->rows;
+    c->angle = (uint16_t)(int32_t)floorf(i->turn * (65536 / 360.0f) + 0.5f);
+    c->flip = i->flip;
 }
 static void host_draw_rect(void *ctx, int32_t x, int32_t y, int32_t w, int32_t h, uint32_t rgba) {
-    DrawCommand *c = command(ctx, x, y, rgba, 0);
+    DrawCommand *c = command(ctx, DRAWS_RECT, x, y, rgba, 0);
     if (!c) return;
     c->w = w;
     c->h = h;
@@ -218,6 +242,7 @@ Session *session_create(void *memory, size_t bytes, uint64_t seed, void (*log)(c
         .draw_rect = host_draw_rect, .why = host_why, .scene = host_scene, .sparks = host_sparks, .clip_seconds = host_clip_seconds, .to_screen = host_to_screen,
         .hold_stamp = host_hold_stamp, .clear_stamps = host_clear_stamps, .over_papers = host_over_papers,
         .paper = host_paper, .nth_paper = host_nth_paper, .raise_paper = host_raise_paper, .lock_paper = host_lock_paper,
+        .set_picture = host_set_picture, .set_page = host_set_page, .draw_image = host_draw_image,
     };
     s->script = script_create((uint8_t *)memory + script_offset(), SCRIPT_MEMORY, seed, &host);
     s->work = world_work_init((uint8_t *)memory + work_offset(), world_work_bytes());
@@ -449,12 +474,14 @@ static bool can_be_seen(const DrawCommand *c, const char *text) {
 bool session_drew_text(const Session *s, const char *part) {
     text_make_room();
     for (uint32_t i = 0; i < s->command_count; i++)
-        if (s->commands[i].text >= 0 && strstr(s->command_text + s->commands[i].text, part) && can_be_seen(&s->commands[i], s->command_text + s->commands[i].text)) return true;
+        if (s->commands[i].what == DRAWS_TEXT && strstr(s->command_text + s->commands[i].text, part) && can_be_seen(&s->commands[i], s->command_text + s->commands[i].text)) return true;
     return false;
 }
 
 // ---- for src/agent: what a command can look at ----
 const DocSet *session_docs(const Session *s) { return &s->docs; }
+void session_set_pictures(Session *s, Pictures *p) { s->pictures = p; }
+bool session_wants_pictures(const Session *s) { return s->docs.pictures || s->asked_pictures; }
 size_t session_look(Session *s, char *dst, size_t cap, bool *cut) { return script_look(s->script, dst, cap, cut); }
 size_t session_script_state(Session *s, void *dst, size_t cap) { return script_save(s->script, dst, cap); }
 const char *session_kind_name(const Session *s, uint32_t nth) { return script_kind_name(s->script, nth); }

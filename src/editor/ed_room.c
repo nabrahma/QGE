@@ -65,10 +65,11 @@ void ed_room_open_art(Editor *e) {
     listener = e;
     e->room.full = false;
     ed_full_path(e, ".qge/cooked/", folder);
-    const size_t bytes = room_art_bytes(folder) + 1024;
+    const size_t bytes = room_art_bytes(folder) + pictures_bytes() + 1024;
     e->room.art_block = folder[0] ? plat_allocate(bytes) : NULL;
     if (e->room.art_block) {
         Arena a = arena_make(e->room.art_block, bytes);
+        e->room.pictures = pictures_open(&a, folder, false, on_log);
         e->room.art = room_art_open(&a, folder, on_log);
     }
     if (e->room.art) keep_clips(e);
@@ -79,12 +80,15 @@ void ed_room_close_art(Editor *e) {
     if (e->room.art_block) {
         ed_wait_for_draft(e);
         plat_file_finish();                                // the file thread may be reading into it
+        pictures_close(e->room.pictures);
+        if (e->play.session) session_set_pictures(e->play.session, NULL);
         gpu_wait();
         draw3d_forget();
         plat_free(e->room.art_block);
     }
     e->room.art_block = NULL;
     e->room.art = NULL;
+    e->room.pictures = NULL;
     e->room.clips_in = 0;
     list3d_clear(&e->room.list);
     ed_small_forget(e);
@@ -96,6 +100,8 @@ void ed_room_frame(Editor *e) {
     if (!r->art) return;
     if (r->full && !e->play.on) ed_room_open_art(e);       // a large new file: all of them anew, while no game runs
     if (!r->art) return;
+    if (e->play.session) session_set_pictures(e->play.session, r->pictures);
+    if (pictures_update(r->pictures, e->play.on && session_wants_pictures(e->play.session), true)) e->awake = 3;
     if (room_art_update(r->art)) {
         r->clips_in = CLIPS_AFTER;
         ed_small_forget(e);

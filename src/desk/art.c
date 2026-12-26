@@ -123,12 +123,12 @@ static void read_project(RoomArt *art, const char *text, size_t bytes) {
     }
     draw3d_square(square);
 }
-static bool project_of(const char *folder, char path[ART_PATH]) {     // the project.qge that belongs to <project>/.qge/cooked/
+bool art_project(const char *folder, char *path, size_t cap) {
     static const char COOKED[] = ".qge/cooked/", NAME[] = "project.qge";
     const size_t length = strlen(folder), cooked = sizeof COOKED - 1;
-    if (length < cooked || strcmp(folder + length - cooked, COOKED) != 0 || (length > cooked && folder[length - cooked - 1] != '/')) return false;
+    if (length < cooked || length - cooked + sizeof NAME > cap || strcmp(folder + length - cooked, COOKED) != 0 || (length > cooked && folder[length - cooked - 1] != '/')) return false;
     memcpy(path, folder, length - cooked);
-    memcpy(path + length - cooked, NAME, sizeof NAME);               // shorter than what it takes the place of
+    memcpy(path + length - cooked, NAME, sizeof NAME);
     return true;
 }
 
@@ -186,7 +186,7 @@ RoomArt *room_art_open(Arena *a, const char *cooked_folder, void (*log)(const ch
     void *buffer = arena_push(a, largest + 1, BLOB_ALIGN);
     if (!art->watcher || !buffer) return NULL;
     draw3d_square(false);
-    if (project_of(art->folder, path)) {
+    if (art_project(art->folder, path, sizeof path)) {
         const int64_t size = plat_read_file(path, art->names, sizeof art->names);
         art->has_project = watcher_add_loaded(art->watcher, path, size >= 0 ? art->names : NULL, size >= 0 ? (size_t)size : 0) == 0;
         if (size > 0) read_project(art, art->names, (size_t)size);

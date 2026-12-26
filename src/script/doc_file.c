@@ -14,9 +14,11 @@ static const Prop PAPER_PROPS[] = {
     {"size", PROP_PAIR, P(size), 1, SIDE, 10, {0}, NULL, "paper", "Its width and its height. One unit of it is one unit of the desk, which is 1920 by 1080."},
     {"color", PROP_COLOR, P(color), 0, 0, 0, {0xECE3CDFFu}, NULL, "paper", "The colour of the paper."},
     {"corner", PROP_WHOLE, P(corner), 0, 400, 1, {3}, NULL, "paper", "How round its corners are."},
+    {"picture", PROP_ASSET, P(picture), 0, 0, 0, {0}, "images", "paper", "An image from assets/images that fills the paper, under everything on it."},
 };
 static const Prop PAGE_PROPS[] = {
     {"color", PROP_COLOR, P(color), 0, 0, 0, {0}, NULL, "page", "The colour of this page. Left out, it is that of the paper."},
+    {"picture", PROP_ASSET, P(picture), 0, 0, 0, {0}, "images", "page", "An image that fills this page. Left out, it is that of the paper."},
 };
 static const Prop TEXT_PROPS[] = {
     {"at", PROP_PAIR, P(at), 0, SIDE, 10, {0}, NULL, "place", "Where it begins, counted from the top left corner of the paper: right, down. With align and without a width, the middle or the right end of its lines is there."},
@@ -59,6 +61,16 @@ static const Prop LINE_PROPS[] = {
     {"width", PROP_WHOLE, P(width), 1, 400, 1, {2}, NULL, "look", "How wide it is."},
     {"color", PROP_COLOR, P(color), 0, 0, 0, {INK}, NULL, "look", "Its colour. The last two digits make it see-through."},
 };
+static const Prop PICTURE_PROPS[] = {
+    {"at", PROP_PAIR, P(at), 0, SIDE, 10, {0}, NULL, "place", "Its top left corner, counted from that of the paper: right, down."},
+    {"size", PROP_PAIR, P(size), 1, SIDE, 10, {0}, NULL, "place", "Its width and its height. The image is stretched to it."},
+    {"picture", PROP_ASSET, P(picture), 0, 0, 0, {0}, "images", "picture", "An image from assets/images."},
+    {"name", PROP_TEXT, P(name), 0, 0, 0, {0}, NULL, "picture", "For qge.set_picture, which gives one paper another image here. Every picture with a name has its own."},
+    {"frame", PROP_WHOLE, P(frame), 0, 4095, 1, {0}, NULL, "picture", "Which picture of a sheet, counted from 0, left to right and then down. zoe@4x2.png is a sheet of 4 by 2."},
+    {"flip", PROP_YES_NO, P(flip), 0, 1, 1, {0}, NULL, "look", "Mirrors it, left to right."},
+    {"color", PROP_COLOR, P(color), 0, 0, 0, {0xFFFFFFFFu}, NULL, "look", "Multiplies its colours: white leaves them alone. The last two digits make it see-through."},
+    {"corner", PROP_WHOLE, P(corner), 0, 400, 1, {0}, NULL, "look", "How round its corners are."},
+};
 
 enum { DOC_PROPS_MAX = 16 };                                       // of one block; the test of the tables looks at it
 #define TABLE(props) {props, sizeof(props) / sizeof *(props)}
@@ -68,6 +80,7 @@ const DocBlock DOC_BLOCK[DOC_BLOCKS] = {
     [DOC_REGION] = {"region", "DocRegion", "A part of the paper that knows when a stamp or a click hits it.", "region", 0, 3, TABLE(REGION_PROPS)},
     [DOC_BOX] = {"box", "DocBox", "A coloured area, or a frame.", "box", 2, 2, TABLE(BOX_PROPS)},
     [DOC_LINE] = {"line", "DocLine", "A line from one place to another.", "line", 3, 2, TABLE(LINE_PROPS)},
+    [DOC_PICTURE] = {"picture", "DocPicture", "An image, such as a photo or a coat of arms. With a name the game can change it on every paper: qge.set_picture.", "picture", 2, 2, TABLE(PICTURE_PROPS)},
     [DOC_PAPER] = {"paper", "Doc", "One kind of paper.", NULL, 0, 1, TABLE(PAPER_PROPS)},
     [DOC_PAGE] = {"page", "DocPage", "Another side of the paper, as in a booklet. qge.set_page turns to it.", NULL, 0, 0, TABLE(PAGE_PROPS)},
 };
@@ -98,6 +111,12 @@ const char *docs_keep(DocSet *docs, const char *text, size_t bytes) {
     return kept;
 }
 
+static bool keep_picture(DocSet *docs, const DocPart *part, const char **out) {      // false: no room. NULL when there is none
+    if (!part->picture[0]) return true;
+    docs->pictures = true;
+    return (*out = docs_keep(docs, part->picture, strlen(part->picture))) != NULL;
+}
+
 bool doc_begin(DocSet *docs, const char *name, bool in_lua, const DocPart *paper, char why[WORLD_WHY]) {
     const uint32_t hash = hash_name(name);
     for (uint32_t i = 0; i < docs->doc_count; i++) {
@@ -110,7 +129,7 @@ bool doc_begin(DocSet *docs, const char *name, bool in_lua, const DocPart *paper
     DocDef *doc = &docs->docs[docs->doc_count];
     *doc = (DocDef){.name = docs_keep(docs, name, strlen(name)), .hash = hash, .in_lua = in_lua, .w = paper->size[0], .h = paper->size[1], .first_item = docs->item_count,
                     .page_count = 1, .color = paper->color, .corner = paper->corner};
-    if (!doc->name) return refuse_doc(why, DOC_STRINGS_FULL, NULL);
+    if (!doc->name || !keep_picture(docs, paper, &doc->picture)) return refuse_doc(why, DOC_STRINGS_FULL, NULL);
     docs->doc_count++;
     return true;
 }
@@ -120,7 +139,7 @@ bool doc_page(DocSet *docs, bool first, const DocPart *page, char why[WORLD_WHY]
     if (!first && doc->page_count == DOC_PAGES) return refuse_doc(why, "a document has at most 16 pages", NULL);
     if (!first) doc->page_count++;
     doc->page_color[doc->page_count - 1] = page->color;
-    return true;
+    return keep_picture(docs, page, &doc->page_picture[doc->page_count - 1]) || refuse_doc(why, DOC_STRINGS_FULL, NULL);
 }
 
 static bool sticks_out(char why[WORLD_WHY], const char *what, int32_t place, int32_t paper, bool down) {
@@ -136,7 +155,7 @@ bool doc_item(DocSet *docs, DocBlockKind kind, const DocPart *p, char why[WORLD_
     const char *text = kind == DOC_TEXT ? p->text : p->name;
     if (docs->item_count == DOC_ITEM_MAX) return refuse_doc(why, "all documents together have more than 4096 items", NULL);
     DocItem it = {.kind = kind, .x = p->at[0], .y = p->at[1], .w = letters ? p->width : p->size[0], .h = letters ? 0 : p->size[1], .size = letters ? p->letters : 0, .value = p->value,
-                  .color = p->color, .edge_color = p->edge_color, .corner = p->corner, .edge = p->edge, .align = p->align, .font = p->font, .underline = p->underline, .page = (uint8_t)(doc->page_count - 1)};
+                  .color = p->color, .edge_color = p->edge_color, .corner = p->corner, .edge = p->edge, .align = p->align, .font = p->font, .underline = p->underline, .page = (uint8_t)(doc->page_count - 1), .frame = p->frame, .flip = p->flip, .picture = ""};
     if (kind == DOC_FIELD) it.edge_color = RULE;                                // of its line, which has no colour of its own
     if (kind == DOC_LINE) it.w = p->to[0] - it.x, it.h = p->to[1] - it.y, it.size = p->width;
     if (it.x > doc->w) return sticks_out(why, "begins", it.x, doc->w, false);
@@ -144,10 +163,12 @@ bool doc_item(DocSet *docs, DocBlockKind kind, const DocPart *p, char why[WORLD_
     if (it.x + it.w > doc->w) return sticks_out(why, "ends", it.x + it.w, doc->w, false);
     const int32_t bottom = it.y + (letters ? it.size : it.h);
     if (bottom > doc->h) return sticks_out(why, "ends", bottom, doc->h, true);
-    for (uint32_t i = 0; kind == DOC_FIELD && i < doc->item_count; i++) {       // set_text could not tell them apart
+    if (kind == DOC_PICTURE && !p->picture[0] && !text[0]) return refuse_doc(why, "a picture needs picture = and the name of an image, or a name of its own for qge.set_picture", NULL);
+    for (uint32_t i = 0; (kind == DOC_FIELD || (kind == DOC_PICTURE && text[0])) && i < doc->item_count; i++) {       // set_text and set_picture could not tell them apart
         const DocItem *other = &docs->items[doc->first_item + i];
-        if (other->kind == DOC_FIELD && strcmp(other->text, text) == 0) return refuse_doc(why, "this field is already on the document", NULL);
+        if (other->kind == kind && strcmp(other->text, text) == 0) return refuse_doc(why, kind == DOC_FIELD ? "this field is already on the document" : "there is a picture with this name on the document already", NULL);
     }
+    if (kind == DOC_PICTURE && !keep_picture(docs, p, &it.picture)) return refuse_doc(why, DOC_STRINGS_FULL, NULL);
     it.text = docs_keep(docs, text, strlen(text));
     if (!it.text) return refuse_doc(why, DOC_STRINGS_FULL, NULL);
     docs->items[docs->item_count++] = it;
@@ -177,7 +198,7 @@ typedef struct {
     DocPart     part;
 } Reading;
 enum { IN_NOTHING = -1 };
-static const char BLOCK_NAMES[] = "a document has only [paper], [page], [text], [field], [region], [box] and [line]";
+static const char BLOCK_NAMES[] = "a document has only [paper], [page], [text], [field], [picture], [region], [box] and [line]";
 static const char NO_VALUE[] = "expected a name, = and a value";
 
 static bool wrong(Reading *r, uint32_t line) {                     // the message is there already

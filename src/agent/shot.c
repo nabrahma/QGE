@@ -49,6 +49,7 @@ static bool draw_cell(Walk *w) {
     // Without a graphics card the slow reference of src/draw2d makes the same picture.
     DrawSources sources = {0};
     text_sources(&sources);
+    pictures_sources(a->pictures, &sources);
     session_draw(a->session, 1, S.view, width, height, x, y, &a->desk, &a->lens);
     for (size_t i = 0; i < (size_t)S.w * S.h; i++) memcpy(S.cell + i * 4, (const uint8_t[4]){0, 0, 0, 255}, 4);
     draw2d_raster(&a->desk, &sources, S.cell, S.w, S.h);

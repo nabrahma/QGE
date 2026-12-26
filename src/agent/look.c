@@ -100,16 +100,20 @@ static void look_at_desk(Look *l, const Session *s) {
         ScriptPaper lies;
         desk_paper(d, docs, p->id, &lies);
         paper->children = 5;
+        const uint32_t page = desk_page(p, doc);
         look_add(l, PAPER("desk.papers[%u].doc", p->id), "\"%s\"", doc->name ? doc->name : "");
         look_add(l, PAPER("desk.papers[%u].x", p->id), "%d", p->x / POS_ONE);
         look_add(l, PAPER("desk.papers[%u].y", p->id), "%d", p->y / POS_ONE);
         look_add(l, PAPER("desk.papers[%u].angle", p->id), "%d", (p->angle * 360 + 32768) / 65536 % 360);
         look_add(l, PAPER("desk.papers[%u].z", p->id), "%u", p->z);
+        if (doc->page_count > 1) look_add(l, PAPER("desk.papers[%u].page", p->id), "%u", page + 1);
         if (lies.area) look_add(l, PAPER("desk.papers[%u].area", p->id), "\"%s\"", lies.area);
         if (lies.locked) look_add(l, PAPER("desk.papers[%u].locked", p->id), "true");
         if (p->slide_ticks) look_add(l, PAPER("desk.papers[%u].ticks_to_slide", p->id), "%u", p->slide_ticks);
         for (uint32_t k = 0; k < doc->item_count; k++) {
             const DocItem *item = &docs->items[doc->first_item + k];
+            if (item->kind == DOC_PICTURE && item->text[0])
+                look_add(l, PAPER(is_name(item->text) ? "desk.papers[%u].picture.%s" : "desk.papers[%u].picture[\"%s\"]", p->id, item->text), "\"%s\"", desk_shown_picture(d, p, item));
             if (item->kind != DOC_FIELD) continue;
             for (uint32_t f = 0; f < d->field_count; f++)
                 if (d->fields[f].paper_id == p->id && d->fields[f].field == desk_field_key(item->text))
@@ -226,6 +230,7 @@ static bool on_screen(Session *s, const char *text) {
         if (abs(p->x - CANVAS_W / 2 * POS_ONE) >= (CANVAS_W + doc->w) / 2 * POS_ONE || abs(p->y - CANVAS_H / 2 * POS_ONE) >= (CANVAS_H + doc->h) / 2 * POS_ONE) continue;
         for (uint32_t k = 0; k < doc->item_count; k++) {
             const DocItem *item = &docs->items[doc->first_item + k];
+            if (item->page != desk_page(p, doc)) continue;         // the other sides cannot be seen
             if (item->kind == DOC_TEXT && strstr(item->text, text)) return true;
             for (uint32_t f = 0; f < d->field_count && item->kind == DOC_FIELD; f++)
                 if (d->fields[f].paper_id == p->id && d->fields[f].field == desk_field_key(item->text) && strstr(d->fields[f].text, text)) return true;

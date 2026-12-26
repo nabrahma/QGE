@@ -20,14 +20,14 @@ TEST(doc_tables_are_whole) {
         const DocBlock *b = &DOC_BLOCK[k];
         static DocPart part;
         CHECK(b->head && b->api && b->help[strlen(b->help) - 1] == '.' && b->needed <= b->table.count && b->carries < b->table.count && b->table.count <= 16);
-        CHECK((b->lua != NULL) == (k <= DOC_LINE));
+        CHECK((b->lua != NULL) == (k <= DOC_PICTURE));
         prop_defaults(&b->table, &part);
         for (uint32_t i = 0; i < b->table.count; i++) {
             const Prop *p = &b->table.props[i];
             char why[WORLD_WHY];
             CHECK(prop_find(&b->table, p->name, (uint32_t)strlen(p->name)) == (int32_t)i && p->group[0] && p->help[strlen(p->help) - 1] == '.');
             CHECK((size_t)p->at + p->bytes <= sizeof part && (p->kind != PROP_PAIR || p->bytes == 8));
-            CHECK(p->kind == PROP_COLOR || p->kind == PROP_TEXT || (p->low < p->high && p->step > 0));
+            CHECK(p->kind == PROP_COLOR || p->kind == PROP_TEXT || p->kind == PROP_ASSET || (p->low < p->high && p->step > 0));
             CHECK(p->kind != PROP_CHOICE || p->def[0] == 0);       // the help says so
             PropValue v = prop_load(p, &part);
             CHECK(i < b->needed || prop_check(p, &v, why));        // what it is when nobody says anything is allowed
@@ -54,6 +54,13 @@ TEST(doc_file_says_it_all) {
     CHECK(i[2].kind == DOC_REGION && strcmp(i[2].text, "visa") == 0 && i[2].w == 300 && i[2].h == 80 && i[2].value == -7 && i[2].underline);
     CHECK(i[3].kind == DOC_BOX && i[3].w == 620 && i[3].h == 20 && i[3].corner == 4 && i[3].edge == 2 && i[3].edge_color == 0x000000FF);
     CHECK(i[4].kind == DOC_LINE && i[4].x == 580 && i[4].y == 90 && i[4].w == -540 && i[4].h == -10 && i[4].size == 3);
+    memset(&file_set, 0, sizeof file_set);
+    CHECK(read_doc("passport", "qge document 1\n[paper]\nsize = 620 300\npicture = cover\n[page]\n[page]\npicture = faces/inside\n[picture]\nname = photo\nat = 40 60\nsize = 120 150\npicture = nobody\n"
+                  "frame = 3\nflip = yes\ncolor = #ffffff80\ncorner = 6\n[picture]\nat = 0 0\nsize = 10 10\npicture = arms\n[picture]\nname = later\nat = 0 0\nsize = 10 10\n") && file_set.pictures);
+    d = &file_set.docs[0], i = file_set.items;
+    CHECK(strcmp(d->picture, "cover") == 0 && !d->page_picture[0] && strcmp(d->page_picture[1], "faces/inside") == 0 && d->item_count == 3);
+    CHECK(i[0].kind == DOC_PICTURE && i[0].page == 1 && strcmp(i[0].text, "photo") == 0 && strcmp(i[0].picture, "nobody") == 0 && i[0].x == 40 && i[0].w == 120 && i[0].h == 150 && i[0].frame == 3 && i[0].flip && i[0].corner == 6 && i[0].color == 0xFFFFFF80);
+    CHECK(!i[1].text[0] && strcmp(i[1].picture, "arms") == 0 && i[1].color == 0xFFFFFFFF && strcmp(i[2].text, "later") == 0 && !i[2].picture[0]);
     char name[SCRIPT_NAME_MAX + 1];
     CHECK(doc_name("documents/pass port.doc", name) && strcmp(name, "pass port") == 0);
     CHECK(!doc_name("documents/.doc", name) && !doc_name("main.lua", name) && !doc_name("documents/a.lua", name) && !doc_name("document/a.doc", name));
@@ -76,8 +83,8 @@ TEST(doc_file_and_lua_mean_the_same) {
         size_t f = 0, l = 0;
         f += (size_t)sprintf(file + f, "qge document 1\n");
         l += (size_t)sprintf(lua + l, "local g = { docs = { it = ");
-        const int first = (int)pcg32_below(&r, DOC_LINE + 1);
-        const int kinds[] = {DOC_PAPER, first, (int)pcg32_below(&r, DOC_LINE + 1)};
+        const int first = (int)pcg32_below(&r, DOC_PICTURE + 1);
+        const int kinds[] = {DOC_PAPER, first, (int)pcg32_below(&r, DOC_PICTURE + 1)};
         for (int n = 0; n < 3; n++) {
             const DocBlock *b = &DOC_BLOCK[kinds[n]];
             f += (size_t)sprintf(file + f, "[%s]\n", b->head);
@@ -94,6 +101,8 @@ TEST(doc_file_and_lua_mean_the_same) {
                 }
                 static const char *const WORDS[] = {"a", "Zo\xC3\xAB = 7", "two words", "#1", "[page]"};
                 if (p->kind == PROP_TEXT) v.text = WORDS[pcg32_below(&r, 5)], v.bytes = (uint32_t)strlen(v.text);
+                static const char *const IMAGES[] = {"zoe", "faces/zoe", "../zoe", "", "a b"};
+                if (p->kind == PROP_ASSET) v.text = IMAGES[pcg32_below(&r, 5)], v.bytes = (uint32_t)strlen(v.text);
                 if (p->kind == PROP_CHOICE) { static DocPart part; prop_store(p, &part, &v); v = prop_load(p, &part); }
                 prop_to_text(p, &v, text, sizeof text);
                 f += (size_t)sprintf(file + f, "%s = %s\n", p->name, text);
@@ -112,12 +121,12 @@ TEST(doc_file_and_lua_mean_the_same) {
                                                        && file_set.docs[0].color == lua_set.docs[0].color && file_set.docs[0].corner == lua_set.docs[0].corner));
         for (int i = 0; as_file && same && i < 2; i++) {
             DocItem a = file_set.items[i], b = lua_set.items[i];
-            same = strcmp(a.text, b.text) == 0;
-            a.text = b.text = NULL;
+            same = strcmp(a.text, b.text) == 0 && strcmp(a.picture, b.picture) == 0;
+            a.text = b.text = a.picture = b.picture = NULL;
             same &= memcmp(&a, &b, sizeof a) == 0;
         }
         // Lua has other names for the numbers, and sees at once that x is outside of the paper.
-        if (!as_file && !as_lua) same = strstr(script_error(s), error.message) || (strstr(script_error(s), " must be from ") && (strstr(error.message, " must be from ") || strstr(error.message, "begins at") || strstr(error.message, "ends at")));
+        if (!as_file && !as_lua) same = strstr(script_error(s), error.message) || (strstr(script_error(s), " must be from ") && (strstr(error.message, " must be from ") || strstr(error.message, "begins at") || strstr(error.message, "ends at") || strstr(error.message, "a name inside the project")));
         CHECK(same);
         if (!same) { printf("%s\n%s\n%s %s\n", file, lua, error.message, script_error(s)); break; }
         good += as_file, refused += !as_file;
@@ -134,14 +143,17 @@ TEST(doc_mistakes_have_a_line) {
         {"qge document 1\n", 1, "[paper] is missing"}, {"qge document 1\nsize = 1 1\n", 2, "[paper] comes first"}, {"qge document 1\n[text]\n", 2, "[paper] comes first"},
         {"qge document 1\n[paper]\ncolor = #ffffff\n", 2, "[paper] needs a line with size = ..."}, {"qge document 1\n[paper]\nsize = 10\n", 3, "size needs two whole numbers, like 40 60"},
         {"qge document 1\n[paper]\nsize = 10 20 30\n", 3, "size needs two whole numbers"}, {"qge document 1\n[paper]\nsize = 10 0\n", 3, "size must be from 1 to 8192"}, {"qge document 1\n[paper]\nsize = 10 1.5\n", 3, "two whole numbers"},
-        {PAPER "[paper]\n", 4, "there is a second [paper]"}, {PAPER "[picture]\n", 4, "only [paper], [page], [text]"}, {PAPER "colour = #fff\n", 4, "[paper] has no colour. Did you mean color?"},
-        {PAPER "x = 4\n", 4, "[paper] has no x, only size, color and corner"}, {PAPER "color = red\n", 4, "color needs a colour, like #ff8800"}, {PAPER "size = 1 1\n", 4, "already set in this block"}, {PAPER "what is this\n", 4, "expected a name, = and a value"},
+        {PAPER "[paper]\n", 4, "there is a second [paper]"}, {PAPER "[photo]\n", 4, "only [paper], [page], [text]"}, {PAPER "colour = #fff\n", 4, "[paper] has no colour. Did you mean color?"},
+        {PAPER "x = 4\n", 4, "[paper] has no x, only size, color, corner and picture"}, {PAPER "color = red\n", 4, "color needs a colour, like #ff8800"}, {PAPER "size = 1 1\n", 4, "already set in this block"}, {PAPER "what is this\n", 4, "expected a name, = and a value"},
         {PAPER "\n# here\n[text]\nat = 1 1\ntext = a\n[box]\n", 6, "[text] needs a line with size = ..."}, {PAPER "[text]\nat = 1 1\nsize = 9\ntext = a\\b\n", 7, "a \\ begins \\n, a new line, or \\\\"}, {PAPER "[text]\ntext = a\\\n", 5, "a \\ begins"},
         {PAPER "[text]\ntext = a\tb\n", 5, "characters that no text may have"}, {PAPER "[text]\ntext = \xFF\n", 5, "characters"}, {PAPER "[text]\nsize = 513\n", 5, "size must be from 1 to 512"},
         {PAPER "[field]\nname =\n", 5, "name must not be empty"}, {PAPER "[field]\nname = a\nat = 1 1\nsize = 9\n[page]\n[field]\nname = a\nat = 1 1\nsize = 9\n", 9, "this field is already on the document"},
         {PAPER "[text]\nat = 101 1\nsize = 9\ntext = a\n", 4, "begins at x = 101, outside its paper, which is 100 wide"}, {PAPER "[text]\nat = 1 92\nsize = 9\ntext = a\n", 4, "ends at y = 101, outside its paper, which is 100 high"},
         {PAPER "[region]\nname = r\nat = 50 0\nsize = 51 1\n", 4, "ends at x = 101"}, {PAPER "[line]\nat = 0 0\nto = 0 101\n", 4, "ends at y = 101"}, {PAPER "[region]\nvalue = 99999999999\n", 5, "value must be from"},
         {PAPER "[region]\nvalue = 2147483648\n", 5, "value must be from"}, {PAPER "[region]\nunderline = 1\n", 5, "underline must be yes or no"}, {PAPER "[text]\nalign = center\n", 5, "align must be one of left|middle|right"}, {PAPER "[text]\nalign = \n", 5, "align must be one of"},
+        {PAPER "[picture]\nat = 1 1\nsize = 9 9\n", 4, "a picture needs picture = and the name of an image, or a name of its own"}, {PAPER "[picture]\npicture = ../secret\n", 5, "picture must be a name inside the project"},
+        {PAPER "[picture]\nname = a\nat = 1 1\nsize = 9 9\n[page]\n[picture]\nname = a\nat = 1 1\nsize = 9 9\n", 9, "there is a picture with this name on the document already"},
+        {PAPER "[picture]\npicture = a\nat = 90 1\nsize = 11 9\n", 4, "ends at x = 101"},
     };
     for (size_t i = 0; i < sizeof BAD / sizeof *BAD; i++) {
         memset(&file_set, 0, sizeof file_set);

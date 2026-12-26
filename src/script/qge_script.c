@@ -247,6 +247,19 @@ static int api_set_text(lua_State *L) {
     return host->set_text(host->ctx, id, field, text) ? 0 : refused(L);
 }
 
+static int api_set_picture(lua_State *L) {
+    const ScriptHost *host = &self(L)->host;
+    const int32_t id = whole(L, 1, "id", 0, INT32_MAX);
+    const char *name = text_argument(L, 2, "name", SCRIPT_NAME_MAX), *picture = lua_isnoneornil(L, 3) ? NULL : text_argument(L, 3, "picture", ASSET_NAME - 1);
+    return host->set_picture && host->set_picture(host->ctx, id, name, picture) ? 0 : refused(L);
+}
+
+static int api_set_page(lua_State *L) {
+    const ScriptHost *host = &self(L)->host;
+    const int32_t id = whole(L, 1, "id", 0, INT32_MAX), page = whole(L, 2, "page", 1, INT32_MAX);
+    return host->set_page && host->set_page(host->ctx, id, page) ? 0 : refused(L);
+}
+
 static int api_hold(lua_State *L) {
     const ScriptHost *host = &self(L)->host;
     const char *name = lua_isnoneornil(L, 1) ? NULL : text_argument(L, 1, "stamp", SCRIPT_NAME_MAX);
@@ -275,11 +288,12 @@ static int api_paper(lua_State *L) {
     ScriptPaper p;
     const int32_t id = whole(L, 1, "id", 0, INT32_MAX);
     if (!host->paper || !host->paper(host->ctx, id, &p)) return 0;
-    lua_createtable(L, 0, 9);
+    lua_createtable(L, 0, 10);
     set_words(L, "doc", p.doc);
     set_whole(L, "x", p.x);
     set_whole(L, "y", p.y);
     set_whole(L, "angle", p.angle);
+    set_whole(L, "page", p.page);
     lua_pushboolean(L, p.held);
     lua_setfield(L, -2, "held");
     lua_pushboolean(L, p.locked);
@@ -409,11 +423,36 @@ static int api_draw_rect(lua_State *L) {
     return 0;
 }
 
+// How an image is drawn that nobody said more about: w and h may be missing.
+static int api_draw_image(lua_State *L) {
+    const ScriptHost *host = &self(L)->host;
+    ScriptImage image = {.name = text_argument(L, 1, "name", ASSET_NAME - 1), .x = coordinate(L, 2, "x"), .y = coordinate(L, 3, "y")};
+    int options = 4;
+    if (!lua_istable(L, 4) || lua_gettop(L) > 4) {                 // draw_image("arrow", 100, 100, { turn = 90 })
+        if (!lua_isnoneornil(L, 4)) image.w = whole(L, 4, "w", 1, SCRIPT_COORD_MAX);
+        if (!lua_isnoneornil(L, 5)) image.h = whole(L, 5, "h", 1, SCRIPT_COORD_MAX);
+        options = 6;
+    }
+    Options o = options_begin(L, options, "frame = 2");
+    image.frame = option(&o, "frame") ? whole(L, -1, "frame", 0, 4095) : 0;
+    image.columns = option(&o, "columns") ? whole(L, -1, "columns", 1, 64) : 0;
+    image.rows = option(&o, "rows") ? whole(L, -1, "rows", 1, 64) : 0;
+    if (image.columns || image.rows) image.columns += !image.columns, image.rows += !image.rows;
+    image.color = option(&o, "color") ? colour(L, -1) : 0xFFFFFFFFu;
+    image.flip = option_yes(&o, "flip", false);
+    image.turn = option_degrees(&o, "turn", 0);
+    options_end(&o);
+    if (host->draw_image) host->draw_image(host->ctx, &image);
+    return 0;
+}
+
 static const ApiFunction API[] = {   // api/qge.lua is the contract; script_api_matches_contract compares the two
     {"add_paper", api_add_paper, 3, 4, IN_RULES},
     {"slide_paper", api_slide_paper, 4, 4, IN_RULES},
     {"remove_paper", api_remove_paper, 1, 1, IN_RULES},
     {"set_text", api_set_text, 3, 3, IN_RULES},
+    {"set_picture", api_set_picture, 2, 3, IN_RULES},
+    {"set_page", api_set_page, 2, 2, IN_RULES},
     {"hold", api_hold, 0, 1, IN_RULES},
     {"clear_stamps", api_clear_stamps, 1, 1, IN_RULES},
     {"paper", api_paper, 1, 1, IN_RULES | IN_DRAW},
@@ -426,6 +465,7 @@ static const ApiFunction API[] = {   // api/qge.lua is the contract; script_api_
     {"log", api_log, 1, 1, IN_ALL},
     {"draw_text", api_draw_text, 4, 6, IN_DRAW},
     {"draw_rect", api_draw_rect, 5, 5, IN_DRAW},
+    {"draw_image", api_draw_image, 3, 6, IN_DRAW},
 };
 enum { API_COUNT = sizeof API / sizeof *API };
 
@@ -1525,6 +1565,16 @@ static void read_documents(lua_State *L, const Load *load, DocSet *docs) {
     docs_sort(docs);
 }
 
+static bool asks_for_images(const ScriptFile *f) {                 // it may be a remark, and then a game has a little less memory than it could
+    static const char *const WORDS[] = {"draw_image", "set_picture"};
+    for (size_t w = 0; w < 2; w++) {
+        const size_t bytes = strlen(WORDS[w]);
+        for (size_t at = 0; at + bytes <= f->len; at++)
+            if (f->text[at] == WORDS[w][0] && memcmp(f->text + at, WORDS[w], bytes) == 0) return true;
+    }
+    return false;
+}
+
 static int p_load(lua_State *L) {
     Script *s = self(L);
     Load *load = lua_touserdata(L, 1);
@@ -1589,6 +1639,7 @@ static int p_load(lua_State *L) {
     lua_getfield(L, game, "desk");
     desk_read(L, -1, "main.lua", &s->docs);
     s->docs.hears_hand = hears_hand;
+    for (uint32_t i = 0; i < load->count && !s->docs.pictures; i++) s->docs.pictures = asks_for_images(&load->files[i]);
     lua_pop(L, 3);
 
     s->where = IN_NEW_STATE;
@@ -1870,12 +1921,13 @@ bool script_tick(Script *s, const ScriptInput *in) {
 static int p_stamp(lua_State *L) {
     const ScriptStamp *stamp = lua_touserdata(L, 1);
     if (!push_callback(L, stamp->art ? "on_stamp" : "on_click")) return 0;
-    lua_createtable(L, 0, 7);
+    lua_createtable(L, 0, 8);
     set_words(L, "art", stamp->art);
     set_id(L, "paper", stamp->paper);
     set_words(L, "doc", stamp->doc);
     set_words(L, "region", stamp->region);
     if (stamp->region) set_whole(L, "value", stamp->value);
+    if (stamp->paper) set_whole(L, "page", stamp->page);
     set_whole(L, "x", stamp->x);
     set_whole(L, "y", stamp->y);
     lua_call(L, 2, 0);

@@ -24,6 +24,13 @@ typedef struct {
 const ArtFile *art_find(const RoomArt *art, const char *name, bool image);
 void           art_missing(RoomArt *art, const char *what, const char *name, const char *model);     // once in the log for each name; model "" = it is no part of one
 
+bool           art_project(const char *cooked_folder, char *path, size_t cap);     // the project.qge that belongs to <project>/.qge/cooked/, with the '/' at its end
+
+// ---- pictures.c: the same images, as session_draw shows them ----
+// One picture of an image in the size that fits this many pixels, as Inst.uv. False: there is no such image, and that is in the log once.
+typedef struct { uint16_t uv[4]; uint32_t w, h; } PictureCut;       // w, h: of one picture in full size, in texels
+bool pictures_find(Pictures *p, const char *name, int32_t frame, int32_t columns, int32_t rows, float pixels, bool flip, PictureCut *out);      // columns 0: as the name of its file says. pixels: how wide it is drawn
+
 // ---- room.c: sparks ----
 enum { SPARK_BURSTS = 64 };                                         // at the same time; a new one takes the place of the oldest
 typedef struct { ScriptSparks what; uint32_t tick, number, order, room; } Burst;  // order: among those of the same tick. room: they end with it

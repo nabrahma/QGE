@@ -197,6 +197,70 @@ static bool has_art(const Walk *w, bool image, const char *wanted, Nearest *near
     }
     return false;
 }
+static void art_said(Walk *w, const char *what, const char *wanted) {      // so that the picture does not say it again
+    const size_t used = strlen(w->missing);
+    const int n = snprintf(w->missing + used, sizeof w->missing - used, "%s '%s'\n", what, wanted);
+    if (n < 0 || (size_t)n >= sizeof w->missing - used) w->missing[used] = 0;       // then it is said twice
+}
+
+// ---- images on papers ----
+static void check_picture(Walk *w, const char *file, uint32_t line, const char *who, const char *wanted, Said *before) {
+    Nearest near;
+    char place[SCRIPT_NAME_MAX + 32];
+    if (!wanted || !wanted[0] || said(before, "image", wanted) || has_art(w, true, wanted, &near)) return;
+    const char *found = nearest_found(&near);
+    snprintf(place, sizeof place, line ? "%s:%u" : "%s", file, line);
+    warning("%s: %sthere is no image \"%s\" in assets/images. A pink box is there%s%s%s", place, who, wanted, found ? ". Did you mean \"" : "", found ? found : "", found ? "\"?" : "");
+    art_said(w, "image", wanted);
+}
+static void check_pictures(Walk *w) {
+    Said before = {0};
+    char who[SCRIPT_NAME_MAX + 32];
+    static DocPart part;
+    for (uint32_t i = 0; i < w->app.script_count; i++) {
+        const ScriptFile *f = &w->app.scripts[i];
+        DocBlockKind kind;
+        uint64_t given;
+        SceneError error;
+        for (uint32_t k = 0, count = is_document(f) ? doc_blocks(f->text, f->len, NULL, 0) : 0; k < count; k++)
+            if (doc_block(f->text, f->len, k, &kind, &part, &given, &error)) check_picture(w, f->name, line_of(f->text, f->text + f->len, "picture", part.picture), "", part.picture, &before);
+    }
+    const DocSet *docs = session_docs(w->app.session);
+    for (uint32_t i = 0; i < docs->doc_count; i++) {
+        const DocDef *d = &docs->docs[i];
+        if (!d->in_lua) continue;
+        snprintf(who, sizeof who, "document \"%s\": ", d->name);
+        check_picture(w, "main.lua", 0, who, d->picture, &before);
+        for (uint32_t k = 0; k < d->page_count; k++) check_picture(w, "main.lua", 0, who, d->page_picture[k], &before);
+        for (uint32_t k = 0; k < d->item_count; k++) check_picture(w, "main.lua", 0, who, docs->items[d->first_item + k].picture, &before);
+    }
+    for (uint32_t i = 0; i < docs->stamp_count; i++) {
+        snprintf(who, sizeof who, "stamp \"%s\": ", docs->stamps[i].name);
+        check_picture(w, "main.lua", 0, who, docs->stamps[i].picture, &before);
+    }
+    check_picture(w, "main.lua", 0, "game.desk: ", docs->desk.picture, &before);
+}
+
+// "\nzoe\ncounter\n" for scan.c. NULL: too many to know, or somebody deleted assets/ and there is only what was made of it.
+static const char *image_names(const Walk *w) {
+    static char names[64 * 1024], list[64 * 1024];
+    const Path assets = path_join(w->o->folder, "/assets", ""), folder = path_join(assets.text, "/images", "");
+    if (!plat_is_folder(assets.text)) return NULL;
+    list[0] = '\n', list[1] = 0;
+    if (!plat_is_folder(folder.text)) return list + 1;             // none
+    if (plat_list_files(folder.text, "", names, sizeof names) < 0) return NULL;
+    size_t used = 1;
+    for (const char *at = names, *end; (end = strchr(at, '\n')) != NULL; at = end + 1) {
+        const char *stop = end, *mark = memchr(at, '@', (size_t)(end - at));
+        while (stop > at && *stop != '.') stop--;
+        if (mark && mark < stop) stop = mark;
+        memcpy(list + used, at, (size_t)(stop - at));               // shorter than in the other list
+        used += (size_t)(stop - at);
+        list[used++] = '\n', list[used] = 0;
+    }
+    return used > 1 ? list : list + 1;
+}
+
 static void check_art(Walk *w, const Thing *t, const char *name, const char *text, const char *end, Said *before) {
     const World *kinds = session_kinds(w->app.session);
     const Thing *kind = NULL;
@@ -209,9 +273,7 @@ static void check_art(Walk *w, const Thing *t, const char *name, const char *tex
         const char *found = nearest_found(&near);
         warning("scenes/%s:%u: there is no %s \"%s\" in assets/%ss. A pink box stands there%s%s%s", name, own[0] ? line_of(text, end, image ? "sprite" : "model", own) : line_of(text, end, "kind", t->kind), what, wanted, what,
                 found ? ". Did you mean \"" : image ? "" : ". Without a file there are box, sphere, cylinder, cone, capsule, plane and wedge", found ? found : "", found ? "\"?" : "");
-        const size_t used = strlen(w->missing);
-        const int n = snprintf(w->missing + used, sizeof w->missing - used, "%s '%s'\n", what, wanted);
-        if (n < 0 || (size_t)n >= sizeof w->missing - used) w->missing[used] = 0;       // then it is said twice
+        art_said(w, what, wanted);
     }
 }
 
@@ -300,10 +362,11 @@ bool check_game(const Options *o, char *said_last, size_t cap) {
         snprintf(name, sizeof name, "%.*s", (int)strcspn(a->scenes[i], "."), a->scenes[i]);
         name_add(&scenes, name);
     }
-    const Known known = {.docs = w->loaded ? docs.text : NULL, .kinds = w->loaded && session_has_room(a->session) ? kinds.text : NULL, .scenes = scenes.text, .sounds = cooked ? sounds : NULL, .stamps = w->loaded ? stamps.text : NULL};
+    const Known known = {.docs = w->loaded ? docs.text : NULL, .kinds = w->loaded && session_has_room(a->session) ? kinds.text : NULL, .scenes = scenes.text, .sounds = cooked ? sounds : NULL, .stamps = w->loaded ? stamps.text : NULL, .images = image_names(w)};
     if (!api_load()) mistake("the help is missing from the program");
     else if (!scan_files(a->scripts, a->script_count, &known, SCAN_ALL, &w->arena)) mistake("not enough memory");
     const uint32_t scene_count = check_scenes(w, known.kinds);
+    if (w->loaded) check_pictures(w);
     char others[64] = "";
     uint32_t documents = 0;
     for (uint32_t i = 0; i < a->script_count; i++) documents += is_document(&a->scripts[i]);

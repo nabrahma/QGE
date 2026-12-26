@@ -82,7 +82,7 @@ static bool rec_paper(void *ctx, int32_t id, ScriptPaper *out) {                
     char call[256];
     snprintf(call, sizeof call, "paper %d", id);
     record(ctx, call);
-    *out = (ScriptPaper){.doc = "slip", .id = id, .x = 5, .y = -6, .angle = 90, .held = id == 3, .locked = true};
+    *out = (ScriptPaper){.doc = "slip", .id = id, .x = 5, .y = -6, .angle = 90, .page = 2, .held = id == 3, .locked = true};
     if (id != 3) out->area = "counter", out->over = 1, out->above = 2;
     return !((Recorder *)ctx)->refuse;
 }
@@ -103,6 +103,21 @@ static bool rec_lock_paper(void *ctx, int32_t id, bool on) {
     snprintf(call, sizeof call, "lock %d %s", id, on ? "on" : "off");
     record(ctx, call);
     return !((Recorder *)ctx)->refuse;
+}
+static bool rec_set_picture(void *ctx, int32_t id, const char *name, const char *picture) {
+    char call[256];
+    snprintf(call, sizeof call, "set_picture %d %s %s", id, name, picture ? picture : "as before");
+    record(ctx, call);
+    return !((Recorder *)ctx)->refuse;
+}
+static bool rec_set_page(void *ctx, int32_t id, int32_t page) {
+    char call[256];
+    snprintf(call, sizeof call, "set_page %d %d", id, page);
+    record(ctx, call);
+    return !((Recorder *)ctx)->refuse;
+}
+static void rec_draw_image(void *ctx, const ScriptImage *i) {
+    snprintf(((Recorder *)ctx)->last, 256, "draw_image %s %d %d %d %d frame %d of %dx%d %08x turn %g%s", i->name, i->x, i->y, i->w, i->h, i->frame, i->columns, i->rows, i->color, (double)i->turn, i->flip ? " flip" : "");
 }
 static void rec_play(void *ctx, const char *sound) {
     char call[256];
@@ -128,6 +143,7 @@ static const char *rec_why(void *ctx) { return ((Recorder *)ctx)->refuse; }
 
 static ScriptHost recorder_host(Recorder *r) {
     return (ScriptHost){.ctx = r, .add_paper = rec_add_paper, .slide_paper = rec_slide_paper, .remove_paper = rec_remove_paper, .set_text = rec_set_text,
+                        .set_picture = rec_set_picture, .set_page = rec_set_page, .draw_image = rec_draw_image,
                         .play = rec_play, .log = rec_log, .draw_text = rec_draw_text, .draw_text_with = rec_draw_text_with, .draw_rect = rec_draw_rect, .why = rec_why,
                         .hold_stamp = rec_hold, .clear_stamps = rec_clear_stamps, .over_papers = rec_over_papers,
                         .paper = rec_paper, .nth_paper = rec_nth_paper, .raise_paper = rec_raise_paper, .lock_paper = rec_lock_paper};
@@ -734,7 +750,7 @@ typedef struct { ApiEntry functions[32]; ApiField fields[64]; int function_count
 
 // Here: the functions of a desk, which take texts, whole numbers and options. script_room_api_matches_contract has the others.
 static bool of_the_desk(const char *name) {
-    static const char *const DESK[] = {"add_paper", "slide_paper", "remove_paper", "set_text", "hold", "clear_stamps", "paper", "papers", "raise", "lock", "random", "play", "music", "log", "draw_text", "draw_rect"};
+    static const char *const DESK[] = {"add_paper", "slide_paper", "remove_paper", "set_text", "hold", "clear_stamps", "paper", "papers", "raise", "lock", "random", "play", "music", "log", "draw_text", "draw_rect", "draw_image", "set_picture", "set_page"};
     for (size_t i = 0; i < sizeof DESK / sizeof *DESK; i++)
         if (strcmp(name, DESK[i]) == 0) return true;
     return false;
@@ -806,7 +822,7 @@ TEST(script_api_matches_contract) {
     char *text = read_file("api/qge.lua", &bytes);
     api_parse(&api, text);
     free(text);
-    CHECK_EQ(api.function_count, 16);
+    CHECK_EQ(api.function_count, 19);
 
     Host *h = host_new(1);
     char message[96];
@@ -867,11 +883,11 @@ TEST(script_api_matches_contract) {
     stamp = (ScriptStamp){.doc = "slip", .region = "person", .paper = 3, .value = 7, .x = 1, .y = 2};
     CHECK(load(h->s, game) && script_click(h->s, &stamp) && script_drop(h->s, &drop));
     CHECK(load(h->s, GAME("if state.n ~= 2 then error('n is ' .. state.n) end")) && tick(h->s));                    // nothing was missing
-    stamp = (ScriptStamp){.x = 1, .y = -2};                  // the empty desk: no paper, doc, region and value
+    stamp = (ScriptStamp){.x = 1, .y = -2};                  // the empty desk: no paper, doc, page, region and value
     drop.area = NULL, drop.over = 0;
     CHECK(load(h->s, game) && script_click(h->s, &stamp) && script_drop(h->s, &drop) && tick(h->s));                 // and paper 3 has three that are nil
     if (script_error(h->s)[0]) printf("  %s\n", script_error(h->s));
-    CHECK(load(h->s, GAME("if state.n ~= 2 + 4 + 2 + 3 then error('n is ' .. state.n) end")) && tick(h->s));
+    CHECK(load(h->s, GAME("if state.n ~= 2 + 5 + 2 + 3 then error('n is ' .. state.n) end")) && tick(h->s));
     host_free(h);
 }
 
@@ -887,6 +903,13 @@ TEST(script_api_limits) {
         {"qge.slide_paper(3, 1000001, 0, 1)", NULL, "x must be from -1000000 to 1000000, got 1000001"},
         {"qge.slide_paper(3, 1, 0, 0)", NULL, "ticks must be from 1 to 65535, got 0"},
         {"qge.slide_paper(3, 11 / 2, 0, 5)", NULL, "x must be a whole number, got 5.5: use math.floor"},
+        {"qge.set_picture(3, 'photo', 'zoe')", "set_picture 3 photo zoe", NULL},
+        {"qge.set_picture(3, 'photo', '')", "set_picture 3 photo ", NULL},
+        {"qge.set_picture(3, 'photo')", "set_picture 3 photo as before", NULL},
+        {"qge.set_picture(3, 'photo', string.rep('x', 64))", NULL, "picture is 64 bytes long, the limit is 63"},
+        {"qge.set_page(3, 2)", "set_page 3 2", NULL},
+        {"qge.set_page(3, 0)", NULL, "page must be from 1 to 2147483647, got 0"},
+        {"if qge.paper(3).page ~= 2 then error('page') end", "paper 3", NULL},
         {"qge.hold('ink')", "hold ink", NULL},
         {"qge.hold(nil)", "hold nothing", NULL},
         {"qge.hold()", "hold nothing", NULL},
@@ -1042,7 +1065,7 @@ TEST(script_docs) {
         {DOCS("slip = { w = 10, h = 10, items = 5 }"), "items must be a list"},
         {DOCS("slip = { w = 10, h = 10, items = { x = 1 } }"), "items must be a list without gaps"},
         {DOCS("slip = { w = 10, h = 10, items = { 1 } }"), "document \"slip\", item 1: must be a table"},
-        {DOCS("slip = { w = 100, h = 100, items = { { x = 1, y = 1, size = 9 } } }"), "document \"slip\", item 1: needs exactly one of text, field, region, box and line"},
+        {DOCS("slip = { w = 100, h = 100, items = { { x = 1, y = 1, size = 9 } } }"), "document \"slip\", item 1: needs exactly one of text, field, region, box, line and picture"},
         {DOCS("slip = { w = 100, h = 100, items = { { text = 'a', field = 'b', x = 1, y = 1, size = 9 } } }"), "needs exactly one of"},
         {DOCS("slip = { w = 100, h = 100, items = { { text = 'a', x = 1, y = 1, size = 9 }, { text = 'Hi', x = 1, y = 1, sise = 9 } } }"), "document \"slip\", item 2 (text \"Hi\"): unknown key \"sise\""},
         {DOCS("slip = { w = 100, h = 100, items = { { text = 'Hi', x = 1, y = 92, size = 9 } } }"), "ends at y = 101, outside its paper, which is 100 high"},

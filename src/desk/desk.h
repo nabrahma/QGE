@@ -20,15 +20,16 @@ typedef struct {
     uint16_t angle, id, slide_ticks;    // ids count up and are never reused within a shift
     uint8_t  z, flags;                  // z: 0 is the lowest, no two papers share one. flags: PAPER_...
 } Paper;
-enum { PAPER_LOCKED = 1 };              // nobody can pick it up
+enum { PAPER_LOCKED = 1, PAPER_PAGE = 0xF0 };      // nobody can pick it up; which side lies on top, from 0, in the upper four bits
+_Static_assert(DOC_PAGES == 16, "four bits");
 typedef struct {
     uint32_t paper_id;
     uint16_t art_id, pressure;          // art_id: StampDef.number
     int32_t  x, y;                      // 1/64 document unit, from the paper's top left corner
     uint16_t angle, scale_8_8;
-    uint32_t seed, tick, reserved;
+    uint32_t seed, tick, page;          // page: from 0, the side it is on
 } StampRec;
-typedef struct { uint16_t paper_id, field; char text[FIELD_TEXT_BYTES]; } FieldText;   // UTF-8, zero-terminated
+typedef struct { uint16_t paper_id, field; char text[FIELD_TEXT_BYTES]; } FieldText;   // UTF-8, zero-terminated. field: desk_field_key, or desk_picture_key and then text is an image
 
 // The left button since it went down. Only kept for a game that has on_click, on_drop or areas; in all others it stays zero, and
 // then saves and hashes do not know it.
@@ -77,6 +78,8 @@ bool         desk_hold(DeskState *d, const DocSet *docs, const char *stamp, cons
 bool         desk_clear_stamps(DeskState *d, int32_t id, const char **why);
 bool         desk_raise_paper(DeskState *d, int32_t id, const char **why);                 // the one in the hand stays above it
 bool         desk_lock_paper(DeskState *d, int32_t id, bool on, const char **why);         // it falls out of the hand
+bool         desk_set_picture(DeskState *d, const DocSet *docs, int32_t id, const char *name, const char *picture, const char **why);   // NULL = the one in the document again
+bool         desk_set_page(DeskState *d, const DocSet *docs, int32_t id, int32_t page, const char **why);    // from 1
 bool         desk_paper(const DeskState *d, const DocSet *docs, int32_t id, ScriptPaper *out);               // false: it is not there
 int32_t      desk_nth_paper(const DeskState *d, const DocSet *docs, const char *doc, uint32_t nth, const char **why);   // see ScriptHost.nth_paper
 
@@ -90,6 +93,10 @@ int32_t      desk_share(const DeskState *d, const DocSet *docs, uint32_t index);
 int32_t      desk_grab(int32_t grab, int32_t share);                         // grab_x or grab_y for a paper of this size
 void         desk_to_paper(const Paper *p, const DocDef *doc, int32_t share, int32_t x, int32_t y, int32_t *px, int32_t *py);   // 1/16 canvas to 1/64 document units
 uint16_t     desk_field_key(const char *name);
+uint16_t     desk_picture_key(const char *name);
+uint32_t     desk_page(const Paper *p, const DocDef *doc);                   // the side that lies on top, from 0. After a reload that took pages away the last one there is
+// What a picture of a document shows on this paper: what the game gave it, else its own; "" = nothing.
+const char  *desk_shown_picture(const DeskState *d, const Paper *p, const DocItem *item);
 
 size_t       desk_save(const DeskState *d, void *dst, size_t cap);          // 0 when it does not fit
 bool         desk_load(DeskState *d, const void *src, size_t len);          // any bytes are safe input; false changes nothing
@@ -136,6 +143,23 @@ void         session_set_sounds(Session *s, const char *names);
 // canvas units, so the held paper and the tool never lag behind the mouse.
 void         session_draw(Session *s, float alpha, PlatView view, int width, int height, int16_t cursor_x, int16_t cursor_y,
                           DrawList *desk, DrawList *lens);
+
+// ---- images on papers and on the screen ----
+// The cooked images of a project for what session_draw makes: one texture for all of them, so that a desk stays one draw. Each is in it
+// in several sizes, for a photo on a small paper would flicker otherwise. What is larger than the texture has room for gets softer.
+typedef struct Pictures Pictures;
+size_t       pictures_bytes(void);
+// After draw2d_init. It looks at nothing yet. keep: hold on to the texels, for pictures_sources. The log hears what cannot be used, or NULL.
+Pictures    *pictures_open(Arena *a, const char *cooked_folder, bool keep, void (*log)(const char *text));
+// Between frames. Loads all of them when somebody wants one for the first time, and with `watch` again when a file changed: that takes as
+// long as it takes, so with watch it is for games that are being made. True: there are others than before.
+bool         pictures_update(Pictures *p, bool wanted, bool watch);
+void         pictures_close(Pictures *p);                                    // before its memory goes, and after plat_file_finish. NULL is fine
+bool         pictures_sources(const Pictures *p, DrawSources *out);          // for draw2d_raster; false: not kept, or there are none
+// The nth by name, NULL after the last one. w, h: of one picture of the sheet, in texels.
+const char  *pictures_name(const Pictures *p, uint32_t nth, uint32_t *w, uint32_t *h);
+void         session_set_pictures(Session *s, Pictures *p);                  // where session_draw finds them. NULL = nowhere: all are bright boxes with their name
+bool         session_wants_pictures(const Session *s);                       // this game shows images on papers or with qge.draw_image
 
 // ---- the room as a picture ----
 // These need no Session: a World and what the project has cooked are enough. draw3d_init and list3d_init come first.

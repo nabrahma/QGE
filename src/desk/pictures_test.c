@@ -1,0 +1,165 @@
+// The images of a project in their one texture: where each lies, which size of it is taken, and what happens when files come and go.
+#include "base/test.h"
+#include "desk/room.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define COOKED QGE_BUILD "/pictures_test/.qge/cooked"
+static char said[4096];
+static void hear(const char *text) {
+    const size_t n = strlen(said);
+    snprintf(said + n, sizeof said - n, "%s\n", text);
+}
+static uint32_t times_said(const char *words) {
+    uint32_t n = 0;
+    for (const char *at = said; (at = strstr(at, words)) != NULL; at++) n++;
+    return n;
+}
+static void path_to(char path[300], const char *name) { snprintf(path, 300, COOKED "/images/%s.blob", name); }
+
+// As `qge cook` writes it. Every picture of a sheet has a colour of its own: red says the column, green the row, 40 for each.
+static void write_image(const char *name, uint32_t w, uint32_t h, uint32_t columns, uint32_t rows, uint8_t blue) {
+    const size_t gpu_at = (sizeof(BlobHeader) + sizeof(ImageBlob) + BLOB_ALIGN - 1) / BLOB_ALIGN * BLOB_ALIGN, total = gpu_at + (size_t)w * h * 4;
+    uint8_t *file = calloc(1, total);
+    char path[300];
+    const ImageBlob image = {w, h, columns, rows};
+    memcpy(file + sizeof(BlobHeader), &image, sizeof image);
+    for (uint32_t i = 0; i < w * h; i++)
+        memcpy(file + gpu_at + (size_t)i * 4, (const uint8_t[4]){(uint8_t)(40 * (i % w / (w / columns)) + 40), (uint8_t)(40 * (i / w / (h / rows)) + 40), blue, 255}, 4);
+    BlobHeader head = {.magic = BLOB_MAGIC, .type = BLOB_IMAGE, .version = BLOB_VERSION, .total_size = (uint32_t)total, .cpu_size = sizeof image, .gpu_offset = (uint32_t)gpu_at, .gpu_size = w * h * 4};
+    head.content_hash = hash_bytes(HASH_START, file + sizeof head, total - sizeof head);
+    memcpy(file, &head, sizeof head);
+    path_to(path, name);
+    CHECK(plat_write_file(path, file, total));
+    free(file);
+}
+static void remove_image(const char *name) {
+    char path[300];
+    path_to(path, name);
+    plat_delete(path);
+}
+static const char *const ALL[] = {"cross", "damaged", "face", "large", "larger", "largest", "new", "tiny"};
+static void *block;
+static Pictures *open_empty(void) {
+    CHECK(plat_make_folder(COOKED "/images"));
+    for (size_t i = 0; i < sizeof ALL / sizeof *ALL; i++) remove_image(ALL[i]);
+    said[0] = 0;
+    CHECK(plat_init(PLAT_NULL, "test", 64, 64, true) && gpu_init(GPU_NULL, NULL, "") && draw2d_init(16, 16, 16, &(DrawSources){0}));
+    block = plat_allocate(pictures_bytes());
+    Arena a = arena_make(block, pictures_bytes());
+    return pictures_open(&a, COOKED "/", true, hear);
+}
+static void close_all(Pictures *p) {
+    plat_file_finish();
+    pictures_close(p);
+    gpu_shutdown();
+    plat_shutdown();
+    plat_free(block);
+    for (size_t i = 0; i < sizeof ALL / sizeof *ALL; i++) remove_image(ALL[i]);
+}
+static const uint8_t *texel(const Pictures *p, uint32_t x, uint32_t y) {
+    DrawSources s = {0};
+    CHECK(pictures_sources(p, &s) && x < s.sprite_w && y < s.sprite_h);
+    return s.sprites + ((size_t)y * s.sprite_w + x) * 4;
+}
+// All of a cut has the colour of this column and row.
+static bool is_all(const Pictures *p, const PictureCut *c, uint32_t column, uint32_t row, uint8_t blue) {
+    const uint32_t left = c->uv[0] < c->uv[2] ? c->uv[0] : c->uv[2], right = c->uv[0] < c->uv[2] ? c->uv[2] : c->uv[0];
+    const uint8_t want[4] = {(uint8_t)(40 * column + 40), (uint8_t)(40 * row + 40), blue, 255};
+    for (uint32_t y = c->uv[1]; y < c->uv[3]; y++)
+        for (uint32_t x = left; x < right; x++)
+            if (memcmp(texel(p, x, y), want, 4) != 0) return false;
+    return right > left && c->uv[3] > c->uv[1];
+}
+static uint32_t wide(const PictureCut *c) { return (uint32_t)abs((int)c->uv[2] - (int)c->uv[0]); }
+
+TEST(desk_pictures_come_when_they_are_wanted) {
+    Pictures *p = open_empty();
+    PictureCut c;
+    write_image("face", 256, 128, 4, 2, 7);
+    write_image("tiny", 5, 3, 1, 1, 9);
+    CHECK(p && !pictures_update(p, false, true) && !pictures_find(p, "face", 0, 0, 0, 64, false, &c) && !said[0]);         // a game without images loads none and hears nothing
+    CHECK(pictures_update(p, true, false) && !pictures_update(p, true, false));
+    uint32_t w, h;
+    CHECK(strcmp(pictures_name(p, 0, &w, &h), "face") == 0 && w == 64 && h == 64 && strcmp(pictures_name(p, 1, &w, &h), "tiny") == 0 && w == 5 && h == 3 && !pictures_name(p, 2, NULL, NULL));
+
+    // Each picture of a sheet, in every size: only its own colour, never a neighbour's.
+    for (int32_t n = 0; n < 8; n++)
+        for (float pixels = 200; pixels > 3; pixels /= 2) {
+            CHECK(pictures_find(p, "face", n, 0, 0, pixels, false, &c) && c.w == 64 && c.h == 64);
+            CHECK(is_all(p, &c, (uint32_t)n % 4, (uint32_t)n / 4, 7));
+            CHECK((float)wide(&c) >= pixels || wide(&c) == 64);               // never fewer texels than pixels, as long as there are more
+            CHECK((float)wide(&c) < 2 * pixels || wide(&c) == 16);             // nor many too many, which would flicker
+        }
+    CHECK(pictures_find(p, "face", 9, 0, 0, 64, true, &c) && c.uv[0] > c.uv[2] && is_all(p, &c, 1, 0, 7));                  // the frame after the last is the first again
+    CHECK(pictures_find(p, "face", 1, 2, 1, 128, false, &c) && c.w == 128 && c.h == 128 && wide(&c) == 128);              // cut in another way by the game
+    CHECK(texel(p, c.uv[0], c.uv[1])[0] == 120 && texel(p, c.uv[2] - 1u, c.uv[3] - 1u)[0] == 160);
+    CHECK(pictures_find(p, "tiny", 0, 0, 0, 1, false, &c) && wide(&c) == 5 && is_all(p, &c, 0, 0, 9));
+
+    // One that is not there is said once, however often it is drawn.
+    for (int i = 0; i < 100; i++) CHECK(!pictures_find(p, "nobody", 0, 0, 0, 64, false, &c));
+    CHECK_EQ(times_said("there is no image 'nobody'"), 1);
+    close_all(p);
+}
+
+static bool wait_for_change(Pictures *p) {
+    for (const uint64_t start = plat_now_ns(); plat_now_ns() - start < 5000000000u; plat_sleep_ns(2000000))
+        if (pictures_update(p, true, true)) return true;
+    return false;
+}
+TEST(desk_pictures_follow_their_files) {
+    Pictures *p = open_empty();
+    PictureCut c;
+    char path[300];
+    write_image("face", 64, 64, 1, 1, 7);
+    CHECK(pictures_update(p, true, true) && !pictures_find(p, "new", 0, 0, 0, 64, false, &c) && times_said("'new'") == 1);
+    write_image("new", 32, 32, 1, 1, 8);
+    CHECK(wait_for_change(p) && pictures_find(p, "new", 0, 0, 0, 64, false, &c) && is_all(p, &c, 0, 0, 8));
+    write_image("face", 128, 64, 1, 1, 50);                         // another size, so that it differs even where files know no time below a second
+    CHECK(wait_for_change(p) && pictures_find(p, "face", 0, 0, 0, 500, false, &c) && c.w == 128 && is_all(p, &c, 0, 0, 50) && pictures_find(p, "new", 0, 0, 0, 64, false, &c));
+    path_to(path, "damaged");
+    CHECK(plat_write_file(path, "not an image", 12));
+    CHECK(wait_for_change(p) && times_said("images/damaged cannot be used") == 1 && !pictures_find(p, "damaged", 0, 0, 0, 64, false, &c) && pictures_find(p, "face", 0, 0, 0, 64, false, &c));
+    remove_image("new");
+    CHECK(wait_for_change(p) && !pictures_find(p, "new", 0, 0, 0, 64, false, &c) && times_said("'new'") == 2);           // said again, because it had been there
+    close_all(p);
+}
+
+// More than one texture can hold: all of them stay, and the large ones are softer.
+TEST(desk_pictures_have_room_for_large_ones) {
+    Pictures *p = open_empty();
+    PictureCut c;
+    write_image("large", 3000, 2000, 1, 1, 1);
+    write_image("larger", 3000, 2500, 1, 1, 2);
+    write_image("largest", 4096, 4096, 4, 4, 3);
+    write_image("tiny", 5, 3, 1, 1, 9);
+    CHECK(pictures_update(p, true, false) && times_said("a little softer") == 1);
+    CHECK(pictures_find(p, "largest", 6, 0, 0, 5000, false, &c) && c.w == 1024 && c.h == 1024 && wide(&c) == 512 && is_all(p, &c, 2, 1, 3));
+    CHECK(pictures_find(p, "large", 0, 0, 0, 5000, false, &c) && c.w == 3000 && wide(&c) >= 1500 && is_all(p, &c, 0, 0, 1));
+    CHECK(pictures_find(p, "larger", 0, 0, 0, 5000, false, &c) && wide(&c) >= 1500 && is_all(p, &c, 0, 0, 2));
+    CHECK(pictures_find(p, "tiny", 0, 0, 0, 5000, false, &c) && wide(&c) == 5);
+    close_all(p);
+}
+
+// Half see-through edges keep the colour of what is seen, and take none from what is not.
+TEST(desk_pictures_small_sizes_have_clean_edges) {
+    Pictures *p = open_empty();
+    PictureCut c;
+    char path[300];
+    write_image("cross", 64, 64, 1, 1, 7);
+    static uint8_t file[32 * 1024];
+    path_to(path, "cross");
+    const int64_t bytes = plat_read_file(path, file, sizeof file);
+    BlobHeader head;
+    CHECK(bytes > 0);
+    memcpy(&head, file, sizeof head);
+    for (uint32_t i = 0; i < 64 * 64; i++)
+        if (i % 64 % 2) memcpy(file + head.gpu_offset + i * 4, (const uint8_t[4]){0, 255, 0, 0}, 4);     // every other column is green that nobody sees
+    head.content_hash = hash_bytes(HASH_START, file + sizeof head, (size_t)bytes - sizeof head);
+    memcpy(file, &head, sizeof head);
+    CHECK(plat_write_file(path, file, (size_t)bytes) && pictures_update(p, true, false) && pictures_find(p, "cross", 0, 0, 0, 32, false, &c) && wide(&c) == 32);
+    const uint8_t *t = texel(p, c.uv[0] + 5u, c.uv[1] + 5u);
+    CHECK(t[0] == 40 && t[1] == 40 && t[2] == 7 && t[3] >= 127 && t[3] <= 128);
+    close_all(p);
+}

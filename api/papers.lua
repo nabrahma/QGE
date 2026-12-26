@@ -9,13 +9,15 @@
 ---@field h integer The second of these two numbers.
 ---@field color? integer|string The colour of the paper. Usually 0xECE3CDFF.
 ---@field corner? integer How round its corners are. Usually 3.
+---@field picture? string An image from assets/images that fills the paper, under everything on it.
 ---@field pages? DocPage[] Instead of items: the sides of a booklet, at most 16.
----@field items? table[] A list of DocText, DocField, DocRegion, DocBox and DocLine. The later ones lie over the earlier ones, and nothing may stick out of the paper.
+---@field items? table[] A list of DocText, DocField, DocRegion, DocBox, DocLine and DocPicture. The later ones lie over the earlier ones, and nothing may stick out of the paper.
 
 ---Another side of the paper, as in a booklet. qge.set_page turns to it: { items = { ... } }
 ---@class DocPage
 ---@field color? integer|string The colour of this page. Left out, it is that of the paper.
----@field items? table[] A list of DocText, DocField, DocRegion, DocBox and DocLine. The later ones lie over the earlier ones, and nothing may stick out of the paper.
+---@field picture? string An image that fills this page. Left out, it is that of the paper.
+---@field items? table[] A list of DocText, DocField, DocRegion, DocBox, DocLine and DocPicture. The later ones lie over the earlier ones, and nothing may stick out of the paper.
 
 ---Print that is the same on every paper of this kind: { text = "INVOICE", x = 40, y = 40, size = 36 }
 ---@class DocText
@@ -71,6 +73,19 @@
 ---@field width? integer How wide it is. Usually 2.
 ---@field line integer|string Its colour. The last two digits make it see-through.
 
+---An image, such as a photo or a coat of arms. With a name the game can change it on every paper: qge.set_picture: { picture = "zoe", name = "photo", x = 40, y = 60, w = 120, h = 150 }
+---@class DocPicture
+---@field x integer Its top left corner, counted from that of the paper: right, down.
+---@field y integer The second of these two numbers.
+---@field w integer Its width and its height. The image is stretched to it.
+---@field h integer The second of these two numbers.
+---@field picture string An image from assets/images.
+---@field name? string For qge.set_picture, which gives one paper another image here. Every picture with a name has its own.
+---@field frame? integer Which picture of a sheet, counted from 0, left to right and then down. zoe@4x2.png is a sheet of 4 by 2. Usually 0.
+---@field flip? boolean Mirrors it, left to right. Usually false.
+---@field color? integer|string Multiplies its colours: white leaves them alone. The last two digits make it see-through. Usually 0xFFFFFFFF.
+---@field corner? integer How round its corners are. Usually 0.
+
 -- end of the made part
 
 ---One stamp: game.stamps = { approved = { text = "APPROVED", color = 0x226E42EB }, denied = { text = "DENIED" } }.
@@ -84,11 +99,13 @@
 ---@field h? integer height of the frame, 52
 ---@field frame? "single"|"double"|"none" the line around it, "single"
 ---@field key? integer 1 to 9: the key that takes it
+---@field picture? string an image in assets/images that it prints instead of the text and the line. w or h make it large, 52 high when nothing is said. The text still hangs on the cursor
 
 ---The desk itself: game.desk = { color = 0x3A2A1EFF, mat = false }.
 ---@class Desk
 ---@field color? integer 0xRRGGBBAA, the wood
 ---@field mat? boolean|integer the green mat on it: false takes it away, a colour gives it another one
+---@field picture? string an image in assets/images over all of the desk, which is 1920 by 1080. Then there is no mat unless you ask for one
 ---@field areas? DeskArea[] at most 8. Where two overlap, the first one counts
 
 ---A part of the desk with a name: { name = "counter", x = 0, y = 0, w = 1920, h = 380, small = 0.4 }. drop.area and qge.paper(id).area say which one a paper is in.

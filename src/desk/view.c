@@ -57,6 +57,30 @@ static void draw_rule(const Target *t, uint16_t xform, uint16_t clip, const DocI
     draw_inst(t->list, K_RECT, xform, clip, (float)it->x, y, (float)it->w, 1.5f, script_color(it->kind == DOC_REGION ? it->color : it->edge_color));
 }
 
+// ---- images ----
+static uint32_t times(uint32_t color, uint32_t by) {            // so see-through ink stays see-through
+    return (color & 0xFFFFFF) | ((color >> 24) * by / 255) << 24;
+}
+// An image in a rectangle of local units, turned around its middle. One that nobody has is a bright box with its name.
+static Inst *draw_picture(const Session *s, const Target *t, uint16_t xform, uint16_t clip, const char *name, const float at[4], float px_per_unit, int32_t frame, int32_t columns, int32_t rows, bool flip, uint32_t color, float corner) {
+    PictureCut cut;
+    const float w = at[2] < 0 ? -at[2] : at[2];
+    if (!pictures_find(s->pictures, name, frame, columns, rows, w * px_per_unit, flip, &cut)) {
+        Inst *box = draw_inst(t->list, K_RECT, xform, clip, at[0], at[1], at[2], at[3], times(ART_MISSING_COLOR, color >> 24));
+        box->radius = corner;
+        float size = at[3] * 0.5f < 28 ? at[3] * 0.5f : 28;
+        const TextRun *run = text_layout(name, 28, 0);
+        if (run && run->width * size > (w - 8) * 28) size = (w - 8) * 28 / run->width;
+        if (size >= 4) run = text_layout(name, size, 0);
+        if (run && size >= 4) text_draw(t->list, run, at[0] + (at[2] - run->width) * 0.5f, at[1] + (at[3] - run->height) * 0.5f, INK, xform, clip, t->mode);
+        return box;
+    }
+    Inst *i = draw_inst(t->list, K_SPRITE, xform, clip, at[0], at[1], at[2], at[3], color);
+    memcpy(i->uv, cut.uv, sizeof i->uv);
+    i->radius = corner;
+    return i;
+}
+
 static void draw_item(const Session *s, const Target *t, uint16_t xform, uint16_t clip, const PaperPlace *at, const DocDef *doc, const Paper *p, const DocItem *it) {
     const float x = (float)it->x, y = (float)it->y, w = (float)it->w, h = (float)it->h;
     switch (it->kind) {
@@ -84,6 +108,14 @@ static void draw_item(const Session *s, const Target *t, uint16_t xform, uint16_
         line->angle = (uint16_t)(int32_t)floorf(eng_atan2f(h, w) * (65536 / 6.283185307f) + 0.5f);
         break;
     }
+    case DOC_PICTURE: {
+        const char *picture = desk_shown_picture(&s->desk, p, it);
+        float px, py;
+        local_to_px(t, at, doc, x + w * 0.5f, y + h * 0.5f, &px, &py);
+        if (picture[0] && in_reach(t, px, py, half_diagonal(w, h) * at->share * t->view.scale))
+            draw_picture(s, t, xform, clip, picture, (const float[4]){x, y, w, h}, at->share * t->view.scale, it->frame, 0, 0, it->flip, script_color(it->color), (float)it->corner);
+        break;
+    }
     case DOC_PAPER: case DOC_PAGE: case DOC_BLOCKS: break;
     }
 }
@@ -91,16 +123,20 @@ static void draw_item(const Session *s, const Target *t, uint16_t xform, uint16_
 // What a stamp prints whose name is gone since a reload.
 static const StampDef UNKNOWN_STAMP = {.name = "?", .text = "?", .frame = FRAME_SINGLE, .h = STAMP_HEIGHT, .size = STAMP_SIZE, .color = 0x2B2621EB};
 
-static void draw_stamp(const Target *t, uint16_t clip, const PaperPlace *at, const DocDef *doc, const StampDef *def, const StampRec *stamp) {
+static void draw_stamp(const Session *s, const Target *t, uint16_t clip, const PaperPlace *at, const DocDef *doc, const StampDef *def, const StampRec *stamp) {
     if (!def) def = &UNKNOWN_STAMP;
-    const TextRun *run = text_layout(def->text, (float)def->size, 0);
-    const float h = (float)def->h, usual = h * STAMP_WIDTH / STAMP_HEIGHT, wide = (run ? run->width : 0) + h * 0.6f, w = def->w ? (float)def->w : wide > usual ? wide : usual;
+    PictureCut cut = {.w = 1, .h = 1};
+    if (def->picture && !def->w) pictures_find(s->pictures, def->picture, 0, 0, 0, 1, false, &cut);        // as wide as the image makes it
+    const TextRun *run = def->picture ? NULL : text_layout(def->text, (float)def->size, 0);
+    const float h = (float)def->h, usual = h * STAMP_WIDTH / STAMP_HEIGHT, wide = (run ? run->width : 0) + h * 0.6f;
+    const float w = def->w ? (float)def->w : def->picture ? h * (float)cut.w / (float)cut.h : wide > usual ? wide : usual;
     float px, py;
     local_to_px(t, at, doc, (float)stamp->x / STAMP_ONE, (float)stamp->y / STAMP_ONE, &px, &py);
     if (!in_reach(t, px, py, half_diagonal(w, h) * at->share * t->view.scale)) return;
     uint32_t color = script_color(def->color), first = t->list->inst_count;
     float scale = t->view.scale * at->share * (float)stamp->scale_8_8 / 256;
     uint16_t xform = draw_xform(t->list, px, py, (uint16_t)(at->angle + stamp->angle), scale, 0, 0);
+    if (def->picture) draw_picture(s, t, xform, clip, def->picture, (const float[4]){-w * 0.5f, -h * 0.5f, w, h}, scale, 0, 0, 0, false, color, 0);
     if (def->frame != FRAME_NONE) draw_inst(t->list, K_STAMP, xform, clip, -w * 0.5f, -h * 0.5f, w, h, color);
     // Three times, half a stroke apart: a stamp has heavy letters and there is no bold font. The holes in the ink stay where
     // they are, because they belong to the place on the paper and not to the letter.
@@ -134,17 +170,20 @@ static void draw_paper(const Session *s, const Target *t, const Paper *p, const 
     shadow->param = soft;
     shadow->radius = doc->corner > 8 ? (float)doc->corner : 0;        // smaller ones are lost in its softness
     uint16_t xform = draw_xform(t->list, px, py, at->angle, scale, w * 0.5f, h * 0.5f);
-    const uint32_t color = script_color(doc->page_color[0] ? doc->page_color[0] : doc->color);
+    const uint32_t page = desk_page(p, doc);
+    const char *picture = doc->page_picture[page] ? doc->page_picture[page] : doc->picture;
+    const uint32_t color = script_color(doc->page_color[page] ? doc->page_color[page] : doc->color);
     Inst *sheet = draw_inst(t->list, K_RECT, xform, t->clip, 0, 0, w, h, color);
     sheet->radius = (float)doc->corner;
     sheet->param = 1.5f;
     sheet->border = sheet_edge(color);
 
     uint16_t clip = draw_clip(t->list, xform, 0, 0, w, h, (float)doc->corner, t->clip);
+    if (picture) draw_picture(s, t, xform, t->clip, picture, (const float[4]){0, 0, w, h}, scale, 0, 0, 0, false, 0xFFFFFFFF, (float)doc->corner);
     for (uint32_t i = 0; i < doc->item_count; i++)
-        if (s->docs.items[doc->first_item + i].page == 0) draw_item(s, t, xform, clip, at, doc, p, &s->docs.items[doc->first_item + i]);
+        if (s->docs.items[doc->first_item + i].page == page) draw_item(s, t, xform, clip, at, doc, p, &s->docs.items[doc->first_item + i]);
     for (uint32_t i = 0; i < s->desk.stamp_count; i++)
-        if (s->desk.stamps[i].paper_id == p->id) draw_stamp(t, clip, at, doc, desk_stamp(&s->docs, s->desk.stamps[i].art_id), &s->desk.stamps[i]);
+        if (s->desk.stamps[i].paper_id == p->id && s->desk.stamps[i].page == page) draw_stamp(s, t, clip, at, doc, desk_stamp(&s->docs, s->desk.stamps[i].art_id), &s->desk.stamps[i]);
 }
 
 // The wood reaches as far as the target does, however far the lens is zoomed; the mat is part of the canvas.
@@ -152,11 +191,14 @@ static uint32_t darker(uint32_t c) {                            // the edge of t
     const uint32_t r = (c & 255) * 174 + 128, g = (c >> 8 & 255) * 174 + 128, b = (c >> 16 & 255) * 174 + 128;
     return RGBA(r >> 8, g >> 8, b >> 8, c >> 24);
 }
-static void draw_desk(const Target *t, const DeskDef *desk, float half_w, float half_h) {
+static void draw_desk(const Session *s, const Target *t, float half_w, float half_h) {
+    const DeskDef *desk = &s->docs.desk;
     draw_depth(t->list, DEPTH_DESK);
     draw_inst(t->list, K_RECT, 0, t->clip, t->x - half_w, t->y - half_h, 2 * half_w, 2 * half_h, script_color(desk->color) | 0xFF000000u);
-    if (!desk->has_mat) return;
+    if (!desk->has_mat && !desk->picture) return;
     uint16_t xform = draw_xform(t->list, t->view.x, t->view.y, 0, t->view.scale, 0, 0);
+    if (desk->picture) draw_picture(s, t, xform, t->clip, desk->picture, (const float[4]){0, 0, CANVAS_W, CANVAS_H}, t->view.scale, 0, 0, 0, false, 0xFFFFFFFF, 0);
+    if (!desk->has_mat) return;
     Inst *mat = draw_inst(t->list, K_RECT, xform, t->clip, 36, 36, CANVAS_W - 72, CANVAS_H - 72, script_color(desk->mat));
     mat->radius = 18;
     mat->param = 4;
@@ -180,14 +222,26 @@ static void draw_lines(const DrawCommand *c, const char *text, const Target *t, 
     }
 }
 
+static void draw_command_image(const Session *s, const Target *t, uint16_t xform, const DrawCommand *c) {
+    const char *name = s->command_text + c->text;
+    PictureCut own = {.w = 100, .h = 100};
+    float w = (float)c->w, h = (float)c->h;
+    if (!c->w || !c->h) pictures_find(s->pictures, name, c->frame, c->columns, c->rows, 1, false, &own);
+    if (!c->w) w = c->h ? h * (float)own.w / (float)own.h : (float)own.w;
+    if (!c->h) h = w * (float)own.h / (float)own.w;
+    draw_picture(s, t, xform, t->clip, name, (const float[4]){(float)c->x, (float)c->y, w, h}, t->view.scale, c->frame, c->columns, c->rows, c->flip, c->color, 0)->angle = c->angle;
+}
+
 static void draw_script(const Session *s, const Target *t, uint32_t depth, uint32_t from, uint32_t end) {
     draw_depth(t->list, depth);
     const uint16_t xform = draw_xform(t->list, t->view.x, t->view.y, 0, t->view.scale, 0, 0);
     for (uint32_t i = from; i < end; i++) {
         const DrawCommand *c = &s->commands[i];
-        if (c->align != ALIGN_LEFT) {
+        if (c->what == DRAWS_IMAGE) {
+            draw_command_image(s, t, xform, c);
+        } else if (c->align != ALIGN_LEFT) {
             draw_lines(c, s->command_text + c->text, t, xform);
-        } else if (c->text < 0) {
+        } else if (c->what == DRAWS_RECT) {
             draw_inst(t->list, K_RECT, xform, t->clip, (float)c->x, (float)c->y, (float)c->w, (float)c->h, c->color);
         } else {
             const TextRun *run = text_layout(s->command_text + c->text, (float)c->size, 0);
@@ -199,7 +253,7 @@ static void draw_script(const Session *s, const Target *t, uint32_t depth, uint3
 // The chosen stamp hangs at the lower right of the cursor, where it hides nothing the player points at. With the lens
 // that is the lower right of its ring.
 static void draw_tool(const StampDef *stamp, DrawList *l, float scale, float px, float py) {
-    const uint32_t color = script_color(stamp->color) | 0xFF000000u;
+    const uint32_t color = stamp->picture && stamp->color == 0xFFFFFFFF ? PANEL : script_color(stamp->color) | 0xFF000000u;
     const uint32_t light = 3 * (color & 255) + 6 * (color >> 8 & 255) + (color >> 16 & 255);     // of 2550
     const TextRun *run = text_layout(stamp->text, 24, 0);
     const float w = run && run->width > 112 ? run->width + 20 : 132;
@@ -319,8 +373,8 @@ void session_draw(Session *s, float alpha, PlatView view, int width, int height,
     for (uint32_t k = 0; k < target_count; k++) {
         const Target *t = &targets[k];
         if (s->has_room) draw_flash(s, t, w, h);
-        else if (k == 0) draw_desk(t, &s->docs.desk, w * 0.5f, h * 0.5f);
-        else draw_desk(t, &s->docs.desk, t->reach, t->reach);
+        else if (k == 0) draw_desk(s, t, w * 0.5f, h * 0.5f);
+        else draw_desk(s, t, t->reach, t->reach);
         draw_script(s, t, DEPTH_UNDER, 0, s->under_count);
         draw_script(s, t, DEPTH_SCRIPT, s->under_count, s->command_count);
         for (uint32_t i = 0; i < s->desk.paper_count; i++) {

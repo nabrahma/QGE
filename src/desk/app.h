@@ -62,6 +62,7 @@ typedef struct {
     uint32_t     room_w, room_h;                           // the largest picture that draw3d was asked to have room for
     bool         said_no_room;
 
+    Pictures    *pictures;                                 // for papers and qge.draw_image; loaded when the game wants one
     Watcher     *clips_watcher;                            // of clips.txt
     char        *clips, *new_clips;                        // CLIPS_BYTES each: as it is, and as it is being written
     size_t       clips_bytes;

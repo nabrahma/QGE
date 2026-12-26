@@ -21,9 +21,10 @@ static void look_at_it(const DocDef *d) {
     for (uint32_t i = 0; i < d->item_count; i++) {
         const DocItem *it = &docs.items[d->first_item + i];
         const int32_t right = it->x + it->w, bottom = it->y + it->h;
-        expect(it->kind <= DOC_LINE && it->page < d->page_count && it->align <= ALIGN_RIGHT && it->font <= DOC_TYPED && it->underline <= 1, "an item");
+        expect(it->kind <= DOC_PICTURE && it->flip <= 1 && it->page < d->page_count && it->align <= ALIGN_RIGHT && it->font <= DOC_TYPED && it->underline <= 1, "an item");
         expect(it->x >= 0 && it->x <= d->w && it->y >= 0 && it->y <= d->h && right >= 0 && right <= d->w && bottom >= 0 && bottom <= d->h, "an item lies on its sheet");
         expect(it->text >= docs.strings && it->text + strlen(it->text) < docs.strings + docs.string_bytes, "its text");
+        expect(!it->picture[0] || (it->picture >= docs.strings && it->picture + strlen(it->picture) < docs.strings + docs.string_bytes), "its image");
     }
 }
 

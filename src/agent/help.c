@@ -326,8 +326,7 @@ static void say_document_names(void) {
             const size_t used = strlen(to), room = i < b->needed ? sizeof needed : sizeof others;
             snprintf(to + used, room - used, "%s%s", used ? " " : "", b->table.props[i].name);
         }
-        say("  [%s]%*s%s", b->head, (int)(8 - strlen(b->head)), "", b->help);
-        say("    %s%s%s%s", needed[0] ? "needs " : "", needed, needed[0] && others[0] ? ", and can have " : needed[0] ? "" : "can have ", others);
+        say("  [%s]%*s%s%s%s%s", b->head, (int)(8 - strlen(b->head)), "", needed[0] ? "needs " : "", needed, needed[0] && others[0] ? ", and can have " : needed[0] ? "" : "can have ", others);
     }
 }
 static void say_scene_names(void) {
@@ -511,29 +510,31 @@ static const struct { const char *command, *text; } PAGES[] = {
                  "  [paper]\n"
                  "  size = 620 300\n"
                  "  color = #ece3cd\n"
-                 "\n"
                  "  [text]\n"
                  "  at = 40 40\n"
                  "  size = 28\n"
                  "  text = INCOMING CALL\n"
-                 "\n"
                  "  # filled with qge.set_text(id, \"request\", \"Mr. Finch, please\")\n"
                  "  [field]\n"
                  "  name = request\n"
                  "  at = 40 110\n"
                  "  size = 32\n"
-                 "  width = 540\n"
-                 "  font = typed\n"
-                 "\n"
                  "  # a stamp or a click here tells on_stamp or on_click \"yes\" and 1\n"
                  "  [region]\n"
                  "  name = yes\n"
                  "  at = 40 200\n"
                  "  size = 250 80\n"
                  "  value = 1\n"
+                 "  # assets/images/zoe.png, until qge.set_picture(id, \"photo\", \"tom\") shows another one\n"
+                 "  [picture]\n"
+                 "  at = 470 40\n"
+                 "  size = 110 140\n"
+                 "  picture = zoe\n"
+                 "  name = photo\n"
                  "Places and sizes are whole units, right and down from the upper left corner of the paper. One unit is one unit of the desk.\n"
                  "What comes later lies over what comes earlier. A text is one line, \\n in it begins a new one. A remark has a line of its own.\n"
-                 "game.docs in Lua can say the same, see `qge api Doc`. A name can stand in one of the two only. The parts of a document:"},
+                 "A second side, as in a passport, begins with [page], and qge.set_page(id, 2) turns to it.\n"
+                 "game.docs in Lua can say the same. A name can stand in one of the two only. `qge api DocField` explains the names below [field]:"},
     {"export", "qge export [folder]                     the finished game as one file, for people who have no QGE\n"
                "  --to <file>                instead of export/<title>, with .exe at its end on Windows\n"
                "It looks for mistakes first, as `qge check` does, and makes nothing of a game that has some. The file needs nothing next to it. It\n"

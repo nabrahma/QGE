@@ -112,6 +112,7 @@ static struct {
     uint32_t max_insts, max_xforms, max_clips, list_count;
     Range lists[DRAW2D_LISTS];
     Frame frame;
+    bool square, own_sprites;                       // own_sprites: from draw2d_init
 } d;
 
 // A part that is missing becomes a zero: the shader still binds it and gets no coverage from it.
@@ -170,9 +171,32 @@ bool draw2d_init(uint32_t max_insts, uint32_t max_xforms, uint32_t max_clips, co
     uint8_t *premultiplied = src->sprites ? malloc(bytes) : NULL;
     if (src->sprites && !premultiplied) return false;
     for (size_t i = 0; premultiplied && i < bytes; i++) premultiplied[i] = premultiply(src->sprites[i], src->sprites[i | 3], (i & 3) == 3);
-    d.sprites = source_texture(premultiplied, src->sprite_w, src->sprite_h, src->sprite_layers, GPU_RGBA8, d.frame.sprite_size, "sprites");
+    d.own_sprites = src->sprites != NULL;
+    if (d.own_sprites) {
+        d.sprites = source_texture(premultiplied, src->sprite_w, src->sprite_h, src->sprite_layers, GPU_RGBA8, d.frame.sprite_size, "sprites");
+    } else if ((d.sprites = gpu_texture_pool(1, GPU_RGBA8, "sprites")).id) {        // draw2d_sheet gives it another size
+        gpu_upload_texture(d.sprites, 0, 0, 0, 1, 1, (const uint8_t[4]){0});
+        d.frame.sprite_size[0] = d.frame.sprite_size[1] = 1;
+    }
     free(premultiplied);
     return d.pipe.id && d.insts.id && d.xforms.id && d.clips.id && d.curves.id && d.bands.id && d.bitmaps.id && d.msdf.id && d.sprites.id;
+}
+
+bool draw2d_sheet(const uint8_t *rgba, uint32_t side, bool square) {
+    enum { ROWS = 256 };                            // at once
+    assert(!d.own_sprites);
+    uint8_t *premultiplied = malloc((size_t)side * ROWS * 4);
+    if (!premultiplied) return false;
+    const bool ok = gpu_resize(d.sprites, side, side);
+    for (uint32_t y = 0; ok && y < side; y += ROWS) {
+        const uint32_t rows = side - y < ROWS ? side - y : ROWS;
+        const uint8_t *from = rgba + (size_t)y * side * 4;
+        for (size_t i = 0; i < (size_t)rows * side * 4; i++) premultiplied[i] = premultiply(from[i], from[i | 3], (i & 3) == 3);
+        gpu_upload_texture(d.sprites, 0, 0, y, side, rows, premultiplied);
+    }
+    free(premultiplied);
+    if (ok) d.frame.sprite_size[0] = d.frame.sprite_size[1] = (float)side, d.square = square;
+    return ok;
 }
 
 void draw2d_upload(const DrawList *const *lists, uint32_t count) {
@@ -201,7 +225,7 @@ void draw2d_draw(uint32_t list, uint32_t w, uint32_t h) {
     Frame frame = d.frame;
     frame.pixel[0] = 2.0f / (float)w, frame.pixel[1] = 2.0f / (float)h;
     frame.first_xform = r->first_xform, frame.first_clip = r->first_clip;
-    gpu_draw(&(GpuDraw){.pipe = d.pipe, .buffers = {d.insts, d.xforms, d.clips, d.curves, d.bands}, .textures = {d.bitmaps, d.msdf, d.sprites},
+    gpu_draw(&(GpuDraw){.pipe = d.pipe, .buffers = {d.insts, d.xforms, d.clips, d.curves, d.bands}, .textures = {d.bitmaps, d.msdf, d.sprites}, .samplers = {GPU_SMOOTH, GPU_SMOOTH, d.square ? GPU_NEAREST : GPU_SMOOTH},
                         .vertex_count = 4, .instance_count = r->count, .first_instance = r->first_inst}, &frame, sizeof frame);
 }
 

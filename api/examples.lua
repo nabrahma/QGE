@@ -17,6 +17,17 @@ function examples.Doc()
   }
 end
 
+function examples.DocPage()
+  return {                                                -- a booklet: pages = { cover, inside }
+    color = "#7a2e2e",
+    items = { { text = "PASSPORT", x = 150, y = 180, size = 34, color = "#e8d9a8", align = "middle" } },
+  }
+end
+
+function examples.DocPicture()
+  return { picture = "", name = "photo", x = 20, y = 20, w = 100, h = 120, corner = 4 }      -- empty until qge.set_picture
+end
+
 function examples.StampKind()
   return {                                                -- game.stamps
     approved = { text = "APPROVED", color = 0x226E42EB, frame = "double" },   -- key 1
@@ -45,6 +56,14 @@ end
 
 function examples.set_text(state)
   qge.set_text(state.letter, "from", "Ada Finch, Mill Lane")
+end
+
+function examples.set_page(state)
+  if state.wait == 20 then qge.set_page(state.passport, 2) end    -- open it
+end
+
+function examples.set_picture(state)
+  if state.wait == 20 then qge.set_picture(state.passport, "photo", "zoe") end   -- assets/images/zoe.png
 end
 
 function examples.remove_paper(state)
@@ -106,6 +125,11 @@ end
 
 function examples.draw_rect(state)
   qge.draw_rect(600, 400, 720, 280, 0x15120EF0)           -- dark, a little see-through; text after it is on top
+end
+
+function examples.draw_image(state)
+  qge.draw_image("window", 760, 40, 400)                                         -- as high as its shape wants
+  qge.draw_image("face", 860, 90, 200, 240, { frame = state.wait // 20 % 2 })    -- face@2x1.png holds two pictures: it blinks
 end
 
 function examples.Input(state, input)

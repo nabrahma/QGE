@@ -341,6 +341,20 @@ TEST(desk_session_draws_under_and_over_the_papers) {
     close_game(s);
 }
 
+// Images of the script lie where it draws them, turned and in their order; one that nobody has is a bright box in its place.
+TEST(desk_session_draws_images) {
+    Session *s = session_create(aligned_block(session_bytes()), session_bytes(), 0, NULL);
+    CHECK(one_script(s, "local g = { docs = {} } function g.new_state() return {} end function g.on_start() end function g.on_tick() end "
+                        "function g.on_draw() qge.draw_rect(9, 9, 9, 9, 0x445566FF) qge.draw_image('faces/zoe', 100, 200, 301, 150, { turn = 90 }) "
+                        "qge.draw_image('faces/zoe', 100, 200, 302, 150, { color = 0xFFFFFF80 }) qge.draw_rect(9, 9, 8, 9, 0x112233FF) end return g") && session_start(s, 1));
+    CHECK(session_wants_pictures(s));
+    drawn(s, "");
+    const uint32_t first = place_in_picture(0xFF665544, 9), turned = place_in_picture(0xFFF020FF, 301), pale = place_in_picture(0x80F020FF, 302), last = place_in_picture(0xFF332211, 8);
+    CHECK(first < turned && turned < pale && pale < last && last < desk_list.sorted_count);
+    CHECK(turned < desk_list.sorted_count && desk_list.sorted[turned].x == 100 && desk_list.sorted[turned].y == 200 && desk_list.sorted[turned].h == 150 && desk_list.sorted[turned].angle == 16384);
+    close_game(s);
+}
+
 // Everything the left hand does, through a whole session: said in the right order, undone after an error, saved in the middle of it.
 TEST(desk_session_hears_the_hand) {
 #define HAND(tick) "local g = { stamps = { ink = {} }, desk = { color = 0x010203FF, mat = false, areas = { { name = 'counter', x = 0, y = 0, w = 1920, h = 400, small = 0.5 } } },\n" \

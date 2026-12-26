@@ -33,6 +33,17 @@ function qge.remove_paper(id) end
 ---@param text string at most 155 bytes
 function qge.set_text(id, field, text) end
 
+---Gives one paper another image in a [picture] that has a name: the photo in a passport. nil: the one in the document again.
+---@param id integer
+---@param name string the name of the picture on the document
+---@param picture? string an image in assets/images, without the ending. "": nothing is there
+function qge.set_picture(id, name, picture) end
+
+---Turns a paper to another of its pages. Stamps stay on the page they were made on.
+---@param id integer
+---@param page integer from 1
+function qge.set_page(id, page) end
+
 ---Puts one of game.stamps into the player's hand. nil: none, and until you hold one again the keys take none and the right button does nothing.
 ---@param stamp? string a name from game.stamps
 function qge.hold(stamp) end
@@ -101,6 +112,18 @@ function qge.draw_text(text, x, y, size, color, align) end
 ---@param h integer
 ---@param color integer
 function qge.draw_rect(x, y, w, h, color) end
+
+---Only inside on_draw. Or in on_draw_under, which draws below the papers. An image that is not there is a pink box with its name.
+---    qge.draw_image("window", 760, 40, 400, 300)
+---    qge.draw_image("face", 860, 90, 200, nil, { frame = 3 })
+---    qge.draw_image("arrow", 100, 100, { turn = 90, color = 0xFFFFFF80 })
+---@param name string an image in assets/images, without the ending. face@4x2.png is a sheet of 4 by 2 pictures, and its name is face
+---@param x integer its left edge
+---@param y integer its upper edge
+---@param w? integer without w or h it keeps its shape, without both one pixel of it is one unit of the canvas
+---@param h? integer
+---@param options? table frame (which picture of a sheet, from 0), columns and rows (of the sheet, when the name of the file does not say it), flip (true: mirrored), color (0xRRGGBBAA multiplies its own), turn (degrees around its middle)
+function qge.draw_image(name, x, y, w, h, options) end
 
 ---Puts a new thing into the room and returns it. `fields` holds properties and own fields; what is missing comes from the kind. Its on_spawn runs at once, its first on_tick in the next tick.
 ---@param kind string a name from game.kinds, or "" for something that is only to be seen, such as a mark: it has no rules, and no body unless its fields name a shape
@@ -255,6 +278,7 @@ function input:released(name) end
 ---@field art string which stamp: a name from game.stamps
 ---@field paper integer id of the paper that was stamped
 ---@field doc string its document name
+---@field page integer the page that was stamped, from 1
 ---@field region string? the region under the stamp's centre, if any
 ---@field value integer? that region's value
 ---@field x integer position on the document
@@ -264,6 +288,7 @@ function input:released(name) end
 ---@class Click
 ---@field paper integer? id of the paper that was clicked
 ---@field doc string? its document name
+---@field page integer? the page that lay on top, from 1
 ---@field region string? the region under the cursor, if any
 ---@field value integer? that region's value
 ---@field x integer position on the document, or on the empty desk
@@ -284,6 +309,7 @@ function input:released(name) end
 ---@field x integer where its middle is on the desk
 ---@field y integer
 ---@field angle integer degrees, 0 to 359
+---@field page integer the page that lies on top, from 1. See qge.set_page
 ---@field held boolean the player has it in his hand
 ---@field locked boolean see qge.lock
 ---@field area string? the area of game.desk that its middle is in; in the hand, the one of the hand

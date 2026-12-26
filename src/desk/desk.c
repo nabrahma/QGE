@@ -4,7 +4,7 @@
 #include <string.h>
 
 // A document can disappear when scripts are reloaded. Its papers stay on the desk as blank sheets.
-static const DocDef BLANK = {.name = "?", .w = 400, .h = 300};
+static const DocDef BLANK = {.name = "?", .w = 400, .h = 300, .page_count = 1};
 
 const DocDef *desk_doc(const DocSet *docs, uint32_t hash) {
     for (uint32_t i = 0; i < docs->doc_count; i++)
@@ -35,6 +35,16 @@ const StampDef *desk_in_hand(const DeskState *d, const DocSet *docs) {
 uint16_t desk_field_key(const char *name) {
     uint32_t h = hash_name(name);
     return (uint16_t)(h ^ h >> 16);
+}
+
+uint16_t desk_picture_key(const char *name) {       // beside those of the fields
+    const uint32_t h = hash_name(name) * 0x9E3779B1u + 1;
+    return (uint16_t)(h ^ h >> 16);
+}
+
+uint32_t desk_page(const Paper *p, const DocDef *doc) {
+    const uint32_t page = p->flags >> 4;
+    return page < doc->page_count ? page : doc->page_count ? doc->page_count - 1 : 0;
 }
 
 void desk_reset(DeskState *d) {
@@ -178,7 +188,7 @@ static void zoom_lens(DeskState *d, int steps) {
 }
 
 // The mark a stamp leaves differs a little every time, but only because of where and when it was made.
-static void add_ink(DeskState *d, const StampDef *stamp, const Paper *p, int32_t px, int32_t py) {
+static void add_ink(DeskState *d, const StampDef *stamp, const Paper *p, uint32_t page, int32_t px, int32_t py) {
     if (d->stamp_count == MAX_STAMPS) {
         d->stamps_refused++;
         return;
@@ -195,13 +205,15 @@ static void add_ink(DeskState *d, const StampDef *stamp, const Paper *p, int32_t
         .scale_8_8 = 256,
         .seed = (uint32_t)h,
         .tick = d->tick,
+        .page = page,
     };
 }
 
-static void find_region(const DocSet *docs, const DocDef *doc, int32_t px, int32_t py, ScriptStamp *out) {
+static void find_region(const DocSet *docs, const DocDef *doc, uint32_t page, int32_t px, int32_t py, ScriptStamp *out) {
+    out->page = (int32_t)page + 1;
     for (uint32_t k = 0; k < doc->item_count; k++) {    // the first pixel of a region belongs to it, the one after the last does not
         const DocItem *it = &docs->items[doc->first_item + k];
-        if (it->kind != DOC_REGION || px < it->x * STAMP_ONE || py < it->y * STAMP_ONE) continue;
+        if (it->kind != DOC_REGION || it->page != page || px < it->x * STAMP_ONE || py < it->y * STAMP_ONE) continue;
         if (px >= (it->x + it->w) * STAMP_ONE || py >= (it->y + it->h) * STAMP_ONE) continue;
         out->region = it->text;
         out->value = it->value;
@@ -241,12 +253,13 @@ bool desk_input(DeskState *d, const DocSet *docs, const InputFrame *in, ScriptSt
     const DocDef *doc = desk_doc(docs, p->doc);
     int32_t px, py;
     desk_to_paper(p, doc, desk_share(d, docs, (uint32_t)i), d->lens_x, d->lens_y, &px, &py);
-    add_ink(d, in_hand, p, px, py);
+    const uint32_t page = desk_page(p, doc);
+    add_ink(d, in_hand, p, page, px, py);
 
     // The decision counts even when there is no room left for ink, or the shift could never end.
     *stamp = (ScriptStamp){.art = in_hand->name, .doc = doc->name, .paper = p->id,
                            .x = px / STAMP_ONE, .y = py / STAMP_ONE};
-    find_region(docs, doc, px, py, stamp);
+    find_region(docs, doc, page, px, py, stamp);
     return true;
 }
 
@@ -260,7 +273,7 @@ HandDid desk_let_go(const DeskState *d, const DocSet *docs, const Press *ended, 
     }
     const DocDef *doc = desk_doc(docs, d->papers[i].doc);
     *click = (ScriptStamp){.doc = doc->name, .paper = ended->paper, .x = ended->at_x / STAMP_ONE, .y = ended->at_y / STAMP_ONE};
-    find_region(docs, doc, ended->at_x, ended->at_y, click);
+    find_region(docs, doc, desk_page(&d->papers[i], doc), ended->at_x, ended->at_y, click);
     return HAND_CLICK;
 }
 
@@ -369,6 +382,14 @@ bool desk_lock_paper(DeskState *d, int32_t id, bool on, const char **why) {
     return true;
 }
 
+bool desk_set_page(DeskState *d, const DocSet *docs, int32_t id, int32_t page, const char **why) {
+    const int32_t at = find_paper(d, id);
+    if (at < 0) return refuse(why, "there is no paper with this id on the desk");
+    if (page < 1 || (uint32_t)page > desk_doc(docs, d->papers[at].doc)->page_count) return refuse(why, "this document has not so many pages");
+    d->papers[at].flags = (uint8_t)((d->papers[at].flags & ~PAPER_PAGE) | (page - 1) << 4);
+    return true;
+}
+
 bool desk_paper(const DeskState *d, const DocSet *docs, int32_t id, ScriptPaper *out) {
     const int32_t at = find_paper(d, id);
     if (at < 0) return false;
@@ -384,6 +405,7 @@ bool desk_paper(const DeskState *d, const DocSet *docs, int32_t id, ScriptPaper 
         .doc = desk_doc(docs, p->doc)->name, .area = area >= 0 && area < (int32_t)docs->desk.area_count ? docs->desk.areas[area].name : NULL,
         .id = id, .x = p->x / POS_ONE, .y = p->y / POS_ONE, .angle = (p->angle * 360 + 32768) / 65536 % 360,
         .over = below ? below->id : 0, .above = higher ? higher->id : 0, .held = d->held == at, .locked = (p->flags & PAPER_LOCKED) != 0,
+        .page = (int32_t)desk_page(p, desk_doc(docs, p->doc)) + 1,
     };
     return true;
 }
@@ -400,27 +422,54 @@ int32_t desk_nth_paper(const DeskState *d, const DocSet *docs, const char *doc, 
     return 0;
 }
 
-bool desk_set_text(DeskState *d, const DocSet *docs, int32_t id, const char *field, const char *text, const char **why) {
-    int32_t at = find_paper(d, id);
-    if (at < 0) return refuse(why, "there is no paper with this id on the desk");
-    const DocDef *doc = desk_doc(docs, d->papers[at].doc);
-    bool known = false;
+static bool has_item(const DocSet *docs, const DocDef *doc, DocBlockKind kind, const char *name) {
     for (uint32_t k = 0; k < doc->item_count; k++) {
         const DocItem *it = &docs->items[doc->first_item + k];
-        known |= it->kind == DOC_FIELD && strcmp(it->text, field) == 0;
+        if (it->kind == kind && strcmp(it->text, name) == 0) return true;
     }
-    if (!known) return refuse(why, "this document has no field with this name");
-    size_t bytes = strlen(text);
-    if (bytes >= FIELD_TEXT_BYTES) return refuse(why, "the text is longer than 155 bytes");
+    return false;
+}
 
-    uint16_t key = desk_field_key(field);
+static uint32_t find_text(const DeskState *d, int32_t id, uint16_t key) {      // field_count when there is none
     uint32_t i = 0;
     while (i < d->field_count && (d->fields[i].paper_id != id || d->fields[i].field != key)) i++;
-    if (i == MAX_FIELDS) return refuse(why, "too many filled-in fields on the desk: 256");
+    return i;
+}
+
+static bool keep_text(DeskState *d, int32_t id, uint16_t key, const char *text, const char **why) {
+    const size_t bytes = strlen(text);
+    if (bytes >= FIELD_TEXT_BYTES) return refuse(why, "the text is longer than 155 bytes");
+    const uint32_t i = find_text(d, id, key);
+    if (i == MAX_FIELDS) return refuse(why, "too many filled-in fields and pictures on the desk: 256");
     if (i == d->field_count) d->field_count++;
     d->fields[i] = (FieldText){.paper_id = (uint16_t)id, .field = key};
     memcpy(d->fields[i].text, text, bytes);
     return true;
+}
+
+bool desk_set_text(DeskState *d, const DocSet *docs, int32_t id, const char *field, const char *text, const char **why) {
+    const int32_t at = find_paper(d, id);
+    if (at < 0) return refuse(why, "there is no paper with this id on the desk");
+    if (!has_item(docs, desk_doc(docs, d->papers[at].doc), DOC_FIELD, field)) return refuse(why, "this document has no field with this name");
+    return keep_text(d, id, desk_field_key(field), text, why);
+}
+
+bool desk_set_picture(DeskState *d, const DocSet *docs, int32_t id, const char *name, const char *picture, const char **why) {
+    const int32_t at = find_paper(d, id);
+    if (at < 0) return refuse(why, "there is no paper with this id on the desk");
+    if (!name[0] || !has_item(docs, desk_doc(docs, d->papers[at].doc), DOC_PICTURE, name)) return refuse(why, "this document has no picture with this name");
+    const uint16_t key = desk_picture_key(name);
+    if (picture) return keep_text(d, id, key, picture, why);
+    const uint32_t i = find_text(d, id, key);
+    if (i == d->field_count) return true;
+    d->field_count--;
+    memmove(&d->fields[i], &d->fields[i + 1], (d->field_count - i) * sizeof *d->fields);
+    return true;
+}
+
+const char *desk_shown_picture(const DeskState *d, const Paper *p, const DocItem *item) {
+    const uint32_t i = item->text[0] ? find_text(d, p->id, desk_picture_key(item->text)) : d->field_count;
+    return i < d->field_count ? d->fields[i].text : item->picture;
 }
 
 // ---- saving: named fields in a fixed order, little endian ----
@@ -465,7 +514,9 @@ static void stamps_bytes(Bytes *b, DeskState *d) {
     if (d->stamp_count > MAX_STAMPS) b->ok = false;
     for (uint32_t i = 0; b->ok && i < d->stamp_count; i++) {
         StampRec *s = &d->stamps[i];
-        N(s->paper_id); N(s->art_id); N(s->pressure); N(s->x); N(s->y); N(s->angle); N(s->scale_8_8); N(s->seed); N(s->tick);
+        uint16_t ink = (uint16_t)(s->pressure | s->page << 12);         // so that a save of a desk without pages is what it always was
+        N(s->paper_id); N(s->art_id); N(ink); N(s->x); N(s->y); N(s->angle); N(s->scale_8_8); N(s->seed); N(s->tick);
+        if (b->in) s->pressure = ink & 0xFFF, s->page = ink >> 12;
     }
 }
 
@@ -507,7 +558,7 @@ static bool sane(const DeskState *d) {
         if (p->id == 0 || p->id >= d->next_id || (i && p->id <= p[-1].id)) return false;
         if (p->z >= d->paper_count || depths >> p->z & 1) return false;
         depths |= (uint64_t)1 << p->z;
-        if (p->flags & ~PAPER_LOCKED) return false;
+        if (p->flags & ~(PAPER_LOCKED | PAPER_PAGE)) return false;
     }
     const Press *press = &d->press;
     if (press->flags & ~(PRESS_ON | PRESS_MOVED) || press->area > DESK_AREAS || press->paper >= d->next_id) return false;

@@ -8,7 +8,7 @@ static char home[512], printed[256 * 1024];
 // Everything that a test or a command puts there, folder by folder. plat_remove would fill the recycle bin of whoever runs the
 // tests, and takes 0.6 s each time.
 static bool clean(void) {
-    static const char *const FOLDERS[] = {"/game/.qge/replays", "/game/.qge", "/game/tests", "/game", "/full", "/nothing yet", "/new", "/.qge/replays", "/.qge/shots", "/.qge", "/tests", "/scenes", "/documents", ""};
+    static const char *const FOLDERS[] = {"/game/.qge/replays", "/game/.qge", "/game/tests", "/game", "/full", "/nothing yet", "/new", "/.qge/replays", "/.qge/shots", "/.qge/cooked/images", "/.qge/cooked", "/.qge", "/tests", "/scenes", "/documents", ""};
     static char names[16 * 1024];
     for (size_t i = 0; i < sizeof FOLDERS / sizeof *FOLDERS; i++) {
         const Path folder = path_join(home, FOLDERS[i], "");
@@ -33,6 +33,18 @@ static void write_file(const char *name, const char *text) {
     Path p = path_join(home, "/", name), folder = p;
     *strrchr(folder.text, '/') = 0;
     CHECK(plat_make_folder(folder.text) && plat_write_file(p.text, text, strlen(text)));
+}
+
+// As `qge cook` would write it: so many pictures of 2 by 2 texels in a row. There is no assets/, so nobody cooks it again.
+static void write_image(const char *name, uint32_t columns) {
+    struct { BlobHeader head; ImageBlob image; uint8_t pad[BLOB_ALIGN - (sizeof(BlobHeader) + sizeof(ImageBlob)) % BLOB_ALIGN]; uint8_t texels[64]; } b = {.image = {2 * columns, 2, columns, 1}};
+    char path[ASSET_NAME + 32];
+    memset(b.texels, 200, sizeof b.texels);
+    b.head = (BlobHeader){.magic = BLOB_MAGIC, .type = BLOB_IMAGE, .version = BLOB_VERSION, .total_size = (uint32_t)(offsetof(__typeof__(b), texels) + 16 * columns), .cpu_size = sizeof(ImageBlob),
+                          .gpu_offset = (uint32_t)offsetof(__typeof__(b), texels), .gpu_size = 16 * columns};
+    b.head.content_hash = hash_bytes(HASH_START, (const uint8_t *)&b + sizeof b.head, b.head.total_size - sizeof b.head);
+    snprintf(path, sizeof path, "/.qge/cooked/images/%s.blob", name);
+    CHECK(plat_make_folder(path_join(home, "/.qge/cooked/images", "").text) && plat_write_file(path_join(home, path, "").text, &b, b.head.total_size));
 }
 
 // "check @/game --all": runs it and keeps what it printed, with @ for the folder again.
@@ -725,8 +737,9 @@ TEST(agent_checks_documents) {
     const char *from = strstr(printed, "  qge document 1\n"), *to = strstr(printed, "Places and sizes");
     CHECK(from && to && to - from < (long long)sizeof call);
     snprintf(call, sizeof call, "%.*s", (int)(to - from), from);
-    CHECK(says("  [box]     A coloured area, or a frame.\n    needs at size, and can have color corner edge edge_color\n"));
+    CHECK(says("  [box]     needs at size, and can have color corner edge edge_color\n") && says("  [page]    can have color picture\n"));
     write_file("documents/call.doc", call);
+    write_image("zoe", 1);
     write_file("main.lua", "local game = {}\nfunction game.new_state() return {} end\nfunction game.on_start(state) qge.add_paper(\"call\", 400, 300) end\nfunction game.on_tick(state) end\nfunction game.on_draw(state) end\nreturn game\n");
     CHECK_EQ(qge("check @"), 0);
     CHECK(says_only("OK 1 .lua file, 1 document, 0 tests written, 60 ticks without input\n"));
@@ -735,7 +748,7 @@ TEST(agent_checks_documents) {
     write_file("documents/bill.doc", "qge document 1\n[paper]\nsize = 100 50\n[text]\nat = 10 10\nsize = 45\ntext = Bill\n");
     write_file("documents/call.doc", "qge document 1\n[paper]\nsize = 100 50\n[feld]\n");
     CHECK_EQ(qge("check @"), 1);                               // both of them, not only the first
-    CHECK(says_only("ERROR documents/bill.doc:4: ends at y = 55, outside its paper, which is 50 high\nERROR documents/call.doc:4: a document has only [paper], [page], [text], [field], [region], [box] and [line]\n"
+    CHECK(says_only("ERROR documents/bill.doc:4: ends at y = 55, outside its paper, which is 50 high\nERROR documents/call.doc:4: a document has only [paper], [page], [text], [field], [picture], [region], [box] and [line]\n"
                     "FAIL 2 mistakes in 1 .lua file, 2 documents and 0 tests\n"));
     write_file("documents/bill.doc", "\xFF\xFEq\n");
     write_file("documents/call.doc", call);
@@ -849,7 +862,7 @@ TEST(agent_finds_names_that_do_not_exist) {
     CHECK(scan_says("if input.clicked and input.x > 5 and my.input.any then end", "WARNING main.lua:1: input has no field clicked. It has x, y, pressed, move_x, move_z, aim_x, aim_z, gamepad, down, released\n"));
     CHECK(scan_says("qge.add_paper(\"card\", 1, 2) qge.add_paper(\"card\" .. n, 1, 2) qge.add_paper(kind, 1, 2) qge.add_paper(\"crad\", 1, 2)", "ERROR main.lua:1: game.docs has no \"crad\". Did you mean \"card\"? There is card\n"));
     CHECK(scan_says("if drop.doc == 'a' and drop.region then end if click.region and click.over then end", "WARNING main.lua:1: drop has no field region. It has paper, doc, x, y, over, area\n"
-                    "WARNING main.lua:1: click has no field over. It has paper, doc, region, value, x, y\n"));
+                    "WARNING main.lua:1: click has no field over. It has paper, doc, page, region, value, x, y\n"));
     CHECK(scan_says("local drop, click = {}, {} drop.speed = 1 if drop.speed or click.speed then end", ""));
     CHECK(scan_says("qge.papers() qge.papers(\"card\") qge.papers \"crad\"", "ERROR main.lua:1: game.docs has no \"crad\". Did you mean \"card\"? There is card\n"));
     CHECK(scan_says("qge.hold(nil) qge.hold \"yes\" qge.hold(\"yess\")", "ERROR main.lua:1: game.stamps has no \"yess\". Did you mean \"yes\"? There is no, yes\n"));
@@ -963,11 +976,12 @@ TEST(agent_api_examples_are_true) {
     examples[n > 0 ? n : 0] = 0;
     static const char MAIN[] =
         "local examples = require \"examples\"\nlocal game = { docs = examples.Doc(), stamps = examples.StampKind(), desk = examples.Desk() }\ntable.insert(game.desk.areas, examples.DeskArea())\n"
+        "game.docs.passport = { w = 300, h = 400, pages = { examples.DocPage(), { items = { examples.DocPicture() } } } }\n"
         "function game.on_click(state, click) examples.Click(state, click) end\nfunction game.on_drop(state, drop) examples.Drop(state, drop) end\n"
-        "function game.new_state() return { score = 0, wait = 0 } end\nfunction game.on_start(state) examples.add_paper(state) end\n"
-        "function game.on_stamp(state, stamp) examples.Stamp(state, stamp) end\nfunction game.on_draw(state) examples.draw_rect(state) examples.draw_text(state) end\n"
+        "function game.new_state() return { score = 0, wait = 0 } end\nfunction game.on_start(state) examples.add_paper(state) state.passport = qge.add_paper(\"passport\", 1400, 800) end\n"
+        "function game.on_stamp(state, stamp) examples.Stamp(state, stamp) end\nfunction game.on_draw(state) examples.draw_rect(state) examples.draw_text(state) examples.draw_image(state) end\n"
         "function game.on_tick(state, input)\n  examples.Input(state, input)\n  examples.play(state)\n  examples.music(state)\n  state.wait = state.wait + 1\n"
-        "  examples.hold(state)\n  examples.clear_stamps(state)\n  if state.wait == 1 then examples.paper(state) examples.papers() end\n"
+        "  examples.hold(state)\n  examples.clear_stamps(state)\n  examples.set_page(state)\n  examples.set_picture(state)\n  if state.wait == 1 then examples.paper(state) examples.papers() end\n"
         "  if state.wait < 90 then examples.raise(state) end\n  if state.wait == 31 or state.wait == 32 then examples.lock(state) end\n  if state.wait == 2 then examples.slide_paper(state) examples.set_text(state) end\n"
         "  if state.wait == 3 then examples.random(state) examples.log(state) end\n"
         "  if state.wait == 90 then examples.remove_paper(state) end\nend\nreturn game\n";
@@ -997,7 +1011,8 @@ TEST(agent_api_examples_are_true) {
         CHECK_EQ(qge(words), 0);                           // and all are about something that exists, and are shown
         CHECK(says("Example:\n"));
     }
-    CHECK_EQ(count, 60);
+    CHECK_EQ(count, 65);
+    write_image("window", 1), write_image("face", 2), write_image("zoe", 1);                // what they show
     write_file("examples.lua", examples);
     write_file("main.lua", MAIN);
     write_file("tests/all.play", "3 expect state.name ~= nil\n40 click 700 450\n41 expect state.score == 1\n41 expect drawn \"Score 1\"\n45 expect drawn \"Ada Finch, Mill Lane\"\n"

@@ -8,10 +8,15 @@ enum { SOUND_QUEUE = 32, DRAW_COMMANDS = 1024, DRAW_TEXT_BYTES = 8192, SESSION_E
 // Scripts write 0xRRGGBBAA, instances keep red in the low byte.
 static inline uint32_t script_color(uint32_t rgba) { return rgba >> 24 | (rgba >> 8 & 0xFF00) | (rgba << 8 & 0xFF0000) | rgba << 24; }
 
-typedef struct {                        // one qge.draw_text or qge.draw_rect; text is an offset, -1 = a rectangle
-    int32_t  x, y, w, h, size, text;
+typedef enum { DRAWS_RECT, DRAWS_TEXT, DRAWS_IMAGE } Draws;
+typedef struct {                        // one qge.draw_text, qge.draw_rect or qge.draw_image
+    Draws    what;
+    int32_t  x, y, w, h, size, text;    // text: an offset, of the text or the name of the image
     uint32_t color;
     int32_t  align;                     // ALIGN_..., of a text: what of it is at x
+    int32_t  frame, columns, rows;      // of an image, as in ScriptImage
+    uint16_t angle;
+    bool     flip;
 } DrawCommand;
 static inline float aligned(const DrawCommand *c, float width) { return (float)c->x - width * 0.5f * (float)c->align; }       // where it begins
 
@@ -50,6 +55,8 @@ struct Session {
     bool        has_scripts, paused;
     bool        for_player;             // see session_for_player
     uint32_t    failures;
+    Pictures   *pictures;               // see session_set_pictures
+    bool        asked_pictures;         // a script used one of the functions, whatever its text looked like
     float       still;                  // how much of a shake is not drawn, 0 to 1
     bool        unstarted;              // on_start failed: the next good reload starts again, with the same seed
     bool        said_too_much;          // on_draw drew more than fits, and the log says so once per reload

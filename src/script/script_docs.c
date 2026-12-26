@@ -147,6 +147,7 @@ static void read_value(const Reader *r, const DocBlock *b, uint32_t prop, const 
         default:
             v.text = checked_text(r, key, -1, p->at == offsetof(DocPart, name) || p->kind == PROP_CHOICE, &bytes);
             v.bytes = (uint32_t)bytes;
+            if (p->kind == PROP_ASSET && !prop_check(p, &v, why)) fail(r, "", why);
             if (p->kind == PROP_CHOICE && !prop_check(p, &v, why)) fail(r, "", why);
         }
         if (p->kind != PROP_PAIR || k) prop_store(p, part, &v);    // while the text is on the stack
@@ -175,11 +176,11 @@ static void read_item(Reader *r, const DocDef *doc, int item) {
     DocPart part;
     if (!lua_istable(L, item)) fail(r, "", "must be a table");
     int kind = -1, found = 0;
-    for (int k = 0; k <= DOC_LINE; k++)
+    for (int k = 0; k <= DOC_PICTURE; k++)
         if (has(L, item, DOC_BLOCK[k].lua)) kind = k, found++;
-    if (found != 1) fail(r, "", "needs exactly one of text, field, region, box and line");
+    if (found != 1) fail(r, "", "needs exactly one of text, field, region, box, line and picture");
     const size_t used = strlen(r->at);
-    if (kind == DOC_BOX || kind == DOC_LINE) {
+    if (kind == DOC_BOX || kind == DOC_LINE || kind == DOC_PICTURE) {
         snprintf(r->at + used, sizeof r->at - used, " (%s)", DOC_BLOCK[kind].lua);
     } else {
         size_t bytes;
@@ -271,6 +272,16 @@ void docs_read(lua_State *L, int index, const char *file, DocSet *docs) {
     keys_drop(L, names);
 }
 
+// The name of an image at `value`, kept.
+static const char *image_name(const Reader *r, const char *key, int value) {
+    size_t bytes;
+    char what[64];
+    const char *text = checked_text(r, key, value, true, &bytes);
+    if (bytes >= ASSET_NAME) snprintf(what, sizeof what, "is longer than %d bytes", ASSET_NAME - 1), fail(r, key, what);
+    r->docs->pictures = true;
+    return keep_text(r, text, bytes);
+}
+
 // ---- game.stamps ----
 // Prints and saves know a stamp by a number that comes from its name. The two that every game had before keep theirs.
 static uint16_t stamp_number(const char *name) {
@@ -282,7 +293,7 @@ static uint16_t stamp_number(const char *name) {
 }
 
 static void read_stamp(Reader *r, const Key *name, int table) {
-    static const char *const allowed[] = {"text", "color", "size", "w", "h", "frame", "key", NULL};
+    static const char *const allowed[] = {"text", "color", "size", "w", "h", "frame", "key", "picture", NULL};
     static const char *const frames[] = {[FRAME_DOUBLE] = "double", [FRAME_SINGLE] = "single", [FRAME_NONE] = "none"};
     lua_State *L = r->L;
     DocSet *docs = r->docs;
@@ -305,6 +316,12 @@ static void read_stamp(Reader *r, const Key *name, int table) {
         lua_getfield(L, table, "text");
         text = checked_text(r, "text", -1, true, &bytes);
         s->text = keep_text(r, text, bytes);
+        lua_pop(L, 1);
+    }
+    if (has(L, table, "picture")) {
+        lua_getfield(L, table, "picture");
+        s->picture = image_name(r, "picture", -1);
+        s->frame = FRAME_NONE, s->color = 0xFFFFFFFF;              // as it was painted
         lua_pop(L, 1);
     }
     if (has(L, table, "color")) s->color = color_field(r, table, "color");
@@ -380,7 +397,7 @@ static void read_area(Reader *r, int table) {
 }
 
 void desk_read(lua_State *L, int index, const char *file, DocSet *docs) {
-    static const char *const allowed[] = {"color", "mat", "areas", NULL};
+    static const char *const allowed[] = {"color", "mat", "areas", "picture", NULL};
     Reader r = {.L = L, .file = file, .docs = docs, .at = "game.desk"};
     index = lua_absindex(L, index);
     docs->desk = (DeskDef){.color = 0x26201DFF, .mat = 0x31423CFF, .has_mat = true};
@@ -389,9 +406,15 @@ void desk_read(lua_State *L, int index, const char *file, DocSet *docs) {
     if (!lua_istable(L, index)) fail(&r, "", "must be a table, such as { color = 0x26201DFF, mat = false }");
     only_these_keys(&r, index, allowed);
     if (has(L, index, "color")) docs->desk.color = color_field(&r, index, "color");
+    if (has(L, index, "picture")) {
+        lua_getfield(L, index, "picture");
+        docs->desk.picture = image_name(&r, "picture", -1);
+        docs->desk.has_mat = false;                                // unless it asks for one
+        lua_pop(L, 1);
+    }
     if (lua_getfield(L, index, "mat") == LUA_TBOOLEAN) docs->desk.has_mat = lua_toboolean(L, -1);
     else if (lua_type(L, -1) != LUA_TNIL && lua_type(L, -1) != LUA_TNUMBER) fail(&r, "mat", "must be false, or a color such as 0x31423CFF");
-    else if (!lua_isnil(L, -1)) docs->desk.mat = color_field(&r, index, "mat");
+    else if (!lua_isnil(L, -1)) docs->desk.mat = color_field(&r, index, "mat"), docs->desk.has_mat = true;
     lua_pop(L, 1);
     if (lua_getfield(L, index, "areas") != LUA_TNIL) {
         const int list = lua_gettop(L);
@@ -406,15 +429,19 @@ void desk_read(lua_State *L, int index, const char *file, DocSet *docs) {
     lua_pop(L, 1);
 }
 
+static void moved(const char **at, DocSet *to, const DocSet *from) {
+    if (*at >= from->strings && *at < from->strings + DOC_STRINGS) *at = to->strings + (*at - from->strings);        // else NULL, or a text of the program itself
+}
 void docs_copy(DocSet *to, const DocSet *from) {
     memcpy(to, from, sizeof *to);
-    for (uint32_t i = 0; i < to->desk.area_count; i++) to->desk.areas[i].name = to->strings + (from->desk.areas[i].name - from->strings);
-    for (uint32_t i = 0; i < to->stamp_count; i++) {
-        to->stamps[i].name = to->strings + (from->stamps[i].name - from->strings);
-        to->stamps[i].text = to->strings + (from->stamps[i].text - from->strings);
+    moved(&to->desk.picture, to, from);
+    for (uint32_t i = 0; i < to->desk.area_count; i++) moved(&to->desk.areas[i].name, to, from);
+    for (uint32_t i = 0; i < to->stamp_count; i++) moved(&to->stamps[i].name, to, from), moved(&to->stamps[i].text, to, from), moved(&to->stamps[i].picture, to, from);
+    for (uint32_t i = 0; i < to->doc_count; i++) {
+        moved(&to->docs[i].name, to, from), moved(&to->docs[i].picture, to, from);
+        for (uint32_t k = 0; k < to->docs[i].page_count; k++) moved(&to->docs[i].page_picture[k], to, from);
     }
-    for (uint32_t i = 0; i < to->doc_count; i++) to->docs[i].name = to->strings + (from->docs[i].name - from->strings);
-    for (uint32_t i = 0; i < to->item_count; i++) to->items[i].text = to->strings + (from->items[i].text - from->strings);
+    for (uint32_t i = 0; i < to->item_count; i++) moved(&to->items[i].text, to, from), moved(&to->items[i].picture, to, from);
 }
 
 // ---- the part of api/papers.lua about documents ----
@@ -422,9 +449,10 @@ size_t script_api_documents(char *dst, size_t cap) {
     static const char *const IN_LUA[DOC_BLOCKS] = {
         [DOC_TEXT] = "{ text = \"INVOICE\", x = 40, y = 40, size = 36 }", [DOC_FIELD] = "{ field = \"name\", x = 40, y = 110, size = 28 }",
         [DOC_REGION] = "{ region = \"yes\", value = 1, x = 40, y = 300, w = 260, h = 90 }", [DOC_BOX] = "{ box = 0x7A2E2EFF, x = 0, y = 0, w = 620, h = 80 }",
-        [DOC_LINE] = "{ line = 0x2B2621FF, x = 40, y = 90, to_x = 580, to_y = 90 }", [DOC_PAPER] = "game.docs.letter = { w = 620, h = 800, items = { ... } }", [DOC_PAGE] = "{ items = { ... } }",
+        [DOC_LINE] = "{ line = 0x2B2621FF, x = 40, y = 90, to_x = 580, to_y = 90 }", [DOC_PICTURE] = "{ picture = \"zoe\", name = \"photo\", x = 40, y = 60, w = 120, h = 150 }",
+        [DOC_PAPER] = "game.docs.letter = { w = 620, h = 800, items = { ... } }", [DOC_PAGE] = "{ items = { ... } }",
     };
-    static const DocBlockKind ORDER[] = {DOC_PAPER, DOC_PAGE, DOC_TEXT, DOC_FIELD, DOC_REGION, DOC_BOX, DOC_LINE};
+    static const DocBlockKind ORDER[] = {DOC_PAPER, DOC_PAGE, DOC_TEXT, DOC_FIELD, DOC_REGION, DOC_BOX, DOC_LINE, DOC_PICTURE};
     size_t at = 0;
 #define SAY(...) do { const int n = snprintf(dst + (at < cap ? at : cap), at < cap ? cap - at : 0, __VA_ARGS__); at += (size_t)(n > 0 ? n : 0); } while (0)
     for (size_t k = 0; k < sizeof ORDER / sizeof *ORDER; k++) {
@@ -444,7 +472,7 @@ size_t script_api_documents(char *dst, size_t cap) {
             if (p->kind == PROP_PAIR) SAY("---@field %s%s integer The second of these two numbers.\n", lua_name(b, i, 1), open);
         }
         if (ORDER[k] == DOC_PAPER) SAY("---@field pages? DocPage[] Instead of items: the sides of a booklet, at most 16.\n");
-        if (ORDER[k] == DOC_PAPER || ORDER[k] == DOC_PAGE) SAY("---@field items? table[] A list of DocText, DocField, DocRegion, DocBox and DocLine. The later ones lie over the earlier ones, and nothing may stick out of the paper.\n");
+        if (ORDER[k] == DOC_PAPER || ORDER[k] == DOC_PAGE) SAY("---@field items? table[] A list of DocText, DocField, DocRegion, DocBox, DocLine and DocPicture. The later ones lie over the earlier ones, and nothing may stick out of the paper.\n");
         SAY("\n");
     }
 #undef SAY

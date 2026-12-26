@@ -421,12 +421,18 @@ bool app_open_graphics(App *a, GpuBackend backend, void *window) {
     if (!draw_list_init(&a->desk, p, MAX_INSTS, MAX_XFORMS, MAX_CLIPS) || !draw_list_init(&a->lens, p, MAX_INSTS, MAX_XFORMS, MAX_CLIPS))
         return fail("not enough memory to draw");
     if (session_has_room(a->session) && !open_room(a)) return false;
+    char cooked[APP_PATH];
+    if (!join(cooked, sizeof cooked, a->folder, ".qge/cooked/", "") || !(a->pictures = pictures_open(p, cooked, backend == GPU_NULL, plat_log))) return fail("the path of the game folder is too long");
+    session_set_pictures(a->session, a->pictures);
+    pictures_update(a->pictures, session_wants_pictures(a->session), false);
     if (a->art && a->writes_clips) write_clips_now(a);
     return true;
 }
 
 void app_close(App *a) {
     audio_shutdown();
+    plat_file_finish();
+    pictures_close(a->pictures);
     gpu_shutdown();
     if (a->session) session_destroy(a->session);
     plat_shutdown();                                         // ends the file thread first: it writes into this block
@@ -525,6 +531,7 @@ void app_update(App *a, const PlatInput *in) {
             draw3d_resize(a->room_w, a->room_h);             // without the memory for it the picture is coarser
         }
     }
+    pictures_update(a->pictures, session_wants_pictures(a->session), !a->finished);
     if (a->finished) return;
     if (a->sounds) sounds_update(a->sounds);
     assets_update();

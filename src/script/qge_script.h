@@ -37,6 +37,16 @@ typedef struct {
     int32_t     align;
 } ScriptText;
 
+// One qge.draw_image with everything that was said about it.
+typedef struct {
+    const char *name;                                             // an image of the project
+    int32_t     x, y, w, h;                                       // w 0: as wide as h makes it. Both 0: a texel is one canvas unit
+    int32_t     frame, columns, rows;                             // columns 0: as the name of its file says
+    uint32_t    color;                                            // 0xRRGGBBAA, multiplies
+    float       turn;                                             // degrees around its middle
+    bool        flip;
+} ScriptImage;
+
 // One qge.play with everything that was said about it. For the ears only: the game never hears of it again.
 typedef struct {
     const char *name;
@@ -50,6 +60,7 @@ typedef struct {
     const char *doc, *area;                                       // area NULL = in none
     int32_t     id, x, y, angle;                                  // the middle in whole canvas units; degrees from 0 to 359
     int32_t     over, above;                                      // the next paper below its middle and the next one above it, 0 = none
+    int32_t     page;                                             // the side that lies on top, from 1
     bool        held, locked;
 } ScriptPaper;
 
@@ -83,6 +94,9 @@ typedef struct {
     int32_t     (*nth_paper)(void *ctx, const char *doc, uint32_t nth);   // the id of the nth of this kind from the lowest up, 0 = there are no more, -1 = refused. doc NULL = of all
     bool        (*raise_paper)(void *ctx, int32_t id);
     bool        (*lock_paper)(void *ctx, int32_t id, bool on);
+    bool        (*set_picture)(void *ctx, int32_t id, const char *name, const char *picture);             // picture NULL = the one in the document again
+    bool        (*set_page)(void *ctx, int32_t id, int32_t page); // from 1
+    void        (*draw_image)(void *ctx, const ScriptImage *image);
     void        (*over_papers)(void *ctx);                        // during script_draw: what was drawn so far lies under the papers, what comes now over them
 } ScriptHost;
 
@@ -100,6 +114,7 @@ typedef struct {
 typedef struct {                                                  // for on_stamp and on_click
     const char *art, *doc, *region;                               // art NULL = a click; doc NULL = on the empty desk, only for a click; region NULL = none
     int32_t     paper, value, x, y;                               // value counts only with a region. x, y: on the document, or on the empty desk
+    int32_t     page;                                             // of the paper, from 1
 } ScriptStamp;
 
 // One of game.stamps: what the player's right button prints.
@@ -111,7 +126,8 @@ typedef struct {
     uint16_t    number;                                           // made from the name, so that a print stays the same when others come and go. Never 0
     uint8_t     key;                                              // 1 to 9 takes it, 0 = no key does
     uint8_t     frame;
-    int32_t     w, h, size;                                       // w 0 = as wide as the text
+    const char *picture;                                          // it prints this image instead of the text and the frame; NULL = none
+    int32_t     w, h, size;                                       // w 0 = as wide as the text or the image makes it
     uint32_t    color;                                            // 0xRRGGBBAA
 } StampDef;
 
@@ -121,6 +137,7 @@ typedef struct { const char *name; int32_t x, y, w, h, share; } DeskArea;       
 typedef struct {
     uint32_t color, mat;                                          // 0xRRGGBBAA
     bool     has_mat;
+    const char *picture;                                          // an image over all of the desk, under the mat; NULL = none
     uint32_t area_count;
     DeskArea areas[DESK_AREAS];                                   // as they are listed: where two overlap, the first one counts
 } DeskDef;
@@ -130,14 +147,13 @@ typedef struct {
 // read the tables and nothing else.
 enum { DOC_ITEM_MAX = 4096, DOC_STRINGS = 256 * 1024, DOC_PAGES = 16, DOC_SIDE_MAX = 8192 };
 enum { DOC_PLAIN, DOC_TYPED };           // fonts
-typedef enum { DOC_TEXT, DOC_FIELD, DOC_REGION, DOC_BOX, DOC_LINE, DOC_PAPER, DOC_PAGE, DOC_BLOCKS } DocBlockKind;    // up to DOC_LINE: what a document can hold
+typedef enum { DOC_TEXT, DOC_FIELD, DOC_REGION, DOC_BOX, DOC_LINE, DOC_PICTURE, DOC_PAPER, DOC_PAGE, DOC_BLOCKS } DocBlockKind;    // up to DOC_PICTURE: what a document can hold
 typedef struct {                         // one block, as the tables fill it
     int32_t  at[2], size[2], to[2];      // whole document units from the top left corner of the paper: right, down
-    int32_t  letters, width, value, corner, edge;
+    int32_t  letters, width, value, corner, edge, frame;
     uint32_t color, edge_color;          // 0xRRGGBBAA
-    uint8_t  align, font, underline;     // ALIGN_..., DOC_PLAIN or DOC_TYPED, 0 or 1
-    uint8_t  pad;                        // named, because blocks are compared byte by byte
-    char     name[SCRIPT_NAME_MAX + 1], text[SCRIPT_LINE_MAX + 1];
+    uint8_t  align, font, underline, flip;                // ALIGN_..., DOC_PLAIN or DOC_TYPED, 0 or 1, 0 or 1
+    char     name[SCRIPT_NAME_MAX + 1], text[SCRIPT_LINE_MAX + 1], picture[ASSET_NAME];
 } DocPart;
 typedef struct {
     const char *head, *api, *help;       // [head] in a file; the name of the same thing in api/papers.lua; one sentence
@@ -150,13 +166,15 @@ void doc_part_start(DocPart *part, DocBlockKind kind);                    // the
 
 // game.docs, game.stamps, game.desk and the files, checked. Names and texts point into `strings`.
 typedef struct {
-    const char  *text;                   // the text, or the name of the field or region
+    const char  *text;                   // the text, or the name of the field, region or picture
+    const char  *picture;                // the image of a picture, "" = none until the game gives it one
     DocBlockKind kind;
     int32_t      x, y, w, h;             // w of a text or field: where its lines break, 0 = nowhere. Of a line: how far its end is from its beginning, also below 0
     int32_t      size, value;            // of the letters, or how wide a line is; the region's value
     uint32_t     color, edge_color;      // 0xRRGGBBAA
-    int32_t      corner, edge;
-    uint8_t      align, font, underline, page;            // page: from 0
+    int32_t      corner, edge, frame;
+    uint8_t      align, font, underline, page, flip;      // page: from 0
+    uint8_t      pad[3];                                  // named, because items are compared byte by byte
 } DocItem;
 typedef struct {
     const char *name;
@@ -164,6 +182,7 @@ typedef struct {
     int32_t     w, h;
     uint32_t    first_item, item_count, page_count;       // of all pages together; page_count: 1 to DOC_PAGES
     uint32_t    color, page_color[DOC_PAGES];             // 0xRRGGBBAA; of a page 0 = that of the paper
+    const char *picture, *page_picture[DOC_PAGES];        // fills the paper; of a page NULL = that of the paper, which may be NULL, too
     int32_t     corner;
     bool        in_lua;                                   // from game.docs, not from a file
 } DocDef;
@@ -175,6 +194,7 @@ typedef struct {
     char     strings[DOC_STRINGS];
     uint32_t doc_count, item_count, stamp_count, string_bytes;
     bool     hears_hand;                 // the game has on_click or on_drop
+    bool     pictures;                   // something here shows an image, or a file says draw_image or set_picture: then the desk needs the images
 } DocSet;
 
 // name: "main.lua" without a folder, or "documents/passport.doc". Everything of a game that is loaded at once.

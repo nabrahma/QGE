@@ -129,6 +129,7 @@ typedef struct {
     void       *block, *art_block;                         // of draw3d and the list; of the project's models and images
     List3D      list;
     RoomArt    *art;                                       // NULL: no project, or no memory for it
+    Pictures   *pictures;                                  // the same images for papers and qge.draw_image
     uint32_t    side_w, side_h;                            // how large draw3d's textures are
     float       scale;                                     // of the picture that is drawn in this frame
     float       clips_in;                                  // seconds until clips.txt is looked at, 0 = nothing to do

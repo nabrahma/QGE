@@ -583,3 +583,56 @@ TEST(desk_load_refuses_damage) {
     }
     CHECK(accepted > 0 && accepted < 20000);
 }
+
+TEST(desk_pages_and_pictures) {                            // a booklet of three pages with a photo, a region and a field, each on a page of its own
+    fresh();
+    static const DocItem ITEMS[] = {
+        {.kind = DOC_TEXT, .text = "PASSPORT", .picture = "", .x = 10, .y = 10, .size = 20, .page = 0},
+        {.kind = DOC_PICTURE, .text = "photo", .picture = "nobody", .x = 10, .y = 10, .w = 100, .h = 120, .page = 1},
+        {.kind = DOC_FIELD, .text = "photo", .picture = "", .x = 10, .y = 150, .size = 20, .page = 1},       // the same name as the picture
+        {.kind = DOC_REGION, .text = "visa", .picture = "", .x = 0, .y = 0, .w = 300, .h = 400, .value = 4, .page = 2},
+        {.kind = DOC_PICTURE, .text = "", .picture = "arms", .x = 10, .y = 10, .w = 100, .h = 120, .page = 0},
+    };
+    memcpy(&docs.items[5], ITEMS, sizeof ITEMS);
+    docs.docs[2] = (DocDef){.name = "passport", .hash = hash_name("passport"), .w = 300, .h = 400, .first_item = 5, .item_count = 5, .page_count = 3};
+    docs.doc_count = 3, docs.item_count = 10;
+    docs.hears_hand = true;
+    const int slip = add("slip", 1500, 200, 0), id = add("passport", 960, 540, 0);
+    const Paper *p = &d.papers[1];
+    const DocItem *photo = &docs.items[6], *arms = &docs.items[9];
+    ScriptPaper lies;
+
+    // The page: from 1, no more than there are, and stamps and clicks belong to the one on top.
+    CHECK(desk_paper(&d, &docs, id, &lies) && lies.page == 1 && desk_page(p, &docs.docs[2]) == 0);
+    CHECK(!desk_set_page(&d, &docs, id, 4, &why) && strstr(why, "not so many pages") && !desk_set_page(&d, &docs, id, 0, &why) && !desk_set_page(&d, &docs, 99, 1, &why) && !desk_set_page(&d, &docs, slip, 2, &why));
+    CHECK(click_stamp(960, 540, KEY_CONNECT) && heard.page == 1 && !heard.region && d.stamps[0].page == 0);
+    CHECK(desk_set_page(&d, &docs, id, 3, &why) && desk_lock_paper(&d, id, true, &why) && desk_paper(&d, &docs, id, &lies) && lies.page == 3 && lies.locked);
+    CHECK(click_stamp(960, 540, 0) && heard.page == 3 && heard.region && strcmp(heard.region, "visa") == 0 && heard.value == 4 && d.stamps[1].page == 2 && d.stamps[1].pressure <= 255);
+    act(960, 540, BUTTON_LEFT, 0, 0);
+    act(960, 540, 0, 0, 0);
+    CHECK(hand == HAND_CLICK && clicked.page == 3 && clicked.region);
+    CHECK(desk_lock_paper(&d, id, false, &why) && desk_paper(&d, &docs, id, &lies) && lies.page == 3 && !lies.locked);
+    docs.docs[2].page_count = 2;                             // a reload took the third page away
+    CHECK(desk_paper(&d, &docs, id, &lies) && lies.page == 2);
+    docs.docs[2].page_count = 3;
+
+    // Pictures: another one for this paper, none, and the one in the document again. The field with the same name is something else.
+    CHECK(strcmp(desk_shown_picture(&d, p, photo), "nobody") == 0 && strcmp(desk_shown_picture(&d, p, arms), "arms") == 0);
+    CHECK(desk_set_text(&d, &docs, id, "photo", "Zoe Finch", &why) && desk_set_picture(&d, &docs, id, "photo", "zoe", &why) && d.field_count == 2);
+    CHECK(strcmp(desk_shown_picture(&d, p, photo), "zoe") == 0 && strcmp(desk_shown_picture(&d, &d.papers[0], photo), "nobody") == 0);
+    CHECK(desk_set_picture(&d, &docs, id, "photo", "", &why) && desk_shown_picture(&d, p, photo)[0] == 0 && d.field_count == 2);
+    CHECK(!desk_set_picture(&d, &docs, id, "arms", "zoe", &why) && strstr(why, "no picture with this name") && !desk_set_picture(&d, &docs, id, "", "zoe", &why) && !desk_set_picture(&d, &docs, slip, "photo", "zoe", &why));
+    CHECK(desk_set_picture(&d, &docs, id, "photo", "tom", &why));
+
+    // Saved and loaded, all of it is there, and one bit too much is no desk.
+    static uint8_t bytes[128 * 1024], again[128 * 1024];
+    static DeskState other;
+    const size_t n = desk_save(&d, bytes, sizeof bytes);
+    CHECK(n > 0 && desk_load(&other, bytes, n) && desk_save(&other, again, sizeof again) == n && memcmp(bytes, again, n) == 0);
+    CHECK(other.stamps[1].page == 2 && other.stamps[1].pressure == d.stamps[1].pressure && other.papers[1].flags == d.papers[1].flags && strcmp(desk_shown_picture(&other, &other.papers[1], photo), "tom") == 0);
+    other.papers[1].flags |= 2;
+    CHECK(desk_save(&other, again, sizeof again) == n && !desk_load(&other, again, n));
+
+    CHECK(desk_set_picture(&d, &docs, id, "photo", NULL, &why) && d.field_count == 1 && strcmp(desk_shown_picture(&d, p, photo), "nobody") == 0 && desk_set_picture(&d, &docs, id, "photo", NULL, &why));
+    CHECK(desk_set_picture(&d, &docs, id, "photo", "tom", &why) && desk_remove_paper(&d, id, &why) && d.field_count == 0 && d.stamp_count == 0);
+}
