@@ -162,7 +162,7 @@ The slice took 82 s with step 3. It is 39.6 s on a PC with 12 % to do, and 96 s 
 | 6 | `leap.lua`: a dash goes up to 1.5 m farther and is across, or it stops at the edge | `pit.lua` dashes about in the cistern and in the chapel |
 | 7 | with all nine boons the door opens by itself | `way.lua` with nine boons |
 | 8 | the list of boons is larger and on a plate; the end names them in its band | pictures |
-| 9 | waits for `input.gamepad` (order 018, point 7) | |
+| 9 | `qge.key` names the key or the button that the player has (2026-12-26) | `session_room_hints_and_edges` |
 
 **Found on the way, and repaired:** a dash also ended inside the lamp and on benches. A gift that appeared where he stood threw him aside by 0.56 m. In the last picture the camera hung on him, wherever he stood, and half of it was black; now it shows the hall, and the words stand below. On a screen that is not 16 to 9 the bands, the pause, the black between two rooms and the red edge ended inside the picture; now they go on to its edge.
 
@@ -182,4 +182,4 @@ Points 1 to 9 are in order 018. New since step 1:
 7. **Wish: which hands play.** `if input.gamepad then keys = PAD else keys = KEYS end`, true from the last press of a gamepad until the next one of a key or the mouse. It would have to be in the recorded input, for it is shown and not decided with.
 8. **Wish: how long ticks take.** `qge play . --times` with a line such as `36000 ticks, p99 0.40 ms, worst 2.8 ms in tick 14196`. The order asks for a p99, and only a C program next to the engine could say it.
 9. **`qge play` is slow with long games.** 9,900 ticks take 1.4 s to play and 7 s with `qge play`, for it plays all of it twice more, once with the scripts loaded anew every second, and draws every tick. That is a good test, but for 36,000 ticks it is the longest part of `./check slice`. `qge play . --bot x.lua --reload_ticks 3600` would try only the first minute of a long game.
-10. **Wish: how large the picture is.** `local left, top, right, bottom = qge.view()` in `on_draw`: on a screen of 21 to 9 it goes from -240 to 2160. The red edge of a wound begins at 1920 now, and beyond it is all red. Candles and boons could stand in the real corners.
+10. **Wish: how large the picture is.** `local left, top, right, bottom = qge.view()` in `on_draw`: on a screen of 21 to 9 it goes from -240 to 2160. The red edge of a wound begins at 1920 now, and beyond it is all red. Candles and boons could stand in the real corners. **There since 2026-12-26,** and the red edge uses it.

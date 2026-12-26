@@ -14,7 +14,7 @@
 | 6 | A dash that ends in a pit throws him 1.5 m sideways in one tick | Cistern | QA 3: x -5.23, z 2.96, next tick z 1.44. He stops at the edge or gets across, one of the two, and the way there is seen |
 | 7 | With all nine boons the door never opens | `main.lua:55` | a normal game does not get there; one line all the same |
 | 8 | The band of the end hides the chosen boons, the third is cut and the fourth nearly gone | `hud.lua` | `qge shot --at 9850 --size 1920x810`. The list also is too small for a television: 24 units at least, or symbols |
-| 9 | With a gamepad the hints name keys: "E: take it", "Space dash" | `hud.lua` | waits for `input.gamepad` (018, point 7) |
+| 9 | With a gamepad the hints name keys: "E: take it", "Space dash" | `hud.lua` | repaired on `duet`: first with `input.gamepad`, then with `qge.key`, which also knows keys that were changed |
 
 **What the gate did not prove.** Each of these planted faults passed all 16 tests: a chosen boon gives nothing; the door opens without a choice; the porch leads straight to the hearth; a fall loses all boons and leads back to the porch; the lamp heals nobody; embers fly through walls. Two of them passed all of `tools/ember_hall.py`. So `win.lua` has to say at the end which rooms it saw, in their order, and how many boons it holds; a fall with boons in a later room needs a test, and so do the healing lamp and the ember at a wall.
 

@@ -404,7 +404,7 @@ New dependencies, each only where it is named: [cgltf](https://github.com/jkuhlm
 
 ```text
 my-game/
-  project.qge          name, first scene, window size
+  project.qge          name, window size, what a player reads. The first scene stands in main.lua
   main.lua  *.lua      the rules, as in v0.1
   scenes/arena.scene   the things in one room
   documents/pass.doc   the layout of one paper

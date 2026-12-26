@@ -1,10 +1,10 @@
 # QGE
 
-**Quietide Games Engine**: a small C17 engine for two kinds of game. Desk games, where you drag papers, stamp them and read small print through a lens, and, in v0.2, action games seen from above. Games are written in Lua and update while they run.
+**Quietide Games Engine**: a small C17 engine for two kinds of game. Desk games, where you drag papers, stamp them and read small print through a lens, and action games seen from above. Games are written in Lua and update while they run.
 
 ![The switchboard desk, with the lens over the directory](docs/images/desk.png)
 
-v0.1 is built and is waiting for its playtest. [docs/STATUS.md](docs/STATUS.md) always has the current state.
+Both kinds of game work, with an editor, commands for agents and export to one file. What is still missing is people who play. [docs/STATUS.md](docs/STATUS.md) always has the current state.
 
 ## Quick start
 

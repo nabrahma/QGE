@@ -1,6 +1,6 @@
 # 012: A finished game is one file
 
-**Owner:** pipeline-programmer. **Module:** M22 `ship`. **State:** done on `duet`. **Needs:** 004, 005, 009 and 014 merged. The button in the editor waits for 007.
+**Owner:** pipeline-programmer. **Module:** M22 `ship`. **State:** done on `duet`. **Needs:** 004, 005, 009 and 014 merged. The button in the editor is there, too.
 
 ## Goal
 The director presses "Export", gets `Ember Hall.exe`, sends it to a friend, and the friend plays it: no QGE, no installer, no folder next to it, its own name and picture in the taskbar, sound that can be turned down.
@@ -67,8 +67,7 @@ Installers, stores, updates, macOS, consoles, languages, encryption of the pack,
 
 **Open:**
 - Nobody has seen it on a real Windows screen: the icon in Explorer, the splash within 200 ms, the sound sliders by ear, a real gamepad.
-- Hints that a game draws itself ("E") do not follow keys that were changed. It needs a question in `api/qge.lua`.
-- Notices of licences: see the end of "Trust" in `ship.md`.
+- Closed on 2026-12-26: hints follow changed keys (`qge.key`), the notices of licences are in every game, and `window = 1280 720` in `project.qge` says how large the window is.
 - The writer of Windows resources has no fuzzer in `./check`: it only ever reads QGE itself. The reviewer ran one for 1.4 million rounds without a finding.
 - `./check export` opens no window on Windows: the saves of the try-out would land in the real `%APPDATA%`.
 - Tests: `ship_*` (10), `editor_exports`, `platform_keys_can_be_given_away`, `platform_splash_and_full_screen`, `platform_mix_has_two_levels`, `platform_pack_stands_before_a_signature`, `platform_a_game_reads_its_own_files`, `session_room_goes_on_for_a_player`, `app_*`; fuzzers `ship_settings_fuzz` and a seed for `platform_pack_fuzz`.

@@ -1,6 +1,6 @@
 # Status
 
-**2026-12-25. v0.1 (the desk game) is built and waits for the director's playtest. v0.2 (editor, 3D, action games) is being built.**
+**2026-12-26. Everything that the PRD asks for in v0.1 and v0.2 is built, on the branch `duet`. What is left can only be done by a person: play, look, listen, measure on a Steam Deck.**
 
 ## On the branch `duet`
 
@@ -19,33 +19,40 @@ Work done in the cloud while the director's PC rests, from 2f8a333 on. The direc
 | The four features that were open | done 2026-12-26: a figure exported by Blender itself (I01), assets that import themselves (I02), the stranger (A02), the program alone (X01). All of `features.json` is true |
 | The real window | tried 2026-12-26 on Linux with a real X server and a real mouse moved by a program: Document screen, Scene screen, Play, Export, the finished game with its pause screen. On Windows and by a person's hand: nobody yet |
 
-## Being built
+## Every goal of the PRD, checked one by one on 2026-12-26
 
-| Order | Who | Where | State |
-|---|---|---|---|
-| [016 marks and fading](work/016-marks-and-fading.md) | engine-programmer | merged | [reviewed](work/016-review.md) and repaired 2026-12-24. The template became 295 lines |
-| [010 Ember Hall](work/010-ember-hall.md) | gameplay-programmer `ab53afec9a4f7649e` | merged 2026-12-25, whole | [reviewed and tested](work/010-review.md): nine faults. Eight are repaired on `main` (3f00447 to 3b455a3), the ninth, the names of a gamepad's buttons, on `duet`. The director's copy in `D:\For coding\QGE\play` is still the first room: replace it after that |
-| [018 slow time](work/018-slow-time.md) | engine-programmer `af499e46c44544fcc` | worktree `agent-af499e46c44544fcc` | points 4 and 5 merged; point 1 (`qge.slow`) nearly green; then 2, 3, 10, 6 to 9 |
-| [007 Scene screen](work/007-scene-screen.md) | done: 491e612; repaired on `duet` | merged 2026-12-25, repair round on `duet` 2026-12-26 | C1 to C7, U1 to U7 and the designer's twelve points of [the review](work/007-review.md) are done, the report says which files |
-| [015 room template](work/015-room-template.md) | gameplay-programmer | merged | done: 313 lines of Lua, the bot wins in 2,294 ticks, who does nothing falls. Its wishes became [016](work/016-marks-and-fading.md), its two engine faults went to 009 and 007 |
-| [017 a stranger makes a game](work/017-stranger-test.md) | the technical director | `D:\For coding\QGE\stranger\desk` and `room` | **round 1 passed 2026-12-24:** two agents that knew nothing made two whole games in 6 and 14 minutes. What stood in their way is repaired or stands in 013 and 016. Rounds 2 to 4 on `duet`: done |
-| [013 papers of your own](work/013-papers.md) | steps 1 to 3: engine-programmer; 4 and 5: `duet` | steps 1 to 3 merged; 4 and 5 on `duet` | done 2026-12-26: pictures, pages, `qge.draw_image`, and a second desk game in `tests/border`. The report says which files |
+The PRD and every order were read against the code, and a script looked for every test, file and link that any page names. "Built" means that a check or a test proves it on every run.
 
-Worktrees are in `.claude/worktrees/`, the technical director's own is `agent-a79394d0990ed5ac5`. GitHub has only `main`; builders do not push, they send one line per green step and the technical director merges.
+| Goal | State |
+|---|---|
+| G2 a session of 30 minutes replays | built. The session is played by a program; nobody has recorded one by hand (`tests/replays/`) |
+| G5 a saved script is in the game within 250 ms | built, `./check script` |
+| G7 gates and CI | built, green on Linux and Windows |
+| G9 a room with the mouse, G10 code with help, G12 a paper with the mouse, G13 two minutes back | built and proved by robots, and tried in a real window on Linux. A person has to say how it feels |
+| G11 the action game, played for ten minutes by a robot | built, `./check slice` |
+| G14 export, G16 one file | built, `./check export` and `portable`. On Windows nobody has looked at the window of the editor or of a finished game since `duet` began |
+| G17 an agent makes a game | built: eight agents made eight games |
+| G1 a person plays a shift, G6 a person changes a rule, G8 a new project within a minute | G8 done by hand on Windows on 2026-12-23. G1 and G6 wait for the director |
+| G4 text is sharp at five sizes | the image tests pass. The golden pictures do not exist, because a person has to look first and then run `./check bless` |
+| **G3 and G15 on a Steam Deck** | **never measured.** 100 figures, 32 lamps and 4,096 sparks take 4.1 ms (p99) on the RTX 3060 and 9.3 ms on the built-in Radeon |
+
+Parked on purpose, as the PRD says: `jobs` (M12), `cull` (M13), live reload of C code. Left out on purpose: the list "Not in v0.2".
+
+**Found missing in this round, and built:** the notices of licences in every program and game; `window = 1280 720` in `project.qge`; hints that follow changed keys (`qge.key`); the real edges of a picture on wide screens (`qge.view`);
+the room template begins in the room that is open. `qge api` says in one line what each drawing function does.
 
 ## Next
 
-1. **GitHub: e62a0ab was green everywhere on 2026-12-24**, and the director's folder stands there, built and tried. Red since then, each time for another reason in the checks and never in the engine: hashed padding, sanitizers too slow for a small machine, padding again (now found by `gaps()` in `_gcc`), and on 8e66f62 a test whose game had a random seed (one crowd in sixty pushed the hero too far; `--robot_seed=19` shows it). When the newest run is green: `git -C <folder> merge --ff-only origin/main`, build there, open the editor once, replace the copy in `play`, tell the director.
-2. The director asked on 2026-12-24 how long until it feels finished like Godot: told 3 to 5 days for all planned features at this pace, then one or two weeks of making games with it.
-3. [011 the look of Ember Hall](work/011-ember-hall-look.md) is done on `duet`. So are [012 export](work/012-export.md) and [008 Document screen](work/008-document-screen.md).
-4. The rare crash of the picture tests was a thread inside NVIDIA's driver (decision 13); each test has a process of its own now. If `CRASH` ever stands in `build/ready/*.log` again, its lines name the function.
-5. Small, on `duet`: opening the editor in a test takes a quarter of the time in the system that it took before, because memory that nobody touches is not brought in any more without a window. `fast` measured 7.6 to 8.2 s on a quiet PC before the new tests came: measure it again there.
-6. Small, seen in the real window: F5 in `crypt.scene` of the room template plays the crypt, but whoever falls there wakes up in the hall, because `state.room` begins as "hall". Ember Hall had the same and asks the open scene now (`place` in `[scene]`). The template could do so too, for three more lines that a beginner has to read.
+1. The director looks at `duet`, compares it with what the PC has of 007, 013 and 018, and merges.
+2. GitHub was green for each push to `duet`. If the rare crash of the picture tests ever comes back (decision 13), its lines in `build/ready/*.log` name the function.
+3. `fast` measured 7.6 to 8.2 s on the PC on 2026-12-24, before many tests came: measure it again there. It takes 28 s on the small machine in the cloud, and its limit is 10 s.
+4. The desk game with more in it than one shift: the director says which.
+5. The copy in `D:\For coding\QGE\play` is still the first room of Ember Hall: replace it after the merge.
 
 ## Done in v0.2
 
-- **rooms in Lua** (order 005, merged, in review): a hero, imps and arrows in forty lines, played with mouse, keys or gamepad, undone, saved and replayed. `tests/room`; draw it with `build/shots tests/room <folder>`.
-- **commands for agents** (order 009, merged, in review): `qge new, check, play, shot, state, api, help`.
+- **rooms in Lua** (order 005, merged, reviewed): a hero, imps and arrows in forty lines, played with mouse, keys or gamepad, undone, saved and replayed. `tests/room`; draw it with `build/shots tests/room <folder>`.
+- **commands for agents** (order 009, merged, reviewed): `qge new, check, play, shot, state, api, help`.
 - **editor** (order 001, merged): projects, files, code with help and undo, play with a timeline one can drag back, messages, earlier versions of every file. A robot looks for lost texts. `qge.exe` with a double click, or `edit.cmd`.
 - **one file, import** (order 004, merged): `qge.exe` is 13 MB with everything inside, no installer. `qge cook` imports `.glb`, `.png`, `.jpg`, sheets, `.wav`, `.ogg`.
 - **world** (order 003, merged): things, scene files, movement, touches, questions, ways, camera, saves. 200 enemies in 0.43 ms per tick. Equal in four builds on Linux.

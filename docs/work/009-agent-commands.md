@@ -1,6 +1,6 @@
 # 009: The agent's hands
 
-**Owner:** engine-programmer. **Module:** M23 `agent`. **State:** merged 2026-12-24, in review; `export` waits for 012. **Needs:** 001, 004; the parts about scenes need 005 and 006.
+**Owner:** engine-programmer. **Module:** M23 `agent`. **State:** done: merged 2026-12-24, reviewed, `export` came with 012. **Needs:** 001, 004; the parts about scenes need 005 and 006.
 
 ## Goal
 The director says "make me a game where...". An agent that has never seen QGE reads one short file, writes the game, plays it, sees it, and hands over a program. Without a window, and without asking how QGE works.

@@ -25,6 +25,7 @@ What is only to be seen has no kind: the sword, the fan of light behind it, the 
 ## Traps
 
 - The path lies 5 mm over the floor. At the same height it would flicker, and 2 cm would hide the marks: `draw3d` lifts them only that much.
+- `place` in the `[scene]` of both rooms is their own name. `on_start` reads it, so that F5 in the crypt begins there and whoever falls comes back to it.
 - `mark` is a property of every thing, so nothing in a game can keep something of its own under this name.
 - `tests/dash.play` names the tick of the first blow, 242. Whoever changes the first imp of `hall.scene`, its speed or its `windup` finds the new one with `qge state --at <n> --path room.mark`.
 - The numbers that decide how a hit feels are `stop`, `last_stop` and `push` in `imp.lua`, and `stop` in `hero.lua`. The pictures of a blow: `qge shot --input tests/win.lua --sheet 88:112:2 --crop 100,300,960,540`.

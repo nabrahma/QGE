@@ -1,6 +1,6 @@
 # 013: Papers of your own
 
-**Owner:** engine-programmer. **Modules:** `src/desk`, `src/script/script_docs.c`, `api/qge.lua`. **State:** being built since 2026-12-24, in five steps; steps 1 and 2 are built. **Needs:** 005 merged (both change the session and the view). Comes before 008.
+**Owner:** engine-programmer. **Modules:** `src/desk`, `src/script/script_docs.c`, `api/qge.lua`. **State:** done 2026-12-26 on `duet`, all five steps, reviewed and repaired. **Needs:** 005 merged (both change the session and the view). Comes before 008.
 
 ## Goal
 The desk of v0.1 can do what the first game needed: cream sheets with text, two fixed stamps. A game like Papers, Please needs passports with a photo, coloured permits, booklets with pages, stamps of its own, a counter where papers are handed over, and a person at the window. After this order all of that is made with files and Lua, and the desk game still plays exactly as before.

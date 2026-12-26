@@ -48,7 +48,7 @@ An error anywhere undoes all of it, world included: the caller puts the world ba
 - **A thing without a kind,** `qge.spawn("", ...)`, has no shape unless its fields name one. That is not a given value: when it gets a kind later, it gets the body of that kind. Things without a kind in a scene file are walls and floors and keep their body.
 - **Fractions** may stand in the state. Endless and not-a-number are errors with the path of the field.
 - **Order.** `pairs` over a thing gives own fields sorted by name. Lists of things are sorted by id.
-- **`on_draw` and `on_draw_under` read only.** `me` refuses to be written there. `qge.to_screen` works only there, for where something is on the screen is no part of the rules.
+- **`on_draw` and `on_draw_under` read only.** `me` refuses to be written there. `qge.to_screen`, `qge.view` and `qge.key` work only there, for where something is on the screen and which key a player likes are no part of the rules.
 - **`on_stamp` without `game.stamps`** is a remark, for nothing would ever call it. With stamps and without `on_stamp` it is an error.
 - **Music is state:** `Script.music`, in the save under the tag `M` and only while a piece plays, so that saves without music did not change.
 - **How long a clip lasts** is asked from the host once, when the clip or the model of a thing changes, and then stands in the thing. It comes from `clips.txt`, see `session.md`, never from a model that happens to be loaded.

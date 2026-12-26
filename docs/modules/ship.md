@@ -101,7 +101,8 @@ be no quicker (a large game has 100 kB of it) and is unsafe to load. The code fo
 - **A tick that fails** is undone and tried again with the next input. After 120 in a row the page "Something went wrong" comes. The log has the Lua, the page has none. `log.txt` keeps the last 16 kB of earlier starts.
 - **Keys**: a control has two keys or mouse buttons and one button of the gamepad. A key that somebody else has asks first: swap, both, or no. A control is never left without any. Esc and Start stay, and 3 to 9 belong to the choices of a game.
   In a room the left mouse button is the attack: when somebody gives the attack another key, `input.pressed` does not come from the mouse any more. A room asks `input:pressed("attack")`.
-  A game that draws its own hints ("E: open") shows the usual keys, also when they were changed: `api/qge.lua` has no way to ask yet.
+  A game that draws its own hints asks `qge.key("use")`, and shows the key that the player has now.
+- **The window** is as large as `window = 1280 720` in `project.qge` says, 1600 x 900 without it. The first start is in full screen, F11 and Alt+Enter change it.
 
 ## Trust
 
@@ -110,7 +111,9 @@ Both stop when the file is signed, and that costs money: a certificate for code 
 It is signed last, `signtool sign /fd SHA256 /tr <time server> /td SHA256 "Ember Hall.exe"`. `platform_pack_stands_before_a_signature` and `./check export` show that the pack is still found behind one.
 Steam needs no signature: it starts the game itself.
 
-**Licences.** The game carries SDL, Lua, stb, kb, miniaudio, cgltf and the fonts Noto Sans and JetBrains Mono. Some of them (Lua, the fonts) want their notice to come with every copy. Nothing shows them yet: to be decided before a game is sold.
+**Licences.** Lua, SDL, the fonts and the other libraries want their notice to come with every copy. `licences.txt` has all of them; `tools/make_licences.py` makes it from their own files, and `./check export` says when it is
+out of date. It is in `qge` (`qge help licences --all`) and in every finished game, on the pause screen under "Licences". A game with `own_pause` has that page, too, when Esc or Start is held for a second. This is what the licences ask for as
+we read them; nobody with a law degree has looked at it.
 
 ## A Linux file made on Windows
 
