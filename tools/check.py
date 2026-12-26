@@ -959,7 +959,8 @@ def try_copy(command, planted=None, text="", then=None):
         copy = Path(folder) / "qge"
         for name in ("src", "tests", "tools"):
             shutil.copytree(ROOT / name, copy / name, ignore=shutil.ignore_patterns("__pycache__"))
-        shutil.copy(ROOT / "CMakeLists.txt", copy)
+        for name in ("CMakeLists.txt", "licences.txt"):
+            shutil.copy(ROOT / name, copy)
         if planted:  # only the planted one, for the real ones take minutes in each build. That they pass is what the copies without a fault show
             others = [*(copy / "src").glob("*/*_fuzz.c"), *(copy / "tests").glob("*_test.c"), *(copy / "src").glob("*/*_test.c")]
             for path in others:
