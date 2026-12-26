@@ -9,6 +9,8 @@ The engine is written in C17. Games are written in Lua, and change while they ru
 
 ![Ember Hall, the sample action game](docs/images/ember-hall.png)
 
+![The chapel of Ember Hall: moonlight through two windows, and what stands in it throws a shadow](docs/images/chapel.png)
+
 ![The Last Ferry, a sample desk game in pixel art](docs/images/night-ferry.png)
 
 ![The switchboard desk game, with the lens over the directory](docs/images/desk.png)
