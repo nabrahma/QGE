@@ -439,7 +439,7 @@ static const struct { const char *command, *text; } PAGES[] = {
          "  qge shot [folder]    a picture of one tick, or up to 12 ticks in one picture\n"
          "  qge state [folder]   what the game remembers at one tick, or what changed since another\n"
          "  qge api [name]       the Lua functions and tables, with examples\n"
-         "  qge add <part>       a ready-made menu, dialogue or film for the game: menu, talk, film\n"
+         "  qge add <part>       something ready-made for the game: menu, talk, film, runner, rooms, map\n"
          "  qge export [folder]  the finished game as one file, for people who have no QGE\n"
          "  qge help <command>   everything about one command. `qge help scene`: how a room is written, `qge help document`: a paper,\n                       `qge help light`: lamps and baked light, `qge help languages`: translations\n"
          "Without a folder it is the one you are in. 60 ticks are a second. The screen is 1920 x 1080, 0 0 is its upper left corner.\n"
@@ -457,12 +457,16 @@ static const struct { const char *command, *text; } PAGES[] = {
             "Makes a folder with a small game that runs, a test for it, and AGENTS.md, which says how to go on.\n"
             "The folder may exist when it is empty. Nothing is ever written over.\n"
             "The templates: empty (one card and a stamp), desk (a whole short game: a telephone exchange with calls, a directory and a report),\n"
-            "room (a fight in two rooms: walk, dash and strike, seen from above)."},
+            "room (a fight in two rooms: walk, dash and strike, seen from above), side (run, jump, climb and strike in three rooms seen from the\n"
+            "side, with a map and a bench)."},
     {"add", "qge add <part> [folder]\n"
             "Copies a ready-made part into the game. From then on it is a file of the game like any other: change it as you like.\n"
             "  menu    lines to choose from with the mouse, the keys and a gamepad: buttons, numbers, choices, yes or no\n"
             "  talk    what people say, with faces and answers, and which talk fits what happened. It brings menu.lua along\n"
             "  film    short scenes in a room: the camera moves, people walk and talk, and the player may skip it\n"
+            "  runner  how somebody runs and jumps in a room seen from the side: walls, dashes, double jumps, and what makes it kind\n"
+            "  rooms   many such rooms are one world: run out of one and into the next, rest, and what was taken stays taken\n"
+            "  map     the map of that world, drawn by itself. It wants the world of `qge add rooms`\n"
             "How each is used stands at the beginning of its file. A file that is there already is never written over."},
     {"check", "qge check [folder]\n"
               "Reads every file and says each mistake as \"ERROR file:line: what. The repair\", as far as it is known. It looks at\n"

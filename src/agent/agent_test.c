@@ -157,7 +157,7 @@ TEST(agent_knows_a_wrong_command) {
         {"shot @ --size 4000x4000", "ERROR --size takes width x height in pixels, such as 960x540, not 4000x4000\nFAIL nothing was done, because the command is not right\n"},
         {"play @ one two", "ERROR qge play does not know what to do with two\nFAIL nothing was done, because the command is not right\n"},
         {"new", "ERROR qge new needs a name for the folder, such as `qge new my-game`\nFAIL nothing was done, because the command is not right\n"},
-        {"new @/x --template hades", "ERROR there is no template hades. There is desk, empty, room\nFAIL nothing was done, because the command is not right\n"},
+        {"new @/x --template hades", "ERROR there is no template hades. There is desk, empty, room, side\nFAIL nothing was done, because the command is not right\n"},
         {"help nothing", "ERROR there is no help about nothing. `qge help` lists the commands\nFAIL nothing was done, because the command is not right\n"},
         {"export @", "ERROR @: this folder has no main.lua, so it is not a game\nFAIL nothing was done, because the command is not right\n"},
     };
@@ -1353,13 +1353,13 @@ TEST(agent_makes_a_new_game) {
 TEST(agent_adds_parts) {
     if (!begin("parts")) return;
     CHECK_EQ(qge("add"), 2);
-    CHECK(says("There are film, menu, talk\n"));
+    CHECK(says("There are film, map, menu, rooms, runner, talk\n"));
     CHECK_EQ(qge("add menu @"), 2);
     CHECK(says("this folder has no main.lua, so it is not a game"));
     CHECK_EQ(qge("new @/game"), 0);
     CHECK_EQ(qge("add ../menu @/game"), 2);
     CHECK_EQ(qge("add nothing @/game"), 2);
-    CHECK(says("there is no part nothing. There are film, menu, talk"));
+    CHECK(says("there is no part nothing. There are film, map, menu, rooms, runner, talk"));
     CHECK_EQ(qge("add talk @/game"), 0);
     CHECK(says("  talk.lua    how to use it stands at its beginning\n  menu.lua    the part above needs it\nOK 2 files."));
     write_file("game/menu.lua", "return 1\n");

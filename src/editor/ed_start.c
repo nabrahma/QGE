@@ -100,7 +100,7 @@ void ed_start_screen(Editor *e, Rect r) {
     ui_line(x + 41, left.y + 43, x + 52, left.y + 54, 8, UI_ACCENT);
     ui_text_font((Rect){x + 66, left.y - 4, left.w - 66, 62}, FONT_BOLD, 40, "QGE", UI_TEXT, UI_LEFT);
     ui_cut_top(&left, 74);
-    ui_cut_top(&left, ui_paragraph(left, "Desk games, and action games seen from above. Made, played and repaired in one window.", UI_DIM) + 22);
+    ui_cut_top(&left, ui_paragraph(left, "Desk games, and action games seen from above or from the side. Made, played and repaired in one window.", UI_DIM) + 22);
     static const UiLook NEW = {UI_ACCENT, UI_RGB(0xE9B758), UI_ON, UI_ON, "Ctrl+Shift+N", false}, OPEN = {UI_RAISED, UI_HOVER, UI_TEXT, UI_TEXT, "Ctrl+O", false};
     if (ui_button_look(ui_cut_top(&left, 40), ICON_PLUS, "New project", &NEW)) ed_do(e, DO_NEW_PROJECT);
     ui_cut_top(&left, 8);

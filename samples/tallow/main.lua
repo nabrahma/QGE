@@ -1,0 +1,69 @@
+-- Tallow: a candle climbs a drowned bell tower to ring its last bell. The rules of the game; how he moves stands in hero.lua and runner.lua.
+local WORLD = require "world"
+local hud = require "hud"
+
+local AGAIN = 90                                           -- ticks from going out to the bench
+local MUSIC = { bell = "toll" }                            -- every other room has the calm piece
+
+local game = {}
+game.kinds = {
+  tallow = require "hero", beetle = require "beetle", moth = require "moth", spitter = require "spitter", drop = require "drop",
+  ringer = require "ringer", wave = require "wave", bench = require "bench", gift = require "gift", candles = require "candles",
+  thorns = require "thorns", crack = require "crack", lift = require "lift", gate = require "gate", lever = require "lever", cord = require "cord",
+}
+game.scene = WORLD.names[1]
+game.achievements = {
+  { id = "bench", name = "A place to sit", text = "Rest on a bench." },
+  { id = "cellar", name = "Behind the wall", text = "Find the candle maker's cellar." },
+  { id = "bell", name = "It still rings", text = "Ring the last bell." },
+}
+
+function game.new_state()
+  return {
+    world = WORLD.new(), full = 5, hp = 5, falls = 0, ticks = 0,
+    draught = false, hooks = false, updraught = false,     -- what he can do by now, see gift.lua
+    lit = {},                                              -- candles he has lit since he rested last
+    map = false, won = false, quiet = 0,                   -- quiet: ticks since the bell rang
+    says = "", says_left = 0, place = "", place_left = 0,  -- words at the lower edge; the name of the room he has come into
+    told = {},                                             -- which keys need no telling any more
+    safe_x = 0, safe_y = 0,                                -- where thorns send him back to
+  }
+end
+
+function game.on_start(state) WORLD.start(state.world) end
+
+local function words(state, hero, input)
+  if state.place ~= state.world.room then state.place, state.place_left = state.world.room, 200 end
+  state.place_left, state.says_left = math.max(0, state.place_left - 1), math.max(0, state.says_left - 1)
+  if input.move_x ~= 0 then state.told.walk = true end
+  for _, action in ipairs { "jump", "attack" } do
+    if input:pressed(action) then state.told[action] = true end
+  end
+  if state.draught and input:pressed("dash") then state.told.dash = true end
+end
+
+function game.on_tick(state, input)
+  qge.music(MUSIC[state.world.room] and not state.won and MUSIC[state.world.room] or "drips", { fade = 90, volume = 0.8 })
+  local hero = qge.find("Tallow")
+  if WORLD.tick(state.world, hero) then return end
+  state.ticks = state.ticks + 1
+  if state.won then
+    state.quiet = state.quiet + 1
+    if state.quiet > 240 and input:pressed("use") then
+      for name, value in pairs(game.new_state()) do state[name] = value end
+      qge.load_scene(game.scene)
+    end
+    return
+  end
+  if input:pressed("first") or input:pressed("menu") and state.map then state.map = not state.map end
+  words(state, hero, input)
+  if state.world.room == "cellar" then qge.achieve "cellar" end
+  if hero.hp <= 0 and hero.time == AGAIN then
+    state.falls, state.hp, state.lit = state.falls + 1, state.full, {}
+    WORLD.back(state.world)
+  end
+end
+
+function game.on_draw(state) hud.draw(state) end
+
+return game
