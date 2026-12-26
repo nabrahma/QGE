@@ -2,6 +2,7 @@ qge scene 1
 
 # The first room: a porch that burnt out long ago. Cold light from behind, and only the keeper brings warmth.
 [scene]
+place = porch
 sun = 0.62 0.7 0.88
 sun_turn = 150
 sun_height = 42

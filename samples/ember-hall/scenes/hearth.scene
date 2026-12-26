@@ -2,6 +2,7 @@ qge scene 1
 
 # The last room, and somebody large in it.
 [scene]
+place = hearth
 sun = 0.6 0.62 0.86
 sun_turn = 160
 sun_height = 42

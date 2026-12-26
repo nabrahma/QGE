@@ -40,6 +40,7 @@ Worktrees are in `.claude/worktrees/`, the technical director's own is `agent-a7
 3. [011 the look of Ember Hall](work/011-ember-hall-look.md) is done on `duet`. So are [012 export](work/012-export.md) and [008 Document screen](work/008-document-screen.md).
 4. The rare crash of the picture tests was a thread inside NVIDIA's driver (decision 13); each test has a process of its own now. If `CRASH` ever stands in `build/ready/*.log` again, its lines name the function.
 5. Small, on `duet`: opening the editor in a test takes a quarter of the time in the system that it took before, because memory that nobody touches is not brought in any more without a window. `fast` measured 7.6 to 8.2 s on a quiet PC before the new tests came: measure it again there.
+6. Small, seen in the real window: F5 in `crypt.scene` of the room template plays the crypt, but whoever falls there wakes up in the hall, because `state.room` begins as "hall". Ember Hall had the same and asks the open scene now (`place` in `[scene]`). The template could do so too, for three more lines that a beginner has to read.
 
 ## Done in v0.2
 

@@ -53,9 +53,13 @@ local function enter(state, room)
   qge.load_scene(room)
 end
 
--- `qge shot --set room=hearth` begins there.
+-- The editor begins in the room that is open there, and `qge shot --set room=hearth` in that one.
 function game.on_start(state)
-  if state.room ~= game.scene then enter(state, state.room) end
+  local here = qge.room().place or game.scene
+  if here ~= game.scene then
+    state.room = here
+    fresh(state)
+  elseif state.room ~= here then enter(state, state.room) end
 end
 
 -- Three boons in front of the door.

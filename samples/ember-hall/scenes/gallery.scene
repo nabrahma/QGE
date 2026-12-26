@@ -2,6 +2,7 @@ qge scene 1
 
 # The second room: long, with two rows of pillars to hide behind, for here are those who shoot.
 [scene]
+place = gallery
 sun = 0.56 0.68 0.92
 sun_turn = 130
 sun_height = 42

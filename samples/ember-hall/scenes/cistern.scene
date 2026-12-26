@@ -2,6 +2,7 @@ qge scene 1
 
 # The third room: four pits around the lamp. Whoever dashes gets across.
 [scene]
+place = cistern
 sun = 0.5 0.7 0.86
 sun_turn = 165
 sun_height = 42
