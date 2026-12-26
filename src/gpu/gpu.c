@@ -172,6 +172,17 @@ static GpuBuffer make_buffer(size_t bytes, bool indices, const char *name) {
     return (GpuBuffer){id};
 }
 
+bool gpu_resize_buffer(GpuBuffer b, size_t bytes) {
+    assert(g.open && !g.in_frame && b.id > 0 && b.id <= g.buffer_count && bytes > 0 && bytes % 4 == 0);
+    BufferInfo *info = &g.buffers[b.id];
+    if (info->bytes == bytes) return true;
+    if (bytes > UINT32_MAX) { gpu_fail("%s: %zu bytes are too many for one buffer", info->name, bytes); return false; }
+    if (g.backend != GPU_NULL && !sdl_buffer(b.id, bytes, info->indices, info->name)) return false;
+    info->bytes = bytes;
+    record("resize %s to %zu bytes\n", info->name, bytes);
+    return true;
+}
+
 GpuBuffer gpu_buffer(size_t bytes, const char *name) { return make_buffer(bytes, false, name); }
 GpuBuffer gpu_index_buffer(size_t bytes, const char *name) { return make_buffer(bytes, true, name); }
 
@@ -195,7 +206,7 @@ GpuTexture gpu_texture(uint32_t w, uint32_t h, uint32_t layers, GpuFormat format
 
 GpuTexture gpu_texture_pool(uint32_t count, GpuFormat format, const char *name) {
     check_loading();
-    assert(count > 0 && (format == GPU_RGBA8 || format == GPU_RGBA8_SRGB));
+    assert(count > 0 && (format == GPU_RGBA8 || format == GPU_RGBA8_SRGB || format == GPU_R8));
     if (count > MAX_POOL - g.pool_count) {
         gpu_fail("no room for %u textures %s, the pools together hold %d", count, name, MAX_POOL);
         return (GpuTexture){0};

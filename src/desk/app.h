@@ -123,6 +123,13 @@ float app_tick(App *a, uint64_t elapsed_ns, const InputFrame *polled);
 // it is wrong. app_open looks which there are. app_own_language: the one that this computer speaks, "" when the game has none of those.
 bool app_language(App *a, const char *code);
 const char *app_own_language(const App *a);
+const char *app_find_language(const App *a, const char *wish);                   // the file that comes nearest to "zh-SG", "" = none
+// letters.c: Chinese and Japanese, of the project in this folder. letters_wanted: `qge cook` has something to do for it, also when there is no assets folder; sum
+// changes with what it needs, NULL is fine. letters_load: what the cook tool made, between frames and after draw2d_init; "" takes them away. What it
+// returns is NULL or a sentence for whoever makes the game. letters_free: after gpu_shutdown.
+bool        letters_wanted(const char *folder, uint64_t *sum);
+const char *letters_load(const char *folder);
+void        letters_free(void);
 void app_open_sounds(App *a);                               // after audio_init. A missing sound or a missing sound card is no reason to stop
 uint64_t app_pace(App *a, uint64_t passed_ns);           // once per frame, before app_tick: what the clock says, made as even as the screen. It also looks if the graphics card keeps up
 void app_hear(App *a);                                     // once per frame, after app_tick: what the game wants to be heard

@@ -1,5 +1,6 @@
 // A game in another language: what stands in a file, what a text becomes, and what somebody still has to translate.
 #include "base/test.h"
+#include "desk/app.h"
 #include "desk/desk.h"
 
 static Words *made(const char *text) {
@@ -34,6 +35,8 @@ TEST(desk_words_translate) {
     CHECK(becomes(w, "Papers of Ada, the baker", "Papiere von Ada, Bäcker"));                // a word in a hole has its own translation
     CHECK(becomes(w, "He said: no! no!", "Er sagte: no! no!"));                              // the last letters stand at the end, not where they come first
     CHECK(becomes(w, "The bell rings\nDay 3\nunknown\nQuit", "Die Glocke läutet\nTag 3\nunknown\nQuit"));      // line by line
+    CHECK(becomes(w, "    The bell rings\n  unknown \nDay 3  ", "    Die Glocke läutet\n  unknown \nTag 3  ") && becomes(w, " Quit", " Quit") && becomes(w, "  \n ", "  \n "));       // spaces around a line stay
+    CHECK(becomes(w, "Day 1\nleft: 2", "Tag 1\nübrig: 2") && becomes(w, "1\n3 of 40 lamps", "1\nVon 40 Lampen: 3"));                 // no hole takes a whole line
     CHECK(becomes(w, "Day ", "Day ") && becomes(w, "day 3", "day 3") && becomes(w, "", "") && becomes(w, "Days", "Days"));
     CHECK(becomes(NULL, "Day 3", "Day 3"));
     const char *one = words_of(w, "Day 1"), *two = words_of(w, "Day 2"), *three = words_of(w, "Day 3");       // several at a time
@@ -57,7 +60,7 @@ TEST(desk_words_say_what_is_wrong) {
 TEST(desk_words_are_heard) {
     Words *w = made("qge language 1 Deutsch\nDay {} = Tag {}\nQuit =\n");
     words_hear(w, true);
-    words_of(w, "Day 3"), words_of(w, "Quit"), words_of(w, "12:30"), words_of(w, "3 lamps"), words_of(w, "4 lamps"), words_of(w, "a = b\\"), words_of(w, "one\ntwo");
+    words_of(w, "Day 3"), words_of(w, "Quit"), words_of(w, "12:30"), words_of(w, "3 lamps"), words_of(w, "4 lamps"), words_of(w, "a = b\\"), words_of(w, "one\n  two ");
     static char out[1000];
     size_t bytes;
     CHECK(words_heard(w, out, sizeof out, &bytes) == 4);                                     // no number, nothing twice, nothing that the file has
@@ -69,4 +72,17 @@ TEST(desk_words_are_heard) {
     words_hear(w, true);
     words_of(w, "5 lamps"), words_of(w, "a = b\\");
     CHECK(words_heard(w, out, sizeof out, &bytes) == 0);
+}
+
+TEST(desk_words_find_the_nearest_language) {
+    static App a;
+    static const char *const THERE[] = {"de", "pt", "zh-CN", "zh-TW", "ja"};
+    static const struct { const char *wish, *gets; uint32_t files; } WISHES[] = {
+        {"de-AT", "de", 5}, {"pt-BR", "pt", 5}, {"zh-CN", "zh-CN", 5}, {"zh-SG", "zh-CN", 5}, {"zh", "zh-CN", 5}, {"zh-HK", "zh-TW", 5}, {"zh-HK", "zh-CN", 3}, {"zh-CN", "", 2}, {"ja-JP", "ja", 5}, {"ja-JP", "", 4}, {"fr-FR", "", 5}, {"d", "", 5},
+    };
+    for (size_t i = 0; i < sizeof WISHES / sizeof *WISHES; i++) {
+        a.language_count = WISHES[i].files;
+        for (uint32_t k = 0; k < a.language_count; k++) snprintf(a.languages[k].code, sizeof a.languages[k].code, "%s", THERE[k]);
+        CHECK(strcmp(app_find_language(&a, WISHES[i].wish), WISHES[i].gets) == 0);
+    }
 }

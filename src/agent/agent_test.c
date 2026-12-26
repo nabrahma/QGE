@@ -1320,7 +1320,7 @@ TEST(agent_hears_every_text) {
     CHECK_EQ(qge("shot @ --cpu --language fr"), 1);
     CHECK(says("there is no such language"));
     CHECK_EQ(qge("shot @ --cpu --language ../a"), 2);
-    write_file("languages/ja.txt", "qge language 1 Nihongo\nSIGN HERE = \xE6\x97\xA5\n");
+    write_file("languages/ja.txt", "qge language 1 Thai\nSIGN HERE = \xE0\xB8\x81\n");      // Japanese needs the cook tool: tools/agent_gate.py
     CHECK_EQ(qge("check @"), 1);
     CHECK(says("languages/ja.txt:2: there is a letter in it that the font does not have"));
     write_file("languages/ja.txt", "qge language 1 Nihongo\nSIGN HERE\n");

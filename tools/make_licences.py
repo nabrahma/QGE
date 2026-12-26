@@ -34,6 +34,7 @@ PARTS = [
     ("SDL", "window, keys, gamepads and graphics", lambda: whole(".deps/SDL/LICENSE.txt")),
     ("Noto Sans", "font", lambda: whole("assets/fonts/OFL.txt")),
     ("JetBrains Mono", "font", lambda: whole("assets/fonts/OFL-jetbrains-mono.txt")),
+    ("Noto Sans CJK", "font for Chinese and Japanese, changed", lambda: whole("assets/letters/OFL.txt")),
     ("Slug", "how letters are drawn", lambda: from_shader("shaders/slug.hlsli")),
     ("kb_text_shape", "how letters are set", lambda: whole("third_party/kb/LICENSE")),
     ("miniaudio", "sound", lambda: whole("third_party/miniaudio/LICENSE")),

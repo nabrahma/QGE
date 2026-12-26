@@ -395,6 +395,107 @@ TEST(text_unknown_characters_are_boxes) {
     }
 }
 
+// ---- Chinese and Japanese ----
+static File letters;                                       // of tests/corpus/text_letters_fuzz
+static bool begin_letters(void) {
+    if (!begin()) return false;
+    if (!letters.data) letters = read_file(QGE_SOURCE "/tests/corpus/text_letters_fuzz/small.qgeb");
+    const bool ok = letters.size && text_letters(letters.data, letters.size);
+    text_language("");
+    CHECK(ok);
+    return ok;
+}
+
+TEST(text_letters_stand_beside_the_font) {
+    if (!begin_letters()) return;
+    const TextRun *run = text_layout("r日本r", 1000, 0);
+    const float r = width_of("r", 1000);
+    CHECK(run && run->glyph_count == 4 && text_stats().missing == 0);
+    CHECK(!(run->glyphs[0].glyph & TEXT_LETTER) && run->glyphs[1].glyph & TEXT_LETTER && run->glyphs[2].glyph & TEXT_LETTER && run->glyphs[0].glyph == run->glyphs[3].glyph);
+    CHECK(run->glyphs[1].glyph != run->glyphs[2].glyph);
+    CHECK(run->glyphs[2].x == run->glyphs[1].x + 1000 && run->glyphs[3].x == run->glyphs[1].x + 2000);       // one em each
+    CHECK(run->width > 2000 + r && run->width < 2000 + 2.2f * r);
+    for (int k = 0; k < 4; k++) {                          // small, middle, large, lens: with letters and without
+        draw_list_clear(&list);
+        text_draw(&list, text_layout("r日本r", 20, 0), 3, 3, ~0u, draw_xform(&list, 0, 0, 0, (float[]){0.5f, 2, 40, 1}[k], 0, 0), 0, k == 3 ? TEXT_OUTLINE : TEXT_AUTO);
+        CHECK_EQ(list.inst_count, 4);
+    }
+    CHECK(text_letters(NULL, 0));
+    text_layout("r日本r", 20, 0);
+    CHECK_EQ(text_stats().missing, 2);
+    CHECK(!text_letters(font.data, font.size));            // a font is none, and letters are no font
+    CHECK(!text_init(&arena, letters.data, letters.size));
+}
+
+TEST(text_letters_have_the_form_of_the_language) {
+    static const struct { const char *code; LetterForm form; } CODES[] = {
+        {"ja", LETTERS_JAPANESE}, {"ja-JP", LETTERS_JAPANESE}, {"zh", LETTERS_SIMPLIFIED}, {"zh-CN", LETTERS_SIMPLIFIED}, {"zh_Hans", LETTERS_SIMPLIFIED}, {"zh-TW", LETTERS_TRADITIONAL},
+        {"ZH-HK", LETTERS_TRADITIONAL}, {"zh-Hant-MO", LETTERS_TRADITIONAL}, {"", LETTERS_AS_WRITTEN}, {"de", LETTERS_AS_WRITTEN}, {"jam", LETTERS_AS_WRITTEN}, {"zha", LETTERS_AS_WRITTEN},
+    };
+    for (size_t i = 0; i < sizeof CODES / sizeof *CODES; i++) CHECK_EQ(letter_form(CODES[i].code), CODES[i].form);
+    if (!begin_letters()) return;
+    uint16_t glyph[4];
+    static const char *const LANGUAGES[] = {"", "ja", "zh-CN", "zh-TW"};
+    for (int i = 0; i < 4; i++) text_language(LANGUAGES[i]), glyph[i] = text_layout("直", 20, 0)->glyphs[0].glyph;
+    CHECK(glyph[0] == glyph[1] && glyph[1] != glyph[2]);   // the game is a Japanese one
+    text_language("");
+}
+
+TEST(text_quotes_belong_to_those_beside_them) {
+    if (!begin_letters()) return;
+    #define IS_LETTER(text, i) (text_layout(text, 20, 0)->glyphs[i].glyph & TEXT_LETTER)
+    CHECK(IS_LETTER("日“r”", 1) && IS_LETTER("日“r”", 3) && IS_LETTER("“日”", 0) && IS_LETTER("日……", 1));
+    CHECK(!IS_LETTER("“r”", 0) && !IS_LETTER("Tom’s 日", 3) && IS_LETTER("Tom’s 日", 5));
+    CHECK(!IS_LETTER("“r”\n日", 0));                       // every paragraph for itself
+    #undef IS_LETTER
+}
+
+TEST(text_letters_break_as_they_should) {
+    static const struct { uint32_t before, after; bool may; } PAIRS[] = {
+        {0x65E5, 0x672C, true}, {0x65E5, 0x3002, false}, {0x3002, 0x65E5, true}, {0x300C, 0x65E5, false}, {0x65E5, 0x300C, true}, {0x65E5, 0x300D, false}, {0x30A2, 0x30FC, false},
+        {0x65E5, 0x3063, false}, {0x65E5, 'A', true}, {'A', 0x65E5, true}, {0x65E5, ',', false}, {'(', 0x65E5, false}, {0x65E5, ' ', false}, {0x65E5, 0x2026, false}, {0xFF08, 0x65E5, false},
+    };
+    for (size_t i = 0; i < sizeof PAIRS / sizeof *PAIRS; i++) CHECK_EQ(line_may_break(PAIRS[i].before, PAIRS[i].after), PAIRS[i].may);
+    if (!begin_letters()) return;
+    static const char TEXT[] = "日本「日本、アア。」直日「直」。rrr rr日、本本……日「「直」」日";
+    for (float width = 60; width < 700; width += 7) {      // the widest pair that may not be cut has six letters
+        TextPlace places[128];
+        const TextRun *run = text_layout(TEXT, 10, width);
+        const uint32_t count = text_places(FONT_TEXT, TEXT, 10, width, TEXT_LEFT, places, 128);
+        CHECK(run && count > 1 && run->width <= width + 0.01f);
+        for (uint32_t i = 1; i < count; i++) {
+            if (places[i].line == places[i - 1].line) continue;
+            const char *after = TEXT + places[i].byte, *before = TEXT + places[i - 1].byte, *const end = TEXT + sizeof TEXT - 1;
+            if (*before == ' ') continue;
+            CHECK(line_may_break(text_decode(&before, end), text_decode(&after, end)));
+        }
+    }
+    CHECK_EQ(text_layout("\u3000日本", 10, 0)->glyph_count, 2);   // the wide space has no ink, but it is as wide as a letter
+    CHECK(text_layout("\u3000日本", 10, 0)->width == 30 && text_layout("日本\u3000", 10, 0)->width == 20);
+}
+
+TEST(text_bad_letters_are_refused) {
+    if (!begin_letters()) return;
+    File bad = read_file(QGE_SOURCE "/tests/corpus/text_letters_fuzz/small.qgeb"), under = read_file(QGE_SOURCE "/tests/corpus/text_font_fuzz/small.qgeb");
+    CHECK(bad.size && under.size && use_letters(under.data, under.size, bad.data, bad.size));
+    Pcg32 r;
+    pcg32_seed(&r, 3, 1);
+    int accepted = 0;
+    for (uint32_t i = 0; i < 1500; i++) {
+        const uint32_t words = 40 / 4 + sizeof(FontBlob) / 4, at = 4 * (i < 4 * words ? i / 4 : pcg32_below(&r, (uint32_t)bad.size / 4));
+        const uint32_t value = (uint32_t[]){0, 1, 0xFFFFFFFF, pcg32_next(&r)}[i % 4];
+        uint32_t old;
+        memcpy(&old, bad.data + at, 4);
+        memcpy(bad.data + at, &value, 4);
+        accepted += use_letters(under.data, under.size, bad.data, bad.size);
+        memcpy(bad.data + at, &old, 4);
+    }
+    CHECK(accepted > 0);
+    begin();                                               // nobody reads the letters after they are gone
+    free(bad.data);
+    free(under.data);
+}
+
 TEST(text_longest_texts_of_any_script_fit) {
     if (!begin()) return;
     static const uint32_t RANGES[][2] = {               // scripts that the shaper reorders, joins, splits or reads right to left
@@ -603,7 +704,7 @@ enum { PAGE_W = 960, PAGE_H = 540, PAGE_BYTES = PAGE_W * PAGE_H * 4 };
 
 TEST(text_gpu_matches_the_raster) {
     if (!test_option("gpu", 0)) { printf("  skipped, needs --gpu=1\n"); return; }
-    if (!begin()) return;
+    if (!begin_letters()) return;
     DrawSources s = {0};
     text_sources(&s);
     if (!gpu_init(GPU_OFFSCREEN, NULL, QGE_BUILD "/shaders") || !draw2d_init(4096, 64, 8, &s)) {
@@ -627,6 +728,7 @@ TEST(text_gpu_matches_the_raster) {
             text_draw(&list, text_layout(PEOPLE[i].name, 30, 0), 0, 40 * (float)i, 0xFF21262B, page, 0, PAGES[k].mode);
             text_draw(&list, text_layout(PEOPLE[i].about, 24, 0), 260, 40 * (float)i, 0xFF4A2C22, page, 0, PAGES[k].mode);
             text_draw(&list, text_layout(PEOPLE[i].small_print, 16, 0), 640, 40 * (float)i, 0xFF21262B, page, 0, PAGES[k].mode);
+            text_draw(&list, text_layout("「直日本、」", 14 + (float)i, 0), 420, 40 * (float)i, 0xFF21262B, page, 0, PAGES[k].mode);
         }
         CHECK_EQ(list.refused, 0);
         draw_list_finish(&list);

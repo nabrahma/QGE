@@ -128,4 +128,7 @@ Pictures for people: `build/ship_shots <game> <folder>`.
 
 ## Languages
 
-`languages/*.txt` goes into the game. The first start takes the language of the computer if there is a file for it, `pt-BR` before `pt`; after that `settings.txt` says it (`language = de`, or `-` for how the game was written). The pause screen has the line **Language** only when there are files, and its own words come from the same file.
+`languages/*.txt` goes into the game. The first start takes the language of the computer if there is a file for it, `pt-BR` before `pt`; after that `settings.txt` says it (`language = de`, or `-` for how the game was written). The pause screen has the line **Language** only when there are files, and its own words come from the same file. Somebody in Hong Kong gets `zh-TW` before `zh-CN`, and either before none.
+
+**Chinese and Japanese.** `.qge/cooked/letters.blob` goes along: a second font under the others (`text_letters`), with what `tools/cook/letters.cpp` found in the files of the game. About 1.9 kB for each letter in the finished file:
+all 2,300 of a Japanese game 4.1 MB, 3,000 Chinese ones 5.8 MB. `qge` itself has all 12,680 in it, as outlines (`assets/letters`), 3.1 MB of the program.

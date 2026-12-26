@@ -1170,6 +1170,7 @@ void editor_close(Editor *e) {
     ed_paper_close(e);
     if (e->room.block) ed_room_close(e);
     gpu_shutdown();
+    letters_free();
     if (e->checker) script_destroy(e->checker);
     plat_free(e);
 }

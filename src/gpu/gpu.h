@@ -59,6 +59,7 @@ GpuTexture  gpu_texture_pool(uint32_t count, GpuFormat format, const char *name)
 bool        gpu_resize(GpuTexture t, uint32_t w, uint32_t h);           // between frames, also later; its content is lost. False: no memory, and it stays as it was
 bool        gpu_resize_as(GpuTexture t, uint32_t w, uint32_t h, GpuFormat format);     // the same, and it holds GPU_BC7_SRGB or the format of the pool from now on
 bool        gpu_resize_sheet(GpuTexture t, uint32_t w, uint32_t h, uint32_t layers);   // the same, and it has so many layers and no smaller levels from now on
+bool        gpu_resize_buffer(GpuBuffer b, size_t bytes);                         // between frames, also later; its content is lost. False: no memory, and it stays as it was
 void        gpu_memory_limit(size_t bytes);            // of all textures together, for tests of what happens when there is no more; 0 = none
 GpuPipeline gpu_pipeline(const char *name);                // a line of the table in gpu.c: its shader, what it binds, blending, depth
 void        gpu_seal(void);                                // loading is over

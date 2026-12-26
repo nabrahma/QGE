@@ -12,6 +12,7 @@ Everything QGE uses that was written elsewhere. PRD section 4 is the list of wha
 | kb_text_shape | https://github.com/JimmyLefevre/kb | `bb4b226e3343f13e3043f3291193f180d54c5c76` | zlib, `third_party/kb/LICENSE` | `src/text`, line breaking and shaping |
 | Slug reference shaders | https://github.com/EricLengyel/Slug | `e8c5f6dfdf04c7d855cd4a6d00325a96e72e701d` | MIT, text in `shaders/slug.hlsli` | Ported to `shaders/slug.hlsli` and `src/text/outline.c` |
 | Noto Sans Regular 2.015 | https://github.com/notofonts/latin-greek-cyrillic | release `NotoSans-v2.015` | SIL OFL 1.1, `assets/fonts/OFL.txt` | The game's font |
+| Noto Sans CJK Regular 2.004 | https://github.com/notofonts/noto-cjk | Debian `fonts-noto-cjk` 1:20230817+repack1-3 | SIL OFL 1.1, `assets/letters/OFL.txt` | Chinese and Japanese, cut and converted by `tools/make_letters.py` |
 | Noto Sans SemiBold 2.015 | https://github.com/notofonts/notofonts.github.io | as above | SIL OFL 1.1, `assets/fonts/OFL.txt` | Titles in the editor |
 | JetBrains Mono NL Regular 2.304 | https://github.com/JetBrains/JetBrainsMono | tag `v2.304` | SIL OFL 1.1, `assets/fonts/OFL-jetbrains-mono.txt` | Code in the editor |
 | Lucide 1.95.0 | https://github.com/lucide-icons/lucide | tag `1.95.0` | ISC, `assets/fonts/LICENSE-lucide.txt` | Icons of the editor, cut out by `tools/cook/make_icons.py` |

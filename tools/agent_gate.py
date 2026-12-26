@@ -660,7 +660,34 @@ def fault_13(qge):
     same(qge("check touchy"), "OK 1 .lua file, 1 test written, 60 ticks without input\n", "check plays a test")
 
 
-FAULTS = [fault_1, fault_2, fault_3, fault_4, fault_5, fault_6, fault_7, fault_8, fault_9, fault_10, fault_11, fault_12, fault_13, fault_14]
+def fault_15(qge):
+    """Chinese and Japanese: the letters come from what the files say, also without a folder of assets, and go away again."""
+    text = "\u65e5\u672c\u306e\u76f4\u3002"
+    folder = small_game(qge, "letters")
+    (folder / "main.lua").write_text(SMALL.replace("return game", f'function game.on_draw(state) qge.draw_text("{text}", 100, 100, 60) end\nreturn game'), encoding="utf-8")
+    text = qge("shot letters --cpu --out letters/before.png")
+    expect("WARNING there are letters in it that show as empty boxes" in text, text)
+    same(qge("check letters"), "OK 1 .lua file, 0 tests written, 60 ticks without input\n", "Japanese in a script")
+    blob = folder / ".qge/cooked/letters.blob"
+    expect(0 < blob.stat().st_size < 100000, "the letters of five characters")
+    text = qge("shot letters --cpu --out letters/ja.png")
+    expect("WARNING" not in text, text)
+    (folder / "languages").mkdir()
+    (folder / "languages/zh-CN.txt").write_text(f"qge language 1 \u7b80\u4f53\u4e2d\u6587\n\u65e5\u672c\u306e\u76f4\u3002 = \u65e5\u672c\u306e\u76f4\u3002\n", encoding="utf-8")
+    same(qge("check letters").splitlines()[-1], "OK 1 .lua file, 0 tests written, 60 ticks without input", "with a translation")
+    qge("shot letters --cpu --language zh-CN --out letters/zh.png")
+    pictures = [pixels(folder / name) for name in ("before.png", "ja.png", "zh.png")]
+    expect(pictures[0] != pictures[1] and pictures[1] != pictures[2], "Chinese writes the third of these letters in another way")
+    (folder / "main.lua").write_text(SMALL.replace("return game", "-- \U00020021\nreturn game"), encoding="utf-8")
+    text = qge("check letters")
+    expect("WARNING QGE has no letter \U00020021 (U+20021), it shows as an empty box" in text, text)
+    shutil.rmtree(folder / "languages")
+    (folder / "main.lua").write_text(SMALL, encoding="utf-8")
+    qge("check letters")
+    expect(not blob.exists(), "nobody needs these letters any more")
+
+
+FAULTS = [fault_1, fault_2, fault_3, fault_4, fault_5, fault_6, fault_7, fault_8, fault_9, fault_10, fault_11, fault_12, fault_13, fault_14, fault_15]
 
 
 def check(program, folder, sample_room, sample_border):

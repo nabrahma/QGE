@@ -32,7 +32,7 @@ void gpu_fail(const char *format, ...) __attribute__((format(printf, 1, 2)));   
 bool     sdl_init(void *window, const char *shader_folder);                       // window NULL = offscreen
 void     sdl_shutdown(void);
 const char *sdl_device_name(void);
-bool     sdl_buffer(uint32_t id, size_t bytes, bool indices, const char *name);
+bool     sdl_buffer(uint32_t id, size_t bytes, bool indices, const char *name);              // in the place of the one that is there, as sdl_texture
 // In the place of the one that is there, which is let go only when the new one exists. False: it stays.
 bool     sdl_texture(uint32_t id, uint32_t w, uint32_t h, uint32_t layers, uint32_t levels, GpuFormat format, bool target, const char *name);
 bool     sdl_pipeline(uint32_t id, const PipelineInfo *info);

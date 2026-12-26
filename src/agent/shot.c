@@ -268,6 +268,7 @@ int shot_command(const Options *o) {
         } else {
             say("%s", path.text);
             if (o->times) say_times(w);
+            if (text_stats().missing) warning("there are letters in it that show as empty boxes. `qge check` makes the Chinese and Japanese ones ready that the game has got since the last time");
             uint32_t tokens = ((S.sheet_w + 27) / 28) * ((S.sheet_h + 27) / 28);        // what an agent pays for looking
             if (!S.count) code = end_ok("tick %u, %ux%u, about %u tokens", w->tick, S.sheet_w, S.sheet_h, tokens);
             else code = end_ok("%u tick%s from %u to %u%s, %ux%u, about %u tokens", S.drawn, S.drawn == 1 ? "" : "s", o->from, S.ticks[S.drawn - 1],

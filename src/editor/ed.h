@@ -154,12 +154,14 @@ typedef struct {
 } Room;
 
 // ---- the files in assets/, see ed_assets.c ----
-enum { ASKED_AT_ONCE = 32, ASSET_LIST = 64 * 1024, COOK_OUTPUT = 16 * 1024 };
+enum { LOOK_FOLDERS = 7, ASKED_AT_ONCE = 32, ASSET_LIST = 64 * 1024, COOK_OUTPUT = 16 * 1024 };
 typedef struct {
     char        names[ASSET_LIST];                         // of the look that is going on, one per line
-    uint32_t    ends[3], at;                               // where the names of each folder end; the next name to ask about
+    uint32_t    ends[LOOK_FOLDERS], at;                          // where the names of each folder end; the next name to ask about
     int32_t     requests[ASKED_AT_ONCE];
     uint32_t    asked, answered;
+    bool        of_text[ASKED_AT_ONCE], wants_letters;     // this request is about a file with text, not one of assets/
+    uint64_t    texts, texts_read, letters;                // the same as `sum` for those, and which letters they need
     uint64_t    sum, last, cooked, cooking;                // of this look, the one before, and what the cook tool has seen or is looking at
     float       wait, ran_for;                             // until the next look; since the cook tool was started
     bool        looking, running, said, sounds_full;       // full: a new sound found no room

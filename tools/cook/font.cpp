@@ -224,7 +224,7 @@ double fitted_height(int x_height, int units_per_em, int size) {
     return x_height > 0 && tall >= 1 ? std::floor(tall + 0.5) / tall : 1.0;
 }
 
-bool cook_bitmaps(const std::vector<Glyph> &glyphs, int units_per_em, int x_height, std::vector<FontBitmap> &table, Image &atlas) {
+bool cook_bitmaps(const std::vector<Glyph> &glyphs, int units_per_em, int x_height, int phases, std::vector<FontBitmap> &table, Image &atlas) {
     const int border = 1;                             // empty texels inside each rectangle, for bilinear filtering
     std::vector<stbrp_rect> rects;
     table.assign(glyphs.size() * FONT_BITMAP_SIZES, FontBitmap{});
@@ -233,11 +233,11 @@ bool cook_bitmaps(const std::vector<Glyph> &glyphs, int units_per_em, int x_heig
             int size = FONT_BITMAP_MIN + s;
             double sx = double(size) / units_per_em, sy = sx * fitted_height(x_height, units_per_em, size);
             int x0 = int(std::floor(glyphs[g].x0 * sx)) - border, y0 = int(std::floor(glyphs[g].y0 * sy)) - border;
-            int x1 = int(std::ceil(glyphs[g].x1 * sx + 1 - 1.0 / FONT_BITMAP_PHASES)) + border, y1 = int(std::ceil(glyphs[g].y1 * sy)) + border;
+            int x1 = int(std::ceil(glyphs[g].x1 * sx + 1 - 1.0 / phases)) + border, y1 = int(std::ceil(glyphs[g].y1 * sy)) + border;
             if (x1 - x0 > 255 || y1 - y0 > 255 || x0 < -128 || y1 > 127) return false;
             size_t i = g * FONT_BITMAP_SIZES + size_t(s);
             table[i] = {0, 0, uint8_t(x1 - x0), uint8_t(y1 - y0), int8_t(x0), int8_t(y1)};
-            rects.push_back({int(i), (x1 - x0) * FONT_BITMAP_PHASES, y1 - y0, 0, 0, 0});
+            rects.push_back({int(i), (x1 - x0) * phases, y1 - y0, 0, 0, 0});
         }
     }
     atlas.w = atlas_width(rects);
@@ -251,10 +251,10 @@ bool cook_bitmaps(const std::vector<Glyph> &glyphs, int units_per_em, int x_heig
         float sx = float(size) / float(units_per_em), sy = float(double(sx) * fitted_height(x_height, units_per_em, size));
         b.x = uint16_t(r.x);
         b.y = uint16_t(r.y);
-        for (int phase = 0; phase < FONT_BITMAP_PHASES; phase++) {
+        for (int phase = 0; phase < phases; phase++) {
             stbtt__bitmap target = {b.w, b.h, atlas.w, &atlas.pixels[size_t(r.y) * size_t(atlas.w) + size_t(r.x + phase * b.w)]};
             stbtt_Rasterize(&target, 0.02f, const_cast<stbtt_vertex *>(glyph.shape.data()), int(glyph.shape.size()), sx, sy,
-                            float(phase) / FONT_BITMAP_PHASES, 0, b.left, -b.top, 1, nullptr);
+                            float(phase) / float(phases), 0, b.left, -b.top, 1, nullptr);
         }
     }
     return true;
@@ -438,67 +438,46 @@ bool cook_outlines(const std::vector<Glyph> &glyphs, int units_per_em, std::vect
     return true;
 }
 
-} // namespace
+// The outline of a glyph as it stands in the file, and how far the pen moves after it. false: `error` says why.
+bool read_glyph(const stbtt_fontinfo &info, Glyph &glyph, FontGlyph &out, std::string &error) {
+    stbtt_vertex *vertices = nullptr;
+    int count = stbtt_GetGlyphShape(&info, glyph.id, &vertices), advance = 0, bearing = 0;
+    glyph.shape.assign(vertices, vertices + count);
+    stbtt_FreeShape(&info, vertices);
+    glyph.x0 = glyph.y0 = INT32_MAX;
+    glyph.x1 = glyph.y1 = INT32_MIN;
+    auto grow = [&](int x, int y) {
+        glyph.x0 = std::min(glyph.x0, x), glyph.x1 = std::max(glyph.x1, x);
+        glyph.y0 = std::min(glyph.y0, y), glyph.y1 = std::max(glyph.y1, y);
+    };
+    for (const stbtt_vertex &v : glyph.shape) {
+        if (v.type == STBTT_vcubic) { error = "cubic outlines are not supported, use a .ttf"; return false; }
+        grow(v.x, v.y);
+        if (v.type == STBTT_vcurve) grow(v.cx, v.cy);
+    }
+    stbtt_GetGlyphHMetrics(&info, glyph.id, &advance, &bearing);
+    out.advance = uint16_t(advance);
+    return true;
+}
 
-bool cook_font_characters(const Bytes &source, const std::vector<uint32_t> &characters, Cooked &out, std::string &error) {
-    stbtt_fontinfo info;
-    if (source.size() < 12 || !stbtt_InitFont(&info, source.data(), 0)) { error = "not a TrueType font"; return false; }
+// All that is made of the outlines, and the blob. `table` has the advances already.
+bool finish(const stbtt_fontinfo &info, FontKind kind, int x_height, const std::vector<Glyph> &glyphs, const std::vector<FontChar> &chars, const KernTable &kerning,
+            std::vector<FontGlyph> &table, Cooked &out, std::string &error) {
     const int units_per_em = ttUSHORT(info.data + info.head + 18);
-    if (units_per_em < 16 || units_per_em > 16384) { error = "units per em out of range"; return false; }
-
-    std::vector<Glyph> glyphs(1);                     // .notdef
-    std::vector<FontChar> chars;
-    glyphs[0].id = 0;
-    glyphs[0].codepoint = 0;
-    std::map<std::pair<int, bool>, uint32_t> seen;    // a glyph that two scripts share is kerned with each on its own
-    for (uint32_t c : characters) {
-        int id = stbtt_FindGlyphIndex(&info, int(c));
-        if (!id) continue;
-        auto [at, is_new] = seen.emplace(std::pair(id, is_cyrillic(c)), uint32_t(glyphs.size()));
-        if (is_new) glyphs.emplace_back(), glyphs.back().id = id, glyphs.back().codepoint = c;
-        chars.push_back({c, at->second});
-    }
-    std::sort(chars.begin(), chars.end(), [](const FontChar &a, const FontChar &b) { return a.codepoint < b.codepoint; });
-    if (chars.empty() || chars.size() > FONT_MAX_CHARS || glyphs.size() > FONT_MAX_GLYPHS) { error = "no known characters, or too many"; return false; }
-
-    std::vector<FontGlyph> table(glyphs.size(), FontGlyph{});
-    int x_height = 0;
-    for (size_t g = 0; g < glyphs.size(); g++) {
-        Glyph &glyph = glyphs[g];
-        stbtt_vertex *vertices = nullptr;
-        int count = stbtt_GetGlyphShape(&info, glyph.id, &vertices), advance = 0, bearing = 0;
-        glyph.shape.assign(vertices, vertices + count);
-        stbtt_FreeShape(&info, vertices);
-        glyph.x0 = glyph.y0 = INT32_MAX;
-        glyph.x1 = glyph.y1 = INT32_MIN;
-        auto grow = [&](int x, int y) {
-            glyph.x0 = std::min(glyph.x0, x), glyph.x1 = std::max(glyph.x1, x);
-            glyph.y0 = std::min(glyph.y0, y), glyph.y1 = std::max(glyph.y1, y);
-        };
-        for (const stbtt_vertex &v : glyph.shape) {
-            if (v.type == STBTT_vcubic) { error = "cubic outlines are not supported, use a .ttf"; return false; }
-            grow(v.x, v.y);
-            if (v.type == STBTT_vcurve) grow(v.cx, v.cy);
-        }
-        stbtt_GetGlyphHMetrics(&info, glyph.id, &advance, &bearing);
-        table[g].advance = uint16_t(advance);
-        if (glyph.codepoint == 'x') x_height = glyph.y1;
-    }
-
-    KernTable kerning;
     std::vector<FontBitmap> bitmaps;
     std::vector<Curve> curves;
     std::vector<uint32_t> bands;
     Image bitmap_atlas, msdf_atlas;
-    if (!cook_kerning(source, glyphs, table, kerning, error)) return false;
-    if (!cook_bitmaps(glyphs, units_per_em, x_height, bitmaps, bitmap_atlas)) { error = "the small bitmaps do not fit in their atlas"; return false; }
-    if (!cook_msdf(glyphs, units_per_em, table, msdf_atlas)) { error = "the distance fields do not fit in their atlas"; return false; }
+    if (!cook_bitmaps(glyphs, units_per_em, x_height, font_phases(kind), bitmaps, bitmap_atlas)) { error = "the small bitmaps do not fit in their atlas"; return false; }
+    if (kind == FONT_LETTERS) msdf_atlas.w = msdf_atlas.h = 1, msdf_atlas.pixels.assign(4, 0);
+    else if (!cook_msdf(glyphs, units_per_em, table, msdf_atlas)) { error = "the distance fields do not fit in their atlas"; return false; }
     if (!cook_outlines(glyphs, units_per_em, table, curves, bands)) { error = "a glyph has too many curves"; return false; }
 
     int ascent, descent, line_gap;
     stbtt_GetFontVMetrics(&info, &ascent, &descent, &line_gap);
     FontBlob font = {};
     font.version = FONT_VERSION;
+    font.kind = kind;
     font.glyph_count = uint32_t(glyphs.size());
     font.char_count = uint32_t(chars.size());
     font.left_classes = kerning.left_classes;
@@ -526,6 +505,80 @@ bool cook_font_characters(const Bytes &source, const std::vector<uint32_t> &char
     append_array(out.cpu, &FontBlob::right_class, kerning.right_class);
     append_array(out.cpu, &FontBlob::kerns, kerning.kerns);
     return true;
+}
+
+} // namespace
+
+bool cook_font_characters(const Bytes &source, const std::vector<uint32_t> &characters, Cooked &out, std::string &error) {
+    stbtt_fontinfo info;
+    if (source.size() < 12 || !stbtt_InitFont(&info, source.data(), 0)) { error = "not a TrueType font"; return false; }
+    const int units_per_em = ttUSHORT(info.data + info.head + 18);
+    if (units_per_em < 16 || units_per_em > 16384) { error = "units per em out of range"; return false; }
+
+    std::vector<Glyph> glyphs(1);                     // .notdef
+    std::vector<FontChar> chars;
+    glyphs[0].id = 0;
+    glyphs[0].codepoint = 0;
+    std::map<std::pair<int, bool>, uint32_t> seen;    // a glyph that two scripts share is kerned with each on its own
+    for (uint32_t c : characters) {
+        int id = stbtt_FindGlyphIndex(&info, int(c));
+        if (!id) continue;
+        auto [at, is_new] = seen.emplace(std::pair(id, is_cyrillic(c)), uint32_t(glyphs.size()));
+        if (is_new) glyphs.emplace_back(), glyphs.back().id = id, glyphs.back().codepoint = c;
+        chars.push_back({c, at->second});
+    }
+    std::sort(chars.begin(), chars.end(), [](const FontChar &a, const FontChar &b) { return a.codepoint < b.codepoint; });
+    if (chars.empty() || chars.size() > FONT_MAX_CHARS || glyphs.size() > FONT_MAX_GLYPHS) { error = "no known characters, or too many"; return false; }
+
+    std::vector<FontGlyph> table(glyphs.size(), FontGlyph{});
+    int x_height = 0;
+    for (size_t g = 0; g < glyphs.size(); g++) {
+        if (!read_glyph(info, glyphs[g], table[g], error)) return false;
+        if (glyphs[g].codepoint == 'x') x_height = glyphs[g].y1;
+    }
+    KernTable kerning;
+    if (!cook_kerning(source, glyphs, table, kerning, error)) return false;
+    return finish(info, FONT_LATIN, x_height, glyphs, chars, kerning, table, out, error);
+}
+
+bool cook_letters(const uint8_t *source, size_t bytes, const uint8_t set[LETTER_SET], LetterForm as_written, uint32_t forms, Cooked &out, std::vector<uint32_t> &unknown, std::string &error) {
+    stbtt_fontinfo info[LETTER_FORMS];                // three fonts in one file with the same outlines. They differ in which one a character has
+    for (int f = 1; f < LETTER_FORMS; f++) {
+        const int at = bytes < 12 ? -1 : stbtt_GetFontOffsetForIndex(source, f - 1);
+        if (at < 0 || !stbtt_InitFont(&info[f], source, at)) { error = "is not the file that tools/make_letters.py makes"; return false; }
+    }
+    std::vector<Glyph> glyphs(1);
+    std::vector<FontChar> chars;
+    glyphs[0].id = 0;
+    glyphs[0].codepoint = 0;
+    std::map<int, uint32_t> seen;
+    const auto glyph_of = [&](int id, uint32_t c) {
+        const auto [at, is_new] = seen.emplace(id, uint32_t(glyphs.size()));
+        if (is_new) glyphs.emplace_back(), glyphs.back().id = id, glyphs.back().codepoint = c;
+        return at->second;
+    };
+    for (uint32_t c = 0x80; c < LETTER_SET * 8; c++) {
+        if (!letters_has(set, c)) continue;
+        const int id = stbtt_FindGlyphIndex(&info[as_written], int(c));
+        if (!id) { unknown.push_back(c); continue; }
+        chars.push_back({c, glyph_of(id, c)});
+        for (uint32_t f = 1; f < LETTER_FORMS; f++) {
+            const int other = forms >> f & 1 ? stbtt_FindGlyphIndex(&info[f], int(c)) : id;
+            if (other != id) chars.push_back({c | f << 24, glyph_of(other, c)});
+        }
+    }
+    std::sort(chars.begin(), chars.end(), [](const FontChar &a, const FontChar &b) { return a.codepoint < b.codepoint; });
+    if (glyphs.size() > FONT_MAX_LETTERS) { error = "the game has more than " + std::to_string(FONT_MAX_LETTERS) + " different letters"; return false; }
+
+    std::vector<FontGlyph> table(glyphs.size(), FontGlyph{});
+    for (size_t g = 0; g < glyphs.size(); g++)
+        if (!read_glyph(info[1], glyphs[g], table[g], error)) return false;
+    KernTable none;
+    none.left_class.assign(glyphs.size(), 0);
+    none.right_class = none.left_class;
+    none.kerns.assign(1, 0);
+    none.left_classes = none.right_classes = 1;
+    return finish(info[1], FONT_LETTERS, 0, glyphs, chars, none, table, out, error);
 }
 
 bool cook_font(const Source &source, Cooked &out, std::string &error) {

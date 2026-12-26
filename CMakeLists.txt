@@ -196,7 +196,7 @@ target_include_directories(cookers SYSTEM PUBLIC third_party)
 target_compile_options(cookers PRIVATE -fno-sanitize=all -fwrapv)   # -fwrapv: stb_image counts on it when a file is damaged
 target_link_libraries(cookers PUBLIC msdfgen Threads::Threads)
 
-set(engine_parts src/base/base.c src/base/qoa.c src/assets/blob.c src/assets/model.c src/platform/pack.c)
+set(engine_parts src/text/letters.c src/base/base.c src/base/qoa.c src/assets/blob.c src/assets/model.c src/platform/pack.c)
 add_executable(cook tools/cook/tool.cpp ${engine_parts})
 add_executable(cook_font EXCLUDE_FROM_ALL tools/cook/check/cook_font.cpp ${engine_parts})   # makes tests/corpus/text_font_fuzz
 foreach(tool cook cook_font)
@@ -232,7 +232,7 @@ if(WIN32)
   target_sources(bare_qge PRIVATE tools/cook/qge.manifest)
   target_sources(cook PRIVATE tools/cook/qge.manifest)
 endif()
-file(GLOB_RECURSE packed_src CONFIGURE_DEPENDS templates/* game/* api/* licences.txt)
+file(GLOB_RECURSE packed_src CONFIGURE_DEPENDS templates/* game/* api/* licences.txt assets/letters/cjk.ttc)
 set(packed "assets=${CMAKE_BINARY_DIR}/assets*.blob")   # cook takes away the blobs that have no source any more
 foreach(file ${packed_src} ${shaders})   # <name in the pack>=<file>, and only what has a source today: old shaders stay in the build folder
   file(RELATIVE_PATH name ${CMAKE_SOURCE_DIR} ${file})
@@ -262,12 +262,14 @@ endif()
 if(fuzz_src)
   add_library(fuzz_sources OBJECT ${fuzz_src})   # not linked: only so that every compiler sees them, also where there is no libFuzzer
   target_link_libraries(fuzz_sources PRIVATE qge_engine)
+  target_compile_definitions(fuzz_sources PRIVATE "QGE_SOURCE=\"${CMAKE_SOURCE_DIR}\"")
 endif()
 if(QGE_FUZZ)
   foreach(source ${fuzz_src})
     string(REGEX REPLACE "^.*/([^/]+)/([^/]+)\\.c$" "\\1_\\2" name ${source})   # src/text/font_fuzz.c is text_font_fuzz: two modules may read one format
     add_executable(${name} ${source})
     target_link_libraries(${name} PRIVATE qge_engine)
+    target_compile_definitions(${name} PRIVATE "QGE_SOURCE=\"${CMAKE_SOURCE_DIR}\"")
     target_link_options(${name} PRIVATE -fsanitize=fuzzer)
     add_dependencies(${name} editor_files assets)          # agent_scan_fuzz compares with api/ and the names of the sounds
   endforeach()

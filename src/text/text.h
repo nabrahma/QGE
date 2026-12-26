@@ -3,10 +3,13 @@
 // Lines break after spaces and after hyphens and dashes inside a word, and anywhere in a word only when the word alone
 // is too long for a line. Spaces at the end of a line hang over and do not count. There are no ligatures. \r is dropped,
 // a tab is a space, and a character the font does not have (or a broken UTF-8 byte) is drawn as an empty box and counted.
+// Chinese and Japanese come from letters of their own, whatever the font: text_letters. A line may end between any two of them, but no
+// line starts with a full stop or ends with an opening bracket.
 #ifndef QGE_TEXT_H
 #define QGE_TEXT_H
 #include "base/base.h"
 #include "draw2d/draw2d.h"
+#include "text/letters.h"
 
 // Pixels per em decide how a glyph is drawn: baked bitmaps below 16, MSDF to 512, curves under the lens.
 enum { TEXT_BITMAP_BELOW = 16, TEXT_MSDF_UP_TO = 512, TEXT_MAX_BYTES = 1024 };
@@ -15,6 +18,7 @@ enum { TEXT_ARENA_BYTES = 4 << 20, TEXT_ARENA_BYTES_FONTS = 8 << 20 };          
 typedef enum { TEXT_AUTO, TEXT_OUTLINE } TextMode;
 enum { FONT_TEXT, FONT_CODE, FONT_BOLD, FONT_ICONS, TEXT_MAX_FONTS };                  // the order in which text_init_fonts gets them; a game needs the first two
 
+enum { TEXT_LETTER = 0x8000 };                                             // in `glyph`: a letter, not one of the font
 typedef struct { uint16_t glyph, line; float x, y; } TextGlyph;            // pen position in document units; y is the baseline; spaces are left out
 typedef struct {
     const TextGlyph *glyphs;
@@ -28,6 +32,10 @@ typedef struct {
 bool           text_init(Arena *permanent, const void *font_blob, size_t bytes);
 typedef struct { const void *blob; size_t bytes; } TextFont;
 bool           text_init_fonts(Arena *permanent, const TextFont *fonts, uint32_t count);   // needs TEXT_ARENA_BYTES_FONTS
+// The letters that this game needs, from `qge cook`; NULL = none. Between frames, and draw2d_letters follows. Unlike a font the blob has to stay
+// until others take its place. False if malformed, and there are none.
+bool           text_letters(const void *blob, size_t bytes);
+void           text_language(const char *code);                                       // whose way of writing them: "ja", "zh-CN", "zh-TW". Any other: that of the game
 bool           text_font_valid(const void *font_blob, size_t bytes);                  // the check alone, for the asset loader
 void           text_sources(DrawSources *out);                                        // the atlases and curves for draw2d_init; leaves the sprites alone
 // Cached by string, size and width. The top of the first line is y = 0. NULL when the text is too long or the cache is full.

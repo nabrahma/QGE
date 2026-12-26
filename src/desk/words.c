@@ -124,7 +124,7 @@ uint32_t words_count(const Words *w, uint32_t *missing) {
 }
 
 typedef struct { const char *at; uint32_t bytes; } Piece;
-// Does the text fit into this one, and what is in its holes? Each hole takes as little as it can, and never nothing.
+// Does the text fit into this one, and what is in its holes? Each hole takes as little as it can, never nothing, and never more than one line.
 static bool fits(const char *shape, const char *text, Piece in[HOLES]) {
     uint32_t n = 0, which;
     for (;;) {
@@ -146,6 +146,7 @@ static bool fits(const char *shape, const char *text, Piece in[HOLES]) {
             for (next = text + 1; *next && strncmp(next, shape, bytes) != 0; next++) {}
             if (!*next) return false;
         }
+        if (memchr(text, '\n', (size_t)(next - text))) return false;     // or the last line of a list would speak for all of them
         in[n++] = (Piece){text, (uint32_t)(next - text)};
         text = next;
     }
@@ -220,16 +221,19 @@ const char *words_of(Words *w, const char *text) {
         return out;
     }
     if (known) return text;
-    if (!strchr(text, '\n')) {
+    if (!strchr(text, '\n') && text[0] != ' ' && text[strlen(text) - 1] != ' ') {
         if (w->hears) keep(w, text, strlen(text));
         return text;
     }
-    // Several lines that nobody knows as a whole: each one by itself.
+    // Several lines that nobody knows as a whole: each one by itself, and without the spaces around it, which nobody translates. They stay.
     uint32_t at = 0;
     bool any = false;
     char line[1024], one[SAID_BYTES];
     for (const char *from = text;;) {
-        const size_t n = strcspn(from, "\n");
+        while (*from == ' ') put(out, &at, from++, 1);
+        const size_t all = strcspn(from, "\n");
+        size_t n = all;
+        while (n && from[n - 1] == ' ') n--;
         if (n < sizeof line && n) {
             memcpy(line, from, n);
             line[n] = 0;
@@ -239,9 +243,10 @@ const char *words_of(Words *w, const char *text) {
         } else own = NULL;
         any |= own != NULL;
         put(out, &at, own ? own : from, own ? strlen(own) : n);
-        if (!from[n]) break;
+        put(out, &at, from + n, all - n);
+        if (!from[all]) break;
         put(out, &at, "\n", 1);
-        from += n + 1;
+        from += all + 1;
     }
     if (!any) return text;
     w->said = (w->said + 1) % SAID;

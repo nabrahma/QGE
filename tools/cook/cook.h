@@ -35,6 +35,7 @@ bool read_file(const std::string &path, Bytes &out);                      // pat
 bool write_file(const std::string &path, const void *data, size_t bytes); // a file is complete from the moment it has its name
 
 extern "C" int cook_main(int argc, char **argv);                          // cook <from> <to>, argv[0] is not looked at
+extern "C" const void *(*cook_letters_file)(size_t *bytes);               // assets/letters/cjk.ttc, asked for only when a game needs it. It stays in memory
 
 // ---- pack.cpp: what stands behind the program ----
 int pack_command(int argc, char **argv);                                  // pack <pack file> <list>, a line each: <name>=<file, or folder*ending>

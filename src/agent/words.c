@@ -101,7 +101,7 @@ uint32_t check_words(Walk *w) {
                 text_layout(one, 20, 0);
                 part += n;
             }
-            if (text_stats().missing != before) { mistake("languages/%s:%u: there is a letter in it that the font does not have. It has the Latin letters of Europe and the Americas, and the Cyrillic ones", at, number); break; }
+            if (text_stats().missing != before) { mistake("languages/%s:%u: there is a letter in it that the font does not have. It has the Latin letters of Europe and the Americas, the Cyrillic ones, and Chinese and Japanese", at, number); break; }
         }
     }
     if (!memory || !text) mistake("not enough memory for the languages");

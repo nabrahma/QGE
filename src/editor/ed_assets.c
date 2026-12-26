@@ -5,8 +5,11 @@
 #include "editor/ed.h"
 #include <string.h>
 
-static const char *const FOLDERS[] = {"assets/models", "assets/images", "assets/sounds"};
-enum { FOLDER_COUNT = sizeof FOLDERS / sizeof *FOLDERS };
+// Behind the assets the files that hold text: when it needs other Chinese or Japanese letters than before, the cook tool makes them.
+static const char *const FOLDERS[] = {"assets/models", "assets/images", "assets/sounds", "languages", "documents", "scenes", "."};
+static const char *const ENDINGS[] = {"", "", "", ".txt", ".doc", ".scene", ".lua"};
+enum { FOLDER_COUNT = sizeof FOLDERS / sizeof *FOLDERS, ASSET_FOLDERS = 3 };
+_Static_assert((int)FOLDER_COUNT == (int)LOOK_FOLDERS, "Assets.ends has one for each");
 static const float LOOK_AGAIN = 1.5f, SAY_AFTER = 0.4f, TRY_AGAIN = 10;    // seconds
 
 // ---- is something new? ----
@@ -17,13 +20,14 @@ static void begin_look(Editor *e) {
     for (int k = 0; k < FOLDER_COUNT; k++) {
         char folder[ED_PATH];
         ed_full_path(e, FOLDERS[k], folder);
-        const int64_t bytes = folder[0] ? plat_list_files(folder, "", a->names + used, sizeof a->names - used) : -1;
+        const int64_t bytes = folder[0] ? plat_list_files(folder, ENDINGS[k], a->names + used, sizeof a->names - used) : -1;
         used += bytes > 0 ? (size_t)bytes : 0;             // a folder that is not there has no files
         a->ends[k] = (uint32_t)used;
     }
     a->names[used] = 0;
     a->at = a->asked = 0;
-    a->sum = hash_bytes(HASH_START, a->names, used);
+    a->sum = hash_bytes(HASH_START, a->names, a->ends[ASSET_FOLDERS - 1]);
+    a->texts = hash_bytes(HASH_START, a->names, used);
     a->looking = true;
 }
 
@@ -38,7 +42,8 @@ static bool look(Editor *e) {                              // true: once through
         if (r.state == FILE_PENDING) return false;
         if (r.state == FILE_FREE) return a->looking = false;                     // somebody else ended all requests: again from the start
         const uint64_t what[2] = {r.state == FILE_DONE ? (uint64_t)r.bytes : 0, r.mtime_ns};
-        a->sum = hash_bytes(a->sum, what, sizeof what);
+        uint64_t *sum = a->of_text[a->answered] ? &a->texts : &a->sum;
+        *sum = hash_bytes(*sum, what, sizeof what);
     }
     a->asked = a->answered = 0;
     while (a->asked < ASKED_AT_ONCE && a->names[a->at]) {
@@ -50,12 +55,14 @@ static bool look(Editor *e) {                              // true: once through
         *end = '\n';
         const int32_t request = full[0] ? plat_file_stat(full) : -1;
         if (request < 0 && full[0]) return false;          // the queue is full: the rest later
-        if (request >= 0) a->requests[a->asked++] = request;
+        if (request >= 0) a->of_text[a->asked] = k >= ASSET_FOLDERS, a->requests[a->asked++] = request;
         a->at = (uint32_t)(end + 1 - a->names);
     }
     if (a->asked) return false;
     a->looking = false;
     a->wait = LOOK_AGAIN;
+    if (a->texts != a->texts_read) a->texts_read = a->texts, a->wants_letters = letters_wanted(e->folder, &a->letters);
+    a->sum = hash_bytes(a->sum, &a->letters, sizeof a->letters);
     return true;
 }
 
@@ -66,7 +73,7 @@ static void cook(Editor *e) {
     ed_full_path(e, "assets", from);
     ed_full_path(e, ".qge/cooked", to);
     const char *const words[] = {e->program, "cook", from, to, NULL};
-    if (!from[0] || !to[0] || !plat_is_folder(from)) { a->cooked = a->sum; return; }
+    if (!from[0] || !to[0] || (!plat_is_folder(from) && !a->wants_letters)) { a->cooked = a->sum; return; }
     if (!plat_run(words)) {
         if (plat_run_poll(NULL, NULL, 0) == RUN_BUSY) return;                    // somebody else's program: later
         a->cooked = a->sum;
@@ -81,12 +88,17 @@ static void cook(Editor *e) {
 }
 
 static bool about_a_file(const char *text) {
-    for (int k = 0; k < FOLDER_COUNT; k++) {
+    for (int k = 0; k < ASSET_FOLDERS; k++) {
         const char *folder = FOLDERS[k] + sizeof "assets/" - 1;
         const size_t n = strlen(folder);
         if (strncmp(text, folder, n) == 0 && text[n] == '/') return true;
     }
     return false;
+}
+
+static void load_letters(Editor *e) {
+    const char *why = letters_load(e->folder);
+    if (why) ed_say(e, SAY_BAD, "Texts in Chinese and Japanese show boxes: %s", why);
 }
 
 // Its lines: "cooked models/x, 12 bytes" for what is new, "ERROR models/x.glb: why", "WARNING ...", and the numbers at the end.
@@ -103,11 +115,14 @@ static void hear(Editor *e, int code) {
         const char *comma = strchr(at, ',');
         if (strncmp(at, "ERROR ", 6) == 0) {
             const bool file = about_a_file(at + 6);        // or about all of them: another program holds the folder, or the disk is full
-            again |= !file;
-            ed_text(text, sizeof text, "%s%s", file ? "assets/" : "The files in assets are not ready: ", at + 6);
+            const bool letters = strncmp(at + 6, "letters: ", 9) == 0;
+            again |= !file && !letters;
+            ed_text(text, sizeof text, "%s%s", letters ? "" : file ? "assets/" : "The files in assets are not ready: ", at + 6 + (letters ? 9 : 0));
             ed_say(e, SAY_BAD, "%s", text);
             if (!wrong++) ed_copy(bad, sizeof bad, text);
-        } else if (strncmp(at, "WARNING ", 8) == 0) ed_say(e, SAY_NOTE, "assets/%s", at + 8);
+        } else if (strncmp(at, "WARNING letters: ", 17) == 0) ed_say(e, SAY_NOTE, "%s", at + 17);
+        else if (strncmp(at, "cooked letters,", 15) == 0 || strncmp(at, "removed letters,", 16) == 0) load_letters(e);
+        else if (strncmp(at, "WARNING ", 8) == 0) ed_say(e, SAY_NOTE, "assets/%s", at + 8);
         else if (strncmp(at, "cooked ", 7) == 0 && comma && comma > at + 7 && !(at[7] >= '0' && at[7] <= '9')) {
             ed_text(one, sizeof one, "%.*s", (int)(comma - at - 7), at + 7);
             made++;
@@ -211,12 +226,14 @@ void ed_assets_open(Editor *e) {
     a->looking = false;
     a->asked = a->answered = 0;
     a->wait = 0;
-    a->cooked = a->last = 0;
+    a->cooked = a->last = a->texts_read = 0;
+    load_letters(e);
     open_sounds(e);
 }
 
 void ed_assets_close(Editor *e) {
     close_sounds(e);
+    letters_load("");
     if (e->assets.looking) plat_file_finish();             // nobody wants the answers any more
     e->assets.looking = false;
     e->assets.asked = e->assets.answered = 0;

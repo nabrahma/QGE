@@ -65,8 +65,11 @@ static float cast(const float *curves, const uint32_t *record, uint32_t list, fl
 }
 
 float text_outline_coverage(const DrawSources *src, const uint16_t uv[4], float em_x, float em_y, float px_per_em) {
-    const uint32_t *record = src->bands + ((uint32_t)uv[0] | (uint32_t)uv[1] << 16);
-    const float *curves = src->curves + FONT_CURVE_FLOATS * ((size_t)uv[2] | (size_t)uv[3] << 16);
+    const uint32_t word = (uint32_t)uv[0] | (uint32_t)uv[1] << 16;
+    const size_t first = FONT_CURVE_FLOATS * ((size_t)uv[2] | (size_t)uv[3] << 16);
+    const bool letter = word >= src->band_words;            // the letters stand behind the fonts, on the graphics card in the same buffer
+    const uint32_t *record = letter ? src->letter_bands + (word - src->band_words) : src->bands + word;
+    const float *curves = letter ? src->letter_curves + (first - src->curve_floats) : src->curves + first;
     uint32_t rows = record[0] & 0xFFFF, columns = record[0] >> 16;
     uint32_t row = band_index(em_y, as_float(record[1]), rows), column = band_index(em_x, as_float(record[2]), columns);
     float x_weight, y_weight;

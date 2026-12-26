@@ -2,6 +2,7 @@
 //
 //   cook_font <font.ttf> <out>                  the characters of the game
 //   cook_font <font.ttf> <out> 41 56 433        only these, in hexadecimal: tests/corpus/text_font_fuzz/README.md
+//   cook_font letters <cjk.ttc> <out> 65E5      letters for a Japanese game with both Chinese translations
 #include "../font.h"
 
 #define _Static_assert static_assert   // the engine's headers are C
@@ -42,6 +43,8 @@ static Bytes make_blob(const Cooked &font) {
 }
 
 int main(int argc, char **argv) {
+    const bool letters = argc > 4 && std::strcmp(argv[1], "letters") == 0;
+    if (letters) argc--, argv++;
     if (argc < 3) {
         std::fprintf(stderr, "usage: cook_font <font.ttf> <out> [characters in hexadecimal]\n");
         return 2;
@@ -52,7 +55,10 @@ int main(int argc, char **argv) {
     ttf.bytes = read_whole(argv[1]);
     Cooked font;
     std::string error = "cannot read it";
-    if (ttf.bytes.empty() || !(characters.empty() ? cook_font(ttf, font, error) : cook_font_characters(ttf.bytes, characters, font, error))) {
+    Bytes set(LETTER_SET);
+    for (uint32_t c : characters) if (c < LETTER_SET * 8) set[c / 8] |= uint8_t(1u << c % 8);
+    std::vector<uint32_t> unknown;
+    if (ttf.bytes.empty() || !(letters ? cook_letters(ttf.bytes.data(), ttf.bytes.size(), set.data(), LETTERS_JAPANESE, 14, font, unknown, error) : characters.empty() ? cook_font(ttf, font, error) : cook_font_characters(ttf.bytes, characters, font, error))) {
         std::fprintf(stderr, "%s: %s\n", argv[1], error.c_str());
         return 1;
     }

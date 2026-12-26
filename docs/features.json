@@ -49,5 +49,6 @@
   {"id": "G12", "area": "picture", "does": "On a slow graphics card the room gets coarser and the game stays quick; time between pictures is even", "passes": true, "proof": "2026-12-26: pace_makes_time_even, pace_finds_what_the_card_can_do, and a window on Linux without a graphics card. Not seen on a real one yet"},
   {"id": "G13", "area": "picture", "does": "Each step of the picture says what it costs", "passes": true, "proof": "2026-12-26: gpu_measures_each_pass, qge shot --times, F3 in qge run"},
   {"id": "X05", "area": "export", "does": "A game speaks several languages, and the player chooses", "passes": true, "proof": "2026-12-26: desk_words_*, agent_hears_every_text, ship_speaks_another_language, desk_words_fuzz"},
-  {"id": "S09", "area": "session", "does": "The gamepad shakes with the picture", "passes": true, "proof": "2026-12-26: session_room_test follows the number. Nobody has held a gamepad yet"}
+  {"id": "S09", "area": "session", "does": "The gamepad shakes with the picture", "passes": true, "proof": "2026-12-26: session_room_test follows the number. Nobody has held a gamepad yet"},
+  {"id": "X06", "area": "export", "does": "A game shows Chinese and Japanese, and carries only the letters it uses", "passes": true, "proof": "2026-12-26: text_letters_*, text_bad_letters_are_refused, text_letters_fuzz, fault_15 of ./check agent, ./check export"}
 ]

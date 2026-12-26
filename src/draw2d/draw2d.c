@@ -116,13 +116,6 @@ static struct {
 } d;
 
 // A part that is missing becomes a zero: the shader still binds it and gets no coverage from it.
-static GpuBuffer source_buffer(const void *data, uint32_t words, const char *name) {
-    static const uint32_t nothing[4];
-    GpuBuffer b = gpu_buffer(data ? words * 4u : sizeof nothing, name);
-    if (b.id) gpu_upload(b, 0, data ? data : nothing, data ? words * 4u : sizeof nothing);
-    return b;
-}
-
 static GpuTexture source_texture(const uint8_t *data, uint32_t w, uint32_t h, uint32_t layers, GpuFormat format, float size[2], const char *name) {
     static const uint8_t nothing[4];
     if (!data) data = nothing, w = h = layers = 1;
@@ -133,25 +126,42 @@ static GpuTexture source_texture(const uint8_t *data, uint32_t w, uint32_t h, ui
     return t;
 }
 
-// One layer per font. All layers have the size of the largest one; positions are texels, so nothing else changes.
-static GpuTexture glyph_texture(const DrawSources *src, GpuFormat format, float size[2], const char *name) {
-    const bool bitmap = format == GPU_R8;
-    uint32_t w = bitmap ? src->bitmap_w : src->msdf_w, h = bitmap ? src->bitmap_h : src->msdf_h;
-    if (!src->more_count) return source_texture(bitmap ? src->glyph_bitmaps : src->glyph_msdf, w, h, 1, format, size, name);
-    for (uint32_t i = 0; i < src->more_count; i++) {
-        const GlyphAtlas *a = &src->more_glyphs[i];
-        uint32_t aw = bitmap ? a->bitmap_w : a->msdf_w, ah = bitmap ? a->bitmap_h : a->msdf_h;
+// One layer per font. All layers have the size of the largest one; positions are texels, so nothing else changes. The letters are the last
+// layer of the bitmaps, and have no distance field.
+static bool glyph_texture(GpuTexture t, const DrawSources *src, bool bitmap, float size[2]) {
+    static const uint8_t nothing[4];
+    const uint32_t fonts = src->more_count + 1, layers = fonts + (bitmap && src->letter_bitmaps);
+    GlyphAtlas all[DRAW2D_FONTS] = {{src->glyph_bitmaps, src->glyph_msdf, src->bitmap_w, src->bitmap_h, src->msdf_w, src->msdf_h}};
+    assert(fonts < DRAW2D_FONTS);
+    for (uint32_t i = 1; i < fonts; i++) all[i] = src->more_glyphs[i - 1];
+    all[fonts] = (GlyphAtlas){.bitmaps = src->letter_bitmaps, .bitmap_w = src->letter_w, .bitmap_h = src->letter_h};
+    uint32_t w = 1, h = 1;
+    for (uint32_t i = 0; i < layers; i++) {
+        const uint32_t aw = bitmap ? all[i].bitmap_w : all[i].msdf_w, ah = bitmap ? all[i].bitmap_h : all[i].msdf_h;
         w = w > aw ? w : aw, h = h > ah ? h : ah;
     }
     size[0] = (float)w, size[1] = (float)h;
-    GpuTexture t = gpu_texture(w, h, src->more_count + 1, format, false, name);
-    if (!t.id) return t;
-    gpu_upload_texture(t, 0, 0, 0, bitmap ? src->bitmap_w : src->msdf_w, bitmap ? src->bitmap_h : src->msdf_h, bitmap ? src->glyph_bitmaps : src->glyph_msdf);
-    for (uint32_t i = 0; i < src->more_count; i++) {
-        const GlyphAtlas *a = &src->more_glyphs[i];
-        gpu_upload_texture(t, i + 1, 0, 0, bitmap ? a->bitmap_w : a->msdf_w, bitmap ? a->bitmap_h : a->msdf_h, bitmap ? a->bitmaps : a->msdf);
+    if (!gpu_resize_sheet(t, w, h, layers)) return false;
+    for (uint32_t i = 0; i < layers; i++) {
+        const uint8_t *from = bitmap ? all[i].bitmaps : all[i].msdf;
+        if (from) gpu_upload_texture(t, i, 0, 0, bitmap ? all[i].bitmap_w : all[i].msdf_w, bitmap ? all[i].bitmap_h : all[i].msdf_h, from);
+        else if (layers == 1) gpu_upload_texture(t, 0, 0, 0, 1, 1, nothing);
     }
-    return t;
+    return true;
+}
+
+// Those of the fonts and behind them those of the letters.
+static bool source_buffer(GpuBuffer b, const void *data, uint32_t words, const void *more, uint32_t more_words) {
+    static const uint32_t nothing[4];
+    if (!gpu_resize_buffer(b, data ? ((size_t)words + more_words) * 4 : sizeof nothing)) return false;
+    gpu_upload(b, 0, data ? data : nothing, data ? words * 4u : sizeof nothing);
+    if (data && more) gpu_upload(b, words * 4u, more, more_words * 4u);
+    return true;
+}
+
+bool draw2d_letters(const DrawSources *src) {
+    return glyph_texture(d.bitmaps, src, true, d.frame.bitmap_size) && source_buffer(d.curves, src->curves, src->curve_floats, src->letter_curves, src->letter_curve_floats) &&
+           source_buffer(d.bands, src->bands, src->band_words, src->letter_bands, src->letter_band_words);
 }
 
 bool draw2d_init(uint32_t max_insts, uint32_t max_xforms, uint32_t max_clips, const DrawSources *src) {
@@ -161,10 +171,11 @@ bool draw2d_init(uint32_t max_insts, uint32_t max_xforms, uint32_t max_clips, co
     d.insts = gpu_buffer(sizeof(Inst) * max_insts, "insts");
     d.xforms = gpu_buffer(sizeof(Xform) * max_xforms, "xforms");
     d.clips = gpu_buffer(sizeof(Clip) * max_clips, "clips");
-    d.curves = source_buffer(src->curves, src->curve_floats, "curves");
-    d.bands = source_buffer(src->bands, src->band_words, "bands");
-    d.bitmaps = glyph_texture(src, GPU_R8, d.frame.bitmap_size, "glyph bitmaps");
-    d.msdf = glyph_texture(src, GPU_RGBA8, d.frame.msdf_size, "glyph fields");
+    d.curves = gpu_buffer(16, "curves");
+    d.bands = gpu_buffer(16, "bands");
+    d.bitmaps = gpu_texture_pool(1, GPU_R8, "glyph bitmaps");
+    d.msdf = gpu_texture_pool(1, GPU_RGBA8, "glyph fields");
+    if (!d.curves.id || !d.bands.id || !d.bitmaps.id || !d.msdf.id || !glyph_texture(d.msdf, src, false, d.frame.msdf_size) || !draw2d_letters(src)) return false;
 
     // The sampler blends neighbouring texels, which is only right when they are premultiplied.
     size_t bytes = (size_t)src->sprite_w * src->sprite_h * src->sprite_layers * 4;

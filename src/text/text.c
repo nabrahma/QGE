@@ -22,6 +22,7 @@ typedef struct {
     ShaperFont        shaper;
     const FontBitmap *bitmaps;
     DrawSources       sources;
+    uint32_t          kind;
 } Font;
 
 // An array of the CPU part, from an offset that is relative to its own address. NULL unless it lies fully inside.
@@ -67,7 +68,9 @@ static bool font_check(Font *out, const void *font_blob, size_t bytes) {
     if (h.gpu_offset < HEADER_BYTES + sizeof(FontBlob) || h.gpu_offset > h.total_size || h.gpu_size > h.total_size - h.gpu_offset) return false;
 
     const FontBlob *f = (const void *)(blob + HEADER_BYTES);
-    if (f->version != FONT_VERSION || f->glyph_count - 1 >= FONT_MAX_GLYPHS || f->char_count - 1 >= FONT_MAX_CHARS) return false;
+    if (f->version != FONT_VERSION || f->kind > FONT_LETTERS) return false;
+    const bool letters = f->kind == FONT_LETTERS;           // the shaper never sees them, so there may be more than it can take
+    if (f->glyph_count - 1 >= (letters ? FONT_MAX_LETTERS : FONT_MAX_GLYPHS) || f->char_count - 1 >= (letters ? FONT_MAX_LETTER_CHARS : FONT_MAX_CHARS)) return false;
     if (f->left_classes - 1 >= FONT_MAX_CLASSES || f->right_classes - 1 >= FONT_MAX_CLASSES || f->left_classes * f->right_classes > FONT_MAX_KERNS) return false;
     if (f->units_per_em < 16 || f->units_per_em > 16384 || f->ascent > 32767 || f->line_height - 1 >= 65535) return false;
     if (f->bitmap_w - 1 >= MAX_ATLAS || f->bitmap_h - 1 >= MAX_ATLAS || f->msdf_w - 1 >= MAX_ATLAS || f->msdf_h - 1 >= MAX_ATLAS) return false;
@@ -94,7 +97,7 @@ static bool font_check(Font *out, const void *font_blob, size_t bytes) {
 
     for (uint32_t i = 0; i < f->char_count; i++) {
         const FontChar *c = &s.chars[i];
-        if (c->glyph >= n || c->codepoint > 0x10FFFF || (i && c->codepoint <= c[-1].codepoint)) return false;
+        if (c->glyph >= n || (letters ? (c->codepoint & 0xFFFFFF) > 0x10FFFF || c->codepoint >> 24 >= LETTER_FORMS : c->codepoint > 0x10FFFF) || (i && c->codepoint <= c[-1].codepoint)) return false;
     }
     for (uint32_t i = 0; i < f->curve_floats; i++)
         if (!(fabsf(d.curves[i]) <= 64)) return false;  // also refuses NaN
@@ -106,10 +109,10 @@ static bool font_check(Font *out, const void *font_blob, size_t bytes) {
         if (a->outline_w && !outline_ok(d.bands, f->band_words, a->outline, f->curve_floats / FONT_CURVE_FLOATS, &listed)) return false;
         for (int size = 0; size < FONT_BITMAP_SIZES; size++) {
             const FontBitmap *b = &bitmaps[g * FONT_BITMAP_SIZES + (size_t)size];
-            if (!b->w != !b->h || b->x + FONT_BITMAP_PHASES * b->w > (int)f->bitmap_w || b->y + b->h > (int)f->bitmap_h) return false;
+            if (!b->w != !b->h || b->x + font_phases(f->kind) * b->w > (int)f->bitmap_w || b->y + b->h > (int)f->bitmap_h) return false;
         }
     }
-    *out = (Font){s, bitmaps, d};
+    *out = (Font){s, bitmaps, d, f->kind};
     return true;
 }
 
@@ -123,6 +126,8 @@ typedef struct {
     uint32_t         units_per_em, ascent, line_height;
     const FontGlyph *glyphs;                            // our own copies: the asset system may replace the blob
     const FontBitmap *bitmaps;
+    const FontChar  *chars;
+    uint32_t         char_count;
     uint32_t         first_word, first_curve;           // of this font in the joined outlines
 } Face;
 
@@ -136,6 +141,7 @@ typedef struct {
 static struct {
     uint32_t     face_count;                            // 0 = not ready
     Face         faces[TEXT_MAX_FONTS];
+    Face         letters;                               // glyphs NULL = none. It points into the blob
     GlyphAtlas   atlases[TEXT_MAX_FONTS - 1];
     DrawSources  sources;
 
@@ -148,6 +154,7 @@ static struct {
     uint32_t    *characters;                            // work space for one line of input
     ShapedGlyph *shaped;
 } T;
+static LetterForm written;                                // the game may say it before the fonts are there
 
 // The outlines of all fonts behind each other. One font stays where it is.
 static bool join_outlines(Arena *permanent, const Font *fonts, uint32_t count) {
@@ -176,10 +183,12 @@ static bool add_face(Arena *permanent, const Font *font, Face *face) {
     const ShaperFont *s = &font->shaper;
     FontGlyph *glyphs = PUSH_ARRAY(permanent, FontGlyph, s->glyph_count);
     FontBitmap *bitmaps = PUSH_ARRAY(permanent, FontBitmap, s->glyph_count * FONT_BITMAP_SIZES);
-    if (!glyphs || !bitmaps) return false;
+    FontChar *chars = PUSH_ARRAY(permanent, FontChar, s->char_count);
+    if (!glyphs || !bitmaps || !chars) return false;
+    memcpy(chars, s->chars, sizeof *chars * s->char_count);
     memcpy(glyphs, s->glyphs, sizeof *glyphs * s->glyph_count);
     memcpy(bitmaps, font->bitmaps, sizeof *bitmaps * s->glyph_count * FONT_BITMAP_SIZES);
-    *face = (Face){.units_per_em = s->units_per_em, .ascent = s->ascent, .line_height = s->line_height, .glyphs = glyphs, .bitmaps = bitmaps};
+    *face = (Face){.units_per_em = s->units_per_em, .ascent = s->ascent, .line_height = s->line_height, .glyphs = glyphs, .bitmaps = bitmaps, .chars = chars, .char_count = s->char_count};
     return true;
 }
 
@@ -193,7 +202,7 @@ bool text_init_fonts(Arena *permanent, const TextFont *blobs, uint32_t count) {
     Font fonts[TEXT_MAX_FONTS];
     ShaperFont shapes[TEXT_MAX_FONTS];
     for (uint32_t i = 0; i < count; i++) {
-        if (!font_check(&fonts[i], blobs[i].blob, blobs[i].bytes) || !add_face(permanent, &fonts[i], &T.faces[i])) return false;
+        if (!font_check(&fonts[i], blobs[i].blob, blobs[i].bytes) || fonts[i].kind != FONT_LATIN || !add_face(permanent, &fonts[i], &T.faces[i])) return false;
         shapes[i] = fonts[i].shaper;
         if (i == 0) T.sources = fonts[0].sources;
     }
@@ -208,6 +217,30 @@ bool text_init_fonts(Arena *permanent, const TextFont *blobs, uint32_t count) {
     if (!shaper_init(permanent, shapes, count)) return false;
     T.face_count = count;
     return true;
+}
+
+bool text_letters(const void *blob, size_t bytes) {
+    Font font;
+    text_forget();
+    T.letters = (Face){0};
+    T.sources.letter_bitmaps = NULL, T.sources.letter_curves = NULL, T.sources.letter_bands = NULL;
+    T.sources.letter_w = T.sources.letter_h = T.sources.letter_curve_floats = T.sources.letter_band_words = 0;
+    if (!blob) return true;
+    if (!font_check(&font, blob, bytes) || font.kind != FONT_LETTERS) return false;
+    const ShaperFont *s = &font.shaper;
+    const DrawSources *d = &font.sources;
+    T.letters = (Face){.units_per_em = s->units_per_em, .ascent = s->ascent, .line_height = s->line_height, .glyphs = s->glyphs, .bitmaps = font.bitmaps, .chars = s->chars,
+                       .char_count = s->char_count, .first_word = T.sources.band_words, .first_curve = T.sources.curve_floats / FONT_CURVE_FLOATS};
+    T.sources.letter_bitmaps = d->glyph_bitmaps, T.sources.letter_w = d->bitmap_w, T.sources.letter_h = d->bitmap_h;
+    T.sources.letter_curves = d->curves, T.sources.letter_curve_floats = d->curve_floats;
+    T.sources.letter_bands = d->bands, T.sources.letter_band_words = d->band_words;
+    return true;
+}
+
+void text_language(const char *code) {
+    const LetterForm now = letter_form(code);
+    if (now != written) text_forget();
+    written = now;
 }
 
 void text_sources(DrawSources *out) {
@@ -233,31 +266,13 @@ void text_make_room(void) {
 
 // ---- layout ----
 
-// The next character. A byte that is not part of correct UTF-8 becomes U+FFFD on its own.
-static uint32_t decode(const char **at, const char *end) {
-    const uint8_t *p = (const uint8_t *)*at;
-    uint32_t c = p[0], n = c < 0x80 ? 0 : c >= 0xC2 && c < 0xE0 ? 1 : (c & 0xF0) == 0xE0 ? 2 : c >= 0xF0 && c < 0xF5 ? 3 : 9;
-    if (n < 9 && (size_t)(end - *at) > n) {
-        static const uint32_t LOWEST[4] = {0, 0x80, 0x800, 0x10000};
-        uint32_t value = n ? c & (0x3Fu >> n) : c, good = 1;
-        for (uint32_t i = 1; i <= n; i++) {
-            good &= (p[i] & 0xC0) == 0x80;
-            value = value << 6 | (p[i] & 0x3F);
-        }
-        if (good && value >= LOWEST[n] && value <= 0x10FFFF && (value < 0xD800 || value > 0xDFFF)) {
-            *at += n + 1;
-            return value;
-        }
-    }
-    *at += 1;
-    return 0xFFFD;
-}
-
+static bool is_space(uint32_t c) { return c == ' ' || c == 0x3000; }
 static bool is_dash(uint32_t c) { return c == '-' || c == 0x2010 || c == 0x2013 || c == 0x2014; }
 
 // May a line end after character i? Not after a dash that starts a word, such as the minus in "-5", and not between two dashes.
 static bool breaks_after(const uint32_t *c, uint32_t count, uint32_t i) {
-    if (c[i] == ' ') return true;
+    if (is_space(c[i])) return true;
+    if (i + 1 < count && (is_wide_letter(c[i]) || is_wide_letter(c[i + 1]))) return line_may_break(c[i], c[i + 1]);
     return is_dash(c[i]) && i > 0 && c[i - 1] != ' ' && i + 1 < count && !is_dash(c[i + 1]);
 }
 
@@ -265,12 +280,61 @@ typedef struct { TextGlyph *out; uint32_t count, room, line, font; double limit,
     TextPlace *places; const uint32_t *bytes; uint32_t place_count, place_cap; } Layout;                                      // places NULL: nobody asks for them. bytes: where each character begins
 
 // How far the ink side of a glyph reaches when it is the last one of a line: kerning with the next line does not count.
-static int64_t last_advance(const Face *face, const ShapedGlyph *g) { return g->advance ? face->glyphs[g->glyph].advance : 0; }
+static int64_t last_advance(const Face *face, const ShapedGlyph *g) { return g->glyph & TEXT_LETTER || !g->advance ? g->advance : face->glyphs[g->glyph].advance; }
+
+// ---- which characters are letters ----
+static uint32_t find(const Face *face, uint32_t key) {              // the glyph, 0 = not there
+    uint32_t low = 0, high = face->char_count;
+    while (low < high) {
+        const uint32_t middle = (low + high) / 2;
+        if (face->chars[middle].codepoint < key) low = middle + 1; else high = middle;
+    }
+    return low < face->char_count && face->chars[low].codepoint == key ? face->chars[low].glyph : 0;
+}
+static uint32_t find_letter(uint32_t c) {
+    const uint32_t own = written ? find(&T.letters, c | (uint32_t)written << 24) : 0;
+    return own ? own : find(&T.letters, c);
+}
+static bool is_shared(uint32_t c) {
+    for (const uint32_t *at = LETTERS_SHARED; *at; at++) if (*at == c) return true;
+    return false;
+}
+static bool in_a_word(uint32_t c) { return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= 0xC0 && c < 0x250); }
+
+// The glyphs of one paragraph into T.shaped. What the font has not comes from the letters. Quotes and dots that both have are those of
+// the letters when there is one in the paragraph, but the ’ of "Tom’s" stays with its word. Kerning ends where the font does.
+static uint32_t shape(uint32_t font, const uint32_t *c, uint32_t count) {
+    const Face *face = &T.faces[font];
+    bool plain = true, wide = false;
+    for (uint32_t i = 0; i < count; i++) plain &= c[i] < 0x80, wide |= is_wide_letter(c[i]);
+    if (plain || !T.letters.glyphs) return count ? shaper_run(font, c, count, T.shaped, MAX_SHAPED) : 0;
+    uint32_t n = 0, start = 0;                              // from start on they wait for the shaper
+    for (uint32_t i = 0; i <= count; i++) {
+        uint32_t letter = 0;
+        if (i < count && c[i] >= 0x80) {
+            const bool shared = wide && is_shared(c[i]) && !(i > 0 && i + 1 < count && in_a_word(c[i - 1]) && in_a_word(c[i + 1]));
+            if (shared || !find(face, c[i])) letter = find_letter(c[i]);
+        }
+        if (i < count && !letter) continue;
+        if (i > start) {
+            const uint32_t made = shaper_run(font, c + start, i - start, T.shaped + n, MAX_SHAPED - n);
+            if (made == UINT32_MAX) return made;
+            for (uint32_t k = n; k < n + made; k++) T.shaped[k].cluster += start;
+            n += made;
+        }
+        start = i + 1;
+        if (i == count) break;
+        if (n == MAX_SHAPED) return UINT32_MAX;
+        const uint32_t advance = (T.letters.glyphs[letter].advance * face->units_per_em + T.letters.units_per_em / 2) / T.letters.units_per_em;
+        T.shaped[n++] = (ShapedGlyph){letter | TEXT_LETTER, i, 0, 0, (int32_t)advance};
+    }
+    return n;
+}
 
 // Lays out one paragraph, the text between two \n, on as many lines as it needs.
 static bool layout_paragraph(Layout *l, const uint32_t *characters, uint32_t count) {
     const Face *face = &T.faces[l->font];
-    uint32_t n = count ? shaper_run(l->font, characters, count, T.shaped, MAX_SHAPED) : 0;
+    const uint32_t n = shape(l->font, characters, count);
     if (n == UINT32_MAX) return false;
     const ShapedGlyph *g = T.shaped;
     uint32_t start = 0;
@@ -279,7 +343,7 @@ static bool layout_paragraph(Layout *l, const uint32_t *characters, uint32_t cou
         uint32_t end = start, wrap_at = start;
         while (end < n) {                               // take one character with its accents at a time
             const uint32_t first = end;
-            const bool space = characters[g[first].cluster] == ' ';
+            const bool space = is_space(characters[g[first].cluster]);
             int64_t width = pen;
             do {
                 width = pen + last_advance(face, &g[end]);
@@ -293,7 +357,7 @@ static bool layout_paragraph(Layout *l, const uint32_t *characters, uint32_t cou
         const uint32_t first = l->count;
         int64_t wide = 0;
         for (uint32_t i = start; i < end; pen += g[i++].advance) {
-            if (characters[g[i].cluster] == ' ') continue;
+            if (is_space(characters[g[i].cluster])) continue;
             if (l->count == l->room) return false;
             T.stats.missing += g[i].glyph == 0;
             l->out[l->count++] = (TextGlyph){(uint16_t)g[i].glyph, (uint16_t)l->line, (float)((double)(pen + g[i].x) * l->scale),
@@ -338,7 +402,7 @@ uint32_t text_places(uint32_t font, const char *utf8, float size, float wrap_wid
     bool ok = true;
     for (const char *at = utf8; ok;) {
         const uint32_t from = (uint32_t)(at - utf8);
-        const uint32_t c = at < end ? decode(&at, end) : 0;
+        const uint32_t c = at < end ? text_decode(&at, end) : 0;
         if (c == '\r') continue;
         bytes[count] = from;
         if (c && c != '\n') { T.characters[count++] = c == '\t' ? ' ' : c; continue; }
@@ -373,7 +437,7 @@ const TextRun *text_layout_aligned(uint32_t font, const char *utf8, float size, 
     const uint32_t missing = T.stats.missing;
     uint32_t count = 0;
     for (const char *at = utf8;;) {
-        uint32_t c = at < terminator ? decode(&at, terminator) : 0;
+        uint32_t c = at < terminator ? text_decode(&at, terminator) : 0;
         if (c && c != '\n') {
             if (c != '\r') T.characters[count++] = c == '\t' ? ' ' : c;
             continue;
@@ -403,35 +467,37 @@ void text_draw(DrawList *l, const TextRun *run, float x, float y, uint32_t color
     assert(xform < l->xform_count);
     const Xform *form = &l->xforms[xform];
     const Face *face = &T.faces[run->font];
-    const float px = form->px_per_unit, px_per_em = px * run->size, em = run->size, unit = em / (float)face->units_per_em;
+    const float px = form->px_per_unit, px_per_em = px * run->size, em = run->size;
     if (!(px_per_em > 0)) return;
     const bool upright = form->m[1] == 0 && form->m[3] == 0 && form->m[0] > 0 && form->m[4] > 0;
     // Horizontal strokes of small upright text are sharp when the baseline is a whole pixel. Larger text may glide.
     const bool snap = upright && px_per_em < SNAP_BELOW && px_per_em >= FONT_BITMAP_MIN - 0.5f;
 
-    if (mode == TEXT_OUTLINE || px_per_em > TEXT_MSDF_UP_TO) {
-        for (uint32_t i = 0; i < run->glyph_count; i++) {
-            const TextGlyph *g = &run->glyphs[i];
-            const FontGlyph *f = &face->glyphs[g->glyph];
+    // A letter has no distance field: from 16 pixels per em on it is drawn from its outline, which is as sharp and a sixth of the size.
+    const bool outlines = mode == TEXT_OUTLINE || px_per_em > TEXT_MSDF_UP_TO;
+    enum { INSET = FONT_MSDF_PADDING - 2 };                 // two texels around the shape are half a pixel at the smallest size. The rest of the padding only keeps neighbours apart
+    int size = (int)(px_per_em + 0.5f);
+    size = size < FONT_BITMAP_MIN ? FONT_BITMAP_MIN : size >= FONT_BITMAP_MIN + FONT_BITMAP_SIZES ? FONT_BITMAP_MIN + FONT_BITMAP_SIZES - 1 : size;
+    for (uint32_t i = 0; i < run->glyph_count; i++) {
+        const TextGlyph *g = &run->glyphs[i];
+        const bool letter = g->glyph & TEXT_LETTER;
+        const Face *from = letter ? &T.letters : face;
+        const uint32_t glyph = g->glyph & (TEXT_LETTER - 1);
+        const FontGlyph *f = &from->glyphs[glyph];
+        if (outlines || (letter && px_per_em >= TEXT_BITMAP_BELOW)) {
             if (!f->outline_w) continue;
-            Inst *inst = draw_inst(l, K_OUTLINE, xform, clip, x + g->x + (float)f->outline_left * unit, y + g->y - (float)f->outline_top * unit,
+            const float unit = em / (float)from->units_per_em, pen_y = snap && !outlines ? whole_pixel(form, y + g->y) : y + g->y;
+            Inst *inst = draw_inst(l, K_OUTLINE, xform, clip, x + g->x + (float)f->outline_left * unit, pen_y - (float)f->outline_top * unit,
                                    (float)f->outline_w * unit, (float)f->outline_h * unit, color);
-            const uint32_t record = face->first_word + f->outline;
+            const uint32_t record = from->first_word + f->outline;
             inst->uv[0] = (uint16_t)record;
             inst->uv[1] = (uint16_t)(record >> 16);
-            inst->uv[2] = (uint16_t)face->first_curve;
-            inst->uv[3] = (uint16_t)(face->first_curve >> 16);
+            inst->uv[2] = (uint16_t)from->first_curve;
+            inst->uv[3] = (uint16_t)(from->first_curve >> 16);
             inst->param = em;
-        }
-    } else if (px_per_em >= TEXT_BITMAP_BELOW) {
-        // Two texels around the shape are half a pixel at the smallest size. The rest of the padding only keeps neighbours apart.
-        enum { INSET = FONT_MSDF_PADDING - 2 };
-        const float texel = em / FONT_MSDF_EM;
-        for (uint32_t i = 0; i < run->glyph_count; i++) {
-            const TextGlyph *g = &run->glyphs[i];
-            const FontGlyph *f = &face->glyphs[g->glyph];
+        } else if (px_per_em >= TEXT_BITMAP_BELOW) {
             if (!f->w) continue;
-            float pen_y = snap ? whole_pixel(form, y + g->y) : y + g->y;
+            const float texel = em / FONT_MSDF_EM, pen_y = snap ? whole_pixel(form, y + g->y) : y + g->y;
             Inst *inst = draw_inst(l, K_MSDF, xform, clip, x + g->x + (float)(f->left + INSET) * texel, pen_y - (float)(f->top - INSET) * texel,
                                    (float)(f->w - 2 * INSET) * texel, (float)(f->h - 2 * INSET) * texel, color);
             inst->uv[0] = (uint16_t)(f->x + INSET);
@@ -440,31 +506,27 @@ void text_draw(DrawList *l, const TextRun *run, float x, float y, uint32_t color
             inst->uv[3] = (uint16_t)(f->y + f->h - INSET);
             inst->param = FONT_MSDF_RANGE * texel;
             inst->tex = (uint16_t)run->font;
-        }
-    } else {
-        // Upright text shows one texel on one pixel, at a quarter of a pixel horizontally: the letters keep their distances.
-        int size = (int)(px_per_em + 0.5f);
-        size = size < FONT_BITMAP_MIN ? FONT_BITMAP_MIN : size >= FONT_BITMAP_MIN + FONT_BITMAP_SIZES ? FONT_BITMAP_MIN + FONT_BITMAP_SIZES - 1 : size;
-        const float texel = snap ? 1 / px : em / (float)size;
-        for (uint32_t i = 0; i < run->glyph_count; i++) {
-            const TextGlyph *g = &run->glyphs[i];
-            const FontBitmap *f = &face->bitmaps[g->glyph * FONT_BITMAP_SIZES + (size - FONT_BITMAP_MIN)];
-            if (!f->w) continue;
+        } else {
+            // Upright text shows one texel on one pixel, at a quarter of a pixel horizontally: the letters of a word keep their distances.
+            // Chinese and Japanese ones are all as wide as they are high, so a whole pixel does for them.
+            const FontBitmap *b = &from->bitmaps[glyph * FONT_BITMAP_SIZES + (uint32_t)(size - FONT_BITMAP_MIN)];
+            if (!b->w) continue;
+            const float texel = snap ? 1 / px : em / (float)size;
+            const int phases = letter ? 1 : FONT_BITMAP_PHASES;
             float pen_x = x + g->x, pen_y = y + g->y;
             int phase = 0;
             if (snap) {
-                float quarters = floorf((form->m[0] * pen_x + form->m[2]) * FONT_BITMAP_PHASES + 0.5f), whole = floorf(quarters / FONT_BITMAP_PHASES);
-                phase = quarters - whole * FONT_BITMAP_PHASES > 0 ? (int)(quarters - whole * FONT_BITMAP_PHASES) : 0;   // 0 for NaN too
+                float parts = floorf((form->m[0] * pen_x + form->m[2]) * (float)phases + 0.5f), whole = floorf(parts / (float)phases);
+                phase = parts - whole * (float)phases > 0 ? (int)(parts - whole * (float)phases) : 0;   // 0 for NaN too
                 pen_x = (whole - form->m[2]) / form->m[0];
                 pen_y = whole_pixel(form, pen_y);
             }
-            Inst *inst = draw_inst(l, K_BITMAP_GLYPH, xform, clip, pen_x + (float)f->left * texel, pen_y - (float)f->top * texel,
-                                   f->w * texel, f->h * texel, color);
-            inst->uv[0] = (uint16_t)(f->x + phase * f->w);
-            inst->uv[1] = f->y;
-            inst->uv[2] = (uint16_t)(f->x + (phase + 1) * f->w);
-            inst->uv[3] = (uint16_t)(f->y + f->h);
-            inst->tex = (uint16_t)run->font;
+            Inst *inst = draw_inst(l, K_BITMAP_GLYPH, xform, clip, pen_x + (float)b->left * texel, pen_y - (float)b->top * texel, b->w * texel, b->h * texel, color);
+            inst->uv[0] = (uint16_t)(b->x + phase * b->w);
+            inst->uv[1] = b->y;
+            inst->uv[2] = (uint16_t)(b->x + (phase + 1) * b->w);
+            inst->uv[3] = (uint16_t)(b->y + b->h);
+            inst->tex = (uint16_t)(letter ? T.sources.more_count + 1 : run->font);
         }
     }
 }

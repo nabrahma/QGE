@@ -376,7 +376,7 @@ One game may use both, for example a desk with a room behind it.
 
 ### Not in v0.2
 
-Visual scripting, plugins, an asset store, rigid-body physics, slopes and jumping, navigation meshes, terrain, a shader editor, an animation editor (use Blender), global illumination, networking, translations, consoles, mobile and macOS. If a game of ours needs one of these, it gets a line here first.
+Visual scripting, plugins, an asset store, rigid-body physics, slopes and jumping, navigation meshes, terrain, a shader editor, an animation editor (use Blender), global illumination, networking, consoles, mobile and macOS. If a game of ours needs one of these, it gets a line here first.
 
 Added since, because the director asked for an engine that can stand beside the others (2026-12-26): **slopes** as a matter of the picture alone, without jumping (decision 21), and **translations** (decision 22).
 

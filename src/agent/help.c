@@ -602,7 +602,9 @@ static const struct { const char *command, *text; } PAGES[] = {
                   "The exported game starts in the language of the computer if there is a file for it, and has a line for it on the pause screen, whose own words are\n"
                   "in the file too. `language = English` in project.qge says what the game itself is written in.\n"
                   "Rules never see a translation: a test expects the text as main.lua writes it, and a recording is the same in every language.\n"
-                  "The letters: Latin ones of Europe and the Americas, and Cyrillic ones. A text that is only drawn in a moment that no test reaches is not heard:\n"
+                  "The letters: Latin ones of Europe and the Americas, Cyrillic ones, Chinese and Japanese. zh-CN.txt is simplified Chinese, zh-TW.txt traditional, and\n"
+                  "ja.txt Japanese: each writes some characters in its own way. `qge check` looks which Chinese and Japanese letters the game contains and makes\n"
+                  "those alone, about 3 KB each, so call it after a change, or they show as boxes. The editor and `qge run` do it by themselves. A text that is only drawn in a moment that no test reaches is not heard:\n"
                   "write it into the file yourself, or a test that gets there."},
     {"export", "qge export [folder]                     the finished game as one file, for people who have no QGE\n"
                "  --to <file>                instead of export/<title>, with .exe at its end on Windows\n"

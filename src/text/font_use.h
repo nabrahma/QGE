@@ -14,33 +14,40 @@ static void use_instance(const DrawSources *s, const Inst *i) {
         }
         return;
     }
-    uint32_t w = i->kind == K_MSDF ? s->msdf_w : s->bitmap_w, h = i->kind == K_MSDF ? s->msdf_h : s->bitmap_h;
+    uint32_t w = i->kind == K_MSDF ? s->msdf_w : i->tex ? s->letter_w : s->bitmap_w, h = i->kind == K_MSDF ? s->msdf_h : i->tex ? s->letter_h : s->bitmap_h;
     if (i->uv[0] >= i->uv[2] || i->uv[1] >= i->uv[3] || i->uv[2] > w || i->uv[3] > h) abort();
 }
 
-static bool use_font(const uint8_t *data, size_t size) {
+// letters: over the font, NULL = none.
+static bool use_letters(const uint8_t *data, size_t size, const uint8_t *letters, size_t letter_bytes) {
     static _Alignas(16) uint8_t memory[TEXT_ARENA_BYTES + (1 << 18)];
     Arena arena = arena_make(memory, sizeof memory);
     DrawList list;
     if (!draw_list_init(&list, &arena, 512, 8, 8)) abort();
     if (!text_init(&arena, data, size)) return false;
+    if (letters && !text_letters(letters, letter_bytes)) return false;
     DrawSources sources = {0};
     text_sources(&sources);
+    if (letters) data = letters, size = letter_bytes;
 
     char wild[200];                                     // the last bytes of the file are also a text
     size_t n = size < sizeof wild - 1 ? size : sizeof wild - 1;
     memcpy(wild, data + size - n, n);
     wild[n] = 0;
-    const char *texts[] = {"r-r. \xC3\xAC r\n\xD0\xB3\xD0\xB3.r Ada", wild};
+    const char *texts[] = {"r-r. \xC3\xAC r\n\xD0\xB3\xD0\xB3.r Ada", wild, "r「日本、直」。日“r”……\u3000直ア"};
     static const float SCALES[] = {0.2f, 0.5f, 1, 40};
-    for (int t = 0; t < 2; t++) {
-        const TextRun *run = text_layout(texts[t], 20, t ? 0 : 60);
+    static const char *const LANGUAGES[] = {"", "zh", "ja", "zh-TW"};
+    for (int t = 0; t < (letters ? 6 : 2); t++) {
+        text_language(LANGUAGES[t < 2 ? 0 : t - 2]);
+        const TextRun *run = text_layout(texts[t < 2 ? t : 2], 20, t && t < 4 ? 0 : 60);
         for (int k = 0; k < 4; k++) {
             draw_list_clear(&list);
             text_draw(&list, run, 3, 4, ~0u, draw_xform(&list, 10, 10, k == 1 ? 5000 : 0, SCALES[k], 0, 0), 0, k == 2 ? TEXT_OUTLINE : TEXT_AUTO);
             for (uint32_t i = 0; i < list.inst_count; i++) use_instance(&sources, &list.insts[i]);
         }
     }
+    text_language("");
     return true;
 }
+#define use_font(data, size) use_letters(data, size, NULL, 0)
 #endif

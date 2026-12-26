@@ -6,6 +6,7 @@ extern "C" {
 #include "assets/assets.h"
 }
 #include "cook.h"
+#include "font.h"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -32,7 +33,7 @@ struct Kind {
     const char *hint;   // for a file that does not belong here
 };
 static const Kind KINDS[] = {
-    {"fonts", {".ttf"}, BLOB_FONT, 3, cook_font, "only .ttf files are used here"},
+    {"fonts", {".ttf"}, BLOB_FONT, 4, cook_font, "only .ttf files are used here"},
     {"images", {".png", ".jpg", ".jpeg"}, BLOB_IMAGE, 3, cook_image, "only .png and .jpg files are used here"},
     {"models", {".glb"}, BLOB_MODEL, 3, cook_model, "only .glb files are used here. Blender: File > Export > glTF 2.0"},
     {"sounds", {".wav", ".ogg"}, BLOB_SOUND, 2, cook_sound, "only .wav and .ogg files are used here"},
@@ -262,13 +263,47 @@ static void side_by_side(size_t count, const std::function<void(size_t)> &work, 
     for (std::thread &one : workers) one.join();
 }
 
+// The letters of the game that these assets belong to. Its name in the list and among the files is `letters`.
+static void cook_game_letters(const std::string &project, const std::string &to, const std::map<std::string, Entry> &before, std::map<std::string, Entry> &now, int numbers[4]) {
+    const std::string target = to + "/letters.blob";
+    std::error_code error;
+    GameLetters letters;
+    std::string why;
+    if (!find_letters(project, letters)) {
+        if (fs::remove(fs::u8path(target), error)) numbers[2]++, say("removed letters, the game has no Chinese or Japanese any more");
+        return;
+    }
+    const auto old = before.find("letters");
+    Bytes blob;
+    if (old != before.end() && old->second.key == letters.key && read_file(target, blob) && hash_of(blob) == old->second.hash) {
+        now["letters"] = old->second;
+        numbers[1]++;
+        return;
+    }
+    Cooked parts;
+    if (make_letters(letters, parts, why) && make_blob(KINDS[0], parts, blob, why) && !write_file(target, blob.data(), blob.size())) why = "the blob cannot be written";
+    if (!why.empty()) {
+        say("ERROR letters: %s", why.c_str());
+        numbers[3]++;
+        return;
+    }
+    now["letters"] = {letters.key, hash_of(blob)};
+    for (const std::string &warning : parts.warnings) say("WARNING letters: %s", warning.c_str());
+    say("cooked letters, %zu bytes", blob.size());
+    numbers[0]++;
+}
+
 static int cook_folders(const std::string &from, const std::string &to) {
     std::error_code error;
-    if (!fs::is_directory(fs::u8path(from), error)) { say("ERROR %s: there is no such folder", from.c_str()); return 1; }
+    std::string above = from;
+    while (above.size() > 1 && above.back() == '/') above.pop_back();
+    const std::string parent = text_of(fs::u8path(above).parent_path()), project = parent.empty() ? "." : parent;
+    const bool game = fs::is_regular_file(fs::u8path(project + "/main.lua"), error);     // QGE's own assets belong to none
+    if (!fs::is_directory(fs::u8path(from), error) && !game) { say("ERROR %s: there is no such folder", from.c_str()); return 1; }
     fs::create_directories(fs::u8path(to), error);
     const std::map<std::string, Entry> before = read_list(to + "/" + LIST);
     std::map<std::string, Entry> now;   // sorted by name
-    int cooked = 0, reused = 0, removed = 0, failed = 0;
+    int sums[4] = {0}, &cooked = sums[0], &reused = sums[1], &removed = sums[2], &failed = sums[3];
 
     for (const Kind &kind : KINDS) {
         const std::string source_folder = from + "/" + kind.folder, folder = to + "/" + kind.folder;
@@ -304,6 +339,8 @@ static int cook_folders(const std::string &from, const std::string &to) {
         for (const fs::path &path : stale) removed += fs::remove(path, error);
     }
 
+    if (game) cook_game_letters(project, to, before, now, sums);
+
     std::string list;
     for (const auto &[name, entry] : now) {
         char numbers[40];
@@ -321,7 +358,8 @@ static int cook_folders(const std::string &from, const std::string &to) {
 
 extern "C" int cook_main(int argc, char **argv) {
     if (argc != 3) {
-        say("usage: cook <from> <to>\n       turns the files in <from>/images, models, sounds and fonts into what the engine reads, in <to>");
+        say("usage: cook <from> <to>\n       turns the files in <from>/images, models, sounds and fonts into what the engine reads, in <to>.\n"
+            "       beside a main.lua it also makes the Chinese and Japanese letters of that game");
         return 2;
     }
     try {

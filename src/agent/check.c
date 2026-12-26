@@ -52,7 +52,7 @@ static void check_project(const Walk *w) {
 // them writes the same files. The lock is kept until clips.txt is written, too. False: not everything is ready, and it is said why.
 static bool check_assets(Walk *w, void **lock) {
     Path from = path_join(w->o->folder, "/assets", ""), to = path_join(w->o->folder, "/.qge/cooked", "");
-    if (!plat_is_folder(from.text)) return true;
+    if (!plat_is_folder(from.text) && !letters_wanted(w->o->folder, NULL)) return true;
     const char *const words[] = {plat_exe_path(), "cook", from.text, to.text, NULL};
     int code = 1;
     char holder[128] = "";
@@ -64,7 +64,8 @@ static bool check_assets(Walk *w, void **lock) {
     for (char *at = w->scratch, *end; *at; at = end) {
         end = at + strcspn(at, "\r\n");
         while (*end == '\r' || *end == '\n') *end++ = 0;
-        if (strncmp(at, "ERROR ", 6) == 0) mistake("%s%s", strncmp(at + 6, "for 30 seconds ", 15) == 0 ? "" : "assets/", at + 6);
+        if (strncmp(at, "ERROR ", 6) == 0) mistake("%s%s", strncmp(at + 6, "for 30 seconds ", 15) == 0 || strncmp(at + 6, "letters: ", 9) == 0 ? "" : "assets/", at + 6);
+        else if (strncmp(at, "WARNING letters: ", 17) == 0) warning("%s", at + 17);
         else if (strncmp(at, "WARNING ", 8) == 0) warning("assets/%s", at + 8);
     }
     if (code != 0 && mistakes() == before) mistake("the assets cannot be used, and nobody says why");

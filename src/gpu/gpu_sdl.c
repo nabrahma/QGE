@@ -112,10 +112,13 @@ const char *sdl_device_name(void) { return s.device_name; }
 
 bool sdl_buffer(uint32_t id, size_t bytes, bool indices, const char *name) {
     SDL_PropertiesID properties = named(SDL_PROP_GPU_BUFFER_CREATE_NAME_STRING, name);
-    s.buffers[id] = SDL_CreateGPUBuffer(s.device, &(SDL_GPUBufferCreateInfo){
+    SDL_GPUBuffer *made = SDL_CreateGPUBuffer(s.device, &(SDL_GPUBufferCreateInfo){
         .usage = indices ? SDL_GPU_BUFFERUSAGE_INDEX : SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ, .size = (Uint32)bytes, .props = properties});
     SDL_DestroyProperties(properties);
-    return s.buffers[id] || failed(name);
+    if (!made) return failed(name);
+    SDL_ReleaseGPUBuffer(s.device, s.buffers[id]);          // as with a texture
+    s.buffers[id] = made;
+    return true;
 }
 
 static SDL_GPUTextureFormat sdl_format(GpuFormat f) {

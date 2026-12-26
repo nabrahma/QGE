@@ -23,7 +23,7 @@ The engine is written in C17. Games are written in Lua, and change while they ru
 - **Sound:** sounds that vary a little each time, and music in stereo that fades from one piece to the next.
 - **Room for a large game:** 512 rooms, 512 models, 1,024 images and 110 minutes of music, all loaded at the start.
 - **Mouse, keys and gamepad**, with rumble, and players can change the keys.
-- **Several languages:** `qge play --words de` collects every text of a game into one file to translate. Latin and Cyrillic letters.
+- **Several languages:** `qge play --words de` collects every text of a game into one file to translate. Latin, Cyrillic, Chinese and Japanese letters. A game carries only the Chinese and Japanese ones that it uses, about 4 MB for all of Japanese.
 - **Exact replays:** the same input always gives the same game. So a game can be saved, dragged back in time and tested by a program.
 - **Import:** drop a `.glb` from Blender, a `.png`, `.jpg`, `.wav` or `.ogg` into `assets/`, and it is in the game. No settings.
 - **Export:** a finished game is one file, with its own name and icon, a pause screen, settings and saved games.

@@ -114,6 +114,7 @@ static Vec2 atlas_position(const Inst *i, Vec2 p, Vec2 h) {
 
 static GlyphAtlas glyph_atlas(const DrawSources *src, uint32_t font) {
     if (font && font <= src->more_count) return src->more_glyphs[font - 1];
+    if (font && font == src->more_count + 1) return (GlyphAtlas){.bitmaps = src->letter_bitmaps, .bitmap_w = src->letter_w, .bitmap_h = src->letter_h};
     return (GlyphAtlas){src->glyph_bitmaps, src->glyph_msdf, src->bitmap_w, src->bitmap_h, src->msdf_w, src->msdf_h};
 }
 

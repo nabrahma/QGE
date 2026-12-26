@@ -380,17 +380,33 @@ bool app_language(App *a, const char *code) {
     }
     memcpy(a->language, code, strlen(code) + 1);
     session_set_words(a->session, code[0] ? a->words : NULL);
+    text_language(code);
     text_forget();
     return true;
 }
 
+// "pt-BR" may be there as such, or as pt. Chinese has two ways of writing: whoever asks for one gets that, else the other.
+const char *app_find_language(const App *a, const char *wish) {
+    const size_t whole = strlen(wish), front = strcspn(wish, "-");
+    for (int k = 0; k < 2; k++)
+        for (uint32_t i = 0; i < a->language_count; i++)
+            if (strncmp(a->languages[i].code, wish, k ? front : whole) == 0 && !a->languages[i].code[k ? front : whole]) return a->languages[i].code;
+    const LetterForm form = letter_form(wish);
+    const char *other = "";
+    for (uint32_t i = 0; form && form != LETTERS_JAPANESE && i < a->language_count; i++) {
+        const LetterForm there = letter_form(a->languages[i].code);
+        if (there == form) return a->languages[i].code;
+        if (there && there != LETTERS_JAPANESE) other = a->languages[i].code;
+    }
+    return other;
+}
+
 const char *app_own_language(const App *a) {
     char wish[16];
-    for (uint32_t n = 0; plat_language(n, wish); n++)       // "pt-BR" may be there as such, or as pt
-        for (int whole = 1; whole >= 0; whole--) {
-            if (!whole) wish[strcspn(wish, "-")] = 0;
-            for (uint32_t i = 0; i < a->language_count; i++) if (strcmp(a->languages[i].code, wish) == 0) return a->languages[i].code;
-        }
+    for (uint32_t n = 0; plat_language(n, wish); n++) {
+        const char *found = app_find_language(a, wish);
+        if (found[0]) return found;
+    }
     return "";
 }
 
@@ -432,6 +448,7 @@ static void reload_words(App *a) {                           // whoever translat
 
 bool app_open(App *a, const char *folder) {
     memset(a, 0, sizeof *a);
+    text_language("");
     a->save_request = a->load_request = a->list_request = a->scene_request = a->scene_list_request = a->clips_request = -1;
     size_t n = strlen(folder);
     bool slash = n && (folder[n - 1] == '/' || folder[n - 1] == '\\');
@@ -511,6 +528,8 @@ bool app_open_graphics(App *a, GpuBackend backend, void *window) {
     text_sources(&sources);
     const uint32_t more = a->finished ? OVER_INSTS : 0;
     if (!draw2d_init(2 * MAX_INSTS + more, 2 * MAX_XFORMS + more, 2 * MAX_CLIPS + more, &sources)) return fail(gpu_error());
+    const char *letters = letters_load(a->folder);
+    if (letters) plat_log(letters);
     if (a->finished && !draw_list_init(&a->over, p, OVER_INSTS, OVER_INSTS, OVER_INSTS)) return fail("not enough memory to draw");
     if (!draw_list_init(&a->desk, p, MAX_INSTS, MAX_XFORMS, MAX_CLIPS) || !draw_list_init(&a->lens, p, MAX_INSTS, MAX_XFORMS, MAX_CLIPS))
         return fail("not enough memory to draw");
@@ -528,6 +547,7 @@ void app_close(App *a) {
     plat_file_finish();
     pictures_close(a->pictures);
     gpu_shutdown();
+    letters_free();
     if (a->session) session_destroy(a->session);
     plat_shutdown();                                         // ends the file thread first: it writes into this block
     plat_free(a->block);

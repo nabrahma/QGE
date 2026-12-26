@@ -67,15 +67,22 @@ typedef struct DrawSources {                                // what the kinds sa
     const uint8_t *sprites;        uint32_t sprite_w, sprite_h, sprite_layers;   // RGBA8, not premultiplied
     const float   *curves;         uint32_t curve_floats;                        // text.h describes the layout
     const uint32_t *bands;         uint32_t band_words;
+    // The Chinese and Japanese letters of a game: another layer behind the fonts, and more of the curves and bands. They may change.
+    const uint8_t *letter_bitmaps; uint32_t letter_w, letter_h;                  // R8
+    const float   *letter_curves;  uint32_t letter_curve_floats;
+    const uint32_t *letter_bands;  uint32_t letter_band_words;
     // For the CPU raster, which is not allowed to know src/text: how much of a pixel the glyph at `uv` covers.
     float         (*outline)(const struct DrawSources *src, const uint16_t uv[4], float em_x, float em_y, float px_per_em);
 } DrawSources;
 
+enum { DRAW2D_FONTS = 8 };                                  // at most, with the letters
 enum { DRAW2D_LISTS = 6 };                                  // per frame: the desk and the lens, and more in the editor
 bool     draw2d_init(uint32_t max_insts, uint32_t max_xforms, uint32_t max_clips, const DrawSources *src);   // load time: pipeline, buffers, textures. The limits hold for all lists of a frame together
 // Between frames, and only when draw2d_init got no sprites: what K_SPRITE samples from now on, layers of side x side texels, RGBA8 and not
 // premultiplied. square: whole texels, for pixel art. False: no memory on the graphics card, and it stays as it was.
 bool     draw2d_sheet(const uint8_t *rgba, uint32_t side, uint32_t layers, bool square);
+// Between frames: other letters than before. False: no memory on the graphics card, and the caller tries again without any before it draws.
+bool     draw2d_letters(const DrawSources *src);
 void     draw2d_upload(const DrawList *const *lists, uint32_t count);    // after gpu_begin, before the pass; lists are finished
 void     draw2d_draw(uint32_t list, uint32_t w, uint32_t h);             // inside a pass; one draw call per list
 // Inside a pass: the part (u0, v0) to (u1, v1) of a texture in a rectangle of pixels of the target, which is w x h.
