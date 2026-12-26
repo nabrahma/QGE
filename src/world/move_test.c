@@ -648,7 +648,8 @@ TEST(world_fades_only_sooner) {
                 set3(a, "fade_ticks", (float)whole, 0, 0);         // nothing was counted yet, so the last word is the one that holds
                 for (int i = 0; i < gone; i++) step();
                 const int left = whole - gone;
-                const World before = w;
+                static World before;                                 // larger than the whole stack of a program on Windows
+                before = w;
                 float seen = world_place(&w, 0, 1).shown;
                 set3(a, "fade_ticks", (float)now, 0, 0);
                 if (now == 0) {

@@ -41,6 +41,7 @@ endif()
 add_compile_options(
   -ffp-contract=off                          # PRD R1: the same floats from every compiler
   -Wall -Wextra -Wshadow $<$<COMPILE_LANGUAGE:C>:-Wstrict-prototypes> -Wvla -Werror
+  -Wframe-larger-than=500000                 # a stack on Windows is 1 MB, here it is 8: what overflows there must not pass here
   "-fmacro-prefix-map=${CMAKE_SOURCE_DIR}/=")   # tests print src/base/x_test.c:12
 if(WIN32)
   add_compile_definitions(_CRT_SECURE_NO_WARNINGS)

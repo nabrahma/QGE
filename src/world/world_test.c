@@ -290,7 +290,8 @@ TEST(world_save_holds_everything) {
     // A changed byte is refused or gives another world; it is never accepted as this one, and a refusal changes nothing.
     SimSection right[2], now[2];
     world_sections(&w, right);
-    const World before = back;
+    static World before;
+    before = back;
     int refused = 0;
     for (size_t at = 0; at < bytes; at += bytes / 3000 + 1) {
         const uint8_t was = save[at];
