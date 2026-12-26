@@ -880,6 +880,16 @@ TEST(agent_checks_a_room) {
     write_file("hero.lua", hero);
     CHECK_EQ(qge("check @"), 0);
     CHECK(!strstr(printed, "a thing has no radus"));
+
+    // Two with one name are only worth a word when somebody looks for that name.
+    snprintf(scene, sizeof scene, "%s[thing]\nname = Zoe\n", ARENA);
+    write_file("scenes/arena.scene", scene), write_file("hero.lua", HERO);
+    qge("check @");
+    CHECK(!strstr(printed, "things are called"));
+    snprintf(hero, sizeof hero, "%s-- qge.find( 'Zoe' )\n", HERO);
+    write_file("hero.lua", hero);
+    qge("check @");
+    CHECK(says("2 things are called \"Zoe\", and qge.find(\"Zoe\") gives only the first of them\n") && says("WARNING scenes/arena.scene:"));
     end();
 }
 

@@ -395,14 +395,19 @@ enum { PAGE = 4096 };
 static SDL_AtomicInt blocks;
 int plat_blocks(void) { return SDL_GetAtomicInt(&blocks); }
 void *plat_allocate(size_t bytes) {
-    void *block = SDL_aligned_alloc(PAGE, bytes);
-    if (!block) { plat_fail("out of memory", SDL_GetError()); return NULL; }
+    // calloc, because the system has fresh pages that are zero already and only brings in those that somebody touches.
+    uint8_t *whole = bytes < SIZE_MAX - 2 * PAGE ? SDL_calloc(1, bytes + PAGE + sizeof(void *)) : NULL;
+    if (!whole) { plat_fail("out of memory", SDL_GetError()); return NULL; }
     SDL_AddAtomicInt(&blocks, 1);
-    return memset(block, 0, bytes);                           // also brings in every page now and not during the game
+    void **block = (void **)(((uintptr_t)whole + sizeof(void *) + PAGE - 1) & ~(uintptr_t)(PAGE - 1));
+    block[-1] = whole;
+    if (!plat.null) memset(block, 0, bytes);                  // with a window all pages come now and not during the game. Without one, tests and commands need few of them
+    return block;
 }
 void plat_free(void *block) {
-    if (block) SDL_AddAtomicInt(&blocks, -1);
-    SDL_aligned_free(block);
+    if (!block) return;
+    SDL_AddAtomicInt(&blocks, -1);
+    SDL_free(((void **)block)[-1]);
 }
 
 static void (*log_reader)(const char *text);

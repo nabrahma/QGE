@@ -136,9 +136,9 @@ On Windows, on this PC.
 
 - An added wall is called "box 5" in the tree. "wall" would be better.
 - In the smallest window (1280 x 720 at 150 %) tabs are cut down to "at...", the colours of the room read "0...", and the handles are large for the picture.
-- Two things with one name in a scene that was written by hand: neither the editor nor the game says a word. The game could, once in the log when a room begins.
+- Two things with one name in a scene that was written by hand: neither the editor nor the game says a word. The game could, once in the log when a room begins. *Since 2026-12-26 `qge check` says it when a script looks for that name.*
 - A thing that uses every part would open eight groups, the order says at most seven.
-- `docs/work/009-review.md` calls the lock of the cook `<output folder>.lock`, `agent.md` and `import.md` say `<to>/cook.lock`.
+- `docs/work/009-review.md` calls the lock of the cook `<output folder>.lock`, `agent.md` and `import.md` say `<to>/cook.lock`. *It is `<to>.lock`; the two pages are right now (2026-12-26).*
 
 ## The repair round (2026-12-26, on `duet`, on Linux)
 

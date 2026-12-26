@@ -24,7 +24,7 @@ Work done in the cloud while the director's PC rests, from 2f8a333 on. The direc
 | Order | Who | Where | State |
 |---|---|---|---|
 | [016 marks and fading](work/016-marks-and-fading.md) | engine-programmer | merged | [reviewed](work/016-review.md) and repaired 2026-12-24. The template became 295 lines |
-| [010 Ember Hall](work/010-ember-hall.md) | gameplay-programmer `ab53afec9a4f7649e` | merged 2026-12-25, whole | [reviewed and tested](work/010-review.md): nine faults, the same builder repairs them (goes on since 2026-12-25, 09:10, after the usage limit). The director's copy in `D:\For coding\QGE\play` is still the first room: replace it after that |
+| [010 Ember Hall](work/010-ember-hall.md) | gameplay-programmer `ab53afec9a4f7649e` | merged 2026-12-25, whole | [reviewed and tested](work/010-review.md): nine faults. Eight are repaired on `main` (3f00447 to 3b455a3), the ninth, the names of a gamepad's buttons, on `duet`. The director's copy in `D:\For coding\QGE\play` is still the first room: replace it after that |
 | [018 slow time](work/018-slow-time.md) | engine-programmer `af499e46c44544fcc` | worktree `agent-af499e46c44544fcc` | points 4 and 5 merged; point 1 (`qge.slow`) nearly green; then 2, 3, 10, 6 to 9 |
 | [007 Scene screen](work/007-scene-screen.md) | done: 491e612; repaired on `duet` | merged 2026-12-25, repair round on `duet` 2026-12-26 | C1 to C7, U1 to U7 and the designer's twelve points of [the review](work/007-review.md) are done, the report says which files |
 | [015 room template](work/015-room-template.md) | gameplay-programmer | merged | done: 313 lines of Lua, the bot wins in 2,294 ticks, who does nothing falls. Its wishes became [016](work/016-marks-and-fading.md), its two engine faults went to 009 and 007 |
@@ -39,7 +39,7 @@ Worktrees are in `.claude/worktrees/`, the technical director's own is `agent-a7
 2. The director asked on 2026-12-24 how long until it feels finished like Godot: told 3 to 5 days for all planned features at this pace, then one or two weeks of making games with it.
 3. [011 the look of Ember Hall](work/011-ember-hall-look.md) is done on `duet`. So are [012 export](work/012-export.md) and [008 Document screen](work/008-document-screen.md).
 4. The rare crash of the picture tests was a thread inside NVIDIA's driver (decision 13); each test has a process of its own now. If `CRASH` ever stands in `build/ready/*.log` again, its lines name the function.
-5. Small: the editor's tests open the editor about 50 times, 1 to 2 s each. Make opening cheaper before `fast` reaches its limit of 10 s again. `fast` measures 7.6 to 8.2 s on a quiet PC on mains power; while builders compile it takes longer, that is no fault.
+5. Small, on `duet`: opening the editor in a test takes a quarter of the time in the system that it took before, because memory that nobody touches is not brought in any more without a window. `fast` measured 7.6 to 8.2 s on a quiet PC before the new tests came: measure it again there.
 
 ## Done in v0.2
 

@@ -21,7 +21,7 @@ cooked 1, reused 12, removed 0, FAILED 1
 - Files in folders inside `images`, `models` and `sounds` are not used. Two files that would have the same name: the first by name is used, the other is an error.
   `Hero.png` and `hero.jpg` are the same name on every system, because Windows would write them into one file (Latin, Greek and Cyrillic letters).
 
-- Two at once for the same `<to>`: the second waits, up to 30 seconds, for the lock `<to>/cook.lock`. The system takes it back from a cook that was stopped, so the file may lie there.
+- Two at once for the same `<to>`: the second waits, up to 30 seconds, for the lock `<to>.lock` beside it. The system takes it back from a cook that was stopped, so the file may lie there.
 
 ## What goes in
 

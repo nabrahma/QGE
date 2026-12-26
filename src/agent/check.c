@@ -277,6 +277,34 @@ static void check_art(Walk *w, const Thing *t, const char *name, const char *tex
     }
 }
 
+// Two things with one name are fine, as long as no script looks for them by it.
+static bool looked_for(const Walk *w, const char *name) {
+    const size_t bytes = strlen(name);
+    for (uint32_t i = 0; i < w->app.script_count; i++) {
+        const char *at = w->app.scripts[i].text, *end = at + w->app.scripts[i].len;
+        while (end - at > 8) {
+            if (memcmp(at, "qge.find", 8) != 0) { at++; continue; }
+            at += 8;
+            while (at < end && (*at == ' ' || *at == '(')) at++;
+            if (at < end && (*at == '"' || *at == '\'') && (size_t)(end - at) > bytes + 1 && memcmp(at + 1, name, bytes) == 0 && at[bytes + 1] == *at) return true;
+        }
+    }
+    return false;
+}
+static void check_names(const Walk *w, const World *room, const char *name, const char *text, const char *end) {
+    for (uint32_t i = 0; i < room->count; i++) {
+        const char *one = room->things[i].name;
+        uint32_t same = 0;
+        bool first = one[0] != 0;
+        for (uint32_t k = 0; k < room->count && one[0]; k++) {
+            if (strcmp(room->things[k].name, one) != 0) continue;
+            same++;
+            first &= k >= i;
+        }
+        if (first && same > 1 && looked_for(w, one)) warning("scenes/%s:%u: %u things are called \"%s\", and qge.find(\"%s\") gives only the first of them", name, line_of(text, end, "name", one), same, one, one);
+    }
+}
+
 // Every scene file is read, also those that the game opens much later. `kinds`: "\nhero\nimp\n", or NULL when main.lua does not load.
 static uint32_t check_scenes(Walk *w, const char *kinds) {
     const size_t start = w->arena.pos;
@@ -296,6 +324,7 @@ static uint32_t check_scenes(Walk *w, const char *kinds) {
         Said before = {0};
         check_blocks(name, text, text + bytes, &before);
         check_camera(w, room, name, text, text + bytes);
+        check_names(w, room, name, text, text + bytes);
         for (uint32_t k = 0; k <= room->count; k++) check_own_fields(w, room, k ? room->things[k - 1].id : 0, name, text, text + bytes, &before);
         for (uint32_t k = 0; k < room->count; k++) check_art(w, &room->things[k], name, text, text + bytes, &before);
         for (uint32_t k = 0; k < room->count && kinds; k++) {
