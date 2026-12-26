@@ -52,6 +52,7 @@ Sources: contact is after Jimenez and others 2016 and the visibility bitmask of 
 ## Decisions
 
 - **A standing sprite is drawn parallel to the screen but has the depth of something upright.** So it looks as painted from every camera, sorts with models, and does not sink into a wall. The plane that gives its depth leans back a little and more with a steeper camera. An earlier rule that switched per corner broke with steep cameras. For its shadow it is turned to the sun.
+- **Room for a whole game**: 512 models, 1,024 images, 768 MB of them on the graphics card. Large pictures come packed in a quarter of the memory (decision 15). Models whose pictures are the same share one, so a kit of a hundred walls may have one sheet.
 - **A faded model** is drawn twice, first only its depth. So one sees what is behind it and not its own inside. Below half it throws no shadow.
 - **Every pixel looks at every lamp.** With 32 lamps that is fast enough on the built-in Radeon. If a number ever asks for more: one mask of lamps per tile of the screen.
 - **Nothing is left out for being off screen.** Same reason.

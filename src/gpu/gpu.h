@@ -72,7 +72,7 @@ bool        gpu_begin(uint32_t *w, uint32_t *h);           // size of color.id 0
 void        gpu_upload(GpuBuffer dst, size_t offset, const void *src, size_t bytes);  // whole multiples of 4
 void        gpu_upload_texture(GpuTexture dst, uint32_t layer, uint32_t x, uint32_t y, uint32_t w, uint32_t h, const void *pixels);
 void        gpu_shrink(GpuTexture t);                      // like an upload: the smaller levels of a pool texture from the full size
-void        gpu_upload_packed(GpuTexture t, const void *blocks);               // all levels of a GPU_BC7_SRGB texture, packed_bytes of them (assets/assets.h)
+void        gpu_upload_packed(GpuTexture t, const void *blocks);               // all levels of a GPU_BC7_SRGB texture, packed_bytes of them (base/base.h)
 void        gpu_pass_begin(const GpuPass *pass);
 void        gpu_draw(const GpuDraw *draw, const void *constants, size_t bytes);       // the same constants for both stages
 void        gpu_pass_end(void);

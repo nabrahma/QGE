@@ -81,7 +81,7 @@ typedef struct {
 // above; a wedge is high at the back and falls towards +z.
 enum { MODEL_BOX = 1, MODEL_SPHERE, MODEL_CYLINDER, MODEL_CONE, MODEL_CAPSULE, MODEL_PLANE, MODEL_WEDGE, MODEL_SHAPES = MODEL_WEDGE };
 enum { IMAGE_NEAREST = 1,           // draw3d_image: keep the texels square, for pixel art
-       IMAGE_PACKED = 2 };          // what comes is not RGBA8 but packed_bytes of BC7 (assets/assets.h)
+       IMAGE_PACKED = 2 };          // what comes is not RGBA8 but packed_bytes of BC7 (base/base.h)
 
 typedef struct {                    // how much memory the pools take; the arena holds the parts that are also needed on the CPU
     uint32_t vertices, indices;     // of all models together: 36 and 4 bytes each, on the GPU and in the arena

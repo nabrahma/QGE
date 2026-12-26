@@ -1,7 +1,7 @@
 // The mixer. It adds up whole numbers and divides once at the end, so every compiler makes the same sound.
 // The main thread only writes commands into a queue; the audio thread takes them out and owns everything that sounds.
 #include "platform/internal.h"
-#include "base/qoa.h"
+#include "base/base.h"
 #include <assert.h>
 #include <stdatomic.h>
 #include <string.h>

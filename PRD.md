@@ -314,7 +314,7 @@ These limits protect the player's save from the author's mistakes. They are not 
 1. The `cook` tool: images, fonts and sounds, written as relocatable blobs keyed by content hash. Lua files are copied as text and packed for release.
 2. Loading through handles, with a swap at the frame boundary when a file changes.
 3. A watcher that treats events as hints and re-hashes before acting.
-4. Placeholder art drawn by the cook tool itself, so no asset blocks progress. Store images as RGBA8. Block compression waits until size is a measured problem.
+4. Placeholder art drawn by the cook tool itself, so no asset blocks progress. Store images as RGBA8. Block compression waits until size is a measured problem. (It was one on 2026-12-26, see decision 15.)
 
 **Gate:** two clean cooks are byte-identical. Touching a file without changing it cooks nothing. Every blob loads at 16 random addresses. 60 seconds of fuzzing per loader is clean.
 

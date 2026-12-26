@@ -2,8 +2,8 @@
 #ifndef QGE_DRAW3D_INSIDE_H
 #define QGE_DRAW3D_INSIDE_H
 #include "draw3d/draw3d.h"
-#include "assets/assets.h"
 #include "assets/model_blob.h"
+#include "base/base.h"
 #include <math.h>
 
 static inline float dot3(const float a[3], const float b[3]) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }

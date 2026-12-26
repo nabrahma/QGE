@@ -1,6 +1,6 @@
 // The mixer without a sound card: what it hands to the speakers is looked at sample by sample.
 #include "platform/platform.h"
-#include "base/qoa.h"
+#include "base/base.h"
 #include "base/test.h"
 #include "platform/internal.h"
 #include <math.h>

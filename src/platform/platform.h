@@ -168,7 +168,7 @@ void        plat_file_finish(void);                        // blocks until all r
 // ---- sound: the simulation says what to play as data, the audio thread mixes ----
 enum { MAX_SOUNDS = 1024, AUDIO_HZ = 48000 };
 typedef struct {
-    const void *data;                                      // int16_t, two channels side by side; or packed: a file of base/qoa.h. It must stay alive
+    const void *data;                                      // int16_t, two channels side by side; or packed: a qoa_encode of base/base.h. It must stay alive
     uint32_t    frames, channels;                          // 1 or 2; one goes to both ears
     bool        packed;
 } AudioSamples;

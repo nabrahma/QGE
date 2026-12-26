@@ -1,6 +1,6 @@
 // Any bytes may arrive in model_valid. In a model that it accepts, whoever draws may follow every number without looking.
-#include "assets/assets.h"
 #include "assets/model_blob.h"
+#include "base/base.h"
 #include <stdlib.h>
 #include <string.h>
 

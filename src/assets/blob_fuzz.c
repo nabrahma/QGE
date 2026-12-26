@@ -1,6 +1,6 @@
 // Any bytes may arrive in blob_valid. A blob that it accepts must be readable at every place its sizes name.
 #include "assets/assets.h"
-#include "base/qoa.h"
+#include "base/base.h"
 #include <stdlib.h>
 #include <string.h>
 

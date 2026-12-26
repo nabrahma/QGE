@@ -1,11 +1,11 @@
 // .wav with 16-bit samples, or .ogg with Vorbis, to a SoundBlob: at 48 kHz, in two channels if the file has two that
-// differ, otherwise in one. What lasts longer than ten seconds, such as music, is packed: src/base/qoa.h.
+// differ, otherwise in one. What lasts longer than ten seconds, such as music, is packed: src/base/qoa.c.
 // All in whole numbers, so every system gives the same samples: straight lines between samples to go up
 // in rate, the exact average over each new sample's time to go down.
 #define _Static_assert static_assert
 extern "C" {
 #include "assets/assets.h"
-#include "base/qoa.h"
+#include "base/base.h"
 }
 #include "cook.h"
 #include <algorithm>

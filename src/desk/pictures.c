@@ -2,7 +2,6 @@
 // of the simulation: it sees files and the clock through platform.h, and no rule hears of it.
 #include "desk/room.h"
 #include <math.h>
-#include <stdlib.h>
 #include <string.h>
 
 enum { IMAGES = 1024, SIZES = 6, SMALLEST = 16, SIDE_MAX = 4096, LAYERS_MAX = 8, NAMES = 128 * 1024, PATH = 1024, SAID = 64, ASKED = 8 };
@@ -119,11 +118,21 @@ static void sizes_of(Image *i, const ImageBlob *blob) {
 }
 
 typedef struct { uint16_t image, size; uint32_t w, h; } Piece;
-static int before(const void *one, const void *other) {           // the high ones first, then by name, so that every start gives the same texture
-    const Piece *a = one, *b = other;
-    if (a->h != b->h) return a->h > b->h ? -1 : 1;
-    if (a->w != b->w) return a->w > b->w ? -1 : 1;
-    return a->image != b->image ? (int)a->image - (int)b->image : (int)a->size - (int)b->size;
+static bool before(const Piece *a, const Piece *b) {                // the high ones first, then by name, so that every start gives the same texture
+    if (a->h != b->h) return a->h > b->h;
+    if (a->w != b->w) return a->w > b->w;
+    return a->image != b->image ? a->image < b->image : a->size < b->size;
+}
+static void sort_pieces(Piece *all, uint32_t n) {                   // Shell's way: no memory, and quick enough for six thousand
+    uint32_t gap = 1;
+    while (gap < n / 3) gap = gap * 3 + 1;
+    for (; gap > 0; gap /= 3)
+        for (uint32_t i = gap; i < n; i++) {
+            const Piece one = all[i];
+            uint32_t to = i;
+            for (; to >= gap && before(&one, &all[to - gap]); to -= gap) all[to] = all[to - gap];
+            all[to] = one;
+        }
 }
 static uint32_t pieces_of(const Pictures *p, Piece *out) {
     uint32_t n = 0;
@@ -132,7 +141,7 @@ static uint32_t pieces_of(const Pictures *p, Piece *out) {
             const Image *it = &p->images[i];
             out[n++] = (Piece){(uint16_t)i, (uint16_t)k, (uint32_t)it->size[k].w * it->columns, (uint32_t)it->size[k].h * it->rows};
         }
-    if (n) qsort(out, n, sizeof *out, before);
+    sort_pieces(out, n);
     return n;
 }
 // Each on the first shelf that still has room beside the others; else on a new one, in the first layer that has room below. As the

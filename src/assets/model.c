@@ -1,6 +1,6 @@
 // Checks a cooked model, number by number. cook uses the same code on what it wrote.
-#include "assets/assets.h"
 #include "assets/model_blob.h"
+#include "base/base.h"
 #include <math.h>
 #include <string.h>
 

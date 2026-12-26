@@ -1,7 +1,7 @@
 // Apart from the loader, so that the cook tool can check what it wrote with the same code.
 #include "assets/assets.h"
 #include "assets/model_blob.h"
-#include "base/qoa.h"
+#include "base/base.h"
 #include <string.h>
 
 enum { IMAGE_SIDE_MAX = 16384, SOUND_HZ = 48000 };

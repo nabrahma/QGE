@@ -27,7 +27,7 @@ cooked 1, reused 12, removed 0, FAILED 1
 
 | File | Becomes | Good to know |
 |---|---|---|
-| `images/x.png`, `.jpg` | `images/x` | RGBA8, sRGB, not premultiplied, up to 16384 pixels |
+| `images/x.png`, `.jpg` | `images/x` | RGBA8, sRGB, not premultiplied, up to 16384 pixels. From 128 x 128 on it is also packed as BC7 for the 3D room, unless an eye would see the loss (`pack_picture.cpp`). Pictures of models are only packed |
 | `images/x@8x4.png` | `images/x`, 8 columns and 4 rows | `ImageBlob.columns` and `.rows`. First frame at the top left |
 | `sounds/x.wav`, `.ogg` | `sounds/x` | 48 kHz, 16 bits, two channels if the file has two that differ, otherwise one. Longer than ten seconds: packed, see `sound.md`. WAV must be 16-bit PCM, OGG must be Vorbis. Ten minutes at most |
 | `models/x.glb` | `models/x` | `src/assets/model_blob.h` |

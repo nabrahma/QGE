@@ -1,5 +1,5 @@
-// See qoa.h. Written from the specification; reader and writer share how a guess is made and corrected.
-#include "base/qoa.h"
+// See base.h. Written from the specification; reader and writer share how a guess is made and corrected.
+#include "base/base.h"
 #include <assert.h>
 #include <string.h>
 
