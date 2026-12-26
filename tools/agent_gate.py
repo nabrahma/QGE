@@ -80,7 +80,8 @@ def break_it(qge, name, docs):
     lines = whole.split("\n")
     at = next(i for i, line in enumerate(lines) if line.startswith("function game.on_tick(")) + 1
     count = len(list(main.parent.glob("*.lua")))
-    files = f"{count} .lua file{'s' if count > 1 else ''} and 1 test"
+    papers = len(list(main.parent.rglob("*.doc")))
+    files = f"{count} .lua file{'s' if count > 1 else ''}{f', {papers} document' + 's' * (papers > 1) if papers else ''} and 1 test"
 
     def with_line(line, wanted, before=()):
         main.write_text("\n".join([*before, *lines[:at], "  " + line, *lines[at:]]), encoding="utf-8", newline="\n")
@@ -639,7 +640,7 @@ FAULTS = [fault_1, fault_2, fault_3, fault_4, fault_5, fault_6, fault_7, fault_8
 def check(program, folder, sample_room, sample_border):
     qge = Shell(program, folder)
     named = set()
-    for name, files, docs in (("empty", ["main.lua"], "card"), ("desk", ["docs.lua", "main.lua", "shift_data.lua"], "directory, slip")):
+    for name, files, docs in (("empty", ["main.lua"], "card"), ("desk", ["docs.lua", "documents/slip.doc", "main.lua", "shift_data.lua"], "directory, slip")):
         text = qge(f"new {name} --template {name}")
         made = sorted(path.relative_to(folder / name).as_posix() for path in (folder / name).rglob("*") if path.is_file())
         expect(made == sorted([".qge/.gitignore", ".qge/program", "AGENTS.md", "CLAUDE.md", "project.qge", "tests/start.play", *files]), f"it made {made}")

@@ -5,7 +5,11 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define COOKED QGE_BUILD "/pictures_test/.qge/cooked"
+static const char *cooked(void) {                                   // several of these programs run at once, and each removes what the others wrote
+    static char folder[200];
+    snprintf(folder, sizeof folder, QGE_BUILD "/pictures_test_%lld/.qge/cooked/", test_option("shard", 0));
+    return folder;
+}
 static char said[4096];
 static void hear(const char *text) {
     const size_t n = strlen(said);
@@ -16,7 +20,7 @@ static uint32_t times_said(const char *words) {
     for (const char *at = said; (at = strstr(at, words)) != NULL; at++) n++;
     return n;
 }
-static void path_to(char path[300], const char *name) { snprintf(path, 300, COOKED "/images/%s.blob", name); }
+static void path_to(char path[300], const char *name) { snprintf(path, 300, "%simages/%s.blob", cooked(), name); }
 
 // As `qge cook` writes it. Every picture of a sheet has a colour of its own: red says the column, green the row, 40 for each.
 static void write_image(const char *name, uint32_t w, uint32_t h, uint32_t columns, uint32_t rows, uint8_t blue) {
@@ -42,13 +46,15 @@ static void remove_image(const char *name) {
 static const char *const ALL[] = {"cross", "damaged", "face", "large", "larger", "largest", "new", "tiny"};
 static void *block;
 static Pictures *open_empty(void) {
-    CHECK(plat_make_folder(COOKED "/images"));
+    char folder[300];
+    snprintf(folder, sizeof folder, "%simages", cooked());
+    CHECK(plat_make_folder(folder));
     for (size_t i = 0; i < sizeof ALL / sizeof *ALL; i++) remove_image(ALL[i]);
     said[0] = 0;
     CHECK(plat_init(PLAT_NULL, "test", 64, 64, true) && gpu_init(GPU_NULL, NULL, "") && draw2d_init(16, 16, 16, &(DrawSources){0}));
     block = plat_allocate(pictures_bytes());
     Arena a = arena_make(block, pictures_bytes());
-    return pictures_open(&a, COOKED "/", true, hear);
+    return pictures_open(&a, cooked(), true, hear);
 }
 static void close_all(Pictures *p) {
     plat_file_finish();
