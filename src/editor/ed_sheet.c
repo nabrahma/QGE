@@ -169,8 +169,8 @@ static void show_guide(PaperView *v, int axis, const Edge *edge, int32_t low, in
 }
 static void no_guides(PaperView *v) { v->guide[0].on = v->guide[1].on = false; }
 static int32_t snapped(const Editor *e, PaperView *v, const PaperTab *t, int axis, int32_t at, int32_t other) {             // one place, such as an edge that is dragged
-    int32_t by;
-    Edge edge;
+    int32_t by = 0;
+    Edge edge = {0};
     if (!steps_on(e)) return at;
     if (nearest(v, t, axis, &at, 1, &by, &edge)) return show_guide(v, axis, &edge, other, other), at + by;
     return on_grid(at);
@@ -417,7 +417,7 @@ static void move(Editor *e, PaperView *v, const PaperTab *t) {
         if (!*by[axis] && (ui_mods() & UI_SHIFT)) continue;
         const int32_t low = all[axis] + *by[axis], high = all[axis + 2] + *by[axis], mine[3] = {low, high, (low + high) / 2};
         int32_t more = 0;
-        Edge edge;
+        Edge edge = {0};
         if (nearest(v, t, axis, mine, 3, &more, &edge)) *by[axis] += more, show_guide(v, axis, &edge, all[!axis] + *by[!axis], all[!axis + 2] + *by[!axis]);
         else *by[axis] += on_grid(low) - low;
     }
