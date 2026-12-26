@@ -283,7 +283,7 @@ def check(program, cook, root, folder):
         names = sorted(path.relative_to(inside).as_posix() for path in inside.rglob("*") if path.is_file())
         listed = [line[22:] for line in (project / ".qge/export.txt").read_text(encoding="utf-8").splitlines()[1:]]
         expect(sorted(listed) == names, f"{name}: export.txt does not say what is inside")
-        strange = [one for one in names if re.search(r"tests/|AGENTS|CLAUDE|\.png|\.glb|\.wav|\.ogg|templates/|^api/|lucide|semibold|/\.(?!qge/cooked/)|test_", one)]
+        strange = [one for one in names if re.search(r"tests/|AGENTS|CLAUDE|\.png|\.glb|\.wav|\.ogg|templates/|^parts/|^api/|lucide|semibold|/\.(?!qge/cooked/)|test_", one)]
         expect(not strange and "game/main.lua" in names and "assets/fonts/noto-sans.blob" in names, f"{name}: this does not belong into a game: {strange}")
         expect(("game/.qge/cooked/letters.blob" in names) == (name == "empty") and "assets/letters/cjk.ttc" not in names, f"{name}: the letters of a game are in it, and only those")
         expect((inside / "licences.txt").read_bytes() == (root / "licences.txt").read_bytes(), f"{name}: the notices of others are missing")

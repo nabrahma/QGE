@@ -673,7 +673,7 @@ const ApiFunction ROOM_API[] = {
     {"flash", api_flash, 2, 2, IN_RULES | IN_ROOM},
     {"sparks", api_sparks, 1, 1, IN_RULES | IN_ROOM},
     {"to_screen", api_to_screen, 1, 3, IN_DRAW | IN_ROOM},
-    {"key", api_key, 1, 1, IN_DRAW | IN_ROOM},
+    {"key", api_key, 1, 1, IN_DRAW},
     {"sin", api_sin, 1, 1, IN_ALL},
     {"cos", api_cos, 1, 1, IN_ALL},
     {"turn_to", api_turn_to, 2, 2, IN_ALL},
@@ -721,6 +721,15 @@ static int input_released(lua_State *L) {
     return 1;
 }
 
+static int input_steer(lua_State *L) {
+    if (!is_input(L, 1)) return luaL_error(L, "input.steer: write it with a colon, as in local x, y = input:steer()");
+    const ScriptInput *in = &self(L)->input;
+    lua_pushnumber(L, in->steer_x);
+    lua_pushnumber(L, in->steer_y);
+    lua_pushboolean(L, in->gamepad);
+    return 3;
+}
+
 // input.pressed is true or false since v0.1, and input:pressed("dash") asks for an action. So a yes or no can be called, but
 // only like this.
 static int yes_no_call(lua_State *L) {
@@ -741,6 +750,8 @@ void input_setup(lua_State *L) {
     lua_setfield(L, -2, "down");
     lua_pushcfunction(L, input_released);
     lua_setfield(L, -2, "released");
+    lua_pushcfunction(L, input_steer);
+    lua_setfield(L, -2, "steer");
     lua_setfield(L, -2, "__index");
     lua_rawsetp(L, LUA_REGISTRYINDEX, &INPUT_KEY);
 

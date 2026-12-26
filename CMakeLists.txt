@@ -117,10 +117,11 @@ add_executable(ship_shots tests/ship_shots.c)   # the pause screen of a finished
 target_link_libraries(ship_shots PRIVATE qge_engine)
 
 # What the editor finds next to the program: the help, and what new projects start from. The template "desk" is the game itself.
-file(GLOB_RECURSE editor_files CONFIGURE_DEPENDS api/*.lua templates/* game/*.lua game/*.doc licences.txt)
+file(GLOB_RECURSE editor_files CONFIGURE_DEPENDS api/*.lua parts/*.lua templates/* game/*.lua game/*.doc licences.txt)
 add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/editor_files.stamp DEPENDS ${editor_files} VERBATIM
-  COMMAND ${CMAKE_COMMAND} -E rm -rf ${CMAKE_BINARY_DIR}/api ${CMAKE_BINARY_DIR}/templates
+  COMMAND ${CMAKE_COMMAND} -E rm -rf ${CMAKE_BINARY_DIR}/api ${CMAKE_BINARY_DIR}/parts ${CMAKE_BINARY_DIR}/templates
   COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/api ${CMAKE_BINARY_DIR}/api
+  COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/parts ${CMAKE_BINARY_DIR}/parts
   COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/templates ${CMAKE_BINARY_DIR}/templates
   COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/game ${CMAKE_BINARY_DIR}/templates/desk
   COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_SOURCE_DIR}/licences.txt ${CMAKE_BINARY_DIR}/licences.txt
@@ -232,7 +233,7 @@ if(WIN32)
   target_sources(bare_qge PRIVATE tools/cook/qge.manifest)
   target_sources(cook PRIVATE tools/cook/qge.manifest)
 endif()
-file(GLOB_RECURSE packed_src CONFIGURE_DEPENDS templates/* game/* api/* licences.txt assets/letters/cjk.ttc)
+file(GLOB_RECURSE packed_src CONFIGURE_DEPENDS templates/* parts/* game/* api/* licences.txt assets/letters/cjk.ttc)
 set(packed "assets=${CMAKE_BINARY_DIR}/assets*.blob")   # cook takes away the blobs that have no source any more
 foreach(file ${packed_src} ${shaders})   # <name in the pack>=<file>, and only what has a source today: old shaders stay in the build folder
   file(RELATIVE_PATH name ${CMAKE_SOURCE_DIR} ${file})

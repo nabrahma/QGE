@@ -19,6 +19,13 @@ static uint8_t held_actions(const InputFrame *in) {
     return held;
 }
 
+// What a desk game knows of keys and sticks, too: what is held now. When it began the game remembers itself, for a desk saves nothing of it.
+void steer_input(const InputFrame *in, ScriptInput *out) {
+    out->down = held_actions(in);
+    out->steer_x = (float)in->move_x / 127, out->steer_y = (float)in->move_y / 127;
+    out->gamepad = (in->keys & KEY_PAD) != 0;
+}
+
 // A stick, right and down, as a way on the ground of the room: up is always away from the camera.
 static void on_ground(float turn, int8_t x, int8_t y, float *out_x, float *out_z) {
     float s, c;

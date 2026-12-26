@@ -1,5 +1,6 @@
 // An input script: what a player does, one line for each thing, with the tick in front. Any bytes are safe input.
 #include "agent/inner.h"
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -364,6 +365,7 @@ InputFrame hand_frame(Hand *h, const World *w, uint32_t tick) {
     }
     InputFrame f = {.tick = tick - 1, .cursor_x = (int16_t)h->x, .cursor_y = (int16_t)h->y, .buttons = input_buttons(buttons, h->wheel), .keys = keys};
     if (w) room_hand(w, h, &f);
+    else f.move_x = (int8_t)lroundf(h->way[0] * 127), f.move_y = (int8_t)lroundf(h->way[1] * 127);          // a desk has no camera that turns: 0 1 is down
     h->buttons_before = buttons;
     h->keys_before = keys;
     h->tapped_before = h->tapped_buttons || h->tapped_keys;

@@ -1,0 +1,21 @@
+# parts (`parts/*.lua`, `add_command` in `src/agent/project.c`)
+
+Ready-made pieces of a game in Lua. `qge add <name>` copies one into a project, with those that it requires. How each is used stands at the beginning of its file, and only there.
+
+| File | What it is | Where the ideas come from |
+|---|---|---|
+| `menu.lua` | lines to choose from with mouse, keys and gamepad: buttons, numbers, choices, yes or no, a grid, a list that rolls | Xbox Accessibility Guideline 112: one order for the eye and the keys, everything reachable without a mouse, the end of a line of buttons leads to its beginning and that of a grid does not |
+| `talk.lua` | words that write themselves, faces, answers, and which talk fits now | the most specific rule that holds wins, after Elan Ruskin's talk about Left 4 Dead; what was said least often comes first, as in Hades |
+| `film.lua` | steps for the camera and for people, one after the other or together, and a way to skip them | |
+
+## Rules
+
+- **Everything that lasts is in `state`**: where a menu stands, which line of a talk, which step of a film. So a save in the middle of a film goes on in the middle of it.
+- **They know when a key was pressed by themselves.** On a desk there is no `input:pressed(name)`, so each remembers what was down in the last tick. What is down when a menu opens does not count, or the click that opened it would choose its first line.
+- **The mouse chooses only when it moves.** It lies somewhere while somebody plays with a gamepad.
+- **Skipping does everything**: people stand where they would, every `run` is done, and only an answer stops it.
+- **Words are drawn with `written`, never cut.** A cut text has no translation, and its lines would jump.
+
+## Tests
+
+`tests/parts` is a small game that uses all of them, `./check slice` adds the parts to it and plays it. `agent_adds_parts` is about the command, and a menu on a desk.

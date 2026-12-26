@@ -237,6 +237,11 @@ static void draw_script(const Session *s, const Target *t, uint32_t depth, uint3
         } else {
             float x;
             const TextRun *run = drawn_text(c, words_of(s->words, s->command_text + c->text), &x);
+            TextRun part;
+            if (run && c->written < 1) {                                // laid out as the whole text, so nothing moves while the rest of it comes
+                part = *run, part.glyph_count = (uint32_t)(c->written * (float)run->glyph_count);
+                run = &part;
+            }
             text_draw(t->list, run, x, (float)c->y, c->color, xform, t->clip, t->mode);
         }
     }

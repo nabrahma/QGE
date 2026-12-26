@@ -539,6 +539,13 @@ def slice():
             print(played.result())
         for line in hall:
             print(f"  samples/ember-hall: {line}")
+    parts = BUILD / "parts_test"                          # what `qge add` gives to a game, in a small game that uses all of it
+    shutil.rmtree(parts, ignore_errors=True)
+    shutil.copytree(ROOT / "tests/parts", parts)
+    for part in ("film", "talk"):                         # talk brings menu along
+        run([PROGRAM, "add", part, parts], f"qge add {part}", TEST_TIMEOUT_S)
+    run([PROGRAM, "check", parts], "tests/parts has a mistake", TEST_TIMEOUT_S)
+    print("  tests/parts: " + run([PROGRAM, "play", parts], "tests/parts: a test did not pass", TEST_TIMEOUT_S).strip().splitlines()[-1])
     ferry = ROOT / "samples/night-ferry"
     run([sys.executable, ferry / "make/paint.py", "--check"], "samples/night-ferry: its pictures are not those of make/paint.py", TEST_TIMEOUT_S)
     run([PROGRAM, "check", ferry], "samples/night-ferry has a mistake", TEST_TIMEOUT_S)
@@ -649,14 +656,14 @@ def needed_libraries(program):
 def carried(program, folder, root=ROOT):
     """Unpacks the program into the folder. Its templates and its help must be those of the project, byte for byte, and no others."""
     run([root / "build" / ("cook" + EXE), "unpack", program, folder], "the program has no files inside")
-    wanted = {f"{to}/{path.relative_to(root / name).as_posix()}": path for name, to in (("templates", "templates"), ("game", "templates/desk"), ("api", "api"))
+    wanted = {f"{to}/{path.relative_to(root / name).as_posix()}": path for name, to in (("templates", "templates"), ("game", "templates/desk"), ("api", "api"), ("parts", "parts"))
               for path in (root / name).rglob("*") if path.is_file() and not path.name.startswith("test_") and not any(part.startswith(".") or part == "export" for part in path.relative_to(root / name).parts)}
     wanted["licences.txt"] = root / "licences.txt"
-    inside = {path.relative_to(folder).as_posix(): path for name in ("templates", "api") for path in (folder / name).rglob("*") if path.is_file()}
+    inside = {path.relative_to(folder).as_posix(): path for name in ("templates", "api", "parts") for path in (folder / name).rglob("*") if path.is_file()}
     inside |= {path.name: path for path in folder.glob("*.txt")}
     wrong = [f"{name} is missing" for name in wanted.keys() - inside.keys()] + [f"{name} has no source" for name in inside.keys() - wanted.keys()]
     wrong += [f"{name} is not the one of the project" for name in wanted.keys() & inside.keys() if wanted[name].read_bytes() != inside[name].read_bytes()]
-    if wrong or not all(any(name.startswith(start) for name in inside) for start in ("api/qge.lua", "templates/empty/", "templates/desk/", "templates/room/")):
+    if wrong or not all(any(name.startswith(start) for name in inside) for start in ("api/qge.lua", "parts/menu.lua", "templates/empty/", "templates/desk/", "templates/room/")):
         raise Fail(f"in {Path(program).name}: {', '.join(sorted(wrong)) or 'a template or the help is missing'}")
     return sorted(inside)
 
@@ -971,7 +978,7 @@ def try_copy(command, planted=None, text="", then=None):
                 if path.parent.name != "base":
                     path.unlink()
             (copy / planted).write_text(text, encoding="utf-8")
-        for name in ("shaders", "third_party", "assets", "game", "api", "templates"):
+        for name in ("shaders", "third_party", "assets", "game", "api", "parts", "templates"):
             if (ROOT / name).is_dir():
                 shutil.copytree(ROOT / name, copy / name)
         for known in ("build/test-times.json", "build/sanitize/test-times.json"):      # or all long tests may land in the same process

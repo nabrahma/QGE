@@ -232,6 +232,7 @@ bool agent_note_program(const char *project) {
 typedef enum { HAS_FOLDER = 1, HAS_NAME = 2, NEW_FOLDER = 4 } Needs;
 static const struct { const char *name; int (*run)(const Options *); unsigned needs; } COMMANDS[] = {
     {"new", new_command, NEW_FOLDER},
+    {"add", add_command, HAS_NAME},
     {"check", check_command, HAS_FOLDER},
     {"play", play_command, HAS_FOLDER},
     {"shot", shot_command, HAS_FOLDER},
@@ -245,7 +246,7 @@ enum { COMMAND_COUNT = sizeof COMMANDS / sizeof *COMMANDS };
 static const struct { const char *name, *commands; } OPTIONS[] = {
     {"--template", "new"}, {"--input", "play shot state"}, {"--bot", "play shot state"}, {"--seed", "play shot state"}, {"--ticks", "play"}, {"--times", "play shot"}, {"--set", "play shot state"},
     {"--at", "shot state"}, {"--diff", "state"}, {"--path", "state"}, {"--changes", "state"}, {"--seeds", "play"}, {"--show", "play"}, {"--sheet", "shot"}, {"--crop", "shot"}, {"--size", "shot"},
-    {"--cpu", "shot"}, {"--out", "play shot"}, {"--to", "export"}, {"--words", "play"}, {"--language", "shot"}, {"--all", "new check play shot state api help export"},
+    {"--cpu", "shot"}, {"--out", "play shot"}, {"--to", "export"}, {"--words", "play"}, {"--language", "shot"}, {"--all", "new add check play shot state api help export"},
 };
 enum { OPTION_COUNT = sizeof OPTIONS / sizeof *OPTIONS };
 
@@ -382,7 +383,7 @@ int agent_main(int argc, char **argv) {
     if (code) return code;
     print_start(o.all);
 
-    if (o.given_count > 1) return wrong_use("qge %s does not know what to do with %s", o.command, o.given[1]);
+    if (o.given_count > 1 && strcmp(o.command, "add") != 0) return wrong_use("qge %s does not know what to do with %s", o.command, o.given[1]);
     if (!(COMMANDS[k].needs & HAS_NAME)) {
         const char *given = o.given_count ? with_slashes(o.given[0]) : "";
         if (!*given && COMMANDS[k].needs & NEW_FOLDER) return wrong_use("qge new needs a name for the folder, such as `qge new my-game`");

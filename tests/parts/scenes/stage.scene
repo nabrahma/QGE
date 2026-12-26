@@ -1,0 +1,30 @@
+qge scene 1
+
+[scene]
+camera_at = 0 0.5 0
+camera_distance = 16
+camera_follow = Keeper
+contact = 1
+
+[thing]
+name = Keeper
+kind = person
+shape = circle
+model = box
+scale = 0.6 1.7 0.6
+tint = #5f8cf0
+
+[thing]
+name = Mara
+kind = person
+at = -4 0 -2
+shape = circle
+model = box
+scale = 0.6 1.6 0.6
+tint = #c08050
+
+[thing]
+model = box
+at = 0 -0.1 0
+scale = 14 0.2 10
+tint = #59657a

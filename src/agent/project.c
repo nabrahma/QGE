@@ -1,4 +1,4 @@
-// `qge new`: a project from one of the templates that the program carries.
+// `qge new`: a project from one of the templates that the program carries. `qge add`: one of its ready-made parts for a project that is there.
 #include "agent/inner.h"
 #include <stdio.h>
 #include <string.h>
@@ -79,4 +79,62 @@ int new_command(const Options *o) {
     for (uint32_t i = 0; i < T.count; i++) say("  %s%s", T.files[i], strcmp(T.files[i], "AGENTS.md") == 0 ? "    read this first" : "");
     say("  project.qge");
     return end_ok("%u files. It runs already: qge play %s", T.count + 1, o->folder);
+}
+
+// ---- parts: a menu, talks, films. Each is one file that belongs to the game from then on ----
+enum { PARTS = 16, PART_BYTES = 64 * 1024 };
+static struct { char name[PARTS][64]; uint32_t count; char text[PART_BYTES]; } P;
+
+static Path part_path(const char *name) { return path_join("pack:/parts/", name, ".lua"); }
+
+// The part, and what it needs itself: talk.lua answers with menu.lua.
+static bool want_part(const char *name) {
+    for (uint32_t i = 0; i < P.count; i++) if (strcmp(P.name[i], name) == 0) return true;
+    if (P.count == PARTS || strlen(name) >= sizeof P.name[0]) return false;
+    memcpy(P.name[P.count++], name, strlen(name) + 1);
+    const int64_t bytes = plat_read_file(part_path(name).text, P.text, sizeof P.text);
+    if (bytes < 0) return false;
+    char more[SCRIPT_NAME_MAX + 1];
+    char found[PARTS][64];
+    uint32_t count = 0;
+    const ScriptFile file = {name, P.text, (size_t)bytes};
+    for (size_t at = 0; count < PARTS && script_next_require(&file, &at, more);) {
+        more[strlen(more) - 4] = 0;                        // without .lua
+        if (strlen(more) < sizeof found[0] && strcmp(more, name) != 0 && plat_file_size(part_path(more).text) >= 0) memcpy(found[count++], more, strlen(more) + 1);
+    }
+    for (uint32_t i = 0; i < count; i++) if (!want_part(found[i])) return false;
+    return true;
+}
+
+int add_command(const Options *o) {
+    char list[256] = "", names[1024];
+    size_t used = 0;
+    if (plat_list_files("pack:/parts", ".lua", names, sizeof names) < 0) return wrong_use("this program has no parts");
+    for (char *at = names, *end; (end = strchr(at, '\n')) != NULL; at = end + 1) {
+        const int n = snprintf(list + used, sizeof list - used, "%s%.*s", used ? ", " : "", (int)(end - at) - 4, at);
+        if (n > 0 && (size_t)n < sizeof list - used) used += (size_t)n;
+    }
+    if (o->given_count == 0) return wrong_use("qge add needs the name of a part. There are %s", list);
+    if (o->given_count > 2) return wrong_use("qge add takes a part and a folder, such as `qge add %s my-game`", o->given[0]);
+    const char *folder = o->given_count == 2 ? o->given[1] : ".";
+    if (strpbrk(o->given[0], "/\\.") || plat_file_size(part_path(o->given[0]).text) < 0) return wrong_use("there is no part %s. There are %s", o->given[0], list);
+    if (plat_file_size(path_join(folder, "/", "main.lua").text) < 0) return wrong_use("%s: this folder has no main.lua, so it is not a game", folder);
+    P.count = 0;
+    if (!want_part(o->given[0])) return wrong_use("%s: %s", o->given[0], plat_error());
+    if (plat_file_size(path_join(path_join(folder, "/", P.name[0]).text, ".lua", "").text) >= 0) {
+        mistake("%s.lua: it is there already, and nothing was changed", P.name[0]);
+        return end_fail("no part was added");
+    }
+    uint32_t added = 0;
+    for (uint32_t i = 0; i < P.count; i++) {
+        const Path to = path_join(path_join(folder, "/", P.name[i]).text, ".lua", "");
+        if (plat_file_size(to.text) >= 0) { say("  %s.lua    was there already, and stays as it is", P.name[i]); continue; }
+        if (!plat_copy_file(part_path(P.name[i]).text, to.text)) {
+            mistake("%s: %s", to.text, plat_error());
+            return end_fail("the part is not complete");
+        }
+        say("  %s.lua%s", P.name[i], i == 0 ? "    how to use it stands at its beginning" : "    the part above needs it");
+        added++;
+    }
+    return end_ok("%u file%s. They are the game's own now: change what you like", added, added == 1 ? "" : "s");
 }

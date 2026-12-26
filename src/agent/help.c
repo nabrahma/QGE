@@ -244,7 +244,7 @@ static bool say_joined(uint32_t *entry) {
         {"qge.text_size", "qge.view", "how large a text is, and how far the picture goes"},
         {"qge.to_screen", "qge.key", "where something of the room is in the picture, and what is printed on the key for an action"},
         {"qge.sin", "qge.sqrt", "the same on every computer"},
-        {"input:pressed", "input:released", "has it begun in this tick, does it last, has it ended"},
+        {"input:pressed", "input:steer", "has it begun in this tick, does it last, has it ended; which way for a menu"},
         {"me:clip_done", "me:aim_joint", "is an animation over, does it pass this moment now; end a layer, mix in a second one in step, turn a head further"},
     };
     for (size_t k = 0; k < sizeof JOINED / sizeof *JOINED; k++) {
@@ -438,6 +438,7 @@ static const struct { const char *command, *text; } PAGES[] = {
          "  qge shot [folder]    a picture of one tick, or up to 12 ticks in one picture\n"
          "  qge state [folder]   what the game remembers at one tick, or what changed since another\n"
          "  qge api [name]       the Lua functions and tables, with examples\n"
+         "  qge add <part>       a ready-made menu, dialogue or film for the game: menu, talk, film\n"
          "  qge export [folder]  the finished game as one file, for people who have no QGE\n"
          "  qge help <command>   everything about one command. `qge help scene`: how a room is written, `qge help document`: a paper,\n                       `qge help languages`: translations\n"
          "Without a folder it is the one you are in. 60 ticks are a second. The screen is 1920 x 1080, 0 0 is its upper left corner.\n"
@@ -456,6 +457,12 @@ static const struct { const char *command, *text; } PAGES[] = {
             "The folder may exist when it is empty. Nothing is ever written over.\n"
             "The templates: empty (one card and a stamp), desk (a whole short game: a telephone exchange with calls, a directory and a report),\n"
             "room (a fight in two rooms: walk, dash and strike, seen from above)."},
+    {"add", "qge add <part> [folder]\n"
+            "Copies a ready-made part into the game. From then on it is a file of the game like any other: change it as you like.\n"
+            "  menu    lines to choose from with the mouse, the keys and a gamepad: buttons, numbers, choices, yes or no\n"
+            "  talk    what people say, with faces and answers, and which talk fits what happened. It brings menu.lua along\n"
+            "  film    short scenes in a room: the camera moves, people walk and talk, and the player may skip it\n"
+            "How each is used stands at the beginning of its file. A file that is there already is never written over."},
     {"check", "qge check [folder]\n"
               "Reads every file and says each mistake as \"ERROR file:line: what. The repair\", as far as it is known. It looks at\n"
               "  the Lua files: do they load, is every qge function, sound and document there, does all that counts live in `state`\n"
@@ -489,9 +496,10 @@ static const struct { const char *command, *text; } PAGES[] = {
              "  95 expect drawn \"GAME OVER\"  on a paper or written by on_draw. Also `expect not drawn \"...\"`\n"
              "  300 end                      play on until here\n"
              "  # a remark\n"
-             "Only in a game with a room (`qge api Game`):\n"
              "  30 press dash                attack, special, dash, use, first, second or menu. Also `30 down dash`, `34 up dash`\n"
-             "  10 move 1 0                  walks this way, x and z on the ground, each from -1 to 1, until another move. `move 0 0` stops\n"
+             "  10 move 1 0                  walks this way, x and z on the ground, each from -1 to 1, until another move. `move 0 0` stops.\n"
+             "                               In a menu 0 1 is down\n"
+             "Only in a game with a room (`qge api Game`):\n"
              "  10 aim 3 -2                  points at this place on the ground, until another aim or mouse\n"
              "  95 expect room.Zoe.hp > 0    a thing by its name, or room.imp[17]: its kind and id. `expect count room.imp == 0`\n"
              "What the values are called: `qge state`. Where to click: `qge shot`, times two if the picture is 960 wide.\n"

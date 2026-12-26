@@ -544,6 +544,17 @@ TEST(desk_session_breaks_long_lines) {
     a = text_layout(STORY, 32, 0);
     snprintf(want + at, sizeof want - (size_t)at, "%d %d", (int)ceilf(a->width), (int)ceilf(a->height));
     if (!drawn(s, want)) printf("  wanted %s\n", want), CHECK(!"the size of a text");
+    // Words that come one after the other stand where they will stand when all are there.
+    static Inst whole[128];
+    snprintf(draw, sizeof draw, "qge.draw_text('%s', 960, 100, 32, nil, 'middle', 300, 100)", STORY);
+    CHECK(draws(s, draw));
+    const uint32_t letters = letters_of(&desk_list, whole, 128);
+    for (int part = 0; part <= 4; part++) {
+        snprintf(draw, sizeof draw, "qge.draw_text('%s', 960, 100, 32, nil, 'middle', 300, %d)", STORY, part * 25);
+        CHECK(draws(s, draw));
+        const uint32_t some = letters_of(&desk_list, now, 128);
+        CHECK(some + 6 > letters * (uint32_t)part / 4 && some < letters * (uint32_t)part / 4 + 6 && memcmp(now, whole, some * sizeof *now) == 0);
+    }
     // However many others were measured in the same picture, and whatever is drawn after them.
     snprintf(draw, sizeof draw, "for i = 1, 9000 do qge.text_size('number ' .. i, 24) end local w, h = qge.text_size('%s', 32) qge.draw_text(w .. ' by ' .. h, 5, 5, 24)", STORY);
     CHECK(draws(s, draw));

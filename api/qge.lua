@@ -104,7 +104,8 @@ function qge.log(text) end
 ---@param color? integer nil = white
 ---@param align? "left"|"middle"|"right" what of the text is at x: the left end if nothing is said
 ---@param width? integer a line that is longer breaks between two words. nil = only where the text has \n
-function qge.draw_text(text, x, y, size, color, align, width) end
+---@param written? integer percent: how much of it is there already, for words that appear one after the other. No line moves while they do
+function qge.draw_text(text, x, y, size, color, align, width, written) end
 
 ---How wide and how high qge.draw_text draws this text: for a box behind it, or for what comes below it. Only inside on_draw.
 ---@param text string
@@ -288,7 +289,7 @@ local input = {}
 ---@return boolean
 function input:pressed(name) end
 
----True as long as the action is held.
+---True as long as the action is held. In a desk game, too.
 ---@param name string see input:pressed
 ---@return boolean
 function input:down(name) end
@@ -297,6 +298,12 @@ function input:down(name) end
 ---@param name string see input:pressed
 ---@return boolean
 function input:released(name) end
+
+---Where the stick or the keys push, as on the screen and never turned with a camera: for menus. In a desk game, too.
+---@return number x -1 to 1, right
+---@return number y -1 to 1, down
+---@return boolean gamepad the player holds one now
+function input:steer() end
 
 ---@class Stamp
 ---@field art string which stamp: a name from game.stamps

@@ -31,6 +31,7 @@ When you add or remove some, change this list: whoever comes next reads it.
 - Every thing can have a sign that lies on the ground: `mark = "disc"`, or a ring, an arc, a line, a soft spot. `mark_radius` is in metres, as in `qge.hit`, so one sees exactly what a blow reaches. `fade_ticks = 8` lets a thing fade away with all that hangs on it. `if me.hp <= 0 then me.fade_ticks = 20 end` may run in every tick: while it fades, a number can only end it sooner. 0 makes it whole again.
 - Look at it from the first day on: `qge shot` shows the room with its light and shadows, `qge state --path room` says where everybody is, in metres. What stands between the camera and the hero hides the hero: make walls at the near side low.
 - A thing looks like one of the built-in shapes, `model = "capsule"`, or like a file of yours: `assets/models/tree.glb` is `model = "tree"`, `assets/images/ghost.png` is `sprite = "ghost"`. `qge check` makes them ready. A bright pink box in a picture is one that is missing.
+- Menus with keys, mouse and gamepad, what people say and what one answers, short films: `qge add menu`, `talk` or `film` puts a file for it into the game, which you may change. Do not write one from nothing.
 
 ## Traps
 - Everything that the game must remember is in `state`, or in a thing of the room such as `me.hp`: numbers, texts and tables of them. A `local` that changes at the top of a file is forgotten when the game is loaded, and `qge check` says so.

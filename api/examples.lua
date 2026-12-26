@@ -331,6 +331,12 @@ function examples.input_down(me, state, input)
   me.guard = input:down("special")
 end
 
+function examples.input_steer(me, state, input)
+  local x, y, gamepad = input:steer()
+  if y > 0.5 and not state.pushed then state.line = state.line + 1 end      -- one line further down, once for each push
+  state.pushed = math.abs(y) > 0.5
+end
+
 function examples.input_released(me, state, input)
   if input:released("special") then me.guard = false end
 end

@@ -749,9 +749,9 @@ TEST(agent_plays_in_a_room) {
     CHECK(says("in tick 1 it said \"aim 5\": z is missing: write `aim 1 0`, first x and then z on the ground of the room\n"));
 
     write_file("main.lua", GAME);                          // a desk has no ground
-    write_file("tests/walk.play", "5 press dash\n");
+    write_file("tests/walk.play", "5 aim 1 1\n");
     CHECK_EQ(qge("play @ --input walk.play"), 1);
-    CHECK(says("ERROR @/tests/walk.play:1: press dash: this game has no room to walk in. On a desk there is mouse, click, drag, button, wheel and key\n"));
+    CHECK(says("ERROR @/tests/walk.play:1: aim 1 1: this game has no room, so nothing in it is aimed at. On a desk there is mouse\n"));
     end();
 }
 
@@ -960,7 +960,7 @@ TEST(agent_finds_names_that_do_not_exist) {
     CHECK(scan_says("qge.get_time()", "ERROR main.lua:1: qge.get_time does not exist. `qge api` lists what does\n"));
     CHECK(scan_says("local a = \"x\\\ny\" .. 'it\\'s' .. \"a\\z\n  b\" qge.x()", "ERROR main.lua:3: qge.x does not exist. `qge api` lists what does\n"));
     CHECK(scan_says("local x = math.random(5) + math.floor(1)", "ERROR main.lua:1: math.random is not there. Use qge.random(n), which is saved and replayed with the game\n"));
-    CHECK(scan_says("if input.clicked and input.x > 5 and my.input.any then end", "WARNING main.lua:1: input has no field clicked. It has x, y, pressed, move_x, move_z, aim_x, aim_z, gamepad, down, released\n"));
+    CHECK(scan_says("if input.clicked and input.x > 5 and my.input.any then end", "WARNING main.lua:1: input has no field clicked. It has x, y, pressed, move_x, move_z, aim_x, aim_z, gamepad, down, released, steer\n"));
     CHECK(scan_says("qge.add_paper(\"card\", 1, 2) qge.add_paper(\"card\" .. n, 1, 2) qge.add_paper(kind, 1, 2) qge.add_paper(\"crad\", 1, 2)", "ERROR main.lua:1: game.docs has no \"crad\". Did you mean \"card\"? There is card\n"));
     CHECK(scan_says("if drop.doc == 'a' and drop.region then end if click.region and click.over then end", "WARNING main.lua:1: drop has no field region. It has paper, doc, x, y, over, area\n"
                     "WARNING main.lua:1: click has no field over. It has paper, doc, page, region, value, x, y\n"));
@@ -1090,7 +1090,7 @@ TEST(agent_api_examples_are_true) {
         "local examples = require \"examples\"\n"
         "local hero = { model = \"capsule\", radius = 0.35, solid = true, team = 1, speed = 4 }\n"
         "local calls = { \"Thing\", \"Room\", \"spawn\", \"things\", \"nearest\", \"hit\", \"ray\", \"find\", \"room\", \"follow\", \"shake\", \"freeze\", \"slow\", \"flash\", \"sparks\", \"turn_to\",\n"
-        "  \"direction\", \"sqrt\", \"input_pressed\", \"input_down\", \"input_released\", \"me_move\", \"me_way_to\", \"me_look_at\", \"me_distance\", \"me_sees\", \"me_play\",\n"
+        "  \"direction\", \"sqrt\", \"input_pressed\", \"input_down\", \"input_released\", \"input_steer\", \"me_move\", \"me_way_to\", \"me_look_at\", \"me_distance\", \"me_sees\", \"me_play\",\n"
         "  \"me_clip_done\", \"me_clip_at\", \"me_clip_stop\", \"me_clip_mix\", \"me_aim_joint\", \"me_hang_on\", \"sin\", \"cos\" }\n"
         "function hero.on_spawn(me) me.hp = 100 end\n"
         "function hero.on_tick(me, state, input)\n  state.wait = state.wait + 1\n"
@@ -1112,7 +1112,7 @@ TEST(agent_api_examples_are_true) {
         CHECK_EQ(qge(words), 0);                           // and all are about something that exists, and are shown
         CHECK(says("Example:\n"));
     }
-    CHECK_EQ(count, 72);
+    CHECK_EQ(count, 73);
     write_image("window", 1), write_image("face", 2), write_image("zoe", 1);                // what they show
     write_file("examples.lua", examples);
     write_file("main.lua", MAIN);
@@ -1346,5 +1346,35 @@ TEST(agent_makes_a_new_game) {
     CHECK(says("ERROR ") && says("FAIL no game was made. Choose another name\n"));
     CHECK(plat_file_size(path_join(home, "/full/main.lua", "").text) < 0);
     CHECK(plat_make_folder(path_join(home, "/nothing yet", "").text));
+    end();
+}
+
+// A menu on a desk, where there is no room: `qge add` brings it, and the keys, the stick and the mouse all choose in it.
+TEST(agent_adds_parts) {
+    if (!begin("parts")) return;
+    CHECK_EQ(qge("add"), 2);
+    CHECK(says("There are film, menu, talk\n"));
+    CHECK_EQ(qge("add menu @"), 2);
+    CHECK(says("this folder has no main.lua, so it is not a game"));
+    CHECK_EQ(qge("new @/game"), 0);
+    CHECK_EQ(qge("add ../menu @/game"), 2);
+    CHECK_EQ(qge("add nothing @/game"), 2);
+    CHECK(says("there is no part nothing. There are film, menu, talk"));
+    CHECK_EQ(qge("add talk @/game"), 0);
+    CHECK(says("  talk.lua    how to use it stands at its beginning\n  menu.lua    the part above needs it\nOK 2 files."));
+    write_file("game/menu.lua", "return 1\n");
+    CHECK_EQ(qge("add menu @/game"), 1);
+    CHECK(says("it is there already, and nothing was changed"));
+    remove(path_join(home, "/game/talk.lua", "").text);
+    CHECK_EQ(qge("add talk @/game"), 0);
+    CHECK(says("  menu.lua    was there already, and stays as it is\nOK 1 file."));
+    remove(path_join(home, "/game/talk.lua", "").text), remove(path_join(home, "/game/menu.lua", "").text), remove(path_join(home, "/game/tests/start.play", "").text);
+    CHECK_EQ(qge("add menu @/game"), 0);
+    write_file("game/main.lua", "local menu = require \"menu\"\nlocal M = menu { x = 960, y = 400, { id = \"a\", text = \"One\" }, { id = \"b\", text = \"Two\" } }\nlocal game = { docs = {} }\n"
+        "function game.new_state() return { menu = M.new(), last = \"\" } end\nfunction game.on_start(state) end\n"
+        "function game.on_tick(state, input) state.last = M.tick(state.menu, input, state) or state.last end\nfunction game.on_draw(state) M.draw(state.menu, state) end\nreturn game\n");
+    write_file("game/tests/keys.play", "5 move 0 1\n6 move 0 0\n9 press dash\n9 expect state.last == \"b\"\n12 press menu\n12 expect state.last == \"back\"\n20 click 960 430\n21 expect state.last == \"a\"\n21 expect drawn \"Two\"\n");
+    CHECK_EQ(qge("play @/game"), 0);
+    CHECK(says("4 expectations"));
     end();
 }

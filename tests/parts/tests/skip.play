@@ -1,0 +1,19 @@
+# Whoever skips a film gets all it does at once, up to the answer that nobody else can give, and then the rest.
+5 press dash
+20 down special
+40 expect drawn "Skip"
+40 expect state.film.on == true
+70 expect state.talk.line == 2
+70 expect room.Mara.x == 2
+70 expect state.film.dark == 0
+75 up special
+100 move 0 1
+101 move 0 0
+105 press dash
+106 expect state.hurry == true
+106 expect state.film.on == true
+110 down special
+160 up special
+160 expect state.film.on == false
+160 expect state.met == true
+160 expect room.Mara.z == -1

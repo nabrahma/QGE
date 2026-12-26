@@ -1,0 +1,21 @@
+# The menu with the mouse: moving over a line chooses it, a click takes it, and a click on a bar sets it.
+5 mouse 960 365
+6 expect state.title.at == 1
+7 mouse 960 440
+8 expect state.title.at == 1                 # it is off
+10 mouse 700 510
+10 expect state.title.at == 3
+12 move 0 -1
+13 move 0 0
+13 expect state.title.at == 1                 # the mouse lies still, and the keys choose
+15 click 1000 510
+16 expect state.title.values.loud < 4
+16 expect state.title.values.loud >= 0
+20 click 700 590
+21 expect state.title.values.foes == 2
+30 click 960 660
+31 expect state.title.values.lines == true
+40 click 960 800
+41 expect state.at == "title"
+50 click 960 365
+51 expect state.at == "play"

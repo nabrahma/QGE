@@ -1,0 +1,59 @@
+# The film from its beginning to its end: black, the camera, the way, the talk with an answer, and back to the player.
+5 press dash
+6 expect state.film.dark > 0.9
+6 expect not drawn "You there"
+40 expect state.film.dark == 0
+90 expect room.Mara.x > -4
+200 expect room.Mara.x == 2
+200 expect room.Mara.z == -1
+200 expect state.talk.id == "first"
+200 expect drawn "You there"
+200 expect state.met == false
+201 press dash
+202 expect state.talk.line == 1                # all of the words at once
+205 press dash
+206 expect state.talk.line == 2
+230 expect drawn "It is."
+230 expect not drawn "Never shown."
+232 press dash
+233 expect state.lamp == true
+233 expect state.talk.line == 3
+280 press dash
+281 expect state.talk.id == ""
+281 expect state.film.on == true
+350 expect state.film.on == false
+350 expect state.met == true
+350 expect state.hurry == false
+# Afterwards: what fits best, and among equals what was said least often.
+360 press use
+361 expect state.talk.id == "calm"
+400 press dash
+401 expect state.talk.id == ""
+410 press use
+411 expect state.talk.id == "calm_too"
+450 press dash
+460 press use
+461 expect state.talk.id == "calm"
+500 press dash
+510 press first
+520 expect state.at == "bag"
+520 expect drawn "Thing 6"
+520 expect not drawn "Thing 7"
+521 move 0 1
+522 move 0 0
+522 expect state.bag.at == 4
+525 move 0 1
+526 move 0 0
+526 expect state.bag.at == 7
+526 expect drawn "Thing 7"
+526 expect not drawn "Thing 1"
+528 move 1 0
+529 move 0 0
+529 expect state.bag.at == 8
+532 move 1 0
+533 move 0 0
+533 expect state.bag.at == 8
+540 press dash
+540 expect state.last == "thing8"
+545 press special
+545 expect state.at == "play"

@@ -209,8 +209,8 @@ static char *read_input(Walk *w, const Path *file, size_t *bytes) {
 }
 
 static bool fits_game(const Walk *w, const InputLine *l, char *why) {
-    if (!l->room || !w->loaded || session_has_room(w->app.session)) return true;
-    snprintf(why, WHY_BYTES, "this game has no room to walk in. On a desk there is mouse, click, drag, button, wheel and key");
+    if (l->act != ACT_AIM || !w->loaded || session_has_room(w->app.session)) return true;
+    snprintf(why, WHY_BYTES, "this game has no room, so nothing in it is aimed at. On a desk there is mouse");
     return false;
 }
 

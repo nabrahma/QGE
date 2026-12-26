@@ -45,6 +45,7 @@ typedef struct {
     uint32_t    color;                                            // 0xRRGGBBAA
     int32_t     align;
     int32_t     width;                                            // lines that are longer break. 0: only where the text says so
+    float       written;                                          // 0 to 1: how much of it is there already, for words that appear one after the other
 } ScriptText;
 
 // One qge.draw_image with everything that was said about it.
@@ -125,6 +126,7 @@ typedef struct {
     bool     gamepad;                                             // the last press came from one
     bool     aims;                                                // there is a room, so aim_x and aim_z mean something
     float    aim_x, aim_z;
+    float    steer_x, steer_y;                                    // the stick or the keys as they are, right and down: for menus. Also on a desk
 } ScriptInput;
 typedef struct {                                                  // for on_stamp and on_click
     const char *art, *doc, *region;                               // art NULL = a click; doc NULL = on the empty desk, only for a click; region NULL = none

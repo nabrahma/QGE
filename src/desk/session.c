@@ -140,6 +140,7 @@ static void host_draw_text(void *ctx, const ScriptText *t) {
     c->size = t->size;
     c->align = t->align;
     c->wrap = t->width;
+    c->written = t->written;
 }
 // Where the layout of a text goes: with a width its lines are inside of that, without one its x = 0 is the middle or the end of every line.
 const TextRun *drawn_text(const DrawCommand *c, const char *text, float *x) {
@@ -381,6 +382,7 @@ static bool step(void *state, const InputFrame *in) {
     if (ok) {
         desk_slides(&s->desk);
         ScriptInput input = {.x = in->cursor_x >> 4, .y = in->cursor_y >> 4, .pressed = (in->buttons & ~s->good.buttons_before & BUTTON_LEFT) != 0};
+        steer_input(in, &input);
         if (s->has_room) room_input(&s->good_world, in, &s->actions, &input);
         ok = script_tick(s->script, &input);
         if (ok && s->has_room) {

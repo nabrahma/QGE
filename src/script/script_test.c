@@ -951,7 +951,7 @@ TEST(script_api_limits) {
         {"qge.draw_text('Hi', 1, 2, 24, 0x01020304, 'right')", "draw_text Hi 1 2 24 01020304 right"}, {"qge.draw_text('Hi', 1, 2, 24, 0xFF, nil)", "draw_text Hi 1 2 24 000000ff"},
         {"qge.draw_text('Hi', 1, 2, 24, 0xFF, 'center')", NULL}, {"qge.draw_text('Hi', 1, 2, 24, 0xFF, 1)", NULL}, {"qge.draw_text('Hi', 1, 2, 24, 'middle')", NULL}, {"qge.draw_text('Hi', 1, 2, 24, 0xFF, 'left', 1)", "draw_text Hi 1 2 24 000000ff in 1"},
         {"qge.draw_text('Hi', 1, 2, 24, nil, nil, 300)", "draw_text Hi 1 2 24 ffffffff in 300"}, {"qge.draw_text('Hi', 1, 2, 24, 0xFF, 'right', nil)", "draw_text Hi 1 2 24 000000ff right"},
-        {"qge.draw_text('Hi', 1, 2, 24, 0xFF, 'left', -1)", NULL}, {"qge.draw_text('Hi', 1, 2, 24, 0xFF, 'left', 'wide')", NULL}, {"qge.draw_text('Hi', 1, 2, 24, 0xFF, 'left', 5, 6)", NULL},
+        {"qge.draw_text('Hi', 1, 2, 24, 0xFF, 'left', -1)", NULL}, {"qge.draw_text('Hi', 1, 2, 24, 0xFF, 'left', 'wide')", NULL}, {"qge.draw_text('Hi', 1, 2, 24, 0xFF, 'left', 5, 6, 7)", NULL}, {"qge.draw_text('Hi', 1, 2, 24, 0xFF, 'left', 5, 101)", NULL}, {"qge.draw_text('Hi', 1, 2, 24, 0xFF, 'left', 5, 50)", "draw_text Hi 1 2 24 000000ff in 5"},
         {"local l, t, r, b = qge.view() qge.draw_rect(l, t, r - l, b - t, 0xFF)", "draw_rect -240 0 2400 1080 000000ff"}, {"qge.view(1)", NULL},
         {"qge.text_size('Hi')", NULL}, {"qge.text_size('Hi', 23)", NULL}, {"qge.text_size('Hi', 24, -1)", NULL}, {"local w, h = qge.text_size('Hi', 24) qge.draw_rect(0, 0, w, h, 0xFF)", "draw_rect 0 0 120 24 000000ff"},
         {"qge.draw_text('Hi', 1, 2, 23)", NULL}, {"qge.draw_rect(0, 0, -1, 5, 0)", NULL}, {"qge.draw_rect(0, 0, 1, 5, 0x100000000)", NULL}, {"qge.draw_rect(0, 0, 1, 5, -1)", NULL},

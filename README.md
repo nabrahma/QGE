@@ -88,6 +88,7 @@ Everything in a project is a text file or an asset, and every step is also a com
 | Command | Does |
 |---|---|
 | `qge new <folder>` | Makes a small game that already runs, with an `AGENTS.md` that says how to go on. `--template room` or `desk` for the others |
+| `qge add <part>` | Puts a ready-made `menu`, `talk` or `film` into the game: menus, dialogue and short scenes, to change as one likes |
 | `qge check` | Finds the mistakes in all files |
 | `qge play` | Plays the tests of the game, with written input or with a bot |
 | `qge shot` | Draws a picture of any moment |

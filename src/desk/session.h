@@ -15,6 +15,7 @@ typedef struct {                        // one qge.draw_text, qge.draw_rect or q
     int32_t  x, y, w, h, size, text;    // text: an offset, of the text or the name of the image
     uint32_t color;
     int32_t  align;                     // ALIGN_..., of a text: what of it is at x
+    float    written;                   // of a text: 0 to 1, how much of it is there already
     int32_t  wrap;                      // of a text: lines that are longer break. 0 = never
     int32_t  frame, columns, rows;      // of an image, as in ScriptImage
     uint16_t angle;
@@ -29,6 +30,7 @@ typedef struct {                        // the actions of a room, ACTION_... bit
     uint8_t zero;
 } Actions;
 Camera3D drawn_camera(const Session *s, float alpha, uint32_t width, uint32_t height);      // view.c: room_camera, with as much of a shake as the player wants
+void steer_input(const InputFrame *in, ScriptInput *out);                                  // for every game
 void room_input(const World *w, const InputFrame *in, Actions *a, ScriptInput *out);        // actions.c; for on_tick of main.lua
 void room_input_for_kinds(Actions *a, bool frozen, ScriptInput *in);                        // then the same for the kinds
 bool actions_ok(const Actions *a);      // read from a file

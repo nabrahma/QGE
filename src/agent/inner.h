@@ -254,6 +254,7 @@ FieldAnswer api_field(const char *table, const char *name, size_t bytes, char *f
 
 int help_command(const Options *o);                        // help.c
 int api_command(const Options *o);
-int new_command(const Options *o);                         // project.c
+int new_command(const Options *o);
+int add_command(const Options *o);                         // project.c
 const char *help_of(const char *command);                  // one line about it; NULL when there is no such command
 #endif

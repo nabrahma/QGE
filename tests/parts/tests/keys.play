@@ -1,0 +1,38 @@
+# The menu with the keys: down passes over what is off, left and right change, a held key repeats, and the end leads to the beginning.
+1 expect drawn "The parts"
+1 expect drawn "Loudness"
+5 move 0 1
+6 move 0 0
+6 expect state.title.at == 3
+10 move 1 0
+11 move 0 0
+11 expect state.title.values.loud == 8
+11 expect state.last == "loud"
+20 move 1 0
+90 move 0 0
+90 expect state.title.values.loud == 10
+95 move 0 1
+96 move 0 0
+100 press dash
+100 expect state.title.values.foes == 2
+101 expect drawn "some"
+110 move -1 0
+111 move 0 0
+111 expect state.title.values.foes == 1
+115 move -1 0
+116 move 0 0
+116 expect state.title.values.foes == 1
+116 expect state.log == "loud loud loud foes foes "
+120 move 0 1
+121 move 0 0
+125 press use
+125 expect state.title.values.lines == true
+130 move 0 1
+131 move 0 0
+131 expect state.title.at == 1
+140 press special
+140 expect state.last == "back"
+140 expect state.at == "title"
+150 press dash
+150 expect state.at == "play"
+150 expect state.film.on == true
