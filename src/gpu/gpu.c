@@ -206,19 +206,31 @@ GpuTexture gpu_texture_pool(uint32_t count, GpuFormat format, const char *name) 
     return (GpuTexture){first};
 }
 
+static bool resize(uint32_t id, const TextureInfo *info) {
+    const TextureInfo *old = &g.textures[id];
+    if (info->w == old->w && info->h == old->h && info->format == old->format && info->layers == old->layers && info->levels == old->levels) return true;
+    if (!make_texture(id, info)) return false;
+    record("resize %s to %ux%u%s", info->name, info->w, info->h, info->format == GPU_BC7_SRGB ? ", BC7" : "");
+    if (info->layers > 1) record(", %u layers", info->layers);
+    record("\n");
+    return true;
+}
+
 bool gpu_resize(GpuTexture t, uint32_t w, uint32_t h) { return gpu_resize_as(t, w, h, g.textures[t.id].format); }
 
 bool gpu_resize_as(GpuTexture t, uint32_t w, uint32_t h, GpuFormat format) {
     assert(g.open && !g.in_frame && known_texture(t.id) && w > 0 && h > 0);
     TextureInfo info = g.textures[t.id];
     assert((format == info.format || (info.levels && (format == GPU_BC7_SRGB || format == GPU_RGBA8_SRGB))) && "only pool textures change what they hold");
-    if (info.w == w && info.h == h && info.format == format) return true;
-    info.w = w;
-    info.h = h;
-    info.format = format;
-    if (!make_texture(t.id, &info)) return false;
-    record("resize %s to %ux%u%s\n", info.name, w, h, format == GPU_BC7_SRGB ? ", BC7" : "");
-    return true;
+    info.w = w, info.h = h, info.format = format;
+    return resize(t.id, &info);
+}
+
+bool gpu_resize_sheet(GpuTexture t, uint32_t w, uint32_t h, uint32_t layers) {
+    assert(g.open && !g.in_frame && t.id > MAX_TEXTURES && known_texture(t.id) && w > 0 && h > 0 && layers > 0);
+    TextureInfo info = g.textures[t.id];
+    info.w = w, info.h = h, info.layers = layers, info.levels = false;
+    return resize(t.id, &info);
 }
 
 GpuPipeline gpu_pipeline(const char *name) {
@@ -258,6 +270,11 @@ void gpu_frame_size(uint32_t w, uint32_t h) {
     assert(g.open && !g.in_frame && g.backend != GPU_SDL3 && w > 0 && h > 0);
     g.wanted_w = w;
     g.wanted_h = h;
+}
+
+void gpu_await(void) {
+    assert(g.open && !g.in_frame);
+    if (g.backend == GPU_SDL3) sdl_await();
 }
 
 bool gpu_begin(uint32_t *w, uint32_t *h) {

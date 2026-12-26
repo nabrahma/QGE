@@ -6,6 +6,8 @@
 
 - A pipeline is a line in the table at the top of `gpu.c`: its shader, how many buffers and textures it binds, the format of its target, blending, depth, triangles or a strip, back faces. `gpu_draw` asserts that all of it fits the current pass.
 - Pipelines, buffers and textures are made before `gpu_seal` (PRD R6). Pictures that a project loads later go into a `gpu_texture_pool`: the ids exist from the start, `gpu_resize` gives them a size, `gpu_shrink` makes the smaller levels.
+- `gpu_resize_as` lets a texture of a pool hold BC7 instead: the cook tool packed it with all its levels, and `gpu_upload_packed` brings them. `gpu_resize_sheet` gives one several layers and no smaller levels.
+- **`gpu_await` stands before `plat_poll` in every loop with a window.** It waits until the card has room for another frame. When only `gpu_begin` waited, the mouse and the keys were read first and then grew old during the wait, by up to a frame.
 - `gpu_resize` returns false when there is no memory, and the old texture stays. `gpu_memory_limit` lets a test run into that.
 - Uploads go before the first pass of a frame, or between frames. Between frames each one is submitted by itself, so that is for loading.
 - "The window" (id 0) is a texture of our own that is copied to the screen.

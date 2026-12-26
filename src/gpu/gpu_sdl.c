@@ -319,6 +319,8 @@ static bool frame_texture(uint32_t w, uint32_t h) {
     return true;
 }
 
+void sdl_await(void) { if (s.window) SDL_WaitForGPUSwapchain(s.device, s.window); }
+
 bool sdl_begin(uint32_t *w, uint32_t *h) {
     s.commands = SDL_AcquireGPUCommandBuffer(s.device);
     if (!s.commands) return failed("begin");

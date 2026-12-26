@@ -399,6 +399,7 @@ static bool draw(Ship *s) {
 }
 
 static ShipInput listen(void) {
+    gpu_await();
     ShipInput in = {.in = plat_poll(), .now_ns = plat_now_ns(), .pressed = plat_pressed(), .focus = plat_has_focus()};
     in.event_count = plat_events(&in.events);
     plat_mouse(&in.mouse_x, &in.mouse_y);

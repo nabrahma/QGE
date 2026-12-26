@@ -529,7 +529,9 @@ static double psnr(const uint8_t *a, const uint8_t *b, size_t n) {
 TEST(draw2d_gpu_matches_the_raster) {
     if (!test_option("gpu", 0)) { printf("  skipped, needs --gpu=1\n"); return; }
     make_sources();
-    bool ready = gpu_init(GPU_OFFSCREEN, NULL, QGE_BUILD "/shaders") && draw2d_init(400, 16, 16, &sources);
+    DrawSources without = sources;                  // the pictures come later, as those of a game do
+    without.sprites = NULL, without.sprite_w = without.sprite_h = without.sprite_layers = 0;
+    bool ready = gpu_init(GPU_OFFSCREEN, NULL, QGE_BUILD "/shaders") && draw2d_init(400, 16, 16, &without) && draw2d_sheet(sources.sprites, 32, 2, false);
     if (!ready) {
         printf("  skipped: %s\n", gpu_error());
         gpu_shutdown();

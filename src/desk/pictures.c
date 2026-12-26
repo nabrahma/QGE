@@ -1,10 +1,11 @@
-// The images of a project for papers and qge.draw_image: all of them in one texture, each in several sizes. Like art.c this is no part
+// The images of a project for papers and qge.draw_image: all of them in one texture of up to eight layers, each in several sizes. Like art.c this is no part
 // of the simulation: it sees files and the clock through platform.h, and no rule hears of it.
 #include "desk/room.h"
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
-enum { IMAGES = 512, SIZES = 6, SMALLEST = 16, SIDE_MAX = 4096, NAMES = 32 * 1024, PATH = 1024, SAID = 64, ASKED = 8 };
+enum { IMAGES = 1024, SIZES = 6, SMALLEST = 16, SIDE_MAX = 4096, LAYERS_MAX = 8, NAMES = 128 * 1024, PATH = 1024, SAID = 64, ASKED = 8 };
 static const uint64_t LOOK_EVERY_NS = 500000000;
 static const char ENDING[] = ".blob";
 
@@ -14,7 +15,7 @@ typedef struct {
     uint64_t mtime_ns;                                              // just before it was read, so whatever is written later is seen
     uint32_t w, h, columns, rows;                                   // of one picture in full size
     uint32_t first, count;                                          // of its sizes, so many are in the texture. count 0 = none
-    struct { uint16_t x, y, w, h; } size[SIZES];                    // where each begins, and how large one picture is there. Each is half the one before
+    struct { uint16_t x, y, w, h, layer; } size[SIZES];                    // where each begins, and how large one picture is there. Each is half the one before
 } Image;
 
 struct Pictures {
@@ -25,8 +26,8 @@ struct Pictures {
     char     names[NAMES], new_names[NAMES];
     uint32_t count;
     Image    images[IMAGES];                                        // by name
-    uint8_t *texels;                                                // side x side, only with keep
-    uint32_t side;
+    uint8_t *texels;                                                // side x side x layers, only with keep
+    uint32_t side, layers, layers_max;                              // more than one layer only when the side is SIDE_MAX
     uint32_t said[SAID], said_count;
     // looking for changes, a few files at a time
     int32_t  list_request, asked[ASKED];                            // -1 = none
@@ -55,7 +56,7 @@ Pictures *pictures_open(Arena *a, const char *cooked_folder, bool keep, void (*l
     const size_t n = strlen(cooked_folder);
     if (!p || !join(folder, cooked_folder, n && cooked_folder[n - 1] != '/' ? "/" : "", "") || !join(p->folder, folder, "images", "")) return NULL;
     if (!art_project(folder, p->project, sizeof p->project)) p->project[0] = 0;
-    p->log = log, p->keep = keep, p->list_request = -1;
+    p->log = log, p->keep = keep, p->list_request = -1, p->layers_max = LAYERS_MAX;
     for (int i = 0; i < ASKED; i++) p->asked[i] = -1;
     return p;
 }
@@ -85,7 +86,7 @@ static void take_names(Pictures *p) {
         const size_t bytes = (size_t)(end - at) - (sizeof ENDING - 1);
         if (bytes == 0 || bytes >= ASSET_NAME) continue;
         if (p->count == IMAGES) {
-            say(p, "qge: papers and the screen know only the first 512 images", "", "");
+            say(p, "qge: papers and the screen know only the first 1024 images", "", "");
             break;
         }
         Image *i = &p->images[p->count++];
@@ -118,50 +119,62 @@ static void sizes_of(Image *i, const ImageBlob *blob) {
 }
 
 typedef struct { uint16_t image, size; uint32_t w, h; } Piece;
-static bool before(const Piece *a, const Piece *b) {                // the high ones first, then by name, so that every start gives the same texture
-    if (a->h != b->h) return a->h > b->h;
-    if (a->w != b->w) return a->w > b->w;
-    return a->image != b->image ? a->image < b->image : a->size < b->size;
+static int before(const void *one, const void *other) {           // the high ones first, then by name, so that every start gives the same texture
+    const Piece *a = one, *b = other;
+    if (a->h != b->h) return a->h > b->h ? -1 : 1;
+    if (a->w != b->w) return a->w > b->w ? -1 : 1;
+    return a->image != b->image ? (int)a->image - (int)b->image : (int)a->size - (int)b->size;
 }
 static uint32_t pieces_of(const Pictures *p, Piece *out) {
     uint32_t n = 0;
     for (uint32_t i = 0; i < p->count; i++)
         for (uint32_t k = p->images[i].first; k < p->images[i].count; k++) {
             const Image *it = &p->images[i];
-            const Piece one = {(uint16_t)i, (uint16_t)k, (uint32_t)it->size[k].w * it->columns, (uint32_t)it->size[k].h * it->rows};
-            uint32_t to = n++;
-            for (; to > 0 && before(&one, &out[to - 1]); to--) out[to] = out[to - 1];
-            out[to] = one;
+            out[n++] = (Piece){(uint16_t)i, (uint16_t)k, (uint32_t)it->size[k].w * it->columns, (uint32_t)it->size[k].h * it->rows};
         }
+    if (n) qsort(out, n, sizeof *out, before);
     return n;
 }
-static bool lay_out(Pictures *p, const Piece *pieces, uint32_t count, uint32_t side) {                    // on shelves from the top down
-    uint32_t x = 0, y = 0, high = 0;
+// Each on the first shelf that still has room beside the others; else on a new one, in the first layer that has room below. As the
+// high ones come first, every shelf is high enough. Returns how many layers that takes, 0 = more than there may be.
+static uint32_t lay_out(Pictures *p, const Piece *pieces, uint32_t count, uint32_t side, uint32_t layers) {
+    static struct { uint16_t x, y, layer; } shelves[LAYERS_MAX * SIDE_MAX];         // none is lower than one texel
+    uint32_t shelf_count = 0, used[LAYERS_MAX] = {0}, most = 1;
     for (uint32_t i = 0; i < count; i++) {
         const Piece *one = &pieces[i];
-        if (one->w > side - x) x = 0, y += high, high = 0;
-        if (one->w > side || one->h > side || y > side - one->h) return false;
-        if (!high) high = one->h;
-        p->images[one->image].size[one->size].x = (uint16_t)x, p->images[one->image].size[one->size].y = (uint16_t)y;
-        x += one->w;
+        uint32_t at = 0, layer = 0;
+        while (at < shelf_count && one->w > side - shelves[at].x) at++;
+        if (at == shelf_count) {
+            while (layer < layers && one->h > side - used[layer]) layer++;
+            if (layer == layers || one->w > side) return 0;
+            shelves[shelf_count].x = 0, shelves[shelf_count].y = (uint16_t)used[layer], shelves[shelf_count].layer = (uint16_t)layer;
+            shelf_count++;
+            used[layer] += one->h;
+            if (layer + 1 > most) most = layer + 1;
+        }
+        Image *it = &p->images[one->image];
+        it->size[one->size].x = shelves[at].x, it->size[one->size].y = shelves[at].y, it->size[one->size].layer = shelves[at].layer;
+        shelves[at].x = (uint16_t)(shelves[at].x + one->w);
     }
-    return true;
+    return most;
 }
 static void give_up(const Pictures *p, Image *i) {
     say(p, "qge: images/", i->name, " cannot be drawn: it is so long or wide that papers and the screen have no room for it. A pink box is there");
     i->count = 0;
 }
-static uint32_t find_places(Pictures *p, Piece *pieces) {           // returns the side
+static void find_places(Pictures *p, Piece *pieces) {               // and the side and the layers
     bool softer = false;
     for (;;) {
         const uint32_t count = pieces_of(p, pieces);
         uint64_t area = 0;
         for (uint32_t i = 0; i < count; i++) area += (uint64_t)pieces[i].w * pieces[i].h;
-        for (uint32_t side = 64; side <= SIDE_MAX; side *= 2)
-            if (area <= (uint64_t)side * side && lay_out(p, pieces, count, side)) {
+        for (p->side = 64; p->side <= SIDE_MAX; p->side *= 2) {
+            const uint32_t layers = p->side == SIDE_MAX ? p->layers_max : 1;
+            if (area <= (uint64_t)p->side * p->side * layers && (p->layers = lay_out(p, pieces, count, p->side, layers)) != 0) {
                 if (softer) say(p, "qge: the images together are larger than papers and the screen have room for, so the largest are drawn a little softer there", "", "");
-                return side;
+                return;
             }
+        }
         Image *largest = NULL;                                      // it does without its largest size
         uint64_t most = 0;
         for (uint32_t i = 0; i < p->count; i++) {
@@ -175,7 +188,7 @@ static uint32_t find_places(Pictures *p, Piece *pieces) {           // returns t
                 const uint64_t texels = it->count ? (uint64_t)it->size[it->first].w * it->size[it->first].h * it->columns * it->rows : 0;
                 if (texels > most) most = texels, largest = it;
             }
-            if (!largest) return 64;
+            if (!largest) { p->side = 64, p->layers = 1; return; }
             give_up(p, largest);
             continue;
         }
@@ -208,7 +221,7 @@ static void put(const Pictures *p, const Image *i, const uint8_t *texels, uint8_
     for (uint32_t k = 0; k < i->count; k++) {
         const uint32_t w = (uint32_t)i->size[k].w * i->columns, h = (uint32_t)i->size[k].h * i->rows;
         for (uint32_t y = 0; k >= i->first && y < h; y++)
-            memcpy(sheet + ((size_t)(i->size[k].y + y) * p->side + i->size[k].x) * 4, texels + (size_t)y * w * 4, (size_t)w * 4);
+            memcpy(sheet + (((size_t)i->size[k].layer * p->side + i->size[k].y + y) * p->side + i->size[k].x) * 4, texels + (size_t)y * w * 4, (size_t)w * 4);
         if (k + 1 == i->count) break;
         halve(texels, i->size[k].w, i->size[k].h, i->columns, i->rows, next);
         texels = next;
@@ -237,9 +250,9 @@ static void load(Pictures *p) {
                 if ((uint32_t)it->size[it->first].w * it->columns > SIDE_MAX || (uint32_t)it->size[it->first].h * it->rows > SIDE_MAX) give_up(p, &p->images[i]);
             } else say(p, "qge: images/", p->images[i].name, " cannot be used: it is damaged, or cooked by another version of QGE");
         }
-        p->side = find_places(p, pieces);
+        find_places(p, pieces);
         spare = plat_allocate(2 * largest + 1024);
-        sheet = plat_allocate((size_t)p->side * p->side * 4);
+        sheet = plat_allocate((size_t)p->side * p->side * p->layers * 4);
     }
     for (uint32_t i = 0; spare && sheet && i < p->count; i++) {
         Image *it = &p->images[i];
@@ -248,7 +261,7 @@ static void load(Pictures *p) {
         if (blob && blob->width / blob->columns == w && blob->height / blob->rows == h && blob->columns == it->columns)          // else it was written anew right now, and the next look sees it
             put(p, it, buffer + ((const BlobHeader *)buffer)->gpu_offset, spare, sheet);
     }
-    const bool ok = spare && sheet && draw2d_sheet(sheet, p->side, square_texels(p));
+    const bool ok = spare && sheet && draw2d_sheet(sheet, p->side, p->layers, square_texels(p));
     if (!ok) {
         say(p, "qge: there is not enough memory for the images on papers and on the screen", "", "");
         for (uint32_t i = 0; i < p->count; i++) p->images[i].count = 0;
@@ -304,6 +317,8 @@ bool pictures_update(Pictures *p, bool wanted, bool watch) {
     return true;
 }
 
+void pictures_layers(Pictures *p, uint32_t most) { p->layers_max = most; }
+
 void pictures_close(Pictures *p) {
     if (!p) return;
     plat_free(p->texels);
@@ -314,7 +329,7 @@ bool pictures_sources(const Pictures *p, DrawSources *out) {
     if (!p || !p->texels) return false;
     out->sprites = p->texels;
     out->sprite_w = out->sprite_h = p->side;
-    out->sprite_layers = 1;
+    out->sprite_layers = p->layers;
     return true;
 }
 
@@ -379,6 +394,6 @@ bool pictures_find(Pictures *p, const char *name, int32_t frame, int32_t columns
     const uint32_t cx = n % across, cy = n / across;
     const uint16_t left = (uint16_t)(i->size[k].x + whole_w * cx / across), right = (uint16_t)(i->size[k].x + whole_w * (cx + 1) / across);
     const uint16_t top = (uint16_t)(i->size[k].y + whole_h * cy / down), bottom = (uint16_t)(i->size[k].y + whole_h * (cy + 1) / down);
-    *out = (PictureCut){.uv = {flip ? right : left, top, flip ? left : right, bottom}, .w = i->w * i->columns / across, .h = i->h * i->rows / down};
+    *out = (PictureCut){.uv = {flip ? right : left, top, flip ? left : right, bottom}, .layer = i->size[k].layer, .w = i->w * i->columns / across, .h = i->h * i->rows / down};
     return true;
 }

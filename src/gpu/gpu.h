@@ -57,11 +57,15 @@ GpuTexture  gpu_texture(uint32_t w, uint32_t h, uint32_t layers, GpuFormat forma
 GpuTexture  gpu_texture_pool(uint32_t count, GpuFormat format, const char *name);
 bool        gpu_resize(GpuTexture t, uint32_t w, uint32_t h);           // between frames, also later; its content is lost. False: no memory, and it stays as it was
 bool        gpu_resize_as(GpuTexture t, uint32_t w, uint32_t h, GpuFormat format);     // the same, and it holds GPU_BC7_SRGB or the format of the pool from now on
+bool        gpu_resize_sheet(GpuTexture t, uint32_t w, uint32_t h, uint32_t layers);   // the same, and it has so many layers and no smaller levels from now on
 void        gpu_memory_limit(size_t bytes);            // of all textures together, for tests of what happens when there is no more; 0 = none
 GpuPipeline gpu_pipeline(const char *name);                // a line of the table in gpu.c: its shader, what it binds, blending, depth
 void        gpu_seal(void);                                // loading is over
 uint32_t    gpu_reload_shaders(void);                      // development: new pipelines whose .spv changed, swapped now; a bad one keeps the old
 
+// Waits until the graphics card has room for another frame. gpu_begin would wait too, but then the input of the frame has grown old:
+// whoever calls this before looking at the mouse and the keys answers them a frame sooner. Without a window it does nothing.
+void        gpu_await(void);
 bool        gpu_begin(uint32_t *w, uint32_t *h);           // size of color.id 0; NULL if not wanted. false: nothing to draw to right now (minimised window)
 // Uploads: between gpu_begin and the first pass, or between frames (then each one is submitted by itself, so that is for
 // loading a project, not for a running game). The rest of the target keeps its content.

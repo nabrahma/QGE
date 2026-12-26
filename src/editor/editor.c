@@ -1196,6 +1196,7 @@ int editor_main(const char *folder) {
     if (folder && !editor_project(e, folder)) ed_status(e, SAY_BAD, e->ask_error);
     float scale = 0;
     for (;;) {
+        gpu_await();
         EditorInput in = {.in = plat_poll(), .now_ns = plat_now_ns(), .scale = plat_ui_scale()};
         in.event_count = plat_events(&in.events);
         plat_mouse(&in.mouse_x, &in.mouse_y);

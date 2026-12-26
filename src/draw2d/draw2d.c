@@ -182,17 +182,17 @@ bool draw2d_init(uint32_t max_insts, uint32_t max_xforms, uint32_t max_clips, co
     return d.pipe.id && d.insts.id && d.xforms.id && d.clips.id && d.curves.id && d.bands.id && d.bitmaps.id && d.msdf.id && d.sprites.id;
 }
 
-bool draw2d_sheet(const uint8_t *rgba, uint32_t side, bool square) {
+bool draw2d_sheet(const uint8_t *rgba, uint32_t side, uint32_t layers, bool square) {
     enum { ROWS = 256 };                            // at once
     assert(!d.own_sprites);
     uint8_t *premultiplied = malloc((size_t)side * ROWS * 4);
     if (!premultiplied) return false;
-    const bool ok = gpu_resize(d.sprites, side, side);
-    for (uint32_t y = 0; ok && y < side; y += ROWS) {
+    const bool ok = gpu_resize_sheet(d.sprites, side, side, layers);
+    for (uint32_t layer = 0; layer < layers; layer++) for (uint32_t y = 0; ok && y < side; y += ROWS) {
         const uint32_t rows = side - y < ROWS ? side - y : ROWS;
-        const uint8_t *from = rgba + (size_t)y * side * 4;
+        const uint8_t *from = rgba + ((size_t)layer * side + y) * side * 4;
         for (size_t i = 0; i < (size_t)rows * side * 4; i++) premultiplied[i] = premultiply(from[i], from[i | 3], (i & 3) == 3);
-        gpu_upload_texture(d.sprites, 0, 0, y, side, rows, premultiplied);
+        gpu_upload_texture(d.sprites, layer, 0, y, side, rows, premultiplied);
     }
     free(premultiplied);
     if (ok) d.frame.sprite_size[0] = d.frame.sprite_size[1] = (float)side, d.square = square;

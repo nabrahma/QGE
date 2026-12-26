@@ -28,7 +28,8 @@ bool           art_project(const char *cooked_folder, char *path, size_t cap);  
 
 // ---- pictures.c: the same images, as session_draw shows them ----
 // One picture of an image in the size that fits this many pixels, as Inst.uv. False: there is no such image, and that is in the log once.
-typedef struct { uint16_t uv[4]; uint32_t w, h; } PictureCut;       // w, h: of one picture in full size, in texels
+typedef struct { uint16_t uv[4], layer; uint32_t w, h; } PictureCut;       // layer: Inst.tex. w, h: of one picture in full size, in texels
+void pictures_layers(Pictures *p, uint32_t most);                   // for tests of what happens when there is no room for all
 bool pictures_find(Pictures *p, const char *name, int32_t frame, int32_t columns, int32_t rows, float pixels, bool flip, PictureCut *out);      // columns 0: as the name of its file says. pixels: how wide it is drawn
 
 // ---- room.c: sparks ----

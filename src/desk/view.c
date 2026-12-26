@@ -85,6 +85,7 @@ static Inst *draw_picture(Pictures *from, const Target *t, uint16_t xform, uint1
     }
     Inst *i = draw_inst(t->list, K_SPRITE, xform, clip, at[0], at[1], at[2], at[3], color);
     memcpy(i->uv, cut.uv, sizeof i->uv);
+    i->tex = cut.layer;
     i->radius = corner;
     return i;
 }

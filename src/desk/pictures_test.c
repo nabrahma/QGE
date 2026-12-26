@@ -70,10 +70,10 @@ static void close_all(Pictures *p) {
     plat_free(block);
     remove_images();
 }
-static const uint8_t *texel(const Pictures *p, uint32_t x, uint32_t y) {
+static const uint8_t *texel(const Pictures *p, const PictureCut *c, uint32_t x, uint32_t y) {
     DrawSources s = {0};
-    CHECK(pictures_sources(p, &s) && x < s.sprite_w && y < s.sprite_h);
-    return s.sprites + ((size_t)y * s.sprite_w + x) * 4;
+    CHECK(pictures_sources(p, &s) && x < s.sprite_w && y < s.sprite_h && c->layer < s.sprite_layers);
+    return s.sprites + (((size_t)c->layer * s.sprite_h + y) * s.sprite_w + x) * 4;
 }
 // All of a cut has the colour of this column and row.
 static bool is_all(const Pictures *p, const PictureCut *c, uint32_t column, uint32_t row, uint8_t blue) {
@@ -81,7 +81,7 @@ static bool is_all(const Pictures *p, const PictureCut *c, uint32_t column, uint
     const uint8_t want[4] = {(uint8_t)(40 * column + 40), (uint8_t)(40 * row + 40), blue, 255};
     for (uint32_t y = c->uv[1]; y < c->uv[3]; y++)
         for (uint32_t x = left; x < right; x++)
-            if (memcmp(texel(p, x, y), want, 4) != 0) return false;
+            if (memcmp(texel(p, c, x, y), want, 4) != 0) return false;
     return right > left && c->uv[3] > c->uv[1];
 }
 static uint32_t wide(const PictureCut *c) { return (uint32_t)abs((int)c->uv[2] - (int)c->uv[0]); }
@@ -106,7 +106,7 @@ TEST(desk_pictures_come_when_they_are_wanted) {
         }
     CHECK(pictures_find(p, "face", 9, 0, 0, 64, true, &c) && c.uv[0] > c.uv[2] && is_all(p, &c, 1, 0, 7));                  // the frame after the last is the first again
     CHECK(pictures_find(p, "face", 1, 2, 1, 128, false, &c) && c.w == 128 && c.h == 128 && wide(&c) == 128);              // cut in another way by the game
-    CHECK(texel(p, c.uv[0], c.uv[1])[0] == 120 && texel(p, c.uv[2] - 1u, c.uv[3] - 1u)[0] == 160);
+    CHECK(texel(p, &c, c.uv[0], c.uv[1])[0] == 120 && texel(p, &c, c.uv[2] - 1u, c.uv[3] - 1u)[0] == 160);
     CHECK(pictures_find(p, "tiny", 0, 0, 0, 1, false, &c) && wide(&c) == 5 && is_all(p, &c, 0, 0, 9));
 
     // One that is not there is said once, however often it is drawn.
@@ -138,10 +138,24 @@ TEST(desk_pictures_follow_their_files) {
     close_all(p);
 }
 
-// More than one texture can hold: all of them stay, and the large ones are softer.
+// More than one layer can hold: they lie on the next one. More than all layers can hold: all of them stay, and the large ones are softer.
 TEST(desk_pictures_have_room_for_large_ones) {
     Pictures *p = open_empty();
     PictureCut c;
+    write_image("large", 3000, 2000, 1, 1, 1);
+    write_image("larger", 3000, 2500, 1, 1, 2);
+    write_image("largest", 4096, 4096, 4, 4, 3);
+    write_image("tiny", 5, 3, 1, 1, 9);
+    CHECK(pictures_update(p, true, false) && times_said("a little softer") == 0);
+    DrawSources s = {0};
+    CHECK(pictures_sources(p, &s) && s.sprite_w == 4096 && s.sprite_layers == 3);
+    CHECK(pictures_find(p, "largest", 6, 0, 0, 5000, false, &c) && wide(&c) == 1024 && c.layer == 0 && is_all(p, &c, 2, 1, 3));
+    CHECK(pictures_find(p, "large", 0, 0, 0, 5000, false, &c) && wide(&c) == 3000 && c.layer > 0 && is_all(p, &c, 0, 0, 1));
+    CHECK(pictures_find(p, "larger", 0, 0, 0, 5000, false, &c) && wide(&c) == 3000 && c.layer > 0 && is_all(p, &c, 0, 0, 2));
+    close_all(p);
+
+    p = open_empty();
+    pictures_layers(p, 1);
     write_image("large", 3000, 2000, 1, 1, 1);
     write_image("larger", 3000, 2500, 1, 1, 2);
     write_image("largest", 4096, 4096, 4, 4, 3);
@@ -171,7 +185,7 @@ TEST(desk_pictures_small_sizes_have_clean_edges) {
     head.content_hash = hash_bytes(HASH_START, file + sizeof head, (size_t)bytes - sizeof head);
     memcpy(file, &head, sizeof head);
     CHECK(plat_write_file(path, file, (size_t)bytes) && pictures_update(p, true, false) && pictures_find(p, "cross", 0, 0, 0, 32, false, &c) && wide(&c) == 32);
-    const uint8_t *t = texel(p, c.uv[0] + 5u, c.uv[1] + 5u);
+    const uint8_t *t = texel(p, &c, c.uv[0] + 5u, c.uv[1] + 5u);
     CHECK(t[0] == 40 && t[1] == 40 && t[2] == 7 && t[3] >= 127 && t[3] <= 128);
     close_all(p);
 }
@@ -230,6 +244,7 @@ TEST(desk_pictures_long_thin_ones) {
     close_all(p);
 
     p = open_empty();
+    pictures_layers(p, 1);
     said[0] = 0;
     write_image("face", 64, 64, 1, 1, 7);
     for (int i = 0; i < 300; i++) snprintf(name, sizeof name, "strip%d", i), write_image(name, 4096, 16, 1, 1, 7);

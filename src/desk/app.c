@@ -574,6 +574,7 @@ static void play(App *a) {
     show_window(a);
     uint64_t last = plat_now_ns();
     for (;;) {
+        gpu_await();                                         // first, so that nothing the player does waits for the screen a second time
         PlatInput in = plat_poll();
         if (in.quit) {
             for (in.save = in.load = false; app_saving(a); plat_sleep_ns(1000000)) app_update(a, &in);
