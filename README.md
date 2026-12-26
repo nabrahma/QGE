@@ -92,7 +92,7 @@ Start it with `edit.cmd`, or with `qge` alone. **New project** offers four begin
 
 ![The Scene screen with the room template](docs/images/scene-screen.png)
 
-![Painting the ground of a side room](docs/images/side-screen.png)
+![The Scene screen with the cistern of Tallow](docs/images/side-screen.png)
 
 ![The Document screen with a passport](docs/images/document-screen.png)
 
