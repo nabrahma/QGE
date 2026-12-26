@@ -146,7 +146,7 @@ void land3d_upload(const List3D *l, uint32_t view) {
     }
 }
 
-typedef struct { uint32_t view; float at[3], size[2], per, light, color[4], deep[4], round, rough, edge_size, fill_size, edge[2], squares[2]; } LandConstants;       // struct Land in shaders/land.hlsl
+typedef struct { float at[3]; uint32_t view; float size[2], per, light, color[4], deep[4], round, rough, edge_size, fill_size, edge[2], squares[2]; } LandConstants;       // struct Land in shaders/land.hlsl
 _Static_assert(sizeof(LandConstants) == 96, "as in land.hlsl");
 
 void land3d_draw(const Land3D *land, uint32_t view, GpuBuffer views, const GpuTexture maps[3]) {

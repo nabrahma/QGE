@@ -9,7 +9,7 @@
 [[vk::binding(4, 2)]] SamplerState   edge_sampler;
 [[vk::binding(5, 2)]] Texture2DArray fill_image;
 [[vk::binding(5, 2)]] SamplerState   fill_sampler;
-struct Land { uint view; float3 at; float2 size; float per, light; float4 color, deep; float round, rough, edge_size, fill_size; float2 edge, squares; };
+struct Land { float3 at; uint view; float2 size; float per, light; float4 color, deep; float round, rough, edge_size, fill_size; float2 edge, squares; };
 [[vk::binding(0, 1)]] cbuffer VertexLand { Land v_land; };
 [[vk::binding(0, 3)]] cbuffer FragmentLand { Land land; };
 static const float FAR = 3, FINE = 0.5, FIELD = 2048, BEYOND = 64;       // BEYOND: metres that the border goes on outside of the frame
