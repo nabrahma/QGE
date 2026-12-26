@@ -163,13 +163,14 @@ static void check_blocks(const char *name, const char *text, const char *end, Sa
     TextLine line = {0};
     for (const char *at = text; text_line(&at, end, &line);) {
         char block[AGENT_WORD];
-        if (!line.section || text_is(line.key, line.key_bytes, "scene") || text_is(line.key, line.key_bytes, "thing")) continue;
+        if (!line.section || text_is(line.key, line.key_bytes, "scene") || text_is(line.key, line.key_bytes, "thing") || text_is(line.key, line.key_bytes, "land")) continue;
         snprintf(block, sizeof block, "%.*s", (int)(line.key_bytes < sizeof block ? line.key_bytes : sizeof block - 1), line.key);
         if (said(before, "block", block)) continue;
         Nearest near;
         nearest_start(&near, block, strlen(block));
         nearest_try(&near, "scene", 5);
         nearest_try(&near, "thing", 5);
+        nearest_try(&near, "land", 4);
         const char *found = nearest_found(&near);
         warning("scenes/%s:%u: QGE does not know [%s], so nothing under it does anything%s%s%s", name, line.number, block, found ? ". Did you mean [" : "", found ? found : "", found ? "]?" : "");
     }

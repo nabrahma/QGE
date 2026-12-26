@@ -23,7 +23,7 @@ typedef struct { uint32_t view; float reach, amount, thick, size[2], one[2], hal
 
 typedef struct { PartConstants part; float clip[4][4]; } LampPartConstants;
 typedef struct { float clip[4][4], lamp[4]; uint32_t view, pad[3]; } LampSheetConstants;
-typedef enum { RUN_MODELS, RUN_FADED, RUN_STANDING, RUN_LYING, RUN_SPARKS, RUN_BANDS } RunKind;
+typedef enum { RUN_MODELS, RUN_FADED, RUN_STANDING, RUN_LYING, RUN_SPARKS, RUN_BANDS, RUN_LAND } RunKind;
 // One or a few draws. slot: of the model or image. The first `casting` throw a shadow, and the first `unseen` of those do nothing else,
 // because they stand beside the picture.
 typedef struct { RunKind kind; uint32_t slot, first, count, casting, unseen; } Run;
@@ -35,9 +35,10 @@ typedef struct {
     float      background[3], bloom, exposure, vignette, contact, ink, ink_room, saturation, contrast, dark_tint[3], bright_tint[3];
     GpuTexture target;
     Seen3DCount seen;
+    Land3D     land;                                // its cells are in the texture by now
 } ViewState;
 
-enum { MAX_RUNS = VIEWS_3D * (ITEMS_3D + SPARKS_3D + BANDS_3D) };
+enum { MAX_RUNS = VIEWS_3D * (ITEMS_3D + SPARKS_3D + BANDS_3D + 1), LAND_KEY = ITEMS_3D + SPARKS_3D + BANDS_3D };
 static struct {
     Sizes3D     sizes;
     GpuPipeline mesh, mesh_open, mesh_fade, mesh_depth, mesh_shadow, standing, lying, sprite_shadow, spark, spark_image, mark, line, down, up, finish, told, told_open, contact_pipe, contact_soft, ink, band, mesh_lamp, sprite_lamp, lamp_clear, lamp_picture;
@@ -62,12 +63,12 @@ Sizes3D sizes3d_default(void) {
 
 size_t sizes3d_arena(const Sizes3D *s) {
     return s->vertices * sizeof(ModelVertex) + s->indices * sizeof(uint32_t) + s->clip_bytes + (MODELS_3D + MODEL_SHAPES) * sizeof(Model) + ITEMS_3D * sizeof(GpuItem) +
-           SPARKS_3D * sizeof(GpuSpark) + BANDS_3D * sizeof(GpuBand) + 2 * (ITEMS_3D + SPARKS_3D + BANDS_3D) * sizeof(SortKey) + MAX_RUNS * sizeof(Run) + lamps_arena() + 1024;
+           SPARKS_3D * sizeof(GpuSpark) + BANDS_3D * sizeof(GpuBand) + 2 * (LAND_KEY + 1) * sizeof(SortKey) + MAX_RUNS * sizeof(Run) + lamps_arena() + land3d_arena() + 1024;
 }
 
 size_t sizes3d_gpu(const Sizes3D *s) {
     const size_t pixels = (size_t)s->w * s->h;
-    return s->vertices * sizeof(ModelVertex) + s->indices * sizeof(uint32_t) + s->image_bytes + pixels * (8 + 4 + 4 + 2) + pixels * 8 / 3 + (size_t)SHADOW_SIZE * SHADOW_SIZE * 4 + lamps_gpu() +
+    return s->vertices * sizeof(ModelVertex) + s->indices * sizeof(uint32_t) + s->image_bytes + pixels * (8 + 4 + 4 + 2) + pixels * 8 / 3 + (size_t)SHADOW_SIZE * SHADOW_SIZE * 4 + lamps_gpu() + land3d_gpu() +
            VIEWS_3D * (sizeof(GpuView) + ITEMS_3D * sizeof(GpuItem) + LIST_JOINTS_3D * sizeof(Place3D) + SPARKS_3D * sizeof(GpuSpark) + BANDS_3D * sizeof(GpuBand) + MARKS_3D * sizeof(GpuMark) + LINES_3D * sizeof(GpuLine));
 }
 
@@ -76,12 +77,12 @@ static uint32_t half_of(uint32_t n) { return (n + 1) / 2; }
 bool draw3d_init(Arena *a, const Sizes3D *s) {
     memset(&d, 0, sizeof d);
     d.sizes = *s;
-    if (!models_init(a, s) || !lamps_init(a)) return false;
+    if (!models_init(a, s) || !lamps_init(a) || !land3d_init(a)) return false;
     d.item_room = arena_push(a, ITEMS_3D * sizeof(GpuItem), 16);
     d.spark_room = arena_push(a, SPARKS_3D * sizeof(GpuSpark), 16);
     d.band_room = arena_push(a, BANDS_3D * sizeof(GpuBand), 16);
-    d.keys = arena_push(a, (ITEMS_3D + SPARKS_3D + BANDS_3D) * sizeof(SortKey), 16);
-    d.keys_tmp = arena_push(a, (ITEMS_3D + SPARKS_3D + BANDS_3D) * sizeof(SortKey), 16);
+    d.keys = arena_push(a, (LAND_KEY + 1) * sizeof(SortKey), 16);
+    d.keys_tmp = arena_push(a, (LAND_KEY + 1) * sizeof(SortKey), 16);
     d.runs = arena_push(a, MAX_RUNS * sizeof(Run), 16);
     if (!d.item_room || !d.spark_room || !d.band_room || !d.keys || !d.keys_tmp || !d.runs) return false;
 
@@ -323,6 +324,7 @@ static void order(const List3D *l, uint32_t view, uint32_t first_run, const Seen
     v->lying_runs = v->run_count - v->solid_runs;
 
     n = 0, r = NULL;
+    if (l->land.w) d.keys[n++] = (SortKey){~rising(dot3((const float[3]){l->land.at[0], l->land.at[1], l->land.at[2] - 0.03f}, a.forward)), LAND_KEY};
     for (uint32_t i = 0; i < l->item_count; i++) {
         const Item3D *t = &l->items[i];
         if (!t->see_through || !seen[i] || (t->sprite && t->gpu.flags & LYING_3D)) continue;
@@ -339,6 +341,10 @@ static void order(const List3D *l, uint32_t view, uint32_t first_run, const Seen
     sort_keys(n);
     uint32_t sparks = 0, bands = 0;
     for (uint32_t i = 0; i < n; i++) {
+        if (d.keys[i].index == LAND_KEY) {
+            r = run_add(v, RUN_LAND, 0, 0), r->count = 1;
+            continue;
+        }
         if (d.keys[i].index >= ITEMS_3D + SPARKS_3D) {
             if (!r || r->kind != RUN_BANDS) r = run_add(v, RUN_BANDS, 0, view * BANDS_3D + bands);
             r->count++;
@@ -400,6 +406,8 @@ void draw3d_upload(const View3D *views, uint32_t count) {
         seen_make(&seen, &l->camera, view->whole ? 0 : aspect, &l->look);
         seen.shadows = v->shadow;
         order(l, i, runs, &seen);
+        land3d_upload(l, i);
+        v->land = l->land;
         lamps_make(l, i, &seen, view->whole, d.where, numbers.lamps, &v->seen);
         lamp_tiles(l, aspect, view->whole, numbers.tiles);
         uint32_t asked = 0;
@@ -562,6 +570,7 @@ static void scene_pass(uint32_t view) {
             draw_model(d.mesh_fade, d.mesh_fade, view, r, 0, 1, true);
             break;
         case RUN_STANDING: draw_sprites(d.standing, view, r, true); break;
+        case RUN_LAND: land3d_draw(&v->land, view, d.views, (const GpuTexture[3]){d.shadow, d.lamp_map, d.lamp_pictures}); break;
         case RUN_SPARKS:
             gpu_draw(&(GpuDraw){.pipe = r->slot ? d.spark_image : d.spark, .buffers = {d.views, d.sparks}, .textures = {r->slot ? image_texture((int32_t)r->slot - 1) : (GpuTexture){0}},
                                 .samplers = {r->slot && image_nearest((int32_t)r->slot - 1) ? GPU_NEAREST : GPU_SMOOTH}, .vertex_count = 4, .first_instance = r->first, .instance_count = r->count}, constants, sizeof constants);

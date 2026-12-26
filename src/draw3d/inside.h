@@ -112,6 +112,16 @@ typedef struct { uint32_t key, index; } SortKey;
 SortKey *sort3d(SortKey **keys, SortKey **tmp, uint32_t n);          // draw3d.c: equal keys keep their order. The two change places
 uint32_t content3d(void);                            // models.c: another number whenever a model or image has come, gone or changed
 
+// ---- land.c ----
+enum { LAND_FIELD = 2048 };                          // texels to a side of the picture of distances, as in shaders/land.hlsl
+#define PLATFORM_3D 0.28f                            // metres that a platform is thick
+size_t land3d_arena(void);
+size_t land3d_gpu(void);
+bool   land3d_init(Arena *a);
+const uint8_t *land3d_field(const Land3D *l, uint32_t *fine);       // fine: texels for a metre
+void   land3d_upload(const List3D *l, uint32_t view);
+void   land3d_draw(const Land3D *land, uint32_t view, GpuBuffer views, const GpuTexture maps[3]);        // maps: the shadows of the sun and of the lamps, the pictures of lamps
+
 // ---- lamps.c ----
 enum { LAMP_SIDE_3D = 512, LAMP_ACROSS_3D = 8, LAMP_DOWN_3D = 6, LAMP_PLACES_3D = LAMP_ACROSS_3D * LAMP_DOWN_3D, LAMP_PICTURES_3D = 8 };      // as in shaders/world.hlsli
 typedef struct {                                    // struct Lamp in shaders/world.hlsli

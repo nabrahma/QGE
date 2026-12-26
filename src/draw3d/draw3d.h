@@ -168,6 +168,7 @@ enum {                              // flags of models and sprites
     NO_SHADOW_3D = 4,               // throws none
     LYING_3D = 8,                   // sprites: flat on the ground, the top of the image towards -z. Else it stands and faces the camera
     MIRROR_3D = 16,                 // sprites: left and right swapped
+    FLAT_3D = 64,                   // sprites: light falls on them as on a sheet of paper. Else as on something round, with a bright and a dark side
     SHINE_3D = 32,                  // sprites: only add light to what is behind them, as fire does; no light and no shadow of others
 };
 typedef struct {
@@ -227,7 +228,23 @@ typedef struct {                    // on the ground, under everything that stan
     uint32_t   color;
     float      glow;                // as in Spark3D
     float      slope[2];            // how much higher the ground is a metre further along x and along z. It lies on a ramp then
+    bool       upright;             // it stands on the wall of a side room: turn 0 is down, a quarter turn is right
 } Mark3D;
+
+// The ground of a room that is seen from the side: cells of one metre, on the plane z = at[2], with rounded corners and a border of any
+// kind. One for each list, and it is drawn between what is behind that plane and what is in front of it.
+enum { LAND_NONE_3D, LAND_SOLID_3D, LAND_LOW_3D, LAND_UP_3D, LAND_DOWN_3D, LAND_UP_1_3D, LAND_UP_2_3D, LAND_DOWN_1_3D, LAND_DOWN_2_3D, LAND_KINDS_3D };       // as in src/world/world.h
+typedef struct {
+    const uint8_t *cells;           // rows from the bottom up, w in each. They are read in draw3d_upload, so they have to stay until then
+    uint32_t w, h;                  // at most 2048 to a side, and a million together
+    uint64_t mark;                  // another number whenever a cell has changed
+    float    at[3];                 // its lower left corner
+    uint32_t color, deep;           // along its border, and deep inside; A of `deep` = how much of that
+    float    round, rough;          // metres: how round corners are, how uneven the border is
+    float    light;                 // of the bright line where light from above meets it
+    Handle   edge, fill;            // images: one in three rows that runs along floors, walls (painted lying down) and ceilings, and one that fills it. 0 = none
+    float    edge_size, fill_size;  // metres: how high one of those rows is, how wide the filling is
+} Land3D;
 
 typedef struct Item3D Item3D;       // private to src/draw3d, as everything below that is called private
 typedef struct { float plane[5][4], sun_way[3]; uint32_t planes; bool shadows; } Seen3D;      // private: the sides of what is seen; none = nothing is known
@@ -237,6 +254,7 @@ typedef struct {
     uint32_t  item_count, lamp_count, spark_count, band_count, mark_count, line_count, joint_count;
     uint32_t  refused;              // what did not fit, or named a model or image that does not exist (PRD R4)
     Lamp3D    lamps[LAMPS_3D];
+    Land3D    land;
     Item3D   *items;                // private, from here on
     Place3D  *joints;
     void     *sparks, *marks, *lines, *bands;
@@ -257,6 +275,7 @@ bool add3d_spark(List3D *l, const Spark3D *s);
 bool add3d_band(List3D *l, const Band3D *b);
 bool add3d_mark(List3D *l, const Mark3D *m);
 bool add3d_lamp(List3D *l, const Lamp3D *lamp);
+bool set3d_land(List3D *l, const Land3D *land);         // NULL = none
 // A line of `width` pixels in exactly this colour: neither light nor fog changes it. on_top: nothing hides it, for the editor's handles.
 bool add3d_line(List3D *l, const float from[3], const float to[3], uint32_t color, float width, bool on_top);
 

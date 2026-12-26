@@ -7,7 +7,7 @@ struct Mark { float4 at_radius, to_width; float turn, open, fill, glow; uint col
 struct Constants { uint view, pad0, pad1, pad2; };
 [[vk::binding(0, 1)]] cbuffer VertexConstants { Constants v_c; };
 [[vk::binding(0, 3)]] cbuffer FragmentConstants { Constants c; };
-static const uint DISC = 0, RING = 1, ARC = 2, LINE = 3, SPOT = 4;
+static const uint UPRIGHT = 16, DISC = 0, RING = 1, ARC = 2, LINE = 3, SPOT = 4;
 
 struct Varying {
     float4 position : SV_Position;
@@ -18,16 +18,18 @@ struct Varying {
 
 Varying vs_main(uint corner : SV_VertexID, uint index : SV_InstanceID) {
     Mark m = v_marks[index];
+    bool upright = m.kind & UPRIGHT;                         // then its second axis goes down and not towards the camera
+    m.kind &= 15;
     float2 k = float2(corner & 1, corner >> 1) * 2 - 1;
     float outer = m.at_radius.w + 0.1;                       // room for the soft edge
-    float3 along = float3(sin(m.turn), 0, cos(m.turn));
+    float3 along = upright ? float3(sin(m.turn), -cos(m.turn), 0) : float3(sin(m.turn), 0, cos(m.turn));
     float reach = 0;
     if (m.kind == LINE) {
         along = m.to_width.xyz - m.at_radius.xyz;
         reach = length(along);
         along = reach > 1e-5 ? along / reach : float3(0, 0, 1);
     }
-    float3 side = normalize(float3(along.z, 0, -along.x) + float3(0, 1e-6, 0));
+    float3 side = upright ? float3(-along.y, along.x, 0) : normalize(float3(along.z, 0, -along.x) + float3(0, 1e-6, 0));
     Varying o;
     o.local = float2(k.x * outer, k.y > 0 ? reach + outer : -outer);
     o.at = m.at_radius.xyz + side * o.local.x + along * o.local.y;
@@ -39,6 +41,7 @@ Varying vs_main(uint corner : SV_VertexID, uint index : SV_InstanceID) {
 
 float4 fs_main(Varying v) : SV_Target0 {
     Mark m = marks[v.index];
+    m.kind &= 15;
     float2 p = v.local;
     float radius = m.at_radius.w, far = length(p), inside, filled;       // inside: metres to the edge, positive inside. filled: 0 at its start, 1 at the edge
     if (m.kind == LINE) {

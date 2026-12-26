@@ -1333,3 +1333,39 @@ TEST(room_feet_stand_on_stairs) {
     clean(models);
     close_art();
 }
+
+// ---- rooms seen from the side ----
+#define SIDE_ROOM "qge scene 1\n\n[scene]\nside = yes\ncamera_soft = 0\ncamera_at = 3 3 0\ncamera_inside = no\ncamera_distance = 10\nland_deep = #10203080\nland_round = 0.2\n"  \
+                  "\n[land]\nat = -2 1\nrow = ......\nrow = ..==..\nrow = ######\n"
+TEST(room_from_the_side) {
+    RoomArt *art = open_art(NULL);
+    room(SIDE_ROOM "\n[thing]\nid = 1\nat = 1 2 0\nlamp_range = 3\nmark = arc\nmark_radius = 2\nmark_open = 90\nturn = 180\nsize = 1 2 1\nshape = box\n");
+    show(art);
+    CHECK(list.camera.tilt == 0 && list.camera.turn == 0 && list.camera.at[0] == 3 && list.camera.at[1] == 3);
+    CHECK(list.land.w == 6 && list.land.h == 3 && list.land.at[0] == -2 && list.land.at[1] == 1 && list.land.cells[8] == LAND_LOW_3D && list.land.cells[0] == LAND_SOLID_3D);
+    CHECK(list.land.deep >> 24 == 0x80 && (list.land.deep & 0xFF) == 0x10 && list.land.round == 0.2f);
+    CHECK(list.mark_count == 1);
+    const uint64_t before = list.land.mark;
+    world_land_put(&world, -2, 3, 1, 1, LAND_SOLID);
+    show(art);
+    CHECK(list.land.mark != before && list.land.cells[12] == LAND_SOLID_3D);
+    // Each of 40 lamps, one above the other: those shine that are nearest to the picture's middle, upwards too.
+    room("qge scene 1\n\n[scene]\nside = yes\ncamera_soft = 0\ncamera_at = 0 100 0\n\n[thing]\nid = 1\n");
+    for (int i = 0; i < 40; i++) {
+        char at[32];
+        snprintf(at, sizeof at, "0 %d 0", 100 + i * 2);
+        const uint32_t id = world_add(&world);
+        set(id, "at", at), set(id, "lamp_range", "4"), set(id, "lamp_height", "0");
+    }
+    show(art);
+    CHECK_EQ(list.lamp_count, LAMPS_3D);
+    float highest = 0;
+    for (uint32_t i = 0; i < list.lamp_count; i++) highest = fmaxf(highest, list.lamps[i].at[1]);
+    CHECK(highest < 166);
+    // A blow pushes the picture along the wall and not into it.
+    world_shake_along(&world, 0.5f, 10, 180);
+    ticks(1);
+    const Camera3D pushed = room_camera(&world, 1, 1920, 1080);
+    CHECK(pushed.at[2] == 0 && pushed.at[1] > 100.2f);
+    close_art();
+}

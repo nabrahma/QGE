@@ -268,8 +268,16 @@ static void add_sign(List3D *l, const World *w, const Thing *t, const Place *p, 
     Mark3D m = {.kind = (MarkKind3D)(t->mark - SIGN_DISC), .at = {place->m[3], place->m[7], place->m[11]}, .radius = p->mark_radius, .width = t->mark_width,
                 .turn = turn, .open = t->mark_open * DEGREE, .fill = p->mark_fill, .glow = 1 + t->mark_glow};
     m.color = (uint32_t)((float)(t->mark_color & 255) * p->shown + 0.5f) << 24 | (solid(t->mark_color) & 0xFFFFFF);
+    if (w->scene.side) {                                           // upright, and from the middle of its shape: a blow does not come out of the feet
+        const uint32_t index = world_index(w, t->id);
+        m.upright = true;
+        m.turn = turn = (p->turn != 0 ? p->turn : t->flip ? -90 : 90) * DEGREE;
+        m.at[1] += w->bodies[index].half_z + w->bodies[index].radius;
+        m.at[2] += 0.02f;
+    }
     if (m.kind == MARK_LINE) {
-        m.to[0] = m.at[0] + eng_sinf(turn) * m.radius, m.to[1] = m.at[1], m.to[2] = m.at[2] + eng_cosf(turn) * m.radius;
+        const float along = eng_cosf(turn) * m.radius;
+        m.to[0] = m.at[0] + eng_sinf(turn) * m.radius, m.to[1] = m.at[1] - (m.upright ? along : 0), m.to[2] = m.at[2] + (m.upright ? 0 : along);
         m.radius = t->mark_width / 2, m.width = LINE_EDGE;
         if (follows) m.to[1] += world_floor(w, m.to[0], m.to[2], false, NULL) - world_floor(w, m.at[0], m.at[2], false, NULL);
     } else if (follows) world_floor(w, m.at[0], m.at[2], false, m.slope);
@@ -279,6 +287,7 @@ static void add_sign(List3D *l, const World *w, const Thing *t, const Place *p, 
 // ---- lamps ----
 // When there are more lamps than a picture can have, those stay whose light ends nearest to what the camera looks at. The last
 // ones of them are dim, so that no lamp goes out with a jump when somebody walks away from it.
+_Static_assert((int)LAND_KINDS_3D == (int)LAND_KINDS && (int)LAND_DOWN_2_3D == (int)LAND_DOWN_2, "both count the cells of a land in one way");
 typedef struct { float far; uint32_t index; } NearLamp;
 static bool nearer(const NearLamp *a, const NearLamp *b) { return a->far < b->far || (a->far == b->far && a->index < b->index); }
 
@@ -290,7 +299,7 @@ static void add_lamps(List3D *l, RoomArt *art, const World *w, float alpha) {
         if (!(t->lamp_range > 0) || !(t->lamp_power > 0) || (w->bodies[i].flags & BODY_HIDDEN)) continue;
         const Place p = world_place(w, i, alpha);
         if (p.shown <= 0) continue;
-        const float dx = p.at[0] - l->camera.at[0], dz = p.at[2] - l->camera.at[2];
+        const float dx = p.at[0] - l->camera.at[0], dz = w->scene.side ? p.at[1] - l->camera.at[1] : p.at[2] - l->camera.at[2];
         const NearLamp lamp = {sqrtf(dx * dx + dz * dz) - t->lamp_range, i};
         if (count > LAMPS_3D && !nearer(&lamp, &best[LAMPS_3D])) continue;
         uint32_t at = count > LAMPS_3D ? LAMPS_3D : count++;
@@ -369,11 +378,25 @@ static Look3D look_of(const Scene *s) {
     return look;
 }
 
+static Handle image_of(RoomArt *art, const char *name) {
+    const ArtFile *f = name[0] && art ? art_find(art, name, true) : NULL;
+    if (name[0] && art && (!f || !f->handle)) art_missing(art, "image", name, "");
+    return f ? f->handle : 0;
+}
+static void add_land(List3D *l, RoomArt *art, const World *w) {
+    const Scene *s = &w->scene;
+    if (!s->side || !w->land.w) return;
+    set3d_land(l, &(Land3D){.cells = w->land.cells, .w = w->land.w, .h = w->land.h, .mark = w->land_hash, .at = {(float)w->land.x, (float)w->land.y, 0}, .color = solid(s->land_color),
+                            .deep = (solid(s->land_deep) & 0xFFFFFF) | s->land_deep << 24, .round = s->land_round, .rough = s->land_rough, .light = s->land_light,
+                            .edge = image_of(art, s->land_edge), .fill = image_of(art, s->land_image), .edge_size = s->land_edge_size, .fill_size = s->land_fill_size});
+}
+
 void room_picture(List3D *l, const World *w, float alpha, RoomArt *art, const Camera3D *camera, float aspect) {
     list3d_clear(l);
     l->camera = *camera;
     l->look = look_of(&w->scene);
     list3d_frame(l, aspect);
+    add_land(l, art, w);
     add_lamps(l, art, w, alpha);                                   // first, for a thing beside the picture may stand in their light
     uint32_t signs = 0;
     for (uint32_t i = 0; i < w->count; i++) signs += w->things[i].mark && !(w->bodies[i].flags & BODY_HIDDEN);
@@ -386,14 +409,14 @@ void room_picture(List3D *l, const World *w, float alpha, RoomArt *art, const Ca
         const Place3D place = place_of(art, w, i, alpha, 0);
         const float at[3] = {place.m[3], place.m[7], place.m[11]};
         const bool figure = !(b->flags & BODY_ROOTED) && (t->kind[0] || t->clip[0]);
-        const uint32_t flags = (figure ? FIGURE_3D : 0) | (t->shadow ? 0 : NO_SHADOW_3D);
+        const uint32_t flags = (figure ? FIGURE_3D : 0) | (t->shadow && !w->scene.side ? 0 : NO_SHADOW_3D) | (w->scene.side && !figure ? FLAT_3D : 0);
         if (t->model[0]) add_model(l, w, art, t, &p, &place, alpha, flags);
         if (t->sprite[0]) add_sprite(l, art, t, &p, at, camera->turn / DEGREE, flags);
         // A soft dark spot sets it on the ground, also where the sun does not reach. It gets lighter when somebody jumps. The signs
         // that the game shows are what a player has to see: in a crowd they keep their place, and spots are missing.
         float slope[2] = {0};
         const float ground = w->floor_count ? world_floor(w, at[0], at[2], false, slope) : 0, high = at[1] - ground;
-        if (figure && t->shadow && !t->parent && b->reach > 0 && high < 3 && high > -0.5f) {
+        if (figure && t->shadow && !w->scene.side && !t->parent && b->reach > 0 && high < 3 && high > -0.5f) {
             if (l->mark_count + signs >= MARKS_3D) l->refused++;
             else add3d_mark(l, &(Mark3D){.kind = MARK_SPOT, .at = {at[0], ground, at[2]}, .slope = {slope[0], slope[1]}, .radius = b->reach * 1.5f, .color = (uint32_t)(130 * (1 - (high > 0 ? high : 0) / 3) * (float)(t->tint & 255) / 255 * p.shown) << 24});
         }

@@ -31,7 +31,7 @@ struct Item {                                       // GpuItem in src/draw3d/ins
     float  glow;
     float  baked;                                   // how much of the light baked into it still shines
 };
-static const uint FIGURE = 1, UNLIT = 2, LYING = 8, SHINE = 32;     // Item.flags, as in draw3d.h
+static const uint FIGURE = 1, UNLIT = 2, LYING = 8, SHINE = 32, FLAT = 64;     // Item.flags, as in draw3d.h
 
 [[vk::binding(0, 0)]] StructuredBuffer<View> v_views;
 [[vk::binding(1, 0)]] StructuredBuffer<Item> v_items;

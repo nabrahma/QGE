@@ -69,7 +69,7 @@ float4 fs_main(Varying v) : SV_Target0 {
         } else {
             // As if it were a little round: the side towards a lamp is brighter.
             float3 facing = normalize(float3(-views[sheet.view].forward.x, 0, -views[sheet.view].forward.z) + float3(0, 1e-4, 0));
-            n = normalize(views[sheet.view].right.xyz * v.across * 0.6 + facing * 0.7 + float3(0, 0.5, 0));
+            n = v.flags & FLAT ? normalize(facing + float3(0, 0.35, 0)) : normalize(views[sheet.view].right.xyz * v.across * 0.6 + facing * 0.7 + float3(0, 0.5, 0));
             // Its own shadow comes from a copy that is turned to the sun, so look from just in front of that.
             float2 way = views[sheet.view].sun_way.xz;
             way = dot(way, way) > 1e-6 ? normalize(way) : float2(0, 1);

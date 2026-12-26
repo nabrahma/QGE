@@ -25,6 +25,7 @@ static const PipelineInfo known_pipelines[] = {
     {.name = "mesh_fade", .shader = "mesh", .buffers = 4, .textures = 5, .format = GPU_RGBA16F, .depth = DEPTH_TEST, .triangles = true},
     {.name = "mesh_shadow", .buffers = 4, .textures = 1, .format = GPU_D32F, .depth = DEPTH_WRITE, .triangles = true},
     {.name = "sprite", .buffers = 2, .textures = 4, .format = GPU_RGBA16F, .depth = DEPTH_WRITE},
+    {.name = "land", .buffers = 1, .textures = 6, .format = GPU_RGBA16F, .depth = DEPTH_WRITE},      // distances, the maps as above, the image of its border and the one inside
     {.name = "sprite_lying", .shader = "sprite", .buffers = 2, .textures = 4, .format = GPU_RGBA16F, .depth = DEPTH_TEST},
     {.name = "sprite_shadow", .buffers = 2, .textures = 1, .format = GPU_D32F, .depth = DEPTH_WRITE},
     {.name = "mesh_lamp", .buffers = 5, .textures = 1, .format = GPU_D32F, .depth = DEPTH_WRITE, .triangles = true},          // one buffer more: which items
