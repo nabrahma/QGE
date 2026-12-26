@@ -40,7 +40,7 @@ struct SoundBank {
     uint32_t    said[SAID], said_count;
     bool        news;                            // there are names that the session does not know
     uint32_t    music;                           // what the mixer was told last
-    float       music_volume;
+    float       music_volume, echo, echo_seconds;    // the same
 };
 
 static bool join(char *to, size_t cap, const char *const *parts, uint32_t count) {
@@ -343,7 +343,7 @@ uint32_t session_take_plays(Session *s, AudioPlay *plays, uint32_t cap) {
     const uint32_t n = s->sound_count < cap ? s->sound_count : cap;
     for (uint32_t i = 0; i < n; i++) {
         const Heard *h = &s->sounds[i];
-        plays[i] = (AudioPlay){.name = h->name, .volume = h->volume, .pitch = h->pitch, .side = h->side, .vary = h->vary};
+        plays[i] = (AudioPlay){.name = h->name, .volume = h->volume, .pitch = h->pitch, .side = h->side, .vary = h->vary, .echo = h->echo};
     }
     s->sound_count = s->sounds_before = 0;
     return n;
@@ -365,6 +365,9 @@ void sounds_hear(SoundBank *b, Session *s) {
         }
         AudioPlay plays[SOUND_QUEUE];
         const uint32_t count = session_take_plays(s, plays, SOUND_QUEUE);
+        float seconds;
+        const float echo = session_echo(s, &seconds);            // first the room, then what is heard in it
+        if ((echo != b->echo || seconds != b->echo_seconds) && audio_echo(echo, seconds)) b->echo = echo, b->echo_seconds = seconds;
         for (uint32_t i = 0; i < count; i++) audio_play_with(&plays[i]);
         const char *name = session_music(s, &volume, &fade);
         music = name[0] ? hash_name(name) : 0;

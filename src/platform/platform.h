@@ -191,12 +191,15 @@ typedef struct {
     float    volume, pitch;                                // 0 to 1, and 1 = as it was recorded; 0.25 to 4
     float    vary;                                         // 0 to 1: how much of both is left to chance. At 1 up to a quarter higher or lower, and down to half as loud
     float    side;                                         // -1 only the left ear, 1 only the right one
+    float    echo;                                         // 0 to 1: how loud it goes into the echo of the room, whatever its volume is
 } AudioPlay;
 void        audio_play_with(const AudioPlay *play);        // values outside are taken as the nearest one
 void        audio_play(uint32_t name);                     // as it was recorded
 // The one loop that plays, 0 = none. What played before fades out while this one fades in; one of the same length goes on at the same
 // moment of the piece. Asking for the piece that plays only changes its volume. false: the queue is full, ask again.
 bool        audio_music(uint32_t name, float volume, uint32_t fade_ticks);
+// How the room answers: amount 0 is none and 1 is as loud as the sound itself; after so many seconds, 0.3 to 10, nobody hears it any more.
+bool        audio_echo(float amount, float seconds);     // false: the queue is full, ask again
 void        audio_levels(float sounds, float music);       // 0 to 1 each, of everything that plays, as the player wants it: at any time, also before audio_init. Nothing clicks
 void        audio_mix(float *stereo, uint32_t frames);     // what the device callback runs; tests call it directly. Never reaches 1.0: a sum above 0.8 makes all of it softer for a moment
 uint32_t    audio_refused(void);                           // plays that found 16 sounds already playing, or a full queue

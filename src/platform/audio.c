@@ -16,10 +16,10 @@ enum { FULL = 1 << 15,                           // volume 1
 
 typedef struct { uint32_t name, frames; const void *samples; uint8_t channels; bool packed; } Sound;             // never without a sample: audio_add_samples and audio_change_samples refuse that
 typedef struct { QoaReader reader; uint32_t slice[2]; int16_t open[2][QOA_SLICE][2]; } Unpacked;     // the last two slices of a packed sound that somebody asked for; slice: their number + 1
-typedef struct { Sound sound; uint64_t at, step; int32_t left, right; Unpacked open; } Voice;        // at and step in samples * ONE, left and right in FULL
+typedef struct { Sound sound; uint64_t at, step; int32_t left, right, send_left, send_right; Unpacked open; } Voice;        // at and step in samples * ONE, the others in FULL; send: into the echo
 typedef struct { Sound sound; int32_t volume; uint32_t fade; } Piece;                // fade in samples
 typedef struct { bool on, ending; Sound sound; uint32_t at; int32_t level, target, step; Unpacked open; } Loop;   // levels in FULL * FINE, step per sample
-typedef struct { enum { START_VOICE, START_MUSIC, NEW_SAMPLES } kind; Sound sound; uint64_t step; int32_t left, right; Piece piece; const void *old; } Command;
+typedef struct { enum { START_VOICE, START_MUSIC, NEW_SAMPLES, NEW_ECHO } kind; Sound sound; uint64_t step; int32_t left, right, send_left, send_right; Piece piece; const void *old; float amount, seconds; } Command;
 
 static struct {
     bool     on, device;
@@ -45,6 +45,7 @@ static void start(void) {
     memset(&audio, 0, sizeof audio);
     pcg32_seed(&audio.chance, 1, 1);
     audio.softer = WHOLE;
+    echo_clear();
     for (int i = 0; i < 2; i++) audio.level[i] = atomic_load_explicit(&levels[i], memory_order_relaxed);
     audio.on = true;
 }
@@ -112,16 +113,18 @@ void audio_levels(float sounds, float music) {
 void audio_play_with(const AudioPlay *play) {
     const Sound *sound = audio.on ? find(play->name) : NULL;
     if (!sound) return;
-    float pitch = between(play->pitch, 0.25f, 4), volume = between(play->volume, 0, 1), side = between(play->side, -1, 1), vary = between(play->vary, 0, 1);
+    float pitch = between(play->pitch, 0.25f, 4), volume = between(play->volume, 0, 1), side = between(play->side, -1, 1), vary = between(play->vary, 0, 1), send_to = between(play->echo, 0, 1);
     if (vary > 0) {
         float higher = by_chance() * 2 - 1;
         float softer = by_chance();
         pitch *= 1 + 0.25f * vary * higher;
-        volume *= 1 - 0.5f * vary * softer;
+        volume *= 1 - 0.5f * vary * softer, send_to *= 1 - 0.5f * vary * softer;
     }
     Command c = {.kind = START_VOICE, .sound = *sound, .step = (uint64_t)((double)pitch * (double)ONE)};
     c.left = volume_of(volume * (side > 0 ? 1 - side : 1));           // in the middle both ears hear all of it
     c.right = volume_of(volume * (side < 0 ? 1 + side : 1));
+    c.send_left = volume_of(send_to * (side > 0 ? 1 - side : 1));     // and where it comes from is heard in the echo too
+    c.send_right = volume_of(send_to * (side < 0 ? 1 + side : 1));
     if ((c.left || c.right) && !send(&c)) refuse();       // one that nobody hears takes no voice
 }
 
@@ -135,6 +138,10 @@ bool audio_music(uint32_t name, float volume, uint32_t fade_ticks) {
     Command c = {.kind = START_MUSIC, .piece = {.volume = volume_of(volume), .fade = ticks * (AUDIO_HZ / 60)}};
     if (sound) c.piece.sound = *sound;
     return send(&c) != 0;
+}
+
+bool audio_echo(float amount, float seconds) {
+    return !audio.on || send(&(Command){.kind = NEW_ECHO, .amount = between(amount, 0, 1), .seconds = between(seconds, 0.3f, 10)}) != 0;
 }
 
 // Other samples under the same name, while everything sounds.
@@ -213,11 +220,12 @@ static void take_commands(void) {
         const Command *c = &audio.queue[taken % AUDIO_QUEUE];
         switch (c->kind) {
         case START_VOICE:
-            if (audio.voice_count < MAX_VOICES) audio.voices[audio.voice_count++] = (Voice){.sound = c->sound, .step = c->step, .left = c->left, .right = c->right};
+            if (audio.voice_count < MAX_VOICES) audio.voices[audio.voice_count++] = (Voice){.sound = c->sound, .step = c->step, .left = c->left, .right = c->right, .send_left = c->send_left, .send_right = c->send_right};
             else refuse();
             break;
         case START_MUSIC: start_music(&c->piece); break;
         case NEW_SAMPLES: new_samples(c->old, &c->sound); break;
+        case NEW_ECHO: echo_set(c->amount, c->seconds); break;
         }
     }
     atomic_store_explicit(&audio.taken, taken, memory_order_release);
@@ -240,7 +248,7 @@ static const int16_t *sample_at(const Sound *s, Unpacked *open, uint32_t at, int
 }
 
 // false: it is over
-static bool mix_voice(Voice *voice, int32_t *sum, uint32_t frames) {
+static bool mix_voice(Voice *voice, int32_t *sum, int32_t *sent, uint32_t frames) {
     uint64_t end = voice->sound.frames * ONE;
     for (uint32_t i = 0; i < frames && voice->at < end; i++, voice->at += voice->step) {
         uint32_t at = (uint32_t)(voice->at / ONE), part = (uint32_t)(voice->at % ONE / (ONE / FULL));
@@ -251,6 +259,8 @@ static bool mix_voice(Voice *voice, int32_t *sum, uint32_t frames) {
         const int32_t l = now[0] + (following[0] - now[0]) * (int32_t)part / FULL, r = now[1] + (following[1] - now[1]) * (int32_t)part / FULL;
         sum[2 * i] += l * voice->left / FULL;
         sum[2 * i + 1] += r * voice->right / FULL;
+        sent[2 * i] += l * voice->send_left / FULL;
+        sent[2 * i + 1] += r * voice->send_right / FULL;
     }
     return voice->at < end;
 }
@@ -304,12 +314,13 @@ static void add_level(int32_t *sum, const int32_t *part, uint32_t frames, int ki
 void audio_mix(float *stereo, uint32_t frames) {
     take_commands();
     while (frames > 0) {
-        int32_t sum[2 * MIX_BLOCK] = {0}, sounds[2 * MIX_BLOCK] = {0}, music[2 * MIX_BLOCK] = {0};        // 18 voices of 16 bits need 21
+        int32_t sum[2 * MIX_BLOCK] = {0}, sounds[2 * MIX_BLOCK] = {0}, sent[2 * MIX_BLOCK] = {0}, music[2 * MIX_BLOCK] = {0};        // 18 voices of 16 bits need 21
         uint32_t block = frames < MIX_BLOCK ? frames : MIX_BLOCK;
         for (uint32_t v = 0; v < audio.voice_count;) {
-            if (mix_voice(&audio.voices[v], sounds, block)) v++;
+            if (mix_voice(&audio.voices[v], sounds, sent, block)) v++;
             else audio.voices[v] = audio.voices[--audio.voice_count];
         }
+        echo_mix(sounds, sent, block);
         for (int i = 0; i < MUSIC_VOICES; i++)
             if (audio.music[i].on && !mix_music(&audio.music[i], music, block)) audio.music[i] = (Loop){0};
         if (audio.next.sound.samples && !(audio.music[0].on && audio.music[1].on)) {

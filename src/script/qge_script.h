@@ -63,6 +63,7 @@ typedef struct {
     float       volume, pitch, vary;                              // 0 to 1, 0.5 to 2, 0 to 1
     bool        placed;                                           // it comes from x, z in the room
     float       x, z;
+    float       echo;                                             // 0 to 1: how much of it the room answers
 } ScriptPlay;
 
 // One paper as qge.paper and on_drop show it. The names are only good until the next call.

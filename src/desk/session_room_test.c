@@ -390,6 +390,12 @@ TEST(session_room_sounds_have_a_place) {
     CHECK(p[3].side == 0.8f && p[3].volume < 0.02f && p[3].volume > 0);
     CHECK(p[4].side == 0 && p[4].volume == 0.5f && p[5].side == 0 && p[5].volume == 1);
     CHECK_EQ(session_take_plays(s, p, SOUND_QUEUE), 0);
+    // What has a place goes into the echo of the room, and what is far away more than it is heard. What has none is beside the ear.
+    CHECK(p[0].echo == 0.5f && p[3].echo > 5 * p[3].volume && p[4].echo > 0.7f && p[5].echo == 0);
+    float seconds;
+    CHECK(session_echo(s, &seconds) == 0 && seconds == 1.5f);
+    CHECK(one_script(s, GAME("", "local r = qge.room() r.echo, r.echo_seconds = 0.25, 3 qge.play('a', { x = 0, z = 0, echo = 0.5 }) qge.play('b', { echo = 1 })")) && rules.step(s, &in));
+    CHECK(session_take_plays(s, p, SOUND_QUEUE) == 2 && p[0].echo == 0.5f && p[1].echo == 1 && session_echo(s, &seconds) == 0.25f && seconds == 3);
 
     // The camera is turned by a quarter: what was in front of it is at its side now.
     CHECK(one_script(s, GAME("", "qge.room().camera_turn = 90 qge.play('a', { x = 0, z = -4 }) qge.play('b', { x = 4, z = 0 })")) && rules.step(s, &in));

@@ -362,6 +362,7 @@ static int api_play(lua_State *L) {
     o.count -= 2;                                                  // asked again, now for the numbers
     p.x = option_number(&o, "x", 0, -WORLD_FAR, WORLD_FAR);
     p.z = option_number(&o, "z", 0, -WORLD_FAR, WORLD_FAR);
+    p.echo = option_number(&o, "echo", x ? 1 : 0, 0, 1);
     options_end(&o);
     look_for_sound(L, p.name);
     if (host->play_with) host->play_with(host->ctx, &p);

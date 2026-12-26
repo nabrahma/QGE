@@ -480,3 +480,86 @@ TEST(audio_packed_is_the_same_sound) {
         audio_shutdown();
     }
 }
+
+// ---- the echo of a room ----
+// One clap in a room, and what one hears of it alone: with the echo less without it. Then the measure of room acoustics, after Schroeder:
+// how much is still to come at each moment, in decibels, and how fast that falls.
+static float dry[2 * 4 * SECOND];
+static float wet_level(uint32_t from, uint32_t to) {
+    double sum = 0;
+    for (uint32_t i = 2 * from; i < 2 * to; i++) sum += (double)heard[i] * (double)heard[i];
+    return (float)sum;
+}
+static void clap(float amount, float seconds, float side, float echo) {
+    static int16_t noise[480];
+    Pcg32 r;
+    pcg32_seed(&r, 5, 5);
+    int32_t soft = 0;                                               // as most sounds are: more of the low tones
+    for (int i = 0; i < 480; i++) soft += ((int32_t)pcg32_below(&r, 60001) - 30000 - soft) / 4, noise[i] = (int16_t)soft;
+    CHECK(audio_init(false) && audio_add_sound(1, noise, 480) && audio_echo(amount, seconds));
+    audio_play_with(&(AudioPlay){.name = 1, .volume = 1, .pitch = 1, .side = side, .echo = echo});
+    mix(4 * SECOND);
+    audio_shutdown();
+}
+
+TEST(audio_echo_fades_as_asked) {
+    clap(0, 1, 0, 1);
+    memcpy(dry, heard, sizeof dry);
+    const float loud = wet_level(0, SECOND);
+    clap(1, 1, 0, 0);                                               // it goes on beside the ear, whatever the room is
+    CHECK_EQ(memcmp(heard, dry, sizeof heard), 0);
+    const float asked[] = {0.3f, 0.6f, 1, 2, 3};
+    for (int k = 0; k < 5; k++) {
+        clap(1, asked[k], 0, 1);
+        for (uint32_t i = 0; i < 2 * 4 * SECOND; i++) heard[i] -= dry[i];
+        // High tones go first, so what is measured is a little shorter than what was asked for, which holds for the low ones.
+        const double all = (double)wet_level(0, 4 * SECOND);
+        double rest = all;
+        float at5 = 0, at25 = 0, first = 0;
+        for (uint32_t i = 0; i < 4 * SECOND; i++) {
+            if (first == 0 && heard[2 * i] != 0) first = (float)i / SECOND;
+            rest -= (double)heard[2 * i] * (double)heard[2 * i] + (double)heard[2 * i + 1] * (double)heard[2 * i + 1];
+            if (at5 == 0 && rest < all * 0.316) at5 = (float)i / SECOND;
+            if (at25 == 0 && rest < all * 0.00316) at25 = (float)i / SECOND;
+        }
+        const float measured = (at25 - at5) * 3, louder = (float)all / loud;
+        // Nobody can tell single echoes from each other when the samples of 20 ms are spread as those of noise are: 0.32 of them lie
+        // outside of what is usual. Abel and Huang measure it like this.
+        double usual = 0;
+        uint32_t outside = 0;
+        const uint32_t from = (uint32_t)(0.12f * SECOND);
+        for (uint32_t i = from; i < from + 960; i++) usual += (double)heard[2 * i] * (double)heard[2 * i] / 960;
+        for (uint32_t i = from; i < from + 960; i++) outside += (double)heard[2 * i] * (double)heard[2 * i] > usual;
+        double both = 0;
+        for (uint32_t i = SECOND / 10; i < SECOND; i++) both += (double)heard[2 * i] * (double)heard[2 * i + 1];
+        const double alike = both / (double)wet_level(SECOND / 10, SECOND) * 2;
+        printf("  %.1f s: measured %.2f s, begins after %.0f ms, %.2f times the sound, dense %.2f, the ears are alike %.2f\n", (double)asked[k], (double)measured, (double)first * 1000,
+               (double)louder, outside / 960.0 / 0.317, alike);
+        CHECK(measured > asked[k] * 0.9f && measured < asked[k] * 1.05f);
+        CHECK(louder > 0.3f && louder < 1.1f && first > 0.02f && first < 0.03f);
+        CHECK(outside > 960 * 0.24 && fabs(alike) < 0.25);
+    }
+    test_digest("audio_echo", hash_bytes(HASH_START, heard, sizeof heard));
+    clap(1, 0.5f, 0, 1);
+    for (uint32_t i = 2 * 2 * SECOND; i < 2 * 4 * SECOND; i++) CHECK(heard[i] == 0);        // and then it is silent, to the last bit
+}
+
+TEST(audio_echo_never_breaks) {
+    static int16_t full[SECOND];
+    sine(full, SECOND, 440, 32767);
+    CHECK(audio_init(false) && audio_add_sound(1, full, SECOND) && audio_echo(9, 99));       // the nearest values that exist: 1 and 10 seconds
+    for (int i = 0; i < 16; i++) audio_play_with(&(AudioPlay){.name = 1, .volume = 1, .pitch = 1, .echo = 1});
+    mix(4 * SECOND);
+    for (uint32_t i = 0; i < 2 * 4 * SECOND; i++) CHECK(heard[i] < 1 && heard[i] > -1);
+    CHECK(wet_level(3 * SECOND, 4 * SECOND) > 0.1f);
+    // Out of the church into the open: no click, and a tenth of a second later nothing is left of it.
+    CHECK(audio_echo(0, 1));
+    const float was = heard[2 * (4 * SECOND - 1)];
+    mix(SECOND);
+    float most = fabsf(heard[0] - was);
+    for (uint32_t i = 1; i < SECOND; i++) most = fabsf(heard[2 * i] - heard[2 * i - 2]) > most ? fabsf(heard[2 * i] - heard[2 * i - 2]) : most;
+    printf("  steps of up to %.3f, and %g is left\n", (double)most, (double)wet_level(SECOND / 5, SECOND));
+    CHECK(most < 0.12f && wet_level(SECOND / 5, SECOND) == 0);
+    CHECK(audio_echo(NAN, NAN));
+    audio_shutdown();
+}

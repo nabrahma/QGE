@@ -80,7 +80,7 @@ function qge.random(n) end
 ---    qge.play("ring")
 ---    qge.play("hit", { vary = 0.3, x = me.x, z = me.z })
 ---@param sound string a file name in assets/sounds, without the ending
----@param options? table volume (0 to 1, 1), pitch (0.5 to 2, 1), vary (0 to 1, 0: how much of both is left to chance each time), x and z (a place in the room: heard from its side of the picture, and softer when it is far away)
+---@param options? table volume (0 to 1, 1), pitch (0.5 to 2, 1), vary (0 to 1, 0: how much of both is left to chance each time), x and z (a place in the room: heard from its side of the picture, and softer when it is far away), echo (0 to 1: how much of it goes into the echo of the room, see `echo` of the room; 1 with a place, 0 without)
 function qge.play(sound, options) end
 
 ---Lets a piece of music play over and over. The one before fades out. Nothing at all lets the music end.
@@ -556,6 +556,8 @@ function me:hang_on(other, joint) end
 ---@field contrast number How far bright and dark are apart. Below 1 it is misty, above 1 hard.
 ---@field dark_tint integer A glass of this colour in front of the dark parts of the picture, such as #7080FFFF for a night. The last two digits say how much of it.
 ---@field bright_tint integer The same in front of the bright parts, such as #FFE0B0FF for candles.
+---@field echo number How much the room answers a sound that comes from a place in it. 0: not at all, as outside. 0.3 is a hall. Music and sounds without a place have none.
+---@field echo_seconds number How long one hears that: 0.4 a small room, 1.5 a hall, 4 a church.
 -- end of the made part
 
 -- A kind is a file like imp.lua that returns such a table; main.lua lists it in game.kinds. Its properties are what every thing

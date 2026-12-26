@@ -82,12 +82,13 @@ static void from_its_place(const World *w, float x, float z, Heard *h) {
     const float side = half > 0 ? right / half : 0;
     h->side = 0.8f * (side < -1 ? -1 : side > 1 ? 1 : side);     // at the edge the other ear still hears a fifth
     h->volume /= 1 + far;                                        // half as loud 12 metres away
+    h->echo /= sqrtf(1 + far);                                   // what the walls give back comes from all sides, so far away there is more of it than of the sound
     if (h->volume < 0.01f) h->volume = 0;                        // and nothing beyond 120
 }
 static void play(Session *s, const char *sound) { hear(s, (Heard){.name = hash_name(sound), .volume = 1, .pitch = 1}); }
 static void host_play(void *ctx, const ScriptPlay *p) {
     Session *s = ctx;
-    Heard h = {.name = hash_name(p->name), .volume = p->volume, .pitch = p->pitch, .vary = p->vary};
+    Heard h = {.name = hash_name(p->name), .volume = p->volume, .pitch = p->pitch, .vary = p->vary, .echo = p->volume * p->echo};
     if (p->placed) from_its_place(&s->world, p->x, p->z, &h);
     if (h.volume > 0) hear(s, h);                                // one that nobody hears takes no place
 }
@@ -505,6 +506,10 @@ uint32_t session_take_sounds(Session *s, uint32_t *names, uint32_t cap) {
     return n;
 }
 
+float session_echo(const Session *s, float *seconds) {
+    *seconds = s->has_room ? s->world.scene.echo_seconds : 1;
+    return s->has_room ? s->world.scene.echo : 0;
+}
 const char *session_music(const Session *s, float *volume, uint32_t *fade_ticks) { return script_music(s->script, volume, fade_ticks); }
 
 size_t session_describe(Session *s, char *dst, size_t cap) { return script_describe(s->script, dst, cap); }

@@ -1,4 +1,4 @@
-# sound (`src/platform/audio.c`, `src/desk/sounds.c`)
+# sound (`src/platform/audio.c`, `src/platform/echo.c`, `src/desk/sounds.c`)
 
 From `qge.play("hit", { x = me.x, z = me.z })` to the speakers. Contracts: the audio part of `src/platform/platform.h`, the sound part of `src/desk/desk.h`. Order and numbers: `../work/014-sound-and-screen.md`.
 
@@ -17,6 +17,7 @@ From `qge.play("hit", { x = me.x, z = me.z })` to the speakers. Contracts: the a
 | which music plays, how loud, its last `fade` | yes. In the save only while music plays, so saves of games without music are what they were |
 | where in the piece the music is | no. After loading, the piece begins or goes on where the mixer has it |
 | plays that nobody took yet | undone with their tick, neither saved nor hashed |
+| the echo that is still in the air | no. How the room answers is a property of the scene, so that is saved |
 | what `vary` made of a sound | no. The mixer draws it from its own generator and `qge.random` never moves |
 | which sounds exist | no. It decides about a line in the log and nothing else |
 
@@ -31,6 +32,7 @@ From `qge.play("hit", { x = me.x, z = me.z })` to the speakers. Contracts: the a
 - **Loops of one length stay in step.** The new piece begins at the moment where the old one is, so a calm and a fight version can take turns. Others begin at 0. No fade is shorter than 10 ms, so nothing clicks.
 - **A third piece** that is asked for while two are fading waits for the first one to be gone. Turning round in the middle of a fade goes back from where the volume is. The piece that ends keeps its own fade, whatever is asked of the new one. Only silence or a third piece can make it end sooner, and nothing makes it end later.
 - **The player's two levels**, `audio_levels`, are taken before the limiter, sounds and music each for itself. A change takes a tenth of a second, so a slider does not crackle. At full they change no bit.
+- **The echo of a room** (`echo` and `echo_seconds` of a scene) is a feedback delay network of sixteen lines, after Jot: primes from 21 to 81 ms, mixed by a Hadamard matrix, and each line loses exactly what its length asks for, high tones 2.5 times as fast. What has a place goes into it; music, and sounds without a place, stay beside the ear. Farther away less of the sound is heard and more of its echo, which is how one hears that something is far off. It is measured as rooms are: asked for 0.3 to 3 seconds, the fall by 60 decibels takes 0.9 to 1.05 of that. It works in whole numbers, ends in real silence, and costs nothing when no room asks for it. Another room comes in without a click.
 - **The limiter.** Many loud sounds add up to more than speakers can play. What stays below 0.8 of full goes through bit for bit. A higher peak is bent so that it never reaches 1.0, and everything together, both ears alike, is softer from then on; it lets go by 13 decibels in a second. Sixteen full sounds stay a clean sine within 0.3 %.
 - **A project's file goes before the engine's** of the same name (`paper`, `ring`, `stamp`).
 - `sounds_open`, `sounds_update` and `sounds_hear` know no App: the editor's Play uses the same ones.

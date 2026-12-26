@@ -114,6 +114,7 @@ typedef struct {
     uint32_t background, fog;
     float    fog_start, fog_end, light_edge, rim, contact, ink, ink_room, exposure, bloom, vignette, saturation, contrast;
     uint32_t dark_tint, bright_tint;
+    float    echo, echo_seconds;
     float    camera_at[3], camera_distance, camera_pitch, camera_turn, camera_angle, camera_soft, camera_low[3], camera_high[3];
     char     camera_follow[THING_NAME];
     bool     camera_flat;

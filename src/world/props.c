@@ -132,6 +132,8 @@ static const Prop SCENE_PROPS[] = {
     {"contrast", PROP_NUMBER, S(contrast), 0, 2, 0.05f, {1}, NULL, "mood", "How far bright and dark are apart. Below 1 it is misty, above 1 hard."},
     {"dark_tint", PROP_COLOR, S(dark_tint), 0, 0, 0, {0xFFFFFFFFu}, NULL, "mood", "A glass of this colour in front of the dark parts of the picture, such as #7080FFFF for a night. The last two digits say how much of it."},
     {"bright_tint", PROP_COLOR, S(bright_tint), 0, 0, 0, {0xFFFFFFFFu}, NULL, "mood", "The same in front of the bright parts, such as #FFE0B0FF for candles."},
+    {"echo", PROP_NUMBER, S(echo), 0, 1, 0.05f, {0}, NULL, "sound", "How much the room answers a sound that comes from a place in it. 0: not at all, as outside. 0.3 is a hall. Music and sounds without a place have none."},
+    {"echo_seconds", PROP_NUMBER, S(echo_seconds), 0.3f, 10, 0.1f, {1.5}, NULL, "sound", "How long one hears that: 0.4 a small room, 1.5 a hall, 4 a church."},
 };
 
 #define COUNT(table) (sizeof(table) / sizeof *(table))

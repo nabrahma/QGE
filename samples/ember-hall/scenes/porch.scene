@@ -24,6 +24,8 @@ rim = 0.9
 contact = 1
 ink = 0.9
 ink_room = 0.5
+echo = 0.15
+echo_seconds = 0.9
 
 [thing]
 id = 1

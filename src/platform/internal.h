@@ -24,6 +24,11 @@ bool files_on_disk(const char *path, char disk[1024]);   // where a path leads o
 bool files_packed_child(const char *folder, uint32_t *at, char name[256], bool *is_folder);
 bool files_use_pack(const void *bytes, size_t size); // for tests: instead of the files packed into this program; NULL = those again
 
+// echo.c, for the audio thread: the echo of a room, for two ears in whole numbers.
+void echo_clear(void);
+void echo_set(float amount, float seconds);
+void echo_mix(int32_t *sum, const int32_t *sent, uint32_t frames);
+
 // The device that calls audio_mix. silent: miniaudio's own null device, a real thread without a sound card.
 bool     speakers_open(bool silent);
 void     speakers_close(void);
