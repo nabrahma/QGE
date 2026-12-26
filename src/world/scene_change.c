@@ -218,7 +218,7 @@ static void take_pair(Writing *w, const Row *r, const Pair *p) {
 }
 
 // A block as QGE writes it, with the line breaks of the file.
-enum { NEW_LAND = UINT32_MAX - 1 };
+#define NEW_LAND (UINT32_MAX - 1)          // no enum: on Windows those are signed
 static void put_new(Writing *w, uint32_t id, bool say_id) {
     fresh_line(w);
     if (!after_blank(w)) end_line(w);
