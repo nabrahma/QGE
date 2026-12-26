@@ -68,6 +68,13 @@ Next to the code: `api/examples.lua` has an example for every function (a test r
 - After a run the game is played a second time and saved, reloaded and loaded all the time: the first 3,600 ticks (`WHOLE_TICKS`), also those of a recording with its seeds and saves, and with `--all` every one. `on_draw` is called in the same ticks, then once a second, and whenever something is expected. The line that `play` prints says what was left out. When memory ends before (a million ticks, or 64 parts of a recording) the line says up to which tick it was tried.
 - `--out` takes only `.replay` for `play` and only `.png` for `shot`. It replaces a file only when it begins like a recording, or is a picture with the text `Software: qge shot` in it.
 
+## When, and how often
+
+- `qge state --path state.phase --changes`: a line for every tick in which this one value became another. Of a table it says how many are in it. Before that, somebody asked for it 488 times, tick by tick.
+- `qge play --input win.lua --seeds 20 --show state.won,state.home`: twenty games with the seeds from `--seed` on, a line for each with what these are at its end. Only the first one is played again for saving and loading, so the others cost only themselves. Each leaves a recording, `win.lua.3.replay`, and `--seed 3` plays it alone. A name that the game has not is `nil` when others are there, and a mistake when none is.
+- What `--show` says is looked up before `survives_reload` plays the game again.
+- `qge api` for a name that nothing is near to names the functions with one of its words: `measure_text` finds `qge.text_size`.
+
 ## Pictures
 
 `--sheet` ends where the game ends: then its last picture is the last tick, empty rows are left out, and the OK line says `where it ended`. When the game ended before the first picture there is no file, and that is an error.
@@ -92,4 +99,4 @@ A room is always drawn whole, because the camera belongs to the whole picture, a
 
 `./check agent` makes a project of `empty` and of `desk`, breaks it in 16 ways, plays, replays, draws, reads, tries the guide's commands and the shells. Then the bot of the template `room` has to win, and it plays and draws `tests/room`. It decodes the pictures with zlib and not with our code. Without a graphics card it leaves out the room's picture and says so.
 It also has one check for each fault of [the review](../work/009-review.md) (`FAULTS`); each fails with the program of before its repair.
-`./build/engine_tests --filter=agent` has the 23 small tests, `./check _fuzz` the two parsers.
+`./build/engine_tests --filter=agent` has the 30 small tests, `./check _fuzz` the two parsers.

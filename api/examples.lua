@@ -121,6 +121,14 @@ end
 function examples.draw_text(state)
   qge.draw_text("Score " .. state.score, 60, 50, 40, 0xE2D8C2FF)
   qge.draw_text("You fell", 960, 470, 60, 0xFFFFFFFF, "middle")
+  qge.draw_text("A long story breaks where it must, so that no line is wider than 700.", 60, 120, 32, nil, "left", 700)
+end
+
+function examples.text_size(state)
+  local story = "The door is locked. Somebody whispers behind it."
+  local w, h = qge.text_size(story, 32, 400)
+  qge.draw_rect(100 - 20, 300 - 20, w + 40, h + 40, 0x15120EF0)     -- a box around it, however long it is
+  qge.draw_text(story, 100, 300, 32, 0xE2D8C2FF, "left", 400)
 end
 
 function examples.draw_rect(state)

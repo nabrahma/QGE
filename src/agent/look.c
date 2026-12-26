@@ -294,8 +294,34 @@ bool look_expect(Look *l, Session *s, const Expect *e, char *got, size_t cap) {
     return holds(e->op, order ? order : (n > wanted_bytes) - (n < wanted_bytes));
 }
 
+bool look_value(Look *l, const World *w, const char *path, char *out, size_t cap) {
+    char plain[512], as_always[OWN_VALUE + 8];
+    plain_path(path, (uint32_t)strlen(path), plain, sizeof plain);
+    room_plain_path(w, plain, sizeof plain);
+    const LookLine *line = look_find(l, plain);
+    const char *text_of = l->text, *field = NULL;
+    if (!line && room_default(w, plain, as_always, sizeof as_always)) line = look_add(l, plain, "%s", as_always);
+    const uint32_t id = line ? 0 : room_thing(w, plain, &field);
+    if (id && (line = room_of_kind(l, w, id, field)) != NULL) text_of = l->kinds->text;
+    if (!line) snprintf(out, cap, "nil");
+    else if (line->table) snprintf(out, cap, "a table of %u", line->children);
+    else snprintf(out, cap, "%s", look_short(text_of + line->value).text);
+    return line != NULL;
+}
+
 // ---- qge state ----
+static struct { char last[sizeof(Short)]; uint32_t count; bool there; } C;              // --changes: what it was in the tick before
 bool state_visit(Walk *w) {
+    if (w->o->changes) {
+        char now[sizeof C.last];
+        look_at(&w->look, w->app.session, w->scratch, SCRATCH_BYTES);
+        const bool there = look_value(&w->look, session_world(w->app.session), w->o->path, now, sizeof now);
+        C.there |= there;
+        if (w->tick && strcmp(now, C.last) == 0) return true;
+        if (w->tick || there) say("tick %u: %s", w->tick, now), C.count++;
+        memcpy(C.last, now, sizeof now);
+        return true;
+    }
     if (w->tick == w->o->diff) look_at(&w->before, w->app.session, w->scratch, SCRATCH_BYTES);
     return true;
 }
@@ -408,6 +434,9 @@ static uint32_t say_changes(const Look *was, const Look *is, const World *w) {
 int state_command(const Options *o) {
     if (o->input && o->bot) return wrong_use("either --input or --bot, not both");
     if (o->diff != NOT_GIVEN && o->at != NOT_GIVEN && o->diff >= o->at) return wrong_use("--diff %u must be an earlier tick than --at %u", o->diff, o->at);
+    if (o->changes && !o->path) return wrong_use("--changes needs the name of one value: --path state.score");
+    if (o->changes && o->diff != NOT_GIVEN) return wrong_use("either --changes or --diff, not both");
+    memset(&C, 0, sizeof C);
     Walk *w = walk_open(o, FOR_STATE);
     if (!w) return end_fail("the game does not load");
     char top[256];
@@ -427,6 +456,11 @@ int state_command(const Options *o) {
     } else {
         char why[WHY_BYTES];
         look_at(&w->look, w->app.session, w->scratch, SCRATCH_BYTES);
+        if (o->changes && C.there) {                       // a line in every tick in which it was not what it had been
+            code = end_ok("%u value%s of %s up to tick %u", C.count, C.count == 1 ? "" : "s", o->path, w->tick);
+            walk_close(w);
+            return code;
+        }
         plain_path(o->path ? o->path : "", o->path ? (uint32_t)strlen(o->path) : 0, top, sizeof top);
         room_plain_path(session_world(w->app.session), top, sizeof top);
         ask_for(session_world(w->app.session), top);

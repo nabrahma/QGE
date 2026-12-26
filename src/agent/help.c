@@ -288,6 +288,40 @@ static void prop_default(const Prop *p, char *out, uint32_t cap) {
     for (int n = (int)p->def[0]; n > 0; n--) choice += strcspn(choice, "|") + 1;
     snprintf(out, cap, "%.*s", (int)strcspn(choice, "|"), choice);
 }
+// "measure_text" is near to no name. So the functions whose name or first line has one of its words, the best three. How many there are.
+static bool holds_word(Text t, const char *word, size_t bytes) {                       // at the beginning of a word: "end" is not in "send"
+    for (uint32_t i = 0; i + bytes <= t.bytes; i++) {
+        size_t k = 0;
+        while (k < bytes && (t.at[i + k] | 32) == word[k]) k++;
+        if (k == bytes && (i == 0 || !((t.at[i - 1] | 32) >= 'a' && (t.at[i - 1] | 32) <= 'z'))) return true;
+    }
+    return false;
+}
+static uint32_t by_words(const char *wanted, char *out, size_t cap) {
+    typedef struct { uint32_t score; const ApiEntry *e; } Hit;
+    Hit best[3] = {0};
+    for (uint32_t i = 0; i < A.count; i++) {
+        Hit hit = {0, &A.entries[i]};
+        for (const char *at = wanted; *at;) {
+            char word[AGENT_WORD];
+            size_t n = 0;
+            while (*at && !((*at | 32) >= 'a' && (*at | 32) <= 'z')) at++;
+            for (; (*at | 32) >= 'a' && (*at | 32) <= 'z'; at++) if (n < sizeof word) word[n++] = (char)(*at | 32);
+            if (n < 4) continue;                           // "set", "get", "of" are everywhere
+            if (holds_word(hit.e->name, word, n)) hit.score += 3;
+            for (uint32_t k = 0; k < hit.e->doc_count; k++)
+                if (!starts(hit.e->docs[k], "@") && holds_word(hit.e->docs[k], word, n)) { hit.score++; break; }
+        }
+        for (int k = 0; k < 3; k++)
+            if (hit.score > best[k].score) { const Hit was = best[k]; best[k] = hit; hit = was; }
+    }
+    uint32_t found = 0;
+    size_t used = 0;
+    out[0] = 0;
+    for (; found < 3 && best[found].score && used < cap; found++) used += (size_t)snprintf(out + used, cap - used, "%s%.*s", found ? ", " : "", (int)best[found].e->name.bytes, best[found].e->name.at);
+    return found;
+}
+
 static uint32_t say_scene_lines(const char *wanted) {
     uint32_t shown = 0;
     for (size_t t = 0; t < sizeof HEADS / sizeof *HEADS; t++) {
@@ -386,7 +420,9 @@ int api_command(const Options *o) {
     if (!shown) shown = say_fields(wanted), shown += say_scene_lines(wanted), shown += say_document_lines(wanted);
     if (shown) return end_ok("%s", wanted);
     const char *found = nearest_found(&near);
-    mistake("there is nothing called %s.%s%s%s", wanted, found ? " Did you mean " : "", found ? found : "", found ? "?" : " `qge api` lists everything");
+    char some[256];
+    if (!found && by_words(wanted, some, sizeof some)) mistake("there is nothing called %s. Is it one of these? %s", wanted, some);
+    else mistake("there is nothing called %s.%s%s%s", wanted, found ? " Did you mean " : "", found ? found : "", found ? "?" : " `qge api` lists everything");
     return end_fail("nothing to show");
 }
 
@@ -426,6 +462,8 @@ static const struct { const char *command, *text; } PAGES[] = {
              "  --out <file.replay>  where the recording goes, .qge/replays/ otherwise\n"
              "  --set room=hearth    a value in state before the first tick. Only what new_state() made. In a script: 0 set state.room = \"hearth\"\n"
              "  --times     one more line: how long the rules took, without the picture: 16.67 ms are all there is for both\n"
+             "  --seeds 20  twenty games of --input or --bot, each with other random numbers, and a line for each: how often does the bot win?\n"
+             "  --show state.won,state.home   what these are at the end of the game, or of each one\n"
              "  --all       tries every tick with drawing, saving and loading. Otherwise only the first 3600 of each game, a minute\n"
              "A script (tests/<name>.play) has one thing in each line, with the tick in front. 60 ticks are a second, the first tick is 1.\n"
              "  30 click 960 540             press and let go. `right` at the end for the right button\n"
@@ -473,6 +511,7 @@ static const struct { const char *command, *text; } PAGES[] = {
               "  --input <file>             played with this script, bot or recording until then. Without --at: to its end\n"
               "  --path state.letters       only this, and what is in it. --path room.imp: all things of a kind, room.Zoe: one of them\n"
               "  --diff <tick>              only what changed since this earlier tick\n"
+              "  --changes                  with --path state.phase: every tick in which it became something else, and what\n"
               "  --seed <n>                 other random numbers\n"
               "  --set room=hearth          a value in state before the first tick, as in qge help play\n"
               "  --all                      every line, also when there are more than 40\n"

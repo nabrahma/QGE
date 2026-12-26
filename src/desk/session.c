@@ -138,6 +138,17 @@ static void host_draw_text(void *ctx, const ScriptText *t) {
     if (!c) return;
     c->size = t->size;
     c->align = t->align;
+    c->wrap = t->width;
+}
+// Where the layout of a text goes: with a width its lines are inside of that, without one its x = 0 is the middle or the end of every line.
+const TextRun *drawn_text(const DrawCommand *c, const char *text, float *x) {
+    *x = (float)c->x - (float)c->wrap * 0.5f * (float)c->align;
+    return text_layout_aligned(FONT_TEXT, text, (float)c->size, (float)c->wrap, (uint32_t)c->align);
+}
+static void host_text_size(void *ctx, const ScriptText *t, int32_t out[2]) {
+    (void)ctx;
+    const TextRun *run = text_layout(t->text, (float)t->size, (float)t->width);
+    if (run) out[0] = (int32_t)ceilf(run->width), out[1] = (int32_t)ceilf(run->height);
 }
 static void host_draw_image(void *ctx, const ScriptImage *i) {
     Session *s = ctx;
@@ -238,7 +249,7 @@ Session *session_create(void *memory, size_t bytes, uint64_t seed, void (*log)(c
     s->why = "";
     const ScriptHost host = {
         .ctx = s, .add_paper = host_add_paper, .slide_paper = host_slide_paper, .remove_paper = host_remove_paper,
-        .set_text = host_set_text, .play_with = host_play, .has_sound = host_has_sound, .log = host_log, .draw_text_with = host_draw_text,
+        .set_text = host_set_text, .play_with = host_play, .has_sound = host_has_sound, .log = host_log, .draw_text_with = host_draw_text, .text_size = host_text_size,
         .draw_rect = host_draw_rect, .why = host_why, .scene = host_scene, .sparks = host_sparks, .clip_seconds = host_clip_seconds, .to_screen = host_to_screen,
         .hold_stamp = host_hold_stamp, .clear_stamps = host_clear_stamps, .over_papers = host_over_papers,
         .paper = host_paper, .nth_paper = host_nth_paper, .raise_paper = host_raise_paper, .lock_paper = host_lock_paper,
@@ -466,9 +477,9 @@ static bool can_be_seen(const DrawCommand *c, const char *text) {
     enum { CLEAR = 16 };                                           // of 255
     if (c->color >> 24 < CLEAR || c->y >= CANVAS_H || (c->align == ALIGN_LEFT && c->x >= CANVAS_W)) return false;
     if (c->align == ALIGN_LEFT && c->x >= 0 && c->y >= 0) return true;
-    const TextRun *run = text_layout(text, (float)c->size, 0);
+    const TextRun *run = text_layout(text, (float)c->size, (float)c->wrap);
     if (!run) return true;
-    const float left = aligned(c, run->width);
+    const float left = (float)c->x - run->width * 0.5f * (float)c->align;
     return left < CANVAS_W && left + run->width > 0 && (float)c->y + run->height > 0;
 }
 bool session_drew_text(const Session *s, const char *part) {

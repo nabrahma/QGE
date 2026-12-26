@@ -8,13 +8,14 @@ Its full path is in `.qge/program`. In bash: `"$(cat .qge/program)" check`. In P
 ## The loop
 1. Write a small part of the game. `qge api` lists every function, `qge api add_paper` shows one with an example.
 2. `qge check` finds most mistakes and says where and how to repair them. After every change.
-3. `qge play` plays everything in `tests/` and tests what must be true. `qge help play` shows how to write one.
+3. `qge play` plays everything in `tests/` and tests what must be true. `qge help play` shows how to write one, and how to let a bot play with twenty kinds of luck.
 4. `qge shot --at 90` makes a picture of tick 90, as the player sees it. Look at it: no test sees that something is ugly or covered. `qge shot --sheet 0:600:50` shows many moments in one picture, `--input tests/start.play` lets a script or a bot play until then, `--crop 600,300,480,270` shows a part of it large.
-5. `qge state --at 90` prints what the game remembers, with the names that tests use. `--diff 60` prints only what changed since tick 60.
+5. `qge state --at 90` prints what the game remembers, with the names that tests use. `--diff 60` prints only what changed since tick 60, and `--path state.score --changes` every tick in which that one value became another.
 
 The last line of every command is `OK ...` or `FAIL ...`. After FAIL, read the lines above it. `qge help <command>` has the rest.
 
 ## The files
+When you add or remove some, change this list: whoever comes next reads it.
 - `main.lua` has the rules: the functions that QGE calls. It must end with `return game`.
 - More `.lua` files next to it are fine: `local data = require "data"`. Put long lists of texts there.
 - `tests/*.play` are scripts of what a player does, `tests/*.lua` are bots that look at the state and decide. `qge play` plays them all. Keep `start.play` true, and add more.

@@ -6,6 +6,7 @@
 #include "desk/desk.h"
 
 enum { AGENT_PATH = 1024, AGENT_WORD = 64 };
+enum { SEEDS_MAX = 1000, SHOWN_MAX = 8 };                  // games of one `play --seeds`; names behind --show
 enum { TICKS_MAX = 1000000 };                              // more than four hours; a replay of so many still fits
 
 // ---- agent.c: the command line and one way to print ----
@@ -13,13 +14,14 @@ typedef struct {
     const char *command, *folder;                          // folder without a '/' at its end; "" when the command has none
     const char *given[2];                                  // words that are no options: the folder, the name for `api`
     uint32_t    given_count;
-    const char *input, *bot, *out, *path, *template, *target;                          // NULL = not given. target: --to of export
+    const char *input, *bot, *out, *path, *template, *target, *show;                   // NULL = not given. target: --to of export
     uint32_t    at, diff, ticks;                           // NOT_GIVEN = not given
     uint32_t    from, to, step;                            // --sheet; step NOT_GIVEN = as many pictures as fit
     int32_t     crop[4];                                   // canvas units; width 0 = everything
     uint32_t    width, height;                             // of a picture
     uint64_t    seed;
-    bool        sheet, all, cpu, times;
+    uint32_t    seeds;                                     // --seeds: so many games, each with other random numbers. 0 = not given
+    bool        sheet, all, cpu, times, changes;
     ScriptSet   sets[SCRIPT_SETS];                         // --set, in this order
     uint32_t    set_count;
 } Options;
@@ -125,6 +127,7 @@ LookLine *look_add(Look *l, const char *path, const char *format, ...) PRINTS(3,
 char *look_at_fields(Look *l, char *text, size_t depth_of_top, const char *top, uint32_t top_line);    // lines of script_look
 const LookLine *look_find(const Look *l, const char *path);                            // NULL: it has no line
 bool is_name(const char *text);                                                        // as in Lua: state.score, but state["my key"]
+bool look_value(Look *l, const World *w, const char *path, char *out, size_t cap);     // "3", "\"hall\"", "a table of 5" or "nil" of one name as `expect` takes it. False: nobody has this name now, so nil
 bool path_below(const char *path, const char *top);                                    // the same, or something in it
 typedef struct { char text[176]; } Short;
 Short look_short(const char *value);                       // for a message: at most 150 bytes of a text, and then ...

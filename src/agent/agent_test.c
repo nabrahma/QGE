@@ -604,6 +604,65 @@ TEST(agent_state_and_what_changed) {
     end();
 }
 
+// The stranger who wanted to know when the morning came asked 488 times what state.phase was, and the one who wanted to know how
+// often a bot wins let it fail on purpose, because only a mistake was printed (docs/work/017-stranger-test.md).
+TEST(agent_says_when_and_how_often) {
+    if (!begin("when")) return;
+    write_file("main.lua", GAME);
+    write_file("tests/a.play", "10 click 5 5\n20 click 5 5\n40 end\n");
+    CHECK_EQ(qge("state @ --input a.play --path state.clicks --changes"), 0);
+    CHECK(says("tick 0: 0\ntick 10: 1\ntick 20: 2\nOK 3 values of state.clicks up to tick 40\n"));
+    CHECK_EQ(qge("state @ --input a.play --at 15 --path state.x --changes"), 0);
+    CHECK(says("tick 10: 5\nOK 1 value of state.x up to tick 15\n"));                          // there was none before
+    CHECK_EQ(qge("state @ --input a.play --path state.deep.list --changes"), 0);
+    CHECK(says("tick 0: a table of ") && says(" of state.deep.list up to tick 40\n"));
+    CHECK_EQ(qge("state @ --at 5 --path state.clik --changes"), 1);
+    CHECK(says_only("ERROR state.clik does not exist in this tick. Did you mean state.clicks?\nFAIL nothing to show in tick 5\n"));
+    CHECK_EQ(qge("state @ --changes"), 2);
+    CHECK(says("--changes needs the name of one value"));
+    CHECK_EQ(qge("state @ --at 9 --diff 5 --path state.x --changes"), 2);
+
+    char text[sizeof GAME + 100];                          // chance decides
+    const char *second = strstr(GAME, "  if input.pressed");
+    snprintf(text, sizeof text, "%.*s  if state.ticks == 1 then state.luck = qge.random(1000) end\n%s", (int)(second - GAME), GAME, second);
+    write_file("main.lua", text);
+    write_file("tests/bot.lua", "return function(state, tick)\n  if tick == 5 then return \"expect state.luck > 0; click 5 5\" end\n  if state.clicks == 1 then return \"end\" end\nend\n");
+    CHECK_EQ(qge("play @ --input bot.lua --seeds 3 --show state.clicks,state.luck,state.none"), 0);
+    int luck[3];
+    const char *at = printed;
+    for (int i = 0; i < 3; i++) {
+        char start[64];
+        snprintf(start, sizeof start, "seed %d: 7 ticks, state.clicks = 1, state.luck = ", i + 1);
+        at = strstr(at, start);
+        if (!at) { says(start); CHECK(!"a line for every game"); break; }
+        luck[i] = atoi(at += strlen(start));
+    }
+    CHECK(at && (luck[0] != luck[1] || luck[1] != luck[2]) && says(", state.none = nil\n") && says("OK @/tests/bot.lua: 3 games\n"));
+    CHECK_EQ(qge("play @ --input bot.lua --seed 3 --show state.luck"), 0);                      // each of them can be played alone
+    char want[128];
+    snprintf(want, sizeof want, "state.luck = %d\nOK @/tests/bot.lua: 7 ticks", luck[2]);
+    CHECK(says(want));
+    CHECK(plat_file_size(path_join(home, "/.qge/replays/bot.lua.3.replay", "").text) > 0);
+    CHECK_EQ(qge("play @ --input .qge/replays/bot.lua.3.replay --show state.luck"), 0);
+    want[strcspn(want, "\n")] = 0;
+    CHECK(says(want));
+    snprintf(want, sizeof want, "return function(state, tick) return \"expect state.luck == %d; end\" end\n", luck[0]);
+    write_file("tests/bot.lua", want);
+    CHECK_EQ(qge("play @ --input bot.lua --seeds 2"), 1);
+    CHECK(says("seed 1: FAILED") || says("seed 2: FAILED"));
+    CHECK(says(" games did not pass\n"));
+
+    static const struct { const char *words, *text; int code; } WRONG[] = {
+        {"play @ --seeds 3", "--seeds needs --input, --bot or --ticks", 2}, {"play @ --show state.x", "--show needs --input, --bot or --ticks", 2}, {"play @ --ticks 5 --seeds 0", "--seeds takes how many games to play, from 1 to 1000, not 0", 2},
+        {"play @ --ticks 5 --seeds 2 --times", "leave out --times", 2}, {"play @ --ticks 5 --show state.nix", "ERROR --show state.nix: the game has nothing of that name in tick 5.", 1},
+        {"play @ --ticks 5 --seeds 2 --show state.nix", "FAIL nobody at the desk: nothing to show\n", 1}};
+    for (size_t i = 0; i < sizeof WRONG / sizeof *WRONG; i++) {
+        CHECK_EQ(qge(WRONG[i].words), WRONG[i].code);
+        CHECK(says(WRONG[i].text));
+    }
+    end();
+}
+
 // ---- a game with a room ----
 static const char HERO[] =
     "local hero = { model = \"capsule\", radius = 0.35, solid = true, speed = 3 }\n"
@@ -979,7 +1038,7 @@ TEST(agent_api_examples_are_true) {
         "game.docs.passport = { w = 300, h = 400, pages = { examples.DocPage(), { items = { examples.DocPicture() } } } }\n"
         "function game.on_click(state, click) examples.Click(state, click) end\nfunction game.on_drop(state, drop) examples.Drop(state, drop) end\n"
         "function game.new_state() return { score = 0, wait = 0 } end\nfunction game.on_start(state) examples.add_paper(state) state.passport = qge.add_paper(\"passport\", 1400, 800) end\n"
-        "function game.on_stamp(state, stamp) examples.Stamp(state, stamp) end\nfunction game.on_draw(state) examples.draw_rect(state) examples.draw_text(state) examples.draw_image(state) end\n"
+        "function game.on_stamp(state, stamp) examples.Stamp(state, stamp) end\nfunction game.on_draw(state) examples.draw_rect(state) examples.draw_text(state) examples.text_size(state) examples.draw_image(state) end\n"
         "function game.on_tick(state, input)\n  examples.Input(state, input)\n  examples.play(state)\n  examples.music(state)\n  state.wait = state.wait + 1\n"
         "  examples.hold(state)\n  examples.clear_stamps(state)\n  examples.set_page(state)\n  examples.set_picture(state)\n  if state.wait == 1 then examples.paper(state) examples.papers() end\n"
         "  if state.wait < 90 then examples.raise(state) end\n  if state.wait == 31 or state.wait == 32 then examples.lock(state) end\n  if state.wait == 2 then examples.slide_paper(state) examples.set_text(state) end\n"
@@ -1011,7 +1070,7 @@ TEST(agent_api_examples_are_true) {
         CHECK_EQ(qge(words), 0);                           // and all are about something that exists, and are shown
         CHECK(says("Example:\n"));
     }
-    CHECK_EQ(count, 65);
+    CHECK_EQ(count, 66);
     write_image("window", 1), write_image("face", 2), write_image("zoe", 1);                // what they show
     write_file("examples.lua", examples);
     write_file("main.lua", MAIN);

@@ -512,6 +512,47 @@ TEST(desk_session_aligns_texts) {
     close_game(s);
 }
 
+// With a width long lines break, aligned or not, and qge.text_size knows it before anything is drawn.
+TEST(desk_session_breaks_long_lines) {
+    open_font();
+    Session *s = session_create(aligned_block(session_bytes()), session_bytes(), 0, count_log);
+    static const char STORY[] = "The door is locked. Somebody whispers behind it, and nobody dares to open.";
+    static const char *const WORDS[] = {"'left'", "'middle'", "'right'"};
+    static Inst now[128];
+    char draw[400];
+    const float line = text_layout("x", 32, 0)->height;
+    for (int align = 0; align < 3; align++)
+        for (int width = 0; width <= 900; width += 300) {
+            snprintf(draw, sizeof draw, "qge.draw_text('%s', 960, 100, 32, 0xFEDCBAFF, %s, %d)", STORY, WORDS[align], width);
+            CHECK(draws(s, draw) && drawn(s, "whispers"));
+            const TextRun *all = text_layout(STORY, 32, (float)width);
+            const uint32_t n = letters_of(&desk_list, now, 128);
+            CHECK(all && n == all->glyph_count && (all->line_count > 1) == (width && (float)width < text_layout(STORY, 32, 0)->width));
+            float left = 1e9f, right = -1e9f, low = 0;
+            for (uint32_t i = 0; i < n; i++) {
+                left = fminf(left, now[i].x), right = fmaxf(right, now[i].x + now[i].w), low = fmaxf(low, now[i].y + now[i].h);
+                if (width) CHECK(now[i].x > 960 - (float)width * 0.5f * (float)align - 4 && now[i].x + now[i].w < 960 + (float)width * (1 - 0.5f * (float)align) + 4);
+            }
+            CHECK(right - left > all->width - 8 && right - left < all->width + 8 && low > 100 + line * (float)(all->line_count - 1) && low < 100 + line * (float)all->line_count + 4);
+        }
+    snprintf(draw, sizeof draw, "local w, h = qge.text_size('%s', 32, 300) local all, one = qge.text_size('%s', 32) qge.draw_text(w .. ' ' .. h .. ' ' .. all .. ' ' .. one, 5, 5, 24)", STORY, STORY);
+    CHECK(draws(s, draw));
+    const TextRun *a = text_layout(STORY, 32, 300);
+    char want[80];
+    int at = snprintf(want, sizeof want, "%d %d ", (int)ceilf(a->width), (int)ceilf(a->height));
+    a = text_layout(STORY, 32, 0);
+    snprintf(want + at, sizeof want - (size_t)at, "%d %d", (int)ceilf(a->width), (int)ceilf(a->height));
+    if (!drawn(s, want)) printf("  wanted %s\n", want), CHECK(!"the size of a text");
+    // `expect drawn` knows that the broken text reaches down into the picture, and that it is not as wide as in one line.
+    static const struct { const char *call; bool seen; } PLACES[] = {{"100, -60, 32, nil, 'left', 300", true}, {"100, -60, 32", false}, {"2100, 100, 32, nil, 'middle', 300", false}, {"2100, 100, 32, nil, 'middle'", true}};
+    for (size_t i = 0; i < sizeof PLACES / sizeof *PLACES; i++) {
+        snprintf(draw, sizeof draw, "qge.draw_text('%s', %s)", STORY, PLACES[i].call);
+        CHECK(draws(s, draw));
+        if (drawn(s, "whispers") != PLACES[i].seen) printf("  %s\n", draw), CHECK(!"seen where it is");
+    }
+    close_game(s);
+}
+
 // What a paused game shows stays where it is, whatever the time between two ticks does.
 TEST(desk_session_paused_picture_stands_still) {
     Session *s = session_create(aligned_block(session_bytes()), session_bytes(), 0, NULL);

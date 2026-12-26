@@ -96,14 +96,23 @@ function qge.music(sound, options) end
 ---@param text string
 function qge.log(text) end
 
----Only inside on_draw. Or in on_draw_under, which draws below the papers. Colours are 0xRRGGBBAA. With "middle" the middle of every line is at x, with "right" its end.
+---Only inside on_draw. Or in on_draw_under, which draws below the papers. Colours are 0xRRGGBBAA. With "middle" the middle of every line is at x, with "right" its end. How wide a text is says qge.text_size.
 ---@param text string
 ---@param x integer
 ---@param y integer the top of the first line
 ---@param size integer 24 or more
 ---@param color? integer nil = white
 ---@param align? "left"|"middle"|"right" what of the text is at x: the left end if nothing is said
-function qge.draw_text(text, x, y, size, color, align) end
+---@param width? integer a line that is longer breaks between two words. nil = only where the text has \n
+function qge.draw_text(text, x, y, size, color, align, width) end
+
+---Only inside on_draw. How wide and how high qge.draw_text draws this text: for a box behind it, or for what comes below it.
+---@param text string
+---@param size integer as in qge.draw_text
+---@param width? integer as in qge.draw_text
+---@return integer width of the longest line
+---@return integer height of all lines together
+function qge.text_size(text, size, width) end
 
 ---Only inside on_draw. Or in on_draw_under, which draws below the papers.
 ---@param x integer

@@ -409,10 +409,21 @@ static int api_draw_text(lua_State *L) {
     const ScriptHost *host = &self(L)->host;
     const char *text = text_argument(L, 1, "text", SCRIPT_LINE_MAX);
     int32_t x = coordinate(L, 2, "x"), y = coordinate(L, 3, "y"), size = whole(L, 4, "size", 24, 1024);   // 24 is 16 pixels at 1280x720
-    const ScriptText t = {.text = text, .x = x, .y = y, .size = size, .color = lua_isnoneornil(L, 5) ? 0xFFFFFFFFu : colour(L, 5), .align = alignment(L, 6)};
+    const ScriptText t = {.text = text, .x = x, .y = y, .size = size, .color = lua_isnoneornil(L, 5) ? 0xFFFFFFFFu : colour(L, 5), .align = alignment(L, 6),
+                          .width = lua_isnoneornil(L, 7) ? 0 : whole(L, 7, "width", 0, SCRIPT_COORD_MAX)};
     if (host->draw_text_with) host->draw_text_with(host->ctx, &t);
     else host->draw_text(host->ctx, text, x, y, size, t.color);
     return 0;
+}
+
+static int api_text_size(lua_State *L) {
+    const ScriptHost *host = &self(L)->host;
+    const ScriptText t = {.text = text_argument(L, 1, "text", SCRIPT_LINE_MAX), .size = whole(L, 2, "size", 24, 1024), .width = lua_isnoneornil(L, 3) ? 0 : whole(L, 3, "width", 0, SCRIPT_COORD_MAX)};
+    int32_t out[2] = {0};
+    if (host->text_size) host->text_size(host->ctx, &t, out);
+    lua_pushinteger(L, out[0]);
+    lua_pushinteger(L, out[1]);
+    return 2;
 }
 
 static int api_draw_rect(lua_State *L) {
@@ -463,7 +474,8 @@ static const ApiFunction API[] = {   // api/qge.lua is the contract; script_api_
     {"play", api_play, 1, 2, IN_RULES},
     {"music", api_music, 0, 2, IN_RULES},
     {"log", api_log, 1, 1, IN_ALL},
-    {"draw_text", api_draw_text, 4, 6, IN_DRAW},
+    {"draw_text", api_draw_text, 4, 7, IN_DRAW},
+    {"text_size", api_text_size, 2, 3, IN_DRAW},
     {"draw_rect", api_draw_rect, 5, 5, IN_DRAW},
     {"draw_image", api_draw_image, 3, 6, IN_DRAW},
 };

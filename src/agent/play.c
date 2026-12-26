@@ -26,6 +26,10 @@ static Path replay_path(const Walk *w) {
     snprintf(name, sizeof name, "%.*s", 120, w->name[0] ? path_name(w->name) : "nobody");
     const size_t n = strlen(name);
     if (n > 7 && strcmp(name + n - 7, ".replay") == 0) name[n - 7] = 0;
+    if (w->o->seeds) {                                     // one for each game of --seeds
+        const size_t end = strlen(name);
+        snprintf(name + end, sizeof name - end, ".%u", (unsigned)w->seed);
+    }
     return path_join(path_join(w->o->folder, "/.qge/replays/", name).text, ".replay", "");
 }
 
@@ -44,11 +48,32 @@ static bool write_replay(Walk *w, char *shown, size_t cap) {
     return true;
 }
 
+// --show state.ending,state.home: what they are now, in one line. False: a name that is spelt wrong, and that was said.
+static char shown[1024];
+static bool look_at_shown(Walk *w) {
+    char list[512], value[sizeof(Short)];
+    size_t used = 0;
+    if (!w->o->show || !w->tick) return true;
+    snprintf(list, sizeof list, "%s", w->o->show);
+    look_at(&w->look, w->app.session, w->scratch, SCRATCH_BYTES);
+    const World *world = session_world(w->app.session);
+    bool any = false;
+    for (char *at = list, *end; *at && used < sizeof shown; at = end) {
+        end = at + strcspn(at, ",");
+        if (*end) *end++ = 0;
+        any |= look_value(&w->look, world, at, value, sizeof value);
+        used += (size_t)snprintf(shown + used, sizeof shown - used, "%s%s = %s", used ? ", " : "", at, value);
+    }
+    if (!any) shown[0] = 0;
+    if (!any) mistake("--show %s: the game has nothing of that name in tick %u. `qge state` prints the names", w->o->show, w->tick);
+    return any;
+}
+
 // One script, bot or replay. `line` says how it went.
 static bool play_one(Walk *w, const char *test, char *line, size_t cap) {              // test: a file in tests/; NULL: what the options say
     uint32_t before = mistakes();
     char replay[AGENT_PATH + 16] = "", why[WHY_BYTES];
-    line[0] = 0;
+    line[0] = shown[0] = 0;
     const char *wanted = test ? test : w->o->input ? w->o->input : w->o->bot;
     if (!(test ? walk_test(w, test) : walk_hands(w, w->o->input, w->o->bot))) { snprintf(line, cap, "%s: nothing was played", w->name[0] ? w->name : wanted); return false; }
     if (w->o->ticks != NOT_GIVEN) {
@@ -67,15 +92,18 @@ static bool play_one(Walk *w, const char *test, char *line, size_t cap) {       
     const char *name = w->name[0] ? w->name : "nobody at the desk";
     bool ran = walk_run(w);
     uint64_t hash = sim_hash(&w->app.rules);
+    const bool named = look_at_shown(w);                   // now, for survives_reload plays it again
     write_replay(w, replay, sizeof replay);
-    if (!ran) {
+    if (!named) {
+        snprintf(line, cap, "%s: nothing to show", name);
+    } else if (!ran) {
         snprintf(line, cap, "%s: the game stopped in tick %u%s", name, w->tick, replay);
     } else if (w->missed) {
         snprintf(line, cap, "%s: %u of %u expectation%s wrong%s", name, w->missed, w->expected, w->expected == 1 ? " was" : "s were", replay);
     } else if (w->hands == HANDS_BOT && !w->finished && w->o->ticks == NOT_GIVEN) {
         mistake("%s: the bot did not say \"end\" within %u ticks, which are ten minutes", w->name, w->tick);
         snprintf(line, cap, "%s: the game was not played to its end%s", name, replay);
-    } else if (!survives_reload(w, why)) {
+    } else if ((!w->o->seeds || w->seed == w->o->seed) && !survives_reload(w, why)) {       // of many games the first one is enough
         mistake("the game is not the same after saving and loading: %s", why);
         scan_files(w->app.scripts, w->app.script_count, &(Known){0}, SCAN_LOCALS, &w->arena);
         snprintf(line, cap, "%s: played, but the game does not survive saving and loading", name);
@@ -106,11 +134,44 @@ static void say_times(const Walk *w, Since start, bool many) {
                many ? " of " : "", many ? w->slowest_name : "", play_busy(plat_work_of_others(start.work), plat_now_ns() - start.ns));
 }
 
+static void begin_anew(Walk *w, size_t mark) {             // no game sees what another one left behind
+    bot_close(w);
+    arena_pop_to(&w->arena, mark);
+    w->writer.buf = NULL;
+    session_set_first(w->app.session, NULL, 0);
+    session_load_scripts(w->app.session, w->app.scripts, w->app.script_count);
+    w->running = false;
+}
+
+// --seeds 20: the same hands and other random numbers, twenty times. A line for each game, so that one sees how often a bot wins.
+static int play_seeds(Walk *w) {
+    const Options *o = w->o;
+    const size_t mark = w->arena.pos;
+    uint32_t failed = 0, i;
+    for (i = 0; i < o->seeds; i++) {
+        char line[2 * AGENT_PATH];
+        if (i) begin_anew(w, mark);
+        w->seed = o->seed + i;
+        const bool ok = play_one(w, NULL, line, sizeof line);
+        if (!w->tick || (o->show && !shown[0])) { walk_close(w); return end_fail("%s", line); }                                     // it would be the same with every number
+        if (ok) say("seed %llu: %u ticks%s%s", (unsigned long long)w->seed, w->tick, shown[0] ? ", " : "", shown);
+        else say("seed %llu: FAILED %s%s%s", (unsigned long long)w->seed, line, shown[0] ? ", " : "", shown);
+        failed += !ok;
+    }
+    char name[AGENT_PATH];
+    snprintf(name, sizeof name, "%s", w->name[0] ? w->name : "nobody at the desk");
+    walk_close(w);
+    if (failed) return end_fail("%s: %u of %u games did not pass", name, failed, i);
+    return end_ok("%s: %u game%s", name, i, i == 1 ? "" : "s");
+}
+
 int play_command(const Options *o) {
     static char names[TEST_NAMES];
     char line[2 * AGENT_PATH];
     bool all = !o->input && !o->bot && o->ticks == NOT_GIVEN;
     if (o->input && o->bot) return wrong_use("either --input or --bot, not both");
+    if ((o->seeds || o->show) && all) return wrong_use("%s needs --input, --bot or --ticks", o->seeds ? "--seeds" : "--show");
+    if (o->seeds && (o->out || o->times)) return wrong_use("--seeds plays many games: leave out %s", o->out ? "--out" : "--times");
     if (o->out && !all && !may_write(o->out, ".replay", "a recording")) return 2;
     const int64_t found = all ? walk_tests(o, names) : 1;
     if (found < 0) return end_fail("nothing was played");
@@ -124,8 +185,10 @@ int play_command(const Options *o) {
     if (o->times && !(w->times = arena_push(&w->arena, TIMES * sizeof *w->times, 16))) mistake("not enough memory for --times");
     if (w->times) memset(w->times, 0, TIMES * sizeof *w->times), print_reserve();
     const Since start = {plat_work(), plat_now_ns()};
+    if (o->seeds) return play_seeds(w);
     if (!all) {
         bool ok = play_one(w, NULL, line, sizeof line);
+        if (shown[0]) say("%s", shown);
         say_times(w, start, false);
         walk_close(w);
         return ok ? end_ok("%s", line) : end_fail("%s", line);
@@ -134,12 +197,7 @@ int play_command(const Options *o) {
     size_t mark = w->arena.pos;
     for (char *at = names, *end; (end = strchr(at, '\n')) != NULL; at = end + 1, count++) {
         *end = 0;
-        bot_close(w);
-        arena_pop_to(&w->arena, mark);
-        w->writer.buf = NULL;
-        session_set_first(w->app.session, NULL, 0);
-        if (count) session_load_scripts(w->app.session, w->app.scripts, w->app.script_count);        // no test sees what another one left behind
-        w->running = false;
+        if (at != names) begin_anew(w, mark);
         const bool ok = play_one(w, at, line, sizeof line);
         if (w->helps) {
             say("not played %s: it returns a table, for the bots that require it", w->name);

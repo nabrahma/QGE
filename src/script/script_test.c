@@ -134,7 +134,12 @@ static void rec_draw_text(void *ctx, const char *text, int32_t x, int32_t y, int
 }
 static void rec_draw_text_with(void *ctx, const ScriptText *t) {
     static const char *const END[] = {"", " middle", " right"};
-    snprintf(((Recorder *)ctx)->last, 256, "draw_text %.200s %d %d %d %08x%s", t->text, t->x, t->y, t->size, t->color, END[t->align]);
+    const int n = snprintf(((Recorder *)ctx)->last, 256, "draw_text %.200s %d %d %d %08x%s", t->text, t->x, t->y, t->size, t->color, END[t->align]);
+    if (t->width) snprintf(((Recorder *)ctx)->last + n, 256 - (size_t)n, " in %d", t->width);
+}
+static void rec_text_size(void *ctx, const ScriptText *t, int32_t out[2]) {
+    snprintf(((Recorder *)ctx)->last, 256, "text_size %.200s %d %d", t->text, t->size, t->width);
+    out[0] = 120, out[1] = t->size;
 }
 static void rec_draw_rect(void *ctx, int32_t x, int32_t y, int32_t w, int32_t h, uint32_t rgba) {
     snprintf(((Recorder *)ctx)->last, 256, "draw_rect %d %d %d %d %08x", x, y, w, h, rgba);
@@ -144,7 +149,7 @@ static const char *rec_why(void *ctx) { return ((Recorder *)ctx)->refuse; }
 static ScriptHost recorder_host(Recorder *r) {
     return (ScriptHost){.ctx = r, .add_paper = rec_add_paper, .slide_paper = rec_slide_paper, .remove_paper = rec_remove_paper, .set_text = rec_set_text,
                         .set_picture = rec_set_picture, .set_page = rec_set_page, .draw_image = rec_draw_image,
-                        .play = rec_play, .log = rec_log, .draw_text = rec_draw_text, .draw_text_with = rec_draw_text_with, .draw_rect = rec_draw_rect, .why = rec_why,
+                        .play = rec_play, .log = rec_log, .draw_text = rec_draw_text, .draw_text_with = rec_draw_text_with, .text_size = rec_text_size, .draw_rect = rec_draw_rect, .why = rec_why,
                         .hold_stamp = rec_hold, .clear_stamps = rec_clear_stamps, .over_papers = rec_over_papers,
                         .paper = rec_paper, .nth_paper = rec_nth_paper, .raise_paper = rec_raise_paper, .lock_paper = rec_lock_paper};
 }
@@ -744,13 +749,13 @@ TEST(script_hidden_state_is_found) {   // group 12
 
 // ---- api/qge.lua ----
 typedef struct { char name[32], word[16]; bool is_text, is_table, is_bool, optional; } ApiArgument;         // word: one of the few that it can be
-typedef struct { char name[32]; ApiArgument arguments[8]; int count; bool draws, returns, returns_table; } ApiEntry;
+typedef struct { char name[32]; ApiArgument arguments[8]; int count; int returns; bool draws, returns_table; } ApiEntry;       // returns: how many values
 typedef struct { char owner[32], name[32], type[32]; bool optional; } ApiField;
 typedef struct { ApiEntry functions[32]; ApiField fields[64]; int function_count, field_count; } ApiFile;
 
 // Here: the functions of a desk, which take texts, whole numbers and options. script_room_api_matches_contract has the others.
 static bool of_the_desk(const char *name) {
-    static const char *const DESK[] = {"add_paper", "slide_paper", "remove_paper", "set_text", "hold", "clear_stamps", "paper", "papers", "raise", "lock", "random", "play", "music", "log", "draw_text", "draw_rect", "draw_image", "set_picture", "set_page"};
+    static const char *const DESK[] = {"add_paper", "slide_paper", "remove_paper", "set_text", "hold", "clear_stamps", "paper", "papers", "raise", "lock", "random", "play", "music", "log", "draw_text", "text_size", "draw_rect", "draw_image", "set_picture", "set_page"};
     for (size_t i = 0; i < sizeof DESK / sizeof *DESK; i++)
         if (strcmp(name, DESK[i]) == 0) return true;
     return false;
@@ -767,7 +772,7 @@ static void api_parse(ApiFile *api, char *text) {
             continue;
         }
         if (strstr(line, "Only inside on_draw")) next.draws = true;
-        if (strncmp(line, "---@return", 10) == 0) next.returns = true, next.returns_table = strncmp(line, "---@return integer id", 21) != 0 && strcmp(line, "---@return integer") != 0;
+        if (strncmp(line, "---@return", 10) == 0) next.returns++, next.returns_table = strncmp(line, "---@return integer ", 19) != 0 && strcmp(line, "---@return integer") != 0;
         if (sscanf(line, "---@class %31s", owner) == 1) continue;
         if (sscanf(line, "---@param %31s %31s", name, type) == 2) {
             ApiArgument *a = &next.arguments[next.count++];
@@ -807,7 +812,7 @@ static bool api_try(Host *h, const ApiEntry *f, bool in_draw, int count, int wro
     strcpy(call + n, ")");
     static const char body[] = "local r = table.pack(%s) if %s then error('wrong result') end";
     char code[512];
-    snprintf(code, sizeof code, body, call, f->returns_table ? "r.n ~= 1 or type(r[1]) ~= 'table'" : f->returns ? "r.n ~= 1 or math.type(r[1]) ~= 'integer'" : "r.n ~= 0");
+    snprintf(code, sizeof code, body, call, f->returns_table ? "r.n ~= 1 or type(r[1]) ~= 'table'" : f->returns == 2 ? "r.n ~= 2 or math.type(r[1]) ~= 'integer' or math.type(r[2]) ~= 'integer'" : f->returns ? "r.n ~= 1 or math.type(r[1]) ~= 'integer'" : "r.n ~= 0");
     snprintf(text, sizeof text, RULES("n = 0", "%s", "%s"), in_draw ? code : "", in_draw ? "" : code);
     CHECK(load(h->s, text) && script_start(h->s));
     h->rec.desk.count = 0;
@@ -822,7 +827,7 @@ TEST(script_api_matches_contract) {
     char *text = read_file("api/qge.lua", &bytes);
     api_parse(&api, text);
     free(text);
-    CHECK_EQ(api.function_count, 19);
+    CHECK_EQ(api.function_count, 20);
 
     Host *h = host_new(1);
     char message[96];
@@ -942,7 +947,10 @@ TEST(script_api_limits) {
         {"qge.draw_text('Hi', 1, 2, 24)", "draw_text Hi 1 2 24 ffffffff"}, {"qge.draw_text('Hi', 1, 2, 48, 0x01020304)", "draw_text Hi 1 2 48 01020304"},
         {"qge.draw_text('Hi', 1, 2, 24, 0x01020304, 'left')", "draw_text Hi 1 2 24 01020304"}, {"qge.draw_text('Hi', 1, 2, 24, nil, 'middle')", "draw_text Hi 1 2 24 ffffffff middle"},
         {"qge.draw_text('Hi', 1, 2, 24, 0x01020304, 'right')", "draw_text Hi 1 2 24 01020304 right"}, {"qge.draw_text('Hi', 1, 2, 24, 0xFF, nil)", "draw_text Hi 1 2 24 000000ff"},
-        {"qge.draw_text('Hi', 1, 2, 24, 0xFF, 'center')", NULL}, {"qge.draw_text('Hi', 1, 2, 24, 0xFF, 1)", NULL}, {"qge.draw_text('Hi', 1, 2, 24, 'middle')", NULL}, {"qge.draw_text('Hi', 1, 2, 24, 0xFF, 'left', 1)", NULL},
+        {"qge.draw_text('Hi', 1, 2, 24, 0xFF, 'center')", NULL}, {"qge.draw_text('Hi', 1, 2, 24, 0xFF, 1)", NULL}, {"qge.draw_text('Hi', 1, 2, 24, 'middle')", NULL}, {"qge.draw_text('Hi', 1, 2, 24, 0xFF, 'left', 1)", "draw_text Hi 1 2 24 000000ff in 1"},
+        {"qge.draw_text('Hi', 1, 2, 24, nil, nil, 300)", "draw_text Hi 1 2 24 ffffffff in 300"}, {"qge.draw_text('Hi', 1, 2, 24, 0xFF, 'right', nil)", "draw_text Hi 1 2 24 000000ff right"},
+        {"qge.draw_text('Hi', 1, 2, 24, 0xFF, 'left', -1)", NULL}, {"qge.draw_text('Hi', 1, 2, 24, 0xFF, 'left', 'wide')", NULL}, {"qge.draw_text('Hi', 1, 2, 24, 0xFF, 'left', 5, 6)", NULL},
+        {"qge.text_size('Hi')", NULL}, {"qge.text_size('Hi', 23)", NULL}, {"qge.text_size('Hi', 24, -1)", NULL}, {"local w, h = qge.text_size('Hi', 24) qge.draw_rect(0, 0, w, h, 0xFF)", "draw_rect 0 0 120 24 000000ff"},
         {"qge.draw_text('Hi', 1, 2, 23)", NULL}, {"qge.draw_rect(0, 0, -1, 5, 0)", NULL}, {"qge.draw_rect(0, 0, 1, 5, 0x100000000)", NULL}, {"qge.draw_rect(0, 0, 1, 5, -1)", NULL},
     };
     for (size_t i = 0; i < sizeof drawing / sizeof *drawing; i++) {

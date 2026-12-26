@@ -1,6 +1,6 @@
 # 017: A stranger makes a game (feature A02)
 
-**Owner:** the technical director runs it, `gameplay-programmer` is not used: whoever knows QGE proves nothing. **State:** round 1 passed 2026-12-24, repairs being made, round 2 after 013 and 016. **Needs:** 009 with its repairs, 014. **Best after:** 016.
+**Owner:** the technical director runs it, `gameplay-programmer` is not used: whoever knows QGE proves nothing. **State:** rounds 1 to 3 passed, 2026-12-24 and 2026-12-26. Round 4 is with the repairs of round 3. **Needs:** 009 with its repairs, 014. **Best after:** 016.
 
 ## Goal
 We say that an agent gets from a wish to a small working game with nothing but the folder that `qge new` makes. This finds out whether that is true, and what stands in the way.
@@ -63,3 +63,51 @@ Every place where one of them guessed, went round in circles or worked around so
 | `qge api Thing` leaves out 19 lines and says so only at the end; `qge api lamp` does not name the limit of 32 lights | done: whoever asks for one table gets all of it. The limit comes with order 016 |
 | `me:way_to` walks through other creatures, and the note speaks only of walls | say it in the note, with order 016; no crowd logic now |
 | Two flat discs at the same height flicker | one line in the guide of a room, with order 016: keep 5 mm between flat things |
+
+### Round 2, 2026-12-26, engine at b9e7602, on the branch `duet`
+
+The wishes: a pawnbroker who learns to see through people and can lose the shop, and a mouse that steals from the pantry of a sleeping cat.
+
+| | Desk: "The Pawnshop" | Room: "Quiet as a Mouse" |
+|---|---|---|
+| Time, tool uses, tokens | 20 minutes, 55, 316,000 | 12 minutes, 37, 246,000 |
+| Lua | 1,098 lines and 313 of tests | 815 lines and 317 of tests |
+| What it made | 18 visits in a week, faces that give a lie away, a lens, a book of marks, a page of what one has learned | 28 pieces of food, noise as rings on the floor, a cat that listens, hunts and gives up |
+| `check` and `play` at the end | OK, 11 tests | OK, 12 tests |
+| Can be won and lost | yes, in three ways each | yes, both tested |
+
+**Seen by pictures:** both are the game that was wished for. The pawnshop could be shown to people as it is. In the pantry one sees at once why the cat wakes.
+
+**What could not be counted:** the transcripts of the two were not kept here, so nobody knows how often `qge` failed. From round 3 on every call goes through a small program that writes it down.
+
+### Round 3, 2026-12-26, engine at c8f8125
+
+The wishes: the reader of a king who cannot read, powerful first and guilty later, and a sheepdog at dusk.
+
+| | Desk: "He Cannot Read" | Room: the sheepdog |
+|---|---|---|
+| Time, tool uses, tokens | 28 minutes, 44, 307,000 | 34 minutes, 53, 286,000 |
+| Lua | 1,426 lines and 276 of tests. It began with the template `empty` | 922 lines and 214 of tests |
+| What it made | 13 letters that can be bent, a view from the tower that shows what came of it, 7 endings | a flock of 12 that stays together, two walls, a pen, wolves in packs, dusk |
+| `check` and `play` at the end | OK, 12 tests | OK, 10 tests |
+| Can be won and lost | yes: every ending has its bot | yes: win, too many lost, too late |
+| Calls of `qge` | 589, of them 488 of `qge state` | 366, of them 274 of `qge play` |
+| Failures | 35: 26 times a tick after the end, 3 names that `qge api` does not have, the rest mistakes in the game or the command | 273: 264 on purpose, see below, 9 mistakes in the game or the command |
+| Same message three times in a row | only inside of their own loops | the same |
+| Looked outside its folder | no | wrote scratch files to `/tmp` |
+
+**Seen by pictures:** both are the game that was wished for, and both could be shown. The king's face and the view from the window say what was done. The flock moves as one expects of sheep.
+
+**Passed**, by the four points above. But both went round something, and a loop that asks 488 times is not what a tool should need:
+
+| What stood in the way | Decision |
+|---|---|
+| "When does the morning come?" was asked with `qge state --at` for every twentieth tick, eight bots long | done: `qge state --path state.phase --changes` says every tick in which a value became another. The 121 calls for one bot are now one, in a second |
+| "How often does this bot win, and how closely?" A bot can print nothing, so one let 264 games end with `error("RESULT all home 12 ...")` | done: `qge play --input win.lua --seeds 20 --show state.ending,state.home` |
+| No width of a text and no line breaks in `on_draw`. The desk game has a table of its own with the width of every letter | done: `qge.text_size(text, size, width)`, and `width` as the last argument of `qge.draw_text`. New in the contract `api/qge.lua`, and `ScriptText.width`, `ScriptHost.text_size` |
+| `qge api measure_text` and `end_game`: "there is nothing called ..." and no more | done: names the functions with one of its words |
+| `--sheet` with `--size` | nothing: the message says why, and it was understood at once |
+| `AGENTS.md` still describes the files of the template afterwards. One changed it, three left it because "it is your guide" | done: the guide says that this list is theirs |
+| Scratch files in `/tmp` | nothing: that is the habit of the agent, not of QGE |
+
+**Files of these repairs:** `src/agent/play.c`, `look.c`, `help.c`, `agent.c`, `inner.h`, `agent_test.c`; `src/script/qge_script.c`, `.h` and their tests; `src/desk/session.c`, `.h`, `view.c`, `session_test.c`; `api/qge.lua`, `api/examples.lua`; the three `templates/*/AGENTS.md`; `docs/modules/agent.md`. And a fault of our own that only showed when several test programs ran at once: `src/desk/pictures_test.c` wrote into one folder for all of them.

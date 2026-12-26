@@ -244,7 +244,7 @@ enum { COMMAND_COUNT = sizeof COMMANDS / sizeof *COMMANDS };
 
 static const struct { const char *name, *commands; } OPTIONS[] = {
     {"--template", "new"}, {"--input", "play shot state"}, {"--bot", "play shot state"}, {"--seed", "play shot state"}, {"--ticks", "play"}, {"--times", "play"}, {"--set", "play shot state"},
-    {"--at", "shot state"}, {"--diff", "state"}, {"--path", "state"}, {"--sheet", "shot"}, {"--crop", "shot"}, {"--size", "shot"},
+    {"--at", "shot state"}, {"--diff", "state"}, {"--path", "state"}, {"--changes", "state"}, {"--seeds", "play"}, {"--show", "play"}, {"--sheet", "shot"}, {"--crop", "shot"}, {"--size", "shot"},
     {"--cpu", "shot"}, {"--out", "play shot"}, {"--to", "export"}, {"--all", "new check play shot state api help export"},
 };
 enum { OPTION_COUNT = sizeof OPTIONS / sizeof *OPTIONS };
@@ -294,6 +294,7 @@ static int read_option(Options *o, const char *name, const char *value) {       
     else if (strcmp(name, "--out") == 0) o->out = with_slashes(value);
     else if (strcmp(name, "--to") == 0) o->target = with_slashes(value);
     else if (strcmp(name, "--path") == 0) o->path = value;
+    else if (strcmp(name, "--show") == 0) o->show = value;
     else if (strcmp(name, "--template") == 0) o->template = value;
     else if (strcmp(name, "--set") == 0) {
         const char *equals = strchr(value, '=');
@@ -304,6 +305,9 @@ static int read_option(Options *o, const char *name, const char *value) {       
     else if (strcmp(name, "--seed") == 0) {
         if (numbers(value, "", INT64_MAX, n, 1) != 1) return wrong_use("--seed takes a whole number, not %s", value);
         o->seed = (uint64_t)n[0];
+    } else if (strcmp(name, "--seeds") == 0) {
+        if (numbers(value, "", SEEDS_MAX, n, 1) != 1 || !n[0]) return wrong_use("--seeds takes how many games to play, from 1 to %d, not %s", SEEDS_MAX, value);
+        o->seeds = (uint32_t)n[0];
     } else if (strcmp(name, "--sheet") == 0) {
         uint32_t count = numbers(value, ":", TICKS_MAX, n, 3);
         if (count < 2 || n[1] <= n[0] || (count == 3 && n[2] == 0)) return wrong_use("--sheet takes from:to:step in ticks, such as 0:600:50, not %s", value);
@@ -341,6 +345,7 @@ static int read_options(Options *o, int argc, char **argv) {
         if (strcmp(OPTIONS[k].name, "--all") == 0) { o->all = true; continue; }
         if (strcmp(OPTIONS[k].name, "--cpu") == 0) { o->cpu = true; continue; }
         if (strcmp(OPTIONS[k].name, "--times") == 0) { o->times = true; continue; }
+        if (strcmp(OPTIONS[k].name, "--changes") == 0) { o->changes = true; continue; }
         if (equals) value = equals + 1;
         else if (i + 1 < argc) value = argv[++i];
         if (!value || !*value) return wrong_use("%s needs something after it. See qge help %s", OPTIONS[k].name, o->command);

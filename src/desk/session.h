@@ -2,6 +2,7 @@
 #ifndef QGE_DESK_SESSION_H
 #define QGE_DESK_SESSION_H
 #include "desk/room.h"
+#include "text/text.h"
 
 enum { SOUND_QUEUE = 32, DRAW_COMMANDS = 1024, DRAW_TEXT_BYTES = 8192, SESSION_ERROR_BYTES = 512 };
 
@@ -14,11 +15,13 @@ typedef struct {                        // one qge.draw_text, qge.draw_rect or q
     int32_t  x, y, w, h, size, text;    // text: an offset, of the text or the name of the image
     uint32_t color;
     int32_t  align;                     // ALIGN_..., of a text: what of it is at x
+    int32_t  wrap;                      // of a text: lines that are longer break. 0 = never
     int32_t  frame, columns, rows;      // of an image, as in ScriptImage
     uint16_t angle;
     bool     flip;
 } DrawCommand;
-static inline float aligned(const DrawCommand *c, float width) { return (float)c->x - width * 0.5f * (float)c->align; }       // where it begins
+
+const TextRun *drawn_text(const DrawCommand *c, const char *text, float *x);                 // session.c: laid out as it is seen, and where it goes. NULL: it does not fit into the cache of src/text
 
 typedef struct {                        // the actions of a room, ACTION_... bits. Four bytes of every save
     uint8_t held;                       // in the last tick
