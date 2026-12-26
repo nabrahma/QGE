@@ -220,6 +220,15 @@ typedef struct { uint32_t line; char message[WORLD_WHY]; } SceneError;
 bool   scene_read(World *w, WorldWork *work, const char *text, size_t bytes, SceneError *error);   // a new room; false changes nothing
 size_t scene_write(const World *w, char *out, size_t cap);                                         // bytes, no zero at the end; 0 = it does not fit
 
+// The text of a scene file, usually written by hand, with the room that shall come of it: only the lines that say something else now
+// are other ones, and everything keeps its order, its indent and its remarks. `now` may have been made from the text and changed in
+// any way. The new text was read again, into `back`, before it is given out. 0: nothing that says it can be read (error->message)
+// or it does not fit (no message). out may not be `text`.
+size_t scene_change(const char *text, size_t bytes, const World *now, World *back, WorldWork *work, char *out, size_t cap, SceneError *error);
+
+// The remarks in a thing and directly above it go along to its copy in another room. text: what `from` was made of. false: no room for them.
+bool   scene_copy_remarks(const char *text, size_t bytes, const World *from, uint32_t id, World *to, uint32_t copy);
+
 // ---- a step ----
 bool world_begin(World *w);
 // Speeds, sliding along walls, pushing apart, touches, clocks, the camera. A solid thing that is not fixed moves as a

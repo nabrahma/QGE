@@ -32,24 +32,26 @@ static uint32_t family_of(const World *w, const uint32_t *tops, uint32_t count, 
 static uint32_t copy_of[MAX_THINGS];                       // the new id of who[i]
 
 // Copies these things, everything that was given to them and their own fields, into `to`: another room, or the same one. Whose
-// parent stays behind keeps it in the same room, and stands in another one where it stood in the first.
-static bool copy_things(const World *from, const uint32_t *who, uint32_t count, World *to) {
+// parent stays behind keeps it in the same room, and stands in another one where it stood in the first. All of it, or false: then
+// `why` says what did not fit, and `to` is half done.
+static bool copy_things(const World *from, const uint32_t *who, uint32_t count, World *to, char why[WORLD_WHY]) {
     static const PropValue NOBODY = {{0}, NULL, 0};
-    const uint32_t parent = (uint32_t)prop_find(&THING_TABLE, "parent", 6), first_new = to->next_id;
-    if (to->count + count > MAX_THINGS) return false;
-    for (uint32_t i = 0; i < count; i++) copy_of[i] = world_add(to);
+    const uint32_t parent = (uint32_t)prop_find(&THING_TABLE, "parent", 6);
+    if (to->count + count > MAX_THINGS) return ed_copy(why, WORLD_WHY, "a scene has at most 1,024 things"), false;
+    for (uint32_t i = 0; i < count; i++)
+        if (!(copy_of[i] = world_add(to))) return ed_copy(why, WORLD_WHY, "the numbers of its things are used up"), false;
     for (uint32_t i = 0; i < count; i++) {
         for (uint32_t p = 1; p < THING_TABLE.count; p++) { // 0 is the id
             if (p == parent || !world_given(from, who[i], p)) continue;
             const PropValue v = world_get(from, who[i], p);
-            world_set(to, copy_of[i], p, &v, NULL);
+            if (!world_set(to, copy_of[i], p, &v, why)) return false;
         }
         OwnField field;
         for (uint32_t n = 0; world_own(from, who[i], n, &field); n++) {
             char name[OWN_NAME], value[OWN_VALUE];         // `from` may be `to`, whose texts move
             ed_copy(name, sizeof name, field.name);
             ed_copy(value, sizeof value, field.value);
-            world_set_own(to, copy_of[i], name, value, NULL);
+            if (!world_set_own(to, copy_of[i], name, value, why)) return false;
         }
     }
     for (uint32_t i = 0; i < count; i++) {                 // now that everybody is there
@@ -59,15 +61,26 @@ static bool copy_things(const World *from, const uint32_t *who, uint32_t count, 
         for (uint32_t k = 0; k < count; k++)
             if (who[k] == up) v.n[0] = copy_of[k];
         if (v.n[0] == 0 && from == to) v.n[0] = up;
-        if (v.n[0] != 0) world_set(to, copy_of[i], parent, &v, NULL);
-        else {
+        if (v.n[0] != 0) {
+            if (!world_set(to, copy_of[i], parent, &v, why)) return false;
+        } else {
             const Body *b = &from->bodies[world_index(from, who[i])];
             ed_set(to, copy_of[i], "at", (double)b->at[0], (double)b->at[1], (double)b->at[2]);
             ed_set(to, copy_of[i], "turn", (double)b->turn, 0, 0);
             ed_set(to, copy_of[i], "scale", (double)b->scale[0], (double)b->scale[1], (double)b->scale[2]);
         }
     }
-    return to->next_id >= first_new;
+    return true;
+}
+static bool copy_remarks(const char *text, size_t bytes, const World *from, const uint32_t *who, uint32_t count, World *to, char why[WORLD_WHY]) {
+    for (uint32_t i = 0; i < count; i++)
+        if (!scene_copy_remarks(text, bytes, from, who[i], to, copy_of[i])) return ed_copy(why, WORLD_WHY, "the room is full: no more remarks fit"), false;
+    return true;
+}
+static void refuse(Editor *e, const char *what, const char *why) {
+    char text[WORLD_WHY + 40];
+    ed_text(text, sizeof text, "%s: %s", what, why[0] ? why : "that is not possible");
+    ed_status(e, SAY_BAD, text);
 }
 
 // Two things of one name: qge.find would only ever see the first. For things that are new in the open room, before
@@ -112,23 +125,20 @@ static void choose_only(Editor *e, const uint32_t *ids, uint32_t count) {
     ed_choose(e, 0, false);
     for (uint32_t i = 0; i < count; i++) ed_choose(e, ids[i], true);
 }
-static bool room_full(Editor *e) {
-    ed_status(e, SAY_BAD, "This room is full: a scene has at most 1,024 things");
-    return false;
-}
+static void room_full(Editor *e) { ed_status(e, SAY_BAD, "This room is full: a scene has at most 1,024 things"); }
 
 void ed_duplicate(Editor *e) {
     static uint32_t tops[MAX_THINGS], who[MAX_THINGS];
     const SceneTab *t = ed_scene(e);
-    char name[ASSET_NAME + 16];
+    char name[ASSET_NAME + 16], why[WORLD_WHY] = "";
     if (!t->chosen_count) return;
     ed_scene_begin(e);
     World *w = e->scene.world;
     const uint32_t count = ed_tops(w, t, tops), all = family_of(w, tops, count, who);
     whom(w, tops, count, name, sizeof name);
-    if (!copy_things(w, who, all, w)) {
+    if (!copy_things(w, who, all, w, why)) {
         ed_scene_cancel(e);
-        room_full(e);
+        refuse(e, "Not duplicated", why);
         return;
     }
     for (uint32_t i = 0; i < count; i++)
@@ -146,13 +156,14 @@ bool ed_copy_things(Editor *e) {
     static uint32_t tops[MAX_THINGS], who[MAX_THINGS];
     SceneView *s = &e->scene;
     const SceneTab *t = ed_scene(e);
-    char name[ASSET_NAME + 16], text[ASSET_NAME + 32];
+    char name[ASSET_NAME + 16], text[ASSET_NAME + 32], why[WORLD_WHY] = "";
+    const TextDoc *d = &ed_tab(e)->doc;
     if (!t->chosen_count) return false;
     const uint32_t count = ed_tops(s->world, t, tops), all = family_of(s->world, tops, count, who);
     world_init(s->spare);
-    copy_things(s->world, who, all, s->spare);
+    if (!copy_things(s->world, who, all, s->spare, why) || !copy_remarks(d->text, d->length, s->world, who, all, s->spare, why)) return refuse(e, "Not copied", why), false;
     const size_t n = scene_write(s->spare, s->text, SCENE_CAP - 1);
-    if (!n) return false;
+    if (!n) return refuse(e, "Not copied", "it is too much for the clipboard"), false;
     s->text[n] = 0;
     plat_copy_text(s->text);
     ed_text(text, sizeof text, "Copied %s", whom(s->world, tops, count, name, sizeof name));
@@ -165,7 +176,7 @@ void ed_paste_things(Editor *e) {
     static const char HEAD_LINE[] = "qge scene 1\n\n";
     SceneView *s = &e->scene;
     SceneError error;
-    char why[MESSAGE_BYTES], name[ASSET_NAME + 16];
+    char why[MESSAGE_BYTES], name[ASSET_NAME + 16], no[WORLD_WHY] = "";
     const char *text = plat_paste_text();
     size_t n = text ? strlen(text) : 0;
     if (!n) return;
@@ -175,18 +186,19 @@ void ed_paste_things(Editor *e) {
     size_t at = 0;
     if (thing && !whole) memcpy(s->text, HEAD_LINE, at = sizeof HEAD_LINE - 1);
     if (thing) memcpy(s->text + at, text, n), n = ed_plain(s->text, at + n);
-    if (!thing || !scene_read(s->spare, s->work, s->text, n, &error)) {
-        if (thing) ed_text(why, sizeof why, "Not pasted: %s", error.message);
-        ed_status(e, SAY_BAD, thing ? why : "There are no things in the clipboard");
+    const bool read = thing && scene_read(s->spare, s->work, s->text, n, &error);
+    if (!read || !s->spare->count) {                       // the only [thing] may stand in a remark
+        if (thing && !read) ed_text(why, sizeof why, "Not pasted: %s", error.message);
+        ed_status(e, SAY_BAD, thing && !read ? why : "There are no things in the clipboard");
         return;
     }
     ed_scene_begin(e);
     World *w = s->world;
     uint32_t count = 0;
     for (uint32_t i = 0; i < s->spare->count; i++) who[i] = s->spare->things[i].id;
-    if (!copy_things(s->spare, who, s->spare->count, w)) {
+    if (!copy_things(s->spare, who, s->spare->count, w, no) || !copy_remarks(s->text, n, s->spare, who, s->spare->count, w, no)) {
         ed_scene_cancel(e);
-        room_full(e);
+        refuse(e, "Not pasted", no);
         return;
     }
     ed_give_kinds(e, w);
@@ -234,10 +246,17 @@ void ed_hide_things(Editor *e, uint32_t id) {              // this one, or all t
     ed_scene_done(e, hide ? "hid %s" : "showed %s", whom(w, id ? &id : t->chosen, id ? 1 : t->chosen_count, name, sizeof name));
 }
 
-// Hangs things on another one, or on nobody (0). They stay where they are.
+static bool comes_along(const World *w, uint32_t id, const uint32_t *ids, uint32_t count) {     // for it hangs on one of these
+    for (uint32_t up = world_thing(w, id)->parent; up; up = world_thing(w, up)->parent)
+        for (uint32_t i = 0; i < count; i++)
+            if (ids[i] == up) return true;
+    return false;
+}
+
+// Hangs things on another one, or on nobody (0). They stay where they are. A table takes the lamp on it along, also when both were meant.
 bool ed_hang(Editor *e, const uint32_t *ids, uint32_t count, uint32_t parent) {
     static uint32_t mine[MAX_THINGS];
-    char why[WORLD_WHY] = "", name[ASSET_NAME + 16], to[ASSET_NAME + 16], text[WORLD_WHY + 40];
+    char why[WORLD_WHY] = "", name[ASSET_NAME + 16], to[ASSET_NAME + 16];
     ed_scene_begin(e);
     World *w = e->scene.world;
     const uint32_t p = (uint32_t)prop_find(&THING_TABLE, "parent", 6);
@@ -245,11 +264,10 @@ bool ed_hang(Editor *e, const uint32_t *ids, uint32_t count, uint32_t parent) {
     for (uint32_t i = 0; i < count; i++) {
         const uint32_t index = world_index(w, mine[i]);
         const Body b = w->bodies[index];
-        if (mine[i] == parent || w->things[index].parent == parent) continue;
+        if (mine[i] == parent || w->things[index].parent == parent || (parent && comes_along(w, mine[i], mine, count))) continue;
         if (!world_set(w, mine[i], p, &(PropValue){.n = {parent}}, why)) {
             ed_scene_cancel(e);
-            ed_text(text, sizeof text, "Not moved: %s", why[0] ? why : "that is not possible");
-            ed_status(e, SAY_BAD, text);
+            refuse(e, "Not moved", why);
             return false;
         }
         const uint32_t up = parent ? world_index(w, parent) : NO_THING;
@@ -280,8 +298,7 @@ void ed_rename_thing(Editor *e, uint32_t id, const char *name) {
     if (!name[0]) world_reset(w, id, p);
     else if (!world_set(w, id, p, &(PropValue){.text = name, .bytes = (uint32_t)strlen(name)}, why)) {
         ed_scene_cancel(e);
-        ed_text(text, sizeof text, "Not renamed: %s", why);
-        ed_status(e, SAY_BAD, text);
+        refuse(e, "Not renamed", why);
         return;
     }
     if (!ed_scene_done(e, "renamed %s", old)) return;

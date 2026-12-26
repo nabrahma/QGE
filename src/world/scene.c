@@ -219,12 +219,12 @@ bool scene_read(World *w, WorldWork *k, const char *text, size_t bytes, SceneErr
 }
 
 // ---- writing ----
-typedef struct { char *to; size_t at, cap; } Page;                 // counts on when it is full
-
-static void put(Page *p, const char *text, size_t bytes) {
+void page_put(Page *p, const char *text, size_t bytes) {
     if (p->at <= p->cap && p->cap - p->at >= bytes) memcpy(p->to + p->at, text, bytes);
     p->at += bytes;
 }
+
+static void put(Page *p, const char *text, size_t bytes) { page_put(p, text, bytes); }
 
 static void put_line(Page *p, const char *name, const char *value) {
     put(p, name, strlen(name));
@@ -244,14 +244,13 @@ static void put_own(Page *p, const World *w, uint32_t owner, uint8_t what) {
     }
 }
 
-static void put_block(Page *p, const World *w, uint32_t id, const PropTable *table, const void *owner, uint64_t given) {
-    put(p, "\n", 1);
+static void put_block(Page *p, const World *w, uint32_t id, const PropTable *table, const void *owner, uint64_t given, bool say_id) {
     put_own(p, w, id, OWN_REMARK_ABOVE);
     put_line(p, id ? "[thing]" : "[scene]", NULL);
     put_own(p, w, id, OWN_REMARK);
     for (uint32_t i = 0; i < table->count; i++) {
         const bool is_id = id && table->props[i].at == offsetof(Thing, id);
-        if (!is_id && !(given >> i & 1)) continue;
+        if (is_id ? !say_id : !(given >> i & 1)) continue;
         char text[ASSET_NAME];
         const PropValue v = prop_load(&table->props[i], owner);
         prop_to_text(&table->props[i], &v, text, sizeof text);
@@ -260,11 +259,17 @@ static void put_block(Page *p, const World *w, uint32_t id, const PropTable *tab
     put_own(p, w, id, OWN_FIELD);
 }
 
+void scene_block(Page *p, const World *w, uint32_t id, bool say_id) {
+    const uint32_t index = id ? world_index(w, id) : 0;
+    if (id) put_block(p, w, id, &THING_TABLE, &w->things[index], w->things[index].given, say_id);
+    else put_block(p, w, 0, &SCENE_TABLE, &w->scene, w->scene.given, false);
+}
+
 size_t scene_write(const World *w, char *out, size_t cap) {
     Page p = {out, 0, cap};
     put_line(&p, "qge scene 1", NULL);
-    if (w->scene.given || (w->own_count && w->own[0].owner == 0)) put_block(&p, w, 0, &SCENE_TABLE, &w->scene, w->scene.given);
-    for (uint32_t i = 0; i < w->count; i++) put_block(&p, w, w->ids[i], &THING_TABLE, &w->things[i], w->things[i].given);
+    if (w->scene.given || (w->own_count && w->own[0].owner == 0)) put(&p, "\n", 1), scene_block(&p, w, 0, false);
+    for (uint32_t i = 0; i < w->count; i++) put(&p, "\n", 1), scene_block(&p, w, w->ids[i], true);
     for (uint32_t i = own_first(w, NO_THING), blank_line = i; i < w->own_count; i++) {     // sections of a newer QGE, as they came
         const char *name = w->own_text + w->own[i].text, *value = name + strlen(name) + 1;
         if (w->own[i].what == OWN_SECTION || i == blank_line) put(&p, "\n", 1);

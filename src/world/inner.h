@@ -35,6 +35,11 @@ void     camera_remember(World *w);                                // where the 
 void     remember(World *w, uint32_t index);                       // the same for one thing
 void     camera_tick(World *w);
 
+// ---- scene.c ----
+typedef struct { char *to; size_t at, cap; } Page;                 // counts on when it is full
+void     page_put(Page *p, const char *text, size_t bytes);
+void     scene_block(Page *p, const World *w, uint32_t id, bool say_id);        // [thing] or, with id 0, [scene], and all that was said about it
+
 // ---- shape.c: exact answers for round-cornered boxes, circles among them ----
 // How far the point is outside the shape, negative inside. (nx, nz): the shortest way out.
 float body_gap(const Body *b, float x, float z, float *nx, float *nz);
@@ -89,5 +94,6 @@ struct WorldWork {
     WayGrid  grids[WAY_SIZES];
     WayField fields[MAX_WAYS];
     uint32_t fields_made;                                          // for the bench
+    uint32_t whole_scenes;                                         // for tests: how often scene_change had to write the whole file
 };
 #endif

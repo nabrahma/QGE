@@ -795,6 +795,20 @@ TEST(editor_line_breaks_against_a_simple_rule) {           // random files, rand
     }
 }
 
+TEST(editor_line_breaks_between_two_changes) {            // of a file that has both kinds: review of 007, C2
+    static const struct { const char *old, *text, *wanted; } CASES[] = {
+        {"a=1\r\nb=2\n\nc=3\r\n\r\nd=4\ne=5\r\n", "a=9\nb=2\n\nc=3\n\nd=4\ne=9\n", "a=9\r\nb=2\n\nc=3\r\n\r\nd=4\ne=9\n"},
+        {"a=1\nb=2\r\n\nc=3\nd=4\r\n", "b=2\n\nc=3\nnew=1\nd=5\n", "b=2\r\n\nc=3\nnew=1\nd=5\n"},
+        {"one\r\ntwo\nthree\r\n", "one\nand\ntwo\nthree\nfour\n", "one\r\nand\r\ntwo\nthree\r\nfour\r\n"},
+    };
+    for (size_t i = 0; i < sizeof CASES / sizeof *CASES; i++) {
+        char out[256];
+        const size_t n = strlen(CASES[i].old), used = ed_as_file(CASES[i].old, n, CASES[i].text, strlen(CASES[i].text), ed_line_ends(CASES[i].old, n), out);
+        CHECK(used == strlen(CASES[i].wanted) && memcmp(out, CASES[i].wanted, used) == 0);
+        if (used != strlen(CASES[i].wanted) || memcmp(out, CASES[i].wanted, used) != 0) for (size_t k = 0; k < used; k++) printf(out[k] == '\r' ? "<cr>" : "%c", out[k]);
+    }
+}
+
 // ---- any file, any script, any click ----
 TEST(editor_survives_files) {
     if (!begin("files") || !make_project("odd files")) return;

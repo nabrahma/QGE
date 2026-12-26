@@ -20,12 +20,13 @@ One room full of things: what they are, where they are, how they move, touch and
 | `ask.c` | nearest, circle, arc, ray, sight |
 | `way.c` | the way around walls |
 | `scene.c`, `save.c` | scene files; saves and hashes |
+| `scene_change.c` | a changed room back into the text that somebody wrote by hand: only the lines it is about |
 | `brawl.h` | a small game in C for the tests, the bench and the fuzzer. A good example of how to use the header |
 
 ## Rules worth knowing
 
 - **What is only remembered may save work, but never change a result.** `WorldWork`, `clear_of`, `walls_hash` and the bodies are remembered; a save holds none of them. Anything new of this kind has to pass `world_forgets`: `WorldWork.forget` drops all of it in every tick, and 1,000 random rooms and the brawl must go on alike, and also when they are saved and loaded after every tick. `clear_of` once decided what happened, and loaded games went on differently.
-- **Order.** By rising id, everywhere. Ids are never used twice, and a save remembers that. A scene file only knows the highest id in it.
+- **Order.** By rising id, everywhere. While a game runs ids are never used twice, and a save remembers that. A scene file only knows the highest id in it, so the id of a deleted last thing is given again: nothing can still point to it.
 - **Given.** A property is written to the scene file when somebody *gave* it, in the file or with `world_set`. What a kind fills in with `world_set_from_kind` is not given and not written. So `radius = 0.5` on one imp stays, although 0.5 is the default, because its kind may say 0.4.
 - **Walls** are things that are solid and rooted (fixed, or hanging on something fixed). Everything solid that is not fixed slides along walls, exactly, and is pushed apart from the others, softly: at most 10 cm per tick.
 - **Fast things** are swept. A solid one stops at a wall however thin. A sensor notices whom it flew past.

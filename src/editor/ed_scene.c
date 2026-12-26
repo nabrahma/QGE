@@ -267,6 +267,18 @@ static void remember_change(Editor *e, Tab *t, const char *what) {
     for (uint32_t i = 0; i < c->after; i++) s->ids[s->id_count++ % CHANGE_IDS] = s->chosen[i];
 }
 
+// scene_change has read the new text into `spare`. That is the room now: what is on the screen is what the file says, to the last digit.
+static void new_room(Editor *e, const Tab *t) {
+    SceneView *s = &e->scene;
+    *s->world = *s->spare;
+    ed_give_kinds(e, s->world);
+    s->version = t->doc.version;
+    s->hand = HAND_FREE;
+    s->move.grab = GRAB_NONE;
+    s->move.turned = 0;
+    s->editing = false;
+}
+
 bool ed_scene_done(Editor *e, const char *format, ...) {
     SceneView *s = &e->scene;
     Tab *t = ed_tab(e);
@@ -277,20 +289,22 @@ bool ed_scene_done(Editor *e, const char *format, ...) {
     va_end(list);
     for (size_t n = strlen(what); n && (what[n - 1] & 0x80); n--)                 // a name that was cut in the middle of a letter
         if ((what[n - 1] & 0xC0) == 0xC0) what[n - 1] = 0;
-    const size_t n = scene_write(s->world, s->text, SCENE_CAP);
+    SceneError error;
+    char text[WORLD_WHY + 40];
+    const size_t n = scene_change(t->doc.text, t->doc.length, s->world, s->spare, s->work, s->text, SCENE_CAP, &error);
     if (n && n == t->doc.length && memcmp(s->text, t->doc.text, n) == 0) {                       // it came back to where it was: no step
-        s->path[0] = 0;                                    // but the room is not the same one: a value that was reset has lost what its kind says
-        ed_scene_world(e);
+        new_room(e, t);                                    // but the room is not the same one: a value that was reset has lost what its kind says
         return true;
     }
     if (!n || !ed_replace_text(&t->doc, s->text, (uint32_t)n)) {
         ed_scene_cancel(e);
-        ed_status(e, SAY_BAD, "Not changed: the file of this scene would be larger than 1 MiB");
+        ed_text(text, sizeof text, "Not changed: %s", error.message[0] ? error.message : "the file of this scene would be larger than 1 MiB");
+        ed_status(e, SAY_BAD, text);
         return false;
     }
     drop_gone(t->scene, s->world);
     remember_change(e, t, what);
-    ed_scene_world(e);                                     // read again: what is on the screen is what the file says, to the last digit
+    new_room(e, t);
     e->awake = 3;
     return true;
 }

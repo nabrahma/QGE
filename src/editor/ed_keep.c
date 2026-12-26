@@ -25,8 +25,25 @@ LineEnds ed_line_ends(const char *text, size_t n) {
     return (LineEnds){.crlf = with * 2 > breaks, .bom = bom_of(text, n) > 0};
 }
 
-// The text as it goes into the file. A line that is still as it was in `old` keeps its own line break; new lines get the kind
-// that most of the file has. So saving changes the lines that were changed, and no other byte.
+// The line of `old` between `from` and `to` that this line of the new text was: the next one, or one of the next hundreds, when lines
+// went away before it. NULL: it is a new line.
+static const char *old_line(const char *from, const char *to, const char *line, size_t bytes, const char **next, bool *crlf) {
+    enum { LOOK_AHEAD = 400 };
+    for (int i = 0; i < LOOK_AHEAD && from < to; i++) {
+        const char *end = memchr(from, '\n', (size_t)(to - from));
+        if (!end) return NULL;
+        const bool cr = end > from && end[-1] == '\r';
+        if ((size_t)(end - from) - cr == bytes && memcmp(from, line, bytes) == 0) {
+            // An empty line is like every other one: it counts only where it is expected, behind a line that is new or another one now.
+            if (i <= 1 || bytes) return *next = end + 1, *crlf = cr, from;
+        }
+        from = end + 1;
+    }
+    return NULL;
+}
+
+// The text as it goes into the file. A line that is still as it was in `old` keeps its own line break; new lines get that of
+// the line before, the first one the kind that most of the file has. So saving changes the lines that were changed, and no other byte.
 size_t ed_as_file(const char *old, size_t old_n, const char *text, size_t n, LineEnds ends, char *out) {
     const size_t bom = bom_of(old, old_n);
     size_t used = old_n ? bom : ends.bom ? 3 : 0;
@@ -57,9 +74,19 @@ size_t ed_as_file(const char *old, size_t old_n, const char *text, size_t n, Lin
         if (x <= from || y <= same) break;
         a = x - 1, b = y - 1;
     }
-    for (size_t i = same; i < rest; i++) {
-        if (text[i] == '\n' && ends.crlf) out[used++] = '\r';
-        out[used++] = text[i];
+    const char *was = old + from;                          // changes at both ends of a file leave lines between them that are as they were
+    bool crlf = from > bom ? from > bom + 1 && old[from - 2] == '\r' : ends.crlf;
+    for (size_t i = same; i < rest;) {
+        const char *stop = memchr(text + i, '\n', rest - i);
+        const size_t bytes = (stop ? (size_t)(stop - text) : rest) - i;
+        memcpy(out + used, text + i, bytes);
+        used += bytes, i += bytes;
+        if (!stop) break;
+        const char *next;
+        if (old_line(was, old + to, text + i - bytes, bytes, &next, &crlf)) was = next;
+        if (crlf) out[used++] = '\r';
+        out[used++] = '\n';
+        i++;
     }
     memcpy(out + used, old + to, old_n - to);
     return used + old_n - to;

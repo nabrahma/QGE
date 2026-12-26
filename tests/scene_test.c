@@ -309,6 +309,7 @@ static void let_go(void) {
     robot_frame(r);
 }
 static bool near3(const float a[3], float x, float y, float z) { return fabsf(a[0] - x) < 0.002f && fabsf(a[1] - y) < 0.002f && fabsf(a[2] - z) < 0.002f; }
+static bool near(float a, float b) { return fabsf(a - b) < 0.01f; }
 #define P3(x, y, z) ((const float[3]){x, y, z})
 
 TEST(scene_opens_as_a_room) {
@@ -2037,6 +2038,142 @@ static bool as_its_text(void) {                            // what one sees is w
     if (memcmp(&fresh, room(), sizeof fresh) == 0) return true;
     print_difference(&fresh, room());
     return false;
+}
+
+// ---- what the review of 007 found in the code ----
+static void paste(const char *text) { plat_copy_text(text), robot_key(r, 'v', UI_CTRL); }
+static bool text_has(const char *part) {
+    const bool has = strstr(tab_text(), part) != NULL;
+    if (!has) printf("  not in the text: %s\n%s", part, tab_text());
+    return has;
+}
+
+TEST(scene_a_change_touches_only_its_lines) {              // C2, C5, C6
+    static const char HAND[] = "qge scene 1\n\n# ---- the yard ----\n\n# the well,\n# 2 m deep\n[thing]\n  model=cylinder\n  # dry since May\n  at = 1.0 0 0.50\n\n[thing]\nname = crate\nat = 3 0 0\nmodel = box\n";
+    if (!open_room("only its lines")) return;
+    Editor *e = r->e;
+    if (!open_scene("scenes/hand.scene", HAND)) return;
+    ed_choose(e, 1, false);
+    ed_nudge(e, 1, 0, 0);
+    CHECK(strcmp(tab_text(), "qge scene 1\n\n# ---- the yard ----\n\n# the well,\n# 2 m deep\n[thing]\n  model=cylinder\n  # dry since May\n  at = 1.25 0 0.5\n\n[thing]\nname = crate\nat = 3 0 0\nmodel = box\n") == 0
+        || strstr(tab_text(), "\n  at = 1.5 0 0.5\n"));
+    CHECK(text_has("  model=cylinder\n  # dry since May\n") && text_has("[thing]\nname = crate\nat = 3 0 0\nmodel = box\n"));
+    robot_key(r, 'z', UI_CTRL);
+    CHECK(strcmp(tab_text(), HAND) == 0);
+
+    robot_key(r, 'x', UI_CTRL);                            // the remarks of the well go with it, and the title of the yard stays
+    CHECK(strcmp(tab_text(), "qge scene 1\n\n# ---- the yard ----\n\n[thing]\nid = 2\nname = crate\nat = 3 0 0\nmodel = box\n") == 0);
+    robot_key(r, 'v', UI_CTRL);
+    CHECK(text_has("# the well,\n# 2 m deep\n[thing]\n# dry since May\nid = 3\nat = 1 0 0.5\nmodel = cylinder\n") && !strstr(plat_paste_text(), "yard"));
+    robot_key(r, 'z', UI_CTRL), robot_key(r, 'z', UI_CTRL);
+    CHECK(strcmp(tab_text(), HAND) == 0);
+
+    // A new one whose number the file could not hold: refused with the reason, and the room stays.
+    static const char HIGH[] = "qge scene 1\n\n[thing]\nid = 2147482496\nmodel = box\n";
+    if (!open_scene("scenes/high.scene", HIGH)) return;
+    add_by_name("box");
+    CHECK(strcmp(tab_text(), HIGH) == 0 && room() && room()->count == 1 && strstr(e->status, "Not changed: an id in this scene is too high"));
+    robot_key(r, UK_ESCAPE, 0);
+    end();
+}
+
+TEST(scene_copies_all_or_nothing) {                        // C1, C3
+    static char text[SCENE_CAP / 4];
+    if (!open_room("all or nothing")) return;
+    Editor *e = r->e;
+    char before[4096];
+    ed_copy(before, sizeof before, tab_text());
+    const uint32_t count = room()->count;
+    paste("# [thing]\n");
+    CHECK(room()->count == count && strstr(e->status, "no things in the clipboard"));
+    paste("qge scene 1\n# a [thing] is a block\n[scene]\nfog_end = 4\n");
+    CHECK(room()->count == count && strstr(e->status, "no things in the clipboard") && strcmp(tab_text(), before) == 0);
+
+    size_t n = (size_t)snprintf(text, sizeof text, "qge scene 1\n\n[thing]\nid = 1\nmodel = box\n");         // half of all own fields: a copy fits, and no second one
+    for (int i = 0; i < MAX_OWN / 2; i++) n += (size_t)snprintf(text + n, sizeof text - n, "f%d = 1\n", i);
+    if (!open_scene("scenes/full.scene", text)) return;
+    ed_choose(e, 1, false);
+    robot_key(r, 'd', UI_CTRL);
+    CHECK(room()->count == 2 && strstr(tab_text() + n, "f2047 = 1\n"));
+    const uint64_t full = text_hash();
+    robot_key(r, 'd', UI_CTRL);
+    CHECK(room()->count == 2 && text_hash() == full && strstr(e->status, "Not duplicated: the room is full: no more fields fit") && chosen() == 2);
+    robot_key(r, 'c', UI_CTRL), robot_key(r, 'v', UI_CTRL);
+    CHECK(room()->count == 2 && text_hash() == full && strstr(e->status, "Not pasted: the room is full"));
+
+    end();
+}
+
+TEST(scene_families_stay_together) {                       // C4, and what the tests of 007 did not notice
+    static const char HALL[] = "qge scene 1\n\n[thing]\nid = 1\nname = hall\nmodel = box\nat = 4 0 2\nturn = 90\nscale = 2 1 4\n\n[thing]\nid = 2\nname = table\nmodel = box\nat = 1 0 0\nturn = 30\n\n"
+        "[thing]\nid = 3\nname = lamp\nmodel = box\nparent = 2\nat = 0 1 0\nturn = 15\n";
+    if (!open_room("families")) return;
+    Editor *e = r->e;
+    if (!open_scene("scenes/hall.scene", HALL)) return;
+    const World *w = room();
+    const Body table = w->bodies[1], lamp = w->bodies[2];
+    ed_choose(e, 2, false), ed_choose(e, 3, true);
+    drag_row("table", "hall");
+    w = room();
+    CHECK(w->things[1].parent == 1 && w->things[2].parent == 2);
+    CHECK(near3(w->bodies[1].at, table.at[0], table.at[1], table.at[2]) && near3(w->bodies[2].at, lamp.at[0], lamp.at[1], lamp.at[2]));
+    // It hangs under one that is turned and drawn out, and still looks and measures as before.
+    CHECK(fabsf(w->bodies[1].turn - table.turn) < 0.01f && fabsf(w->bodies[2].turn - lamp.turn) < 0.01f && near3(w->bodies[1].scale, 1, 1, 1));
+    CHECK(near(w->things[1].turn, -60) && near3(w->things[1].scale, 0.5f, 1, 0.25f));
+
+    // A child alone into another room: it stands and looks there as it did here.
+    ed_choose(e, 3, false);
+    robot_key(r, 'c', UI_CTRL);
+    if (!open_scene("scenes/other.scene", "qge scene 1\n")) return;
+    robot_key(r, 'v', UI_CTRL);
+    w = room();
+    CHECK(w->count == 1 && w->things[0].parent == 0 && near3(w->bodies[0].at, lamp.at[0], lamp.at[1], lamp.at[2]) && near(w->bodies[0].turn, lamp.turn));
+
+    ed_visit(e, "scenes/hall.scene");                      // a copy of the child hangs where the child hangs
+    robot_frames(r, 2);
+    ed_choose(e, 3, false);
+    robot_key(r, 'd', UI_CTRL);
+    w = room();
+    CHECK(w->count == 4 && w->things[3].parent == 2 && near(w->bodies[3].turn, lamp.turn) && chosen() == 4);
+    ed_choose(e, 1, false), ed_choose(e, 4, true);         // who was chosen, there and back
+    robot_key(r, UK_DELETE, 0);
+    CHECK(room()->count == 0 && how_many() == 0);
+    robot_key(r, 'z', UI_CTRL);
+    CHECK(room()->count == 4 && how_many() == 2 && ed_chosen(ed_scene(e), 1) && ed_chosen(ed_scene(e), 4));
+    robot_key(r, 'z', UI_CTRL);
+    CHECK(room()->count == 3 && chosen() == 3);
+    robot_key(r, 'y', UI_CTRL);
+    CHECK(room()->count == 4 && how_many() == 1 && chosen() == 4);
+    robot_key(r, 'y', UI_CTRL);
+    CHECK(room()->count == 0 && how_many() == 0);
+    end();
+}
+
+TEST(scene_a_file_that_is_full) {                          // 1 MiB is the most: then nothing happens, and it is said
+    static char text[SCENE_CAP + 1], all[2048];
+    if (!open_room("full file")) return;
+    Editor *e = r->e;
+    size_t n = (size_t)snprintf(text, sizeof text, "qge scene 1\n"), one = 0;
+    for (uint32_t p = 1; p < THING_TABLE.count && one < 950; p++) {                              // so much was said about each of a thousand things
+        const Prop *prop = &THING_TABLE.props[p];
+        if (prop->kind != PROP_THREE && prop->kind != PROP_COLOR && prop->kind != PROP_NUMBER && prop->kind != PROP_YES_NO) continue;
+        const double some = fmin(fmax(1.1234567, (double)prop->low), (double)prop->high);
+        if (prop->kind == PROP_COLOR || prop->kind == PROP_YES_NO) one += (size_t)snprintf(all + one, sizeof all - one, "%s = %s\n", prop->name, prop->kind == PROP_COLOR ? "#12345678" : "no");
+        else if (prop->kind == PROP_THREE) one += (size_t)snprintf(all + one, sizeof all - one, "%s = %.7f %.7f %.7f\n", prop->name, some, some, some);
+        else one += (size_t)snprintf(all + one, sizeof all - one, "%s = %.7f\n", prop->name, some);
+    }
+    one += (size_t)snprintf(all + one, sizeof all - one, "sprite = %.60s\nmodel = %.60s\n", "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz", "bcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz");
+    one += (size_t)snprintf(all + one, sizeof all - one, "pad = %.*s\n", (int)(1018 - one - 7), "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz");
+    for (uint32_t i = 1; i <= 1000; i++) n += (size_t)snprintf(text + n, sizeof text - n, "\n[thing]\nid = %u\n%s", i + 1000, all);
+    printf("  %u bytes, %u of each\n", (uint32_t)n, (uint32_t)one);
+    CHECK(n < SCENE_CAP);
+    if (!open_scene("scenes/long.scene", text)) printf("  line %u: %s\n", v->error.line, v->error.message);
+    if (!room()) { CHECK(!"it can be read"); end(); return; }
+    ed_choose(e, 0, false);
+    for (uint32_t i = 0; i < 24; i++) ed_choose(e, 1001 + i, true);
+    robot_key(r, 'd', UI_CTRL);
+    CHECK(room() && room()->count == 1000 && how_many() == 24 && ed_tab(e)->doc.length == n && steps() == 0 && strstr(e->status, "larger than 1 MiB"));
+    end();
 }
 
 TEST(scene_there_and_back) {                               // a value that is dragged away and home again changes no text, and the room must be as before, too

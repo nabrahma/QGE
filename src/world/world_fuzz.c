@@ -2,11 +2,12 @@
 // nothing. A third mode damages a valid save, because random bytes almost never get past its first numbers, and a fourth
 // one changes a valid room through the public functions.
 #include "world/brawl.h"
+#include "world/inner.h"
 #include <assert.h>
 
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size);
 
-static World w, other;
+static World w, other, other_two;
 static _Alignas(16) uint8_t work_memory[8 << 20];
 static WorldWork *work;
 static uint8_t save[WORLD_SAVE_BYTES], again[WORLD_SAVE_BYTES];
@@ -51,6 +52,15 @@ static void as_scene(const uint8_t *data, size_t size) {
     const size_t bytes = scene_write(&w, page, sizeof page);
     assert(bytes && scene_read(&other, work, page, bytes, &e) && hash_of(&other) == hash_of(&w));
     assert(scene_write(&other, page_again, sizeof page_again) == bytes && memcmp(page, page_again, bytes) == 0);
+    // Whatever somebody wrote by hand stays as it is, to the byte, while nothing changed. Then one thing goes, and one gets another place.
+    const uint32_t whole = work->whole_scenes;
+    assert(scene_change((const char *)data, size, &w, &other, work, page, sizeof page, &e) == size && memcmp(page, data, size) == 0 && work->whole_scenes == whole);
+    World *changed = &other_two;
+    *changed = w;
+    if (changed->count > 1) world_remove(changed, changed->ids[size % changed->count]);
+    if (changed->count) world_set(changed, changed->ids[changed->count / 2], (uint32_t)prop_find(&THING_TABLE, "at", 2), &(PropValue){.n = {(double)(size % 9), 0, 1.5}}, NULL);
+    const size_t now = scene_change((const char *)data, size, changed, &other, work, page, sizeof page, &e);
+    assert(now ? other.count == changed->count : e.message[0] != 0);
     live(&w);
 }
 
