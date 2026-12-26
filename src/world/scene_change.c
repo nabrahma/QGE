@@ -180,6 +180,9 @@ static void take_pair(Writing *w, const Row *r, const Pair *p) {
         uint32_t i = w->own_seen;
         while (own_here(w, i) && !(w->now->own[i].what == OWN_FIELD && text_is(p->key, bytes, own_name(w->now, i)))) i++;
         if (!own_here(w, i)) return;                               // it was taken away
+        // The order of the room counts. Who stands before this one there and not here was taken away and given again: now it comes here.
+        for (uint32_t k = w->own_seen; k < i; k++)
+            if (w->now->own[k].what == OWN_FIELD) put_pair(w, own_name(w->now, k), own_value(w->now, k));
         w->own_seen = i + 1;
         change_row(w, r, p, own_value(w->now, i));
         return;

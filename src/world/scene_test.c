@@ -231,14 +231,15 @@ TEST(world_scene_change_refuses) {
     static const char NONSENSE[] = "qge scene 1\n[thing]\nid = 1\nat 1 2 3\n";
     n = scene_change(NONSENSE, sizeof NONSENSE - 1, &w, &back, &work, page, sizeof page, &e);
     CHECK(n == strlen(SAMPLE) && memcmp(page, SAMPLE, n) == 0 && work.whole_scenes == before + 1);         // then as QGE writes a file
-    // An own field that goes and comes back is the last one now. The lines cannot say that where they are, so the whole file is written, and it reads as the room is.
+    // An own field that goes and comes back is the last one now. So the lines change places, and all others stay as they are.
     n = (size_t)sprintf(again, "qge scene 1\n[thing]\nid = 1\na = 1\nb = 2\n# why\nat = 0 0 1\n");
     CHECK(scene_read(&w, &work, again, n, &e) && world_set_own(&w, 1, "a", NULL, NULL) && world_set_own(&w, 1, "a", "1", NULL));
     const uint32_t files = scene_whole_files(&work);
     n = scene_change(again, n, &w, &back, &work, page, sizeof page, &e);
     page[n] = 0;
-    CHECK(n && scene_whole_files(&work) == files + 1 && strstr(page, "b = 2\na = 1\n") && scene_read(&back, &work, page, n, &e) && back.own_count == w.own_count);
-    CHECK(scene_write(&back, again, sizeof again) == n && scene_write(&w, again + sizeof again / 2, sizeof again / 2) == n && memcmp(again, page, n) == 0 && memcmp(again + sizeof again / 2, page, n) == 0);
+    CHECK(n && scene_whole_files(&work) == files && strcmp(page, "qge scene 1\n[thing]\nid = 1\nb = 2\na = 1\n# why\nat = 0 0 1\n") == 0 && scene_read(&back, &work, page, n, &e) && back.own_count == w.own_count);
+    n = scene_write(&w, again, sizeof again / 2);                  // and it reads as the room is, order and all
+    CHECK(n && scene_write(&back, again + sizeof again / 2, sizeof again / 2) == n && memcmp(again, again + sizeof again / 2, n) == 0);
 }
 
 // ---- against scene_write, with files as people write them ----
