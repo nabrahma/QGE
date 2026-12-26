@@ -761,8 +761,15 @@ static void keys_dialog(Editor *e) {
         {"THE VIEW OF A ROOM",
          {{"Look around", "Right button"}, {"Fly", "Right button + W, A, S, D"}, {"Fly up, down", "Right button + E, Q"}, {"Around the middle", "Alt + left button"}, {"Push", "Middle button"}, {"Nearer, farther", "Wheel"}, {"Show the chosen things, or all", "F"}, {"Lines and shapes", "G"}, {NULL}},
          {COMMAND_COUNT}},
+        {"LAYING OUT A PAPER",                             // on the Document screen in place of the two above
+         {{"Choose, text, field, picture", "V, T, E, P"}, {"Box, line, region", "B, L, R"}, {"Move by 1, or by 10", "Arrows, Shift+Arrows"}, {"Snap on or off; not for once", "N; hold Ctrl"}, {"Keep the shape, or go straight", "Hold Shift"},
+          {"Type in place", "Double click, Enter"}, {"Duplicate", "Ctrl+D"}, {"Copy, cut, paste", "Ctrl+C, X, V"}, {"Delete", "Del"}, {"Nearer, farther away", "Ctrl+PageUp, PageDown"}, {"Choose the next, the last, all", "Tab, Shift+Tab, Ctrl+A"}, {NULL}},
+         {COMMAND_COUNT}},
+        {"THE VIEW OF A PAPER",
+         {{"Nearer, farther", "Wheel"}, {"Push", "Middle button"}, {"Show all of the paper", "F"}, {"As in the game", "G"}, {"The lens", "Space"}, {"The page before, the next page", "PageUp, PageDown"}, {NULL}},
+         {COMMAND_COUNT}},
     };
-    enum { GROUP_COUNT = sizeof GROUPS / sizeof *GROUPS, ROW = 22, TITLE = 24, HIGH = 2 * (TITLE + 10) + 20 * ROW, COLUMNS = 3, WIDE = 330, BETWEEN = 36 };
+    enum { GROUP_COUNT = 6, ROW = 22, TITLE = 24, HIGH = 2 * (TITLE + 10) + 20 * ROW, COLUMNS = 3, WIDE = 330, BETWEEN = 36 };
     Rect r, columns[COLUMNS];
     if (!ui_dialog("Keys", COLUMNS * WIDE + (COLUMNS - 1) * BETWEEN + 40, HIGH + 130, &r)) return;
     Rect buttons = ui_cut_bottom(&r, 30);
@@ -770,8 +777,9 @@ static void keys_dialog(Editor *e) {
     r = ui_scroll(r, "keys", HIGH);                         // a small window shows a part
     const float wide = (r.w - (COLUMNS - 1) * BETWEEN) / COLUMNS;
     for (int i = 0; i < COLUMNS; i++) columns[i] = (Rect){roundf(r.x + (float)i * (wide + BETWEEN)), r.y, floorf(wide), r.h};
-    for (int g = 0; g < GROUP_COUNT; g++) {
-        Rect *column = &columns[g / 2], title = ui_cut_top(column, TITLE);
+    for (int at = 0; at < GROUP_COUNT; at++) {
+        const int g = at >= 4 && e->screen == SCREEN_PAPER ? at + 2 : at;
+        Rect *column = &columns[at / 2], title = ui_cut_top(column, TITLE);
         ui_text_font(title, FONT_BOLD, 12, GROUPS[g].title, UI_FAINT, UI_LEFT);
         for (int i = 0; GROUPS[g].commands[i] != COMMAND_COUNT; i++) {
             Rect row = ui_cut_top(column, ROW);

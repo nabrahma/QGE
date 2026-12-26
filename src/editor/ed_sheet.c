@@ -7,6 +7,7 @@
 #include <string.h>
 
 enum { BAR = 34, RULER = 18, NEAR = 6, HANDLE = 8, GRID_STEP = 10, MOST_HELPERS = 600 };           // units of the interface; GRID_STEP: of the paper
+enum { TOOLS_W = PEN_COUNT * 28 + 6 + 28 + 6, VIEWS_W = 3 * 28 + 6 + 62 + 6 };      // the two bars over the sheet
 #define PICKED UI_ACCENT
 #define GUIDE  UI_RGB(0x5C9DF0)
 #define CHIP   UI_RGBA(0x14, 0x15, 0x18, 200)
@@ -38,14 +39,16 @@ void ed_sheet_draw(Editor *e) {
     sheet_draw(&look, (PlatView){t->scale * s, t->x * s, t->y * s}, v->width, v->height, &e->desk, &e->lens);
 }
 
+static bool two_rows(const PaperView *v) { return v->shown.w < RULER + TOOLS_W + VIEWS_W + 28; }              // a small window: one bar below the other
 void ed_sheet_show(Editor *e) {
     PaperView *v = ed_paper(e);
     PaperTab *t = ed_paper_open(e);
     if (!v || v->shown.w < 1) return;
-    const float w = (float)v->parts[0].size[0], h = (float)v->parts[0].size[1], room_w = v->shown.w - RULER - 48, room_h = v->shown.h - RULER - BAR - 64;
+    const float top = RULER + 8 + BAR + 14 + (two_rows(v) ? BAR + 6 : 0), below = 40;    // the bars; a hint
+    const float w = (float)v->parts[0].size[0], h = (float)v->parts[0].size[1], room_w = v->shown.w - RULER - 48, room_h = fmaxf(v->shown.h - top - below, 40);
     t->scale = fminf(fmaxf(fminf(fminf(room_w / w, room_h / h), 2 / e->scale * fmaxf(e->scale, 1)), smallest(e)), largest(e));
     t->x = roundf(RULER + (v->shown.w - RULER - w * t->scale) * 0.5f);
-    t->y = roundf(RULER + BAR + 8 + (v->shown.h - RULER - BAR - 8 - h * t->scale) * 0.5f);
+    t->y = roundf(top + (room_h - h * t->scale) * 0.5f);
     t->placed = true;
 }
 static void zoom(Editor *e, const PaperView *v, PaperTab *t, float steps, float x, float y) {       // the place under the mouse stays under it
@@ -780,7 +783,6 @@ static bool choice(Rect r, const char *icon, const char *tip, bool on) {        
     ui_icon(r, icon, 16, on ? UI_ACCENT : m.over ? UI_TEXT : UI_DIM);
     return m.clicked;
 }
-enum { TOOLS_W = PEN_COUNT * 28 + 6 + 28 + 6, VIEWS_W = 3 * 28 + 6 + 62 + 6 };
 static const char *const PEN_ICONS[PEN_COUNT] = {ICON_MOUSE_POINTER_2, ICON_TYPE, ICON_TEXT_CURSOR_INPUT, ICON_IMAGE, ICON_SQUARE, ICON_MINUS, ICON_STAMP};
 static const char *const PEN_TIPS[PEN_COUNT] = {"Choose and move (V)", "Text (T)", "Field: a text that the game fills (E)", "Picture (P)", "Box (B)", "Line (L)", "Region: knows when a stamp or a click hits it (R)"};
 static const char PEN_KEYS[PEN_COUNT] = {'v', 't', 'e', 'p', 'b', 'l', 'r'};
@@ -818,9 +820,11 @@ static void hint(const Editor *e, const PaperView *v) {
     else if (v->lens) ed_copy(text, sizeof text, "Wheel: nearer. Space: put the lens away");
     else if (v->bare) ed_copy(text, sizeof text, "As in the game. G: show the helpers again");
     else if (v->pen != PEN_CHOOSE) ed_copy(text, sizeof text, SAYS[v->pen]);
-    else if (v->page_from[0] == v->page_to[0] && v->page_count == 1) ed_copy(text, sizeof text, "An empty paper. Take a tool above, or drag an image from Files onto it");
+    else if (v->page_from[0] == v->page_to[0] && v->page_count == 1) ed_copy(text, sizeof text, "Take a tool above. Or drag an image from Files onto the paper");
     else return;
-    const float w = fminf(ui_width(FONT_TEXT, 12, text) + 16, v->shown.w - RULER - 20);
+    const float most = v->shown.w - RULER - 20;
+    for (char *dot; ui_width(FONT_TEXT, 12, text) + 16 > most && (dot = strrchr(text, '.')) != NULL;) *dot = 0;            // in a small window the first sentences alone
+    const float w = fminf(ui_width(FONT_TEXT, 12, text) + 16, most);
     const Rect r = {roundf(v->shown.x + RULER + (v->shown.w - RULER - w) * 0.5f), v->shown.y + v->shown.h - 30, w, 20};
     (void)e;
     ui_fill(r, CHIP, 4);
@@ -837,7 +841,7 @@ static void sheet(Editor *e, Rect r) {
     v->shown = (Rect){v->pixels_x / scale, v->pixels_y / scale, (float)v->width / scale, (float)v->height / scale};
     v->visible = true;
     if (!t->placed) ed_sheet_show(e);
-    const Rect tools = {v->shown.x + RULER + 8, v->shown.y + RULER + 8, TOOLS_W, BAR}, views = {v->shown.x + v->shown.w - 8 - VIEWS_W, v->shown.y + RULER + 8, VIEWS_W, BAR};
+    const Rect tools = {v->shown.x + RULER + 8, v->shown.y + RULER + 8, TOOLS_W, BAR}, views = {v->shown.x + v->shown.w - 8 - VIEWS_W, v->shown.y + RULER + 8 + (two_rows(v) ? BAR + 6 : 0), VIEWS_W, BAR};
     const bool covered = ui_inside(tools, e->ui.x, e->ui.y) || ui_inside(views, e->ui.x, e->ui.y);
     const float steps = covered ? 0 : ui_wheel(v->shown);
     if (steps != 0 && v->lens) v->nearer = fminf(fmaxf(v->nearer * powf(1.2f, steps), 1.5f), 30);

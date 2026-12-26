@@ -1,0 +1,16 @@
+qge document 1
+
+[paper]
+size = 620 300
+
+[text]
+at = 40 40
+size = 28
+text = INCOMING CALL
+
+[field]
+name = request
+at = 40 110
+size = 32
+width = 540
+example = Mrs. Halloran, please. She keeps the lighthouse.

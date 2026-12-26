@@ -15,5 +15,6 @@ Buttons, fields, lists, menus and the code field, drawn with `draw2d`. Immediate
 - A number that is too long for its field gets smaller letters, and only then "...".
 - `steady` of `ui_number` and the colours is true while the mouse still holds the value. Change the thing at once, make the step of undo when it is false.
 - Choosing from many: `ui_pick` is the button, `ui_pick_list` the list with a search, and it says which pictures are seen so that somebody else can draw them.
+- Typing somewhere else than in a field, such as on a paper: `ui_typing` takes the keys for a `TextDoc` and draws nothing. Whoever calls it draws the letters, and the caret while `ui_caret()` is true; `text_places` says where that goes.
 - A button that has to look different gets a `UiLook` and no function of its own. A path uses `ui_text_end` and `ui_field_path`: its end says more than its start.
 - The tip for arguments goes below the line when the line above has a mark.

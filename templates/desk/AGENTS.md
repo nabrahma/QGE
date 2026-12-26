@@ -16,7 +16,7 @@ The last line of every command is `OK ...` or `FAIL ...`. After FAIL, read the l
 
 ## The files
 - `main.lua` has the rules: the functions that QGE calls. It must end with `return game`.
-- `docs.lua` has the kinds of paper, `shift_data.lua` the people, the calls and what is right. Change these three as you like.
+- `docs.lua` and `documents/` have the kinds of paper, `shift_data.lua` the people, the calls and what is right. Change them as you like.
 - `tests/*.play` are scripts of what a player does, `tests/*.lua` are bots that look at the state and decide. `qge play` plays them all. Keep `start.play` true, and add more.
 - `.qge/` is made by `qge`: pictures, recordings. Do not write there. `project.qge` belongs to the editor.
 

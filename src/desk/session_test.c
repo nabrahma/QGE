@@ -7,8 +7,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { FILES = 3, FILE_CAP = 32 * 1024, SAVE_BUFFER = 512 * 1024 };
-static const char *const NAMES[FILES] = {"docs.lua", "main.lua", "shift_data.lua"};
+enum { FILES = 4, FILE_CAP = 32 * 1024, SAVE_BUFFER = 512 * 1024 };
+static const char *const NAMES[FILES] = {"docs.lua", "documents/slip.doc", "main.lua", "shift_data.lua"};
 static char text[FILES][FILE_CAP];
 static ScriptFile files[FILES];
 

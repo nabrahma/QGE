@@ -88,3 +88,49 @@ TEST(editor_bench_scene) {
     }
     end();
 }
+
+TEST(editor_bench_paper) {                                 // work order 008: more on one page than anybody lays out
+    static char text[64 * 1024];
+    char path[ED_PATH];
+    if (!begin("paper bench")) return;
+    Editor *e = r->e;
+    if (!ed_new_project(e, projects, "big", 1)) { CHECK(!"a project"); return; }
+    size_t n = (size_t)snprintf(text, sizeof text, "qge document 1\n[paper]\nsize = 1200 1600\n");
+    for (int i = 0; i < 600; i++) {
+        const int x = 20 + i % 12 * 95, y = 20 + i / 12 * 31;
+        if (i % 3 == 0) n += (size_t)snprintf(text + n, sizeof text - n, "\n[box]\nat = %d %d\nsize = 60 20\n", x, y);
+        else n += (size_t)snprintf(text + n, sizeof text - n, "\n[%s]\n%sat = %d %d\nsize = 14\n", i % 3 == 1 ? "text" : "field", i % 3 == 1 ? "text = PASSPORT\n" : "", x, y), n += i % 3 == 2 ? (size_t)snprintf(text + n, sizeof text - n, "name = f%d\nexample = Ada\n", i) : 0;
+    }
+    ed_full_path(e, "documents", path);
+    CHECK(plat_make_folder(path));
+    ed_full_path(e, "documents/big.doc", path);
+    CHECK(plat_write_file(path, text, n));
+    r->in.width = 2560, r->in.height = 1440, r->in.scale = 1.5f;
+    ed_visit(e, "documents/big.doc");
+    robot_frames(r, 30);
+    const PaperView *v = ed_paper(e);
+    CHECK(v && v->count == 601);
+    if (!v) return;
+    const PaperTab *t = ed_paper_open(e);
+    for (int i = 0; i < COUNTED; i++) {
+        r->in.mouse_x = (v->shown.x + v->shown.w * (0.5f + 0.3f * eng_sinf((float)i * 0.05f))) * e->scale, r->in.mouse_y = (v->shown.y + v->shown.h * (0.5f + 0.3f * eng_cosf((float)i * 0.03f))) * e->scale;
+        timed(i);
+    }
+    const float middle = of_all(COUNTED, 50), late = of_all(COUNTED, 99);
+    static const uint32_t MANY[] = {1, 100};
+    for (int m = 0; m < 2; m++) {
+        int count = 0;
+        for (uint32_t i = 0; i < MANY[m]; i++) ed_paper_choose(e, 1 + i * 3, i > 0);
+        robot_frame(r);
+        robot_move(r, v->shown.x + t->x + 40 * t->scale, v->shown.y + t->y + 30 * t->scale);
+        robot_button(r, 1, true, 1);
+        for (int i = 0; i < 400; i++) r->in.mouse_x += (i / 50 % 2 ? -2 : 2) * e->scale, e->look_in = 1, timed(count++);
+        CHECK(v->hand == SHEET_MOVE);
+        robot_button(r, 1, false, 1);
+        printf("  600 parts of a paper, dragging %u: median %.2f ms, p99 %.2f ms\n", MANY[m], (double)of_all(count, 50), (double)of_all(count, 99));
+        CHECK(of_all(count, 99) < 16);
+    }
+    printf("  600 parts of a paper, looking around: median %.2f ms, p99 %.2f ms\n", (double)middle, (double)late);
+    CHECK(late < 8);
+    end();
+}

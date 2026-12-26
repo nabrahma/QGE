@@ -1,4 +1,5 @@
--- Every kind of paper: its size, what is printed on it, and which areas react to a stamp.
+-- The directory: its size, what is printed on it, and which areas react to a stamp. Its lines come from a table, so a script makes it.
+-- The slip of a call is always the same. It was laid out with the mouse and is a file: documents/slip.doc.
 local people = require("shift_data").people
 
 local directory = { w = 880, h = 980, items = { { text = "OAKHAVEN DIRECTORY", x = 60, y = 50, size = 40 } } }
@@ -11,13 +12,4 @@ for i, p in ipairs(people) do
   items[#items + 1] = { region = "person", value = i, x = 40, y = y - 14, w = 800, h = 66 }
 end
 
-return {
-  directory = directory,
-  slip = {
-    w = 620, h = 300,
-    items = {
-      { text = "INCOMING CALL", x = 40, y = 40, size = 28 },
-      { field = "request", x = 40, y = 110, size = 32, width = 540 },
-    },
-  },
-}
+return { directory = directory }

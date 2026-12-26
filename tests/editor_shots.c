@@ -292,6 +292,10 @@ static void draw_papers(const Size *s, const char *settings, const char *project
     robot_key(r, UK_ESCAPE, 0);
     robot_button(r, 1, false, 1);
     robot_key(r, UK_ESCAPE, 0);
+    robot_key(r, UK_F12, 0);
+    robot_frames(r, 2);
+    shot(r, s, "5e-keys");
+    robot_key(r, UK_ESCAPE, 0);
     ed_visit(e, "documents/permit.doc");
     robot_wait(r, 0.3f);
     robot_move(r, on_x(e, 200), on_y(e, 200));

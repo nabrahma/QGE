@@ -675,6 +675,31 @@ TEST(sheet_inspector_goes_in_steps) {
     end();
 }
 
+TEST(sheet_the_slip_of_the_desk_game) {                     // D02: made here with the mouse, it is game/documents/slip.doc to the last byte
+    static char wanted[4096];
+    if (!open_document("slip", EMPTY)) return;
+    type_value("size h", "300");
+    robot_press(r, "Show all of the paper (F)", 1);
+    robot_key(r, 't', 0);
+    click(40, 40);
+    robot_type(r, "INCOMING CALL");
+    robot_key(r, UK_ENTER, UI_CTRL);
+    robot_key(r, 'e', 0);
+    drag(40, 110, 580, 150);
+    robot_frames(r, 2);
+    robot_type(r, "request\n");
+    type_value("size", "32");
+    twice(60, 130);
+    robot_type(r, "Mrs. Halloran, please. She keeps the lighthouse.");
+    robot_key(r, UK_ENTER, UI_CTRL);
+    const int64_t n = plat_read_file(QGE_SOURCE "/game/documents/slip.doc", wanted, sizeof wanted - 1);
+    CHECK(n > 0);
+    if (strcmp(text_now(), wanted) != 0) printf("%s\n", text_now());
+    CHECK(strcmp(text_now(), wanted) == 0);
+    CHECK(ed_paper_fits(v, 2));
+    end();
+}
+
 TEST(sheet_the_running_game_has_it) {                      // a moment after it was saved
     if (!open_document("a game", "qge document 1\n[paper]\nsize = 600 400\n[region]\nname = here\nat = 100 100\nsize = 100 100\n")) return;
     Editor *e = r->e;

@@ -116,7 +116,7 @@ add_executable(ship_shots tests/ship_shots.c)   # the pause screen of a finished
 target_link_libraries(ship_shots PRIVATE qge_engine)
 
 # What the editor finds next to the program: the help, and what new projects start from. The template "desk" is the game itself.
-file(GLOB_RECURSE editor_files CONFIGURE_DEPENDS api/*.lua templates/* game/*.lua)
+file(GLOB_RECURSE editor_files CONFIGURE_DEPENDS api/*.lua templates/* game/*.lua game/*.doc)
 add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/editor_files.stamp DEPENDS ${editor_files} VERBATIM
   COMMAND ${CMAKE_COMMAND} -E rm -rf ${CMAKE_BINARY_DIR}/api ${CMAKE_BINARY_DIR}/templates
   COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/api ${CMAKE_BINARY_DIR}/api

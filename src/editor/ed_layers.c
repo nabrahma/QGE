@@ -166,7 +166,7 @@ void ed_layers_dock(Editor *e, Rect r) {
     ui_push("layers", 6);
     const uint32_t across = pages_across(r.w);
     const float wanted = HEAD + 8 + (float)((v->page_count + across - 1) / across) * (page_high(v) + NUMBER + 6);
-    Rect below = ui_cut_bottom(&r, fminf(wanted, roundf(r.h * 0.45f)));
+    Rect below = ui_cut_bottom(&r, fminf(wanted, roundf(r.h * 0.5f)));
     ui_cut_bottom(&r, GAP);
     const uint32_t count = v->page_to[t->page] - v->page_from[t->page];
     if (count && v->page_count > 1) ed_text(title, sizeof title, "ON PAGE %u  %u", t->page + 1, count);
