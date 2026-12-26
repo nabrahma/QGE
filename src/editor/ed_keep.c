@@ -25,21 +25,37 @@ LineEnds ed_line_ends(const char *text, size_t n) {
     return (LineEnds){.crlf = with * 2 > breaks, .bom = bom_of(text, n) > 0};
 }
 
-// The line of `old` between `from` and `to` that this line of the new text was: the next one, or one of the next hundreds, when lines
-// went away before it. NULL: it is a new line.
-static const char *old_line(const char *from, const char *to, const char *line, size_t bytes, const char **next, bool *crlf) {
-    enum { LOOK_AHEAD = 400 };
-    for (int i = 0; i < LOOK_AHEAD && from < to; i++) {
-        const char *end = memchr(from, '\n', (size_t)(to - from));
-        if (!end) return NULL;
-        const bool cr = end > from && end[-1] == '\r';
-        if ((size_t)(end - from) - cr == bytes && memcmp(from, line, bytes) == 0) {
-            // An empty line is like every other one: it counts only where it is expected, behind a line that is new or another one now.
-            if (i <= 1 || bytes) return *next = end + 1, *crlf = cr, from;
+// One line of a text, without its line break. False: there is none any more.
+typedef struct { const char *at; size_t bytes; bool cr; } Line;
+static bool take_line(const char **from, const char *to, Line *l) {
+    const char *end = *from < to ? memchr(*from, '\n', (size_t)(to - *from)) : NULL;
+    if (!end) return false;
+    l->at = *from, l->bytes = (size_t)(end - *from);
+    l->cr = l->bytes && end[-1] == '\r';
+    l->bytes -= l->cr;
+    *from = end + 1;
+    return true;
+}
+static bool same_line(const Line *a, const Line *b) { return a->bytes == b->bytes && memcmp(a->at, b->at, a->bytes) == 0; }
+
+// Where the two texts go on together: after so many lines of the old one and so many of the new one, the fewest of both. Two equal
+// lines in a row, for `[thing]` or an empty line stands everywhere. False: not within the next lines.
+static bool together(const char *old, const char *old_end, const char *text, const char *text_end, int *gone, int *came) {
+    enum { NEAR = 48, FAR_AWAY = 400 };
+    static Line a[FAR_AWAY + 1], b[FAR_AWAY + 1];
+    int olds = 0, news = 0;
+    while (olds <= FAR_AWAY && take_line(&old, old_end, &a[olds])) olds++;
+    while (news <= FAR_AWAY && take_line(&text, text_end, &b[news])) news++;
+    for (int all = 1; all <= FAR_AWAY; all++)
+        for (int k = 0; k <= all; k++) {
+            const int i = (all + 1) / 2 + (k & 1 ? -(k + 1) / 2 : k / 2), j = all - i;        // first as many of both: lines that were changed where they are
+            if (i < 0 || j < 0 || i >= olds || j >= news || (all > NEAR && i && j) || !same_line(&a[i], &b[j])) continue;
+            const bool end = i + 1 == olds && j + 1 == news;
+            if (!end && (i + 1 >= olds || j + 1 >= news || !same_line(&a[i + 1], &b[j + 1]))) continue;
+            *gone = i, *came = j;
+            return true;
         }
-        from = end + 1;
-    }
-    return NULL;
+    return false;
 }
 
 // The text as it goes into the file. A line that is still as it was in `old` keeps its own line break; new lines get that of
@@ -74,19 +90,34 @@ size_t ed_as_file(const char *old, size_t old_n, const char *text, size_t n, Lin
         if (x <= from || y <= same) break;
         a = x - 1, b = y - 1;
     }
-    const char *was = old + from;                          // changes at both ends of a file leave lines between them that are as they were
+    // Between the first and the last change there are lines that are as they were.
+    const char *was = old + from, *was_end = old + to, *now = text + same, *now_end = text + rest;
     bool crlf = from > bom ? from > bom + 1 && old[from - 2] == '\r' : ends.crlf;
-    for (size_t i = same; i < rest;) {
-        const char *stop = memchr(text + i, '\n', rest - i);
-        const size_t bytes = (stop ? (size_t)(stop - text) : rest) - i;
-        memcpy(out + used, text + i, bytes);
-        used += bytes, i += bytes;
-        if (!stop) break;
-        const char *next;
-        if (old_line(was, old + to, text + i - bytes, bytes, &next, &crlf)) was = next;
+    int gone = 0, came = 0;                                // lines until both go on together
+    bool lost = false;                                     // they do not, as far as one looked
+    for (Line line, before; now < now_end;) {
+        const char *next = now, *old_next = was;
+        if (!take_line(&next, now_end, &line)) {           // the last one, without a line break
+            memcpy(out + used, now, (size_t)(now_end - now));
+            used += (size_t)(now_end - now);
+            break;
+        }
+        const bool there = take_line(&old_next, was_end, &before);
+        if (!gone && !came && there && !same_line(&before, &line) && !together(was, was_end, now, now_end, &gone, &came)) lost = true;
+        for (; gone > came; gone--) take_line(&was, was_end, &before);                       // more went than came: these went
+        if (!came) {
+            old_next = was;
+            if (take_line(&old_next, was_end, &before) && (lost || same_line(&before, &line))) crlf = lost ? crlf : before.cr, was = old_next;
+            lost = false;
+        } else {
+            came--;
+            if (gone) gone--, take_line(&was, was_end, &before);
+        }
+        memcpy(out + used, line.at, line.bytes);
+        used += line.bytes;
         if (crlf) out[used++] = '\r';
         out[used++] = '\n';
-        i++;
+        now = next;
     }
     memcpy(out + used, old + to, old_n - to);
     return used + old_n - to;

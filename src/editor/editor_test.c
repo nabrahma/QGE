@@ -800,6 +800,9 @@ TEST(editor_line_breaks_between_two_changes) {            // of a file that has 
         {"a=1\r\nb=2\n\nc=3\r\n\r\nd=4\ne=5\r\n", "a=9\nb=2\n\nc=3\n\nd=4\ne=9\n", "a=9\r\nb=2\n\nc=3\r\n\r\nd=4\ne=9\n"},
         {"a=1\nb=2\r\n\nc=3\nd=4\r\n", "b=2\n\nc=3\nnew=1\nd=5\n", "b=2\r\n\nc=3\nnew=1\nd=5\n"},
         {"one\r\ntwo\nthree\r\n", "one\nand\ntwo\nthree\nfour\n", "one\r\nand\r\ntwo\nthree\r\nfour\r\n"},
+        // A new value is also that of a thing further down: the lines of that one stay with it. From the review of these repairs.
+        {"[thing]\nid = 1\nat = 3 0 0\n\n[thing]\r\nid = 2\r\nat = 4 0 0\r\n\r\n[thing]\nid = 3\nat = 9 0 0\n", "[thing]\nid = 1\nat = 4 0 0\n\n[thing]\nid = 2\nat = 4 0 0\n\n[thing]\nid = 3\nat = 10 0 0\n",
+         "[thing]\nid = 1\nat = 4 0 0\n\n[thing]\r\nid = 2\r\nat = 4 0 0\r\n\r\n[thing]\nid = 3\nat = 10 0 0\n"},
     };
     for (size_t i = 0; i < sizeof CASES / sizeof *CASES; i++) {
         char out[256];

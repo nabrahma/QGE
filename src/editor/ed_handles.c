@@ -38,9 +38,36 @@ void ed_set(World *w, uint32_t id, const char *prop, double x, double y, double 
     for (int i = 0; i < 3; i++) v.n[i] = fmin(fmax(v.n[i], (double)of->low), (double)of->high);
     world_set(w, id, (uint32_t)p, &v, NULL);
 }
-static void set_place(World *w, uint32_t id, const float room[3]) {
+// The rules keep every child upright, and `bodies` has the places of the rules. The picture leans with the parent and goes with a joint.
+// Whoever takes hold of a thing takes what is seen.
+static bool leans(const World *w, uint32_t index, const Place3D *space) {
+    float seen[3];
+    const float *m = space->m;
+    place3d_point(space, w->things[index].at, seen);
+    for (int k = 0; k < 3; k++)
+        if (fabsf(seen[k] - w->bodies[index].at[k]) > 1e-3f) return true;
+    return fabsf(m[1]) > 1e-4f || fabsf(m[4]) > 1e-4f || fabsf(m[6]) > 1e-4f || fabsf(m[9]) > 1e-4f || m[5] < 0;
+}
+void ed_seen_at(const Editor *e, const World *w, uint32_t index, float out[3]) {
+    const Place3D space = room_space(w, index, e->room.art);
+    if (leans(w, index, &space)) place3d_point(&space, w->things[index].at, out);
+    else memcpy(out, w->bodies[index].at, 3 * sizeof *out);
+}
+void ed_at_for(const Editor *e, const World *w, uint32_t id, const float room[3], float out[3]) {
+    const uint32_t index = world_index(w, id);
+    const Place3D space = room_space(w, index, e->room.art);
+    if (!leans(w, index, &space)) { ed_place_in(w, w->things[index].parent, room, out); return; }
+    const float *m = space.m, x = room[0] - m[3], y = room[1] - m[7], z = room[2] - m[11];
+    const float a = m[5] * m[10] - m[6] * m[9], b = m[6] * m[8] - m[4] * m[10], c = m[4] * m[9] - m[5] * m[8], all = m[0] * a + m[1] * b + m[2] * c;
+    if (fabsf(all) < 1e-9f) return;                        // flat as paper: it has no way back, and `out` stays
+    out[0] = tidy((a * x + (m[2] * m[9] - m[1] * m[10]) * y + (m[1] * m[6] - m[2] * m[5]) * z) / all);
+    out[1] = tidy((b * x + (m[0] * m[10] - m[2] * m[8]) * y + (m[2] * m[4] - m[0] * m[6]) * z) / all);
+    out[2] = tidy((c * x + (m[1] * m[8] - m[0] * m[9]) * y + (m[0] * m[5] - m[1] * m[4]) * z) / all);
+}
+static void set_place(const Editor *e, World *w, uint32_t id, const float room[3]) {
     float at[3];
-    ed_place_in(w, world_thing(w, id)->parent, room, at);
+    memcpy(at, world_thing(w, id)->at, sizeof at);
+    ed_at_for(e, w, id, room, at);
     ed_set(w, id, "at", (double)at[0], (double)at[1], (double)at[2]);
 }
 
@@ -65,13 +92,15 @@ uint32_t ed_tops(const World *w, const SceneTab *t, uint32_t out[MAX_THINGS]) {
 }
 
 // ---- where the handles are ----
-static bool middle_of(const World *w, const SceneTab *t, float out[3], float *turn) {
+static bool middle_of(const Editor *e, const World *w, const SceneTab *t, float out[3], float *turn) {
     uint32_t count = 0;
     out[0] = out[1] = out[2] = 0;
     for (uint32_t i = 0; i < t->chosen_count; i++) {
         const uint32_t index = world_index(w, t->chosen[i]);
         if (index == NO_THING || hangs_on_chosen(w, t, index)) continue;
-        for (int k = 0; k < 3; k++) out[k] += w->bodies[index].at[k];
+        float at[3];
+        ed_seen_at(e, w, index, at);
+        for (int k = 0; k < 3; k++) out[k] += at[k];
         *turn = w->bodies[index].turn;
         count++;
     }
@@ -169,7 +198,7 @@ static Grab hit_handles(const Editor *e, const Frame *f, float x, float y) {
 
 static bool current_frame(const Editor *e, const World *w, const SceneTab *t, Frame *f) {
     float at[3], turn = 0;
-    return middle_of(w, t, at, &turn) && frame_of(e, at, turn, f);
+    return middle_of(e, w, t, at, &turn) && frame_of(e, at, turn, f);
 }
 Grab ed_handles_under(const Editor *e, const World *w, const SceneTab *t) {
     Frame f;
@@ -232,7 +261,7 @@ bool ed_grab(Editor *e, Grab grab, uint32_t leader, float height) {
     for (uint32_t i = 0; i < m->count; i++) {
         const uint32_t index = world_index(w, m->ids[i]);
         const Thing *one = &w->things[index];
-        memcpy(m->at[i], w->bodies[index].at, sizeof m->at[i]);
+        ed_seen_at(e, w, index, m->at[i]);
         memcpy(m->scale[i], one->scale, sizeof m->scale[i]);
         m->turn[i] = one->turn;
         m->round[i] = w->bodies[index].turn;
@@ -263,7 +292,7 @@ static void move_all(Editor *e, const float to[3]) {
     for (uint32_t i = 0; i < m->count; i++) {
         float at[3];
         for (int k = 0; k < 3; k++) at[k] = fminf(fmaxf(m->at[i][k] + by[k], -WORLD_FAR), WORLD_FAR);
-        set_place(s->world, m->ids[i], at);
+        set_place(e, s->world, m->ids[i], at);
     }
     for (int k = 0; k < 3; k++) say_axis(m->text, sizeof m->text, (char)('x' + k), by[k]);
     m->still = !m->text[0];
@@ -285,7 +314,7 @@ static void turn_all(Editor *e, float to) {
     for (uint32_t i = 0; i < m->count; i++) {
         const float x = m->at[i][0] - m->middle[0], z = m->at[i][2] - m->middle[2];
         const float at[3] = {tidy(m->middle[0] + x * cosine + z * sine), m->at[i][1], tidy(m->middle[2] + z * cosine - x * sine)};
-        if (m->count > 1) set_place(s->world, m->ids[i], at);
+        if (m->count > 1) set_place(e, s->world, m->ids[i], at);
         ed_set(s->world, m->ids[i], "turn", (double)tidy(whole_turn(m->turn[i] + by)), 0, 0);
     }
     m->shown = by;
@@ -317,7 +346,7 @@ static void scale_all(Editor *e, float to) {
             const float base = k == 1 ? m->low : m->middle[k];
             size[own] = tidy(size[own] * times), at[k] = tidy(base + (at[k] - base) * times);
         }
-        if (m->count > 1) set_place(s->world, m->ids[i], at);
+        if (m->count > 1) set_place(e, s->world, m->ids[i], at);
         ed_set(s->world, m->ids[i], "scale", (double)size[0], (double)size[1], (double)size[2]);
     }
     m->still = times == 1;
@@ -381,9 +410,10 @@ void ed_nudge(Editor *e, float right, float up, float away) {                   
     world_direction(roundf(s->seen.turn / RADIAN / 90) * 90, &dx, &dz);                          // from what it looks at to the eye, along an axis of the room
     const float by[3] = {(right * dz - away * dx) * e->snap_by, up * e->snap_by, (-right * dx - away * dz) * e->snap_by};
     for (uint32_t i = 0; i < count; i++) {
-        const float *now = s->world->bodies[world_index(s->world, ids[i])].at;
+        float now[3];
+        ed_seen_at(e, s->world, world_index(s->world, ids[i]), now);
         const float at[3] = {tidy(now[0] + by[0]), tidy(now[1] + by[1]), tidy(now[2] + by[2])};
-        set_place(s->world, ids[i], at);
+        set_place(e, s->world, ids[i], at);
     }
     whom(s->world, ids, count, name, sizeof name);
     ed_scene_done(e, "moved %s", name);

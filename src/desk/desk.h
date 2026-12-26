@@ -194,6 +194,7 @@ void         room_picture(List3D *list, const World *w, float alpha, RoomArt *ar
 // Where the picture of a thing stands. What hangs on a joint or on a thing that leans (`pitch`, `roll`) goes with it, which the rules
 // do not know: for them everything is upright, as world_place says. art NULL: no joints.
 Place3D      room_place(const World *w, uint32_t index, RoomArt *art, float alpha);
+Place3D      room_space(const World *w, uint32_t index, RoomArt *art);                 // of the one that holds it, as it is seen: from there its `at` counts
 // For an editor: where the picture of a thing stands at alpha 1, and the box around it at rest,
 // measured in that place. A sprite that stands gets a box as deep as it is wide, because it turns. False: it has no picture.
 bool         room_box(const World *w, uint32_t index, RoomArt *art, Place3D *place, float low[3], float high[3]);

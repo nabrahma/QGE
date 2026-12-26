@@ -94,6 +94,6 @@ struct WorldWork {
     WayGrid  grids[WAY_SIZES];
     WayField fields[MAX_WAYS];
     uint32_t fields_made;                                          // for the bench
-    uint32_t whole_scenes;                                         // for tests: how often scene_change had to write the whole file
+    uint32_t whole_scenes;                                         // how often scene_change had to write the whole file
 };
 #endif

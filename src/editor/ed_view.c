@@ -440,7 +440,9 @@ static void mouse(Editor *e, const World *w, SceneTab *t, bool covered) {
         if (m.pressed && s->hot && !m.twice) {
             s->press_x = e->ui.x, s->press_y = e->ui.y;
             s->moved = false;
-            if (ed_grab(e, s->hot, 0, w->bodies[world_index(w, who[t->chosen_count - 1])].at[1])) s->hand = HAND_HOLD, s->move.by_handle = true;
+            float seen[3];
+            ed_seen_at(e, w, world_index(w, who[t->chosen_count - 1]), seen);
+            if (ed_grab(e, s->hot, 0, seen[1])) s->hand = HAND_HOLD, s->move.by_handle = true;
         } else if (m.pressed && !(ui_mods() & UI_ALT)) click(e, w, m.twice);
         else if (m.pressed || m.right || (m.over && went_down(e, 3))) {
             look_around(e, t);
@@ -608,15 +610,32 @@ static void shapes(Editor *e, const World *w, const SceneTab *t) {
     }
 }
 
+// The picture has room for LINES_3D lines, and hundreds of things can be chosen. So with many of them each gets fewer lines: a frame with a
+// dark edge, one without, only its corners, and at last its square on the ground.
+static uint32_t lines_of_frame(const Editor *e, const SceneTab *t) {
+    const uint32_t used = e->room.list.line_count, left = used < LINES_3D ? (LINES_3D - used) / (t->chosen_count + 1) : 0;
+    return left >= 72 && t->chosen_count < 60 ? 72 : left >= 48 ? 48 : left >= 24 ? 24 : 4;
+}
+
 static void lamps(Editor *e, const World *w, const SceneTab *t) {
-    for (uint32_t i = 0; i < w->count; i++) {
+    enum { SUN_AND_CAMERA = 300 };
+    uint32_t shining = 0;
+    for (uint32_t i = 0; i < t->chosen_count; i++) {
+        const uint32_t index = world_index(w, t->chosen[i]);
+        shining += index != NO_THING && w->things[index].lamp_range > 0;
+    }
+    if (!shining) return;
+    const uint32_t used = e->room.list.line_count + SUN_AND_CAMERA + 4 * t->chosen_count, left = used < LINES_3D ? (LINES_3D - used) / 2 / shining : 0;
+    const bool dark = left >= 2 * 65;
+    const int parts = left > 64 ? 64 : (int)left - 1;
+    for (uint32_t i = 0; i < w->count && parts >= 6; i++) {
         const Thing *one = &w->things[i];
         if (one->lamp_range <= 0 || !ed_chosen(t, one->id)) continue;
         float at[3];
         drawn_at(e, w, i, at);
         const float top = at[1] + one->lamp_height;
-        circle_on(e, (const float[3]){at[0], 0.03f, at[2]}, one->lamp_range, alpha(LAMP_COLOR, 0.9f), 1.6f, 64);
-        line_on(e, at[0], 0.03f, at[2], at[0], top, at[2], alpha(LAMP_COLOR, 0.6f), 1.2f);
+        (dark ? circle_on : circle)(e, (const float[3]){at[0], 0.03f, at[2]}, one->lamp_range, alpha(LAMP_COLOR, 0.9f), 1.6f, parts);
+        (dark ? line_on : line)(e, at[0], 0.03f, at[2], at[0], top, at[2], alpha(LAMP_COLOR, 0.6f), 1.2f);
     }
 }
 
@@ -672,11 +691,16 @@ static void camera(Editor *e, const World *w, const SceneTab *t) {         // as
     line_on(e, corner[1][0], corner[1][1], corner[1][2], tip[0], tip[1], tip[2], color, 1.4f);
 }
 
-void ed_frame_thing(Editor *e, const World *w, uint32_t index, uint32_t color, bool dark) {                  // the corners of the box around it
+void ed_frame_thing(Editor *e, const World *w, uint32_t index, uint32_t color, uint32_t lines) {              // the corners of the box around it, with at most so many
     Place3D place;
     float low[3], high[3], a[3], b[3], mid[3];
     box_of(e, w, index, &place, low, high);
-    for (int from = 0; from < 8; from++) {
+    for (int k = 0; k < 4 && lines < 24; k++) {            // the ones on the ground go 0, 1, 5, 4
+        static const int ROUND[] = {0, 1, 5, 4};
+        corner_of(&place, low, high, ROUND[k], a), corner_of(&place, low, high, ROUND[(k + 1) & 3], b);
+        add3d_line(&e->room.list, a, b, color, 2 * e->scale, false);
+    }
+    for (int from = 0; from < 8 && lines >= 24; from++) {
         corner_of(&place, low, high, from, a);
         for (int axis = 0; axis < 3; axis++) {
             corner_of(&place, low, high, from ^ (1 << axis), b);
@@ -686,16 +710,17 @@ void ed_frame_thing(Editor *e, const World *w, uint32_t index, uint32_t color, b
             if (far < 0.01f) continue;
             const float part = fminf(0.25f, fmaxf(0.6f, far * 0.08f) / far);
             along(mid, a, (const float[3]){b[0] - a[0], b[1] - a[1], b[2] - a[2]}, part);
-            if (dark) add3d_line(&e->room.list, a, mid, DARK_LINE, 4 * e->scale, false);
-            add3d_line(&e->room.list, a, mid, alpha(color, 0.35f), 1.5f * e->scale, true);       // through whatever stands before it
+            if (lines >= 72) add3d_line(&e->room.list, a, mid, DARK_LINE, 4 * e->scale, false);
+            if (lines >= 48) add3d_line(&e->room.list, a, mid, alpha(color, 0.35f), 1.5f * e->scale, true);       // through whatever stands before it
             add3d_line(&e->room.list, a, mid, color, 2 * e->scale, false);
         }
     }
 }
 static void frames(Editor *e, const World *w, const SceneTab *t) {
+    const uint32_t lines = lines_of_frame(e, t);
     for (uint32_t n = 0; n < t->chosen_count; n++) {
         const uint32_t i = world_index(w, t->chosen[n]);
-        if (i != NO_THING) ed_frame_thing(e, w, i, n + 1 == t->chosen_count ? UI_ACCENT : UI_RGB(0xE8CF9A), t->chosen_count < 60);
+        if (i != NO_THING) ed_frame_thing(e, w, i, n + 1 == t->chosen_count ? UI_ACCENT : UI_RGB(0xE8CF9A), lines);
     }
 }
 

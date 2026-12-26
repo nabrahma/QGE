@@ -577,7 +577,7 @@ void  ed_things_dock(Editor *e, Rect r);
 void  ed_view(Editor *e, Rect r);                          // the picture of the room, and what the mouse does in it
 bool  ed_add_recipe(Editor *e, const char *name);          // of the menu "Add"
 bool *ed_bottom(Editor *e);                                // are messages and problems open on this screen?
-void  ed_frame_thing(Editor *e, const World *w, uint32_t index, uint32_t color, bool dark);     // corners around it, in the picture that is being made. dark: with a dark line below, for light floors
+void  ed_frame_thing(Editor *e, const World *w, uint32_t index, uint32_t color, uint32_t lines);       // corners around it, in the picture that is being made, with at most so many lines: 72 with a dark edge for light floors, 48, 24, 4
 void  ed_view_frame(Editor *e);                            // after the interface: makes the list for the picture
 void  ed_view_show(Editor *e);                             // the chosen things fill the picture, or all of them
 void  ed_view_from(Editor *e, ViewFrom from);
@@ -604,6 +604,8 @@ bool  ed_paper_try(Editor *e);                             // all of them, one a
 bool  ed_paper_done(Editor *e, const char *format, ...) __attribute__((format(printf, 2, 3)));      // what is tried becomes a step of undo with this name. The first letter is a small one
 void  ed_paper_back(Editor *e);                            // as it was before
 void  ed_paper_refuse(Editor *e);                          // says v->error in the last line
+void  ed_seen_at(const Editor *e, const World *w, uint32_t index, float out[3]);                       // where a thing is seen, also one that hangs on something that leans
+void  ed_at_for(const Editor *e, const World *w, uint32_t id, const float room[3], float out[3]);      // the `at` with which it is seen there
 void  ed_paper_settle(Editor *e);                          // before something takes the screen away
 void  ed_typing_ends(Editor *e, bool keep);                // of a text on the paper
 void  ed_settle(Editor *e);                                // of whatever is in front, a room or a paper: before another file comes there, or this one goes anywhere

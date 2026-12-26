@@ -225,6 +225,7 @@ size_t scene_write(const World *w, char *out, size_t cap);                      
 // any way. The new text was read again, into `back`, before it is given out. 0: nothing that says it can be read (error->message)
 // or it does not fit (no message). out may not be `text`.
 size_t scene_change(const char *text, size_t bytes, const World *now, World *back, WorldWork *work, char *out, size_t cap, SceneError *error);
+uint32_t scene_whole_files(const WorldWork *work);                 // how often it could not change lines and had to write the whole file anew, without the order somebody gave it
 
 // The remarks in a thing and directly above it go along to its copy in another room. text: what `from` was made of. false: no room for them.
 bool   scene_copy_remarks(const char *text, size_t bytes, const World *from, uint32_t id, World *to, uint32_t copy);

@@ -84,23 +84,32 @@ static Place3D leaned_place(const World *w, uint32_t i, float alpha, int depth) 
     return place3d_mul(&outer, &inner);
 }
 
+// The space of the one that holds it, as it is seen: `at` of the thing counts from there. The room itself when nobody holds it.
+static Place3D place_of(RoomArt *art, const World *w, uint32_t i, float alpha, int depth);
+static Place3D space_of(RoomArt *art, const World *w, uint32_t i, float alpha, int depth) {
+    const Thing *t = &w->things[i];
+    const uint32_t holder = t->parent ? world_index(w, t->parent) : NO_THING;
+    if (holder == NO_THING) return placed((const float[3]){0}, 0, 0, 0, ONE);
+    Place3D outer = place_of(art, w, holder, alpha, depth + 1);
+    const Handle model = model_of(art, &w->things[holder]);
+    if (t->joint[0] && model > MODEL_SHAPES) {
+        const int32_t joint = draw3d_joint(model, t->joint);
+        Pose3D pose;
+        Place3D hand;
+        if (joint < 0 && art) art_missing(art, "joint", t->joint, w->things[holder].model);
+        const Place held = world_place(w, holder, alpha);
+        pose_of(art, &w->things[holder], &held, model, &pose);
+        if (joint >= 0 && pose3d_joint(model, &pose, joint, &hand)) outer = place3d_mul(&outer, &hand);
+    }
+    return outer;
+}
+Place3D room_space(const World *w, uint32_t index, RoomArt *art) { return space_of(art, w, index, 1, 0); }
+
 // The only one who knows where a thing is drawn. Everything here asks it, and so do the editor and qge.to_screen.
 static Place3D place_of(RoomArt *art, const World *w, uint32_t i, float alpha, int depth) {
     const Thing *t = &w->things[i];
     if (depth < MAX_DEPTH && on_joint(w, i)) {
-        const uint32_t holder = world_index(w, t->parent);
-        Place3D outer = place_of(art, w, holder, alpha, depth + 1);
-        const Handle model = model_of(art, &w->things[holder]);
-        if (t->joint[0] && model > MODEL_SHAPES) {
-            const int32_t joint = draw3d_joint(model, t->joint);
-            Pose3D pose;
-            Place3D hand;
-            if (joint < 0 && art) art_missing(art, "joint", t->joint, w->things[holder].model);
-            const Place held = world_place(w, holder, alpha);
-            pose_of(art, &w->things[holder], &held, model, &pose);
-            if (joint >= 0 && pose3d_joint(model, &pose, joint, &hand)) outer = place3d_mul(&outer, &hand);
-        }
-        const Place3D inner = placed(t->at, t->turn, t->pitch, t->roll, t->scale);
+        const Place3D outer = space_of(art, w, i, alpha, depth), inner = placed(t->at, t->turn, t->pitch, t->roll, t->scale);
         return place3d_mul(&outer, &inner);
     }
     const Place p = world_place(w, i, alpha);

@@ -246,8 +246,8 @@ void ed_hide_things(Editor *e, uint32_t id) {              // this one, or all t
     ed_scene_done(e, hide ? "hid %s" : "showed %s", whom(w, id ? &id : t->chosen, id ? 1 : t->chosen_count, name, sizeof name));
 }
 
-static bool comes_along(const World *w, uint32_t id, const uint32_t *ids, uint32_t count) {     // for it hangs on one of these
-    for (uint32_t up = world_thing(w, id)->parent; up; up = world_thing(w, up)->parent)
+static bool comes_along(const World *w, uint32_t id, const uint32_t *ids, uint32_t count, uint32_t parent) {                      // for it hangs on one of these, and that one goes to the parent
+    for (uint32_t up = world_thing(w, id)->parent; up && up != parent; up = world_thing(w, up)->parent)
         for (uint32_t i = 0; i < count; i++)
             if (ids[i] == up) return true;
     return false;
@@ -264,7 +264,9 @@ bool ed_hang(Editor *e, const uint32_t *ids, uint32_t count, uint32_t parent) {
     for (uint32_t i = 0; i < count; i++) {
         const uint32_t index = world_index(w, mine[i]);
         const Body b = w->bodies[index];
-        if (mine[i] == parent || w->things[index].parent == parent || (parent && comes_along(w, mine[i], mine, count))) continue;
+        float seen[3];
+        if (mine[i] == parent || w->things[index].parent == parent || (parent && comes_along(w, mine[i], mine, count, parent))) continue;
+        ed_seen_at(e, w, index, seen);
         if (!world_set(w, mine[i], p, &(PropValue){.n = {parent}}, why)) {
             ed_scene_cancel(e);
             refuse(e, "Not moved", why);
@@ -272,7 +274,8 @@ bool ed_hang(Editor *e, const uint32_t *ids, uint32_t count, uint32_t parent) {
         }
         const uint32_t up = parent ? world_index(w, parent) : NO_THING;
         float at[3], size[3], turn = b.turn;
-        ed_place_in(w, parent, b.at, at);
+        memcpy(at, w->things[index].at, sizeof at);
+        ed_at_for(e, w, mine[i], seen, at);
         memcpy(size, b.scale, sizeof size);
         if (up != NO_THING) {
             turn -= w->bodies[up].turn;

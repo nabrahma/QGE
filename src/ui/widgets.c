@@ -353,7 +353,7 @@ static bool read_number(const char *text, float low, float high, float *out) {
     }
     *out = fminf(fmaxf((float)n, low), high);
     write_number(most, sizeof most, *out);
-    if (n < (double)low || n > (double)high) snprintf(ui.refused, sizeof ui.refused, "%s is the %s here", most, n < (double)low ? "least" : "most");
+    if ((float)n < low || (float)n > high) snprintf(ui.refused, sizeof ui.refused, "%s is the %s here", most, (float)n < low ? "least" : "most");               // as a float: 0.05 is less than 0.05f
     return true;
 }
 const char *ui_refused(void) { return ui.refused; }

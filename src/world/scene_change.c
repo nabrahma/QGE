@@ -321,6 +321,7 @@ static bool says_the_same(const World *a, const World *b) {
     #undef IS_REMARK
 }
 
+uint32_t scene_whole_files(const WorldWork *k) { return k->whole_scenes; }
 size_t scene_change(const char *text, size_t bytes, const World *now, World *back, WorldWork *k, char *out, size_t cap, SceneError *error) {
     SceneError why = {0};
     size_t n = rewrite(text, bytes, now, out, cap);

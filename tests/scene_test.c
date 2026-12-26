@@ -2105,6 +2105,16 @@ TEST(scene_copies_all_or_nothing) {                        // C1, C3
     robot_key(r, 'c', UI_CTRL), robot_key(r, 'v', UI_CTRL);
     CHECK(room()->count == 2 && text_hash() == full && strstr(e->status, "Not pasted: the room is full"));
 
+    n = (size_t)snprintf(text, sizeof text, "qge scene 1\n\n[thing]\nid = 1\n");      // remarks need the same places: here the fields of the copy fit, and only some of its remarks
+    for (int i = 0; i < MAX_OWN - 296; i++) n += (size_t)snprintf(text + n, sizeof text - n, "f%d = 1\n", i);
+    n += (size_t)snprintf(text + n, sizeof text - n, "\n[thing]\nid = 2\nmodel = box\n");
+    for (int i = 0; i < 150; i++) n += (size_t)snprintf(text + n, sizeof text - n, "# %d\n", i);
+    n += (size_t)snprintf(text + n, sizeof text - n, "hp = 1\n");
+    if (!open_scene("scenes/remarks.scene", text)) return;
+    ed_choose(e, 2, false);
+    robot_key(r, 'c', UI_CTRL), robot_key(r, 'v', UI_CTRL);
+    CHECK(room()->count == 2 && steps() == 0 && strstr(e->status, "Not pasted: the room is full: no more remarks fit") && strcmp(tab_text(), text) == 0);
+
     end();
 }
 
@@ -2411,6 +2421,95 @@ TEST(scene_there_and_back) {                               // a value that is dr
     robot_key(r, UK_BACKSPACE, UI_ALT);
     robot_frames(r, 2);
     CHECK(as_its_text() && steps() == 1 && fabsf(world_thing(room(), 1)->scale[0] - 0.8f) < 0.001f);
+    end();
+}
+
+// ---- a second look at the repairs of 007 ----
+TEST(scene_what_leans_is_held_where_it_is_seen) {          // the rules keep what hangs on a leaning thing upright, and the picture leans it along
+    if (!open_room("leaning hands")) return;
+    Editor *e = r->e;
+    e->snap = false;                                       // millimetres count here
+    static const struct { const char *lean; float turn; } LEAN[] = {{"roll = 90", 0}, {"roll = 45", 0}, {"pitch = 60\nturn = 30", 30}, {"pitch = -20\nroll = 200\nscale = 1.5 0.5 1", 0}};
+    for (int k = 0; k < 4; k++) {
+        char text[512], path[64];
+        ed_text(path, sizeof path, "scenes/leaning%d.scene", k);
+        ed_text(text, sizeof text, "qge scene 1\n[thing]\nid = 1\nname = mast\nshape = none\n%s\n[thing]\nid = 2\nname = flag\nparent = 1\nat = 0.5 4 0\nmodel = box\nshape = none\n[thing]\nid = 3\nname = lamp\nparent = 1\nat = 0 2 0.5\nshape = none\nlamp_range = 1\n[thing]\nid = 4\nname = crate\nat = 3 0 3\nmodel = box\nturn = 20\n", LEAN[k].lean);
+        if (!open_scene(path, text)) return;
+        ed_choose(e, 2, false), ed_view_from(e, VIEW_ABOVE), robot_frames(r, 60);
+        const Place3D p = room_place(room(), 1, e->room.art, 1);
+        float x, y;
+        pixel(p.m[3], p.m[7], p.m[11], &x, &y);
+        robot_move(r, x + 50, y), robot_frame(r);
+        CHECK(v->hot == GRAB_X);
+        robot_button(r, 1, true, 1), robot_move(r, x + 60, y), robot_move(r, x + 50 + 2 / metres_wide(p.m[3], p.m[7], p.m[11]), y), robot_frames(r, 2);
+        const Place3D q = room_place(v->world, 1, e->room.art, 1);
+        if (!near(q.m[3] - p.m[3], 2) || !near(q.m[7], p.m[7]) || !near(q.m[11], p.m[11])) printf("  %s: %.2f %.2f %.2f\n", LEAN[k].lean, (double)(q.m[3] - p.m[3]), (double)(q.m[7] - p.m[7]), (double)(q.m[11] - p.m[11])), CHECK(!"it goes where the hand goes");
+        let_go();
+        robot_key(r, UK_LEFT, 0);                          // and with the keys
+        const Place3D b = room_place(room(), 1, e->room.art, 1);
+        CHECK(near(hypotf(b.m[3] - q.m[3], b.m[11] - q.m[11]), e->snap_by) && near(b.m[7], q.m[7]));
+
+        const Place3D l = room_place(room(), 2, e->room.art, 1);                       // the sign of a lamp is at the lamp
+        ed_choose(e, 0, false), robot_frame(r);
+        pixel(l.m[3], l.m[7] + world_thing(room(), 3)->lamp_height, l.m[11], &x, &y);
+        robot_click_at(r, x, y, 1), robot_frame(r);
+        CHECK_EQ(chosen(), 3);
+
+        const float *c = world_thing(room(), 4)->at;       // whoever is hung on it, or taken off it, stays where one sees it
+        const float was[3] = {c[0], c[1], c[2]};
+        CHECK(ed_hang(e, (uint32_t[]){4}, 1, 1));
+        Place3D hung = room_place(room(), 3, e->room.art, 1);
+        CHECK(near(hung.m[3], was[0]) && near(hung.m[7], was[1]) && near(hung.m[11], was[2]));
+        CHECK(ed_hang(e, (uint32_t[]){4}, 1, 0) && near(world_thing(room(), 4)->at[0], was[0]) && near(world_thing(room(), 4)->at[1], was[1]) && near(world_thing(room(), 4)->at[2], was[2]));
+    }
+    end();
+}
+TEST(scene_second_look) {
+    static char text[65536];
+    if (!open_room("second look")) return;
+    Editor *e = r->e;
+    // Whoever is hung on somebody who is chosen, too, does hang there, for that one does not move.
+    static const char FAMILY[] = "qge scene 1\n[thing]\nid = 1\nname = hall\nmodel = box\n[thing]\nid = 2\nname = table\nparent = 1\nmodel = box\n[thing]\nid = 3\nname = lamp\nparent = 2\nmodel = box\n[thing]\nid = 4\nname = shelf\nmodel = box\n";
+    if (!open_scene("scenes/family.scene", FAMILY)) return;
+    ed_choose(e, 1, false), ed_choose(e, 3, true), robot_frames(r, 2);
+    drag_row("lamp", "hall");
+    CHECK(room()->things[2].parent == 1 && steps() == 1 && strstr(e->status, "Hung"));
+    ed_undo(e, false), ed_choose(e, 2, false), ed_choose(e, 3, true), robot_frames(r, 2);                      // but a table takes its lamp along
+    drag_row("table", "shelf");
+    CHECK(room()->things[1].parent == 4 && room()->things[2].parent == 2);
+
+    // Many lamps, and everything has its lines.
+    size_t n = (size_t)snprintf(text, sizeof text, "qge scene 1\n");
+    for (int i = 0; i < 400; i++) n += (size_t)snprintf(text + n, sizeof text - n, "[thing]\nshape = none\nlamp_range = 6\nlamp_power = 2\nlamp_height = 2\nat = %d 0 %d\n", i % 20, i / 20);
+    if (!open_scene("scenes/lamps.scene", text)) return;
+    static const uint32_t MANY[] = {1, 19, 20, 60, 160, 400};
+    for (size_t k = 0; k < sizeof MANY / sizeof *MANY; k++) {
+        ed_choose(e, 0, false);
+        for (uint32_t i = 1; i <= MANY[k]; i++) ed_choose(e, i, true);
+        robot_frames(r, 3);
+        if (e->room.list.refused) printf("  %u lamps: %u lines, %u refused\n", MANY[k], e->room.list.line_count, e->room.list.refused), CHECK(!"there is room for all lines");
+    }
+
+    // The least value that a property may have is not too little. And a value that is still being pulled counts when the game starts.
+    if (!open_scene("scenes/family2.scene", "qge scene 1\n[thing]\nid = 1\nname = hall\nmodel = box\nkind = imp\nhp = 4\n[thing]\nid = 2\nname = box\nmodel = box\n")) return;
+    ed_choose(e, 0, false), robot_frames(r, 2), robot_press(r, "Film", 1), robot_frames(r, 2);
+    e->status[0] = 0;
+    type_value("exposure", "0.05");
+    CHECK(!strstr(e->status, "here") && room()->scene.exposure == 0.05f && strstr(tab_text(), "exposure = 0.05\n"));
+    type_value("exposure", "0.04");
+    CHECK(strstr(e->status, "0.05 is the least here"));
+
+    Rect own, place, at;                                   // with a kind, its own fields come before the picture, and the lamp has gone behind it
+    ed_choose(e, 1, false), robot_frames(r, 2);
+    CHECK(ui_find("own hp", &own) && ui_find("radius", &at) ? own.y < at.y : ui_find("own hp", &own));
+    ed_choose(e, 2, false), robot_frames(r, 2);
+    CHECK(to_value("turn") && ui_find("turn", &place));
+    robot_move(r, place.x + place.w * 0.5f, place.y + place.h * 0.5f), robot_button(r, 1, true, 1);
+    robot_move(r, place.x + place.w * 0.5f + 40, place.y + place.h * 0.5f), robot_frame(r);
+    CHECK(v->editing && !strstr(tab_text(), "turn"));
+    ed_settle(e);
+    CHECK(!v->editing && strstr(tab_text(), "turn = "));
+    robot_button(r, 1, false, 1);
     end();
 }
 

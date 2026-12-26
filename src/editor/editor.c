@@ -994,7 +994,7 @@ void editor_draw(Editor *e, GpuTexture target, int width, int height) {
     if (p->room) {                                         // under what the game draws, as in desk/app.c
         session_draw_room(p->session, p->alpha, &e->room.list, e->room.art, (uint32_t)p->width, (uint32_t)p->height);
         const World *w = session_world(p->session);
-        if (p->looked_at && (p->paused || p->broken) && world_index(w, p->looked_at) != NO_THING) ed_frame_thing(e, w, world_index(w, p->looked_at), UI_ACCENT, true);
+        if (p->looked_at && (p->paused || p->broken) && world_index(w, p->looked_at) != NO_THING) ed_frame_thing(e, w, world_index(w, p->looked_at), UI_ACCENT, 72);
         draw3d_upload(&(View3D){.list = &e->room.list, .target = e->view, .w = (uint32_t)p->width, .h = (uint32_t)p->height, .scale = e->room.scale}, 1);
     }
     const SceneView *s = &e->scene;                        // never together with the game: they are two screens

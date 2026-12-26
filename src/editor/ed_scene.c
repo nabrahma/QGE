@@ -297,7 +297,9 @@ bool ed_scene_done(Editor *e, const char *format, ...) {
         if ((what[n - 1] & 0xC0) == 0xC0) what[n - 1] = 0;
     SceneError error;
     char text[WORLD_WHY + 40];
+    const uint32_t whole = scene_whole_files(s->work);
     const size_t n = scene_change(t->doc.text, t->doc.length, s->world, s->spare, s->work, s->text, SCENE_CAP, &error);
+    if (n && scene_whole_files(s->work) != whole) ed_say(e, SAY_NOTE, "%s was written anew from its first line to its last, for this change could not be put into the lines it is about", t->path);
     if (n && n == t->doc.length && memcmp(s->text, t->doc.text, n) == 0) {                       // it came back to where it was: no step
         new_room(e, t);                                    // but the room is not the same one: a value that was reset has lost what its kind says
         return true;
