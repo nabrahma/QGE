@@ -51,7 +51,7 @@ Memory: everything is loaded. A second takes 96 KB for each channel, and 19.4 KB
 - After a very loud moment the music is softer for a while too. That is the limiter, and it is wanted.
 - `plat_shutdown` or `audio_shutdown` comes before the bank's memory goes: two threads read and write in it.
 - The first time a file is watched it is read and hashed once more, on the main thread: 7 ms for a loop of a minute.
-- A new `.wav` has to be cooked before anybody hears it. The editor and `qge check` do that; `qge run` says that it was not done.
+- A new `.wav` has to be cooked before anybody hears it. The editor, `qge check` and `qge run` do that.
 
 ## Tests
 

@@ -35,6 +35,16 @@ static int cook(int argc, char **argv) {
     return code;
 }
 
+// Whoever got the project from somebody else, or a newer QGE, has nothing cooked, or what this program cannot read: everything would be
+// a pink box. With --ticks there is no window and somebody compares runs, so nothing may change under their hands.
+static void cook_for_run(int argc, char **argv) {
+    static char words[3][1024];
+    for (int i = 3; i < argc; i++) if (strcmp(argv[i], "--ticks") == 0) return;
+    if (argc < 3 || snprintf(words[1], sizeof words[1], "%s/assets", argv[2]) >= (int)sizeof words[1] || snprintf(words[2], sizeof words[2], "%s/.qge/cooked", argv[2]) >= (int)sizeof words[2]) return;
+    memcpy(words[0], "cook", 5);
+    if (plat_is_folder(words[1])) cook(3, (char *[]){words[0], words[1], words[2], NULL});       // what cannot be used was said, and the game goes on without it
+}
+
 // A finished game knows one word that is not for players: `--try play --ticks 600` does what `qge play` does with the project it was
 // made of, so the two can be compared. ./check export needs that.
 static int game(int argc, char **argv) {
@@ -60,6 +70,7 @@ int main(int argc, char **argv) {
     if (argc == 1) return editor_main(NULL);               // a double click
     if (argc <= 3 && strcmp(argv[1], "edit") == 0) return editor_main(argc == 3 ? argv[2] : NULL);
     if (strcmp(argv[1], "cook") == 0) return cook(argc - 1, argv + 1);
+    if (strcmp(argv[1], "run") == 0) cook_for_run(argc, argv);
     if (strcmp(argv[1], "run") == 0 || strcmp(argv[1], "replay") == 0) return app_main(argc, argv);
     return agent_main(argc, argv);                         // it also knows what to say about a word that is no command
 }
