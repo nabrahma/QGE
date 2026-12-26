@@ -7,13 +7,17 @@ extern "C" {
 }
 #include "cook.h"
 #include <algorithm>
+#include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <map>
+#include <mutex>
 #include <system_error>
 #include <thread>
 
@@ -204,6 +208,60 @@ static std::vector<Found> look_into(const Kind &kind, const fs::path &folder, in
     return all;
 }
 
+struct Done { std::string why; std::vector<std::string> warnings; Entry entry = {0, 0}; size_t bytes = 0; bool reused = false; };
+
+static void cook_one(const Kind &kind, const Found &found, const std::string &from, const std::string &to, const std::map<std::string, Entry> &before, Done &done) {
+    const std::string target = to + "/" + found.name + ".blob";
+    try {
+        Source source;
+        source.ending = found.ending;
+        source.columns = found.columns;
+        source.rows = found.rows;
+        Bytes blob;
+        if (!read_file(from + "/" + found.file, source.bytes)) { done.why = "cannot be read"; return; }
+        done.entry.key = key_of(kind, source);
+        const auto old = before.find(std::string(kind.folder) + "/" + found.name);
+        if (old != before.end() && old->second.key == done.entry.key && read_file(target, blob) && hash_of(blob) == old->second.hash) {
+            done.entry = old->second;
+            done.reused = true;
+            return;
+        }
+        Cooked parts;
+        if (kind.cook(source, parts, done.why) && make_blob(kind, parts, blob, done.why) && !write_file(target, blob.data(), blob.size())) done.why = "the blob cannot be written";
+        if (done.why.empty()) done.entry.hash = hash_of(blob), done.bytes = blob.size(), done.warnings = parts.warnings;
+    } catch (const std::exception &) {   // a damaged file may ask for more memory than there is
+        done.why = "is damaged, or too large";
+    }
+}
+
+// Every file is by itself, so as many are cooked at once as the computer has cores. What is said about them comes in the order of
+// their names all the same, as soon as it is known, and the blobs are the same with one core. Eight at most, for each holds a picture.
+static void side_by_side(size_t count, const std::function<void(size_t)> &work, const std::function<void(size_t)> &tell) {
+    std::atomic<size_t> next{0};
+    std::mutex lock;
+    std::condition_variable news;
+    std::vector<char> ready(count, 0);
+    const auto run = [&] {
+        for (size_t i; (i = next.fetch_add(1)) < count;) {
+            work(i);
+            { const std::lock_guard<std::mutex> hold(lock); ready[i] = 1; }
+            news.notify_one();
+        }
+    };
+    std::vector<std::thread> workers;
+    const size_t most = std::min<size_t>({count, std::max(std::thread::hardware_concurrency(), 1u), 8});
+    try {
+        while (workers.size() < most) workers.emplace_back(run);
+    } catch (const std::system_error &) {   // fewer, then. With none at all it is done here
+    }
+    if (workers.empty()) run();
+    for (size_t i = 0; i < count; i++) {
+        { std::unique_lock<std::mutex> hold(lock); news.wait(hold, [&] { return ready[i] != 0; }); }
+        tell(i);
+    }
+    for (std::thread &one : workers) one.join();
+}
+
 static int cook_folders(const std::string &from, const std::string &to) {
     std::error_code error;
     if (!fs::is_directory(fs::u8path(from), error)) { say("ERROR %s: there is no such folder", from.c_str()); return 1; }
@@ -220,38 +278,22 @@ static int cook_folders(const std::string &from, const std::string &to) {
             return 1;
         }
 
-        for (const Found &found : all) {
-            const std::string full = std::string(kind.folder) + "/" + found.name, target = folder + "/" + found.name + ".blob";
-            Source source;
-            source.ending = found.ending;
-            source.columns = found.columns;
-            source.rows = found.rows;
-            Bytes blob;
-            std::string why;
-            if (!read_file(source_folder + "/" + found.file, source.bytes)) why = "cannot be read";
-            const uint64_t key = key_of(kind, source);
-            const auto old = before.find(full);
-            if (why.empty() && old != before.end() && old->second.key == key && read_file(target, blob) && hash_of(blob) == old->second.hash) {
-                now[full] = old->second;
-                reused++;
-                continue;
-            }
-            Cooked parts;
-            try {
-                if (why.empty() && kind.cook(source, parts, why) && make_blob(kind, parts, blob, why) && !write_file(target, blob.data(), blob.size())) why = "the blob cannot be written";
-            } catch (const std::exception &) {   // a damaged file may ask for more memory than there is
-                why = "is damaged, or too large";
-            }
-            if (!why.empty()) {   // an older blob stays, the game can go on with it
-                say("ERROR %s/%s: %s", kind.folder, found.file.c_str(), why.c_str());
+        std::vector<Done> done(all.size());
+        side_by_side(all.size(), [&](size_t i) { cook_one(kind, all[i], source_folder, folder, before, done[i]); }, [&](size_t i) {
+            const Done &one = done[i];
+            const char *file = all[i].file.c_str();
+            const std::string full = std::string(kind.folder) + "/" + all[i].name;
+            if (!one.why.empty()) {   // an older blob stays, the game can go on with it
+                say("ERROR %s/%s: %s", kind.folder, file, one.why.c_str());
                 failed++;
-                continue;
+                return;
             }
-            for (const std::string &warning : parts.warnings) say("WARNING %s/%s: %s", kind.folder, found.file.c_str(), warning.c_str());
-            say("cooked %s, %zu bytes", full.c_str(), blob.size());
-            now[full] = {key, hash_of(blob)};
+            now[full] = one.entry;
+            if (one.reused) { reused++; return; }
+            for (const std::string &warning : one.warnings) say("WARNING %s/%s: %s", kind.folder, file, warning.c_str());
+            say("cooked %s, %zu bytes", full.c_str(), one.bytes);
             cooked++;
-        }
+        });
 
         std::vector<fs::path> stale;
         for (const fs::directory_entry &file : fs::directory_iterator(fs::u8path(folder), error)) {
