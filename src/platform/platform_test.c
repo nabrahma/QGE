@@ -1093,3 +1093,10 @@ TEST(platform_audio_callback_allocates_nothing) {
     CHECK_EQ(audio_refused(), 0);                               // it took the sounds out of the queue in time
     audio_shutdown();
 }
+
+TEST(platform_full_path_of_a_new_file) {                   // what does not exist yet is meant from the folder one is in, on every system
+    char full[1024];
+    CHECK(plat_full_path("nobody_has_this.file", full, sizeof full));
+    const size_t n = strlen(full), tail = strlen("/nobody_has_this.file");
+    CHECK(n > tail && strcmp(full + n - tail, "/nobody_has_this.file") == 0 && (full[0] == '/' || full[1] == ':'));
+}

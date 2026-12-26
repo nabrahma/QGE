@@ -394,8 +394,9 @@ bool plat_full_path(const char *path, char *dst, size_t cap) {
     for (char *c = full; *c; c++)
         if (*c == '\\') *c = '/';
 #else
-    char *real = realpath(path, NULL);
-    bool ok = snprintf(full, sizeof full, "%s", real ? real : path) < (int)sizeof full;
+    char *real = realpath(path, NULL), here[PATH_BYTES];
+    const bool below = !real && path[0] != '/' && getcwd(here, sizeof here);                 // a new file, meant from here
+    bool ok = snprintf(full, sizeof full, "%s%s%s", below ? here : "", below ? "/" : "", real ? real : path) < (int)sizeof full;
     free(real);
     if (!ok) return plat_fail(path, "the path is too long");
 #endif
