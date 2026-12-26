@@ -355,9 +355,98 @@ TEST(room_picture_shows_the_world) {
     close_art();
 }
 
-// ---- signs and fading ----
 static const GpuMark *sign(uint32_t n) { return (const GpuMark *)list.marks + n; }
 
+// ---- things on a leaning thing ----
+// The same once more in double, and without a word of room.c: every thing is a frame that stands in the one below it.
+typedef struct { double turn[9], at[3], scale[3]; } Frame;
+static void around(double m[9], int axis, double degrees) {        // m = m x (a turn around this axis)
+    const double a = degrees * 3.14159265358979323846 / 180, s = sin(a), c = cos(a);
+    const int j = (axis + 1) % 3, k = (axis + 2) % 3;
+    for (int i = 0; i < 3; i++) {
+        const double p = m[i * 3 + j], q = m[i * 3 + k];
+        m[i * 3 + j] = p * c + q * s, m[i * 3 + k] = q * c - p * s;
+    }
+}
+static Frame stands_in(const Frame *below, const Thing *t) {
+    Frame f = *below;
+    for (int i = 0; i < 3; i++) {
+        for (int k = 0; k < 3; k++) f.at[i] += below->turn[i * 3 + k] * below->scale[k] * (double)t->at[k];
+        f.scale[i] *= (double)t->scale[i];
+    }
+    around(f.turn, 1, (double)t->turn), around(f.turn, 0, (double)t->pitch), around(f.turn, 2, (double)t->roll);
+    return f;
+}
+static double apart(const float at[3], const double other[3]) {
+    double sum = 0;
+    for (int i = 0; i < 3; i++) sum += ((double)at[i] - other[i]) * ((double)at[i] - other[i]);
+    return sqrt(sum);
+}
+
+TEST(room_children_lean_with_their_parent) {
+    open_art(NULL);
+    const Frame ground = {.turn = {1, 0, 0, 0, 1, 0, 0, 0, 1}, .scale = {1, 1, 1}};
+    Pcg32 r;
+    pcg32_seed(&r, 18, 3);
+    double worst = 0, flat = 0;
+    for (int round = 0; round < 300; round++) {
+        room("qge scene 1\n[thing]\nid = 1\nmodel = box\n[thing]\nid = 2\nparent = 1\nmodel = box\n[thing]\nid = 3\nparent = 2\nmodel = box\n"
+             "[thing]\nid = 4\nparent = 3\nmodel = box\nmark = disc\nmark_radius = 1\nlamp_range = 5\nlamp_power = 1\nlamp_height = 0\n");
+        Frame tower[4];
+        char text[96];
+        for (uint32_t i = 0; i < 4; i++) {
+            #define DICE(low, high) ((low) + ((high) - (low)) * (double)pcg32_below(&r, 10001) / 10000)
+            snprintf(text, sizeof text, "%.4f %.4f %.4f", DICE(-3, 3), DICE(0, 2), DICE(-3, 3)), set(i + 1, "at", text);
+            snprintf(text, sizeof text, "%.4f %.4f %.4f", DICE(0.5, 2), DICE(0.5, 2), DICE(0.5, 2)), set(i + 1, "scale", text);
+            snprintf(text, sizeof text, "%.3f", DICE(-360, 360)), set(i + 1, "turn", text);
+            snprintf(text, sizeof text, "%.3f", DICE(-180, 180)), set(i + 1, "pitch", text);
+            snprintf(text, sizeof text, "%.3f", DICE(-180, 180)), set(i + 1, "roll", text);
+        }
+        ticks(2);
+        show(NULL);
+        for (uint32_t i = 0; i < 4; i++) {
+            tower[i] = stands_in(i ? &tower[i - 1] : &ground, &world.things[i]);
+            const Item3D *one = item(i + 1);
+            const double corner[3] = {0.5, 1, -0.5};
+            double there[3] = {0};
+            float middle[3], point[3] = {0};
+            for (int k = 0; k < 3; k++) {
+                middle[k] = one->gpu.row[k][3], point[k] = one->gpu.row[k][3], there[k] = tower[i].at[k];
+                for (int n = 0; n < 3; n++) there[k] += tower[i].turn[k * 3 + n] * tower[i].scale[n] * corner[n], point[k] += one->gpu.row[k][n] * (float)corner[n];
+            }
+            worst = fmax(worst, fmax(apart(middle, tower[i].at), apart(point, there)));
+            flat = fmax(flat, apart(world.bodies[i].at, tower[i].at));
+            const Place3D place = room_place(&world, i, NULL, 1);
+            CHECK(place.m[3] == middle[0] && place.m[7] == middle[1] && place.m[11] == middle[2]);
+        }
+        CHECK(apart(sign(0)->at, tower[3].at) < 0.001 && list.lamp_count == 1 && apart(list.lamps[0].at, tower[3].at) < 0.001);
+    }
+    printf("  a tower of four is at most %.4f mm off; upright, as the rules have it, it would be %.1f m\n", worst * 1000, flat);
+    CHECK(worst < 0.001 && flat > 3);
+
+    // On the way between two ticks it goes with it, and nothing jumps when the parent stands upright again.
+    room("qge scene 1\n[thing]\nid = 1\nmodel = box\nturn = 30\n[thing]\nid = 2\nparent = 1\nat = 0 2 0\nmodel = box\n");
+    const Camera3D camera = room_camera(&world, 1, 1920, 1080);
+    float last[3] = {0, 2, 0};
+    for (int i = 0; i < 40; i++) {
+        char text[32];
+        snprintf(text, sizeof text, "%d", i < 15 ? i * 3 : i < 30 ? 90 - i * 3 : 0);
+        CHECK(world_begin(&world));
+        set(1, "pitch", text);
+        world_tick(&world, work);
+        for (int k = 0; k <= 4; k++) {
+            room_picture(&list, &world, (float)k / 4, NULL, &camera);
+            const float now[3] = {item(2)->gpu.row[0][3], item(2)->gpu.row[1][3], item(2)->gpu.row[2][3]};
+            const float dx = now[0] - last[0], dy = now[1] - last[1], dz = now[2] - last[2];
+            CHECK(dx * dx + dy * dy + dz * dz < 0.03f * 0.03f);
+            memcpy(last, now, sizeof last);
+        }
+    }
+    CHECK(last[0] == 0 && last[1] == 2 && last[2] == 0);
+    close_art();
+}
+
+// ---- signs and fading ----
 TEST(room_signs_are_where_the_thing_is) {
     cook_figures(FOLDER "signs/");
     RoomArt *art = open_art(FOLDER "signs/");
@@ -670,7 +759,7 @@ TEST(room_to_screen_sticks_to_what_is_drawn) {
         "[thing]\nid = 4\nmodel = box\nparent = 2\nat = 0.5 1 0\n[thing]\nid = 5\nmodel = box\nat = 1 0 -5\n";
     static const char SCRIPT[] = "local hero, imp = { model = 'box' }, { model = 'cone' }\n"
         "function hero.on_tick(me, state) state.n = state.n + 1 me.x = 6 * qge.sin(state.n * 3) me.z = me.z - 0.05 qge.room().camera_turn = state.n qge.shake(0.2, 9) end\n"
-        "function imp.on_tick(me, state) me.x, me.y, me.turn = me.x + 0.12, 1 + qge.sin(state.n * 9), state.n * 5 end\n"
+        "function imp.on_tick(me, state) me.x, me.y, me.turn, me.roll = me.x + 0.12, 1 + qge.sin(state.n * 9), state.n * 5, 50 * qge.sin(state.n * 4) end\n"
         "local g = { scene = 'one', kinds = { hero = hero, imp = imp } }\n"
         "function g.new_state() return { n = 0 } end\n"
         "local function dot(size, x, y, seen) qge.draw_rect(x, y, size, seen and 2 or 1, 0xFF0000FF) end\n"

@@ -139,8 +139,8 @@ static bool host_to_screen(void *ctx, uint32_t id, const float at[3], int32_t pl
     const float w = (float)s->picture.width, h = (float)s->picture.height;
     float where[3] = {at[0], at[1], at[2]}, px, py;
     if (id) {
-        const Place p = world_place(&s->world, world_index(&s->world, id), s->picture.alpha);
-        for (int i = 0; i < 3; i++) where[i] += p.at[i];
+        const Place3D p = room_place(&s->world, world_index(&s->world, id), NULL, s->picture.alpha);
+        for (int i = 0; i < 3; i++) where[i] += p.m[i * 4 + 3];
     }
     const Camera3D camera = drawn_camera(s, s->picture.alpha, (uint32_t)s->picture.width, (uint32_t)s->picture.height);
     place[0] = place[1] = -FAR_OUT;

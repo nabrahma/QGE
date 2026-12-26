@@ -728,6 +728,13 @@ float option_number(Options *o, const char *name, double fallback, double min, d
     return (float)n;
 }
 
+float option_degrees(Options *o, const char *name, double fallback) {
+    if (!option(o, name)) return (float)fallback;
+    const float n = degrees(o->L, -1, name);
+    lua_pop(o->L, 1);
+    return n;
+}
+
 bool option_yes(Options *o, const char *name, bool fallback) {
     if (!option(o, name)) return fallback;
     if (!lua_isboolean(o->L, -1)) bad_argument(o->L, name, lua_pushfstring(o->L, "must be true or false, got a %s", type_name(o->L, -1)));

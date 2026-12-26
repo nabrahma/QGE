@@ -1,6 +1,6 @@
 # 018: Slow time, and what Ember Hall found missing
 
-**Owner:** engine-programmer. **Module:** M9, M15, `src/world`, `src/script`, `src/desk`, `src/agent`, one line in `src/editor/ed_play.c` and in the program's loop. **State:** ordered 2026-12-24, points 6 to 9 added on 2026-12-25 from the report of 010; starts when a builder's place is free. **Needs:** 016. **For:** 010, whose report names each of these.
+**Owner:** engine-programmer. **Module:** M9, M15, `src/world`, `src/script`, `src/desk`, `src/agent`, one line in `src/editor/ed_play.c` and in the program's loop. **State:** ordered 2026-12-24, points 6 to 9 added on 2026-12-25 from the report of 010; done on 2026-12-26. **Needs:** 016. **For:** 010, whose report names each of these.
 
 ## Goal
 The last enemy of a room falls slowly, and it looks smooth on a screen of 144 pictures a second. What the first game with leaning figures had to compute by hand, the engine does.
@@ -46,7 +46,7 @@ Time that is slow for some things only. Slower sounds. Physics of leaning bodies
 ## Report
 
 ### Points 6 to 9, on the branch `duet`, 2026-12-25
-By another hand than points 1, 2, 4 and 5, because the owner's worktree lay on a PC that was off. Points 3 and 10 are open.
+By another hand than points 1, 2, 4 and 5, because the owner's worktree lay on a PC that was off. Points 3 and 10 came a day later, see below.
 
 - **6, `--set`:** `qge play`, `shot` and `state` take it, up to 32 times, and a script says `0 set state.room = "hearth"`. A wrong name gets the nearest right one and the names there are; a value of another type is refused. `state.list[2]` and `state.deep["my key"]` work. `tools/ember_hall.py` no longer changes `main.lua` for a year of ticks, nor `feel.lua` for the room. It still copies the game for what does not stand in `state`: lives, waves and boons. Ember Hall has an `on_start` for it.
   The gate now also asks that the bots of the last fight and of the pits have played: `elder.lua` looked at `feel.start.room`, said end in its first tick and passed.
@@ -55,3 +55,10 @@ By another hand than points 1, 2, 4 and 5, because the owner's worktree lay on a
 - **9, long games:** 3,600 ticks are drawn, saved and loaded, `--all` does every one. One thing differs from the order: after them `on_draw` still runs once a second, so that a mistake in it is found in minute five, too. The check of fault 2 in `./check agent` (what is lost only after 4,000 ticks) now says `--all`, and the ten minutes of Ember Hall do, too.
 - **Found by the reviewer and repaired:** `windows.h` in `platform.c` would have broken the build on Windows (it calls `far` and `near` its own), so `plat_work` stands in `desktop.c`; the line of `--times` was lost among many others, and ticks after the first million were not counted; `state["my key"]` was refused in a script; two tests did not notice when the feature was gone.
 - **Tests:** `agent_sets_values`, `agent_plays_long_games`, `agent_measures_ticks`, `platform_work_of_others`; `actions_test` and `script_room_test` know the new field; the fuzzer of scripts knows `set`.
+
+### Points 3 and 10, on the branch `duet`, 2026-12-26
+- **3, what hangs on a leaning thing leans with it.** `room_place` in `src/desk/room.c` says where a thing is drawn, and room.c, the Scene screen and `qge.to_screen` ask it. It measures the way from the parent to the child as the rules have it, between two ticks too, and goes the same way from the leaning parent; what neither leans nor hangs on something that does takes the old path, to the last digit. A tower of four, each leaning, turned and scaled another way, 300 times against matrices in double: at most 0.015 mm off. Upright, as before, it would be up to 44 m. `me.at`, bodies and touches are as they were, and all recordings replay.
+- **10, angles without a limit.** `degrees` in `src/script/qge_script.c`. Up to a million degrees a number is taken as it is, so today's games go on to the last digit; beyond it the whole circles go first, `%` for whole numbers and `fmod` for others. For `qge.sin`, `qge.cos`, `qge.direction`, `turn` of `qge.hit`, `qge.shake` and `qge.sparks`, the angles of things and rooms (they could do it already) and the `angle` of a paper. Infinity and not-a-number say `must be a finite number`.
+- **Ember Hall** uses `qge.slow` instead of leaving out every other tick, `qge.shake` with the way of the blow, and no longer counts circles itself. Its rules did not change, and its whole gate is green: five seeds in 9,670 to 10,277 ticks.
+- **Files:** `src/desk/room.c`, `desk.h`, `session.c`, `src/editor/ed_view.c`, `src/script/qge_script.c`, `script_room.c`, `script_things.c`, `script_private.h`, `src/world/props.c` (three descriptions), `api/qge.lua`, `samples/ember-hall/look.lua`, `moment.lua`, `feel.lua`; tests in `tests/room_test.c`, `src/script/script_room_test.c`, `script_test.c`.
+- **Test changed on purpose:** `script_api_matches_contract` held that `1 << 40` is no angle for a paper. Now it is one, as this order says.

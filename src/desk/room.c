@@ -9,6 +9,7 @@
 #define LINE_EDGE 0.06f                             // metres: the bright edge of a mark that is a line
 
 // ---- places ----
+static const float ONE[3] = {1, 1, 1};
 static Place3D placed(const float at[3], float turn, float pitch, float roll, const float scale[3]) {
     const float size[3] = {scale[0] > 1e-3f ? scale[0] : 1e-3f, scale[1] > 1e-3f ? scale[1] : 1e-3f, scale[2] > 1e-3f ? scale[2] : 1e-3f};
     if (pitch == 0 && roll == 0) return place3d(at, turn * DEGREE, size);
@@ -59,6 +60,31 @@ static bool on_joint(const World *w, uint32_t i) {
     }
     return false;
 }
+// Does anything that it hangs on lean, at this moment or in the tick before?
+static bool on_leaning(const World *w, uint32_t i) {
+    for (int depth = 0; depth < MAX_DEPTH && w->things[i].parent; depth++) {
+        i = world_index(w, w->things[i].parent);
+        if (i == NO_THING) return false;
+        const Thing *t = &w->things[i];
+        const Glide *was = &w->bodies[i].from;
+        if (t->pitch != 0 || t->roll != 0 || was->pitch != 0 || was->roll != 0) return true;
+    }
+    return false;
+}
+// The rules keep everything upright: where a child is, is a way over the ground of its parent. Here this way is measured, and gone
+// again from the parent as it is seen. Scales are multiplied along each thing's own sides, as in the rules, so nothing gets skewed.
+static Place3D leaned_place(const World *w, uint32_t i, float alpha, int depth) {
+    const Place p = world_place(w, i, alpha);
+    const uint32_t up = depth < MAX_DEPTH && w->things[i].parent ? world_index(w, w->things[i].parent) : NO_THING;
+    if (up == NO_THING) return placed(p.at, p.turn, p.pitch, p.roll, ONE);
+    const Place holder = world_place(w, up, alpha);
+    const float s = eng_sinf(holder.turn * DEGREE), c = eng_cosf(holder.turn * DEGREE), x = p.at[0] - holder.at[0], z = p.at[2] - holder.at[2];
+    const float way[3] = {x * c - z * s, p.at[1] - holder.at[1], x * s + z * c};
+    const Place3D outer = leaned_place(w, up, alpha, depth + 1), inner = placed(way, p.turn - holder.turn, p.pitch, p.roll, ONE);
+    return place3d_mul(&outer, &inner);
+}
+
+// The only one who knows where a thing is drawn. Everything here asks it, and so do the editor and qge.to_screen.
 static Place3D place_of(RoomArt *art, const World *w, uint32_t i, float alpha, int depth) {
     const Thing *t = &w->things[i];
     if (depth < MAX_DEPTH && on_joint(w, i)) {
@@ -78,8 +104,12 @@ static Place3D place_of(RoomArt *art, const World *w, uint32_t i, float alpha, i
         return place3d_mul(&outer, &inner);
     }
     const Place p = world_place(w, i, alpha);
-    return placed(p.at, p.turn, p.pitch, p.roll, p.scale);
+    if (!on_leaning(w, i)) return placed(p.at, p.turn, p.pitch, p.roll, p.scale);
+    const Place3D place = leaned_place(w, i, alpha, 0);
+    const Place3D size = placed((const float[3]){0}, 0, 0, 0, p.scale);
+    return place3d_mul(&place, &size);
 }
+Place3D room_place(const World *w, uint32_t index, RoomArt *art, float alpha) { return place_of(art, w, index, alpha, 0); }
 
 // ---- things ----
 static uint32_t flash_of(const Thing *t) {

@@ -437,7 +437,7 @@ static int api_hit(lua_State *L) {
     const Body *b = body_at(L, me);
     Options o = options_begin(L, 2, "distance = 1");
     const float distance = option_number(&o, "distance", 1.5, 0, WORLD_FAR), width = option_number(&o, "width", 360, 0, 360);
-    const float turn = option_number(&o, "turn", b->turn, -1e6, 1e6);
+    const float turn = option_degrees(&o, "turn", b->turn);
     const float x = option_number(&o, "x", b->at[0], -WORLD_FAR, WORLD_FAR), z = option_number(&o, "z", b->at[2], -WORLD_FAR, WORLD_FAR);
     Ask ask = {.except = me, .not_team = b->team};
     int32_t team = -1;
@@ -503,7 +503,7 @@ static int api_shake(lua_State *L) {
     const float far = (float)number(L, 1, "metres", 0, 10);
     const int32_t ticks = whole(L, 2, "ticks", 0, 3600);
     if (lua_isnoneornil(L, 3)) world_shake(self(L)->room.world, far, ticks);
-    else world_shake_along(self(L)->room.world, far, ticks, (float)number(L, 3, "turn", -1e6, 1e6));
+    else world_shake_along(self(L)->room.world, far, ticks, degrees(L, 3, "turn"));
     return 0;
 }
 
@@ -536,7 +536,7 @@ static int api_sparks(lua_State *L) {
     b.x = option_number(&o, "x", place ? place->at[0] : 0, -WORLD_FAR, WORLD_FAR);
     b.z = option_number(&o, "z", place ? place->at[2] : 0, -WORLD_FAR, WORLD_FAR);
     b.y = option_number(&o, "y", place ? place->at[1] + 1 : 1, -WORLD_FAR, WORLD_FAR);
-    b.turn = option_number(&o, "turn", 0, -1e6, 1e6);
+    b.turn = option_degrees(&o, "turn", 0);
     b.width = option_number(&o, "width", 360, 0, 360);
     b.speed = option_number(&o, "speed", 4, 0, 100);
     b.up = option_number(&o, "up", 3, -100, 100);
@@ -577,21 +577,21 @@ static int api_to_screen(lua_State *L) {
 
 static int api_sin(lua_State *L) {
     float x, z;
-    world_direction((float)number(L, 1, "degrees", -1e6, 1e6), &x, &z);
+    world_direction(degrees(L, 1, "degrees"), &x, &z);
     lua_pushnumber(L, x);
     return 1;
 }
 
 static int api_cos(lua_State *L) {
     float x, z;
-    world_direction((float)number(L, 1, "degrees", -1e6, 1e6), &x, &z);
+    world_direction(degrees(L, 1, "degrees"), &x, &z);
     lua_pushnumber(L, z);
     return 1;
 }
 
 static int api_direction(lua_State *L) {
     float x, z;
-    world_direction((float)number(L, 1, "turn", -1e6, 1e6), &x, &z);
+    world_direction(degrees(L, 1, "turn"), &x, &z);
     lua_pushnumber(L, x);
     lua_pushnumber(L, z);
     return 2;

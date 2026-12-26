@@ -47,7 +47,7 @@ One room full of things: what they are, where they are, how they move, touch and
 - An index and a `const Thing *` are good until something is added, removed or loaded. Keep ids.
 - `world_begin` comes first in a step, before scripts. It remembers where everything was, for drawing and for swept touches.
 - A box that is not fixed bumps into walls as the largest circle inside it.
-- `pitch` and `roll` only lean the picture. Children follow `turn`, not them.
+- `pitch` and `roll` only lean the picture. In the rules children follow `turn`, not them; in the picture they lean along. `room_place` in `src/desk/room.c` is the only one who says where a thing is drawn: models, sprites, lamps, the middle of marks, the boxes of the Scene screen and `qge.to_screen` ask it.
 - A thing pushed into several overlapping walls gets out of the deepest one, eight times per tick. In a knot of walls it can stay.
 - A wall that turns only pushes out whom it covers in the end. A fast blade can turn past somebody.
 - What a function accepts, a save must accept. A new check in `save.c` belongs into `props.c` first.

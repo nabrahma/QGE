@@ -16,16 +16,16 @@ function moment.stop(state, ticks)
   state.now.stop = math.max(state.now.stop, ticks)
 end
 
--- Then everything takes twice as long.
+-- Then everything takes more than twice as long, until so many ticks are over.
 function moment.slow(state, ticks)
   state.now.slow = math.max(state.now.slow, ticks)
 end
 
--- The picture jumps along with a blow, and shakes.
+-- The picture jumps along with a blow, and swings back and forth on its way.
 function moment.kick(state, turn, metres)
   local x, z = qge.direction(turn)
   state.now.kick_x, state.now.kick_z = x * metres * feel.camera.kick, z * metres * feel.camera.kick
-  qge.shake(metres, metres > 0.1 and 24 or 9)
+  qge.shake(metres, metres > 0.1 and 24 or 9, turn)
 end
 
 -- The last one of a room fell: the camera comes near and time is slow.
@@ -41,9 +41,9 @@ function moment.tick(state, input)
   local still = now.stop > 0
   now.stop = math.max(0, now.stop - 1)
   now.red = math.max(0, now.red - 1)
-  if not still and now.slow > 0 then                       -- slow time is every other tick left out
-    now.slow = now.slow - 1
-    moment.stop(state, 1)
+  if not still and now.slow > 0 then                       -- it begins when time goes on again
+    qge.slow(feel.camera.slow, now.slow)
+    now.slow = 0
   end
 
   now.close = math.max(0, now.close - 1)

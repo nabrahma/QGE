@@ -60,8 +60,9 @@ static void box_of(const Editor *e, const World *w, uint32_t i, Place3D *place, 
         high[0] = wide, high[1] = 0.02f, high[2] = far;
         return;
     }
-    const Place p = world_place(w, i, 1);                  // nothing: then its shape on the ground, or a small cube
+    Place p = world_place(w, i, 1);                        // nothing: then its shape on the ground, or a small cube where it would be drawn
     const Thing *t = &w->things[i];
+    if (t->shape == SHAPE_NONE) p.at[0] = place->m[3], p.at[1] = place->m[7], p.at[2] = place->m[11];
     const float round = t->shape == SHAPE_CIRCLE ? t->radius : 0.25f;
     *place = place3d(p.at, p.turn * RADIAN, p.scale);
     low[0] = t->shape == SHAPE_BOX ? t->size[0] * -0.5f : -round, low[1] = 0, low[2] = t->shape == SHAPE_BOX ? t->size[2] * -0.5f : -round;
@@ -198,12 +199,16 @@ static void fly(Editor *e, SceneTab *t) {                  // the keys, while th
 }
 
 // ---- who is under the mouse ----
+static void drawn_at(const Editor *e, const World *w, uint32_t i, float out[3]) {
+    const Place3D place = room_place(w, i, e->room.art, 1);
+    out[0] = place.m[3], out[1] = place.m[7], out[2] = place.m[11];
+}
 static bool has_picture(const Thing *t) { return t->model[0] || t->sprite[0]; }
 static bool icon_place(const Editor *e, const World *w, uint32_t i, Rect *out) {                  // of a thing without a picture
     const Thing *t = &w->things[i];
     if (has_picture(t) || (only_mark(t) && t->lamp_range <= 0) || (w->bodies[i].flags & BODY_HIDDEN)) return false;
     float at[3], x, y;
-    memcpy(at, w->bodies[i].at, sizeof at);
+    drawn_at(e, w, i, at);
     at[1] += t->lamp_range > 0 ? t->lamp_height : 0.2f;
     if (!ed_view_spot(e, at, &x, &y) || !ui_inside(e->scene.shown, x, y)) return false;
     *out = (Rect){x - ICON_SIZE * 0.5f, y - ICON_SIZE * 0.5f, ICON_SIZE, ICON_SIZE};
@@ -277,7 +282,9 @@ static float height_of(Editor *e, const World *w, uint32_t id, float x, float y)
         along(from, from, way, hit.distance + 0.002f);
     }
     const uint32_t i = world_index(w, id);
-    return w->bodies[i].at[1] + (w->things[i].lamp_range > 0 ? w->things[i].lamp_height : 0);
+    float at[3];
+    drawn_at(e, w, i, at);
+    return at[1] + (w->things[i].lamp_range > 0 ? w->things[i].lamp_height : 0);
 }
 
 // A floor: large and flat. Whoever draws a frame begins it there, so it is not dragged before it was chosen.
@@ -571,7 +578,9 @@ static void lamps(Editor *e, const World *w, const SceneTab *t) {
     for (uint32_t i = 0; i < w->count; i++) {
         const Thing *one = &w->things[i];
         if (one->lamp_range <= 0 || !ed_chosen(t, one->id)) continue;
-        const float *at = w->bodies[i].at, top = at[1] + one->lamp_height;
+        float at[3];
+        drawn_at(e, w, i, at);
+        const float top = at[1] + one->lamp_height;
         circle(e, (const float[3]){at[0], 0.03f, at[2]}, one->lamp_range, alpha(LAMP_COLOR, 0.9f), 1.6f, 64);
         line(e, at[0], 0.03f, at[2], at[0], top, at[2], alpha(LAMP_COLOR, 0.6f), 1.2f);
     }

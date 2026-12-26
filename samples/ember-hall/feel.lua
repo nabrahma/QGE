@@ -113,6 +113,7 @@ feel.camera = {
   close = 13, close_ticks = 70,                            -- how near it comes when the last one falls, and for how long
   last_stop = 14,                                          -- ticks that time stands still then
   last_slow = 44,                                          -- ticks of slow time after that
+  slow = 0.4,                                              -- how fast time runs then: it comes back to full speed at the end
 }
 
 return feel

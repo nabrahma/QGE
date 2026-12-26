@@ -185,7 +185,21 @@ double number(lua_State *L, int i, const char *argument, double min, double max)
     return n;
 }
 
+// A counter that turns something may run for years. Up to a million degrees an angle stays as it was given, so that every game goes on
+// as it was recorded; beyond it the whole circles go first. Both ways to take them away are exact, on every machine.
+static const double ROUND_LIMIT = 1e6;
+float degrees(lua_State *L, int i, const char *argument) {
+    if (lua_type(L, i) != LUA_TNUMBER) return (float)number(L, i, argument, 0, 0);     // says what is wrong
+    const double n = lua_tonumber(L, i);
+    if (!isfinite(n)) return (float)bad_argument(L, argument, lua_pushfstring(L, "must be a finite number, got %f: something was divided by 0", n));
+    if (n >= -ROUND_LIMIT && n <= ROUND_LIMIT) return (float)n;
+    return lua_isinteger(L, i) ? (float)(lua_tointeger(L, i) % 360) : (float)fmod(n, 360);
+}
+
 static int32_t coordinate(lua_State *L, int i, const char *argument) { return whole(L, i, argument, -SCRIPT_COORD_MAX, SCRIPT_COORD_MAX); }
+static int32_t whole_degrees(lua_State *L, int i, const char *argument) {
+    return lua_isinteger(L, i) ? (int32_t)(lua_tointeger(L, i) % 360) : whole(L, i, argument, 0, 0);
+}
 static uint32_t colour(lua_State *L, int i) { return (uint32_t)whole(L, i, "color", 0, UINT32_MAX); }
 
 // Numbers count as text, as everywhere in Lua.
@@ -208,7 +222,7 @@ static int refused(lua_State *L) {
 static int api_add_paper(lua_State *L) {
     const ScriptHost *host = &self(L)->host;
     const char *doc = text_argument(L, 1, "doc", SCRIPT_NAME_MAX);
-    int32_t x = coordinate(L, 2, "x"), y = coordinate(L, 3, "y"), angle = lua_isnoneornil(L, 4) ? 0 : coordinate(L, 4, "angle");
+    int32_t x = coordinate(L, 2, "x"), y = coordinate(L, 3, "y"), angle = lua_isnoneornil(L, 4) ? 0 : whole_degrees(L, 4, "angle");
     int32_t id = host->add_paper(host->ctx, doc, x, y, angle);
     if (id == 0) return refused(L);
     lua_pushinteger(L, id);

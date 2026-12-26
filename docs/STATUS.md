@@ -11,7 +11,7 @@ Work done in the cloud while the director's PC rests, from 2f8a333 on. The direc
 | [011 the look of Ember Hall](work/011-ember-hall-look.md) | done 2026-12-25: figures, hall, sounds, two loops. Reviewed by a reviewer and a designer, their points are repaired. Open: somebody has to listen to it |
 | [012 export](work/012-export.md) | done 2026-12-25, with the button in the editor. Open: start an exported game on a real Windows PC, and five decisions in its report |
 | Shift and Alt on Windows | repaired 2026-12-25. `windows.h` has its own `MOD_SHIFT` and `MOD_ALT`, so the editor heard Alt when Shift was held, and the other way round. It is wrong on `main`, too, until `duet` is merged |
-| [018 slow time](work/018-slow-time.md) | points 6 to 9 done 2026-12-25: `--set`, `input.gamepad`, `--times`, long games. Points 3 and 10 are left to its owner on the PC |
+| [018 slow time](work/018-slow-time.md) | done: points 6 to 9 on 2026-12-25 (`--set`, `input.gamepad`, `--times`, long games), 3 and 10 on 2026-12-26 (what hangs on a leaning thing leans with it, angles without a limit). The director may find other versions of 3 and 10 on the PC: this one's files stand in the report |
 
 ## Being built
 

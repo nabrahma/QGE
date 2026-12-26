@@ -464,6 +464,9 @@ TEST(script_room_functions) {
         "qge.follow(two) qge.follow(nil) qge.shake(0.2, 10) qge.shake(0.3, 10, me.turn + 0.5) qge.shake(0.4, 10, nil) qge.freeze(3) qge.flash(0xFFFFFF80, 5) qge.slow(0.25, 40) qge.slow(1) qge.slow(1, 5) qge.slow(0.1, 0)",
         "qge.sparks { at = me } qge.sparks { x = 1, z = 2, y = 0.5, count = 30, speed = 2, up = 1, turn = 90, width = 40, size = 0.1, seconds = 1, gravity = 0, glow = 0, color = 0xFF0000FF, cover = 1 }",
         "assert(qge.sin(90) == 1 and qge.cos(180) == -1 and qge.sin(0) == 0 and math.abs(qge.sin(30) - 0.5) < 1e-6 and qge.sqrt(9) == 3 and qge.sqrt(2) == math.sqrt(2))",
+        "assert(qge.sin(math.maxinteger) == qge.sin(math.maxinteger % 360) and qge.sin(math.mininteger) == qge.sin(math.mininteger % 360) and qge.cos(360 * 10^12 + 90) == 0 and qge.sin(360.0 * 2^900) == qge.sin(math.fmod(360.0 * 2^900, 360)))",
+        "assert(qge.sin(3.6e6 + 30.5) == qge.sin(30.5) and qge.cos(-3.6e6 - 30) == qge.cos(-30) and qge.sin(1.5e6 + 90) == qge.sin((1.5e6 + 90) % 360) and qge.direction(720000090) == 1)",
+        "me.turn = 1e300 me.pitch = 7200045 me.roll = -7200045 me.turn = me.turn + 3.6e9 assert(me.pitch == 45 and me.roll == -45 and me.turn > -360 and me.turn < 360) qge.room().sun_turn = 1e18 qge.shake(0.1, 5, 1e15) qge.sparks { at = me, turn = -1e200 } qge.hit(me, { turn = 1e10 })",
         "local x, z = qge.direction(90) assert(x == 1 and z == 0 and qge.turn_to(1, 0) == 90 and qge.turn_to(0, 1) == 0)",
         "qge.load_scene('empty') assert(#qge.things() == 5)",
         "local r = qge.room() assert(r == qge.room())",
@@ -511,7 +514,8 @@ TEST(script_room_functions) {
         {"qge.music('calm', { pitch = 2 })", "qge.music: there is no option 'pitch'"}, {"qge.music('calm', 60)", "qge.music: options must be a table, such as { fade = 60 }, got a number"},
         {"qge.to_screen(me, 2)", "qge.to_screen works only in on_draw"}, {"qge.to_screen(1, 2, 3)", "qge.to_screen works only in on_draw"},
         {"qge.sin('x')", "qge.sin: degrees must be a number"}, {"qge.cos({})", "qge.cos: degrees must be a number"}, {"qge.turn_to(1)", "qge.turn_to takes 2 arguments, got 1"}, {"qge.turn_to(1, 'x')", "qge.turn_to: dz must be a number"},
-        {"qge.direction()", "qge.direction takes 1 argument, got 0"}, {"qge.direction(0 / 0)", "qge.direction: turn must be from"}, {"qge.sqrt(-1)", "qge.sqrt: n must be from 0"}, {"qge.sqrt('4')", "qge.sqrt: n must be a number, got a string"},
+        {"qge.direction()", "qge.direction takes 1 argument, got 0"}, {"qge.direction(0 / 0)", "qge.direction: turn must be a finite number, got"}, {"qge.sin(1 / 0)", "qge.sin: degrees must be a finite number, got inf: something was divided by 0"}, {"qge.sparks { at = me, turn = -1 / 0 }", "qge.sparks: turn must be a finite number, got -inf"},
+        {"qge.hit(me, { turn = 0 / 0 })", "qge.hit: turn must be a finite number"}, {"me.turn = 1 / 0", "something was divided by 0"}, {"qge.sqrt(-1)", "qge.sqrt: n must be from 0"}, {"qge.sqrt('4')", "qge.sqrt: n must be a number, got a string"},
     };
     Stage *st = stage_new(1);
     char text[2048];

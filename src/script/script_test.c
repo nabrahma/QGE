@@ -828,6 +828,9 @@ TEST(script_api_matches_contract) {
             static const char *const no_number[] = {"1.5", "2.0", "'7'", "true", "{}", "1 << 40", "-(1 << 40)"}, *const no_text[] = {"true", "{}", "'\\0'", "'\\xff'", "string.rep('x', 1024)"}, *const no_table[] = {"true", "1", "'x'"}, *const no_bool[] = {"{}", "1", "'x'"};
             const char *const *wrong = f->arguments[k].is_text ? no_text : f->arguments[k].is_table ? no_table : f->arguments[k].is_bool ? no_bool : no_number;
             size_t kinds = f->arguments[k].is_text ? sizeof no_text / sizeof *no_text : f->arguments[k].is_table || f->arguments[k].is_bool ? sizeof no_table / sizeof *no_table : sizeof no_number / sizeof *no_number;
+            if (strcmp(f->arguments[k].name, "angle") == 0) {      // it goes round for ever, so no whole number is too large
+                for (; kinds > 5; kinds--) CHECK(api_try(h, f, f->draws, f->count, k, wrong[kinds - 1]) && strstr(h->rec.last, "add_paper"));
+            }
             snprintf(message, sizeof message, "main.lua:1: qge.%s: %s ", f->name, f->arguments[k].name);
             for (size_t w = 0; w < kinds; w++) CHECK(!api_try(h, f, f->draws, f->count, k, wrong[w]) && says(h->s, message));
             CHECK_EQ(api_try(h, f, f->draws, f->count, k, "nil"), f->arguments[k].optional);

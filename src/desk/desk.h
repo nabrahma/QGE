@@ -157,7 +157,10 @@ size_t       room_art_clips(RoomArt *art, const char *old, size_t old_bytes, cha
 // and nobody has is a pink box and one line in the log; art NULL = there are only the built-in shapes. Item.id is the id of the
 // thing, for list3d_hit. The camera is that of the game or any other: sprites turn towards it.
 void         room_picture(List3D *list, const World *w, float alpha, RoomArt *art, const Camera3D *camera);
-// For an editor: where the picture of a thing stands at alpha 1, with its joint if it hangs on one, and the box around it at rest,
+// Where the picture of a thing stands. What hangs on a joint or on a thing that leans (`pitch`, `roll`) goes with it, which the rules
+// do not know: for them everything is upright, as world_place says. art NULL: no joints.
+Place3D      room_place(const World *w, uint32_t index, RoomArt *art, float alpha);
+// For an editor: where the picture of a thing stands at alpha 1, and the box around it at rest,
 // measured in that place. A sprite that stands gets a box as deep as it is wide, because it turns. False: it has no picture.
 bool         room_box(const World *w, uint32_t index, RoomArt *art, Place3D *place, float low[3], float high[3]);
 const char  *room_art_name(const RoomArt *art, bool image, uint32_t nth, Handle *handle);    // the cooked models or images, in no order; NULL after the last one. handle: 0 = it could not be used

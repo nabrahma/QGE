@@ -117,6 +117,7 @@ void        check_call(lua_State *L, int given);                   // is it allo
 int         bad_argument(lua_State *L, const char *argument, const char *what);
 int32_t     whole(lua_State *L, int i, const char *argument, int64_t min, int64_t max);
 double      number(lua_State *L, int i, const char *argument, double min, double max);
+float       degrees(lua_State *L, int i, const char *argument);        // any finite number; beyond a million, whole circles go first
 const char *text_argument(lua_State *L, int i, const char *argument, size_t limit);
 void        begin_callback(Script *s, const char *name, const char *kind);               // whom to blame for what comes now
 void        push_state(lua_State *L);
@@ -153,6 +154,7 @@ typedef struct { lua_State *L; int table; const char *known[16]; uint32_t count;
 Options     options_begin(lua_State *L, int i, const char *example);                   // nothing given is fine. example: "distance = 1", for the message
 bool        option(Options *o, const char *name);                  // true: its value is on the stack, pop it
 float       option_number(Options *o, const char *name, double fallback, double min, double max);
+float       option_degrees(Options *o, const char *name, double fallback);
 bool        option_yes(Options *o, const char *name, bool fallback);
 void        options_end(Options *o);
 

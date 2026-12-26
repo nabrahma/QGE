@@ -200,7 +200,7 @@ function qge.sparks(options) end
 ---@return boolean seen false: outside the window, or behind the camera
 function qge.to_screen(x, y, z) end
 
----Exact for quarter turns, and the same on every computer.
+---Exact for quarter turns, and the same on every computer. A counter may go on for years: every finite number is good.
 ---@param degrees number
 ---@return number
 function qge.sin(degrees) end
@@ -353,7 +353,7 @@ function me:hang_on(other, joint) end
 
 -- made by the program from src/world/props.c: ./build/engine_tests --filter=script_room_api_properties --write=1
 ---@class Thing
----@field id integer The number of this thing. It never changes and is never used again.
+---@field id integer The number of this thing. It never changes, and no other thing in this scene has it.
 ---@field name string What you call it. Other things and the camera can find it by this name.
 ---@field kind string Which Lua kind gives it its rules, such as player or imp. Empty: it is only there.
 ---@field parent Thing? The thing it hangs on: in a scene file its number, in Lua the thing itself. It then moves, turns, scales and disappears with it.
@@ -361,8 +361,8 @@ function me:hang_on(other, joint) end
 ---@field y number The second number of at.
 ---@field z number The third number of at.
 ---@field turn number Degrees around the upright axis. 0 looks towards the camera, 90 to the right.
----@field pitch number Leans the picture forwards, in degrees. The body on the ground stays as it is.
----@field roll number Leans the picture to the side, in degrees. The body on the ground stays as it is.
+---@field pitch number Leans the picture forwards, in degrees, and what hangs on it with it. The body on the ground stays as it is.
+---@field roll number Leans the picture to the side, in degrees, and what hangs on it with it. The body on the ground stays as it is.
 ---@field sx number The first number of scale. How many times wider, higher and deeper it is. Its body grows with it.
 ---@field sy number The second number of scale.
 ---@field sz number The third number of scale.
