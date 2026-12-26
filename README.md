@@ -1,10 +1,27 @@
 # QGE
 
-**Quietide Games Engine**: a small C17 engine for two kinds of game. Desk games, where you drag papers, stamp them and read small print through a lens, and action games seen from above. Games are written in Lua and update while they run.
+**Quietide Games Engine**: a small engine with its own editor, for two kinds of game.
 
-![The switchboard desk, with the lens over the directory](docs/images/desk.png)
+- **Desk games**, where you drag papers, stamp them and read small print through a lens.
+- **Action games seen from above**, with rooms in 3D, light and shadow, and fast fights.
 
-Both kinds of game work, with an editor, commands for agents and export to one file. What is still missing is people who play. [docs/STATUS.md](docs/STATUS.md) always has the current state.
+The engine is written in C17. Games are written in Lua, and change while they run. Everything is one program: no installer, and nothing next to it.
+
+![Ember Hall, the sample action game](docs/images/ember-hall.png)
+
+![The switchboard desk game, with the lens over the directory](docs/images/desk.png)
+
+## What it can do
+
+- **Rooms:** models with skeletons and animations, sprites, a sun with shadows, 32 lamps, fog, sparks and glow. Things walk, bump, hit and find their way around walls.
+- **Papers:** documents with pictures, fields, pages and colours, stamps of your own, and text that stays sharp from tiny print to 32 times its size.
+- **Sound:** sounds that vary a little each time, and music that fades from one piece to the next.
+- **Mouse, keys and gamepad**, and players can change the keys.
+- **Exact replays:** the same input always gives the same game. So a game can be saved, dragged back in time and tested by a program.
+- **Import:** drop a `.glb` from Blender, a `.png`, `.jpg`, `.wav` or `.ogg` into `assets/`, and it is in the game. No settings.
+- **Export:** a finished game is one file, with its own name and icon, a pause screen, settings and saved games.
+
+It has no visual scripting, physics engine, networking, or support for macOS, phones and consoles. [PRD.md](PRD.md) has the whole list of what it is not.
 
 ## Quick start
 
@@ -12,32 +29,79 @@ On Windows, from the root of the repository:
 
 ```
 .\check.cmd setup           # lists missing tools and how to install them
-.\check.cmd fast            # builds and runs the unit tests
-.\edit.cmd                    # opens the editor; a double click does the same
-.\build\qge.exe run game    # plays the game
+.\check.cmd fast            # builds QGE and runs the unit tests
+.\edit.cmd                  # opens the editor; a double click does the same
 ```
 
-On Linux, use `./check` and `./build/qge`.
+On Linux, use `./check` instead of `.\check.cmd`, and `./build/qge` instead of `.\build\qge.exe`.
 
-| Control | Does |
+To play the two games that come with it:
+
+```
+.\build\qge.exe run game                     # the desk game
+
+.\build\qge.exe check samples\ember-hall     # once: makes its models and sounds ready
+.\build\qge.exe run samples\ember-hall       # the action game
+```
+
+| | Desk game | Ember Hall | Gamepad in Ember Hall |
+|---|---|---|---|
+| Move | | `W` `A` `S` `D` | Left stick |
+| Left mouse button | Drag a paper | Hit | `X` |
+| Right mouse button | Stamp | Throw an ember | `Y` |
+| `Space` | Hold for the lens | Dash | `A` |
+| `E` | | Take a gift | `B` |
+| `1` / `2` | The connect or the refuse stamp | | |
+| Mouse wheel | Turn the held paper, or zoom the lens | | |
+| `Escape` | | Pause | Start |
+| `F5` / `F9` | Save / load | Save / load | |
+
+## The editor
+
+Start it with `edit.cmd`, or with `qge` alone. **New project** offers three beginnings: a desk game, a room game, or almost nothing.
+
+| Screen | What you do there |
 |---|---|
-| Left mouse button | Drag a paper |
-| Right mouse button | Stamp |
-| `1` / `2` | Choose the connect or the refuse stamp |
-| Hold `Space` | Lens |
-| Mouse wheel | Turn the held paper, or zoom the lens |
-| `F5` / `F9` | Save / load |
+| Scene (`F1`) | Build a room with the mouse: place, move, turn, scale, light |
+| Document (`F2`) | Lay out a paper: texts, fields, pictures, places for stamps, pages |
+| Code (`F3`) | Write Lua with colours, completion and help. Mistakes are marked in their line |
+| Game (`F4`) | Play, pause, go one tick at a time, drag time back, look into the state |
+
+`F5` plays what is open, and a saved script is in the running game at once. `Ctrl+P` opens any file, and `F12` shows all keys. **Export...** is in the menu of the project, at its name.
+
+![The Scene screen with the room template](docs/images/scene-screen.png)
+
+![The Document screen with a passport](docs/images/document-screen.png)
+
+## Without a window
+
+Everything in a project is a text file or an asset, and every step is also a command. That is how scripts and coding agents make games with QGE.
+
+| Command | Does |
+|---|---|
+| `qge new <folder>` | Makes a small game that already runs, with an `AGENTS.md` that says how to go on. `--template room` or `desk` for the others |
+| `qge check` | Finds the mistakes in all files |
+| `qge play` | Plays the tests of the game, with written input or with a bot |
+| `qge shot` | Draws a picture of any moment |
+| `qge state` | Says what the game remembers, and what changed |
+| `qge api` | Explains every Lua function, with an example |
+| `qge export` | Makes the finished game, for the system it runs on |
+
+`qge help <command>` says the rest.
 
 ## Where things are
 
 | Folder | What is in it |
 |---|---|
-| `game/` | The game, in Lua. Start with `main.lua` |
-| `api/qge.lua` | Every function a game can call |
-| `src/` | The engine, one folder per module |
-| `shaders/`, `assets/` | Shaders, font and sounds |
-| `tools/` | The `check` command and the asset cooker |
+| `game/` | The desk game, in Lua. Start with `main.lua` |
+| `samples/ember-hall/` | The action game: five rooms, three kinds of enemy and one that is larger |
+| `templates/` | What new projects start from |
+| `api/qge.lua` | Every function a game can call. `api/examples.lua` has an example of each |
+| `src/` | The engine and the editor, one folder per module |
+| `shaders/`, `assets/` | Shaders, fonts and sounds |
+| `tools/` | The `check` command, and the importer |
 | `tests/` | Tests that cover more than one module |
+| `docs/` | Plans, decisions, and one page for each module |
 
 ## Making a change
 
@@ -48,19 +112,24 @@ On Linux, use `./check` and `./build/qge`.
    |---|---|
    | `check rules` | You changed `game/` |
    | `check fast` | After every engine change |
-   | `check slice` | You changed how the game plays or looks |
+   | `check slice` | You changed how a game plays or looks |
    | `check ready` | Before every push. It runs everything and says yes or no |
 
 3. Write commits as `module: what changed`, with a short reason below.
-4. Keep CI green on Linux and Windows.
+4. Keep the checks on GitHub green, on Linux and Windows.
+
+## Where it stands
+
+Everything planned for v0.1 and v0.2 is built, and the checks pass on Windows and Linux. Some things only a person can do, and they are still open: playing both games, listening to them, trying a real gamepad, and measuring on a Steam Deck.
+[docs/STATUS.md](docs/STATUS.md) has every goal and its state.
 
 ## Read more
 
-- [PRD.md](PRD.md): what v0.1 is, and what it is not
-- [docs/blueprint.md](docs/blueprint.md): how the engine works, and why
+- [PRD.md](PRD.md): what QGE is, what it is not, and when it counts as finished
 - [docs/README.md](docs/README.md): every document and what it is for
 - [docs/studio.md](docs/studio.md): who does what, and how work goes from idea to merged
-- [THIRD_PARTY.md](THIRD_PARTY.md): libraries, and the notices a release must include
+- [docs/blueprint.md](docs/blueprint.md): the research behind the engine
+- [THIRD_PARTY.md](THIRD_PARTY.md): the libraries in it. Their notices are in `licences.txt`, in the program and in every exported game
 
 ---
 

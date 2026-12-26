@@ -437,6 +437,7 @@ static const struct { const char *command, *text; } PAGES[] = {
          "  qge shot [folder]    a picture of one tick, or up to 12 ticks in one picture\n"
          "  qge state [folder]   what the game remembers at one tick, or what changed since another\n"
          "  qge api [name]       the Lua functions and tables, with examples\n"
+         "  qge export [folder]  the finished game as one file, for people who have no QGE\n"
          "  qge help <command>   everything about one command. `qge help scene`: how a room is written, `qge help document`: a paper\n"
          "Without a folder it is the one you are in. 60 ticks are a second. The screen is 1920 x 1080, 0 0 is its upper left corner.\n"
          "For people, with a window: qge edit [folder], qge run <folder>. `qge help licences`: whose work is in here.\n"
