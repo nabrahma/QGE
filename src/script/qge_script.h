@@ -27,6 +27,8 @@ typedef struct {
     int32_t  count;
     uint32_t color;                                               // 0xRRGGBBAA
     char     image[ASSET_NAME];                                   // of the project; "" = round spots
+    bool     side;                                                // turn and width are in the picture: 90 right, 180 up
+    float    floor;                                               // where they come to lie, in a side room. Else 0
     float    trail;                                               // seconds of its way that stay behind each as a thin band
     struct {                                                      // what each one bursts into when it is over; count 0 = nothing
         float    speed, up, size, seconds, gravity, glow, cover;
@@ -118,7 +120,7 @@ typedef struct {
 } ScriptHost;
 
 // What input:down(name) and the like know, as bits.
-enum { ACTION_ATTACK = 1, ACTION_SPECIAL = 2, ACTION_DASH = 4, ACTION_USE = 8, ACTION_FIRST = 16, ACTION_SECOND = 32, ACTION_MENU = 64, ACTION_COUNT = 7 };
+enum { ACTION_ATTACK = 1, ACTION_SPECIAL = 2, ACTION_DASH = 4, ACTION_USE = 8, ACTION_FIRST = 16, ACTION_SECOND = 32, ACTION_MENU = 64, ACTION_JUMP = 128, ACTION_COUNT = 8 };
 typedef struct {
     int32_t  x, y;                                                // the cursor, whole canvas units
     bool     pressed;                                             // the left button went down
@@ -127,6 +129,7 @@ typedef struct {
     bool     gamepad;                                             // the last press came from one
     bool     aims;                                                // there is a room, so aim_x and aim_z mean something
     float    aim_x, aim_z;
+    bool     side;                                                // the room is seen from the side: move_z and aim_z are -y there
     float    steer_x, steer_y;                                    // the stick or the keys as they are, right and down: for menus. Also on a desk
 } ScriptInput;
 // One of game.achievements, for the achievements of Steam and the list in the pause screen.

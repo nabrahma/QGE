@@ -25,7 +25,7 @@ void print_start(bool all) {
     P.lines_max = LINES_MAX;
     P.all = all;
 }
-void print_help_only(void) { P.lines_max = LINES_MAX + COMPLAINTS_MAX; }
+void print_help_only(void) { P.lines_max = LINES_MAX + 3 * COMPLAINTS_MAX; }     // the names of all functions, one line each
 void print_all(void) { P.all = true; }
 void agent_capture(char *dst, size_t cap) {
     P.capture = dst;

@@ -371,11 +371,24 @@ static bool on_picture(const WorldView *v, const float at[2], float *x, float *y
     return *x >= 0 && *x < CANVAS_W && *y >= 0 && *y < CANVAS_H;
 }
 
+// The same for a place of a side room, in the depth in which the one is whom the camera follows.
+static bool on_side_picture(const World *w, const WorldView *v, const float at[2], float *x, float *y) {
+    const uint32_t hero = world_index(w, world_followed(w));
+    float sa, ca;
+    world_direction(v->angle * 0.5f, &sa, &ca);
+    const float half = sa / ca * (v->flat ? v->distance : v->distance + v->at[2] - (hero == NO_THING ? 0 : w->bodies[hero].at[2]));
+    *x = 960 + (at[0] - v->at[0]) / half * 540;
+    *y = 540 - (at[1] - v->at[1]) / half * 540;
+    return half > 0.01f && *x >= 0 && *x < CANVAS_W && *y >= 0 && *y < CANVAS_H;
+}
+
 void room_hand(const World *w, Hand *h, InputFrame *f) {
     const WorldView v = world_view(w, 1);
+    const bool in_side = w->scene.side;                    // there the second number is y, and up is more
     float s, c;
     world_direction(v.turn, &s, &c);
-    float stick[2] = {h->way[0] * c - h->way[1] * s, h->way[0] * s + h->way[1] * c};
+    const float down = in_side ? -h->way[1] : h->way[1];
+    float stick[2] = {h->way[0] * c - down * s, h->way[0] * s + down * c};
     const float length = sqrtf(stick[0] * stick[0] + stick[1] * stick[1]), full = 127 / (length > 1 ? length : 1);
     f->move_x = (int8_t)lroundf(stick[0] * full);
     f->move_y = (int8_t)lroundf(stick[1] * full);
@@ -385,12 +398,15 @@ void room_hand(const World *w, Hand *h, InputFrame *f) {
     const uint32_t hero = world_index(w, world_followed(w));
     const Place middle = hero == NO_THING ? (Place){.at = {v.at[0], v.at[1], v.at[2]}} : world_place(w, hero, 1);
     float x = (float)h->x / 16, y = (float)h->y / 16, far_x, far_y, near = 0, far = 1;
-    if (on_picture(&v, h->aim, &far_x, &far_y)) near = 1, x = far_x, y = far_y;
+    #define SEEN(at) (in_side ? on_side_picture(w, &v, at, &far_x, &far_y) : on_picture(&v, at, &far_x, &far_y))
+    const float second = in_side ? middle.at[1] : middle.at[2];
+    if (SEEN(h->aim)) near = 1, x = far_x, y = far_y;
     for (int i = 0; i < 20 && near < 1; i++) {
-        const float half = (near + far) / 2, at[2] = {middle.at[0] + (h->aim[0] - middle.at[0]) * half, middle.at[2] + (h->aim[1] - middle.at[2]) * half};
-        if (on_picture(&v, at, &far_x, &far_y)) near = half, x = far_x, y = far_y;
+        const float half = (near + far) / 2, at[2] = {middle.at[0] + (h->aim[0] - middle.at[0]) * half, second + (h->aim[1] - second) * half};
+        if (SEEN(at)) near = half, x = far_x, y = far_y;
         else far = half;
     }
+    #undef SEEN
     h->x = lroundf(x * 16);
     h->y = lroundf(y * 16);
     if (h->x > CANVAS_W * 16 - 1) h->x = CANVAS_W * 16 - 1;

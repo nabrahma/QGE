@@ -395,6 +395,11 @@ bool side_move(World *w, uint32_t i, float dx, float dy) {
     return free;
 }
 
+float world_looks(const World *w, uint32_t index) {
+    const float turn = w->bodies[index].turn;
+    return turn != 0 ? turn : w->things[index].flip ? -90 : 90;
+}
+
 bool world_drop(World *w, uint32_t id, int32_t steps) {
     const uint32_t i = world_index(w, id);
     if (i == NO_THING || !w->scene.side) return false;

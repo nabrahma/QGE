@@ -218,9 +218,9 @@ TEST(agent_reads_what_a_player_does) {
         {"5 drag 1 1 2 2 0", "the number of ticks must be a whole number from 1 to 3600, not 0"},
         {"0 click 5 5", "tick 0 is the start, before anybody can do something. The first tick is 1"},
         {"5 key dash", "dash is an action: write `press dash`, `down dash` or `up dash`"},
-        {"5 press w", "there is no action \"w\". There is attack, special, dash, use, first, second and menu. To walk: `move 1 0`"},
+        {"5 press w", "there is no action \"w\". There is attack, special, jump, dash, use, first, second and menu. To walk: `move 1 0`"},
         {"5 down dash 3", "\"3\" is too much for down"},
-        {"5 move 1", "z is missing: write `move 1 0`, first x and then z on the ground of the room"},
+        {"5 move 1", "z is missing: write `move 1 0`, first x and then z on the ground of the room, or y in a room seen from the side"},
         {"5 move 1.5 0", "x must be a number from -1 to 1, not 1.5"},
         {"5 aim 3 1e9", "z must be a number from -1000 to 1000, not 1e9"},
         {"5 aim 3 nan", "z must be a number from -1000 to 1000, not nan"},
@@ -746,7 +746,7 @@ TEST(agent_plays_in_a_room) {
     CHECK(printed_hash() == hash);
     write_file("tests/bot.lua", "return function(state, tick) return \"aim 5\" end\n");
     CHECK_EQ(qge("play @ --bot bot.lua"), 1);
-    CHECK(says("in tick 1 it said \"aim 5\": z is missing: write `aim 1 0`, first x and then z on the ground of the room\n"));
+    CHECK(says("in tick 1 it said \"aim 5\": z is missing: write `aim 1 0`, first x and then z on the ground of the room, or y in a room seen from the side\n"));
 
     write_file("main.lua", GAME);                          // a desk has no ground
     write_file("tests/walk.play", "5 aim 1 1\n");
@@ -960,7 +960,7 @@ TEST(agent_finds_names_that_do_not_exist) {
     CHECK(scan_says("qge.get_time()", "ERROR main.lua:1: qge.get_time does not exist. `qge api` lists what does\n"));
     CHECK(scan_says("local a = \"x\\\ny\" .. 'it\\'s' .. \"a\\z\n  b\" qge.x()", "ERROR main.lua:3: qge.x does not exist. `qge api` lists what does\n"));
     CHECK(scan_says("local x = math.random(5) + math.floor(1)", "ERROR main.lua:1: math.random is not there. Use qge.random(n), which is saved and replayed with the game\n"));
-    CHECK(scan_says("if input.clicked and input.x > 5 and my.input.any then end", "WARNING main.lua:1: input has no field clicked. It has x, y, pressed, move_x, move_z, aim_x, aim_z, gamepad, down, released, steer\n"));
+    CHECK(scan_says("if input.clicked and input.x > 5 and my.input.any then end", "WARNING main.lua:1: input has no field clicked. It has x, y, pressed, move_x, move_z, move_y, aim_x, aim_z, aim_y, gamepad, down, released, steer\n"));
     CHECK(scan_says("qge.add_paper(\"card\", 1, 2) qge.add_paper(\"card\" .. n, 1, 2) qge.add_paper(kind, 1, 2) qge.add_paper(\"crad\", 1, 2)", "ERROR main.lua:1: game.docs has no \"crad\". Did you mean \"card\"? There is card\n"));
     CHECK(scan_says("if drop.doc == 'a' and drop.region then end if click.region and click.over then end", "WARNING main.lua:1: drop has no field region. It has paper, doc, x, y, over, area\n"
                     "WARNING main.lua:1: click has no field over. It has paper, doc, page, region, value, x, y\n"));
@@ -1091,10 +1091,10 @@ TEST(agent_api_examples_are_true) {
         "local hero = { model = \"capsule\", radius = 0.35, solid = true, team = 1, speed = 4 }\n"
         "local calls = { \"Thing\", \"Room\", \"spawn\", \"things\", \"nearest\", \"hit\", \"ray\", \"find\", \"room\", \"follow\", \"shake\", \"freeze\", \"slow\", \"flash\", \"sparks\", \"turn_to\",\n"
         "  \"direction\", \"sqrt\", \"input_pressed\", \"input_down\", \"input_released\", \"input_steer\", \"me_move\", \"me_way_to\", \"me_look_at\", \"me_distance\", \"me_sees\", \"me_play\",\n"
-        "  \"me_clip_done\", \"me_clip_at\", \"me_clip_stop\", \"me_clip_mix\", \"me_aim_joint\", \"me_hang_on\", \"sin\", \"cos\" }\n"
+        "  \"me_clip_done\", \"me_clip_at\", \"me_clip_stop\", \"me_clip_mix\", \"me_aim_joint\", \"me_hang_on\", \"sin\", \"cos\", \"scene\", \"land\", \"set_land\", \"me_drop\" }\n"
         "function hero.on_spawn(me) me.hp = 100 end\n"
         "function hero.on_tick(me, state, input)\n  state.wait = state.wait + 1\n"
-        "  local name = calls[state.wait]\n  if name then examples[name](me, state, input) qge.log(name) else examples.me_remove(me) end\nend\n"
+        "  local name = calls[state.wait]\n  if name == \"land\" then qge.room().side = true end\n  if name then examples[name](me, state, input) qge.log(name) else examples.me_remove(me) end\nend\n"
         "local game = examples.Game(hero, examples.Kind())\n"
         "function game.on_tick(state) if qge.find(\"end\") then return end if #qge.things(\"hero\") == 0 then state.score = 10 examples.load_scene(nil, state) end end\n"
         "local draw = game.on_draw\nfunction game.on_draw(state) draw(state) examples.to_screen() examples.key() end\n"
@@ -1112,7 +1112,7 @@ TEST(agent_api_examples_are_true) {
         CHECK_EQ(qge(words), 0);                           // and all are about something that exists, and are shown
         CHECK(says("Example:\n"));
     }
-    CHECK_EQ(count, 75);
+    CHECK_EQ(count, 79);
     write_image("window", 1), write_image("face", 2), write_image("zoe", 1);                // what they show
     write_file("examples.lua", examples);
     write_file("main.lua", MAIN);

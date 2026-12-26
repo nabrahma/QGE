@@ -17,7 +17,7 @@ Contract: this page and `qge help <command>`; the code around it: `src/agent/age
 | Last line | `OK ...` or `FAIL ...`, always, and nothing after it |
 | `ERROR file:line: what. The repair` | file and line when they are known. Makes the command fail |
 | `WARNING ...` | works, but is probably not meant so. Does not make it fail |
-| Length | 40 lines, 8 mistakes and 8 warnings, but never more than 48 together, then `... 12 more, use --all`. Warnings are counted apart and come last, just before the last line, so they hide no mistake |
+| Length | 40 lines, 8 mistakes and 8 warnings, but never more than 48 together (`qge api` alone: 64), then `... 12 more, use --all`. Warnings are counted apart and come last, just before the last line, so they hide no mistake |
 | Never | times (but for `play --times`, which is there for them), paths of this computer, addresses: the same command prints the same text again. Lines end with `\n`, also on Windows, also in a pipe |
 
 Change these texts only with a reason in the report: agents and `./check agent` read them.

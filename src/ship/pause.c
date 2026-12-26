@@ -9,7 +9,7 @@ enum { WIDE = 1100, ROW = 66, LETTERS = 34, TITLE = 76 };
 static const uint32_t SHADE = UI_RGBA(8, 9, 12, 232), PALE = UI_RGBA(236, 233, 226, 255), DIM = UI_RGBA(160, 162, 168, 255), BRASS = UI_RGBA(217, 164, 65, 255),
                       GROOVE = UI_RGBA(255, 255, 255, 36), CHOSEN = UI_RGBA(255, 255, 255, 20);
 static const uint64_t FIRST_NS = 380000000, NEXT_NS = 70000000;            // a direction that is held: until it counts again, and from then on
-static const char *const ACTIONS[CONTROL_COUNT] = {"Left", "Right", "Up", "Down", "Attack", "Special", "Dash", "Use", "First", "Second", "Pause"};
+static const char *const ACTIONS[CONTROL_COUNT] = {"Left", "Right", "Up", "Down", "Attack", "Special", "Dash", "Use", "First", "Second", "Pause", "Jump"};
 
 // What was wanted in this frame, whichever way.
 typedef struct { int down, side; bool accept, back, start, moved; } Nav;

@@ -171,6 +171,8 @@ void        kind_known(lua_State *L, const char *kind);            // or an erro
 void        enter_room(lua_State *L, const char *scene);           // "" = an empty one
 void        push_input(lua_State *L, const ScriptInput *in);
 void        input_setup(lua_State *L);
+bool        in_side(lua_State *L);                         // the room is seen from the side: then z is -y, and scripts say y
+const char *second_name(lua_State *L);                         // "y" there, else "z"
 
 // ---- doc_file.c: filling a DocSet, from both sides. `why` names no place ----
 #define DOC_STRINGS_FULL "all documents together hold more than 256 KiB of text"

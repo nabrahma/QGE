@@ -81,9 +81,9 @@ static void hear(Session *s, Heard h) {
 }
 // Somebody stands where the camera looks and turns with it. The camera is that of the moment in which the sound is made: a tick
 // later there may be another room, and two sounds of one name are compared as they are heard. None of it reaches the state.
-static void from_its_place(const World *w, float x, float z, Heard *h) {
+static void from_its_place(const World *w, float x, float z, Heard *h) {              // z is -y in a side room
     const Camera3D c = room_camera(w, 1, CANVAS_W, CANVAS_H);
-    const float dx = x - c.at[0], dz = z - c.at[2], right = dx * eng_cosf(c.turn) - dz * eng_sinf(c.turn), far = (dx * dx + dz * dz) / (12.0f * 12.0f);
+    const float dx = x - c.at[0], dz = w->scene.side ? -z - c.at[1] : z - c.at[2], right = w->scene.side ? dx : dx * eng_cosf(c.turn) - dz * eng_sinf(c.turn), far = (dx * dx + dz * dz) / (12.0f * 12.0f);
     const float half = (c.angle > 0 ? c.distance * eng_sinf(c.angle / 2) / eng_cosf(c.angle / 2) : c.height / 2) * CANVAS_W / CANVAS_H;       // of the picture, in metres
     const float side = half > 0 ? right / half : 0;
     h->side = 0.8f * (side < -1 ? -1 : side > 1 ? 1 : side);     // at the edge the other ear still hears a fifth
@@ -208,7 +208,7 @@ static void add_words(char *out, size_t cap, const char *more) {      // as much
     out[used + (n < room ? n : room)] = 0;
 }
 static void host_key_name(void *ctx, uint32_t action, char *out, size_t cap) {
-    static const PlatControl CONTROLS[ACTION_COUNT] = {CONTROL_ATTACK, CONTROL_SPECIAL, CONTROL_DASH, CONTROL_USE, CONTROL_FIRST, CONTROL_SECOND, CONTROL_MENU};     // bit n of ACTION_...
+    static const PlatControl CONTROLS[ACTION_COUNT] = {CONTROL_ATTACK, CONTROL_SPECIAL, CONTROL_DASH, CONTROL_USE, CONTROL_FIRST, CONTROL_SECOND, CONTROL_MENU, CONTROL_JUMP};     // bit n of ACTION_...
     static const PlatControl WAYS[4] = {CONTROL_UP, CONTROL_LEFT, CONTROL_DOWN, CONTROL_RIGHT};                      // W A S D
     const bool pad = ((const Session *)ctx)->pad;
     out[0] = 0;
@@ -224,7 +224,13 @@ static void host_key_name(void *ctx, uint32_t action, char *out, size_t cap) {
 static const char *host_why(void *ctx) { return ((Session *)ctx)->why; }
 static void host_sparks(void *ctx, const ScriptSparks *burst) {
     Session *s = ctx;
-    sparks_start(&s->sparks, burst, s->desk.tick, script_room(s->script));
+    ScriptSparks b = *burst;
+    if (b.side) {                                                  // they come to lie on what is under them
+        const Ask walls = {.only = ASK_WALLS};
+        RayHit hit;
+        b.floor = world_ray(&s->world, b.x, -b.y - 0.02f, b.x, -b.y + 20, 0, &walls, &hit) ? -hit.z : -1e6f;
+    }
+    sparks_start(&s->sparks, &b, s->desk.tick, script_room(s->script));
 }
 static float host_clip_seconds(void *ctx, const char *model, const char *clip) { return clips_find(&((Session *)ctx)->clips, model, clip); }
 void session_set_clips(Session *s, const char *text, size_t bytes) {
@@ -308,6 +314,16 @@ static void settle(Session *s) {
     s->before_count = s->desk.paper_count;
 }
 
+// input:pressed("jump"): the name stands in quotes somewhere.
+static bool can_jump(const ScriptFile *files, uint32_t count) {
+    for (uint32_t i = 0; i < count; i++)
+        for (size_t at = 0; at + 6 <= files[i].len; at++) {
+            const char *c = files[i].text + at;
+            if ((*c == '"' || *c == '\'') && c[5] == *c && memcmp(c + 1, "jump", 4) == 0) return true;
+        }
+    return false;
+}
+
 bool session_load_scripts(Session *s, const ScriptFile *files, uint32_t count) {
     if (!script_load(s->script, files, count, &s->docs)) {
         session_set_error(s, script_error(s->script));
@@ -317,6 +333,7 @@ bool session_load_scripts(Session *s, const ScriptFile *files, uint32_t count) {
     s->has_scripts = true;
     s->has_room = script_has_room(s->script);
     s->said_too_much = false;
+    plat_usual_jumps(can_jump(files, count));
     if (s->unstarted || new_room) return session_start_in(s, s->seed, s->first[0] ? s->first : NULL);       // a game that gets its first room has to enter it
     s->paused = false;
     s->error[0] = 0;

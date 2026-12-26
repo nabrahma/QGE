@@ -2,7 +2,7 @@
 #include <stdio.h>
 #include <string.h>
 
-static const char *const NAMES[CONTROL_COUNT] = {"left", "right", "up", "down", "attack", "special", "dash", "use", "first", "second", "menu"};
+static const char *const NAMES[CONTROL_COUNT] = {"left", "right", "up", "down", "attack", "special", "dash", "use", "first", "second", "menu", "jump"};
 
 void settings_usual(Settings *s) {
     *s = (Settings){.sound = 1, .music = 1, .shake = 1, .full = true};
@@ -54,8 +54,8 @@ void settings_read(Settings *s, const char *text, size_t bytes) {
         uint32_t game;
         if (text_is(l.key, l.key_bytes, "game") && read_game(&l, &game)) s->game = game;
         if (text_is(l.key, l.key_bytes, "full_screen")) s->full = !text_is(l.value, l.value_bytes, "no");
-        for (int c = 0; c < CONTROL_MENU; c++) {
-            if (!text_is(l.key, l.key_bytes, NAMES[c]) || !read_numbers(&l, n, 3)) continue;
+        for (int c = 0; c < CONTROL_COUNT; c++) {
+            if (c == CONTROL_MENU || !text_is(l.key, l.key_bytes, NAMES[c]) || !read_numbers(&l, n, 3)) continue;
             const bool walks = c <= CONTROL_DOWN;          // with the stick, and that is no button
             if (!is_key(n[0]) || (n[1] && !is_key(n[1])) || (walks ? n[2] != 0 : n[2] < PRESS_PAD || n[2] >= PRESS_END)) continue;
             s->keys[c] = (PlatBinding){{(uint16_t)n[0], (uint16_t)n[1]}, (uint16_t)n[2]};
@@ -67,7 +67,8 @@ static int percent(float v) { return (int)(v * 100 + 0.5f); }
 size_t settings_write(const Settings *s, char *out, size_t cap) {
     int n = snprintf(out, cap, "# What you chose in the game. The numbers behind the actions stand for two keys and a button.\nsound = %d\nmusic = %d\nshake = %d\nfull_screen = %s\ngame = %08x\nlanguage = %s\n",
                      percent(s->sound), percent(s->music), percent(s->shake), s->full ? "yes" : "no", s->game, s->language);
-    for (int c = 0; c < CONTROL_MENU && n >= 0 && (size_t)n < cap; c++) {
+    for (int c = 0; c < CONTROL_COUNT && n >= 0 && (size_t)n < cap; c++) {
+        if (c == CONTROL_MENU || !s->keys[c].keys[0]) continue;
         const int more = snprintf(out + n, cap - (size_t)n, "%s = %u %u %u\n", NAMES[c], s->keys[c].keys[0], s->keys[c].keys[1], s->keys[c].pad);
         n = more < 0 ? -1 : n + more;
     }

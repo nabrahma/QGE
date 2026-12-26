@@ -413,4 +413,24 @@ function examples.me_hang_on(me)
   if sword then sword:hang_on(me, "hand") end
 end
 
+-- Rooms that are seen from the side.
+function examples.land(me)
+  if qge.land(me.x, me.y - 0.5) == "low" then qge.log "he stands on a platform" end
+end
+
+function examples.set_land(me)
+  if me.hp and me.hp < 50 then qge.set_land(me.x - 1, me.y - 1, nil, 3, 1) end      -- the floor breaks under him
+end
+
+function examples.scene()
+  local cellar = qge.scene "cellar"                           -- before anybody was there
+  for _, thing in ipairs(cellar.things) do
+    if thing.kind == "door" then qge.log("a door leads to " .. (thing.to or "nowhere")) end
+  end
+end
+
+function examples.me_drop(me, state, input)
+  if input.move_y and input.move_y < -0.5 and input:pressed("jump") then me:drop() end
+end
+
 return examples

@@ -176,7 +176,7 @@ static uint64_t own_order(const World *w, uint32_t i) {
     return (uint64_t)owner << 8 | (owner == NO_THING ? 0 : w->own[i].what);
 }
 
-static void hand_over(World *from, World *to) {
+static void sort_own(World *from) {
     for (uint32_t i = 1; i < from->own_count; i++) {
         const uint64_t order = own_order(from, i);
         const uint32_t owner = from->own[i].owner, text = from->own[i].text;
@@ -187,6 +187,9 @@ static void hand_over(World *from, World *to) {
         from->own[at].text = text;
         from->own[at].what = what;
     }
+}
+
+static void hand_over(const World *from, World *to) {
     *to = *from;
     to->own_bytes = 0;
     for (uint32_t i = 0; i < from->own_count; i++) {
@@ -212,7 +215,7 @@ static bool head_ok(const char *at, const char *end) {
     return at == end || *at == '\n';
 }
 
-bool scene_read(World *w, WorldWork *k, const char *text, size_t bytes, SceneError *error) {
+const World *scene_look(WorldWork *k, const char *text, size_t bytes, SceneError *error) {
     if (error) *error = (SceneError){0};
     Reading r = {.w = &k->spare, .error = error, .index = IN_NOTHING};
     world_init(r.w);
@@ -232,8 +235,8 @@ bool scene_read(World *w, WorldWork *k, const char *text, size_t bytes, SceneErr
             at = stop ? stop + 1 : end;
             line.number++;
             if (from == to) continue;
-            if (waiting == sizeof above / sizeof *above) return wrong(&r, line.number, "too many remarks in one place: at most 256 lines");
-            if (to - from >= OWN_VALUE) return wrong(&r, line.number, "this line is too long: at most 255 bytes");
+            if (waiting == sizeof above / sizeof *above) { wrong(&r, line.number, "too many remarks in one place: at most 256 lines"); return NULL; }
+            if (to - from >= OWN_VALUE) { wrong(&r, line.number, "this line is too long: at most 255 bytes"); return NULL; }
             above[waiting].text = from;
             above[waiting].bytes = (uint32_t)(to - from);
             above[waiting++].line = line.number;
@@ -242,23 +245,29 @@ bool scene_read(World *w, WorldWork *k, const char *text, size_t bytes, SceneErr
         more = text_line(&at, end, &line);
         r.line = line.number ? line.number : 1;
         if (!head) {
-            if (!more || line.key || !head_ok(raw, end)) return wrong(&r, r.line, "a scene of this version begins with the line: qge scene 1");
+            if (!more || line.key || !head_ok(raw, end)) { wrong(&r, r.line, "a scene of this version begins with the line: qge scene 1"); return NULL; }
             head = true;
             continue;
         }
-        if (more && !line.key) return wrong(&r, line.number, "expected a name, = and a value");
+        if (more && !line.key) { wrong(&r, line.number, "expected a name, = and a value"); return NULL; }
         const bool header = more && line.section;
-        if (header && !read_header(&r, &line)) return false;
+        if (header && !read_header(&r, &line)) return NULL;
         if (!more) r.index = IN_UNKNOWN;                           // remarks at the end stay at the end
         for (uint32_t i = 0; i < waiting; i++)
-            if (!keep(&r, header ? OWN_REMARK_ABOVE : OWN_REMARK, "", 0, above[i].text, above[i].bytes, above[i].line)) return false;
+            if (!keep(&r, header ? OWN_REMARK_ABOVE : OWN_REMARK, "", 0, above[i].text, above[i].bytes, above[i].line)) return NULL;
         waiting = 0;
-        if (header && r.index == IN_UNKNOWN && !keep(&r, OWN_SECTION, "", 0, line.key, line.key_bytes, line.number)) return false;
-        if (more && !header && !read_property(&r, &line)) return false;
+        if (header && r.index == IN_UNKNOWN && !keep(&r, OWN_SECTION, "", 0, line.key, line.key_bytes, line.number)) return NULL;
+        if (more && !header && !read_property(&r, &line)) return NULL;
     }
-    if (!finish_land(&r) || !finish(&r)) return false;
-    refresh_all(r.w);
-    hand_over(r.w, w);
+    if (!finish_land(&r) || !finish(&r)) return NULL;
+    sort_own(r.w);
+    return r.w;
+}
+
+bool scene_read(World *w, WorldWork *k, const char *text, size_t bytes, SceneError *error) {
+    if (!scene_look(k, text, bytes, error)) return false;
+    refresh_all(&k->spare);
+    hand_over(&k->spare, w);
     return true;
 }
 

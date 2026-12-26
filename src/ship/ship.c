@@ -167,7 +167,7 @@ static bool asks_for(const App *a, const char *action) {   // input:pressed("das
 }
 
 Ship *ship_open(const char *folder, const char *saves, GpuBackend backend, void *window) {
-    static const char *const ACTIONS[] = {"attack", "special", "dash", "use", "first", "second"};
+    static const char *const ACTIONS[] = {"attack", "special", "dash", "use", "first", "second", "menu", "jump"};
     Ship *s = &the_ship;
     char path[PATH_BYTES], text[SETTINGS_BYTES];
     memset(s, 0, sizeof *s);
@@ -200,7 +200,7 @@ Ship *ship_open(const char *folder, const char *saves, GpuBackend backend, void 
     const int64_t letters = plat_read_file("pack:/licences.txt", licences, sizeof licences - 1);
     licences[letters > 0 ? letters : 0] = 0;
     if (letters > 0) s->pause.licences = licences;
-    for (int c = 0; c < CONTROL_MENU; c++) s->pause.used[c] = c <= CONTROL_DOWN || asks_for(a, ACTIONS[c - CONTROL_ATTACK]);
+    for (int c = 0; c < CONTROL_COUNT; c++) s->pause.used[c] = c != CONTROL_MENU && (c <= CONTROL_DOWN || asks_for(a, ACTIONS[c - CONTROL_ATTACK]));
 
     uint32_t awards;
     const Achievement *list = session_achievements(a->session, &awards);

@@ -10,7 +10,7 @@ enum { ACTIONS_ALL = (1 << ACTION_COUNT) - 1 };
 static uint8_t held_actions(const InputFrame *in) {
     static const struct { uint8_t action; uint16_t key; } KEYS[] = {
         {ACTION_ATTACK, KEY_ATTACK}, {ACTION_SPECIAL, KEY_SPECIAL}, {ACTION_DASH, KEY_LENS}, {ACTION_USE, KEY_USE},
-        {ACTION_FIRST, KEY_CONNECT}, {ACTION_SECOND, KEY_REFUSE}, {ACTION_MENU, KEY_MENU},
+        {ACTION_FIRST, KEY_CONNECT}, {ACTION_SECOND, KEY_REFUSE}, {ACTION_MENU, KEY_MENU}, {ACTION_JUMP, KEY_JUMP},
     };
     uint8_t held = 0;
     for (size_t i = 0; i < sizeof KEYS / sizeof *KEYS; i++) held |= in->keys & KEYS[i].key ? KEYS[i].action : 0;
@@ -64,17 +64,32 @@ static void aim_at_cursor(const WorldView *v, const InputFrame *in, float *x, fl
     *z = in_room(from[2] + way[2] * t);
 }
 
+// In a side room: down to the plane on which he is.
+static float depth_of_play(const World *w) {
+    const uint32_t hero = world_index(w, world_followed(w));
+    return hero == NO_THING ? 0 : w->bodies[hero].at[2];
+}
+static void aim_in_picture(const WorldView *v, float plane, const InputFrame *in, float *x, float *z) {
+    float sa, ca;
+    world_direction(v->angle * 0.5f, &sa, &ca);
+    const float half = sa / ca * (v->flat ? v->distance : v->distance + v->at[2] - plane);
+    *x = in_room(v->at[0] + ((float)in->cursor_x / 16 - 960) / 540 * half);
+    *z = in_room(-(v->at[1] + (540 - (float)in->cursor_y / 16) / 540 * half));
+}
+
 static void aim_with_pad(const World *w, const WorldView *v, const InputFrame *in, const ScriptInput *now, float *x, float *z) {
     const uint32_t hero = world_index(w, world_followed(w));
     const Place at = hero == NO_THING ? (Place){.at = {v->at[0], v->at[1], v->at[2]}, .turn = v->turn + 180} : world_place(w, hero, 1);
+    const bool side = w->scene.side && hero != NO_THING;
     float ax, az;
     on_ground(v->turn, in->aim_x, in->aim_y, &ax, &az);
     if (!in->aim_x && !in->aim_y) ax = now->move_x, az = now->move_z;
     const float length = sqrtf(ax * ax + az * az);
     if (length > 0) ax /= length, az /= length;
+    else if (side) world_direction(world_looks(w, hero), &ax, &az);
     else world_direction(at.turn, &ax, &az);                   // nobody pushes anything: straight ahead
-    *x = in_room(at.at[0] + ax * PAD_AIM);
-    *z = in_room(at.at[2] + az * PAD_AIM);
+    *x = in_room((side ? w->bodies[hero].mid[0] : at.at[0]) + ax * PAD_AIM);
+    *z = in_room((side ? w->bodies[hero].mid[1] : at.at[2]) + az * PAD_AIM);
 }
 
 void room_input(const World *w, const InputFrame *in, Actions *a, ScriptInput *out) {
@@ -88,8 +103,10 @@ void room_input(const World *w, const InputFrame *in, Actions *a, ScriptInput *o
     const WorldView v = world_view(w, 1);
     on_ground(v.turn, in->move_x, in->move_y, &out->move_x, &out->move_z);
     out->aims = true;
+    out->side = w->scene.side;
     out->gamepad = (in->keys & KEY_PAD) != 0;
     if (in->keys & KEY_PAD) aim_with_pad(w, &v, in, out, &out->aim_x, &out->aim_z);
+    else if (w->scene.side) aim_in_picture(&v, depth_of_play(w), in, &out->aim_x, &out->aim_z);
     else aim_at_cursor(&v, in, &out->aim_x, &out->aim_z);
 }
 

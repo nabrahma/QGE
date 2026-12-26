@@ -60,7 +60,7 @@ static bool on_ground(Rest *r, const char *act, float limit, float to[2], char *
         char text[AGENT_WORD];
         snprintf(text, sizeof text, "%.*s", shown(w), w.at);
         const double n = is_number(w) && w.bytes <= (uint32_t)shown(w) ? strtod(text, NULL) : 2.0 * limit;
-        if (!w.bytes) REFUSE("%s is missing: write `%s 1 0`, first x and then z on the ground of the room", i ? "z" : "x", act);
+        if (!w.bytes) REFUSE("%s is missing: write `%s 1 0`, first x and then z on the ground of the room, or y in a room seen from the side", i ? "z" : "x", act);
         if (!(n >= -limit && n <= limit)) REFUSE("%s must be a number from %g to %g, not %s", i ? "z" : "x", (double)-limit, (double)limit, text);
         to[i] = (float)n;
     }
@@ -171,7 +171,7 @@ bool input_words(const char *at, const char *end, InputLine *out, char why[WHY_B
     static const struct { const char *word; uint16_t bit; } KEYS[] = {{"1", KEY_CONNECT}, {"connect", KEY_CONNECT}, {"2", KEY_REFUSE}, {"refuse", KEY_REFUSE}, {"space", KEY_LENS}, {"lens", KEY_LENS},
         {"3", KEY_THIRD}, {"4", KEY_THIRD << 1}, {"5", KEY_THIRD << 2}, {"6", KEY_THIRD << 3}, {"7", KEY_THIRD << 4}, {"8", KEY_THIRD << 5}, {"9", KEY_THIRD << 6}};
     static const struct { const char *word; uint16_t bit; } ACTIONS[] = {               // as input:pressed calls them
-        {"attack", KEY_ATTACK}, {"special", KEY_SPECIAL}, {"dash", KEY_LENS}, {"use", KEY_USE}, {"first", KEY_CONNECT}, {"second", KEY_REFUSE}, {"menu", KEY_MENU}};
+        {"attack", KEY_ATTACK}, {"special", KEY_SPECIAL}, {"dash", KEY_LENS}, {"use", KEY_USE}, {"first", KEY_CONNECT}, {"second", KEY_REFUSE}, {"menu", KEY_MENU}, {"jump", KEY_JUMP}};
     static const char *const ACTS[] = {"mouse", "click", "drag", "button", "wheel", "key", "move", "aim", "press", "down", "up", "expect", "set", "end"};
     Rest r = {at, end};
     Word act = next_word(&r);
@@ -214,7 +214,7 @@ bool input_words(const char *at, const char *end, InputLine *out, char why[WHY_B
         Word action = next_word(&r);
         for (size_t i = 0; i < sizeof ACTIONS / sizeof *ACTIONS; i++)
             if (is(action, ACTIONS[i].word)) out->key = ACTIONS[i].bit;
-        if (!out->key) REFUSE("there is no action \"%.*s\". There is attack, special, dash, use, first, second and menu. To walk: `move 1 0`", shown(action), action.at);
+        if (!out->key) REFUSE("there is no action \"%.*s\". There is attack, special, jump, dash, use, first, second and menu. To walk: `move 1 0`", shown(action), action.at);
     } else if (is(act, "move")) {
         out->act = ACT_MOVE;
         out->room = true;

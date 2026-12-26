@@ -187,7 +187,7 @@ function qge.hit(me, options) end
 ---@param to_x number
 ---@param to_z number
 ---@param options? table radius (metres, 0), kind, except (a thing), walls (true: only walls, low ones too)
----@return Thing? thing
+---@return Thing? thing true instead of a thing: the land of a side room
 ---@return number distance
 ---@return number x
 ---@return number z
@@ -199,6 +199,28 @@ function qge.ray(x, z, to_x, to_z, options) end
 ---@param name string
 ---@return Thing?
 function qge.find(name) end
+
+---What the land of a side room is at this place: "solid", "low" (a platform that one can jump onto from below), a slope ("up" goes up to the right, "down" goes down; "up_1", "up_2" and "down_1", "down_2" are gentle ones that need two cells), or nil.
+---@param x number
+---@param y number
+---@return "solid"|"low"|"up"|"down"|"up_1"|"up_2"|"down_1"|"down_2"|nil
+function qge.land(x, y) end
+
+---Changes the land: a wall that breaks, a floor that gives way. The cells have one metre, and x and y may be anywhere in the lower left one. It is saved with the room, and a room that one enters again is as in its scene, so keep in state what stays broken.
+---@param x number
+---@param y number
+---@param what string as from qge.land; nil takes the land away
+---@param wide? integer cells to the right, 1
+---@param high? integer cells up, 1
+---@return boolean false: all of it was outside of the land
+function qge.set_land(x, y, what, wide, high) end
+
+---What the file scenes/<name>.scene says, without going there: for a map, or a door that asks where it leads. A table with x, y, wide, high (the land), side,
+---the own fields of [scene], open (a list of boxes { x, y, wide, high } that fill everything that is not solid) and things (a list of all that have a kind, each with kind, name, id, x, y, z, turn, width, height, depth and its own fields).
+---Reading a file takes a moment: ask once and keep the answer in a local of your file, never in state.
+---@param name string
+---@return table
+function qge.scene(name) end
 
 ---The settings of the room, to read and to write: qge.room().sun_r = 0. It takes own fields too.
 ---@return Room
@@ -249,7 +271,7 @@ function qge.to_screen(x, y, z) end
 
 ---What is printed on the key for an action. Only inside on_draw, for a hint such as qge.key("use") .. ": open". On a gamepad it is the name of the button. When a player gives the action another key, it is that one.
 ---Never write the names of keys yourself: they are other ones for whoever has changed them.
----@param action "walk"|"attack"|"special"|"dash"|"use"|"first"|"second"|"menu" "walk" gives all four keys, or the stick
+---@param action "walk"|"attack"|"special"|"dash"|"use"|"first"|"second"|"menu"|"jump" "walk" gives all four keys, or the stick
 ---@return string name "E", "Space", "Left mouse", "W A S D"
 function qge.key(action) end
 
@@ -283,14 +305,16 @@ function qge.sqrt(n) end
 ---@field y integer cursor
 ---@field pressed boolean the left button went down on this tick. A desk game wants this field: if input.pressed then. In a room ask the function input:pressed("attack")
 ---@field move_x number where the player wants to go: W A S D, the arrows or the left stick. Only in a room. Together with move_z one long at most, and turned with the camera
----@field move_z number see move_x
+---@field move_z number see move_x. A side room has move_y instead
+---@field move_y number the same in a side room: 1 is up, -1 down
 ---@field aim_x number the point on the ground under the cursor. On a gamepad 5 metres from the one the camera follows, where the right stick points, else where he goes or looks. Only in a room
----@field aim_z number see aim_x
+---@field aim_z number see aim_x. A side room has aim_y instead
+---@field aim_y number the height of the cursor in a side room, on the wall on which everything happens
 ---@field gamepad boolean from the last press or stick of a gamepad until the next of a key or the mouse. For the names of keys there is qge.key, which knows it by itself. Only in a room
 local input = {}
 
 ---True on the tick in which an action began. A press is never lost: not between two ticks, and not while the room is frozen.
----@param name "attack"|"special"|"dash"|"use"|"first"|"second"|"menu" left and right mouse button, space, E, 1, 2, escape; X, Y, A, B, the shoulder buttons and start on a gamepad
+---@param name "attack"|"special"|"dash"|"use"|"first"|"second"|"menu"|"jump" left and right mouse button, space, E, 1, 2, escape; X, Y, A, B, the shoulder buttons and start on a gamepad. In a game that asks for "jump" anywhere, that one is space and A, dash is shift and the right trigger, and first is tab
 ---@return boolean
 function input:pressed(name) end
 
@@ -352,6 +376,12 @@ function input:steer() end
 ---@field over integer? the next paper below its middle
 ---@field above integer? the next paper that covers its middle
 
+-- A room with `side = yes` in its scene is seen from the side: x is right, y is up, things fall, and z is only how far away a picture
+-- is. Every function here that takes or gives x and z takes or gives x and y in such a room, and dx, dz are dx, dy. A turn of 90 looks
+-- to the right there, -90 to the left, 180 up and 0 down. Distances count from the middle of a shape, and `at` is the middle of its feet.
+-- Whoever runs there sets me.vx, and jumps with me.vy = 16. The world does the rest: gravity, slopes, walls, platforms that move.
+-- What it met is in on_ground, on_wall and the others below.
+
 -- A thing in the room is what on_tick(me, state, input) of its kind gets as `me`. It is the same value every time, so two of them
 -- can be compared with ==, and it can be kept in state and in own fields. It has:
 --   every property below: reading and writing go straight to the room. A wrong value is an error that says what is allowed;
@@ -364,6 +394,12 @@ function input:steer() end
 
 ---@class Thing
 ---@field gone boolean it was removed, or its room was left. Everything else is then an error
+---@field on_ground boolean in a side room: it stood on something at the end of the last tick. This and the five below can only be read
+---@field on_wall integer -1: a wall is right at its left side, 1: at its right side, 0: neither
+---@field on_ceiling boolean its head has just met something
+---@field on_slope boolean it stands on a slope
+---@field crushed boolean something that moves has pushed it into a wall, and there is no room for it
+---@field stands_on Thing? the thing under its feet. nil: the land, or nothing
 local me = {}
 
 ---Walks by this much, sliding along walls. True when nothing was in the way.
@@ -384,6 +420,10 @@ function me:way_to(other) end
 ---@overload fun(self: Thing, x: number, z: number)
 ---@param other Thing
 function me:look_at(other) end
+
+---In a side room: for so many ticks no platform holds it, so it falls through the one it stands on.
+---@param ticks? integer 10 when nothing is said
+function me:drop(ticks) end
 
 ---Metres to a thing, or to a point, from middle to middle.
 ---@overload fun(self: Thing, x: number, z: number): number

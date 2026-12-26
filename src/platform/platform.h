@@ -27,12 +27,13 @@ void        plat_null_input(const InputFrame *in);         // what the next plat
 // ---- which key does what ----
 // The simulation knows controls and no keys: whoever presses K for a dash sends the same InputFrame as somebody with the space bar.
 typedef enum {
-    CONTROL_LEFT, CONTROL_RIGHT, CONTROL_UP, CONTROL_DOWN, CONTROL_ATTACK, CONTROL_SPECIAL, CONTROL_DASH, CONTROL_USE, CONTROL_FIRST, CONTROL_SECOND, CONTROL_MENU, CONTROL_COUNT
+    CONTROL_LEFT, CONTROL_RIGHT, CONTROL_UP, CONTROL_DOWN, CONTROL_ATTACK, CONTROL_SPECIAL, CONTROL_DASH, CONTROL_USE, CONTROL_FIRST, CONTROL_SECOND, CONTROL_MENU, CONTROL_JUMP, CONTROL_COUNT
 } PlatControl;
 enum { PRESS_MOUSE = 512, PRESS_PAD = 1024, PRESS_END = 1100 };           // anything one can press, as a number: a key by its place, then buttons of the mouse, then of a gamepad. 0 = nothing
-enum { PAD_SOUTH = PRESS_PAD, PAD_EAST, PAD_WEST, PAD_NORTH, PAD_START = PRESS_PAD + 6, PAD_UP = PRESS_PAD + 11, PAD_DOWN, PAD_LEFT, PAD_RIGHT };          // SOUTH is A, or the cross; the last four are the small cross
+enum { PAD_SOUTH = PRESS_PAD, PAD_EAST, PAD_WEST, PAD_NORTH, PAD_START = PRESS_PAD + 6, PAD_UP = PRESS_PAD + 11, PAD_DOWN, PAD_LEFT, PAD_RIGHT, PAD_LEFT_TRIGGER = PRESS_PAD + 40, PAD_RIGHT_TRIGGER };          // SOUTH is A, or the cross; the last four are the small cross
 typedef struct { uint16_t keys[2], pad; } PlatBinding;                    // keys: also buttons of the mouse
 PlatBinding plat_binding(PlatControl c);                                  // what it is now
+void        plat_usual_jumps(bool jumps);                                 // for a game that asks for a jump, which gets the space bar and A: a dash is on Shift and the right trigger then
 PlatBinding plat_usual_binding(PlatControl c);                            // and in a new program. In a desk game nobody changes it
 void        plat_bind(PlatControl c, PlatBinding b);
 bool        plat_is_choice(uint16_t code);                 // a digit from 3 to 9: a game takes them for its choices, and no control has them

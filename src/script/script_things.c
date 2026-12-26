@@ -109,7 +109,10 @@ bool close_to(const char *name, uint32_t bytes, const char *right) {
 
 // ---- what a name means ----
 // Every name is looked up in a table that also remembers the names that turned out to be own fields.
-enum { MEANS_OWN = 1, MEANS_PROP, MEANS_PART, MEANS_THREE, MEANS_METHOD, MEANS_GONE };
+enum { MEANS_OWN = 1, MEANS_PROP, MEANS_PART, MEANS_THREE, MEANS_METHOD, MEANS_GONE, MEANS_MET };
+// What a thing met in the last step of a side room. Only to be read.
+enum { MET_GROUND, MET_WALL, MET_CEILING, MET_SLOPE, MET_CRUSHED, MET_STANDS_ON, MET_COUNT };
+static const char *const MET[MET_COUNT] = {"on_ground", "on_wall", "on_ceiling", "on_slope", "crushed", "stands_on"};
 enum { NAMES_MAX = 4096 };                                         // remembered own names. More are looked at again every time
 static lua_Integer meaning(int what, uint32_t prop, uint32_t part) { return what | (lua_Integer)part << 4 | (lua_Integer)prop << 8; }
 static int what_of(lua_Integer m) { return (int)(m & 15); }
@@ -206,6 +209,7 @@ static void fill_names(lua_State *L, bool room) {
     if (!room) {
         lua_pushinteger(L, MEANS_GONE);
         lua_setfield(L, -2, "gone");
+        for (uint32_t i = 0; i < MET_COUNT; i++) lua_pushinteger(L, meaning(MEANS_MET, i, 0)), lua_setfield(L, -2, MET[i]);
     }
     lua_rawsetp(L, LUA_REGISTRYINDEX, &NAMES_KEY[room]);
 }
@@ -224,7 +228,7 @@ FieldKind field_kind(lua_State *L, const char *who, int key, const Prop **prop) 
     key = lua_absindex(L, key);
     const char *name = key_name(L, who, key);
     const lua_Integer m = look_up(L, false, who, key);
-    if (what_of(m) == MEANS_METHOD || what_of(m) == MEANS_GONE) luaL_error(L, "%s: every thing has '%s' already, so nothing else can have this name", who, name);
+    if (what_of(m) == MEANS_METHOD || what_of(m) == MEANS_GONE || what_of(m) == MEANS_MET) luaL_error(L, "%s: every thing has '%s' already, so nothing else can have this name", who, name);
     if (what_of(m) == MEANS_OWN) return FIELD_OWN;
     *prop = &THING_TABLE.props[prop_of(m)];
     return what_of(m) == MEANS_PART ? FIELD_PART : FIELD_WHOLE;
@@ -356,6 +360,7 @@ void set_field(lua_State *L, uint32_t id, const char *who, int key, int value) {
     case MEANS_OWN: set_own(L, id, who, key, value); return;
     case MEANS_THREE: three_error(L, who, p, id == 0); return;
     case MEANS_METHOD:
+    case MEANS_MET:
     case MEANS_GONE: luaL_error(L, "%s: every thing has '%s' already, so nothing else can have this name", who, name); return;
     default: break;
     }
@@ -414,19 +419,20 @@ static const Body *body_of(lua_State *L, uint32_t id) { const World *w = self(L)
 static void away_from_me(lua_State *L, float *dx, float *dz) {
     const Body *me = body_of(L, me_id(L));
     if (lua_gettop(L) == 3) {
-        *dx = (float)number(L, 2, "x", -WORLD_FAR, WORLD_FAR) - me->at[0];
-        *dz = (float)number(L, 3, "z", -WORLD_FAR, WORLD_FAR) - me->at[2];
+        const float second = (float)number(L, 3, second_name(L), -WORLD_FAR, WORLD_FAR);
+        *dx = (float)number(L, 2, "x", -WORLD_FAR, WORLD_FAR) - me->mid[0];
+        *dz = (in_side(L) ? -second : second) - me->mid[1];
         return;
     }
-    if (lua_type(L, 2) == LUA_TNUMBER) bad_argument(L, "z", "is missing: give a thing, or x and z");
+    if (lua_type(L, 2) == LUA_TNUMBER) bad_argument(L, second_name(L), lua_pushfstring(L, "is missing: give a thing, or x and %s", second_name(L)));
     const Body *other = body_of(L, thing_argument(L, 2, "other"));
-    *dx = other->at[0] - me->at[0];
-    *dz = other->at[2] - me->at[2];
+    *dx = other->mid[0] - me->mid[0];
+    *dz = other->mid[1] - me->mid[1];
 }
 
 static int me_move(lua_State *L) {
-    const float dx = (float)number(L, 2, "dx", -WORLD_FAR, WORLD_FAR), dz = (float)number(L, 3, "dz", -WORLD_FAR, WORLD_FAR);
-    lua_pushboolean(L, world_move(self(L)->room.world, me_id(L), dx, dz));
+    const float dx = (float)number(L, 2, "dx", -WORLD_FAR, WORLD_FAR), dz = (float)number(L, 3, in_side(L) ? "dy" : "dz", -WORLD_FAR, WORLD_FAR);
+    lua_pushboolean(L, world_move(self(L)->room.world, me_id(L), dx, in_side(L) ? -dz : dz));
     return 1;
 }
 
@@ -435,7 +441,7 @@ static int me_way_to(lua_State *L) {
     const Way way = world_way(s->room.world, s->room.work, me_id(L), thing_argument(L, 2, "other"));
     if (!way.found) return 0;
     lua_pushnumber(L, way.dx);
-    lua_pushnumber(L, way.dz);
+    lua_pushnumber(L, in_side(L) ? -way.dz : way.dz);
     lua_pushnumber(L, way.distance);
     return 3;
 }
@@ -446,6 +452,11 @@ static int me_look_at(lua_State *L) {
     away_from_me(L, &dx, &dz);
     if (dx == 0 && dz == 0) return 0;
     const Thing *t = world_thing(w, me_id(L));
+    if (in_side(L)) {                                              // a picture has two sides, a model can be turned to them
+        if (dx != 0 && t->model[0]) set_number_of(w, t->id, "turn", dx > 0 ? 90 : -90);
+        else if (dx != 0) set_number_of(w, t->id, "flip", dx < 0);
+        return 0;
+    }
     const float turn = world_turn_to(dx, dz);
     set_number_of(w, t->id, "turn", t->parent ? t->turn + (turn - body_of(L, t->id)->turn) : turn);
     return 0;
@@ -460,7 +471,7 @@ static int me_distance(lua_State *L) {
 
 static int me_sees(lua_State *L) {
     const Body *me = body_of(L, me_id(L)), *other = body_of(L, thing_argument(L, 2, "other"));
-    lua_pushboolean(L, world_sees(self(L)->room.world, me->at[0], me->at[2], other->at[0], other->at[2]));
+    lua_pushboolean(L, world_sees(self(L)->room.world, me->mid[0], me->mid[1], other->mid[0], other->mid[1]));
     return 1;
 }
 
@@ -594,6 +605,12 @@ static int me_hang_on(lua_State *L) {
     return 0;
 }
 
+static int me_drop(lua_State *L) {
+    if (!in_side(L)) return luaL_error(L, "%s: this room is seen from above. Say side = yes in its scene", running(L));
+    world_drop(self(L)->room.world, me_id(L), lua_isnoneornil(L, 2) ? 10 : (int32_t)whole(L, 2, "ticks", 0, 255));
+    return 0;
+}
+
 static const ApiFunction METHODS[] = {
     {"move", me_move, 2, 2, IN_RULES | IN_ROOM},
     {"way_to", me_way_to, 1, 1, IN_RULES | IN_ROOM},               // not in on_draw: the world remembers whom somebody walks to
@@ -608,6 +625,7 @@ static const ApiFunction METHODS[] = {
     {"aim_joint", me_aim_joint, 1, 3, IN_RULES | IN_ROOM},
     {"remove", me_remove, 0, 0, IN_RULES | IN_ROOM},
     {"hang_on", me_hang_on, 1, 2, IN_RULES | IN_ROOM},
+    {"drop", me_drop, 0, 1, IN_RULES | IN_ROOM},
 };
 static uint32_t method_count(void) { return sizeof METHODS / sizeof *METHODS; }
 const char *script_method_name(uint32_t i) { return i < method_count() ? METHODS[i].name : NULL; }
@@ -636,6 +654,19 @@ static int thing_index(lua_State *L) {
     const uint32_t prop = prop_of(m);
     switch (what_of(m)) {
     case MEANS_GONE: lua_pushboolean(L, 0); return 1;
+    case MEANS_MET: {
+        const Thing *t = world_thing(s->room.world, id);
+        const uint8_t met = t->contact;
+        switch (prop) {
+        case MET_GROUND: lua_pushboolean(L, met & CONTACT_GROUND); break;
+        case MET_WALL: lua_pushinteger(L, met & CONTACT_LEFT ? -1 : met & CONTACT_RIGHT ? 1 : 0); break;
+        case MET_CEILING: lua_pushboolean(L, met & CONTACT_ABOVE); break;
+        case MET_SLOPE: lua_pushboolean(L, met & CONTACT_SLOPE); break;
+        case MET_CRUSHED: lua_pushboolean(L, met & CONTACT_CRUSHED); break;
+        default: push_thing(L, world_index(s->room.world, t->stands_on) == NO_THING ? 0 : t->stands_on); break;
+        }
+        return 1;
+    }
     case MEANS_THREE: return three_error(L, who, &(id ? &THING_TABLE : &SCENE_TABLE)->props[prop], id == 0);
     case MEANS_METHOD:
         lua_rawgetp(L, LUA_REGISTRYINDEX, &METHODS_KEY);

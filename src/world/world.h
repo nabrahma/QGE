@@ -311,6 +311,8 @@ bool world_set_own(World *w, uint32_t id, const char *name, const char *value, c
 // A [thing] without an id gets the next free one.
 typedef struct { uint32_t line; char message[WORLD_WHY]; } SceneError;
 bool   scene_read(World *w, WorldWork *work, const char *text, size_t bytes, SceneError *error);   // a new room; false changes nothing
+// The same only to look at: what stands in it, its land, properties and own fields, without bodies, until the work is used again. NULL: error
+const World *scene_look(WorldWork *work, const char *text, size_t bytes, SceneError *error);
 size_t scene_write(const World *w, char *out, size_t cap);                                         // bytes, no zero at the end; 0 = it does not fit
 
 // The text of a scene file, usually written by hand, with the room that shall come of it: only the lines that say something else now
@@ -335,6 +337,7 @@ bool world_move(World *w, uint32_t id, float dx, float dz);      // now, sliding
 
 // In a side room. Solid things that are not fixed fall, stand on the land and on walls, walk along slopes, and stop at walls and under
 // ceilings; they do not push each other. What is `low` holds only who comes from above. Whoever stands on something that moves goes with it.
+float    world_looks(const World *w, uint32_t index);             // where somebody looks there, as a turn: 90 to the right, or -90 when it is flipped, plus its own turn
 bool     world_drop(World *w, uint32_t id, int32_t steps);       // nothing low holds it for so long: down through a platform
 uint8_t  world_land(const World *w, float x, float y);           // LAND_... of the cell at this place of the room; y is up here
 bool     world_land_frame(World *w, int32_t x, int32_t y, uint32_t wide, uint32_t high);           // which cells there are; those that stay keep what they are. False: too many

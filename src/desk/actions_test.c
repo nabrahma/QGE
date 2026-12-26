@@ -30,7 +30,7 @@ TEST(desk_actions_have_their_keys) {
     static const struct { InputFrame in; uint8_t want; } CASES[] = {
         {{.buttons = BUTTON_LEFT}, ACTION_ATTACK}, {{.buttons = BUTTON_RIGHT}, ACTION_SPECIAL}, {{.keys = KEY_ATTACK}, ACTION_ATTACK}, {{.keys = KEY_SPECIAL}, ACTION_SPECIAL},
         {{.keys = KEY_LENS}, ACTION_DASH}, {{.keys = KEY_USE}, ACTION_USE}, {{.keys = KEY_CONNECT}, ACTION_FIRST}, {{.keys = KEY_REFUSE}, ACTION_SECOND},
-        {{.keys = KEY_MENU}, ACTION_MENU}, {{.keys = KEY_PAD, .buttons = 5 << 8}, 0}, {{.keys = 0xFF00}, 0},
+        {{.keys = KEY_MENU}, ACTION_MENU}, {{.keys = KEY_PAD, .buttons = 5 << 8}, 0}, {{.keys = 0x7F00}, 0}, {{.keys = KEY_JUMP}, ACTION_JUMP},
         {{.keys = KEY_USE | KEY_MENU, .buttons = BUTTON_LEFT}, ACTION_USE | ACTION_MENU | ACTION_ATTACK},
     };
     one_hero(0);
@@ -114,7 +114,7 @@ TEST(desk_actions_aim_at_the_cursor) {
 // Frames, ticks and freezes in any order, all the way: a tap is told once to main.lua and once to every kind, never twice, never not.
 TEST(desk_actions_tell_every_press_once) {
     static const char GAME[] =
-        "local names = { 'attack', 'special', 'dash', 'use', 'first', 'second', 'menu' }\n"
+        "local names = { 'attack', 'special', 'dash', 'use', 'first', 'second', 'menu', 'jump' }\n"
         "local hero = {}\n"
         "local function count(input, into) for _, n in ipairs(names) do if input:pressed(n) then into[n] = into[n] + 1 end if input:released(n) then into[n .. '_up'] = into[n .. '_up'] + 1 end end end\n"
         "function hero.on_tick(me, state, input) count(input, state.kind) if qge.random(5) == 1 then qge.freeze(1 + qge.random(12)) end end\n"
@@ -137,10 +137,10 @@ TEST(desk_actions_tell_every_press_once) {
     int pressed[ACTION_COUNT] = {0};
     uint32_t tick = 0, held_back = 0;
     static const struct { int action; uint16_t buttons, keys; } TAPS[] = {
-        {0, BUTTON_LEFT, 0}, {0, 0, KEY_ATTACK}, {1, BUTTON_RIGHT, 0}, {1, 0, KEY_SPECIAL}, {2, 0, KEY_LENS}, {3, 0, KEY_USE}, {4, 0, KEY_CONNECT}, {5, 0, KEY_REFUSE}, {6, 0, KEY_MENU},
+        {0, BUTTON_LEFT, 0}, {0, 0, KEY_ATTACK}, {1, BUTTON_RIGHT, 0}, {1, 0, KEY_SPECIAL}, {2, 0, KEY_LENS}, {3, 0, KEY_USE}, {4, 0, KEY_CONNECT}, {5, 0, KEY_REFUSE}, {6, 0, KEY_MENU}, {7, 0, KEY_JUMP},
     };
     for (int round = 0; round < ROUNDS; round++) {
-        const uint32_t which = pcg32_below(&r, 9);
+        const uint32_t which = pcg32_below(&r, 10);
         for (int half = 0; half < 2; half++) {
             now.buttons ^= TAPS[which].buttons;
             now.keys ^= TAPS[which].keys;
@@ -180,10 +180,10 @@ TEST(desk_actions_in_a_save_are_checked) {
     const size_t bytes = rules.save(s, save, sizeof save);
     const uint64_t before = sim_hash(&rules);
     CHECK_EQ(save[12], ACTION_USE);
-    for (int i = 0; i < 4; i++) {
-        save[12 + i] ^= i == 3 ? 1 : 128;                           // bits that mean nothing
+    for (int bit = 0; bit < 8; bit++) {                             // every bit of the first three bytes is an action, and none of the fourth means something
+        save[15] ^= (uint8_t)(1 << bit);
         CHECK(!rules.load(s, save, bytes) && sim_hash(&rules) == before);
-        save[12 + i] ^= i == 3 ? 1 : 128;
+        save[15] ^= (uint8_t)(1 << bit);
     }
     save[13] ^= ACTION_DASH;                                        // and one that does
     CHECK(rules.load(s, save, bytes) && sim_hash(&rules) != before);

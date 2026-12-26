@@ -217,7 +217,7 @@ TEST(ship_gives_keys_away) {
     uint32_t shoulders = 0;
     for (int c = 0; c < CONTROL_FIRST; c++) shoulders += plat_binding((PlatControl)c).pad == PRESS_PAD + 9;
     CHECK_EQ(shoulders, 1);
-    for (int c = 0; c < CONTROL_COUNT; c++) CHECK(plat_binding((PlatControl)c).keys[0] != 0);
+    for (int c = 0; c < CONTROL_COUNT; c++) CHECK((plat_binding((PlatControl)c).keys[0] != 0) == (c != CONTROL_JUMP));      // this game never asks for a jump
     leave(&r);
     r = begin("room");
     robot_frame(&r);

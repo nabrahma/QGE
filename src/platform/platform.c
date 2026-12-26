@@ -17,7 +17,7 @@
 typedef struct { bool down, shown; uint8_t waiting; } Held;   // waiting: changes not shown yet
 
 enum { MAX_PADS = 4 };                                        // one player: whichever pad is used, more than these do nothing
-typedef struct { SDL_Gamepad *open; SDL_JoystickID id; } Pad;
+typedef struct { SDL_Gamepad *open; SDL_JoystickID id; bool pulled[2]; } Pad;            // pulled: its triggers
 
 static struct {
     bool        on, null;
@@ -145,30 +145,42 @@ static const PlatBinding USUAL[CONTROL_COUNT] = {             // SOUTH is A, or 
     [CONTROL_LEFT] = {{KEY(A), KEY(LEFT)}, 0}, [CONTROL_RIGHT] = {{KEY(D), KEY(RIGHT)}, 0}, [CONTROL_UP] = {{KEY(W), KEY(UP)}, 0}, [CONTROL_DOWN] = {{KEY(S), KEY(DOWN)}, 0},
     [CONTROL_ATTACK] = {{MOUSE(LEFT), 0}, PAD(WEST)}, [CONTROL_SPECIAL] = {{MOUSE(RIGHT), 0}, PAD(NORTH)}, [CONTROL_DASH] = {{KEY(SPACE), 0}, PAD(SOUTH)},
     [CONTROL_USE] = {{KEY(E), 0}, PAD(EAST)}, [CONTROL_FIRST] = {{KEY(1), 0}, PAD(LEFT_SHOULDER)}, [CONTROL_SECOND] = {{KEY(2), 0}, PAD(RIGHT_SHOULDER)},
-    [CONTROL_MENU] = {{KEY(ESCAPE), 0}, PAD(START)},
+    [CONTROL_MENU] = {{KEY(ESCAPE), 0}, PAD(START)},        // and jump is nothing
+}, JUMPS[CONTROL_COUNT] = {                                   // the second keys are for whoever plays with the arrows and without a mouse
+    [CONTROL_LEFT] = {{KEY(A), KEY(LEFT)}, 0}, [CONTROL_RIGHT] = {{KEY(D), KEY(RIGHT)}, 0}, [CONTROL_UP] = {{KEY(W), KEY(UP)}, 0}, [CONTROL_DOWN] = {{KEY(S), KEY(DOWN)}, 0},
+    [CONTROL_ATTACK] = {{MOUSE(LEFT), KEY(X)}, PAD(WEST)}, [CONTROL_SPECIAL] = {{MOUSE(RIGHT), KEY(V)}, PAD(NORTH)}, [CONTROL_DASH] = {{KEY(LSHIFT), KEY(C)}, PAD_RIGHT_TRIGGER},
+    [CONTROL_USE] = {{KEY(E), 0}, PAD(EAST)}, [CONTROL_FIRST] = {{KEY(TAB), KEY(1)}, PAD(LEFT_SHOULDER)}, [CONTROL_SECOND] = {{KEY(2), KEY(F)}, PAD(RIGHT_SHOULDER)},
+    [CONTROL_MENU] = {{KEY(ESCAPE), 0}, PAD(START)}, [CONTROL_JUMP] = {{KEY(SPACE), KEY(Z)}, PAD(SOUTH)},
 };
-static const uint16_t BITS[CONTROL_COUNT] = {0, 0, 0, 0, KEY_ATTACK, KEY_SPECIAL, KEY_LENS, KEY_USE, KEY_CONNECT, KEY_REFUSE, KEY_MENU};
-_Static_assert((int)SDL_SCANCODE_COUNT <= (int)PRESS_MOUSE && (int)PRESS_PAD + (int)SDL_GAMEPAD_BUTTON_COUNT <= (int)PRESS_END, "every press has a number of its own");
-_Static_assert(SDL_SCANCODE_9 - SDL_SCANCODE_3 == 6 && KEY_THIRD << 6 <= UINT16_MAX, "seven digits in a row");
+static const uint16_t BITS[CONTROL_COUNT] = {0, 0, 0, 0, KEY_ATTACK, KEY_SPECIAL, KEY_LENS, KEY_USE, KEY_CONNECT, KEY_REFUSE, KEY_MENU, KEY_JUMP};
+_Static_assert((int)SDL_SCANCODE_COUNT <= (int)PRESS_MOUSE && (int)PRESS_PAD + (int)SDL_GAMEPAD_BUTTON_COUNT <= (int)PAD_LEFT_TRIGGER && (int)PAD_RIGHT_TRIGGER < (int)PRESS_END, "every press has a number of its own");
+_Static_assert(SDL_SCANCODE_9 - SDL_SCANCODE_3 == 6 && KEY_THIRD << 6 < KEY_JUMP, "seven digits in a row");
 
+static void let_go_of_all(int first);
 static struct { bool changed; PlatBinding own[CONTROL_COUNT]; } bindings;               // of the program, not of a window
-PlatBinding plat_usual_binding(PlatControl c) { return USUAL[c]; }
-PlatBinding plat_binding(PlatControl c) { return bindings.changed ? bindings.own[c] : USUAL[c]; }
+static const PlatBinding *usual = USUAL;
+void plat_usual_jumps(bool jumps) {
+    if (usual == (jumps ? JUMPS : USUAL)) return;
+    let_go_of_all(0);
+    usual = jumps ? JUMPS : USUAL;
+}
+PlatBinding plat_usual_binding(PlatControl c) { return usual[c]; }
+PlatBinding plat_binding(PlatControl c) { return bindings.changed ? bindings.own[c] : usual[c]; }
 void plat_bind(PlatControl c, PlatBinding b) {
-    if (!bindings.changed) memcpy(bindings.own, USUAL, sizeof USUAL);
+    if (!bindings.changed) memcpy(bindings.own, usual, sizeof USUAL);
     bindings.changed = true;
     for (int i = 0; i < 3; i++) change(&plat.controls[c][i], false);                     // whoever holds the old one lets go of it now
     bindings.own[c] = b;
 }
 static uint16_t code_of(PlatControl c, int slot) {
-    const PlatBinding *b = bindings.changed ? &bindings.own[c] : &USUAL[c];
+    const PlatBinding *b = bindings.changed ? &bindings.own[c] : &usual[c];
     return slot < 2 ? b->keys[slot] : b->pad;
 }
 // The same key may do two things, when the player wants it so. True: it does something.
 static bool press(uint16_t code, bool down) {
     bool known = false;
     for (int c = 0; c < CONTROL_COUNT; c++)
-        for (int slot = 0; slot < 3; slot++)
+        for (int slot = 0; code && slot < 3; slot++)
             if (code_of((PlatControl)c, slot) == code) change(&plat.controls[c][slot], down), known = true;
     if (!known && plat_is_choice(code)) change(&plat.digits[code - SDL_SCANCODE_3], down), known = true;
     return known;
@@ -185,7 +197,8 @@ _Static_assert((int)PAD_START == (int)PRESS_PAD + (int)SDL_GAMEPAD_BUTTON_START 
                (int)PAD_RIGHT == (int)PRESS_PAD + (int)SDL_GAMEPAD_BUTTON_DPAD_RIGHT, "the names in platform.h are SDL's");
 bool plat_pad_down(uint16_t code) {
     bool down = false;
-    for (int i = 0; i < MAX_PADS && !plat.away && code >= PRESS_PAD && code < PRESS_END; i++)
+    for (int i = 0; i < MAX_PADS && !plat.away && code >= PAD_LEFT_TRIGGER && code <= PAD_RIGHT_TRIGGER; i++) down |= plat.pads[i].pulled[code - PAD_LEFT_TRIGGER];
+    for (int i = 0; i < MAX_PADS && !plat.away && code >= PRESS_PAD && code < PAD_LEFT_TRIGGER; i++)
         down |= plat.pads[i].open && SDL_GetGamepadButton(plat.pads[i].open, (SDL_GamepadButton)(code - PRESS_PAD));
     return down;
 }
@@ -196,6 +209,7 @@ const char *plat_press_name(uint16_t code) {
         [SDL_GAMEPAD_BUTTON_RIGHT_STICK] = "Right stick, pressed", [SDL_GAMEPAD_BUTTON_LEFT_SHOULDER] = "Left shoulder", [SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER] = "Right shoulder",
         [SDL_GAMEPAD_BUTTON_DPAD_UP] = "Up", [SDL_GAMEPAD_BUTTON_DPAD_DOWN] = "Down", [SDL_GAMEPAD_BUTTON_DPAD_LEFT] = "Left", [SDL_GAMEPAD_BUTTON_DPAD_RIGHT] = "Right"};
     if (code == 0 || code >= PRESS_END) return "";
+    if (code == PAD_LEFT_TRIGGER || code == PAD_RIGHT_TRIGGER) return code == PAD_LEFT_TRIGGER ? "Left trigger" : "Right trigger";
     if (code >= PRESS_PAD) {
         const int button = code - PRESS_PAD;
         if (button <= SDL_GAMEPAD_BUTTON_NORTH) {             // what is printed on them depends on who made it
@@ -321,6 +335,17 @@ static PlatInput poll_window(void) {
             went((uint16_t)(PRESS_PAD + e.gbutton.button), e.gbutton.down);
             if (press((uint16_t)(PRESS_PAD + e.gbutton.button), e.gbutton.down) && e.gbutton.down) use_pad(find_pad(e.gbutton.which));
             break;
+        case SDL_EVENT_GAMEPAD_AXIS_MOTION: {                 // a trigger is a button that is half pulled; it is let go only when it is nearly back
+            const int which = e.gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER ? 0 : e.gaxis.axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER ? 1 : -1, i = find_pad(e.gaxis.which);
+            if (which < 0 || i < 0) break;
+            const bool was = plat.pads[i].pulled[which], now = e.gaxis.value > (was ? 8000 : 14000);
+            if (now == was) break;
+            const uint16_t code = (uint16_t)(PAD_LEFT_TRIGGER + which);
+            plat.pads[i].pulled[which] = now;
+            went(code, now);
+            if (press(code, now) && now) use_pad(i);
+            break;
+        }
         case SDL_EVENT_MOUSE_MOTION:
             plat.x = e.motion.x * plat.density;
             plat.y = e.motion.y * plat.density;
