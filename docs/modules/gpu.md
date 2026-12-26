@@ -9,6 +9,7 @@
 - `gpu_resize_as` lets a texture of a pool hold BC7 instead: the cook tool packed it with all its levels, and `gpu_upload_packed` brings them. `gpu_resize_sheet` gives one several layers and no smaller levels.
 - **`gpu_await` stands before `plat_poll` in every loop with a window.** It waits until the card has room for another frame. When only `gpu_begin` waited, the mouse and the keys were read first and then grew old during the wait, by up to a frame.
 - `gpu_resize` returns false when there is no memory, and the old texture stays. `gpu_memory_limit` lets a test run into that.
+- **What each pass costs.** SDL gives no clock of the graphics card. `gpu_measure(true)` ends the work after every pass and waits for it, so a frame gets slower, but the parts can be compared. `gpu_timings` adds up passes with one name.
 - Uploads go before the first pass of a frame, or between frames. Between frames each one is submitted by itself, so that is for loading.
 - "The window" (id 0) is a texture of our own that is copied to the screen.
 

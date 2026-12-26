@@ -59,6 +59,10 @@ The output depends on the files alone. In models there are only `+ - * /` and sq
 `stb_vorbis` gets our own sine, cosine, power and pi (Windows has no `M_PI`, and it would take a shorter one), `stb_image` runs without its SSE code. `-fwrapv` makes the overflows of damaged JPEG files defined.
 Raise the number in `KINDS` in `cook.cpp` when the output of a cooker changes, and `BLOB_VERSION` when the layout of a blob does.
 
+## Several files at once
+
+`side_by_side` in `cook.cpp` starts as many threads as the computer has cores, eight at most. Each writes its own blob; what is printed comes in the order of the list, so the output is the same as with one.
+
 ## Damaged files
 
 PNG and Ogg have checksums, but stb does not look at them; we do, first. `cgltf_validate` adds up sizes that can run over, and reads sparse accessors before it

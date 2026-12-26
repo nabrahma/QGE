@@ -18,6 +18,7 @@ Several views share the textures; a small picture uses their upper left corner. 
 | `models.c`, `shapes.c` | Checking a model, the pools, the built-in shapes |
 | `pose.c` | Clips, blending, parts of the body, adding, aiming, the place of a joint. `pose3d_over` fixes the side that a joint turns to by its rest pose, `pose3d_blend` takes the shorter way |
 | `list.c` | Places, the camera, `add3d_`, what a ray hits |
+| `seen.c` | What is left out, and which lamps reach which part of the picture |
 | `draw3d.c` | The numbers of a view, the order, the passes |
 | `shaders/world.hlsli` | Light, shadow, fog. `skin.hlsli`: a corner's way into the world |
 
@@ -54,8 +55,10 @@ Sources: contact is after Jimenez and others 2016 and the visibility bitmask of 
 - **A standing sprite is drawn parallel to the screen but has the depth of something upright.** So it looks as painted from every camera, sorts with models, and does not sink into a wall. The plane that gives its depth leans back a little and more with a steeper camera. An earlier rule that switched per corner broke with steep cameras. For its shadow it is turned to the sun.
 - **Room for a whole game**: 512 models, 1,024 images, 768 MB of them on the graphics card. Large pictures come packed in a quarter of the memory (decision 15). Models whose pictures are the same share one, so a kit of a hundred walls may have one sheet.
 - **A faded model** is drawn twice, first only its depth. So one sees what is behind it and not its own inside. Below half it throws no shadow.
-- **Every pixel looks at every lamp.** With 32 lamps that is fast enough on the built-in Radeon. If a number ever asks for more: one mask of lamps per tile of the screen.
-- **Nothing is left out for being off screen.** Same reason.
+- **A pixel looks only at the lamps that reach its tile.** `lamp_tiles` in `seen.c` gives each of 32 x 18 tiles one bit for each lamp, too many rather than too few. `lamps_at` in `world.hlsli` walks along the bits.
+- **What nobody sees is left out**, `seen.c`: a box around each thing against the camera, and against the light for the shadow map, because something beside the picture may throw a shadow into it. `View3D.whole` is the slow version that draws all of it; both must make the same bytes. The boxes of figures come from all clips of the model, so a new way to move a joint has to go into `draw3d_model_reach`.
+- **Feet.** `pose3d_feet` finds legs by the names of their joints (foot, paw or hoof, and the shin above), `pose3d_step` bends a leg so that its foot stands where it should. A figure without such names glides over stairs.
+- **The mood is the last thing** in `finish.hlsl`, after the tone curve and on what the eye sees. At its defaults nothing of it runs.
 - **Pixel art is not read with a sampler for whole texels.** At 3.4 pixels per texel some would be 3 wide and some 4, and they would crawl under a moving camera; from afar they would flicker. The shader mixes only the last pixel between two texels and takes the smaller levels as always. Shadows of sprites do take whole texels.
 - `MARK_SPOT` and the smoothing of edges were not in the order. They came from looking at the pictures: figures floated at night, and edges were stairs. `View3D.stairs` switches the smoothing off for pixel art.
 

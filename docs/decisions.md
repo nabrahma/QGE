@@ -38,3 +38,13 @@ Decisions of v0.1: PRD section 2 and `modules/v0.1-notes.md`.
 **17. Everything is loaded at the start, nothing is streamed** (2026-12-26). A test project with 700 textures and 59 portraits loads in seconds, and no door has to wait. Change our mind: when a game has more art than 1,024 images or 768 MB.
 
 **18. Clips are mixed from what the world remembers, not from what was drawn** (2026-12-26). Every clip that was left stays in the mix until nobody sees it, up to three of them. Inertial blending is known as the better way; on our short changes it was the worse one, and it needs the last pictures, so a replay, a save or `qge shot` would show something else. Numbers: [v0.4-animation.md](research/v0.4-animation.md). Layers, mixes and aims are no properties of a thing, because they last for a moment and no scene file needs them. They stand in 256 `Figure`s of the world and are in every save. Change our mind: if a game needs more than three layers, or feet on stairs.
+
+**19. What nobody sees is left out, and a lamp is asked only where it shines** (2026-12-26, PRD M13, said to wait for a profile). The profile came: the shader asked 32 lamps for every pixel. `View3D.whole` draws everything as before, and a test compares the two byte for byte. Change our mind: if a picture ever differs.
+
+**20. More cores for making art ready, not for a frame** (2026-12-26, PRD M12). A frame needs 1 to 2 ms of one core; waking a second one costs about 0.1 ms, and every shared list would be a danger for replays. `cook` runs up to eight files side by side, and its output is the same as with one. Change our mind: when a game of ours needs more than 6 ms for a frame.
+
+**21. The rules stay flat, the picture climbs** (2026-12-26, PRD "Not in v0.2" said no slopes). A box with `ground = flat`, `ramp` or `stairs` lifts whoever stands over it, in the picture, with their marks and their feet. Fights, ways and saves know nothing of it. Change our mind: if a game needs a bridge that one can also walk under, or a jump.
+
+**22. A translation is put in where letters are drawn** (2026-12-26, PRD "Not in v0.2" said no translations). No keys in the scripts, nothing in the state, and one recording for all languages. Price: a text that is put together from pieces is found by its shape (`Day {}`), so two texts with one shape share a translation. Change our mind: if a game needs the same English word with two meanings.
+
+**23. The picture gets coarser by itself, never the game slower** (2026-12-26). Only the room, only when the card is late and the processor is not, in five steps, and it asks for more again after ten seconds, then less and less often. Players have no switch for it. Change our mind: if somebody sees the steps.

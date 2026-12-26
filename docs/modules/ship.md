@@ -125,3 +125,7 @@ Nothing else in it is of one system: pack and resources are written byte by byte
 Exports the templates, `game/` and `tests/room`, copies each alone into a folder with a space and an umlaut, and compares state and picture after 600 ticks with the project. A finished game knows one hidden word for that: `--try play|state|run`, with the options of `qge play` and the rest.
 On Linux each also opens its window (nobody sees it), is started twice, is told to end, and comes back. Then: twice the same bytes, no path of this computer and no user in the file, seven kinds of damage, resources read back (on Windows with Windows' own functions).
 Pictures for people: `build/ship_shots <game> <folder>`.
+
+## Languages
+
+`languages/*.txt` goes into the game. The first start takes the language of the computer if there is a file for it, `pt-BR` before `pt`; after that `settings.txt` says it (`language = de`, or `-` for how the game was written). The pause screen has the line **Language** only when there are files, and its own words come from the same file.

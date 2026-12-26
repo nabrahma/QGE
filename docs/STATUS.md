@@ -18,6 +18,7 @@ Work done in the cloud while the director's PC rests, from 2f8a333 on. The direc
 | [017 a stranger makes a game](work/017-stranger-test.md) | done 2026-12-26: rounds 2 to 4, six games. What they went round is there now: `state --changes`, `play --seeds --show`, `qge.text_size`, a width for `qge.draw_text` |
 | [A second look at every choice](research/v0.3-second-look.md) | done 2026-12-26, asked for by the director: every choice held against how Hades and Papers, Please were made. New: pen lines, dark corners and painted effects; music in stereo; pictures packed to a quarter, room for 1,024 images, 512 models and 512 rooms; the input is read after the wait for the screen; `qge run` makes the assets ready; `samples/night-ferry`, a desk game in pixel art |
 | [Animation](research/v0.4-animation.md) | done 2026-12-26, asked for by the director: a change of clip in the middle of another one no longer snaps; clips on a part of the body or on top of the others, two clips in step, a head that looks at somebody, moments that the rules hear. Ember Hall uses it. Files: `src/world/figure.c`, `pose.c`, `room.c`, `script_things.c`, `save.c` (older saves with a room are refused) |
+| [Large engines and Godot](research/v0.5-large-engines-and-godot.md) | done 2026-12-26, asked for by the director: what nobody sees is left out, lamps by tiles, times of each drawing step, art made ready on all cores, stairs and ramps with feet that stand on them, several languages, rumble, a mood for each room, fewer pixels on a slow card, even time. Decisions 19 to 23. Files: `src/draw3d/seen.c`, `src/desk/words.c`, `src/desk/pace.c`, `src/world`, `shaders/finish.hlsl` and `world.hlsli`, `tools/cook/cook.cpp`. Saves with a room from before are refused |
 | The four features that were open | done 2026-12-26: a figure exported by Blender itself (I01), assets that import themselves (I02), the stranger (A02), the program alone (X01). All of `features.json` is true |
 | The real window | tried 2026-12-26 on Linux with a real X server and a real mouse moved by a program: Document screen, Scene screen, Play, Export, the finished game with its pause screen. On Windows and by a person's hand: nobody yet |
 
@@ -38,7 +39,7 @@ The PRD and every order were read against the code, and a script looked for ever
 | G4 text is sharp at five sizes | the image tests pass. The golden pictures do not exist, because a person has to look first and then run `./check bless` |
 | **G3 and G15 on a Steam Deck** | **never measured.** 100 figures, 32 lamps and 4,096 sparks take 4.1 ms (p99) on the RTX 3060 and 9.3 ms on the built-in Radeon |
 
-Parked on purpose, as the PRD says: `jobs` (M12), `cull` (M13), live reload of C code. Left out on purpose: the list "Not in v0.2".
+Parked on purpose, as the PRD says: `jobs` (M12), live reload of C code. Left out on purpose: the list "Not in v0.2".
 
 **Found missing in this round, and built:** the notices of licences in every program and game; `window = 1280 720` in `project.qge`; hints that follow changed keys (`qge.key`); the real edges of a picture on wide screens (`qge.view`);
 the room template begins in the room that is open. `qge api` says in one line what each drawing function does.
@@ -49,7 +50,7 @@ the room template begins in the room that is open. `qge api` says in one line wh
 2. GitHub was green for each push to `duet`. If the rare crash of the picture tests ever comes back (decision 13), its lines in `build/ready/*.log` name the function.
 3. `fast` measured 7.6 to 8.2 s on the PC on 2026-12-24, before many tests came: measure it again there. It takes 28 s on the small machine in the cloud, and its limit is 10 s.
 4. The desk game with more in it than one shift: the director says which.
-5. The next thing for speed is `cull` (M13): what the camera does not see is still drawn. After that the times of the graphics card for each step, which SDL does not give yet.
+5. Measure on the RTX 3060 and on the Radeon what the picture costs now: `qge shot samples/ember-hall --size 1920x1080 --times`. All numbers of speed on this page are older than `duet`.
 6. The copy in `D:\For coding\QGE\play` is still the first room of Ember Hall: replace it after the merge.
 
 ## Done in v0.2

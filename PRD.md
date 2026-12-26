@@ -328,7 +328,7 @@ These limits protect the player's save from the author's mistakes. They are not 
 
 ### After v0.1
 
-See section 11. Still waiting for a profile that asks for them: M12 `jobs`, M13 `cull`, and live reload of C code from the blueprint.
+See section 11. M13 `cull` came on 2026-12-26 as `src/draw3d/seen.c` (decision 19). Still waiting for a profile that asks for them: M12 `jobs` (decision 20) and live reload of C code from the blueprint.
 
 ## 9. Where a person must decide
 
@@ -377,6 +377,8 @@ One game may use both, for example a desk with a room behind it.
 ### Not in v0.2
 
 Visual scripting, plugins, an asset store, rigid-body physics, slopes and jumping, navigation meshes, terrain, a shader editor, an animation editor (use Blender), global illumination, networking, translations, consoles, mobile and macOS. If a game of ours needs one of these, it gets a line here first.
+
+Added since, because the director asked for an engine that can stand beside the others (2026-12-26): **slopes** as a matter of the picture alone, without jumping (decision 21), and **translations** (decision 22).
 
 ## 12. Decisions for v0.2
 
@@ -500,7 +502,7 @@ Keys: Ctrl+S saves, Ctrl+Z and Ctrl+Y undo and redo, F5 plays, F6 pauses, F8 sto
 
 | M23 `agent` | all | `qge new`, `check`, `play`, `shot`, `state`, `api`, `export`, and the guide in every project | G17 |
 
-Each step ends with something a person can open and use. M12 `jobs` and M13 `cull` keep their numbers and stay parked.
+Each step ends with something a person can open and use. M12 `jobs` keeps its number and stays parked; M13 `cull` is built (decision 19).
 
 ## 17. Where a person must decide in v0.2
 
