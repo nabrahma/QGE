@@ -125,7 +125,7 @@ uint32_t ed_scripts(Editor *e, ScriptFile out[SCRIPT_MAX_FILES], uint64_t *hash,
         *end = 0;
         char full[ED_PATH];
         if (count == SCRIPT_MAX_FILES || used + SCRIPT_BYTES_MAX > FILE_BUFFER - LISTING) {               // the names have to fit, too: see cut_future
-            *why = count == SCRIPT_MAX_FILES ? "too many files in the project's folder: 32 .lua files and 128 documents are the limit" : "the scripts and documents of this project are too large together";
+            *why = count == SCRIPT_MAX_FILES ? "too many files in the project's folder: 128 .lua files and 128 documents are the limit" : "the scripts and documents of this project are too large together";
             return 0;
         }
         ed_full_path(e, at, full);

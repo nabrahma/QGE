@@ -19,8 +19,28 @@ void   settings_read(Settings *s, const char *text, size_t bytes);         // ov
 size_t settings_write(const Settings *s, char *out, size_t cap);           // 0 = it does not fit; SETTINGS_BYTES always do
 void   settings_apply(const Settings *s, Session *session);                // the volumes, the shake and the keys. The window is for whoever has one
 
+// ---- awards.c: which of game.achievements the player has ----
+enum { AWARDS_BYTES = 16 * 1024, AWARDS_WAIT = 16 };
+typedef struct {
+    const Achievement *list;
+    uint32_t count;
+    bool     done[ACHIEVEMENTS], changed;
+    char     path[1024], text[AWARDS_BYTES], going[AWARDS_BYTES];
+    size_t   bytes;
+    int32_t  request;                                      // -1 = none
+} Awards;
+void     awards_open(Awards *a, const char *path, const Achievement *list, uint32_t count);        // any bytes are safe input
+bool     awards_add(Awards *a, uint32_t i);                // true: it is new
+uint32_t awards_count(const Awards *a);
+void     awards_keep(Awards *a);                           // once in a frame: what is new goes to the disk
+void     awards_close(Awards *a);
+// ---- steam.c: the same for Steam, if its library lies in `folder`. Without it these do nothing ----
+void steam_open(const char *folder);
+void steam_frame(Awards *a, uint64_t now_ns);
+void steam_close(void);
+
 // ---- pause.c: the pages that lie over the game ----
-typedef enum { PAGE_PAUSE, PAGE_KEYS, PAGE_BOTH, PAGE_AGAIN, PAGE_BROKEN, PAGE_LICENCES } Page;     // both: one key for two things? again: a new game?
+typedef enum { PAGE_PAUSE, PAGE_KEYS, PAGE_BOTH, PAGE_AGAIN, PAGE_BROKEN, PAGE_LICENCES, PAGE_AWARDS } Page;     // both: one key for two things? again: a new game?
 typedef enum { WISH_NOTHING, WISH_GO_ON, WISH_LAST_SAVE, WISH_NEW_GAME, WISH_FULL, WISH_SHOW_FOLDER, WISH_QUIT } Wish;
 typedef struct {
     const PlatEvent *events;
@@ -38,6 +58,7 @@ typedef struct {
     bool        room, has_save;
     const char *trouble;                                   // stands at the bottom of the first page until it is over, NULL = none
     bool        used[CONTROL_COUNT];                       // the game asks for this action
+    const Awards *awards;                                  // NULL = the game has none, and no such page
     const char *licences;                                  // the text of that page, NULL = there is no such page
     App        *app;                                       // for its languages, and for what the lines are called in them. NULL = it has none
     Settings   *settings;
@@ -63,5 +84,6 @@ const Pause *ship_pause(const Ship *s);
 bool      ship_writes(const Ship *s);                                         // the game, the settings or the log is on its way to the disk
 
 void pause_open(Pause *p, Page page);
+void award_frame(Pause *p, const Achievement *a, float seconds, const PauseInput *in, DrawList *list);          // one that was just earned, over the game: so long it is there already
 Wish pause_frame(Pause *p, const PauseInput *in, DrawList *list);          // one frame of it, drawn into the list. After ui_start
 #endif

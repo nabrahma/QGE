@@ -35,6 +35,13 @@ function examples.StampKind()
   }
 end
 
+function examples.Achievement()
+  return {                                                -- game.achievements
+    { id = "FIRST_FIRE", name = "First fire", says = "Light the great lamp" },
+    { id = "WAY_DOWN", name = "The way down", says = "Find the stairs behind the altar", hidden = true },
+  }
+end
+
 function examples.Desk()
   return {                                                -- game.desk
     color = 0x3A2A1EFF, mat = 0x4A3524FF,
@@ -112,6 +119,10 @@ end
 function examples.music(state)
   if state.wait == 5 then qge.music("ring", { fade = 60, volume = 0.4 }) end   -- over and over, until the next qge.music
   if state.wait == 60 then qge.music(nil, { fade = 90 }) end
+end
+
+function examples.achieve(state)
+  if state.score >= 1 then qge.achieve("FIRST_FIRE") end      -- every time that it is true: it counts once
 end
 
 function examples.log(state)

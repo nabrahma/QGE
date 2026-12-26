@@ -429,12 +429,62 @@ void desk_read(lua_State *L, int index, const char *file, DocSet *docs) {
     lua_pop(L, 1);
 }
 
+// ---- game.achievements ----
+static bool id_ok(const char *id) {
+    size_t n = 0;
+    for (; id[n]; n++) if (!((id[n] >= 'a' && id[n] <= 'z') || (id[n] >= 'A' && id[n] <= 'Z') || (id[n] >= '0' && id[n] <= '9') || id[n] == '_')) return false;
+    return n > 0 && n <= ACHIEVEMENT_ID;
+}
+
+void achievements_read(lua_State *L, int index, const char *file, DocSet *docs) {
+    static const char *const allowed[] = {"id", "name", "says", "hidden", NULL};
+    Reader r = {.L = L, .file = file, .docs = docs, .at = "game"};
+    index = lua_absindex(L, index);
+    docs->achievement_count = 0;
+    if (lua_isnil(L, index)) return;
+    luaL_checkstack(L, 16, "game.achievements");
+    if (!lua_istable(L, index)) fail(&r, "achievements", "must be a list, such as { { id = \"FIRST_FIRE\", name = \"First fire\", says = \"Light the great lamp\" } }");
+    lua_pushvalue(L, index);
+    const uint32_t count = list_length(&r, "achievements");
+    lua_pop(L, 1);
+    if (count > ACHIEVEMENTS) fail(&r, "achievements", "can be 100 at most");
+    for (uint32_t i = 0; i < count; i++) {
+        lua_rawgeti(L, index, (lua_Integer)i + 1);
+        const int one = lua_absindex(L, -1);
+        snprintf(r.at, sizeof r.at, "game.achievements, number %u", (unsigned)i + 1);
+        if (!lua_istable(L, one)) fail(&r, "", "must be a table, such as { id = \"FIRST_FIRE\", name = \"First fire\", says = \"Light the great lamp\" }");
+        only_these_keys(&r, one, allowed);
+        Achievement *a = &docs->achievements[i];
+        *a = (Achievement){.says = ""};
+        const char **const texts[] = {&a->id, &a->name, &a->says};
+        for (int k = 0; k < 3; k++) {
+            if (!has(L, one, allowed[k])) {
+                if (k == 2) continue;
+                fail(&r, allowed[k], "is missing");
+            }
+            size_t bytes;
+            lua_getfield(L, one, allowed[k]);
+            const char *text = checked_text(&r, allowed[k], -1, k == 0, &bytes);
+            *texts[k] = keep_text(&r, text, bytes);
+            lua_pop(L, 1);
+        }
+        if (!id_ok(a->id)) fail(&r, "id", "has letters from a to z, digits and _ only, 47 at most: Steam knows it by this name");
+        for (uint32_t k = 0; k < i; k++) if (strcmp(docs->achievements[k].id, a->id) == 0) fail(&r, "id", "is there twice");
+        const int type = lua_getfield(L, one, "hidden");
+        if (type != LUA_TNIL && type != LUA_TBOOLEAN) fail(&r, "hidden", "must be true or false");
+        a->hidden = lua_toboolean(L, -1);
+        lua_pop(L, 2);
+        docs->achievement_count = i + 1;
+    }
+}
+
 static void moved(const char **at, DocSet *to, const DocSet *from) {
     if (*at >= from->strings && *at < from->strings + DOC_STRINGS) *at = to->strings + (*at - from->strings);        // else NULL, or a text of the program itself
 }
 void docs_copy(DocSet *to, const DocSet *from) {
     memcpy(to, from, sizeof *to);
     moved(&to->desk.picture, to, from);
+    for (uint32_t i = 0; i < to->achievement_count; i++) moved(&to->achievements[i].id, to, from), moved(&to->achievements[i].name, to, from), moved(&to->achievements[i].says, to, from);
     for (uint32_t i = 0; i < to->desk.area_count; i++) moved(&to->desk.areas[i].name, to, from);
     for (uint32_t i = 0; i < to->stamp_count; i++) moved(&to->stamps[i].name, to, from), moved(&to->stamps[i].text, to, from), moved(&to->stamps[i].picture, to, from);
     for (uint32_t i = 0; i < to->doc_count; i++) {

@@ -10,7 +10,7 @@ enum {
     SCRIPT_FIELDS_CAP = 512 * 1024,                               // the own fields of all things together
     SCRIPT_SAVE_CAP = SCRIPT_STATE_CAP + SCRIPT_FIELDS_CAP,       // the most that script_save writes
     SCRIPT_MEMORY = 16 * 1024 * 1024 + 2 * SCRIPT_FIELDS_CAP,     // so Lua itself has as much as in v0.1
-    SCRIPT_MAX_LUA = 32, DOC_MAX = 128,                           // files with rules, and kinds of paper
+    SCRIPT_MAX_LUA = 128, DOC_MAX = 128,                           // files with rules, and kinds of paper
     SCRIPT_MAX_FILES = SCRIPT_MAX_LUA + DOC_MAX, SCRIPT_MAX_KINDS = 256,
 };
 enum {                                                            // what the host functions below can rely on
@@ -113,6 +113,7 @@ typedef struct {
     bool        (*set_picture)(void *ctx, int32_t id, const char *name, const char *picture);             // picture NULL = the one in the document again
     bool        (*set_page)(void *ctx, int32_t id, int32_t page); // from 1
     void        (*draw_image)(void *ctx, const ScriptImage *image);
+    bool        (*achieve)(void *ctx, const char *id);            // false: the game has no such achievement
     void        (*over_papers)(void *ctx);                        // during script_draw: what was drawn so far lies under the papers, what comes now over them
 } ScriptHost;
 
@@ -128,6 +129,9 @@ typedef struct {
     float    aim_x, aim_z;
     float    steer_x, steer_y;                                    // the stick or the keys as they are, right and down: for menus. Also on a desk
 } ScriptInput;
+// One of game.achievements, for the achievements of Steam and the list in the pause screen.
+enum { ACHIEVEMENTS = 100, ACHIEVEMENT_ID = 47 };                  // Steam takes no more of either from a new game
+typedef struct { const char *id, *name, *says; bool hidden; } Achievement;       // hidden: until it is done nobody is told what it is
 typedef struct {                                                  // for on_stamp and on_click
     const char *art, *doc, *region;                               // art NULL = a click; doc NULL = on the empty desk, only for a click; region NULL = none
     int32_t     paper, value, x, y;                               // value counts only with a region. x, y: on the document, or on the empty desk
@@ -208,6 +212,8 @@ typedef struct {
     DocItem  items[DOC_ITEM_MAX];
     StampDef stamps[STAMP_KINDS];        // sorted by name
     DeskDef  desk;
+    Achievement achievements[ACHIEVEMENTS];                       // in the order of the game
+    uint32_t achievement_count;
     char     strings[DOC_STRINGS];
     uint32_t doc_count, item_count, stamp_count, string_bytes;
     bool     hears_hand;                 // the game has on_click or on_drop

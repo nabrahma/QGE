@@ -558,20 +558,20 @@ TEST(agent_bot_requires_others) {
     CHECK(says("OK @/tests/bot.lua: 3 ticks"));
     write_file("tests/bot.lua", "return function() return \"end\" end\n");
     char name[32];
-    for (int i = 0; i < 30; i++) {                         // as many files as a game may have. The bot takes those that it needs
+    for (int i = 0; i < SCRIPT_MAX_LUA - 2; i++) {                         // as many files as a game may have. The bot takes those that it needs
         snprintf(name, sizeof name, "f%d.lua", i);
         write_file(name, "return 1\n");
     }
     CHECK_EQ(qge("play @"), 0);
-    char all[2048] = "return function() return \"end\" end, 0";
-    for (int i = 0; i < 30; i++) snprintf(all + strlen(all), sizeof all - strlen(all), ", require \"f%d\"", i);
+    char all[8192] = "return function() return \"end\" end, 0";
+    for (int i = 0; i < SCRIPT_MAX_LUA - 2; i++) snprintf(all + strlen(all), sizeof all - strlen(all), ", require \"f%d\"", i);
     write_file("tests/bot.lua", all);
     CHECK_EQ(qge("play @ --bot bot.lua"), 0);
     snprintf(all + strlen(all), sizeof all - strlen(all), ", require \"numbers\"");
     write_file("tests/bot.lua", all);
     CHECK_EQ(qge("play @ --bot bot.lua"), 1);
-    CHECK(says("ERROR @/tests/bot.lua: the bot, what it requires and the game have more than 31 .lua files\n"));
-    for (int i = 0; i < 30; i++) {
+    CHECK(says("ERROR @/tests/bot.lua: the bot, what it requires and the game have more than 127 .lua files\n"));
+    for (int i = 0; i < SCRIPT_MAX_LUA - 2; i++) {
         snprintf(name, sizeof name, "/f%d.lua", i);
         plat_delete(path_join(home, name, "").text);
     }
@@ -1076,7 +1076,7 @@ TEST(agent_api_examples_are_true) {
     CHECK(n > 0);
     examples[n > 0 ? n : 0] = 0;
     static const char MAIN[] =
-        "local examples = require \"examples\"\nlocal game = { docs = examples.Doc(), stamps = examples.StampKind(), desk = examples.Desk() }\ntable.insert(game.desk.areas, examples.DeskArea())\n"
+        "local examples = require \"examples\"\nlocal game = { docs = examples.Doc(), stamps = examples.StampKind(), achievements = examples.Achievement(), desk = examples.Desk() }\ntable.insert(game.desk.areas, examples.DeskArea())\n"
         "game.docs.passport = { w = 300, h = 400, pages = { examples.DocPage(), { items = { examples.DocPicture() } } } }\n"
         "function game.on_click(state, click) examples.Click(state, click) end\nfunction game.on_drop(state, drop) examples.Drop(state, drop) end\n"
         "function game.new_state() return { score = 0, wait = 0 } end\nfunction game.on_start(state) examples.add_paper(state) state.passport = qge.add_paper(\"passport\", 1400, 800) end\n"
@@ -1084,7 +1084,7 @@ TEST(agent_api_examples_are_true) {
         "function game.on_tick(state, input)\n  examples.Input(state, input)\n  examples.play(state)\n  examples.music(state)\n  state.wait = state.wait + 1\n"
         "  examples.hold(state)\n  examples.clear_stamps(state)\n  examples.set_page(state)\n  examples.set_picture(state)\n  if state.wait == 1 then examples.paper(state) examples.papers() end\n"
         "  if state.wait < 90 then examples.raise(state) end\n  if state.wait == 31 or state.wait == 32 then examples.lock(state) end\n  if state.wait == 2 then examples.slide_paper(state) examples.set_text(state) end\n"
-        "  if state.wait == 3 then examples.random(state) examples.log(state) end\n"
+        "  if state.wait == 3 then examples.random(state) examples.log(state) end examples.achieve(state)\n"
         "  if state.wait == 90 then examples.remove_paper(state) end\nend\nreturn game\n";
     static const char ROOM[] =                             // one example in each tick, then the hero goes, and with 10 points the next room comes
         "local examples = require \"examples\"\n"
@@ -1112,7 +1112,7 @@ TEST(agent_api_examples_are_true) {
         CHECK_EQ(qge(words), 0);                           // and all are about something that exists, and are shown
         CHECK(says("Example:\n"));
     }
-    CHECK_EQ(count, 73);
+    CHECK_EQ(count, 75);
     write_image("window", 1), write_image("face", 2), write_image("zoe", 1);                // what they show
     write_file("examples.lua", examples);
     write_file("main.lua", MAIN);

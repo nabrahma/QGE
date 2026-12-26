@@ -73,6 +73,10 @@ int main(int argc, char **argv) {
         click(&r, "Leave it as it was", 0.2f);
         click(&r, "Back", 0.2f);
     }
+    if (robot_click(&r, "Achievements", 0.2f)) {
+        shot(&r, "8-achievements");
+        click(&r, "Back", 0.2f);
+    }
     click(&r, "Licences", 0.2f);
     shot(&r, "7-licences");
     click(&r, "Back", 0.2f);

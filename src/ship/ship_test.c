@@ -29,7 +29,7 @@ static bool take_away(const char *path) {                  // on Windows somebod
     return plat_file_size(path) < 0;
 }
 static void forget(void) {                                 // nobody played before
-    static const char *const FILES[] = {"save.qgs", "save.qgs.damaged", "settings.txt", "log.txt", "front", "save.qgs.damaged2"};
+    static const char *const FILES[] = {"save.qgs", "save.qgs.damaged", "settings.txt", "log.txt", "front", "save.qgs.damaged2", "achievements.txt"};
     for (size_t i = 0; i < sizeof FILES / sizeof *FILES; i++) {
         char path[300];
         snprintf(path, sizeof path, "%ssaves/%s", home, FILES[i]);
@@ -573,6 +573,108 @@ TEST(ship_lives_through_mistakes) {
     CHECK(plat_init(PLAT_NULL, "test", 1280, 720, true));
     CHECK(ship_open(in_home("wrong"), in_home("saves/"), GPU_NULL, NULL) == NULL && strstr(ship_error(), "main.lua:1"));
     plat_log_into(NULL);
+    plat_shutdown();
+}
+
+// Earned once and for ever: shown one after the other, listed in the pause screen, kept beside the save, and there in a new game.
+TEST(ship_keeps_achievements) {
+    make_games("achievements");
+    put("desk/main.lua", "local g = { docs = {}, achievements = { { id = \"FIRST_FIRE\", name = \"First fire\", says = \"Light the great lamp\" }, { id = \"SECRET\", name = \"The way down\", hidden = true },"
+        " { id = \"LATE\", name = \"Late\", says = \"Stay\" } } } function g.new_state() return { n = 0 } end function g.on_start(state) end "
+        "function g.on_tick(state) state.n = state.n + 1 if state.n >= 10 then qge.achieve(\"FIRST_FIRE\") end if state.n == 12 then qge.achieve(\"SECRET\") end "
+        "if state.n == 20 then qge.achieve(\"LATE\") error(\"a mistake\") end end function g.on_draw(state) end return g");
+    put("saves/achievements.txt", "FROM_ANOTHER_VERSION\r\n");
+    ShipRobot r = begin("desk");
+    robot_frames(&r, 5);
+    robot_key(&r, PKEY_ESCAPE, K_ESCAPE);
+    CHECK(robot_click(&r, "Achievements", 0.1f) && there("Back") && awards_count(ship_pause(r.s)->awards) == 0);
+    robot_key(&r, PKEY_ESCAPE, K_ESCAPE);
+    CHECK(there("Continue"));
+    robot_key(&r, PKEY_ESCAPE, K_ESCAPE);
+    CHECK(!ship_paused(r.s));
+    robot_frames(&r, 30);
+    settle_down(&r);
+    CHECK(file("achievements.txt") && strcmp(file("achievements.txt"), "FROM_ANOTHER_VERSION\r\nFIRST_FIRE\nSECRET\n") == 0);              // the tick with the mistake never was
+    CHECK(strstr(file("log.txt"), "earned FIRST_FIRE: First fire") && !strstr(file("log.txt"), "earned LATE"));
+    CHECK(awards_count(ship_pause(r.s)->awards) == 2);
+    leave(&r);
+    char path[300];
+    snprintf(path, sizeof path, "%ssaves/save.qgs", home);
+    CHECK(take_away(path));                                // a new game
+    r = begin("desk");
+    CHECK(awards_count(ship_pause(r.s)->awards) == 2 && ship_pause(r.s)->awards->done[1]);
+    leave(&r);
+    r = begin("room");                                     // and a game without any has no page for them
+    robot_frames(&r, 5);
+    robot_key(&r, PKEY_ESCAPE, K_ESCAPE);
+    CHECK(there("Continue") && !there("Achievements"));
+    leave(&r);
+}
+
+TEST(ship_reads_any_achievements) {
+    make_games("any achievements");
+    static const Achievement LIST[] = {{"ONE", "One", "", false}, {"TWO", "Two", "", false}};
+    static char junk[20000];
+    memset(junk, 'x', sizeof junk - 1);
+    const char *const FILES[] = {"", "\n\n", "TWO", "TWO\nTWO\n", "ONEE\nTW\n", "\r\nONE\r\n", junk};
+    const uint32_t WANTED[] = {0, 0, 1, 1, 0, 1, 0};
+    for (int i = 0; i < 7; i++) {
+        static Awards a;
+        put("saves/achievements.txt", FILES[i]);
+        awards_open(&a, in_home("saves/achievements.txt"), LIST, 2);
+        CHECK_EQ(awards_count(&a), WANTED[i]);
+        const bool had = a.done[1];
+        CHECK(awards_add(&a, 1) == !had && !awards_add(&a, 1) && !awards_add(&a, 7));
+        awards_close(&a);
+        awards_open(&a, in_home("saves/achievements.txt"), LIST, 2);
+        CHECK(a.done[1] || i == 6);
+    }
+}
+
+// With a stand-in for the library of Valve: it needs a while before it knows its own list, and it knows of one from another computer.
+TEST(ship_tells_steam) {
+    make_games("steam");
+    CHECK(plat_init(PLAT_NULL, "test", 1280, 720, true));
+    static const Achievement LIST[] = {{"FIRST_FIRE", "First fire", "", false}, {"OLD_FRIEND", "Old friend", "", false}, {"UNKNOWN", "Not in Steam", "", false}};
+#ifdef _WIN32
+    const char *name = "steam/steam_api64.dll";
+#else
+    const char *name = "steam/libsteam_api.so";
+#endif
+    static Awards a;
+    awards_open(&a, in_home("saves/achievements.txt"), LIST, 3);
+    awards_add(&a, 0);
+    awards_add(&a, 2);
+    steam_open(in_home("saves/"));                         // no library: the usual case
+    steam_frame(&a, 1);
+    steam_close();
+    CHECK(plat_make_folder(in_home("steam")));
+    put(name, "this is no library");
+    steam_open(in_home("steam/"));
+    steam_frame(&a, 1);
+    CHECK(awards_count(&a) == 2);
+    CHECK(plat_copy_file(QGE_FAKE_STEAM, in_home(name)));
+    steam_open(in_home("steam/"));
+    void *library = plat_library_open(in_home(name));      // the same one, to ask it
+    void (*told)(int out[4]);
+    void *at = library ? plat_library_function(library, "fake_steam_told") : NULL;
+    memcpy(&told, &at, sizeof at);
+    CHECK(at != NULL);
+    int out[4] = {0};
+    if (at) {
+        for (int frame = 0; frame < 60 * 8; frame++) {
+            steam_frame(&a, 1000000000 + (uint64_t)frame * 16666667);
+            told(out);
+            CHECK(out[0] == 0 || frame > 60 * 3 - 10);     // not before it knows its list
+        }
+        CHECK(out[0] == 1 && out[1] == 480 && out[2] == 1 && out[3] == 0 && a.done[1] && awards_count(&a) == 3);
+        steam_close();
+        told(out);
+        CHECK(out[3] == 1);
+    }
+    if (library) plat_library_close(library);
+    awards_close(&a);
+    CHECK(strstr(file("achievements.txt"), "OLD_FRIEND\n"));
     plat_shutdown();
 }
 

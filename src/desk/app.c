@@ -64,7 +64,7 @@ static bool take_names(App *a) {
         *end = 0;
         const bool document = strncmp(at, DOCUMENTS, sizeof DOCUMENTS - 1) == 0;
         if (document && ++documents > DOC_MAX) return fail("too many documents in the game folder: 128");
-        if (!document && a->script_count == SCRIPT_MAX_LUA) return fail("too many .lua files in the game folder: 32");
+        if (!document && a->script_count == SCRIPT_MAX_LUA) return fail("too many .lua files in the game folder: 128 is the most");
         uint32_t i = a->script_count++;
         a->scripts[i] = (ScriptFile){.name = at, .text = a->text[i]};
         at = end + 1;
@@ -459,7 +459,7 @@ bool app_open(App *a, const char *folder) {
     a->block = plat_allocate(bytes);
     if (!memory_init(&a->memory, a->block, bytes, &sizes)) return fail("not enough memory");
     Arena *p = &a->memory.permanent;
-    a->text = arena_push(p, SCRIPT_MAX_FILES * sizeof *a->text, 16);              // 10 MB, of which a game touches what its files need
+    a->text = arena_push(p, SCRIPT_MAX_FILES * sizeof *a->text, 16);              // 16 MB, of which a game touches what its files need
     a->save_buffer = arena_push(p, SESSION_SAVE_BYTES, 16);
     a->watcher = watcher_create(p, SCRIPT_MAX_FILES);
     a->scene_watcher = watcher_create(p, SESSION_SCENES);

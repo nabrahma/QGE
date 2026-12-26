@@ -286,6 +286,20 @@ const char *plat_documents_folder(void) {
     return folder;
 }
 
+void *plat_library_open(const char *path) {
+    void *library = SDL_LoadObject(path);
+    if (!library) plat_fail(path, SDL_GetError());
+    return library;
+}
+void *plat_library_function(void *library, const char *name) {
+    const SDL_FunctionPointer function = SDL_LoadFunction(library, name);
+    void *out;
+    _Static_assert(sizeof out == sizeof function, "as on every system QGE runs on");
+    memcpy(&out, &function, sizeof out);
+    return out;
+}
+void plat_library_close(void *library) { SDL_UnloadObject(library); }
+
 void plat_show_in_folder(const char *path) {
     if (plat_is_null()) return;
     char url[PATH_BYTES + 16], folder[PATH_BYTES];

@@ -133,6 +133,10 @@ bool         session_paused(const Session *s);                              // a
 const DeskState *session_desk(const Session *s);
 uint32_t     session_take_sounds(Session *s, uint32_t *names, uint32_t cap);   // since the last call
 uint32_t     session_take_plays(Session *s, AudioPlay *plays, uint32_t cap);   // the same with everything that was said about them, as it was heard when it was played, ready for audio_play_with
+// game.achievements, in their order. session_earned gives the next one that was earned and that it has not given yet, or -1: each once
+// from session_start to session_start, however often the game says it.
+const Achievement *session_achievements(const Session *s, uint32_t *count);
+int          session_earned(Session *s);
 float        session_echo(const Session *s, float *seconds);                                        // of the room now: audio_echo
 const char  *session_music(const Session *s, float *volume, uint32_t *fade_ticks);                 // that should play now, "" = none. See script_music
 // The sounds there are, one name per line: sounds_names. The log then says once which one a script asks for in vain. The game goes on
@@ -201,7 +205,7 @@ uint32_t    words_count(const Words *w, uint32_t *missing);         // how many 
 const char *words_of(Words *w, const char *text);                   // or the text itself. Good until the fourth call after it. w NULL: nobody translates
 void        words_hear(Words *w, bool on);                          // remember every text that is asked for and is not in the file
 uint32_t    words_heard(const Words *w, char *out, size_t cap, size_t *bytes);             // those, as lines for the file: "Day {} ="
-extern const char *const WORDS_OF_PAUSE[];                          // what the pause screen of an exported game says; NULL ends it
+extern const char *const WORDS_OF_PAUSE[], *const WORDS_OF_AWARDS[];    // what the pause screen of an exported game says; NULL ends each
 void        session_set_words(Session *s, Words *w);                // for what it draws; NULL = as it was written
 
 // Fills the list with every thing that is not hidden: camera, mood, models with their clips and joints, sprites, and the 32 lamps

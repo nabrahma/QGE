@@ -237,6 +237,31 @@ static void licences_page(Lines *l) {
     if (button(l, "Back") || l->nav.back) go_back(p);
 }
 
+// What one has done and what there still is. The hidden ones only say that they are there.
+static void awards_page(Lines *l) {
+    enum { HIGH = 84, NAME = 30, SAYS = 22 };
+    Pause *p = l->p;
+    const Awards *a = p->awards;
+    const Rect all = {l->area.x, l->area.y, l->area.w, l->area.h - ROW - 20};
+    const int fit = (int)(all.h / HIGH), count = (int)a->count;
+    p->read_to = fminf(fmaxf(p->read_to + (float)l->nav.down - ui_wheel(all), 0), (float)(count > fit ? count - fit : 0));
+    for (int i = (int)p->read_to; i < count && i < (int)p->read_to + fit; i++) {
+        const Achievement *one = &a->list[i];
+        const Rect r = {all.x + 20, all.y + (float)((i - (int)p->read_to) * HIGH), all.w - 60, HIGH - 8};
+        const bool done = a->done[i], secret = one->hidden && !done;
+        ui_fill(r, done ? CHOSEN : UI_RGBA(255, 255, 255, 8), 6);
+        ui_fill((Rect){r.x + 20, r.y + r.h / 2 - 13, 26, 26}, done ? BRASS : GROOVE, 13);
+        ui_text_font((Rect){r.x + 72, r.y + 6, r.w - 90, 38}, FONT_TEXT, NAME, in_words(p, secret ? "Hidden" : one->name), done ? PALE : DIM, UI_LEFT);
+        ui_text_font((Rect){r.x + 72, r.y + 42, r.w - 90, 28}, FONT_TEXT, SAYS, in_words(p, secret ? "You will see" : one->says), DIM, UI_LEFT);
+    }
+    if (count > fit) {
+        ui_fill((Rect){all.x + all.w - 6, all.y, 6, all.h}, GROOVE, 3);
+        ui_fill((Rect){all.x + all.w - 6, all.y + all.h * p->read_to / (float)count, 6, all.h * (float)fit / (float)count}, DIM, 3);
+    }
+    l->y = all.y + all.h + 20;
+    if (button(l, "Back") || l->nav.back) go_back(p);
+}
+
 // A key is asked for. Escape and Start take the question back, so they can never be given away.
 static void wait_for_key(Pause *p, const PauseInput *in) {
     if (p->waits < 0) { p->waits = -p->waits; return; }
@@ -254,15 +279,15 @@ static void wait_for_key(Pause *p, const PauseInput *in) {
 // ---- a frame ----
 static float page_height(const Pause *p) {
     int lines = 2;
-    if (p->page == PAGE_PAUSE) lines = (p->room ? 8 : 6) + (p->licences != NULL) + (p->app && p->app->language_count > 0);
+    if (p->page == PAGE_PAUSE) lines = (p->room ? 8 : 6) + (p->licences != NULL) + (p->app && p->app->language_count > 0) + (p->awards != NULL);
     if (p->page == PAGE_KEYS) for (int c = 0; c < CONTROL_MENU; c++) lines += p->used[c];
     if (p->page == PAGE_BOTH) lines = 3;
     if (p->page == PAGE_BROKEN) lines = 3 + p->has_save;
-    if (p->page == PAGE_LICENCES) lines = 12;
+    if (p->page == PAGE_LICENCES || p->page == PAGE_AWARDS) lines = 12;
     return (float)lines * ROW;
 }
 
-Wish pause_frame(Pause *p, const PauseInput *in, DrawList *list) {
+static float begin(Pause *p, const PauseInput *in, DrawList *list) {        // units for a pixel
     const float w = (float)(in->width > 0 ? in->width : 1), h = (float)(in->height > 0 ? in->height : 1);
     const float scale = fminf(w / CANVAS_W, h / CANVAS_H), unit = 1 / scale;
     const uint32_t count = in->event_count < PLAT_EVENTS ? in->event_count : PLAT_EVENTS;
@@ -274,12 +299,33 @@ Wish pause_frame(Pause *p, const PauseInput *in, DrawList *list) {
     ui_begin(list, &(UiInput){.events = p->events, .count = count, .x = in->mouse_x * unit, .y = in->mouse_y * unit, .w = w * unit, .h = h * unit, .scale = scale,
                               .seconds = p->last_ns ? fminf((float)((double)(in->now_ns - p->last_ns) * 1e-9), 1) : 0});
     p->last_ns = in->now_ns;
+    return unit;
+}
+
+// For four seconds at the upper right, while the game goes on: it comes in from the edge and leaves by it.
+enum { AWARD_SECONDS = 4 };
+void award_frame(Pause *p, const Achievement *a, float seconds, const PauseInput *in, DrawList *list) {
+    const PauseInput quiet = {.width = in->width, .height = in->height, .mouse_x = -1, .mouse_y = -1, .now_ns = in->now_ns};
+    const float unit = begin(p, &quiet, list), w = (float)in->width * unit;
+    const float come = fminf(fmaxf(fminf(seconds, AWARD_SECONDS - seconds) / 0.3f, 0), 1), soft = come * come * (3 - 2 * come);
+    const Rect r = {w - 600 * soft, 40, 560, 108};
+    ui_fill(r, SHADE, 8);
+    ui_fill((Rect){r.x, r.y, 6, r.h}, BRASS, 3);
+    ui_fill((Rect){r.x + 30, r.y + r.h / 2 - 17, 34, 34}, BRASS, 17);
+    ui_text_font((Rect){r.x + 90, r.y + 14, r.w - 110, 42}, FONT_TEXT, 32, in_words(p, a->name), PALE, UI_LEFT);
+    ui_text_font((Rect){r.x + 90, r.y + 58, r.w - 110, 32}, FONT_TEXT, 24, in_words(p, a->says), DIM, UI_LEFT);
+    ui_end();
+    draw_list_finish(list);
+}
+
+Wish pause_frame(Pause *p, const PauseInput *in, DrawList *list) {
+    const float unit = begin(p, in, list), w = (float)(in->width > 0 ? in->width : 1), h = (float)(in->height > 0 ? in->height : 1);
     Wish wish = WISH_NOTHING;
     const bool open = p->waits == 0;
     Lines l = {.p = p, .open = open};
     if (open) l.nav = read_nav(p, in);
     else read_nav(p, in), wait_for_key(p, in);
-    if (l.nav.down && p->lines && p->page != PAGE_LICENCES) p->chosen = ((p->chosen + l.nav.down) % p->lines + p->lines) % p->lines;
+    if (l.nav.down && p->lines && p->page != PAGE_LICENCES && p->page != PAGE_AWARDS) p->chosen = ((p->chosen + l.nav.down) % p->lines + p->lines) % p->lines;
 
     const Page page = p->page;
     ui_fill((Rect){0, 0, w * unit, h * unit}, SHADE, 0);
@@ -288,7 +334,7 @@ Wish pause_frame(Pause *p, const PauseInput *in, DrawList *list) {
     l.area = (Rect){(w * unit - WIDE) / 2, top + above, WIDE, high};
     l.y = l.area.y;
     const Rect head = {l.area.x, top, WIDE, TITLE * 1.4f};
-    ui_text_font(head, FONT_TEXT, TITLE, in_words(p, page == PAGE_KEYS || page == PAGE_BOTH ? "Controls" : page == PAGE_BROKEN ? "Something went wrong" : page == PAGE_LICENCES ? "Licences" : p->title), PALE, UI_CENTRE);
+    ui_text_font(head, FONT_TEXT, TITLE, in_words(p, page == PAGE_KEYS || page == PAGE_BOTH ? "Controls" : page == PAGE_BROKEN ? "Something went wrong" : page == PAGE_LICENCES ? "Licences" : page == PAGE_AWARDS ? "Achievements" : p->title), PALE, UI_CENTRE);
     ui_fill((Rect){w * unit / 2 - 60, top + TITLE * 1.4f + 14, 120, 3}, BRASS, 1);
     ui_push_number((uint32_t)page);
     switch (page) {
@@ -300,12 +346,17 @@ Wish pause_frame(Pause *p, const PauseInput *in, DrawList *list) {
         if (choice(&l, "Display", in_words(p, p->settings->full ? "Full screen" : "Window"))) wish = WISH_FULL;
         if (p->app && p->app->language_count) language_line(&l);
         if (p->room && button(&l, "Controls")) pause_open(p, PAGE_KEYS);
+        if (p->awards && button(&l, "Achievements")) pause_open(p, PAGE_AWARDS);
         if (button(&l, "Start over")) pause_open(p, PAGE_AGAIN);
         if (p->licences && button(&l, "Licences")) pause_open(p, PAGE_LICENCES);
         if (button(&l, "Quit")) wish = WISH_QUIT;
         break;
     case PAGE_LICENCES:
         licences_page(&l);
+        if (l.nav.start) wish = WISH_GO_ON;
+        break;
+    case PAGE_AWARDS:
+        awards_page(&l);
         if (l.nav.start) wish = WISH_GO_ON;
         break;
     case PAGE_KEYS:

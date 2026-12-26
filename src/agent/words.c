@@ -46,6 +46,9 @@ bool words_close(Walk *w) {
     for (uint32_t i = 0; i < docs->stamp_count; i++) if (docs->stamps[i].text) words_of(words, docs->stamps[i].text);
     if (!session_own_pause(w->app.session)) for (uint32_t i = 0; WORDS_OF_PAUSE[i]; i++) words_of(words, WORDS_OF_PAUSE[i]);
 
+    for (uint32_t i = 0; i < docs->achievement_count; i++) words_of(words, docs->achievements[i].name), words_of(words, docs->achievements[i].says);
+    if (docs->achievement_count) for (uint32_t i = 0; WORDS_OF_AWARDS[i]; i++) words_of(words, WORDS_OF_AWARDS[i]);
+
     size_t bytes;
     const uint32_t added = words_heard(words, heard, HEARD_BYTES, &bytes), before = words_count(words, &missing_before);
     char folder[AGENT_PATH];

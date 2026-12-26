@@ -748,6 +748,41 @@ TEST(script_hidden_state_is_found) {   // group 12
     }
 }
 
+// ---- game.achievements ----
+static char earned[64];
+static bool earns(void *ctx, const char *id) { (void)ctx; return snprintf(earned, sizeof earned, "%s", id) > 0 && strcmp(id, "ONE") == 0; }
+TEST(script_achievements) {
+#define ACHIEVEMENTS_ARE(list, tick) "local g = { docs = {}, achievements = " list " } function g.new_state() return { n = 0 } end function g.on_start(state) end " \
+    "function g.on_draw(state) end function g.on_tick(state, input) " tick " end return g"
+    static const struct { const char *game, *error; } wrong[] = {
+        {ACHIEVEMENTS_ARE("5", ""), "main.lua: game: achievements must be a list, such as { { id ="},
+        {ACHIEVEMENTS_ARE("{ 'ONE' }", ""), "game.achievements, number 1: must be a table, such as { id ="},
+        {ACHIEVEMENTS_ARE("{ { name = 'One' } }", ""), "game.achievements, number 1: id is missing"},
+        {ACHIEVEMENTS_ARE("{ { id = 'ONE' } }", ""), "game.achievements, number 1: name is missing"},
+        {ACHIEVEMENTS_ARE("{ { id = 'ONE', name = 'One' }, { id = 'AN ID', name = 'Two' } }", ""), "game.achievements, number 2: id has letters from a to z, digits and _ only"},
+        {ACHIEVEMENTS_ARE("{ { id = 'ONE', name = 'One' }, { id = 'ONE', name = 'Two' } }", ""), "game.achievements, number 2: id is there twice"},
+        {ACHIEVEMENTS_ARE("{ { id = string.rep('A', 48), name = 'One' } }", ""), "id has letters"},
+        {ACHIEVEMENTS_ARE("{ { id = 'ONE', name = 5 } }", ""), "name must be a text, got a number"},
+        {ACHIEVEMENTS_ARE("{ { id = 'ONE', name = 'One', hiden = true } }", ""), "unknown key \"hiden\". Did you mean hidden?"},
+        {ACHIEVEMENTS_ARE("{ { id = 'ONE', name = 'One', hidden = 1 } }", ""), "hidden must be true or false"},
+        {ACHIEVEMENTS_ARE("(function() local t = {} for i = 1, 101 do t[i] = { id = 'A' .. i, name = 'x' } end return t end)()", ""), "can be 100 at most"},
+    };
+    Host *h = host_new(1);
+    for (size_t i = 0; i < sizeof wrong / sizeof *wrong; i++) {
+        CHECK(!load(h->s, wrong[i].game));
+        if (!says(h->s, wrong[i].error)) { printf("  %s\n", script_error(h->s)); CHECK(!"the right mistake"); }
+    }
+    host_free(h);
+    ScriptHost host = {.achieve = earns};
+    void *memory = malloc(SCRIPT_MEMORY);
+    Script *s = script_create(memory, SCRIPT_MEMORY, 1, &host);
+    CHECK(s && load(s, ACHIEVEMENTS_ARE("{ { id = 'ONE', name = 'One', says = 'Do it', hidden = true } }", "state.n = state.n + 1 qge.achieve(state.n == 1 and 'ONE' or 'TWO')")) && script_start(s));
+    CHECK(script_tick(s, &(ScriptInput){0}) && strcmp(earned, "ONE") == 0 && script_commit(s));
+    CHECK(!script_tick(s, &(ScriptInput){0}) && says(s, "qge.achieve: game.achievements has no 'TWO'. Give main.lua one: game.achievements = { { id = \"TWO\""));
+    script_destroy(s);
+    free(memory);
+}
+
 // ---- api/qge.lua ----
 typedef struct { char name[32], word[16]; bool is_text, is_table, is_bool, optional; } ApiArgument;         // word: one of the few that it can be
 typedef struct { char name[32]; ApiArgument arguments[8]; int count; int returns; bool draws, returns_table; } ApiEntry;       // returns: how many values

@@ -241,6 +241,7 @@ static void say_short(const ApiEntry *e) {                 // one line about a f
 static bool say_joined(uint32_t *entry) {
     static const struct { const char *first, *last, *about; } JOINED[] = {
         {"qge.shake", "qge.flash", "a blow that is felt: the camera shakes, everything stops for a moment or runs slowly, the picture lights up"},
+        {"qge.achieve", "qge.log", "an achievement for the player; a line for whoever makes the game"},
         {"qge.text_size", "qge.view", "how large a text is, and how far the picture goes"},
         {"qge.to_screen", "qge.key", "where something of the room is in the picture, and what is printed on the key for an action"},
         {"qge.sin", "qge.sqrt", "the same on every computer"},
@@ -440,7 +441,7 @@ static const struct { const char *command, *text; } PAGES[] = {
          "  qge api [name]       the Lua functions and tables, with examples\n"
          "  qge add <part>       a ready-made menu, dialogue or film for the game: menu, talk, film\n"
          "  qge export [folder]  the finished game as one file, for people who have no QGE\n"
-         "  qge help <command>   everything about one command. `qge help scene`: how a room is written, `qge help document`: a paper,\n                       `qge help languages`: translations\n"
+         "  qge help <command>   everything about one command. `qge help scene`: how a room is written, `qge help document`: a paper,\n                       `qge help light`: lamps and baked light, `qge help languages`: translations\n"
          "Without a folder it is the one you are in. 60 ticks are a second. The screen is 1920 x 1080, 0 0 is its upper left corner.\n"
          "For people, with a window: qge edit [folder], qge run <folder>. `qge help licences`: whose work is in here.\n"
          "Every command ends with one line, OK or FAIL, and the exit code 0, 1 (a mistake in the game) or 2 (in the command).\n"
@@ -597,6 +598,31 @@ static const struct { const char *command, *text; } PAGES[] = {
                  "What comes later lies over what comes earlier. A text is one line, \\n in it begins a new one. A remark has a line of its own.\n"
                  "A second side, as in a passport, begins with [page], and qge.set_page(id, 2) turns to it.\n"
                  "game.docs in Lua can say the same. A name can stand in one of the two only. `qge api DocField` explains the names below [field]:"},
+    {"light", "A room has a sun, a sky, up to 32 lamps in one picture, and light that Blender worked out.\n"
+              "The sun and the sky stand in [scene]: sun, sun_turn, sun_height, sun_shadow, sky, ground. sun = 0 0 0 is night.\n"
+              "A lamp is a thing with a lamp_range:\n"
+              "  [thing]\n"
+              "  name = Candle\n"
+              "  at = 2 0 -3\n"
+              "  lamp = #ffb060\n"
+              "  lamp_range = 6\n"
+              "  lamp_power = 4\n"
+              "  lamp_flicker = 0.3\n"
+              "  # 1 is a black shadow. 8 such lamps can have one at once, or 48 spotlights\n"
+              "  lamp_shadow = 1\n"
+              "  # metres around the flame in which nothing throws one, such as the bowl that it stands in\n"
+              "  lamp_gap = 0.3\n"
+              "With lamp_angle = 40 it is a spotlight. It shines straight down, or where the thing looks with lamp_tilt = 45, and lamp_picture = window throws\n"
+              "assets/images/window.png: a window, leaves, bars. samples/ember-hall/scenes/chapel.scene has two of them.\n"
+              "Light from Blender, for what never moves and shines all around: bounced light, soft shadows, a hundred candles.\n"
+              "  1. Give the room one mesh, or a few, and a second UV map: UV > Lightmap Pack.\n"
+              "  2. New image, in an Image Texture node with that UV map. Render > Bake with Cycles: Diffuse, without Color.\n"
+              "  3. Join that image to Emission of the Principled BSDF, with strength 1, and leave the first UV map to the colour.\n"
+              "  4. Export .glb into assets/models. QGE sees the second UV map and takes the picture for baked light; `baked` of the thing says how strong.\n"
+              "On such a part sun, sky and ground no longer shine, because they are in the picture already. A lamp comes on top, and one that was baked in too gets\n"
+              "lamp_baked = yes. What moves is lit by the lamps and the sun as ever, and its shadow falls on the baked floor.\n"
+              "Lamps light what stands in the room. Pictures and papers on the screen have the light that is painted on them.\n"
+              "`qge api` ThingFields has every name."},
     {"languages", "The same game for people who read something else. Nothing in main.lua or in a paper changes for it.\n"
                   "1. qge play --words de      plays the tests and writes every text that the game drew into languages/de.txt\n"
                   "2. Put the name into the first line, qge language 1 Deutsch, and the translations on the right:\n"
@@ -627,9 +653,11 @@ static const struct { const char *command, *text; } PAGES[] = {
                "  icon = icon.png\n"
                "  # how large the window is when it is not the whole screen. `qge run` opens one like it\n"
                "  window = 1600 900\n"
-               "Whose work is in every game stands on its pause screen, under Licences: `qge help licences --all`.\n"
                "  # what the game is written in, for a game with languages/. English otherwise\n"
                "  language = English\n"
+               "Whose work is in every game stands on its pause screen, under Licences: `qge help licences --all`.\n"
+               "game.achievements (`qge api Achievement`) are listed there, too. For Steam, give each the same id on its pages, and put the library\n"
+               "of its SDK next to the game: steam_api64.dll on Windows, libsteam_api.so on Linux. Without it everything else works the same.\n"
                "Without a title it is `name`. Saved games lie in a folder named after maker and title, so do not change these two afterwards."},
 };
 

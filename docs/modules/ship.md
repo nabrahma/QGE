@@ -89,7 +89,7 @@ be no quicker (a large game has 100 kB of it) and is unsafe to load. The code fo
 
 ## What the player has
 
-- `%APPDATA%\<maker>\<title>`, on Linux `~/.local/share/<maker>/<title>`: `save.qgs`, `settings.txt`, `log.txt`. `running` is locked by the game that runs, `front` is what a second start
+- `%APPDATA%\<maker>\<title>`, on Linux `~/.local/share/<maker>/<title>`: `save.qgs`, `settings.txt`, `achievements.txt`, `log.txt`. `running` is locked by the game that runs, `front` is what a second start
   writes to bring the first one to the front.
 - **The game saves itself**: once in a minute, when it is paused, and when it is left. It opens where it was, on the pause page. "Start over" is on that page. No game can say no to it yet.
 - **No save is lost without a word.** One that cannot be read just now ends the start with a sentence, for a new game would be written over it. One that is damaged gets the name `save.qgs.damaged`, the next one `.damaged2`. When saving
@@ -114,6 +114,21 @@ Steam needs no signature: it starts the game itself.
 **Licences.** Lua, SDL, the fonts and the other libraries want their notice to come with every copy. `licences.txt` has all of them; `tools/make_licences.py` makes it from their own files, and `./check export` says when it is
 out of date. It is in `qge` (`qge help licences --all`) and in every finished game, on the pause screen under "Licences". A game with `own_pause` has that page, too, when Esc or Start is held for a second. This is what the licences ask for as
 we read them; nobody with a law degree has looked at it.
+
+## Achievements
+
+`game.achievements` lists them, `qge.achieve(id)` gives one, once and for good. They belong to the player and not to the state, so "Start over" and an old save take none away; a tick that failed and is undone gives none.
+
+| File | What it does |
+|---|---|
+| `src/desk/session.c` | knows which were earned, and says each once: `session_earned` |
+| `src/ship/awards.c` | `achievements.txt` beside the save, one id per line. An id that this version does not know stays in it |
+| `src/ship/pause.c` | the banner of four seconds, and the page "Achievements" on the pause screen. A hidden one shows as "Hidden" until it is earned |
+| `src/ship/steam.c` | tells Steam, if its library lies next to the game |
+
+**Steam.** Its library may not be given on by us, so nothing of it is in QGE or in an exported game (decision 28). Whoever has an account there takes `steam_api64.dll` (Linux: `libsteam_api.so`) out of Valve's SDK, puts it next to the game,
+and gives the achievements on Steam's pages the same ids as in `main.lua`. The game loads it when it starts, asks what the player has already, and hands over what is missing. Without the library, or with Steam closed, everything else is the same, and it is handed over at the next start with Steam.
+Five versions of `SteamUserStats` are asked for, the newest first. **Tried only with a stand-in** (`tests/fake_steam.c`, `ship_tells_steam`): nobody has started a game of ours from Steam yet.
 
 ## A Linux file made on Windows
 

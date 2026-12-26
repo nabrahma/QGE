@@ -60,7 +60,7 @@ An error anywhere undoes all of it, world included: the caller puts the world ba
 - **`on_remove`** runs once for each thing, also when a child removes its parent in it or something new comes to hang on a thing that goes. All of them are there until the last one is told.
 - **Properties in the contract** are made from the tables: `./build/engine_tests --filter=script_room_api_properties --write=1`. A test says when that is due, another one compares every function with `api/qge.lua`.
 - **Looking at it.** `script_describe` is for people: the state and own fields as lines, texts cut at 150 bytes. `script_look` is for tests and for the editor's inspector: everything whole, and what each kind gives in a part of its own, without functions, properties and what comes twice. Before `script_start` there are only the kinds.
-- **Limits.** 16 MB for Lua (17 with the own fields), 256 KB of state, 512 KB of own fields, 256 kinds, 32 `.lua` files. 1,024 things with ten own fields take 2.4 MB, and 218 KB in the save.
+- **Limits.** 16 MB for Lua (17 with the own fields), 256 KB of state, 512 KB of own fields, 256 kinds, 128 `.lua` files. 1,024 things with ten own fields take 2.4 MB, and 218 KB in the save.
 
 ## Traps
 

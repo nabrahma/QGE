@@ -284,3 +284,4 @@ const char *const WORDS_OF_PAUSE[] = {
     "Press a key", "Press a button", "Escape leaves it as it was", "Start leaves it as it was", "{} is there for \"{}\" already", "Swap the two", "Use it for both", "Leave it as it was",
     "Something went wrong", "The game cannot go on from here, and that is not your fault.\nWhat happened is written down for the people who made it, in\n{}",
     "Back to the last save", "Show me the folder", NULL};
+const char *const WORDS_OF_AWARDS[] = {"Achievements", "Hidden", "You will see", NULL};       // only in a game that has some

@@ -266,6 +266,13 @@ static int api_hold(lua_State *L) {
     return host->hold_stamp && host->hold_stamp(host->ctx, name) ? 0 : refused(L);
 }
 
+static int api_achieve(lua_State *L) {
+    const Script *s = self(L);
+    const char *id = text_argument(L, 1, "id", ACHIEVEMENT_ID);
+    if (!s->host.achieve || s->host.achieve(s->host.ctx, id)) return 0;
+    return luaL_error(L, "qge.achieve: game.achievements has no '%s'. Give main.lua one: game.achievements = { { id = \"%s\", name = \"...\", says = \"...\" } }", id, id);
+}
+
 static int api_clear_stamps(lua_State *L) {
     const ScriptHost *host = &self(L)->host;
     const int32_t id = whole(L, 1, "id", 0, INT32_MAX);
@@ -482,6 +489,7 @@ static const ApiFunction API[] = {   // api/qge.lua is the contract; script_api_
     {"random", api_random, 1, 1, IN_RULES | IN_NEW_STATE},
     {"play", api_play, 1, 2, IN_RULES},
     {"music", api_music, 0, 2, IN_RULES},
+    {"achieve", api_achieve, 1, 1, IN_RULES},
     {"log", api_log, 1, 1, IN_ALL},
     {"draw_text", api_draw_text, 4, 8, IN_DRAW},
     {"text_size", api_text_size, 2, 3, IN_DRAW},
@@ -1340,7 +1348,7 @@ bool read_by_anybody(const Load *load, const char *name) {
 
 // Names in the table of main.lua that look as if QGE were meant to know them. Others are the game's own.
 static void remark_unknown(lua_State *L, int game) {
-    static const char *const KNOWN[] = {"new_state", "on_start", "on_tick", "on_stamp", "on_click", "on_drop", "on_draw", "on_draw_under", "scene", "kinds", "docs", "stamps", "desk", "own_pause"};
+    static const char *const KNOWN[] = {"new_state", "on_start", "on_tick", "on_stamp", "on_click", "on_drop", "on_draw", "on_draw_under", "scene", "kinds", "docs", "stamps", "desk", "own_pause", "achievements"};
     enum { CALLBACKS = 8 };                                        // so many of them are functions
     static const char *const OF_KINDS[] = {"on_spawn", "on_touch", "on_leave", "on_remove"};
     enum { KNOWN_COUNT = sizeof KNOWN / sizeof *KNOWN };
@@ -1660,6 +1668,9 @@ static int p_load(lua_State *L) {
     stamps_read(L, -1, "main.lua", &s->docs);
     lua_getfield(L, game, "desk");
     desk_read(L, -1, "main.lua", &s->docs);
+    lua_getfield(L, game, "achievements");
+    achievements_read(L, -1, "main.lua", &s->docs);
+    lua_pop(L, 1);
     s->docs.hears_hand = hears_hand;
     for (uint32_t i = 0; i < load->count && !s->docs.pictures; i++) s->docs.pictures = asks_for_images(&load->files[i]);
     lua_pop(L, 3);

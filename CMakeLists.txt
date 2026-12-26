@@ -101,6 +101,9 @@ endif()
 file(GLOB cross_test_src CONFIGURE_DEPENDS tests/*_test.c)   # tests of several modules together
 add_executable(engine_tests tests/main.c ${test_src} ${cross_test_src})
 target_link_libraries(engine_tests PRIVATE qge_engine)
+add_library(fake_steam SHARED tests/fake_steam.c)            # what src/ship/steam.c talks to in its test
+add_dependencies(engine_tests fake_steam)
+target_compile_definitions(engine_tests PRIVATE "QGE_FAKE_STEAM=\"$<TARGET_FILE:fake_steam>\"")
 target_compile_definitions(engine_tests PRIVATE "QGE_BUILD=\"${CMAKE_BINARY_DIR}\"")   # where tests find shaders and leave images
 file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/images ${CMAKE_BINARY_DIR}/reload ${CMAKE_BINARY_DIR}/app_test)
 

@@ -40,6 +40,12 @@ static bool host_set_page(void *ctx, int32_t id, int32_t page) {
     Session *s = ctx;
     return desk_set_page(&s->desk, &s->docs, id, page, &s->why);
 }
+static bool host_achieve(void *ctx, const char *id) {
+    Session *s = ctx;
+    for (uint32_t i = 0; i < s->docs.achievement_count; i++)
+        if (strcmp(s->docs.achievements[i].id, id) == 0) return s->earned[i / 32] |= 1u << i % 32, true;
+    return false;
+}
 static bool host_hold_stamp(void *ctx, const char *name) {
     Session *s = ctx;
     return desk_hold(&s->desk, &s->docs, name, &s->why);
@@ -284,7 +290,7 @@ Session *session_create(void *memory, size_t bytes, uint64_t seed, void (*log)(c
         .draw_rect = host_draw_rect, .why = host_why, .scene = host_scene, .sparks = host_sparks, .clip_seconds = host_clip_seconds, .to_screen = host_to_screen, .view = host_view, .key_name = host_key_name,
         .hold_stamp = host_hold_stamp, .clear_stamps = host_clear_stamps, .over_papers = host_over_papers,
         .paper = host_paper, .nth_paper = host_nth_paper, .raise_paper = host_raise_paper, .lock_paper = host_lock_paper,
-        .set_picture = host_set_picture, .set_page = host_set_page, .draw_image = host_draw_image,
+        .set_picture = host_set_picture, .set_page = host_set_page, .draw_image = host_draw_image, .achieve = host_achieve,
     };
     s->script = script_create((uint8_t *)memory + script_offset(), SCRIPT_MEMORY, seed, &host);
     s->work = world_work_init((uint8_t *)memory + work_offset(), world_work_bytes());
@@ -332,6 +338,7 @@ bool session_start_in(Session *s, uint64_t seed, const char *scene) {
     script_seed(s->script, seed);
     s->actions = (Actions){0};
     s->sparks.next = 0;
+    memset(s->earned, 0, sizeof s->earned), memset(s->told, 0, sizeof s->told);
     if (s->has_room) s->good_world = s->world;
     bool ok = script_start_in(s->script, scene ? s->first : NULL);
     if (ok) {
@@ -361,6 +368,18 @@ static bool let_go(Session *s, const Press *ended) {
     return true;
 }
 
+static void say_earned(Session *s) {
+    for (uint32_t i = 0; s->log && i < s->docs.achievement_count; i++) {
+        if (!((s->earned[i / 32] & ~s->good_earned[i / 32]) >> i % 32 & 1)) continue;
+        const char *const parts[] = {"earned ", s->docs.achievements[i].id, ": ", s->docs.achievements[i].name};
+        char text[160] = "";
+        size_t n = 0;
+        for (int k = 0; k < 4; k++) for (const char *c = parts[k]; *c && n < sizeof text - 1; c++) text[n++] = *c;
+        text[n] = 0;
+        s->log(text);
+    }
+}
+
 // ---- one tick: input, on_stamp, on_click or on_drop, slides, on_tick (PRD section 7), then the room ----
 // The world begins its step before on_tick of main.lua, so that a thing which is moved there glides and touches like any other.
 static bool step(void *state, const InputFrame *in) {
@@ -368,6 +387,7 @@ static bool step(void *state, const InputFrame *in) {
     if (s->paused) return false;
     s->pad = in->keys & KEY_PAD;
     s->good = s->desk;
+    memcpy(s->good_earned, s->earned, sizeof s->earned);
     if (s->has_room) s->good_world = s->world, s->good_actions = s->actions;
     const uint32_t sounds = s->sounds_before = s->sound_count, born = s->world.next_id, sparks = s->sparks.next;
     const bool frozen = s->has_room && !world_begin(&s->world);
@@ -396,6 +416,7 @@ static bool step(void *state, const InputFrame *in) {
         if (s->has_room) s->world = s->good_world, s->actions = s->good_actions;     // first: the script looks at the world
         script_rollback(s->script);
         s->desk = s->good;
+        memcpy(s->earned, s->good_earned, sizeof s->earned);
         s->sound_count = sounds;
         s->sparks.next = sparks;
         s->paused = !s->for_player;
@@ -404,6 +425,7 @@ static bool step(void *state, const InputFrame *in) {
     }
     s->failures = 0;
     if (s->for_player) s->error[0] = 0;
+    if (memcmp(s->earned, s->good_earned, sizeof s->earned) != 0) say_earned(s);
     if (s->has_room) trails_note(&s->trails, &s->world, s->art, s->desk.tick, script_room(s->script));
     memcpy(s->before, s->good.papers, sizeof s->before);
     s->before_count = s->good.paper_count;
@@ -508,6 +530,16 @@ uint32_t session_take_sounds(Session *s, uint32_t *names, uint32_t cap) {
     return n;
 }
 
+const Achievement *session_achievements(const Session *s, uint32_t *count) { return *count = s->docs.achievement_count, s->docs.achievements; }
+int session_earned(Session *s) {
+    for (uint32_t i = 0; i < s->docs.achievement_count; i++) {
+        const uint32_t bit = 1u << i % 32;
+        if (!(s->earned[i / 32] & ~s->told[i / 32] & bit)) continue;
+        s->told[i / 32] |= bit;
+        return (int)i;
+    }
+    return -1;
+}
 float session_echo(const Session *s, float *seconds) {
     *seconds = s->has_room ? s->world.scene.echo_seconds : 1;
     return s->has_room ? s->world.scene.echo : 0;

@@ -92,6 +92,11 @@ function qge.play(sound, options) end
 ---@param options? table fade (ticks, 30), volume (0 to 1, 1)
 function qge.music(sound, options) end
 
+---The player has earned one of game.achievements. Say it whenever it is true: it counts once, and a new game keeps it.
+---A finished game (`qge export`) shows it and lists all of them in its pause screen, and tells Steam when the library of Steam lies next to it. `qge play` prints it.
+---@param id string of one of game.achievements
+function qge.achieve(id) end
+
 ---Prints to the console. Never affects the game.
 ---@param text string
 function qge.log(text) end
@@ -578,6 +583,13 @@ function me:hang_on(other, joint) end
 ---@field on_leave? fun(me: Thing, other: Thing, state: table) once when they stop. The other one may be gone
 ---@field on_remove? fun(me: Thing, state: table) just before it is gone
 
+---One of game.achievements.
+---@class Achievement
+---@field id string letters from a to z, digits and _: the name that Steam knows it by
+---@field name string
+---@field says? string what one does for it
+---@field hidden? boolean true: until it is earned the list only says that there is one more
+
 ---@class Game
 ---@field docs table<string, table> every kind of paper
 ---@field new_state fun(): table the starting state: numbers, texts, booleans, things and tables of them. No endless numbers
@@ -592,4 +604,5 @@ function me:hang_on(other, joint) end
 ---@field on_draw_under? fun(state: table) the same under the papers: on the desk, or in the room
 ---@field kinds? table<string, Kind> the kinds of things in the room, such as { player = require "player" }
 ---@field scene? string the first room, a file in scenes/. With kinds or a scene, everything above may be left out
+---@field achievements? Achievement[] what a player can earn, in the order of the list in the pause screen. 100 at most
 ---@field own_pause? boolean true: the game makes something of Escape and Start itself. Without it a finished game (`qge export`) shows a pause screen with volumes and keys, and input:pressed("menu") never comes. With it, too, whoever holds Escape for a second gets that screen, so everybody can leave

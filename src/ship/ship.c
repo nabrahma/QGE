@@ -26,6 +26,10 @@ struct Ship {
     char      settings_path[PATH_BYTES], front_path[PATH_BYTES], folder[PATH_BYTES];
     char      settings_text[SETTINGS_BYTES];               // on its way to the disk
     int32_t   settings_request, front_request;             // -1 = none
+    Awards    awards;
+    uint8_t   earned[AWARDS_WAIT];                         // they are shown one after the other
+    uint32_t  earned_count;
+    uint64_t  earned_ns;                                   // since when the first of them is there
     char      said[512];                                   // the mistake that is in the log already
 };
 static Ship the_ship;
@@ -96,7 +100,7 @@ static Loaded load_game(Ship *s) {                         // blocks: at the sta
     plat_file_finish();                                    // the save may still be on its way
     a->save_request = -1;
     a->wanted = WANT_NOTHING;
-    s->settings_request = s->front_request = journal.request = -1;
+    s->settings_request = s->front_request = s->awards.request = journal.request = -1;
     const int64_t size = plat_file_size(a->save_path);
     if (size < 0) return LOAD_NONE;
     int64_t bytes = -1;
@@ -146,6 +150,7 @@ static Ship *fail(const char *text) {
     snprintf(error_text, sizeof error_text, "%.*s", (int)sizeof error_text - 1, text);   // it may lie in the memory that goes now
     plat_log(text);
     plat_file_finish();
+    steam_close();
     journal_end();
     app_close(&the_ship.app);
     return NULL;
@@ -197,6 +202,12 @@ Ship *ship_open(const char *folder, const char *saves, GpuBackend backend, void 
     if (letters > 0) s->pause.licences = licences;
     for (int c = 0; c < CONTROL_MENU; c++) s->pause.used[c] = c <= CONTROL_DOWN || asks_for(a, ACTIONS[c - CONTROL_ATTACK]);
 
+    uint32_t awards;
+    const Achievement *list = session_achievements(a->session, &awards);
+    if (!path_of(path, saves, "achievements.txt")) return fail("the path of the saved games is too long");
+    awards_open(&s->awards, path, list, awards);
+    if (awards) s->pause.awards = &s->awards, steam_open(plat_exe_folder());
+
     s->game = number_of(a);
     s->other_version = s->settings.game != s->game;
     const Loaded loaded = load_game(s);
@@ -223,6 +234,8 @@ void ship_close(Ship *s) {
         const size_t bytes = settings_write(&s->settings, s->settings_text, sizeof s->settings_text);
         plat_write_file(s->settings_path, s->settings_text, bytes);
     }
+    awards_close(&s->awards);
+    steam_close();
     journal_end();
     app_close(&s->app);
 }
@@ -230,7 +243,7 @@ void ship_close(Ship *s) {
 bool ship_paused(const Ship *s) { return s->paused; }
 Session *ship_session(Ship *s) { return s->app.session; }
 const Pause *ship_pause(const Ship *s) { return &s->pause; }
-bool ship_writes(const Ship *s) { return app_saving(&s->app) || s->settings_request >= 0 || s->pause.changed || journal.request >= 0 || journal.gone != journal.bytes; }
+bool ship_writes(const Ship *s) { return app_saving(&s->app) || s->settings_request >= 0 || s->pause.changed || s->awards.request >= 0 || s->awards.changed || journal.request >= 0 || journal.gone != journal.bytes; }
 Settings *ship_settings(Ship *s) { return &s->settings; }
 uint64_t ship_hash(Ship *s) { return sim_hash(&s->app.rules); }
 
@@ -333,6 +346,22 @@ static void look_at_saving(Ship *s) {
     }
 }
 
+// What was earned in this frame is kept at once, whether the game is saved or not, and shown when nothing else is.
+static void look_at_awards(Ship *s, const ShipInput *in) {
+    for (int i; (i = session_earned(s->app.session)) >= 0;)
+        if (awards_add(&s->awards, (uint32_t)i) && s->earned_count < AWARDS_WAIT) s->earned[s->earned_count++] = (uint8_t)i;
+    if (!s->earned_count) return;
+    if (!s->earned_ns) s->earned_ns = in->now_ns;
+    const float seconds = (float)((double)(in->now_ns - s->earned_ns) * 1e-9);
+    if (seconds >= 4) {
+        memmove(s->earned, s->earned + 1, --s->earned_count);
+        s->earned_ns = 0;
+        return;
+    }
+    const PauseInput page = {.width = in->width, .height = in->height, .now_ns = in->now_ns};
+    award_frame(&s->pause, &s->awards.list[s->earned[0]], seconds, &page, &s->app.over);
+}
+
 bool ship_frame(Ship *s, const ShipInput *in) {
     App *a = &s->app;
     PlatInput input = in->in;
@@ -363,6 +392,7 @@ bool ship_frame(Ship *s, const ShipInput *in) {
         s->frame = input.frame;
         const bool waits = s->room && !in->focus;          // a game with a pause of its own, and nobody looks
         s->alpha = app_tick(a, waits ? 0 : app_pace(a, passed), &input.frame);
+        look_at_awards(s, in);
         const char *wrong = session_error(a->session);
         if (wrong[0] && strcmp(wrong, s->said) != 0) {
             snprintf(s->said, sizeof s->said, "%s", wrong);
@@ -381,6 +411,8 @@ bool ship_frame(Ship *s, const ShipInput *in) {
     look_at_saving(s);
     look_for_second(s, in->now_ns);
     keep_settings(s);
+    awards_keep(&s->awards);
+    steam_frame(&s->awards, in->now_ns);
     journal_frame();
     memory_next_frame(&a->memory);
     return !(s->quits && !app_saving(a));

@@ -83,6 +83,10 @@ typedef enum { CURSOR_ARROW, CURSOR_TEXT, CURSOR_HAND, CURSOR_SIZE_X, CURSOR_SIZ
 void        plat_cursor(PlatCursor cursor);
 bool        plat_copy_text(const char *text);              // the clipboard
 const char *plat_paste_text(void);                         // "" when there is none; valid until the next call
+// Another library, loaded while the program runs: only by a whole path, so that nobody else's is found instead.
+void       *plat_library_open(const char *path);            // NULL: plat_error
+void       *plat_library_function(void *library, const char *name);         // NULL: it has none
+void        plat_library_close(void *library);
 void        plat_show_in_folder(const char *path);         // opens the system's own file window there; a file is chosen in it, and never started
 
 uint64_t    plat_now_ns(void);                             // monotonic
