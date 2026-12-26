@@ -552,7 +552,31 @@ static int api_sparks(lua_State *L) {
     }
     b.glow = option_number(&o, "glow", b.image[0] ? 1 : 2, 0, 20);
     if (option(&o, "color")) b.color = (uint32_t)whole(L, -1, "color", 0, UINT32_MAX);
+    b.trail = option_number(&o, "trail", 0, 0, 1);
+    if (option(&o, "into")) {
+        const int at_into = lua_gettop(L);
+        if (!lua_istable(L, at_into)) return luaL_error(L, "%s: into is a table: { into = { count = 5, speed = 2 } }", running(L));
+        Options i = options_begin(L, at_into, "count = 5");
+        b.into.count = option(&i, "count") ? whole(L, -1, "count", 0, 100) : 5;
+        b.into.speed = option_number(&i, "speed", 2, 0, 100);
+        b.into.up = option_number(&i, "up", 1, -100, 100);
+        b.into.gravity = option_number(&i, "gravity", b.gravity, -100, 100);
+        b.into.size = option_number(&i, "size", b.size * 0.6, 0.001, 10);
+        b.into.seconds = option_number(&i, "seconds", 0.3, 0.01, 10);
+        b.into.cover = option_number(&i, "cover", b.cover, 0, 1);
+        b.into.color = b.color;
+        if (option(&i, "image")) {
+            const char *name = text_argument(L, lua_gettop(L), "image", ASSET_NAME - 1);
+            memcpy(b.into.image, name, strlen(name) + 1);
+            b.into.color = 0xFFFFFFFFu;
+        }
+        b.into.glow = option_number(&i, "glow", b.into.image[0] ? 1 : b.glow, 0, 20);
+        if (option(&i, "color")) b.into.color = (uint32_t)whole(L, -1, "color", 0, UINT32_MAX);
+        b.into.lands = option(&i, "lands") && lua_toboolean(L, -1);
+        options_end(&i);
+    }
     options_end(&o);
+    if (place) b.into.color = (b.into.color & ~255u) | (uint32_t)((float)(b.into.color & 255) * place->shown + 0.5f);
     if (place) b.color = (b.color & ~255u) | (uint32_t)((float)(b.color & 255) * place->shown + 0.5f);      // whoever fades does not throw bright sparks
     if (s->host.sparks && b.count) s->host.sparks(s->host.ctx, &b);
     return 0;

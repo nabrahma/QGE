@@ -309,7 +309,9 @@ void session_draw_room(Session *s, float alpha, List3D *list, RoomArt *art, uint
     const Camera3D camera = drawn_camera(s, alpha, width, height);
     room_picture(list, &s->world, alpha, art, &camera, (float)width / (float)height);
     sparks_draw(list, &s->world, &s->sparks, art, s->desk.tick, script_room(s->script), alpha);
+    trails_draw(list, &s->trails, s->desk.tick, script_room(s->script), alpha);
 }
+void session_shows_with(Session *s, RoomArt *art) { s->art = art; }
 
 static float between(int32_t a, int32_t b, float t) { return ((float)a + (float)(b - a) * t) / POS_ONE; }
 

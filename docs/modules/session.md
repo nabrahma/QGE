@@ -11,6 +11,7 @@ Joins desk, room and scripts into one game that can be stepped, undone, saved, r
 | `actions.c` | from mouse, keys and sticks to `attack`, `dash`, a way to go and a point to aim at |
 | `view.c` | desk, papers, `on_draw` and messages in 2D |
 | `pictures.c` | the images of a project for papers and `qge.draw_image`, all in one texture |
+| `trails.c` | what swung blades and fast shots leave in the air |
 | `room.c` | a World as a `List3D`: things, joints, clips, lamps, camera, mood, sparks |
 | `art.c` | the project's cooked models and images: loaded, found by name, loaded again |
 | `sounds.c` | the project's sounds, and what a session wants to be heard: see `sound.md` |
@@ -50,6 +51,8 @@ Joins desk, room and scripts into one game that can be stepped, undone, saved, r
 - **`qge.view` and `qge.key`** are answers for pictures only, like `qge.to_screen`: how far the picture goes, and what is printed on a key. `Session.pad` says whose hand the last tick heard; it is not saved. The keys come from `plat_binding`, so a hint in a finished game follows what the player chose on the pause screen.
 - **Pixel art.** `art.c` reads `images = square` from the `project.qge` that belongs to `.qge/cooked`, also when it changes, and tells `draw3d_square`. The editor's rooms get it by the same way.
 - **Sparks** are only the numbers of a burst. Where each spark is follows from them and the tick, so nothing is stepped, and nothing of it is saved. A burst belongs to its room and ends with it.
+- **A spark may turn into sparks** (`into`), where it ends or where it meets the ground. That is a formula too: the end of its way is solved for, and the small ones get dice of their own from the number of the burst and of the spark. One step deep and no more, or one line in a script could ask for a million.
+- **Trails** are kept from tick to tick, 32 at once and one second long. They are for the picture only: not saved, not hashed, and after a tick was taken back they show what is left of it. What swings, a blade or what hangs on a joint, is asked four times in a tick, the way pictures between two ticks show it, because a heavy blow goes round in three ticks. `session_shows_with` says before the first tick where joints are to be asked, so `qge shot` has the same bands as the window.
 - **Order of drawing:** the room, `qge.flash`, `on_draw_under`, papers if there are any, `on_draw`, messages. Above 2560 x 1440 pixels the room is drawn coarser, texts and papers are not.
 - **draw3d takes memory only for a game with a room**: 0.57 GB instead of 0.32 for the program on this PC. A game that gets its first room while it runs has to be started again to be seen; the log says so.
 

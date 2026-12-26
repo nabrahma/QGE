@@ -18,21 +18,9 @@ function look.part(me, model, scale, tint, more)
   return qge.spawn("", 0, 0, fields)                       -- every pose puts it where it belongs
 end
 
--- The light that the lamp leaves in the air when it comes down over his head from one angle to another in this tick: short flat
--- pieces along the way, wider at the head than at the tail. They fade one after the other, so the sweep closes up behind the lamp.
-function look.sweep(me, from, to, head, reach)
-  local n = math.max(1, math.floor(math.abs(to - from) / 5 + 0.5))
-  local step = (to - from) / n
-  local long = reach * math.abs(step) * 3.1416 / 180
-  for i = 1, n do
-    local at = from + step * (i - 0.5)
-    local wide = math.max(0.03, 0.05 + 0.3 * qge.sin(170 * (head - (n - i) / n * 0.4)))
-    local r = reach - wide / 2 - 0.1
-    local x, z = qge.direction(me.turn)
-    local ahead, up = qge.sin(at) * r, qge.cos(at) * r
-    qge.spawn("", me.x + x * ahead, me.z + z * ahead, { model = "box", tint = "#ffc068", glow = 1.1, shadow = false, fade_ticks = 7 + math.floor(head * 3),
-      y = math.max(0.05, 0.7 + up), turn = me.turn, pitch = at, scale = { 0.05, wide, long } })
-  end
+-- How much light the lamp leaves in the air behind it: a little when he runs, and much when it comes down over his head.
+function look.trail(me, much)
+  me.fire.trail_seconds, me.fire.trail_width = much and 0.24 or 0.12, much and 0.5 or 0.16
 end
 
 -- The hits that go around him leave a painted one: assets/images/swing@4x2.png, made by make/paint.py. Its first four

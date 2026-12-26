@@ -94,6 +94,9 @@ struct Item3D {
 };
 typedef struct { float at[3], size, tail[3], glow; uint32_t color; float cover, turn; Handle image; float part[4]; } GpuSpark;      // the shader does not read `image`
 bool seen_spark(const Seen3D *s, const GpuSpark *k);         // seen.c
+typedef struct { float at[3], back, to[3], back_to, at2[3], glow, to2[3], cover; uint32_t color, blade, pad[2]; } GpuBand;       // one piece of a band. back: how far towards its end, 0 to 1, here and at the older side
+_Static_assert(sizeof(GpuBand) == 80, "as in band.hlsl");
+bool seen_band(const Seen3D *s, const GpuBand *k);           // seen.c
 typedef struct { float at[3], radius, to[3], width; float turn, open, fill, glow; uint32_t color, kind; float slope[2]; } GpuMark;
 typedef struct { float from[3], width, to[3]; uint32_t color; } GpuLine;             // width below 0: on top of everything
 _Static_assert(sizeof(GpuSpark) == 64 && sizeof(GpuMark) == 64 && sizeof(GpuLine) == 32, "as in the shaders");

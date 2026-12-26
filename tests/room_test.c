@@ -815,6 +815,134 @@ TEST(room_picture_keeps_the_lamps_that_matter) {
     close_art();
 }
 
+// A spark that is over bursts into others, in the air or where it lands, always the same ones; and what it leaves behind lies on its way.
+TEST(room_sparks_make_sparks) {
+    open_art(NULL);
+    room("qge scene 1\n[thing]\nat = 0 0 0\n");
+    static Sparks s;
+    const ScriptSparks shot = {.y = 1, .speed = 3, .up = 6, .width = 360, .size = 0.1f, .seconds = 1, .gravity = 12, .glow = 2, .count = 8, .color = 0xFFB050FFu, .trail = 0.1f,
+        .into = {.speed = 2, .up = 2, .size = 0.05f, .seconds = 0.4f, .gravity = 10, .glow = 1, .count = 5, .color = 0xFF0000FFu}};
+    for (int lands = 0; lands < 2; lands++) {
+        ScriptSparks b = shot;
+        b.into.lands = lands;
+        if (lands) b.seconds = 8;                                   // long enough for every one to come down
+        sparks_start(&s, &b, 100, 1);
+        uint32_t most = 0, large = 0;
+        float last_large = 0;
+        for (uint32_t tick = 100; tick < 700; tick++) {
+            static float first[SPARKS_3D * 16];
+            for (int run = 0; run < 2; run++) {
+                list3d_clear(&list);
+                sparks_draw(&list, &world, &s, NULL, tick, 1, 0);
+                if (!run) memcpy(first, list.sparks, list.spark_count * sizeof(GpuSpark));
+                else CHECK_EQ(memcmp(first, list.sparks, list.spark_count * sizeof(GpuSpark)), 0);
+            }
+            uint32_t small = 0;
+            large = 0;
+            for (uint32_t i = 0; i < list.spark_count; i++) {
+                const GpuSpark *k = &((const GpuSpark *)list.sparks)[i];
+                const bool red = (k->color & 0xFFFFFF) == 0xFF;
+                small += red, large += !red;
+                if (lands && red) CHECK(k->at[1] < 0.3f);               // they come up from the ground
+                CHECK(k->at[1] >= 0);
+            }
+            if (large) last_large = (float)(tick - 100) / 60;
+            CHECK(small % 5 == 0 || small < 40);
+            CHECK(list.band_count == large * 8 || tick == 100);
+            most = small > most ? small : most;
+        }
+        printf("  %s: up to %u small ones, the last large one after %.2f s\n", lands ? "on the ground" : "in the air", most, (double)last_large);
+        CHECK(most >= 5 && large == 0 && last_large > 0.4f && last_large < 1.5f);
+        CHECK(list.spark_count == 0);
+        s.next = 0;
+    }
+    close_art();
+}
+
+// A blade that is swung around once in 20 ticks: the band lies on the circle, also between the ticks, where straight lines would cut
+// corners. What was taken back is gone, and whoever is taken away leaves the band to thin out.
+TEST(room_blades_leave_a_band) {
+    open_art(NULL);
+    room("qge scene 1\n[thing]\nid = 1\nat = 0 1 0\nroll = 90\ntrail_seconds = 0.15\ntrail_blade = 2\ntrail = #ff8000\n[thing]\nid = 2\nat = 5 1 0\ntrail_seconds = 0.2\n");
+    static Trails t;
+    float worst = 0;
+    for (uint32_t tick = 1; tick <= 40; tick++) {
+        char turn[32], at[64];
+        snprintf(turn, sizeof turn, "%d", (int)tick * 18), snprintf(at, sizeof at, "%.3f 1 0", 5 + 0.4 * tick);
+        world_begin(&world), set(1, "turn", turn), set(2, "at", at);
+        trails_note(&t, &world, NULL, tick, 1);
+        for (int k = 1; k <= 4 && tick > 12; k++) {
+            list3d_clear(&list);
+            trails_draw(&list, &t, tick, 1, (float)k / 4);
+            uint32_t of_blade = 0;
+            for (uint32_t i = 0; i < list.band_count; i++) {
+                const GpuBand *b = &((const GpuBand *)list.bands)[i];
+                if (!b->blade) { CHECK(near(b->at[1] + b->to[1], 2, 1e-3f)); continue; }
+                of_blade++;
+                const float reach = sqrtf(b->to[0] * b->to[0] + b->to[2] * b->to[2]);
+                worst = max3f(worst, fabsf(reach - 2));
+                CHECK(near(b->to[1], 1, 1e-3f) && near(b->at[0], 0, 1e-4f) && (b->color & 0xFFFFFF) == 0x0080FF);
+            }
+            CHECK(of_blade >= 70 && of_blade <= 74);                     // 9 ticks, eight pieces each
+            CHECK(list.band_count > of_blade);
+        }
+    }
+    printf("  the band is at most %.1f mm beside the circle of 2 m\n", (double)worst * 1000);
+    CHECK(worst < 0.002f);                                          // a straight line between two ticks would be 25 mm beside it
+
+    // Taken back ten ticks: the band ends where the blade was then.
+    list3d_clear(&list);
+    trails_draw(&list, &t, 30, 1, 1);
+    const GpuBand *front = list.bands;
+    const uint32_t both = list.band_count;
+    CHECK(both > 20 && near(front->to2[0] * front->to2[0] + front->to2[2] * front->to2[2], 4, 0.1f));
+    // Another room knows nothing of it, and after the end it gets shorter until nothing is left.
+    list3d_clear(&list);
+    trails_draw(&list, &t, 40, 2, 1);
+    CHECK_EQ(list.band_count, 0);
+    uint32_t before = 1000;
+    for (uint32_t tick = 41; tick < 60; tick++) {
+        list3d_clear(&list);
+        trails_draw(&list, &t, tick, 1, 1);
+        CHECK(list.band_count <= before);
+        before = list.band_count;
+    }
+    CHECK_EQ(before, 0);
+    // A jump across the room is no movement.
+    set(2, "at", "-30 1 0");
+    trails_note(&t, &world, NULL, 41, 1);
+    list3d_clear(&list);
+    trails_draw(&list, &t, 41, 1, 1);
+    for (uint32_t i = 0; i < list.band_count; i++) CHECK(((const GpuBand *)list.bands)[i].blade);
+    // Three ticks for half a circle are enough to see a circle, for between two ticks it turns as in the picture.
+    room("qge scene 1\n[thing]\nid = 1\nat = 0 1 0\nroll = 90\ntrail_seconds = 0.15\ntrail_blade = 2\n");
+    static Trails fast;
+    for (uint32_t tick = 1; tick <= 4; tick++) {
+        char turn[32];
+        snprintf(turn, sizeof turn, "%d", (int)tick * 60);
+        world_begin(&world), set(1, "turn", turn);
+        trails_note(&fast, &world, NULL, tick, 1);
+    }
+    list3d_clear(&list);
+    trails_draw(&list, &fast, 4, 1, 1);
+    worst = 0;
+    for (uint32_t i = 0; i < list.band_count; i++) {
+        const GpuBand *b = &((const GpuBand *)list.bands)[i];
+        worst = max3f(worst, fabsf(sqrtf(b->to[0] * b->to[0] + b->to[2] * b->to[2]) - 2));
+    }
+    CHECK(list.band_count >= 24 && worst < 0.02f);
+    // More than 32: the others go without, and nothing breaks.
+    char text[8192];
+    size_t n = (size_t)snprintf(text, sizeof text, "qge scene 1\n");
+    for (int i = 0; i < 40; i++) n += (size_t)snprintf(text + n, sizeof text - n, "[thing]\nid = %d\nat = %d 0 0\ntrail_seconds = 1\n", i + 1, i);
+    room(text);
+    for (uint32_t tick = 50; tick < 60; tick++) trails_note(&t, &world, NULL, tick, 2);
+    uint32_t used = 0;
+    for (int i = 0; i < TRAILS; i++) used += t.list[i].room == 2 && t.list[i].tick[59] == 59;
+    CHECK_EQ(used, TRAILS);
+    close_art();
+}
+
 // What a scene says about a lamp is what the picture gets: a lantern on a turned arm, a spotlight, and who may have shadows when there are too many.
 TEST(room_lamps_reach_the_picture) {
     open_art(NULL);

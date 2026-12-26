@@ -33,6 +33,7 @@ static const PipelineInfo known_pipelines[] = {
     {.name = "lamp_picture", .textures = 1, .blend = BLEND_OFF},
     {.name = "spark", .buffers = 2, .format = GPU_RGBA16F, .depth = DEPTH_TEST},
     {.name = "spark_image", .buffers = 2, .textures = 1, .format = GPU_RGBA16F, .depth = DEPTH_TEST},
+    {.name = "band", .buffers = 2, .format = GPU_RGBA16F, .depth = DEPTH_TEST},
     {.name = "mark", .buffers = 2, .format = GPU_RGBA16F, .depth = DEPTH_TEST},
     {.name = "line", .buffers = 2, .textures = 1},                       // on the finished picture; the texture is the scene's depth
     {.name = "mesh_told", .buffers = 4, .textures = 5, .format = GPU_RGBA16F, .blend = BLEND_OFF, .depth = DEPTH_WRITE, .triangles = true, .cull = true, .extra = true},

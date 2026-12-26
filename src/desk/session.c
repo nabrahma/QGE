@@ -401,6 +401,7 @@ static bool step(void *state, const InputFrame *in) {
     }
     s->failures = 0;
     if (s->for_player) s->error[0] = 0;
+    if (s->has_room) trails_note(&s->trails, &s->world, s->art, s->desk.tick, script_room(s->script));
     memcpy(s->before, s->good.papers, sizeof s->before);
     s->before_count = s->good.paper_count;
     return true;

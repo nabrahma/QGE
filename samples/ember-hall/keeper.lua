@@ -28,7 +28,7 @@ function Keeper.on_spawn(me, state)
   me.hp, me.embers = state.hp, state.embers                -- as he left the room before
   figures.body(me, "keeper", { name = "Figure" })               -- the tests ask what one sees of him
   me.fire = look.part(me.body, "coal", { 0.24, 0.3, 0.24 }, "#ffa600", { joint = "lamp", glow = 1.8, shadow = false,
-    lamp = "#ffa04c", lamp_range = 10, lamp_power = 6, lamp_height = 0.35, lamp_flicker = 0.15 })
+    lamp = "#ffa04c", lamp_range = 10, lamp_power = 6, lamp_height = 0.35, trail = "#ffa850b0", trail_seconds = 0.12, trail_width = 0.16, lamp_flicker = 0.15, lamp_shadow = 1, lamp_gap = 0.45 })
 end
 
 -- The big lamp burns, or he took a boon.

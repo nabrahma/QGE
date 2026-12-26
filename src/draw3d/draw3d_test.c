@@ -1908,6 +1908,11 @@ TEST(draw3d_gpu_leaves_out_only_what_nobody_sees) {
             spark.size = random_from(&r, 0.05f, 1);
             add3d_spark(&list, &spark);
         }
+        for (int i = 0; i < 40; i++) {
+            float at[6][3], to[6][3];
+            for (int k = 0; k < 6; k++) random_spot(&r, (const float[3]){-20, 0, -20}, (const float[3]){20, 3, 20}, at[k]), random_spot(&r, (const float[3]){-20, 0, -20}, (const float[3]){20, 3, 20}, to[k]);
+            add3d_band(&list, &(Band3D){.at = (const float (*)[3])at, .to = i & 1 ? (const float (*)[3])to : NULL, .count = 6, .width = 0.5f, .color = 0x60C0A0FF, .cover = i & 2 ? 0.5f : 0});
+        }
         for (int i = 0; i < LAMPS_3D; i++) {
             Lamp3D lamp = {.light = {2, 1, 0.5f}};
             random_spot(&r, (const float[3]){-18, 1.4f, -18}, (const float[3]){18, 1.4f, 18}, lamp.at);
@@ -2268,5 +2273,49 @@ TEST(draw3d_gpu_baked_light) {
     }
     printf("  the largest difference is %.2f of 255\n", (double)worst);
     CHECK(worst <= 2);
+    close_all();
+}
+
+// A band across the middle of the picture: as bright as the formula in band.hlsl says, along it and across it, and nothing beside it.
+TEST(draw3d_gpu_bands) {
+    if (!on_gpu()) return;
+    float worst[2] = {0};
+    for (int blade = 0; blade < 2; blade++) for (int cover = 0; cover < 2; cover++) {
+        plain_look(&list);
+        ground(&list, 0xFF404040, UNLIT_3D);
+        float at[9][3], to[9][3];
+        for (int k = 0; k < 9; k++) {
+            at[k][0] = to[k][0] = 1 - (float)k * 0.25f, at[k][1] = to[k][1] = 1, at[k][2] = blade ? 0.3f : 0, to[k][2] = -0.3f;
+        }
+        CHECK(add3d_band(&list, &(Band3D){.at = (const float (*)[3])at, .to = blade ? (const float (*)[3])to : NULL, .count = 9, .width = 0.6f, .color = 0xC0FFFFFF, .glow = 1.5f, .cover = (float)cover}));
+        CHECK(list.band_count == 8 && list.refused == 0);
+        shoot(&list, 1, true);
+        float floor[3];
+        light3d(0xFF404040, 1, floor);
+        int inside = 0;
+        for (uint32_t y = 0; y < H; y += 3) for (uint32_t x = 0; x < W; x += 5) {
+            float from[3], way[3], want[3], light[3];
+            camera3d_ray(&list.camera, (float)x + 0.5f, (float)y + 0.5f, (float)W, (float)H, from, way);
+            const float far = (1 - from[1]) / way[1], back = (1 - (from[0] + way[0] * far)) / 2, z = from[2] + way[2] * far;
+            const float half = blade ? 0.3f : 0.3f * (1 - back), across = (half - z) / (2 * half), edge = min3f(half - fabsf(z), min3f(back, 1 - back) * 2);
+            if (fabsf(edge) < 0.01f || (half < 0.05f && edge > 0)) continue;                    // a piece is drawn as two triangles, so where it gets thin the inside is bent
+            const float middle = 1 - fabsf(across * 2 - 1), shape = blade ? across * across * saturate((1 - across) * 12) : middle * middle * (3 - 2 * middle);
+            const float a = edge > 0 ? (1 - back) * (1 - back) * shape * 192 / 255 : 0;
+            for (int k = 0; k < 3; k++) light[k] = floor[k] * (1 - a * (float)cover) + 1.5f * a;
+            screen_reference(light, 1, want);
+            worst[blade] = max3f(worst[blade], worst_channel(pixel(x, y), want));
+            inside += a > 0;
+        }
+        CHECK(inside > 300);
+    }
+    printf("  the largest difference is %.1f of 255 for a blade, %.1f for a band that gets narrow\n", (double)worst[1], (double)worst[0]);
+    CHECK(worst[1] < 3 && worst[0] < 18);           // a piece is two triangles, and what gets narrow is bent a little between them
+    float bad[2][3] = {{0, 0, 0}, {NAN, 0, 0}};
+    CHECK(!add3d_band(&list, &(Band3D){.at = (const float (*)[3])bad, .count = 2, .width = 1, .color = 0xFFFFFFFF}) && !add3d_band(&list, &(Band3D){.at = (const float (*)[3])bad, .count = 1, .width = 1}));
+    static float many[BANDS_3D + 2][3];
+    for (int i = 0; i < BANDS_3D + 2; i++) many[i][0] = (float)i;
+    list3d_clear(&list);
+    CHECK(!add3d_band(&list, &(Band3D){.at = (const float (*)[3])many, .count = BANDS_3D + 2, .width = 1}) && add3d_band(&list, &(Band3D){.at = (const float (*)[3])many, .count = BANDS_3D + 1, .width = 1}));
+    CHECK(list.band_count == BANDS_3D && list.refused == 1);
     close_all();
 }

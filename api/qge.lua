@@ -225,7 +225,8 @@ function qge.slow(factor, ticks) end
 function qge.flash(color, ticks) end
 
 ---A burst of sparks, dust or splinters. Only the picture shows it: the game never sees it again.
----@param options table at (a thing) or x, z; y (metres, 1); count (12), speed (4), up (3), turn and width (degrees, all around), size (0.08), seconds (0.4), gravity (10), glow (2), color (0xFFB050FF), cover (0 is light, 1 is something solid like dust), image (painted fire or smoke instead of round spots: each plays all pictures of the sheet once)
+---@param options table at (a thing) or x, z; y (metres, 1); count (12), speed (4), up (3), turn and width (degrees, all around), size (0.08), seconds (0.4), gravity (10), glow (2), color (0xFFB050FF), cover (0 is light, 1 is something solid like dust), image (painted fire or smoke instead of round spots: each plays all pictures of the sheet once), trail (seconds of its way that each leaves behind as a thin band, 0 to 1)
+---into (what each one bursts into when it is over): a table of count (5), speed (2), up (1), size, seconds (0.3), gravity, glow, color, cover, image, and lands (true: only where it meets the ground)
 function qge.sparks(options) end
 
 ---Where a place in the room is in the picture. Only inside on_draw: x and y for qge.draw_rect and qge.draw_text, and whether it can be seen.
@@ -459,6 +460,11 @@ function me:hang_on(other, joint) end
 ---@field shine boolean The sprite only adds light to what is behind it, as fire, lightning and the swing of a blade do. Black parts of it are not seen.
 ---@field shadow boolean Throws a shadow in the sun, and in the light of lamps that have shadows.
 ---@field fade_ticks integer Set to 8, it becomes see-through with all that hangs on it, and is removed 8 ticks later. Until then nothing hits or touches it, but its on_tick goes on. Back to 0: it is whole again. While it fades, any other number can only end it sooner, so a rule may say it in every tick.
+---@field trail integer The colour of the band it leaves in the air behind it, as a swung blade or a shot does. The last two digits: how much of it.
+---@field trail_seconds number How long that band stays. 0: it leaves none. 32 things can leave one at once.
+---@field trail_width number How wide the band is in metres. It faces the camera and gets narrow towards its end.
+---@field trail_blade number For a blade: the band is what the line from the thing's place so many metres up sweeps over, turned with it. 0: a band of trail_width.
+---@field trail_glow number How bright it is. Above 1 it blooms. 0 is not seen.
 ---@field clip string The animation of the model that plays. A new one starts at 0 and blends in.
 ---@field clip_time number Seconds since the animation began. Set it to 0 to start again.
 ---@field clip_speed number How fast it plays. 0 holds it.

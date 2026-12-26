@@ -62,6 +62,9 @@ typedef struct {
     uint32_t lamp;
     float    lamp_range, lamp_power, lamp_height, lamp_flicker, lamp_shadow, lamp_gap, lamp_angle, lamp_tilt, lamp_soft;
     char     lamp_picture[ASSET_NAME];
+    // what it leaves behind in the air
+    uint32_t trail;
+    float    trail_seconds, trail_width, trail_blade, trail_glow;
     // its mark on the ground, and its end
     uint32_t mark_color;
     float    mark_radius, mark_width, mark_open, mark_fill, mark_glow;

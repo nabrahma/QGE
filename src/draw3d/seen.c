@@ -64,6 +64,15 @@ bool seen_spark(const Seen3D *s, const GpuSpark *k) {
     return true;
 }
 
+bool seen_band(const Seen3D *s, const GpuBand *k) {
+    for (uint32_t i = 0; i < s->planes; i++) {
+        const float *p = s->plane[i];
+        const float nearest = max3f(max3f(dot3(p, k->at), dot3(p, k->to)), max3f(dot3(p, k->at2), dot3(p, k->to2)));
+        if (nearest + p[3] < -SPARE) return false;
+    }
+    return true;
+}
+
 bool list3d_sees(const List3D *l, const float at[3], float reach) {
     for (uint32_t i = 0; i < l->lamp_count; i++) {                  // its shadow may come from the side
         const Lamp3D *lamp = &l->lamps[i];

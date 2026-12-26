@@ -24,6 +24,7 @@
 enum {
     ITEMS_3D = 1024,                // models and sprites of one list together
     LAMP_SHADOWS_3D = 48,           // sides of lamps with shadows: a lamp that shines all around has six, a spotlight one
+    BANDS_3D = 2048,                // pieces of all bands of one list: a band of n points has n - 1
     LAMPS_3D = 32, SPARKS_3D = 4096, MARKS_3D = 256, LINES_3D = 8192,
     JOINTS_3D = 64,                 // of one figure
     LIST_JOINTS_3D = 16384,         // of all figures of one list: 256 with 64 joints
@@ -204,6 +205,16 @@ typedef struct {
     float    part[4], turn;         // of the image, as in Sprite3D; radians on the screen
 } Spark3D;
 
+// What something fast leaves behind in the air: the swing of a blade, the path of a shot. It thins out towards its end.
+typedef struct {
+    const float (*at)[3];           // its points, where it is now first; read by add3d_band, not kept
+    const float (*to)[3];           // the other edge at the same moments, such as the tip of a blade: brightest there. NULL = a band that faces the camera, brightest in the middle
+    uint32_t count;                 // of points, 2 or more
+    float    width;                 // metres, without `to`
+    uint32_t color;                 // A = how much of it
+    float    glow, cover;           // as in Spark3D
+} Band3D;
+
 typedef enum { MARK_DISC, MARK_RING, MARK_ARC, MARK_LINE, MARK_SPOT } MarkKind3D;
 typedef struct {                    // on the ground, under everything that stands: warnings, areas, what is selected
     MarkKind3D kind;                // a spot is soft and has no edge: a dark one under a figure sets it on the ground, also at night
@@ -223,12 +234,12 @@ typedef struct { float plane[5][4], sun_way[3]; uint32_t planes; bool shadows; }
 typedef struct {
     Camera3D  camera;               // set both after list3d_clear
     Look3D    look;
-    uint32_t  item_count, lamp_count, spark_count, mark_count, line_count, joint_count;
+    uint32_t  item_count, lamp_count, spark_count, band_count, mark_count, line_count, joint_count;
     uint32_t  refused;              // what did not fit, or named a model or image that does not exist (PRD R4)
     Lamp3D    lamps[LAMPS_3D];
     Item3D   *items;                // private, from here on
     Place3D  *joints;
-    void     *sparks, *marks, *lines;
+    void     *sparks, *marks, *lines, *bands;
     Seen3D    seen;
 } List3D;
 
@@ -243,6 +254,7 @@ bool list3d_sees(const List3D *l, const float at[3], float reach);      // a bal
 bool add3d_model(List3D *l, const Model3D *m);
 bool add3d_sprite(List3D *l, const Sprite3D *s);
 bool add3d_spark(List3D *l, const Spark3D *s);
+bool add3d_band(List3D *l, const Band3D *b);
 bool add3d_mark(List3D *l, const Mark3D *m);
 bool add3d_lamp(List3D *l, const Lamp3D *lamp);
 // A line of `width` pixels in exactly this colour: neither light nor fog changes it. on_top: nothing hides it, for the editor's handles.

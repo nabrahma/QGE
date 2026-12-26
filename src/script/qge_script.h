@@ -27,6 +27,14 @@ typedef struct {
     int32_t  count;
     uint32_t color;                                               // 0xRRGGBBAA
     char     image[ASSET_NAME];                                   // of the project; "" = round spots
+    float    trail;                                               // seconds of its way that stay behind each as a thin band
+    struct {                                                      // what each one bursts into when it is over; count 0 = nothing
+        float    speed, up, size, seconds, gravity, glow, cover;
+        int32_t  count;
+        uint32_t color;
+        char     image[ASSET_NAME];
+        bool     lands;                                           // where it meets the ground, and nowhere else
+    } into;
 } ScriptSparks;
 
 // One qge.draw_text with everything that was said about it. In the middle or to the right, every line of the text by itself.

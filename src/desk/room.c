@@ -420,23 +420,53 @@ void sparks_start(Sparks *s, const ScriptSparks *burst, uint32_t tick, uint32_t 
 
 static float dice(Pcg32 *r, float low, float high) { return low + (high - low) * ((float)pcg32_below(r, 65536) / 65536); }
 
-static bool draw_burst(List3D *l, const World *w, const Burst *b, RoomArt *art, float age) {      // false: the list is full
+// The way of one spark: where it is `age` seconds after the start. The air holds it back, and it falls back to where it began.
+typedef struct { float vx, vz, climb, life; } SparkWay;
+static void spark_at(const ScriptSparks *k, const SparkWay *w, float age, float out[3]) {
+    const float travel = age * (1 - 0.35f * (age / w->life));
+    out[0] = k->x + w->vx * travel, out[1] = k->y + w->climb * age - 0.5f * k->gravity * age * age, out[2] = k->z + w->vz * travel;
+}
+static float spark_lands(const ScriptSparks *k, const SparkWay *w) {      // when it comes down to the ground, or 1e9
+    if (k->gravity <= 0 || k->y < 0) return 1e9f;
+    return (w->climb + sqrtf(w->climb * w->climb + 2 * k->gravity * k->y)) / k->gravity;
+}
+
+static bool draw_burst(List3D *l, const World *w, const Burst *b, RoomArt *art, float age, float ground);      // ground: how high it is where it began
+
+// What the spark number `i` turns into: a burst of its own that nobody had to start.
+static bool draw_into(List3D *l, const World *w, const Burst *b, RoomArt *art, const float at[3], uint32_t i, float age, float ground) {
+    const ScriptSparks *k = &b->what;
+    Burst small = {.what = {.x = at[0], .y = fmaxf(at[1], k->y < 0 ? at[1] : 0.02f), .z = at[2], .speed = k->into.speed, .up = k->into.up, .width = 360, .size = k->into.size, .seconds = k->into.seconds,
+        .gravity = k->into.gravity, .glow = k->into.glow, .cover = k->into.cover, .count = k->into.count, .color = k->into.color}, .tick = b->tick, .order = (b->order + 1) * 1009 + i + 1};
+    memcpy(small.what.image, k->into.image, sizeof small.what.image);
+    return draw_burst(l, w, &small, art, age, ground);
+}
+
+static bool draw_burst(List3D *l, const World *w, const Burst *b, RoomArt *art, float age, float ground) {      // false: the list is full
     const ScriptSparks *k = &b->what;
     Pcg32 r;
     pcg32_seed(&r, b->tick, b->order);
     const ArtFile *painted = k->image[0] && art ? art_find(art, k->image, true) : NULL;
     if (painted && !painted->handle) painted = NULL;
     if (k->image[0] && art && !painted) art_missing(art, "image", k->image, "");       // round spots fly instead
-    const float ground = world_floor(w, k->x, k->z, false, NULL);      // where it began, and it falls back to that
     for (int32_t i = 0; i < k->count; i++) {
         const float way = dice(&r, -0.5f, 0.5f), fast = dice(&r, 0.35f, 1), climb = dice(&r, 0.3f, 1), life = dice(&r, 0.5f, 1) * k->seconds, wide = dice(&r, 0.6f, 1);
-        if (age >= life) continue;
-        const float gone = age / life, travel = age * (1 - 0.35f * gone), slow = 1 - 0.7f * gone;       // the air holds them back
-        const float turn = (k->turn + way * k->width) * DEGREE, vx = eng_sinf(turn) * k->speed * fast, vz = eng_cosf(turn) * k->speed * fast;
-        const float y = k->y + k->up * climb * age - 0.5f * k->gravity * age * age, vy = k->up * climb - k->gravity * age;
+        const float turn = (k->turn + way * k->width) * DEGREE;
+        const SparkWay goes = {.vx = eng_sinf(turn) * k->speed * fast, .vz = eng_cosf(turn) * k->speed * fast, .climb = k->up * climb, .life = life};
+        const float lands = k->into.count && k->into.lands ? spark_lands(k, &goes) : 1e9f, over = fminf(life, lands);
+        if (age >= over) {
+            if (!k->into.count || (k->into.lands && lands > life)) continue;           // it went out in the air
+            float end[3];
+            spark_at(k, &goes, over, end);
+            if (!k->into.lands && k->y >= 0) end[1] = fmaxf(end[1], 0);
+            if (age - over < k->into.seconds && !draw_into(l, w, b, art, end, (uint32_t)i, age - over, ground)) return false;
+            continue;
+        }
+        const float gone = age / life, slow = 1 - 0.7f * gone, vy = goes.climb - k->gravity * age;
         const bool smoke = k->cover > 0.5f;                        // grows and thins out; a spark shrinks and is drawn out by its speed
-        Spark3D spark = {.at = {k->x + vx * travel, y, k->z + vz * travel}, .size = k->size * wide * (smoke ? 1 + gone : 1 - 0.8f * gone), .glow = k->glow, .cover = k->cover};
-        const bool lies = y < spark.size * 0.5f && k->y >= 0;
+        Spark3D spark = {.size = k->size * wide * (smoke ? 1 + gone : 1 - 0.8f * gone), .glow = k->glow, .cover = k->cover};
+        spark_at(k, &goes, age, spark.at);
+        const bool lies = spark.at[1] < spark.size * 0.5f && k->y >= 0;
         if (lies) spark.at[1] = spark.size * 0.5f;
         if (painted) {                                             // each plays the pictures of the sheet once, and no two look alike
             const uint32_t pictures = painted->columns * painted->rows, now = (uint32_t)(gone * (float)pictures);
@@ -444,10 +474,22 @@ static bool draw_burst(List3D *l, const World *w, const Burst *b, RoomArt *art, 
             spark.size = k->size * wide * (1 + 0.4f * gone);
             sheet3d(spark.part, painted->columns, painted->rows, now < pictures ? now : pictures - 1);
             if (i & 2) { const float left = spark.part[0]; spark.part[0] = spark.part[2], spark.part[2] = left; }
-        } else if (!smoke) spark.tail[0] = -vx * slow * 0.03f, spark.tail[1] = lies ? 0 : -vy * 0.03f, spark.tail[2] = -vz * slow * 0.03f;
+        } else if (!smoke) spark.tail[0] = -goes.vx * slow * 0.03f, spark.tail[1] = lies ? 0 : -vy * 0.03f, spark.tail[2] = -goes.vz * slow * 0.03f;
         spark.color = (uint32_t)((float)(k->color & 255) * (1 - gone * gone)) << 24 | (solid(k->color) & 0xFFFFFF);
         spark.at[1] += ground;
         if (l->spark_count == SPARKS_3D || !add3d_spark(l, &spark)) return false;
+        if (k->trail > 0 && age > 0.01f) {
+            enum { PIECES = 8 };
+            float past[PIECES + 1][3];
+            const float back = fminf(k->trail, age);
+            for (int p = 0; p <= PIECES; p++) {
+                spark_at(k, &goes, age - back * (float)p / PIECES, past[p]);
+                if (k->y >= 0) past[p][1] = fmaxf(past[p][1], spark.size * 0.5f);
+                past[p][1] += ground;
+            }
+            const uint32_t refused = l->refused;                   // when bands are used up, the sparks themselves fly on
+            if (!add3d_band(l, &(Band3D){.at = (const float (*)[3])past, .count = PIECES + 1, .width = spark.size, .color = spark.color, .glow = k->glow * 0.6f, .cover = k->cover})) l->refused = refused;
+        }
     }
     return true;
 }
@@ -458,7 +500,8 @@ void sparks_draw(List3D *l, const World *w, const Sparks *s, RoomArt *art, uint3
         const Burst *b = &s->bursts[n % SPARK_BURSTS];
         const float age = ((float)(tick - b->tick) + alpha) * TICK_SECONDS;
         // Another number: a tick that was undone wrote over it.
-        if (b->number == n && b->room == room && tick >= b->tick && age < b->what.seconds && !draw_burst(l, w, b, art, age)) return;
+        const float lasts = b->what.seconds + (b->what.into.count ? b->what.into.seconds : 0);
+        if (b->number == n && b->room == room && tick >= b->tick && age < lasts && !draw_burst(l, w, b, art, age, world_floor(w, b->what.x, b->what.z, false, NULL))) return;
     }
 }
 

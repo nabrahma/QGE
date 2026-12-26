@@ -23,7 +23,7 @@ typedef struct { uint32_t view; float reach, amount, thick, size[2], one[2], hal
 
 typedef struct { PartConstants part; float clip[4][4]; } LampPartConstants;
 typedef struct { float clip[4][4], lamp[4]; uint32_t view, pad[3]; } LampSheetConstants;
-typedef enum { RUN_MODELS, RUN_FADED, RUN_STANDING, RUN_LYING, RUN_SPARKS } RunKind;
+typedef enum { RUN_MODELS, RUN_FADED, RUN_STANDING, RUN_LYING, RUN_SPARKS, RUN_BANDS } RunKind;
 // One or a few draws. slot: of the model or image. The first `casting` throw a shadow, and the first `unseen` of those do nothing else,
 // because they stand beside the picture.
 typedef struct { RunKind kind; uint32_t slot, first, count, casting, unseen; } Run;
@@ -37,14 +37,15 @@ typedef struct {
     Seen3DCount seen;
 } ViewState;
 
-enum { MAX_RUNS = VIEWS_3D * (ITEMS_3D + SPARKS_3D) };
+enum { MAX_RUNS = VIEWS_3D * (ITEMS_3D + SPARKS_3D + BANDS_3D) };
 static struct {
     Sizes3D     sizes;
-    GpuPipeline mesh, mesh_open, mesh_fade, mesh_depth, mesh_shadow, standing, lying, sprite_shadow, spark, spark_image, mark, line, down, up, finish, told, told_open, contact_pipe, contact_soft, ink, mesh_lamp, sprite_lamp, lamp_clear, lamp_picture;
-    GpuBuffer   views, items, joints, sparks, marks, lines;
+    GpuPipeline mesh, mesh_open, mesh_fade, mesh_depth, mesh_shadow, standing, lying, sprite_shadow, spark, spark_image, mark, line, down, up, finish, told, told_open, contact_pipe, contact_soft, ink, band, mesh_lamp, sprite_lamp, lamp_clear, lamp_picture;
+    GpuBuffer   views, items, joints, sparks, bands, marks, lines;
     GpuTexture  light, depth, shadow, glow[GLOW_STEPS], about, contact[2], lamp_map, lamp_pictures;           // about: see around.hlsli. contact: half the size, as found and smoothed
     GpuItem    *item_room;                          // things of one list in the order they are drawn
     GpuSpark   *spark_room;
+    GpuBand    *band_room;
     SortKey    *keys, *keys_tmp;
     Run        *runs;
     uint8_t     seen[ITEMS_3D], for_lamps[ITEMS_3D];
@@ -61,13 +62,13 @@ Sizes3D sizes3d_default(void) {
 
 size_t sizes3d_arena(const Sizes3D *s) {
     return s->vertices * sizeof(ModelVertex) + s->indices * sizeof(uint32_t) + s->clip_bytes + (MODELS_3D + MODEL_SHAPES) * sizeof(Model) + ITEMS_3D * sizeof(GpuItem) +
-           SPARKS_3D * sizeof(GpuSpark) + 2 * (ITEMS_3D + SPARKS_3D) * sizeof(SortKey) + MAX_RUNS * sizeof(Run) + lamps_arena() + 1024;
+           SPARKS_3D * sizeof(GpuSpark) + BANDS_3D * sizeof(GpuBand) + 2 * (ITEMS_3D + SPARKS_3D + BANDS_3D) * sizeof(SortKey) + MAX_RUNS * sizeof(Run) + lamps_arena() + 1024;
 }
 
 size_t sizes3d_gpu(const Sizes3D *s) {
     const size_t pixels = (size_t)s->w * s->h;
     return s->vertices * sizeof(ModelVertex) + s->indices * sizeof(uint32_t) + s->image_bytes + pixels * (8 + 4 + 4 + 2) + pixels * 8 / 3 + (size_t)SHADOW_SIZE * SHADOW_SIZE * 4 + lamps_gpu() +
-           VIEWS_3D * (sizeof(GpuView) + ITEMS_3D * sizeof(GpuItem) + LIST_JOINTS_3D * sizeof(Place3D) + SPARKS_3D * sizeof(GpuSpark) + MARKS_3D * sizeof(GpuMark) + LINES_3D * sizeof(GpuLine));
+           VIEWS_3D * (sizeof(GpuView) + ITEMS_3D * sizeof(GpuItem) + LIST_JOINTS_3D * sizeof(Place3D) + SPARKS_3D * sizeof(GpuSpark) + BANDS_3D * sizeof(GpuBand) + MARKS_3D * sizeof(GpuMark) + LINES_3D * sizeof(GpuLine));
 }
 
 static uint32_t half_of(uint32_t n) { return (n + 1) / 2; }
@@ -78,21 +79,22 @@ bool draw3d_init(Arena *a, const Sizes3D *s) {
     if (!models_init(a, s) || !lamps_init(a)) return false;
     d.item_room = arena_push(a, ITEMS_3D * sizeof(GpuItem), 16);
     d.spark_room = arena_push(a, SPARKS_3D * sizeof(GpuSpark), 16);
-    d.keys = arena_push(a, (ITEMS_3D + SPARKS_3D) * sizeof(SortKey), 16);
-    d.keys_tmp = arena_push(a, (ITEMS_3D + SPARKS_3D) * sizeof(SortKey), 16);
+    d.band_room = arena_push(a, BANDS_3D * sizeof(GpuBand), 16);
+    d.keys = arena_push(a, (ITEMS_3D + SPARKS_3D + BANDS_3D) * sizeof(SortKey), 16);
+    d.keys_tmp = arena_push(a, (ITEMS_3D + SPARKS_3D + BANDS_3D) * sizeof(SortKey), 16);
     d.runs = arena_push(a, MAX_RUNS * sizeof(Run), 16);
-    if (!d.item_room || !d.spark_room || !d.keys || !d.keys_tmp || !d.runs) return false;
+    if (!d.item_room || !d.spark_room || !d.band_room || !d.keys || !d.keys_tmp || !d.runs) return false;
 
     const struct { GpuPipeline *to; const char *name; } pipes[] = {
         {&d.mesh, "mesh"}, {&d.mesh_open, "mesh_open"}, {&d.mesh_fade, "mesh_fade"}, {&d.mesh_depth, "mesh_depth"}, {&d.mesh_shadow, "mesh_shadow"},
         {&d.standing, "sprite"}, {&d.lying, "sprite_lying"}, {&d.sprite_shadow, "sprite_shadow"}, {&d.spark, "spark"}, {&d.spark_image, "spark_image"}, {&d.mark, "mark"}, {&d.line, "line"},
         {&d.down, "bloom_down"}, {&d.up, "bloom_up"}, {&d.finish, "finish"},
-        {&d.told, "mesh_told"}, {&d.told_open, "mesh_told_open"}, {&d.contact_pipe, "contact"}, {&d.contact_soft, "contact_soft"}, {&d.ink, "ink"},
+        {&d.told, "mesh_told"}, {&d.told_open, "mesh_told_open"}, {&d.contact_pipe, "contact"}, {&d.contact_soft, "contact_soft"}, {&d.ink, "ink"}, {&d.band, "band"},
         {&d.mesh_lamp, "mesh_lamp"}, {&d.sprite_lamp, "sprite_lamp"}, {&d.lamp_clear, "lamp_clear"}, {&d.lamp_picture, "lamp_picture"}};
     for (size_t i = 0; i < sizeof pipes / sizeof *pipes; i++) if (!(*pipes[i].to = gpu_pipeline(pipes[i].name)).id) return false;
     const struct { GpuBuffer *to; size_t each; const char *name; } buffers[] = {
         {&d.views, sizeof(GpuView), "views"}, {&d.items, ITEMS_3D * sizeof(GpuItem), "items"}, {&d.joints, LIST_JOINTS_3D * sizeof(Place3D), "joints"},
-        {&d.sparks, SPARKS_3D * sizeof(GpuSpark), "sparks"}, {&d.marks, MARKS_3D * sizeof(GpuMark), "marks"}, {&d.lines, LINES_3D * sizeof(GpuLine), "lines"}};
+        {&d.sparks, SPARKS_3D * sizeof(GpuSpark), "sparks"}, {&d.bands, BANDS_3D * sizeof(GpuBand), "bands"}, {&d.marks, MARKS_3D * sizeof(GpuMark), "marks"}, {&d.lines, LINES_3D * sizeof(GpuLine), "lines"}};
     for (size_t i = 0; i < sizeof buffers / sizeof *buffers; i++) if (!(*buffers[i].to = gpu_buffer(VIEWS_3D * buffers[i].each, buffers[i].name)).id) return false;
     d.light = gpu_texture(s->w, s->h, 1, GPU_RGBA16F, true, "light");
     d.depth = gpu_texture(s->w, s->h, 1, GPU_D32F, true, "depth");
@@ -329,9 +331,20 @@ static void order(const List3D *l, uint32_t view, uint32_t first_run, const Seen
     }
     const GpuSpark *spark = l->sparks;
     for (uint32_t i = 0; i < l->spark_count; i++) if (seen_spark(frame, &spark[i])) d.keys[n++] = (SortKey){~rising(dot3(spark[i].at, a.forward)), ITEMS_3D + i};
+    const GpuBand *band = l->bands;
+    for (uint32_t i = 0; i < l->band_count; i++) {
+        const float middle[3] = {(band[i].at[0] + band[i].to2[0]) * 0.5f, (band[i].at[1] + band[i].to2[1]) * 0.5f, (band[i].at[2] + band[i].to2[2]) * 0.5f};
+        if (seen_band(frame, &band[i])) d.keys[n++] = (SortKey){~rising(dot3(middle, a.forward)), ITEMS_3D + SPARKS_3D + i};
+    }
     sort_keys(n);
-    uint32_t sparks = 0;
+    uint32_t sparks = 0, bands = 0;
     for (uint32_t i = 0; i < n; i++) {
+        if (d.keys[i].index >= ITEMS_3D + SPARKS_3D) {
+            if (!r || r->kind != RUN_BANDS) r = run_add(v, RUN_BANDS, 0, view * BANDS_3D + bands);
+            r->count++;
+            d.band_room[bands++] = band[d.keys[i].index - ITEMS_3D - SPARKS_3D];
+            continue;
+        }
         if (d.keys[i].index >= ITEMS_3D) {
             const GpuSpark *s = &spark[d.keys[i].index - ITEMS_3D];
             if (s->image && !image_find(s->image)) continue;
@@ -362,6 +375,7 @@ static void order(const List3D *l, uint32_t view, uint32_t first_run, const Seen
     }
     gpu_upload(d.items, first_item * sizeof(GpuItem), d.item_room, out * sizeof(GpuItem));
     gpu_upload(d.sparks, first_spark * sizeof(GpuSpark), d.spark_room, sparks * sizeof(GpuSpark));
+    gpu_upload(d.bands, view * BANDS_3D * sizeof(GpuBand), d.band_room, bands * sizeof(GpuBand));
 }
 
 void draw3d_upload(const View3D *views, uint32_t count) {
@@ -495,7 +509,7 @@ static void shadow_pass(uint32_t view) {
     gpu_pass_begin(&(GpuPass){.name = "shadows", .depth = d.shadow, .depth_only = true});
     for (uint32_t i = 0; i < v->run_count; i++) {
         const Run *r = &d.runs[v->first_run + i];
-        if (r->casting == 0) continue;
+        if (r->casting == 0) continue;                             // sparks and bands among them
         if (r->kind == RUN_STANDING) draw_sprites(d.sprite_shadow, view, r, false);
         else draw_model(d.mesh_shadow, d.mesh_shadow, view, r, 0, r->casting, false);
     }
@@ -551,6 +565,9 @@ static void scene_pass(uint32_t view) {
         case RUN_SPARKS:
             gpu_draw(&(GpuDraw){.pipe = r->slot ? d.spark_image : d.spark, .buffers = {d.views, d.sparks}, .textures = {r->slot ? image_texture((int32_t)r->slot - 1) : (GpuTexture){0}},
                                 .samplers = {r->slot && image_nearest((int32_t)r->slot - 1) ? GPU_NEAREST : GPU_SMOOTH}, .vertex_count = 4, .first_instance = r->first, .instance_count = r->count}, constants, sizeof constants);
+            break;
+        case RUN_BANDS:
+            gpu_draw(&(GpuDraw){.pipe = d.band, .buffers = {d.views, d.bands}, .vertex_count = 4, .first_instance = r->first, .instance_count = r->count}, constants, sizeof constants);
             break;
         case RUN_MODELS: case RUN_LYING: break;                    // they came first
         }

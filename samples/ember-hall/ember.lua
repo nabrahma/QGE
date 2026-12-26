@@ -8,6 +8,7 @@ local Ember = {
   model = "coal", tint = "#ffa600", glow = 1.8, shadow = false, scale = { 0.34, 0.34, 0.34 },
   shape = "circle", radius = 0.6, sensor = true, flies = true,                       -- the radius grows with the scale
   lamp = "#ffa04c", lamp_range = 4, lamp_power = 4, lamp_height = 0,
+  trail = "#ff9a30", trail_seconds = 0.22, trail_width = 0.3, trail_glow = 2.2,
   left = 90,                                               -- ticks until it burns out
 }
 
@@ -23,7 +24,7 @@ local function burst(me, state)
       end
     end
   end
-  qge.sparks { at = me, y = 0, count = 20, speed = 5, up = 2, color = me.tint }
+  qge.sparks { at = me, y = 0, count = 14, speed = 5, up = 3, color = me.tint, trail = 0.08, into = { count = 3, speed = 1.6, up = 1.4, lands = true } }
   me:remove()
 end
 

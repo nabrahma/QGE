@@ -52,6 +52,8 @@ Both come from one look at what is solid. `mesh_told.hlsl` writes a second pictu
 
 `SHINE_3D` sprites and sparks with an `image` are for painted effects: fire, smoke, the swing of a blade. A shining sprite only adds light, so black in it is nothing.
 
+**Bands** (`add3d_band`) are what a blade or a shot leaves in the air: a row of points, or two rows for a blade, drawn as at most 2,048 pieces in one draw, sorted in with the sparks. A piece shares its edges with its neighbours, so nothing overlaps on the way. Without a second row the band faces the camera and gets narrow. A way that hardly moves is looked at over half a width, or the end of a swing would tremble.
+
 Sources: contact is after Jimenez and others 2016 and the visibility bitmask of Therrien and others 2023, see `docs/research/v0.3-second-look.md`; the warped light is after Team Fortress 2, the glow after Jimenez, the tone curve is Khronos PBR Neutral, the smoothing after the idea of FXAA; see `docs/research/v0.2.md`. All written anew from the descriptions.
 
 ## Lamps with shadows

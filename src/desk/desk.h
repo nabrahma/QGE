@@ -221,6 +221,7 @@ const char  *room_art_name(const RoomArt *art, bool image, uint32_t nth, Handle 
 Camera3D     room_camera(const World *w, float alpha, uint32_t width, uint32_t height);
 
 // The room of a session with its sparks, under what session_draw makes. A game with a room has no desk: only papers, when there are any.
+void         session_shows_with(Session *s, RoomArt *art);                            // before the first tick, and once: what hangs in a hand leaves its trail where the hand is
 void         session_draw_room(Session *s, float alpha, List3D *list, RoomArt *art, uint32_t width, uint32_t height);
 // How long animations are, for the rules: the text of <project>/clips.txt, "[hero]" and then "run = 0.8" in seconds. It takes the
 // place of the one before. Nothing asks a model, for a replay has to work where nobody ever cooked it. An unknown clip lasts half a second.

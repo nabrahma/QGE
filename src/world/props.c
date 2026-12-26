@@ -40,6 +40,12 @@ static const Prop THING_PROPS[] = {
     {"shadow", PROP_YES_NO, T(shadow), 0, 1, 1, {1}, NULL, "picture", "Throws a shadow in the sun, and in the light of lamps that have shadows."},
     {"fade_ticks", PROP_WHOLE, T(fade_ticks), 0, 3600, 1, {0}, NULL, "picture", "Set to 8, it becomes see-through with all that hangs on it, and is removed 8 ticks later. Until then nothing hits or touches it, but its on_tick goes on. Back to 0: it is whole again. While it fades, any other number can only end it sooner, so a rule may say it in every tick."},
 
+    {"trail", PROP_COLOR, T(trail), 0, 0, 0, {WHITE}, NULL, "trail", "The colour of the band it leaves in the air behind it, as a swung blade or a shot does. The last two digits: how much of it."},
+    {"trail_seconds", PROP_NUMBER, T(trail_seconds), 0, 1, 0.05f, {0}, NULL, "trail", "How long that band stays. 0: it leaves none. 32 things can leave one at once."},
+    {"trail_width", PROP_NUMBER, T(trail_width), 0, 10, 0.05f, {0.2}, NULL, "trail", "How wide the band is in metres. It faces the camera and gets narrow towards its end."},
+    {"trail_blade", PROP_NUMBER, T(trail_blade), -10, 10, 0.1f, {0}, NULL, "trail", "For a blade: the band is what the line from the thing's place so many metres up sweeps over, turned with it. 0: a band of trail_width."},
+    {"trail_glow", PROP_NUMBER, T(trail_glow), 0, 20, 0.5f, {2}, NULL, "trail", "How bright it is. Above 1 it blooms. 0 is not seen."},
+
     {"clip", PROP_ASSET, T(clip), 0, 0, 0, {0}, "clips", "animation", "The animation of the model that plays. A new one starts at 0 and blends in."},
     {"clip_time", PROP_NUMBER, T(clip_time), 0, 1e6f, 0.05f, {0}, NULL, "animation", "Seconds since the animation began. Set it to 0 to start again."},
     {"clip_speed", PROP_NUMBER, T(clip_speed), 0, 10, 0.1f, {1}, NULL, "animation", "How fast it plays. 0 holds it."},

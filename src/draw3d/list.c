@@ -126,10 +126,11 @@ bool list3d_init(List3D *l, Arena *a) {
     l->sparks = arena_push(a, SPARKS_3D * sizeof(GpuSpark), 16);
     l->marks = arena_push(a, MARKS_3D * sizeof(GpuMark), 16);
     l->lines = arena_push(a, LINES_3D * sizeof(GpuLine), 16);
-    return l->items && l->joints && l->sparks && l->marks && l->lines;
+    l->bands = arena_push(a, BANDS_3D * sizeof(GpuBand), 16);
+    return l->items && l->joints && l->sparks && l->marks && l->lines && l->bands;
 }
 
-void list3d_clear(List3D *l) { l->item_count = l->lamp_count = l->spark_count = l->mark_count = l->line_count = l->joint_count = l->refused = 0; }
+void list3d_clear(List3D *l) { l->item_count = l->lamp_count = l->band_count = l->spark_count = l->mark_count = l->line_count = l->joint_count = l->refused = 0; }
 
 static bool refuse(List3D *l) {
     l->refused++;
@@ -222,6 +223,39 @@ bool add3d_spark(List3D *l, const Spark3D *s) {
         .tail = {still ? 0 : s->tail[0], still ? 0 : s->tail[1], still ? 0 : s->tail[2]}, .turn = s->turn, .image = s->image,
         .part = {whole ? 0 : s->part[0], whole ? 0 : s->part[1], whole ? 1 : s->part[2], whole ? 1 : s->part[3]},
         .glow = s->glow == 0 ? 1 : s->glow, .color = s->color, .cover = clamp3f(s->cover, 0, 1)};
+    return true;
+}
+
+bool add3d_band(List3D *l, const Band3D *b) {
+    if (b->count < 2 || b->count - 1 > BANDS_3D - l->band_count || !sane3d((const float[]){b->width, b->glow, b->cover}, 3)) return refuse(l);
+    for (uint32_t i = 0; i < b->count; i++) if (!sane3d(b->at[i], 3) || (b->to && !sane3d(b->to[i], 3))) return refuse(l);
+    const Axes3D a = camera_axes(&l->camera);
+    float side[3] = {0}, from[3] = {0}, to[3] = {0};
+    for (uint32_t i = 0; i < b->count; i++) {
+        const float *p = b->at[i], back = (float)i / (float)(b->count - 1);
+        const float was_from[3] = {from[0], from[1], from[2]}, was_to[3] = {to[0], to[1], to[2]};
+        if (!b->to) {                                       // across the way it goes, as the camera sees it, and never turning over between two points
+            // Whatever hardly moves trembles this way and that, so the way is looked at over half a width at least.
+            float way[3] = {0};
+            for (uint32_t near = 1; near < b->count && dot3(way, way) < b->width * b->width * 0.25f; near++) {
+                const float *next = b->at[i + near < b->count ? i + near : b->count - 1], *last = b->at[i > near ? i - near : 0];
+                for (int k = 0; k < 3; k++) way[k] = last[k] - next[k];
+            }
+            const float eye[3] = {a.tan_half > 0 ? a.eye[0] - p[0] : -a.forward[0], a.tan_half > 0 ? a.eye[1] - p[1] : -a.forward[1], a.tan_half > 0 ? a.eye[2] - p[2] : -a.forward[2]};
+            float across[3];
+            cross3(way, eye, across);
+            if (dot3(across, across) > 1e-12f) {
+                unit3(across);
+                const float turned = dot3(across, side) < 0 ? -1.0f : 1.0f;
+                for (int k = 0; k < 3; k++) side[k] = across[k] * turned;
+            }
+        }
+        const float half = b->width * 0.5f * (1 - back);
+        for (int k = 0; k < 3; k++) from[k] = b->to ? p[k] : p[k] - side[k] * half, to[k] = b->to ? b->to[i][k] : p[k] + side[k] * half;
+        if (i == 0) continue;
+        ((GpuBand *)l->bands)[l->band_count++] = (GpuBand){.at = {was_from[0], was_from[1], was_from[2]}, .back = (float)(i - 1) / (float)(b->count - 1), .to = {was_to[0], was_to[1], was_to[2]}, .back_to = back,
+            .at2 = {from[0], from[1], from[2]}, .glow = b->glow == 0 ? 1 : b->glow, .to2 = {to[0], to[1], to[2]}, .cover = clamp3f(b->cover, 0, 1), .color = b->color, .blade = b->to != NULL};
+    }
     return true;
 }
 

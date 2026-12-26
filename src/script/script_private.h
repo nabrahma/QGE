@@ -150,7 +150,7 @@ void        things_setup(lua_State *L);                            // once
 
 int32_t     nearest_word(const char *word, size_t bytes, const char *const *words, uint32_t count);     // the one that was probably meant, or -1
 // A table with named values, as the last argument of many functions. Ask for each one that exists, then options_end refuses the rest.
-typedef struct { lua_State *L; int table; const char *known[16]; uint32_t count; } Options;
+typedef struct { lua_State *L; int table; const char *known[24]; uint32_t count; } Options;
 Options     options_begin(lua_State *L, int i, const char *example);                   // nothing given is fine. example: "distance = 1", for the message
 bool        option(Options *o, const char *name);                  // true: its value is on the stack, pop it
 float       option_number(Options *o, const char *name, double fallback, double min, double max);

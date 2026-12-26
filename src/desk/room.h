@@ -38,4 +38,19 @@ typedef struct { ScriptSparks what; uint32_t tick, number, order, room; } Burst;
 typedef struct { Burst bursts[SPARK_BURSTS]; uint32_t next; } Sparks;
 void sparks_start(Sparks *s, const ScriptSparks *burst, uint32_t tick, uint32_t room);
 void sparks_draw(List3D *l, const World *w, const Sparks *s, RoomArt *art, uint32_t tick, uint32_t room, float alpha);
+
+// ---- trails.c: what fast things leave in the air ----
+// Kept from tick to tick, for the picture only: neither saved nor hashed, and no script can ask for it. After a tick was taken back, what
+// came after it is not looked at any more, and is written over.
+enum { TRAILS = 32, TRAIL_TICKS = 64, TRAIL_PARTS = 4 };          // parts: a blade goes around in three ticks, so it is asked in between too
+typedef struct {
+    uint32_t id, room, color;
+    float    seconds, width, glow;
+    bool     blade, swings;                                         // swings: it turns or hangs on somebody, so between two ticks it goes round
+    uint32_t tick[TRAIL_TICKS];                                     // of each place, or UINT32_MAX
+    float    at[TRAIL_TICKS * TRAIL_PARTS][3], to[TRAIL_TICKS * TRAIL_PARTS][3];
+} Trail;
+typedef struct { Trail list[TRAILS]; } Trails;
+void trails_note(Trails *t, const World *w, RoomArt *art, uint32_t tick, uint32_t room);           // after every tick
+void trails_draw(List3D *l, const Trails *t, uint32_t tick, uint32_t room, float alpha);
 #endif

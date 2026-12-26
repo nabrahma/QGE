@@ -16,7 +16,7 @@ local game = {}
 game.kinds = {
   keeper = require "keeper", ember = ember { team = 1 }, fire = require "fire",
   husk = require "husk", spitter = require "spitter", warden = require "warden", elder = require "elder", ring = require "ring",
-  spit = ember { team = 2, tint = "#ff5200", lamp = "#ff5a20", left = 150 },
+  spit = ember { team = 2, tint = "#ff5200", lamp = "#ff5a20", trail = "#ff4a10", left = 150 },
   lamp = require "lamp", gift = require "gift", door = require "door",
   sign = foe.SIGN, shard = require "shard", ripple = require "ripple", flame = require "flame",
   wall = stone.wall, pillar = stone.pillar, bench = stone.bench, pit = stone.pit, edge = stone.edge,
