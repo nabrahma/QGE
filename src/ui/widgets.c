@@ -2,6 +2,7 @@
 #include "ui/ui_state.h"
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #define ui ui_state
 
@@ -148,7 +149,10 @@ static void typed_into(char *text, uint32_t cap, const char *add) {      // inst
     if (from > to) from = ui.field.anchor, to = ui.field.caret;
     for (const char *c = add; *c && more + 1 < sizeof clean; c++)
         if ((uint8_t)*c >= 32) clean[more++] = *c;                       // a line break cannot be in one line
-    if (n - (to - from) + more >= cap) return;
+    if (n - (to - from) + more >= cap) {
+        if (cap <= 64) snprintf(ui.refused, sizeof ui.refused, "Not taken: at most %u letters fit here", cap - 1);
+        return;
+    }
     memmove(text + from + more, text + to, n - to + 1);
     memcpy(text + from, clean, more);
     ui.field.caret = ui.field.anchor = from + more;
@@ -337,6 +341,23 @@ static void write_number(char *out, size_t cap, float value) {
     if (strcmp(out, "-0") == 0) memcpy(out, "0", 2);
 }
 
+static bool read_number(const char *text, float low, float high, float *out) {
+    char point[64], most[24], *comma, *end;
+    snprintf(point, sizeof point, "%s", text);
+    if ((comma = strchr(point, ',')) != NULL && !strchr(point, '.')) *comma = '.';               // 1,5 is how half of the world writes it
+    const double n = strtod(point, &end);
+    while (*end == ' ') end++;
+    if (end == point || *end || strpbrk(point, "xXnN") || !(n > -1e12 && n < 1e12)) {            // also inf and 1e99: a slip of the hand, and no wish
+        if (*text) snprintf(ui.refused, sizeof ui.refused, "Not taken: %.24s is no number", text);
+        return false;
+    }
+    *out = fminf(fmaxf((float)n, low), high);
+    write_number(most, sizeof most, *out);
+    if (n < (double)low || n > (double)high) snprintf(ui.refused, sizeof ui.refused, "%s is the %s here", most, n < (double)low ? "least" : "most");
+    return true;
+}
+const char *ui_refused(void) { return ui.refused; }
+
 bool ui_number(Rect r, const char *name, const char *label, uint32_t label_color, float *value, float step_size, float low, float high, bool *steady) {
     UiId id = ui_id(name);
     const float before = *value;
@@ -351,10 +372,7 @@ bool ui_number(Rect r, const char *name, const char *label, uint32_t label_color
             if (mixed) *text = 0;
         }
         UiEdit e = field(r, id, text, sizeof ui.field.number, NULL, false);
-        float typed;
-        char rest;
-        const bool good = e == UI_DONE && sscanf(text, "%f%c", &typed, &rest) == 1 && typed == typed;
-        if (good) *value = fminf(fmaxf(typed, low), high);
+        const bool good = e == UI_DONE && read_number(text, low, high, value);
         return *value != before || (mixed && good);
     }
     UiMouse m = ui_mouse(id, r);

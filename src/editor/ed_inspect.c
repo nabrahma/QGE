@@ -544,9 +544,11 @@ static void draw_line(const Sheet *s, Rect row, const Line *line) {
         const bool mixed = own_mixed(s, own.name, old, says), given = !says || any_own(s, own.name);
         ui_push("own", 3);
         Rect r = name_of(s, &row, own.name, own.name, NULL, given, true), cross = given ? ui_cut_right(&r, 24) : (Rect){0};
+        const bool back = ui_focus_inside(r) && ui_key(UK_BACKSPACE, UI_ALT);
+        if (back) ui_unfocus();
         own_value(s, ui_inset(r, 2), own.name, says, old, mixed);
         ui_push(own.name, (uint32_t)strlen(own.name));
-        if (given && ui_icon_button(ui_inset(cross, 2), says ? ICON_UNDO_2 : ICON_X, says ? "Back to what the kind says" : "Take this field away", false)) {
+        if (given && (back || ui_icon_button(ui_inset(cross, 2), says ? ICON_UNDO_2 : ICON_X, says ? "Back to what the kind says" : "Take this field away", false))) {
             Edit *c = add_edit(own.name);
             c->own = c->reset = true;
         }
@@ -658,6 +660,8 @@ static void finish(Editor *e) {                            // one step of undo
     else if (t->chosen_count) ed_text(who, sizeof who, "%u things", t->chosen_count);
     ed_scene_done(e, "changed %s of %s", v->edited, who);
 }
+
+void ed_inspect_settle(Editor *e) { finish(e); }
 
 bool ed_inspect_waits(Editor *e, Command command) {
     if (e->screen != SCREEN_SCENE || !ui_wants_text()) return false;

@@ -319,7 +319,7 @@ static const Recipe RECIPES[] = {
     {"Sphere", ICON_CIRCLE, "model=sphere\nsolid=yes\nfixed=yes\ntint=#a89d8f\n", 0},
     {"Cylinder", ICON_CYLINDER, "model=cylinder\nsolid=yes\nfixed=yes\ntint=#a89d8f\n", 0},
     {"Floor", ICON_GRID_3X3, "name=floor\nmodel=plane\nscale=10 1 10\nshape=none\ntint=#8d8577\n", 0},
-    {"Wall", ICON_FRAME, "model=box\nscale=4 2.5 0.5\nshape=box\nsolid=yes\nfixed=yes\ntint=#6b6470\n", 0},
+    {"Wall", ICON_FRAME, "name=wall\nmodel=box\nscale=4 2.5 0.5\nshape=box\nsolid=yes\nfixed=yes\ntint=#6b6470\n", 0},
     {"Sprite", ICON_IMAGE, "shape=none\n", UI_GREEN},
     {"Lamp", ICON_LIGHTBULB, "shape=none\nlamp_range=6\nlamp_power=2\nlamp_height=2\n", UI_ACCENT},
     {"Empty", ICON_SQUARE_DASHED, "shape=none\n", 0},
@@ -348,20 +348,42 @@ static void free_place(const World *w, uint32_t id, float at[3]) {          // b
     at[0] = x, at[2] = z;
 }
 
+// One wall after another: the next one goes on at the end of the chosen one, as long and as high as it.
+static bool after_wall(World *w, uint32_t before, uint32_t id) {
+    const Thing *old = before ? world_thing(w, before) : NULL;
+    if (!old || strncmp(old->name, "wall", 4) != 0 || strcmp(old->model, "box") != 0 || old->shape != SHAPE_BOX || !old->fixed) return false;
+    const Body *b = &w->bodies[world_index(w, before)];
+    const float turn = b->turn, size[3] = {b->scale[0], b->scale[1], b->scale[2]}, y = b->at[1];
+    float at[2] = {b->at[0], b->at[2]}, back, along;
+    world_direction(turn, &back, &along);                  // the way it looks; its length goes across
+    for (int n = 0; n < MAX_THINGS; n++) {
+        bool taken = false;
+        at[0] += along * size[0], at[1] -= back * size[0];
+        for (uint32_t i = 0; i < w->count && !taken; i++) taken = w->things[i].id != id && strncmp(w->things[i].name, "wall", 4) == 0 && hypotf(w->bodies[i].at[0] - at[0], w->bodies[i].at[2] - at[1]) < 0.1f;
+        if (!taken) break;
+    }
+    ed_set(w, id, "at", (double)(roundf(at[0] * 1000) / 1000), (double)y, (double)(roundf(at[1] * 1000) / 1000));
+    ed_set(w, id, "scale", (double)size[0], (double)size[1], (double)size[2]);
+    if (turn != 0) ed_set(w, id, "turn", (double)turn, 0, 0);
+    if (old->tint != world_thing(w, id)->tint) world_set(w, id, (uint32_t)prop_find(&THING_TABLE, "tint", 4), &(PropValue){.n = {old->tint}}, NULL);
+    return true;
+}
+
 uint32_t ed_add_thing(Editor *e, const char *what, const char *kind, const float *place) {       // `what` as above, or a kind. place NULL: where the picture looks
     char name[ASSET_NAME + 16];
     float at[3];
     ed_scene_begin(e);
     World *w = e->scene.world;
-    const uint32_t id = world_add(w);
+    const uint32_t before = ed_scene(e)->chosen_count == 1 ? ed_scene(e)->chosen[0] : 0, id = world_add(w);
     if (!id) return ed_scene_cancel(e), room_full(e), 0;
     if (place) memcpy(at, place, sizeof at);
     else ed_view_middle(e, at);
     for (int i = 0; i < 3; i += 2) at[i] = e->snap ? roundf(at[i] / e->snap_by) * e->snap_by : roundf(at[i] * 100) / 100;
     if (kind[0]) world_set_text(w, id, "kind", kind, NULL);
     set_all(w, id, what);
-    if (!place && !strstr(what, "model=plane")) free_place(w, id, at);
-    ed_set(w, id, "at", (double)at[0], (double)at[1], (double)at[2]);
+    const bool goes_on = !place && strncmp(what, "name=wall", 9) == 0 && before && after_wall(w, before, id);
+    if (!place && !goes_on && !strstr(what, "model=plane")) free_place(w, id, at);
+    if (!goes_on) ed_set(w, id, "at", (double)at[0], (double)at[1], (double)at[2]);
     ed_give_kinds(e, w);
     ed_own_name(e, id);
     ed_choose(e, id, false);

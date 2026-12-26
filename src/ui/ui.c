@@ -103,6 +103,7 @@ void ui_begin(DrawList *l, const UiInput *in) {
     ui.ids[0] = 1;
     ui.id_count = 1;
     ui.layer = ui.scroll_count = 0;
+    ui.refused[0] = 0;
     ui.cursor = UI_CURSOR_ARROW;
     ui.busy = false;
     ui.blink += in->seconds;

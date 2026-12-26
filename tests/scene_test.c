@@ -743,7 +743,8 @@ TEST(scene_moves_turns_and_scales) {
     hold(P3(10.5f, 0, 4), P3(12.4f, 0, 4));
     CHECK(m->grab == GRAB_X && strcmp(m->text, "x +2") == 0);
     let_go();
-    hold(P3(10, 2.5f, 4), P3(10, 3.6f, 4));
+    float unit = metres_wide(10, 0, 4);                    // the one that points up by its head: in the middle of the pillar it is the pillar that is meant
+    hold(P3(10, 88 * unit, 4), P3(10, 88 * unit + 1.05f, 4));
     CHECK(m->grab == GRAB_Y);
     let_go();
     CHECK(near3(world_thing(room(), 10)->at, 10, 1, 4));
@@ -751,7 +752,7 @@ TEST(scene_moves_turns_and_scales) {
     CHECK(m->grab == GRAB_Z);
     let_go();
     CHECK(near3(world_thing(room(), 10)->at, 10, 1, 2.5f));
-    float unit = metres_wide(10, 1, 2.5f);
+    unit = metres_wide(10, 1, 2.5f);
     hold(P3(10 + 33 * unit, 1, 2.5f + 33 * unit), P3(9 + 33 * unit, 1, 4.5f + 33 * unit));
     CHECK(m->grab == GRAB_GROUND && m->by_handle);
     let_go();
@@ -2173,6 +2174,137 @@ TEST(scene_a_file_that_is_full) {                          // 1 MiB is the most:
     for (uint32_t i = 0; i < 24; i++) ed_choose(e, 1001 + i, true);
     robot_key(r, 'd', UI_CTRL);
     CHECK(room() && room()->count == 1000 && how_many() == 24 && ed_tab(e)->doc.length == n && steps() == 0 && strstr(e->status, "larger than 1 MiB"));
+    end();
+}
+
+// ---- what the tester of 007 found by using it ----
+TEST(scene_a_drag_does_what_the_hand_means) {              // U1, U3, U4
+    if (!open_room("drags")) return;
+    Editor *e = r->e;
+    ed_choose(e, 1, false);
+    robot_press(r, "From above", 1), robot_wait(r, 0.5f);
+    robot_press(r, "From above", 1), robot_wait(r, 0.5f);  // and back to where one looks down at her
+    const float *at = world_thing(room(), 1)->at, x = at[0], y = at[1], z = at[2], high = room()->bodies[0].scale[1];
+    for (int part = 1; part <= 3; part++) {                // by the knees, the belly and the breast
+        hold(P3(x, y + high * (0.25f + 0.2f * (float)part), z), P3(x + 3, y + high * (0.25f + 0.2f * (float)part), z));
+        CHECK(v->hand == HAND_HOLD && v->move.grab != GRAB_Y);
+        let_go();
+        CHECK(near3(world_thing(room(), 1)->at, x + 3, y, z));
+        robot_key(r, 'z', UI_CTRL);
+    }
+
+    // Out of the picture and let go there: she stays at the last place inside it.
+    float px = 0, py = 0;
+    CHECK(pixel(x, y + 0.8f, z, &px, &py));
+    robot_move(r, px, py);
+    robot_button(r, 1, true, 1);
+    robot_move(r, px + 30, py), robot_move(r, px + 60, py);
+    const float *now = world_thing(room(), 1)->at;
+    const float last[3] = {now[0], now[1], now[2]};
+    CHECK(last[0] > x);
+    robot_move(r, px, v->shown.y - 20), robot_move(r, -40, 3);
+    CHECK(near3(world_thing(room(), 1)->at, last[0], last[1], last[2]) && v->hand == HAND_HOLD);
+    let_go();
+    CHECK(near3(world_thing(room(), 1)->at, last[0], last[1], last[2]) && strstr(e->status, "Zoe"));
+    robot_key(r, 'z', UI_CTRL);
+
+    // F5 with the button still down: the game begins with what one sees, and letting go changes nothing more.
+    hold(P3(8, 3, 4), P3(10, 3, 5));
+    robot_key(r, UK_F1 + 4, 0);
+    robot_frames(r, 3);
+    CHECK(e->play.on && near3(session_world(e->play.session)->bodies[world_index(session_world(e->play.session), 10)].at, 10, 0, 5));
+    let_go();
+    robot_key(r, UK_F1, 0);
+    robot_frames(r, 2);
+    CHECK(near3(world_thing(room(), 10)->at, 10, 0, 5) && strstr(tab_text(), "at = 10 0 5") && steps() == ed_scene(e)->change_count && !ed_unsaved(e));
+    end();
+}
+
+static const char *own_of(uint32_t id, const char *name) {
+    static OwnField own;
+    for (uint32_t n = 0; world_own(room(), id, n, &own); n++)
+        if (strcmp(own.name, name) == 0) return own.value;
+    return NULL;
+}
+
+TEST(scene_values_say_why) {                               // U2, U5, U7
+    if (!open_room("say why")) return;
+    Editor *e = r->e;
+    ed_choose(e, 1, false);
+    robot_frames(r, 2);
+    static const struct { const char *typed; float is; const char *says; } NUMBERS[] = {
+        {"1,5", 1.5f, ""}, {"-0,25", -0.25f, ""}, {"abc", -0.25f, "abc is no number"}, {"1e99", -0.25f, "is no number"}, {"inf", -0.25f, "inf is no number"}, {"1.5.2", -0.25f, "is no number"},
+        {"5000", 1000, "1000 is the most here"}, {"2", 2, ""},
+    };
+    for (size_t i = 0; i < sizeof NUMBERS / sizeof *NUMBERS; i++) {
+        e->status[0] = 0;
+        type_value("at x", NUMBERS[i].typed);
+        CHECK(near(world_thing(room(), 1)->at[0], NUMBERS[i].is) && (NUMBERS[i].says[0] ? strstr(e->status, NUMBERS[i].says) != NULL : !strstr(e->status, "number") && !strstr(e->status, "here")));
+        if (!near(world_thing(room(), 1)->at[0], NUMBERS[i].is) || !strstr(e->status, NUMBERS[i].says)) printf("  %s: %g, %s\n", NUMBERS[i].typed, (double)world_thing(room(), 1)->at[0], e->status);
+    }
+
+    // The way back for a value of one's own, with the keyboard.
+    const char *says = NULL, *field = ed_kind_field(e, "hero", 0, &says);
+    char name[64], line[OWN_VALUE + 40];
+    CHECK(field != NULL);
+    if (!field) return;
+    ed_text(name, sizeof name, "own %s", field);
+    type_value(name, "3");
+    ed_text(line, sizeof line, "\n%s = 3\n", field);
+    CHECK(strstr(tab_text(), line));
+    CHECK(robot_press(r, name, 1));
+    robot_frame(r);
+    robot_key(r, UK_BACKSPACE, UI_ALT);
+    robot_frames(r, 2);
+    CHECK(!strstr(tab_text(), line) && !own_of(1, field));
+
+    // A name has 31 letters. More are not taken, and that is said.
+    robot_key(r, UK_ESCAPE, 0);
+    ed_choose(e, 10, false);
+    robot_frames(r, 2);
+    CHECK(robot_press(r, "name", 1));
+    robot_key(r, 'a', UI_CTRL);
+    robot_type(r, "a pillar with a name that nobody");
+    CHECK(strstr(e->status, "at most 31 letters"));
+    robot_key(r, UK_ENTER, 0);
+    CHECK(strcmp(world_thing(room(), 10)->name, "a pillar with a name that nobod") == 0);
+    end();
+}
+TEST(scene_walls_go_on) {                                  // U7: a corridor without a single number
+    if (!open_room("walls")) return;
+    if (!open_scene("scenes/yard.scene", "qge scene 1\n")) return;
+    Editor *e = r->e;
+    add_by_name("wall"), add_by_name("wall"), add_by_name("wall");
+    const World *w = room();
+    CHECK(w->count == 3 && strcmp(w->things[0].name, "wall") == 0 && strcmp(w->things[2].name, "wall 3") == 0 && !strstr(e->status, "Called"));
+    CHECK(near3(w->things[1].at, w->things[0].at[0] + 4, 0, w->things[0].at[2]) && near3(w->things[2].at, w->things[0].at[0] + 8, 0, w->things[0].at[2]));
+    ed_choose(e, 1, false);                                // its end is taken: behind the last one
+    add_by_name("wall");
+    CHECK(near3(w->things[3].at, w->things[0].at[0] + 12, 0, w->things[0].at[2]));
+    ed_scene_begin(e);
+    ed_set(v->world, 4, "turn", 90, 0, 0), ed_set(v->world, 4, "scale", 6, 3, 0.5);
+    ed_scene_done(e, "turned");
+    add_by_name("wall");                                   // turned, and longer
+    w = room();
+    CHECK(near3(w->things[4].at, w->things[3].at[0], 0, w->things[3].at[2] - 6) && near(w->things[4].turn, 90) && near3(w->things[4].scale, 6, 3, 0.5f));
+    ed_choose(e, 0, false);
+    add_by_name("wall");                                   // nobody is chosen: where the picture looks
+    CHECK(near3(room()->things[5].scale, 4, 2.5f, 0.5f));
+    end();
+}
+
+TEST(scene_a_room_without_a_hero) {                        // U6: F5 in a new room, with the scripts of the template
+    if (!begin("no hero")) return;
+    Editor *e = r->e;
+    if (!ed_new_project(e, projects, "no hero", 2)) { CHECK(!"a project"); return; }
+    v = &e->scene;
+    robot_key(r, UK_F1, 0);
+    robot_frames(r, 3);
+    if (!open_scene("scenes/yard.scene", "qge scene 1\n\n[thing]\nname = floor\nmodel = plane\nscale = 10 1 10\n\n[thing]\nkind = imp\nat = 2 0 0\n\n[thing]\nkind = door\nat = -3 0 0\n")) return;
+    robot_key(r, UK_F1 + 4, 0);
+    robot_wait(r, 2);
+    CHECK(e->play.on && !e->play.broken && session_drew_text(e->play.session, "This room has no hero"));
+    if (e->play.broken) printf("  %s\n", e->play.error);
     end();
 }
 

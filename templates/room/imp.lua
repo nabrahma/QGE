@@ -33,7 +33,7 @@ function Imp.on_tick(me, state)
   if me.light then return strike(me) end
   me.wait = me.wait - 1
   local hero = qge.find("Hero")
-  if me.wait > 0 or hero.hp <= 0 then return end
+  if me.wait > 0 or not hero or hero.hp <= 0 then return end
   if me:distance(hero) > me.reach or not me:sees(hero) then
     local dx, dz = me:way_to(hero)                         -- around the walls. nil when there is no way
     if dx then

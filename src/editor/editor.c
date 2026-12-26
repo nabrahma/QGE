@@ -915,6 +915,7 @@ bool editor_frame(Editor *e, const EditorInput *in) {
     }
     palette(e);
     dialogs(e);
+    if (ui_refused()[0]) ed_status(e, SAY_BAD, ui_refused());
     ui_end();
     draw_list_finish(&e->list);
     ed_play_frame(e, in);

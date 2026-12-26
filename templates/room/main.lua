@@ -32,7 +32,7 @@ function game.on_tick(state, input)
   state.struck = state.struck or input:pressed("attack")
   state.dashed = state.dashed or input:pressed("dash")
   local hero = qge.find("Hero")
-  if hero.hp <= 0 and hero.time == AGAIN then
+  if hero and hero.hp <= 0 and hero.time == AGAIN then
     state.falls = state.falls + 1
     qge.load_scene(state.room)                             -- the same room, from its beginning
   end
@@ -41,6 +41,7 @@ end
 -- Draws over the room. It may look at everything and change nothing. The screen is 1920 x 1080, colours are 0xRRGGBBAA.
 function game.on_draw(state)
   local hero, enemies = qge.find("Hero"), #qge.things("imp")
+  if not hero then return qge.draw_text("This room has no hero", 960, 470, 60, 0xFFFFFFFF, "middle") end
   for i = 1, hero.full do
     qge.draw_rect(20 + i * 50, 990, 42, 42, i <= hero.hp and 0xF04A3CFF or 0x000000A0)
   end

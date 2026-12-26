@@ -544,6 +544,9 @@ void  ed_handles_text(const Editor *e);
 bool  ed_grab(Editor *e, Grab grab, uint32_t leader, float height);                      // at press_x, press_y. leader 0 = the one that was chosen last
 void  ed_grab_moves(Editor *e);                            // to where the mouse is now
 void  ed_grab_done(Editor *e);
+void  ed_scene_settle(Editor *e);                          // before something takes the screen away: a drag ends where it is, as a step
+void  ed_inspect_settle(Editor *e);                        // the same for a value
+bool  ed_over_chosen(const Editor *e, const World *w, const SceneTab *t, float x, float y, float *middle_x, float *middle_y, float *tall);       // is a chosen thing the first one there? And where its middle is, and how high it is in the picture
 void  ed_grab_back(Editor *e);                             // as if nothing had happened
 void  ed_nudge(Editor *e, float right, float up, float away);
 uint32_t ed_tops(const World *w, const SceneTab *t, uint32_t out[MAX_THINGS]);           // the chosen things that do not hang on another chosen one

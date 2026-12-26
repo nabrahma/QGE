@@ -58,6 +58,8 @@ typedef struct {
     UiId        last_field;
     bool        tab_forward, tab_back;
 
+    char        refused[96];                                  // why something typed was not taken in this frame, see ui_refused
+
     UiId        number_drag;
     float       number_start, number_moved;
 

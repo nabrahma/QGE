@@ -133,6 +133,9 @@ UiEdit ui_field(Rect r, const char *name, char *text, uint32_t cap, const char *
 UiEdit ui_field_path(Rect r, const char *name, char *text, uint32_t cap, const char *hint);     // without the keyboard, the end of the path shows
 // A number that can be typed, or dragged sideways. `steady` is true from the first change to letting go: one step for undo.
 bool ui_number(Rect r, const char *name, const char *label, uint32_t label_color, float *value, float step, float low, float high, bool *steady);
+// A comma counts as a point. What is no number changes nothing, and what is too large becomes the most there can be. Both are said:
+// Why something that was typed was not taken, or not as it was typed, in this frame. "" = everything was. For whoever has a line to say it.
+const char *ui_refused(void);
 // How the widgets from here on show their value, for lists of settings: as one that somebody has set; dim, because it is only the
 // usual one; or "mixed", because it stands for several things that differ. A new frame starts with the first.
 typedef enum { UI_GIVEN, UI_QUIET, UI_MIXED } UiShown;

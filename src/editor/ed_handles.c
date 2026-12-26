@@ -7,7 +7,8 @@
 #include <string.h>
 
 #define RADIAN 0.017453293f
-static const float ARM = 86, RING = 74, SQUARE_FROM = 22, SQUARE_TO = 44, NEAR = 8;             // units on the screen
+static const float RING = 0.86f, SQUARE_FROM = 0.26f, SQUARE_TO = 0.51f;                        // of the arm
+static const float FREE = 10, NEAR = 8;                    // units on the screen. FREE: the middle belongs to the thing itself
 static const float LEAST = 0.05f;                          // metres, or times as large: the step for small things
 static const uint32_t AXIS_COLORS[3] = {UI_RGB(0xE5605A), UI_RGB(0x63B56A), UI_RGB(0x5C9DF0)};
 #define HOT_COLOR UI_RGB(0xF7E3B0)
@@ -80,7 +81,7 @@ static bool middle_of(const World *w, const SceneTab *t, float out[3], float *tu
     return true;
 }
 
-typedef struct { float at[3], axis[3][3], long_[3], x, y, end[3][2], unit; bool seen[3]; } Frame;        // unit: metres in one unit of the screen, there. long_: of each axis on the screen
+typedef struct { float at[3], axis[3][3], long_[3], x, y, end[3][2], unit, arm; bool seen[3]; } Frame;        // arm: units on the screen, less in a small picture. unit: metres in one unit of the screen, there. long_: of each axis on the screen
 
 static bool frame_of(const Editor *e, const float at[3], float turn, Frame *f) {
     const SceneView *s = &e->scene;
@@ -91,19 +92,21 @@ static bool frame_of(const Editor *e, const float at[3], float turn, Frame *f) {
     camera3d_ray(c, (float)s->width * 0.5f, (float)s->height * 0.5f, (float)s->width, (float)s->height, from, way);
     const float to[3] = {at[0] - from[0], at[1] - from[1], at[2] - from[2]};
     f->unit = (c->angle > 0 ? 2 * fmaxf(dot(to, way), 0.01f) * tanf(c->angle * 0.5f) : c->height) / fmaxf(s->shown.h, 1);
+    f->arm = fminf(fmaxf(0.22f * fminf(s->shown.w, s->shown.h), 56), 86);
     world_direction(s->tool == TOOL_SCALE ? turn : 0, &s_, &c_);
     const float axes[3][3] = {{c_, 0, -s_}, {0, 1, 0}, {s_, 0, c_}};
     memcpy(f->axis, axes, sizeof axes);
     for (int i = 0; i < 3; i++) {
         float tip[3];
-        for (int k = 0; k < 3; k++) tip[k] = at[k] + axes[i][k] * ARM * f->unit;
+        for (int k = 0; k < 3; k++) tip[k] = at[k] + axes[i][k] * f->arm * f->unit;
         f->seen[i] = ed_view_spot(e, tip, &f->end[i][0], &f->end[i][1]);
         f->long_[i] = f->seen[i] ? hypotf(f->end[i][0] - f->x, f->end[i][1] - f->y) : 0;
         f->seen[i] = f->long_[i] > 14;                     // one that points at the eye cannot be pulled
     }
     return true;
 }
-static bool ring_spot(const Editor *e, const Frame *f, float radius, float turn, float *x, float *y) {
+static bool ring_spot(const Editor *e, const Frame *f, float turn, float *x, float *y) {
+    const float radius = RING * f->arm;
     float dx, dz;
     world_direction(turn, &dx, &dz);
     return ed_view_spot(e, (const float[3]){f->at[0] + dx * radius * f->unit, f->at[1], f->at[2] + dz * radius * f->unit}, x, y);
@@ -117,7 +120,7 @@ static float to_line(float x, float y, float x0, float y0, float x1, float y1) {
 static void square_of(const Editor *e, const Frame *f, float out[4][2]) {                       // the handle for the ground, between the arrows
     static const float CORNER[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
     for (int k = 0; k < 4; k++) {
-        const float a = (CORNER[k][0] > 0 ? SQUARE_TO : SQUARE_FROM) * f->unit, b = (CORNER[k][1] > 0 ? SQUARE_TO : SQUARE_FROM) * f->unit;
+        const float a = (CORNER[k][0] > 0 ? SQUARE_TO : SQUARE_FROM) * f->arm * f->unit, b = (CORNER[k][1] > 0 ? SQUARE_TO : SQUARE_FROM) * f->arm * f->unit;
         ed_view_spot(e, (const float[3]){f->at[0] + f->axis[0][0] * a + f->axis[2][0] * b, f->at[1], f->at[2] + f->axis[0][2] * a + f->axis[2][2] * b}, &out[k][0], &out[k][1]);
     }
 }
@@ -130,13 +133,20 @@ static bool in_square(float corner[4][2], float x, float y) {
     return sides == 4 || sides == -4;
 }
 
+// The arrow that points up lies on a figure. Who takes a hero by the belly wants to have her somewhere else in the room, and not in
+// the air above it, which nobody sees from above.
+static bool means_the_thing(const Editor *e, const World *w, const SceneTab *t, Grab grab, float x, float y) {
+    float middle_x, middle_y, tall;
+    return grab == GRAB_Y && ed_over_chosen(e, w, t, x, y, &middle_x, &middle_y, &tall) && hypotf(x - middle_x, y - middle_y) < fmaxf(14, tall * 0.35f);
+}
+
 static Grab hit_handles(const Editor *e, const Frame *f, float x, float y) {
     const Tool tool = e->scene.tool;
     if (tool == TOOL_TURN) {
         float x0, y0, x1, y1;
-        bool last = ring_spot(e, f, RING, 0, &x0, &y0);
+        bool last = ring_spot(e, f, 0, &x0, &y0);
         for (int i = 1; i <= 48; i++) {
-            const bool now = ring_spot(e, f, RING, (float)i * 7.5f, &x1, &y1);
+            const bool now = ring_spot(e, f, (float)i * 7.5f, &x1, &y1);
             if (last && now && to_line(x, y, x0, y0, x1, y1) < NEAR) return GRAB_RING;
             last = now, x0 = x1, y0 = y1;
         }
@@ -147,7 +157,7 @@ static Grab hit_handles(const Editor *e, const Frame *f, float x, float y) {
     float near = NEAR;
     for (int i = 0; i < 3; i++) {
         if (!f->seen[i]) continue;
-        const float part = 14 / f->long_[i], more = 1 + 13 / f->long_[i];                         // the middle belongs to the thing itself
+        const float part = (FREE + 4) / f->long_[i], more = 1 + 13 / f->long_[i];
         const float away = to_line(x, y, f->x + (f->end[i][0] - f->x) * part, f->y + (f->end[i][1] - f->y) * part, f->x + (f->end[i][0] - f->x) * more, f->y + (f->end[i][1] - f->y) * more);
         if (away < near) near = away, best = (Grab)(GRAB_X + i);
     }
@@ -163,7 +173,9 @@ static bool current_frame(const Editor *e, const World *w, const SceneTab *t, Fr
 }
 Grab ed_handles_under(const Editor *e, const World *w, const SceneTab *t) {
     Frame f;
-    return current_frame(e, w, t, &f) ? hit_handles(e, &f, e->ui.x, e->ui.y) : GRAB_NONE;
+    if (!current_frame(e, w, t, &f)) return GRAB_NONE;
+    const Grab grab = hit_handles(e, &f, e->ui.x, e->ui.y);
+    return means_the_thing(e, w, t, grab, e->ui.x, e->ui.y) ? GRAB_NONE : grab;
 }
 
 // ---- holding one ----
@@ -210,7 +222,7 @@ bool ed_grab(Editor *e, Grab grab, uint32_t leader, float height) {
     m->height = height;
     memcpy(m->middle, f.at, sizeof m->middle);
     memcpy(m->axis, f.axis, sizeof m->axis);
-    m->arm = ARM * f.unit;
+    m->arm = f.arm * f.unit;
     m->count = ed_tops(w, t, m->ids);
     m->leader = 0;
     for (uint32_t up = leader ? leader : t->chosen[t->chosen_count - 1]; up; up = world_thing(w, up)->parent)      // who is held, or the one that takes it along
@@ -328,6 +340,15 @@ static const char *whom(const World *w, const uint32_t *ids, uint32_t count, cha
     return out;
 }
 
+// Whoever takes the screen away in the middle of a drag, such as F5: the thing is where one sees it, and that is a step of its own.
+void ed_scene_settle(Editor *e) {
+    SceneView *s = &e->scene;
+    if (!s->visible || !ed_scene(e)) return;
+    if (s->hand == HAND_HOLD) s->hand = HAND_FREE, ed_grab_done(e);
+    if (s->hand == HAND_CARRY) ed_carry_back(e);
+    if (s->editing) ed_inspect_settle(e);
+}
+
 void ed_grab_done(Editor *e) {
     SceneView *s = &e->scene;
     Move *m = &s->move;
@@ -370,15 +391,16 @@ void ed_nudge(Editor *e, float right, float up, float away) {                   
 
 // ---- drawing ----
 #define EDGE_COLOR UI_RGBA(0x14, 0x15, 0x18, 120)          // around everything, for light floors and dark ones
-static void head(float x, float y, float dx, float dy, uint32_t color) {                         // of an arrow: a filled triangle, made of lines
-    for (int i = -7; i <= 7; i++) ui_line(x - dy * (float)i * 0.95f - dx, y + dx * (float)i * 0.95f - dy, x + dx * 15.5f, y + dy * 15.5f, 1.8f, EDGE_COLOR);
-    for (int i = -6; i <= 6; i++) ui_line(x - dy * (float)i * 0.9f, y + dx * (float)i * 0.9f, x + dx * 15, y + dy * 15, 1.6f, color);
+static void head(float x, float y, float dx, float dy, float size, uint32_t color) {             // of an arrow: a filled triangle, made of lines
+    const float wide = 0.9f * size / 15;
+    for (int i = -7; i <= 7; i++) ui_line(x - dy * (float)i * (wide + 0.05f) - dx, y + dx * (float)i * (wide + 0.05f) - dy, x + dx * (size + 0.5f), y + dy * (size + 0.5f), 1.8f, EDGE_COLOR);
+    for (int i = -6; i <= 6; i++) ui_line(x - dy * (float)i * wide, y + dx * (float)i * wide, x + dx * size, y + dy * size, 1.6f, color);
 }
 static void ring(const Editor *e, const Frame *f, float wide, uint32_t color) {
     float x0, y0, x1, y1;
-    bool last = ring_spot(e, f, RING, 0, &x0, &y0);
+    bool last = ring_spot(e, f, 0, &x0, &y0);
     for (int i = 1; i <= 96; i++) {
-        const bool now = ring_spot(e, f, RING, (float)i * 3.75f, &x1, &y1);
+        const bool now = ring_spot(e, f, (float)i * 3.75f, &x1, &y1);
         if (last && now) {
             const float far = fmaxf(hypotf(x1 - x0, y1 - y0), 0.01f), over = wide * 0.2f / far;  // a little longer than the way, so that the bend has no gaps
             ui_line(x0 - (x1 - x0) * over, y0 - (y1 - y0) * over, x1 + (x1 - x0) * over, y1 + (y1 - y0) * over, wide, color);
@@ -399,12 +421,12 @@ void ed_handles_draw(Editor *e, const World *w, const SceneTab *t) {
         if (held == GRAB_RING) {                           // the part it has gone, as a fan
             const int parts = (int)fminf(fabsf(m->shown), 360) / 3;
             for (int i = 0; i <= parts; i++)
-                if (ring_spot(e, &f, RING, m->from[0] + m->shown * (float)i / fmaxf((float)parts, 1), &x1, &y1)) ui_line(f.x, f.y, x1, y1, 3, ui_fade(HOT_COLOR, 0.12f));
+                if (ring_spot(e, &f, m->from[0] + m->shown * (float)i / fmaxf((float)parts, 1), &x1, &y1)) ui_line(f.x, f.y, x1, y1, 3, ui_fade(HOT_COLOR, 0.12f));
         }
         ring(e, &f, 6, ui_fade(EDGE_COLOR, 0.6f));
         ring(e, &f, hot == GRAB_RING ? 4.5f : 3.5f, color);
         const uint32_t first = world_index(w, t->chosen[t->chosen_count - 1]);
-        if (first != NO_THING && ring_spot(e, &f, RING, w->bodies[first].turn, &x1, &y1)) {      // where it looks
+        if (first != NO_THING && ring_spot(e, &f, w->bodies[first].turn, &x1, &y1)) {      // where it looks
             ui_line(f.x, f.y, x1, y1, 2, ui_fade(color, 0.7f));
             ui_fill((Rect){x1 - 8, y1 - 8, 16, 16}, EDGE_COLOR, 8);
             ui_fill((Rect){x1 - 7, y1 - 7, 14, 14}, color, 7);
@@ -427,11 +449,11 @@ void ed_handles_draw(Editor *e, const World *w, const SceneTab *t) {
         const bool on = hot == (Grab)(GRAB_X + i);
         const uint32_t color = on ? HOT_COLOR : AXIS_COLORS[i];
         const float dx = (f.end[i][0] - f.x) / f.long_[i], dy = (f.end[i][1] - f.y) / f.long_[i];
-        const float from = s->tool == TOOL_MOVE ? 0 : 8;
+        const float from = s->tool == TOOL_MOVE ? FREE : 8;
         ui_line(f.x + dx * from, f.y + dy * from, f.end[i][0], f.end[i][1], 6, EDGE_COLOR);
         if (s->tool == TOOL_SCALE) ui_fill((Rect){f.end[i][0] - 7.5f, f.end[i][1] - 7.5f, 15, 15}, EDGE_COLOR, 3.5f);
         ui_line(f.x + dx * from, f.y + dy * from, f.end[i][0], f.end[i][1], on ? 4.5f : 3.5f, color);
-        if (s->tool == TOOL_MOVE) head(f.end[i][0], f.end[i][1], dx, dy, color);
+        if (s->tool == TOOL_MOVE) head(f.end[i][0], f.end[i][1], dx, dy, f.arm < 70 ? 11 : 15, color);
         else ui_fill((Rect){f.end[i][0] - 6.5f, f.end[i][1] - 6.5f, 13, 13}, color, 2.5f);
     }
     if (s->tool == TOOL_SCALE) {

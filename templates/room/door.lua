@@ -16,7 +16,8 @@ function Door.on_tick(me, state)
   me.y = math.max(-me.sy - 0.1, me.y - me.sinking / 60)
   me.lamp_height = 1 - me.y                                -- counted from the door, so the light stays in the passage
   me.light.mark_glow = 0.4 + 0.3 * qge.sin(state.ticks * 4)     -- it breathes, once in 90 ticks
-  if state.over or qge.find("Hero"):distance(me) > 0.9 then return end
+  local hero = qge.find("Hero")
+  if state.over or not hero or hero:distance(me) > 0.9 then return end
   if me.leads_to then
     state.room = me.leads_to
     qge.load_scene(me.leads_to)

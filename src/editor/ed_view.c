@@ -215,6 +215,23 @@ static bool icon_place(const Editor *e, const World *w, uint32_t i, Rect *out) {
     return true;
 }
 
+static uint32_t under(Editor *e, const World *w, float x, float y, uint32_t out[MAX_HITS]);
+bool ed_over_chosen(const Editor *e, const World *w, const SceneTab *t, float x, float y, float *middle_x, float *middle_y, float *tall) {
+    uint32_t hits[MAX_HITS];
+    if (!under((Editor *)e, w, x, y, hits) || !ed_chosen(t, hits[0])) return false;                   // it only makes the list of the picture anew
+    const uint32_t i = world_index(w, hits[0]);
+    Place3D place;
+    float low[3], high[3], at[3], ends[2][2];
+    box_of(e, w, i, &place, low, high);
+    for (int n = 0; n < 2; n++) {
+        place3d_point(&place, (const float[3]){(low[0] + high[0]) * 0.5f, n ? high[1] : low[1], (low[2] + high[2]) * 0.5f}, at);
+        if (!ed_view_spot(e, at, &ends[n][0], &ends[n][1])) return false;
+    }
+    *tall = hypotf(ends[1][0] - ends[0][0], ends[1][1] - ends[0][1]);
+    place3d_point(&place, (const float[3]){(low[0] + high[0]) * 0.5f, (low[1] + high[1]) * 0.5f, (low[2] + high[2]) * 0.5f}, at);
+    return ed_view_spot(e, at, middle_x, middle_y);
+}
+
 static bool mark_hit(const Editor *e, const World *w, uint32_t i, const float from[3], const float way[3], float *distance) {
     const Thing *t = &w->things[i];
     Place3D place;
@@ -471,7 +488,7 @@ static void mouse(Editor *e, const World *w, SceneTab *t, bool covered) {
         break;
     case HAND_HOLD:
         ui_set_cursor(UI_CURSOR_MOVE);
-        if (s->moved) ed_grab_moves(e);
+        if (s->moved && ui_inside(all, e->ui.x, e->ui.y)) ed_grab_moves(e);                    // outside it stays at the last place inside
         if (m.held || ui_held(1)) break;
         if (s->moved) ed_grab_done(e);
         else {                                             // only a click: it goes to what lies under the handle

@@ -361,6 +361,7 @@ void ed_play(Editor *e) {
     Play *p = &e->play;
     char scene[ASSET_NAME] = "";
     if (!e->has_project) return;
+    ed_scene_settle(e);
     const bool here = scene_here(e, scene);
     if (p->on && here && !ed_play_is_here(e)) {            // who builds a room wants to see this room, with what was just changed
         ed_restart(e);
@@ -385,6 +386,7 @@ void ed_play(Editor *e) {
 void ed_restart(Editor *e) {                               // the same room again; on the Scene screen the one that is open
     char scene[ASSET_NAME];
     if (!e->has_project) return;
+    ed_scene_settle(e);
     if (!scene_here(e, scene)) ed_copy(scene, sizeof scene, e->play.from);
     ed_save_all(e);
     start(e, scene);
