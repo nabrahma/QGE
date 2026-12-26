@@ -4,6 +4,9 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#ifdef __cplusplus
+#define _Static_assert static_assert                      // tools/cook reads this header too, and g++ does not know the word of C
+#endif
 
 // ---- arenas ----
 // An arena hands out memory by moving `pos` and frees everything by moving it back. Builds with asserts
