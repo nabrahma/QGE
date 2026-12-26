@@ -1,0 +1,36 @@
+qge document 1
+
+[paper]
+size = 420 470
+color = #cdbf9a
+
+[picture]
+at = 170 24
+size = 80 80
+picture = crest
+
+[text]
+at = 0 118
+size = 26
+text = TONIGHT, 12 NOVEMBER
+width = 420
+align = middle
+font = typed
+
+[line]
+at = 36 158
+to = 384 158
+width = 2
+color = #7a6a50
+
+[text]
+at = 40 176
+size = 24
+text = 1. The face at the window\n    is the one on the card.\n2. Card and ticket have\n    the same name.\n3. The card is good tonight.\n4. The ticket is for tonight.
+color = #2c2a38
+
+[text]
+at = 40 392
+size = 20
+text = Stamp the ticket.\nKeys 1 and 2 change the stamp.
+color = #6a5c48

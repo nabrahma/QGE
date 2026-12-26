@@ -539,6 +539,10 @@ def slice():
             print(played.result())
         for line in hall:
             print(f"  samples/ember-hall: {line}")
+    ferry = ROOT / "samples/night-ferry"
+    run([sys.executable, ferry / "make/paint.py", "--check"], "samples/night-ferry: its pictures are not those of make/paint.py", TEST_TIMEOUT_S)
+    run([PROGRAM, "check", ferry], "samples/night-ferry has a mistake", TEST_TIMEOUT_S)
+    print("  samples/night-ferry: " + run([PROGRAM, "play", ferry], "samples/night-ferry: a test did not pass", TEST_TIMEOUT_S).strip().splitlines()[-1])
     recordings = sorted((ROOT / "tests/replays").glob("*/*.replay"))
     for recording in recordings:  # each next to the scripts it was made with
         run([PROGRAM, "replay", recording.parent, recording], f"{recording} does not replay", TEST_TIMEOUT_S)

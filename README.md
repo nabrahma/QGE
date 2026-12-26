@@ -9,13 +9,17 @@ The engine is written in C17. Games are written in Lua, and change while they ru
 
 ![Ember Hall, the sample action game](docs/images/ember-hall.png)
 
+![The Last Ferry, a sample desk game in pixel art](docs/images/night-ferry.png)
+
 ![The switchboard desk game, with the lens over the directory](docs/images/desk.png)
 
 ## What it can do
 
 - **Rooms:** models with skeletons and animations, sprites, a sun with shadows, 32 lamps, fog, sparks and glow. Things walk, bump, hit and find their way around walls.
+- **Look:** pen lines around figures, dark corners, and painted effects that shine, each as strong as you want it. Or square pixel art.
 - **Papers:** documents with pictures, fields, pages and colours, stamps of your own, and text that stays sharp from tiny print to 32 times its size.
-- **Sound:** sounds that vary a little each time, and music that fades from one piece to the next.
+- **Sound:** sounds that vary a little each time, and music in stereo that fades from one piece to the next.
+- **Room for a large game:** 512 rooms, 512 models, 1,024 images and 110 minutes of music, all loaded at the start.
 - **Mouse, keys and gamepad**, and players can change the keys.
 - **Exact replays:** the same input always gives the same game. So a game can be saved, dragged back in time and tested by a program.
 - **Import:** drop a `.glb` from Blender, a `.png`, `.jpg`, `.wav` or `.ogg` into `assets/`, and it is in the game. No settings.
@@ -35,23 +39,24 @@ On Windows, from the root of the repository:
 
 On Linux, use `./check` instead of `.\check.cmd`, and `./build/qge` instead of `.\build\qge.exe`.
 
-To play the two games that come with it:
+To play the games that come with it:
 
 ```
-.\build\qge.exe run game                     # the desk game
-
-.\build\qge.exe check samples\ember-hall     # once: makes its models and sounds ready
 .\build\qge.exe run samples\ember-hall       # the action game
+.\build\qge.exe run samples\night-ferry      # a desk game in pixel art: who may board the last ferry?
+.\build\qge.exe run game                     # the switchboard, a desk game with a lens
 ```
 
-| | Desk game | Ember Hall | Gamepad in Ember Hall |
+The first start of a game takes a little longer, because its assets are made ready.
+
+| | Desk games | Ember Hall | Gamepad in Ember Hall |
 |---|---|---|---|
 | Move | | `W` `A` `S` `D` | Left stick |
 | Left mouse button | Drag a paper | Hit | `X` |
 | Right mouse button | Stamp | Throw an ember | `Y` |
 | `Space` | Hold for the lens | Dash | `A` |
 | `E` | | Take a gift | `B` |
-| `1` / `2` | The connect or the refuse stamp | | |
+| `1` / `2` | Take the first or the second stamp | | |
 | Mouse wheel | Turn the held paper, or zoom the lens | | |
 | `Escape` | | Pause | Start |
 | `F5` / `F9` | Save / load | Save / load | |
@@ -95,6 +100,7 @@ Everything in a project is a text file or an asset, and every step is also a com
 |---|---|
 | `game/` | The desk game, in Lua. Start with `main.lua` |
 | `samples/ember-hall/` | The action game: five rooms, three kinds of enemy and one that is larger |
+| `samples/night-ferry/` | A small desk game: six travellers, two papers each, two stamps. Its pictures are made by one script |
 | `templates/` | What new projects start from |
 | `api/qge.lua` | Every function a game can call. `api/examples.lua` has an example of each |
 | `src/` | The engine and the editor, one folder per module |
@@ -120,7 +126,7 @@ Everything in a project is a text file or an asset, and every step is also a com
 
 ## Where it stands
 
-Everything planned for v0.1 and v0.2 is built, and the checks pass on Windows and Linux. Some things only a person can do, and they are still open: playing both games, listening to them, trying a real gamepad, and measuring on a Steam Deck.
+Everything planned for v0.1 and v0.2 is built, and the checks pass on Windows and Linux. Some things only a person can do, and they are still open: playing the games, listening to them, trying a real gamepad, and measuring on a Steam Deck.
 [docs/STATUS.md](docs/STATUS.md) has every goal and its state.
 
 ## Read more

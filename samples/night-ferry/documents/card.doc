@@ -1,0 +1,74 @@
+qge document 1
+
+[paper]
+size = 580 300
+color = #9fb4ac
+corner = 14
+
+[box]
+at = 14 14
+size = 552 272
+color = #00000000
+corner = 8
+edge = 3
+edge_color = #3c5c5c
+
+[text]
+at = 236 34
+size = 28
+text = HARBOUR CARD
+color = #274648
+font = typed
+
+[picture]
+name = photo
+at = 40 56
+size = 160 192
+
+[text]
+at = 236 88
+size = 18
+text = name
+color = #4c6a68
+
+[field]
+name = name
+at = 236 106
+size = 30
+width = 310
+font = typed
+example = Mirre Aldane
+
+[text]
+at = 236 160
+size = 18
+text = lives in
+color = #4c6a68
+
+[field]
+name = home
+at = 236 178
+size = 26
+width = 310
+font = typed
+example = Vell
+
+[text]
+at = 236 224
+size = 18
+text = good until
+color = #4c6a68
+
+[field]
+name = until
+at = 340 216
+size = 28
+width = 210
+font = typed
+example = 30 November
+
+[picture]
+at = 490 26
+size = 60 60
+picture = crest
+color = #ffffff90

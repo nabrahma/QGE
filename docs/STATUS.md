@@ -16,6 +16,7 @@ Work done in the cloud while the director's PC rests, from 2f8a333 on. The direc
 | [013 papers](work/013-papers.md) | done 2026-12-26: steps 4 and 5, [reviewed](work/013-review.md) and repaired |
 | [008 Document screen](work/008-document-screen.md) | done 2026-12-26, with the slip of the desk game made in it, [reviewed](work/008-review.md) and repaired |
 | [017 a stranger makes a game](work/017-stranger-test.md) | done 2026-12-26: rounds 2 to 4, six games. What they went round is there now: `state --changes`, `play --seeds --show`, `qge.text_size`, a width for `qge.draw_text` |
+| [A second look at every choice](research/v0.3-second-look.md) | done 2026-12-26, asked for by the director: every choice held against how Hades and Papers, Please were made. New: pen lines, dark corners and painted effects; music in stereo; pictures packed to a quarter, room for 1,024 images, 512 models and 512 rooms; the input is read after the wait for the screen; `qge run` makes the assets ready; `samples/night-ferry`, a desk game in pixel art |
 | The four features that were open | done 2026-12-26: a figure exported by Blender itself (I01), assets that import themselves (I02), the stranger (A02), the program alone (X01). All of `features.json` is true |
 | The real window | tried 2026-12-26 on Linux with a real X server and a real mouse moved by a program: Document screen, Scene screen, Play, Export, the finished game with its pause screen. On Windows and by a person's hand: nobody yet |
 
@@ -67,7 +68,8 @@ the room template begins in the room that is open. `qge api` says in one line wh
 2. **Play the desk game for ten minutes** (`.\build\qge.exe run game`): does handling the paper feel good?
 3. Look at `build\pictures` after `.\check.cmd slice`: is the text sharp at every size?
 4. Look at `build\images\desk_cpu.ppm`; if it is right, run `.\check.cmd bless`.
-5. Measure on a Steam Deck, or on a laptop with Intel graphics. Nothing is known there.
+5. Measure on a Steam Deck, or on a laptop with Intel graphics. Nothing is known there. **And on the RTX 3060 with the new look**: `./check bench`, and a room with `contact`, `ink` and `ink_room` at 0 and at 1.
+7. Play `samples/night-ferry`, and listen to Ember Hall's music with headphones: it is in stereo now.
 6. Make the GitHub repository private.
 
 ## v0.1, as proved on 2026-12-23

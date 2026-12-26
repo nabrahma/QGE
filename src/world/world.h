@@ -78,7 +78,7 @@ typedef struct {
     float    camera_at[3], camera_distance, camera_pitch, camera_turn, camera_angle, camera_soft, camera_low[3], camera_high[3];
     char     camera_follow[THING_NAME];
     bool     camera_flat;
-    uint8_t  pad[3];
+    uint8_t  pad[7];                       // all that is left before `given`, so it is zero in every copy
     uint64_t given;
 } Scene;
 

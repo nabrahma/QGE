@@ -250,7 +250,7 @@ static uint64_t look_at_scenes(Editor *e, bool give) {
         }
         hash = hash_bytes(hash, text, (size_t)bytes);
         if (give && !session_set_scene(e->play.session, at, text, (size_t)bytes))
-            ed_say(e, SAY_BAD, "scenes/%s was left out: a game has at most 64 scenes with 2 MB together, and names of 63 letters", at);
+            ed_say(e, SAY_BAD, "scenes/%s was left out: a game has at most 512 scenes with 8 MB together, and names of 63 letters", at);
     }
     return hash;
 }

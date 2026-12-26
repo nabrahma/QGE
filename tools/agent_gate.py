@@ -459,25 +459,25 @@ def fault_3(qge):
     expect(qge("check many", 1).startswith(wrong), "check says nothing about too many tests")
     folder = small_game(qge, "rooms")
     (folder / "scenes").mkdir()
-    for i in range(65):
+    for i in range(513):
         (folder / f"scenes/r{i}.scene").write_text("qge scene 1\n")
-    wrong = "ERROR scenes has 65 files, with 640 bytes of names, and the game does not see all of them: 64 files and 4095 bytes are the most\n"
+    wrong = "ERROR scenes has 513 files, with 5533 bytes of names, and the game does not see all of them: 512 files and 32767 bytes are the most\n"
     same(qge("state rooms", 1), wrong + "FAIL the game does not load\n", "too many scenes")
     expect(qge("check rooms", 1).startswith(wrong), "check says nothing about too many scenes")
-    (folder / "scenes/r64.scene").rename(folder / f"scenes/{'y' * 60}.scene")
-    (folder / "scenes/r63.scene").unlink()
+    (folder / "scenes/r512.scene").rename(folder / f"scenes/{'y' * 60}.scene")
+    (folder / "scenes/r511.scene").unlink()
     expect(f"ERROR scenes/{'y' * 60}.scene: this name is too long. 57 letters are the most\n" in qge("check rooms", 1), "a long name is not seen")
     shutil.rmtree(folder / "scenes")
     cooked = folder / ".qge/cooked/models"
     cooked.mkdir(parents=True)
-    for i in range(257):
+    for i in range(513):
         (cooked / f"m{i}.blob").write_bytes(b"")
-    expect("ERROR assets/models has 257 files, " in qge("play rooms --ticks 2", 1), "too many models")
+    expect("ERROR assets/models has 513 files, " in qge("play rooms --ticks 2", 1), "too many models")
     folder = small_game(qge, "crowd")
     (folder / "assets/images").mkdir(parents=True)
-    for i in range(161):
-        (folder / f"assets/images/i{i}.png").write_bytes(png(4, 4, (i, 2, 3)))
-    expect(qge("check crowd", 1).startswith("ERROR assets/images has 161 files, "), "the first check says nothing about too many images")
+    for i in range(1025):
+        (folder / f"assets/images/i{i}.png").write_bytes(png(4, 4, (i % 256, i // 256, 3)))
+    expect(qge("check crowd", 1).startswith("ERROR assets/images has 1025 files, "), "the first check says nothing about too many images")
 
 
 def fault_4(qge):

@@ -1,0 +1,66 @@
+qge document 1
+
+[paper]
+size = 600 250
+color = #e6d2a0
+
+[box]
+at = 0 0
+size = 600 54
+color = #a8483a
+
+[text]
+at = 28 10
+size = 32
+text = THE LAST FERRY
+color = #f6e6be
+font = typed
+
+[text]
+at = 28 74
+size = 18
+text = passenger
+color = #8a6a48
+
+[field]
+name = name
+at = 28 92
+size = 30
+width = 360
+font = typed
+example = Mirre Aldane
+
+[text]
+at = 28 158
+size = 18
+text = Vell, one way
+color = #8a6a48
+
+[field]
+name = day
+at = 28 180
+size = 30
+width = 360
+font = typed
+example = 12 November
+
+[box]
+at = 396 76
+size = 176 150
+color = #dcc48c
+corner = 6
+edge = 2
+edge_color = #b89860
+
+[text]
+at = 396 200
+size = 16
+text = stamp here
+width = 176
+align = middle
+color = #b08c58
+
+[region]
+name = stamp
+at = 0 54
+size = 600 196

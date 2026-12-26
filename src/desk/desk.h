@@ -103,7 +103,7 @@ bool         desk_load(DeskState *d, const void *src, size_t len);          // a
 uint32_t     desk_sections(const DeskState *d, SimSection out[4]);
 
 // ---- the desk, the room and the game's Lua code together ----
-enum { SESSION_SCENES = 64, SESSION_SCENE_BYTES = 2 * 1024 * 1024 };         // of all scenes together
+enum { SESSION_SCENES = 512, SESSION_SCENE_BYTES = 8 * 1024 * 1024 };         // of all scenes together
 enum { SESSION_SAVE_BYTES = SCRIPT_SAVE_CAP + WORLD_SAVE_BYTES + 64 * 1024 };   // a save is never larger. The desk takes 51 KB of it at most
 typedef struct Session Session;
 size_t       session_bytes(void);

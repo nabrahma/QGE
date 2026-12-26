@@ -1,0 +1,12 @@
+# Lets the second one board with the ticket of yesterday.
+50 expect state.phase == "look"
+90 expect drawn "My mother waits"
+100 key 1
+110 click 1700 820 right
+112 expect state.right == 1
+112 expect drawn "Good night"
+400 key 1
+410 click 1700 820 right
+412 expect state.answers[2] == false
+412 expect state.right == 1
+420 end

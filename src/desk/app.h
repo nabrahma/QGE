@@ -8,7 +8,7 @@
 #include "gpu/gpu.h"
 #include "platform/platform.h"
 
-enum { SCRIPT_BYTES = 64 * 1024, SCRIPT_NAMES_BYTES = 16 * 1024, SCENE_NAMES_BYTES = 4096, APP_PATH = 1024 };
+enum { SCRIPT_BYTES = 64 * 1024, SCRIPT_NAMES_BYTES = 16 * 1024, SCENE_NAMES_BYTES = 32 * 1024, APP_PATH = 1024 };
 enum { REPLAY_BYTES = 16 * 1024 * 1024 };
 
 typedef enum { SCRIPTS_IDLE, SCRIPTS_LISTING, SCRIPTS_READING } ScriptsState;
