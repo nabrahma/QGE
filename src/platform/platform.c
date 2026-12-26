@@ -388,6 +388,12 @@ void plat_null_input(const InputFrame *in) { plat.next = *in; }
 
 // ---- time ----
 uint64_t plat_now_ns(void) { return SDL_GetTicksNS(); }
+float plat_refreshes(void) {
+    if (!plat.window) return 0;
+    const SDL_DisplayMode *mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(plat.window));
+    return !mode ? 0 : mode->refresh_rate_numerator > 0 && mode->refresh_rate_denominator > 0 ? (float)mode->refresh_rate_numerator / (float)mode->refresh_rate_denominator : mode->refresh_rate;
+}
+
 bool plat_language(uint32_t nth, char out[16]) {
     if (plat.null) return false;                                  // a test goes the same way on every computer
     int count = 0;

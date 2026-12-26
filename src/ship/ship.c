@@ -362,7 +362,7 @@ bool ship_frame(Ship *s, const ShipInput *in) {
         if (s->deaf) input.frame.keys &= KEY_PAD, input.frame.buttons = 0;
         s->frame = input.frame;
         const bool waits = s->room && !in->focus;          // a game with a pause of its own, and nobody looks
-        s->alpha = app_tick(a, waits ? 0 : passed, &input.frame);
+        s->alpha = app_tick(a, waits ? 0 : app_pace(a, passed), &input.frame);
         const char *wrong = session_error(a->session);
         if (wrong[0] && strcmp(wrong, s->said) != 0) {
             snprintf(s->said, sizeof s->said, "%s", wrong);

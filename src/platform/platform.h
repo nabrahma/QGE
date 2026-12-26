@@ -119,6 +119,7 @@ int64_t     plat_file_size(const char *path);
 int64_t     plat_file_time(const char *path, uint64_t *mtime_ns);                     // its size and when it was written; -1 = it is not there
 bool        plat_write_file(const char *path, const void *src, size_t bytes);         // temporary file, then rename
 char      **plat_arguments(int argc, char **argv);         // the same in UTF-8: Windows gives main() only the letters of its old code page
+float       plat_refreshes(void);                          // of the screen that the window is on, in a second. 0: not known
 bool        plat_language(uint32_t nth, char out[16]);     // that whoever sits here prefers, the first one first: "de", "pt-BR". False: no more
 void        plat_rumble(float strength);                   // 0 to 1, of the gamepad that is in use. Call it in every frame; it ends by itself when nobody does
 const char *plat_exe_folder(void);                         // ends with '/'

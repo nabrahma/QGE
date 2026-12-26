@@ -538,6 +538,7 @@ void app_close(App *a) {
 
 // ---- a frame ----
 void app_draw(App *a, float alpha, PlatView view, int width, int height, int16_t cursor_x, int16_t cursor_y, GpuTexture target) {
+    const uint64_t start = plat_now_ns();
     session_draw(a->session, alpha, view, width, height, cursor_x, cursor_y, &a->desk, &a->lens);
     const DrawList *lists[3] = {&a->desk};
     uint32_t count = 1;
@@ -546,7 +547,7 @@ void app_draw(App *a, float alpha, PlatView view, int width, int height, int16_t
     const bool room = a->room && session_has_room(a->session);
     if (room) {
         session_draw_room(a->session, alpha, a->room, a->art, (uint32_t)width, (uint32_t)height);
-        draw3d_upload(&(View3D){.list = a->room, .target = target, .w = (uint32_t)width, .h = (uint32_t)height, .scale = room_scale((float)width, (float)height)}, 1);
+        draw3d_upload(&(View3D){.list = a->room, .target = target, .w = (uint32_t)width, .h = (uint32_t)height, .scale = room_scale((float)width, (float)height) * pace_scale(&a->pace)}, 1);
     } else if (session_has_room(a->session) && !a->said_no_room) {
         plat_log("qge: this game had no room when it was started. Start it again to see it");
         a->said_no_room = true;
@@ -556,6 +557,7 @@ void app_draw(App *a, float alpha, PlatView view, int width, int height, int16_t
     gpu_pass_begin(&(GpuPass){.name = "desk", .color = target, .clear = {0, 0, 0, 1}, .keep = room});
     for (uint32_t i = 0; i < count; i++) draw2d_draw(i, (uint32_t)width, (uint32_t)height);
     gpu_pass_end();
+    a->busy_ns += plat_now_ns() - start;
 }
 
 static void save_and_load(App *a, const PlatInput *in) {
@@ -667,6 +669,7 @@ static void meter(App *a, const PlatInput *in, uint64_t frame_ns, uint64_t rules
         const Seen3DCount n = draw3d_seen(0);
         say_number(&l, "\n", n.seen, 0, " of "), say_number(&l, "", n.items, 0, " things seen, "), say_number(&l, "", n.shadows, 0, " throw shadows, ");
         say_number(&l, "", (double)n.lamps, 1, " lamps for a pixel");
+        if (pace_scale(&a->pace) < 1) say_number(&l, ", drawn at ", (double)pace_scale(&a->pace) * 100, 0, "% of the size to keep up");
     }
     const char *names[16];
     float ms[16];
@@ -697,13 +700,21 @@ static void show_window(App *a) {
 }
 
 float app_tick(App *a, uint64_t elapsed_ns, const InputFrame *polled) {
+    const uint64_t start = plat_now_ns();
     input_add(&a->input, polled);                            // frames and ticks do not line up
     sim_clock_add(&a->clock, elapsed_ns);
     while (sim_clock_tick(&a->clock, session_pace(a->session))) {
         InputFrame frame = input_take(&a->input, a->ticks++);
         if (a->rules.step(a->session, &frame) && a->record_path) replay_tick(&a->replay, &a->rules, &frame);
     }
+    a->busy_ns = plat_now_ns() - start;
     return sim_clock_alpha(&a->clock);
+}
+
+uint64_t app_pace(App *a, uint64_t passed_ns) {
+    const float refreshes = plat_refreshes();
+    if (a->room && session_has_room(a->session)) pace_quality(&a->pace, passed_ns, a->busy_ns, refreshes);
+    return pace_time(&a->pace, passed_ns, refreshes);
 }
 
 void app_hear(App *a) {
@@ -723,7 +734,7 @@ static void play(App *a) {
         uint64_t now = plat_now_ns();
         app_update(a, &in);
         const uint64_t passed = now - last, rules = plat_now_ns();
-        const float alpha = app_tick(a, passed, &in.frame);
+        const float alpha = app_tick(a, app_pace(a, passed), &in.frame);
         last = now;
         const uint64_t picture = plat_now_ns();
         app_hear(a);

@@ -4,6 +4,7 @@
 #define QGE_DESK_APP_H
 #include "assets/assets.h"
 #include "desk/desk.h"
+#include "desk/pace.h"
 #include "draw2d/draw2d.h"
 #include "gpu/gpu.h"
 #include "platform/platform.h"
@@ -61,6 +62,8 @@ typedef struct {
     RoomArt     *art;
     uint32_t     room_w, room_h;                           // the largest picture that draw3d was asked to have room for
     bool         said_no_room;
+    Pace         pace;
+    uint64_t     busy_ns;                                  // how long the processor worked on the last frame: the rules and the picture, without waiting for the graphics card
 
     Pictures    *pictures;                                 // for papers and qge.draw_image; loaded when the game wants one
     Watcher     *clips_watcher;                            // of clips.txt
@@ -121,6 +124,7 @@ float app_tick(App *a, uint64_t elapsed_ns, const InputFrame *polled);
 bool app_language(App *a, const char *code);
 const char *app_own_language(const App *a);
 void app_open_sounds(App *a);                               // after audio_init. A missing sound or a missing sound card is no reason to stop
+uint64_t app_pace(App *a, uint64_t passed_ns);           // once per frame, before app_tick: what the clock says, made as even as the screen. It also looks if the graphics card keeps up
 void app_hear(App *a);                                     // once per frame, after app_tick: what the game wants to be heard
 void app_draw(App *a, float alpha, PlatView view, int width, int height, int16_t cursor_x, int16_t cursor_y, GpuTexture target);
 int  app_main(int argc, char **argv);
