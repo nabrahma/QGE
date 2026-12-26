@@ -31,6 +31,15 @@ static bool read_game(const TextLine *l, uint32_t *out) {   // eight digits, 0 t
     *out = n;
     return l->value_bytes == 8;
 }
+static void read_language(const TextLine *l, char out[16]) {  // letters and -, for it is the name of a file
+    if (l->value_bytes > 15) return;
+    for (uint32_t i = 0; i < l->value_bytes; i++) {
+        const char c = l->value[i];
+        if (!(c >= 'a' && c <= 'z') && !(c >= 'A' && c <= 'Z') && c != '-') return;
+    }
+    memcpy(out, l->value, l->value_bytes);
+    out[l->value_bytes] = 0;
+}
 static bool is_key(uint32_t code) { return code < PRESS_PAD && plat_can_bind((uint16_t)code); }
 
 void settings_read(Settings *s, const char *text, size_t bytes) {
@@ -41,7 +50,7 @@ void settings_read(Settings *s, const char *text, size_t bytes) {
         if (text_is(l.key, l.key_bytes, "sound") && read_numbers(&l, n, 1) && n[0] <= 100) s->sound = (float)n[0] / 100;
         if (text_is(l.key, l.key_bytes, "music") && read_numbers(&l, n, 1) && n[0] <= 100) s->music = (float)n[0] / 100;
         if (text_is(l.key, l.key_bytes, "shake") && read_numbers(&l, n, 1) && n[0] <= 100) s->shake = (float)n[0] / 100;
-        if (text_is(l.key, l.key_bytes, "language") && l.value_bytes < sizeof s->language) memcpy(s->language, l.value, l.value_bytes), s->language[l.value_bytes] = 0;
+        if (text_is(l.key, l.key_bytes, "language")) read_language(&l, s->language);
         uint32_t game;
         if (text_is(l.key, l.key_bytes, "game") && read_game(&l, &game)) s->game = game;
         if (text_is(l.key, l.key_bytes, "full_screen")) s->full = !text_is(l.value, l.value_bytes, "no");
