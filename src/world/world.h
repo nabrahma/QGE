@@ -75,6 +75,7 @@ typedef struct {
 
     // Kept by the world, not in the table
     int32_t  fade_from;                   // fade_ticks is what is left of this many steps; 0 = it does not fade. See world_faded
+    uint8_t  pad[4];                      // the gap before `given` has a name, so it is zero in every copy
     Given    given;                       // bit n: property n was set for this thing, and does not come from its kind
 } Thing;
 

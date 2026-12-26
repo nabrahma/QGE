@@ -1037,7 +1037,7 @@ GCC_SCRIPT = r"""
 one() {   # -O0 and -O3 like ./check full, and compiled for real: some warnings only come when the optimiser has looked
   gcc -std=c17 -c -o /dev/null $2 -ffp-contract=off -Wall -Wextra -Wshadow -Wstrict-prototypes -Wvla -Werror -Isrc \
     -isystem "$DEPS/SDL/include" -isystem "$DEPS/lua" -isystem third_party -isystem third_party/kb -isystem third_party/miniaudio -isystem third_party/stb \
-    '-DQGE_BUILD="b"' '-DQGE_TEST_FONT="f"' '-DQGE_SOURCE="s"' "$1" 2>&1 | grep error
+    '-DQGE_BUILD="b"' '-DQGE_TEST_FONT="f"' '-DQGE_SOURCE="s"' '-DQGE_FAKE_STEAM="k"' "$1" 2>&1 | grep error
 }
 export -f one
 for level in -O0 "-O3 -mavx2 -mfma"; do ls src/*/*.c src/main.c tests/*.c | grep -v "miniaudio_impl" | sed "s/$/ '$level'/"; done | xargs -P $(nproc) -d '\n' -I{} bash -c "one {}"
