@@ -1,0 +1,353 @@
+qge scene 1
+
+# Under the nave. At its far end lies the draught, and behind it a pit that is too wide without it. The upper way is shut from this side.
+[scene]
+side = yes
+camera_follow = Tallow
+camera_distance = 18.5
+camera_angle = 36
+bloom = 0.45
+vignette = 0.45
+land_image = rock
+land_fill_size = 6
+land_edge_size = 1.4
+land_rough = 0.1
+sun = 0.3 0.3 0.42
+sun_turn = 30
+sun_height = 60
+sky = 0.4 0.42 0.6
+ground = 0.16 0.14 0.24
+background = #171530
+fog = #2c2a52
+fog_start = 19
+fog_end = 50
+land_color = #7c7a9c
+land_deep = #08070f
+land_edge = edge_crypt
+land_round = 0.3
+land_light = 0.4
+echo = 0.35
+echo_seconds = 2
+dark_tint = #9088c030
+
+[land]
+at = 60 -14
+row = ################################################
+row = ################################################
+row = ################################################
+row = ################################################
+row = ################################################
+row = ................................................
+row = ................................................
+row = ................................................
+row = ................................................
+row = ................................................
+row = ####......######################################
+row = ####......######################################
+row = ####===...######################################
+row = ####......######################################
+row = ####......######################################
+row = ####...===######################################
+row = ####......######################################
+row = ####......######################################
+row = ##..===.........................................
+row = ##..............................................
+row = ##..............................................
+row = ##..............................................
+row = ##................###cd......................###
+row = ##............#########cd.....#######........###
+row = ##########################....#######........###
+row = ##########################....#######........###
+row = #####################################........###
+row = ################################################
+
+# Where he stands when this room is opened in the editor.
+[thing]
+id = 1
+name = Tallow
+kind = tallow
+at = 62 4 0
+
+# It only opens from the other side.
+[thing]
+id = 2
+kind = gate
+at = 72.5 4 0
+
+[thing]
+id = 3
+kind = lever
+at = 76 4 -0.3
+
+[thing]
+id = 4
+kind = beetle
+at = 79 -8 0
+
+[thing]
+id = 5
+kind = beetle
+at = 70 -10 0
+
+[thing]
+id = 6
+kind = moth
+at = 88 -6 0
+
+[thing]
+id = 7
+kind = beetle
+at = 90 4 0
+
+[thing]
+id = 8
+kind = beetle
+at = 99 4 0
+
+[thing]
+id = 9
+kind = thorns
+at = 88 -12 0
+wide = 4
+
+[thing]
+id = 10
+kind = thorns
+at = 101 -13 0
+wide = 8
+
+# Three blows, and the wall gives way. Behind it lies the cellar.
+[thing]
+id = 11
+kind = crack
+at = 61 -10 0
+wide = 2
+high = 3
+
+[thing]
+id = 12
+kind = gift
+at = 94 -9 0
+gives = draught
+says = The draught. A gust carries you ahead, also through the air.
+
+[thing]
+id = 13
+kind = candles
+at = 72 -10 -0.4
+
+[thing]
+id = 14
+kind = candles
+at = 92 -9 -0.4
+
+[thing]
+id = 15
+kind = candles
+at = 86 4 -0.4
+
+[thing]
+id = 16
+kind = candles
+at = 106.5 -8 -0.4
+
+[thing]
+id = 17
+at = 62 -12 -7
+sprite = arcade
+sprite_height = 13
+shape = none
+shadow = no
+tint = #7a74ac
+
+[thing]
+id = 18
+at = 75 -12 -7
+sprite = arcade
+sprite_height = 13
+shape = none
+shadow = no
+tint = #7a74ac
+
+[thing]
+id = 19
+at = 88 -12 -7
+sprite = arcade
+sprite_height = 13
+shape = none
+shadow = no
+tint = #7a74ac
+
+[thing]
+id = 20
+at = 101 -12 -7
+sprite = arcade
+sprite_height = 13
+shape = none
+shadow = no
+tint = #7a74ac
+
+[thing]
+id = 21
+at = 114 -12 -7
+sprite = arcade
+sprite_height = 13
+shape = none
+shadow = no
+tint = #7a74ac
+
+[thing]
+id = 22
+at = 66 2 -7
+sprite = arcade
+sprite_height = 13
+shape = none
+shadow = no
+tint = #7a74ac
+
+[thing]
+id = 23
+at = 79 2 -7
+sprite = arcade
+sprite_height = 13
+shape = none
+shadow = no
+tint = #7a74ac
+
+[thing]
+id = 24
+at = 92 2 -7
+sprite = arcade
+sprite_height = 13
+shape = none
+shadow = no
+tint = #7a74ac
+
+[thing]
+id = 25
+at = 105 2 -7
+sprite = arcade
+sprite_height = 13
+shape = none
+shadow = no
+tint = #7a74ac
+
+[thing]
+id = 26
+at = 118 2 -7
+sprite = arcade
+sprite_height = 13
+shape = none
+shadow = no
+tint = #7a74ac
+
+[thing]
+id = 27
+at = 60 -14 -17
+sprite = arcade
+sprite_height = 24
+shape = none
+shadow = no
+tint = #565290
+
+[thing]
+id = 28
+at = 84 -14 -17
+sprite = arcade
+sprite_height = 24
+shape = none
+shadow = no
+tint = #565290
+
+[thing]
+id = 29
+at = 108 -14 -17
+sprite = arcade
+sprite_height = 24
+shape = none
+shadow = no
+tint = #565290
+
+[thing]
+id = 30
+at = 76 -11 -3
+sprite = pillar
+sprite_height = 9
+shape = none
+shadow = no
+tint = #8a86b0
+
+[thing]
+id = 31
+at = 83 -11 -3
+sprite = pillar
+sprite_height = 9
+shape = none
+shadow = no
+tint = #8a86b0
+
+[thing]
+id = 32
+at = 95.6 -11 -3
+sprite = pillar
+sprite_height = 9
+shape = none
+shadow = no
+tint = #8a86b0
+
+[thing]
+id = 33
+at = 82 3 -3
+sprite = pillar
+sprite_height = 7
+shape = none
+shadow = no
+tint = #8a86b0
+
+[thing]
+id = 34
+at = 94 3 -3
+sprite = pillar
+sprite_height = 7
+shape = none
+shadow = no
+tint = #8a86b0
+
+[thing]
+id = 35
+at = 67 -10 -3
+sprite = beam
+sprite_height = 16
+shape = none
+shadow = no
+shine = yes
+tint = #c0b0ff60
+roll = 0
+
+[thing]
+id = 36
+at = 94 -10 -3
+sprite = beam
+sprite_height = 7
+shape = none
+shadow = no
+shine = yes
+tint = #ffd8a070
+roll = 0
+
+[thing]
+id = 37
+at = 74 -12 3.5
+sprite = ferns
+sprite_height = 3
+shape = none
+shadow = no
+tint = #c0b8e0
+
+[thing]
+id = 38
+at = 92 -12.4 4
+sprite = ferns
+sprite_height = 3
+shape = none
+shadow = no

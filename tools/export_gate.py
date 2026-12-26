@@ -246,7 +246,7 @@ def traces():
 def check(program, cook, root, folder):
     script = folder / "input.play"
     script.write_text(INPUT)
-    projects = {"empty": root / "templates/empty", "room": root / "templates/room", "desk": root / "game", "border": root / "tests/border", "large room": root / "tests/room"}
+    projects = {"empty": root / "templates/empty", "room": root / "templates/room", "side": root / "templates/side", "desk": root / "game", "border": root / "tests/border", "large room": root / "tests/room"}
     for number, (name, source) in enumerate(projects.items()):
         project = folder / "made here by somebody" / name
         make_project(source, project, name in ("empty", "desk"))

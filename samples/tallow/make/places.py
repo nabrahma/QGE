@@ -79,7 +79,7 @@ def bell():
 
 def bench():
     c = Canvas(320, 256)
-    iron = rgb("26304a")
+    iron = rgb("66748f")
     for x in (64, 236):
         c.stroke(smooth([(x, 248), (x + 2, 196), (x - 8, 150), (x + 2, 92)], False), (13, 9), iron)
         c.stroke(smooth([(x - 26, 248), (x, 222), (x + 26, 248)], False), (9, 9), iron)
@@ -191,13 +191,15 @@ def rock():
 
 
 def spikes():
-    """Black thorns, a metre high, that go on at both sides."""
+    """Thorns, a metre high, that go on at both sides."""
     c, chance = Canvas(512, 256), Chance(9)
     for _ in range(30):
         x, high, bend, wide = chance(0, 512), chance(110, 236), chance(-34, 34), chance(18, 30)
-        tone = mix(rgb("151a26"), rgb("3d4a63"), chance())
+        tone = mix(rgb("2c3448"), rgb("8d9cba"), chance())
         for at in (x - 512, x, x + 512):
-            c.stroke(smooth([(at, 262), (at + bend * 0.2, 256 - high * 0.5), (at + bend, 256 - high)], False), (wide, wide * 0.5, 1), tone)
+            line = smooth([(at, 262), (at + bend * 0.2, 256 - high * 0.5), (at + bend, 256 - high)], False)
+            c.stroke(line, (wide, wide * 0.5, 1), tone)
+            c.stroke([(a + wide * 0.18, b) for a, b in line], (wide * 0.2, 2, 1), rgb("d8e2f4"), 0.7)
     return c
 
 
@@ -237,7 +239,7 @@ def beam():
         for x in range(256):
             across = 1 - abs(x - 127.5) / (60 + y * 0.13)
             if across > 0:
-                v = min(1.0, across * 1.6) * left * (0.75 + 0.25 * min(1.0, y / 40))
+                v = min(1.0, across * 1.6) * left * min(1.0, y / 110)
                 row[x * 4:x * 4 + 4] = bytes((255, 255, 255, int(v * 200)))
     return c
 
@@ -273,7 +275,7 @@ def gift(shape):
 
 def gate():
     c = Canvas(128, 512)
-    iron, light = rgb("2a3146"), rgb("7f8fae")
+    iron, light = rgb("56637f"), rgb("a9b8d2")
     for x in (20, 50, 78, 108):
         c.stroke([(x, 26), (x, 508)], (13, 13), iron)
         c.stroke([(x + 3, 30), (x + 3, 504)], (2.5, 2.5), light, 0.8)

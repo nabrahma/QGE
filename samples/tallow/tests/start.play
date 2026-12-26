@@ -1,0 +1,18 @@
+# The first steps: he walks, jumps and strikes, sits down on the bench, and looks at the map.
+30 expect room.Tallow.on_ground == true
+30 expect drawn "walk"
+40 press attack
+60 press jump
+70 expect room.Tallow.on_ground == false
+120 move 1 0
+140 move 0 0
+150 press use
+155 expect room.Tallow.resting == true
+160 expect state.world.rests == true
+200 press first
+205 expect state.map == true
+220 press first
+230 move 1 0
+300 expect room.Tallow.resting == false
+300 expect room.Tallow.x > 14
+310 end

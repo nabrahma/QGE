@@ -3,7 +3,6 @@ local WORLD = require "world"
 local hud = require "hud"
 
 local AGAIN = 90                                           -- ticks from going out to the bench
-local MUSIC = { bell = "toll" }                            -- every other room has the calm piece
 
 local game = {}
 game.kinds = {
@@ -13,9 +12,9 @@ game.kinds = {
 }
 game.scene = WORLD.names[1]
 game.achievements = {
-  { id = "bench", name = "A place to sit", text = "Rest on a bench." },
-  { id = "cellar", name = "Behind the wall", text = "Find the candle maker's cellar." },
-  { id = "bell", name = "It still rings", text = "Ring the last bell." },
+  { id = "bench", name = "A place to sit", says = "Rest on a bench." },
+  { id = "cellar", name = "Behind the wall", says = "Find the candle maker's cellar." },
+  { id = "bell", name = "It still rings", says = "Ring the last bell." },
 }
 
 function game.new_state()
@@ -24,8 +23,10 @@ function game.new_state()
     draught = false, hooks = false, updraught = false,     -- what he can do by now, see gift.lua
     lit = {},                                              -- candles he has lit since he rested last
     map = false, won = false, quiet = 0,                   -- quiet: ticks since the bell rang
+    near = "", near_left = 0,                              -- what the key for `use` would do here
     says = "", says_left = 0, place = "", place_left = 0,  -- words at the lower edge; the name of the room he has come into
-    told = {},                                             -- which keys need no telling any more
+    fight = false,                                         -- the ringer is awake
+    told = { walk = false, jump = false, attack = false, dash = false, rest = false },                                             -- which keys need no telling any more
     safe_x = 0, safe_y = 0,                                -- where thorns send him back to
   }
 end
@@ -33,8 +34,8 @@ end
 function game.on_start(state) WORLD.start(state.world) end
 
 local function words(state, hero, input)
-  if state.place ~= state.world.room then state.place, state.place_left = state.world.room, 200 end
-  state.place_left, state.says_left = math.max(0, state.place_left - 1), math.max(0, state.says_left - 1)
+  if state.place ~= state.world.room then state.place, state.place_left, state.says_left = state.world.room, 200, 0 end
+  for _, name in ipairs { "place_left", "says_left", "near_left" } do state[name] = math.max(0, state[name] - 1) end
   if input.move_x ~= 0 then state.told.walk = true end
   for _, action in ipairs { "jump", "attack" } do
     if input:pressed(action) then state.told[action] = true end
@@ -43,7 +44,7 @@ local function words(state, hero, input)
 end
 
 function game.on_tick(state, input)
-  qge.music(MUSIC[state.world.room] and not state.won and MUSIC[state.world.room] or "drips", { fade = 90, volume = 0.8 })
+  qge.music(state.fight and "toll" or "drips", { fade = state.fight and 20 or 90, volume = 0.8 })
   local hero = qge.find("Tallow")
   if WORLD.tick(state.world, hero) then return end
   state.ticks = state.ticks + 1

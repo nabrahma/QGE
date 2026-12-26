@@ -30,6 +30,7 @@ local function keys(state)
   if not told.jump then words[#words + 1] = qge.key("jump") .. ": jump" end
   if not told.attack then words[#words + 1] = qge.key("attack") .. ": strike" end
   if state.draught and not told.dash then words[#words + 1] = qge.key("dash") .. ": the draught" end
+  if state.near_left > 0 then words = { qge.key("use") .. ": " .. state.near } end
   if #words > 0 and state.says_left == 0 then qge.draw_text(table.concat(words, "        "), 960, 990, 34, PALE, "middle") end
 end
 

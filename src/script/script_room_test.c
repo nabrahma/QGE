@@ -716,6 +716,8 @@ TEST(script_room_plays_and_music) {
     CHECK(st->plays == 1 && strcmp(st->played_name, "hit") == 0 && st->played.volume == 0.5f && st->played.pitch == 1.5f && st->played.vary == 0.25f && st->played.placed && st->played.x == 3 && st->played.z == 4);
     CHECK(load_text(st, ROOM("", "qge.play('hit')")) && start(st) && tick(st));
     CHECK(st->plays == 2 && st->played.volume == 1 && st->played.pitch == 1 && st->played.vary == 0 && !st->played.placed);
+    CHECK(load_text(st, ROOM("", "qge.room().side = true qge.play('hit', { x = 2, y = 5 })")) && start(st) && tick(st));
+    CHECK(st->plays == 3 && st->played.placed && st->played.x == 2 && st->played.z == -5);     // seen from the side, y is up, and the rules count down
 
     // Which piece plays is state: undone, saved, hashed, and gone in a new game. How it fades is not.
     static const char GAME[] = ROOM("", "state.n = state.n + 1 if state.n == 2 then qge.music('calm') elseif state.n == 4 then qge.music('fight', { fade = 90, volume = 0.25 }) elseif state.n == 6 then qge.music(nil, { fade = 7 }) error('x') end");

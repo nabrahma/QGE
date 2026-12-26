@@ -1,0 +1,18 @@
+# The wall in the crypt breaks after three blows, and behind it lies one more flame.
+0 set state.world.to = "crypt"
+60 move 1 0
+110 move 0 0
+260 move -1 0
+370 move 0 -1
+375 press jump
+390 move -1 0
+460 press attack
+490 press attack
+520 press attack
+640 down jump
+646 up jump
+720 move 1 0
+740 press jump
+900 expect state.world.room == "cellar"
+900 expect state.full == 6
+900 end

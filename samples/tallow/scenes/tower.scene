@@ -1,0 +1,361 @@
+qge scene 1
+
+# The stairs have fallen, only their landings are left. One comes up with the hooks, and leaves with the updraught.
+[scene]
+side = yes
+camera_follow = Tallow
+camera_distance = 18.5
+camera_angle = 36
+bloom = 0.45
+vignette = 0.45
+land_image = rock
+land_fill_size = 6
+land_edge_size = 1.4
+land_rough = 0.1
+sun = 0.42 0.34 0.34
+sun_turn = -30
+sun_height = 60
+sky = 0.6 0.48 0.5
+ground = 0.24 0.16 0.22
+background = #2c1c30
+fog = #55344a
+fog_start = 19
+fog_end = 52
+land_color = #7c6270
+land_deep = #0c060c
+land_edge = edge_tower
+land_round = 0.3
+land_light = 0.55
+echo = 0.4
+echo_seconds = 2.6
+dark_tint = #c0708030
+
+[land]
+at = 28 20
+row = ####################################
+row = ####################################
+row = ####............................####
+row = ####............................####
+row = ####................................
+row = ####................................
+row = ####................................
+row = ####................................
+row = ####................................
+row = ####........................########
+row = ####........................#...####
+row = ####........................#...####
+row = ####........................#...####
+row = ####........................#...####
+row = ####................####....########
+row = ####................####....########
+row = ####....====##############..########
+row = ####....................##..########
+row = ####....................##...#######
+row = ####....................##===#######
+row = ####....................##...#######
+row = ####...####.............##...#######
+row = ####....................##......####
+row = ####....................##===...####
+row = ####....................##......####
+row = ####....................##......####
+row = ####....................##......####
+row = ####.....###########====........####
+row = ####.....###.......#............####
+row = ####.....###.......#............####
+row = ######...###.......#............####
+row = ######...###.......#............####
+row = ######...###....................####
+row = ######...###....................####
+row = ######...###....................####
+row = ######===###....................####
+row = ####............................####
+row = ####............................####
+row = ########........................####
+row = ########..................##########
+row = ##########................##########
+row = ##########......====......##########
+row = ################....################
+row = ################....################
+row = ################....################
+row = ################....################
+
+# Where he stands when this room is opened in the editor.
+[thing]
+id = 1
+name = Tallow
+kind = tallow
+at = 46 25 0
+
+[thing]
+id = 2
+kind = bench
+at = 50 24 -0.5
+
+[thing]
+id = 3
+kind = moth
+at = 41 35 0
+
+[thing]
+id = 4
+kind = moth
+at = 50 43 0
+
+[thing]
+id = 5
+kind = beetle
+at = 44 39 0
+
+[thing]
+id = 6
+kind = moth
+at = 44 54 0
+
+[thing]
+id = 7
+kind = spitter
+at = 37 45 0
+
+[thing]
+id = 8
+kind = gift
+at = 46 50 0
+gives = updraught
+says = The updraught. Jump once more in the air.
+
+[thing]
+id = 9
+kind = candles
+at = 33.5 28 -0.4
+
+[thing]
+id = 10
+kind = candles
+at = 56 27 -0.4
+
+[thing]
+id = 11
+kind = candles
+at = 42 39 -0.4
+
+[thing]
+id = 12
+kind = candles
+at = 50 52 -0.4
+
+[thing]
+id = 13
+kind = candles
+at = 58 57 -0.4
+
+[thing]
+id = 14
+at = 32 18 -7
+sprite = arcade
+sprite_height = 18
+shape = none
+shadow = no
+tint = #8a5c70
+
+[thing]
+id = 15
+at = 50 18 -7
+sprite = arcade
+sprite_height = 18
+shape = none
+shadow = no
+tint = #8a5c70
+
+[thing]
+id = 16
+at = 68 18 -7
+sprite = arcade
+sprite_height = 18
+shape = none
+shadow = no
+tint = #8a5c70
+
+[thing]
+id = 17
+at = 32 36 -7
+sprite = arcade
+sprite_height = 15
+shape = none
+shadow = no
+tint = #9a6470
+
+[thing]
+id = 18
+at = 47 36 -7
+sprite = arcade
+sprite_height = 15
+shape = none
+shadow = no
+tint = #9a6470
+
+[thing]
+id = 19
+at = 62 36 -7
+sprite = arcade
+sprite_height = 15
+shape = none
+shadow = no
+tint = #9a6470
+
+[thing]
+id = 20
+at = 32 51 -7
+sprite = arcade
+sprite_height = 15
+shape = none
+shadow = no
+tint = #b07468
+
+[thing]
+id = 21
+at = 47 51 -7
+sprite = arcade
+sprite_height = 15
+shape = none
+shadow = no
+tint = #b07468
+
+[thing]
+id = 22
+at = 62 51 -7
+sprite = arcade
+sprite_height = 15
+shape = none
+shadow = no
+tint = #b07468
+
+[thing]
+id = 23
+at = 30 18 -18
+sprite = arcade
+sprite_height = 26
+shape = none
+shadow = no
+tint = #5c3c54
+
+[thing]
+id = 24
+at = 56 18 -18
+sprite = arcade
+sprite_height = 26
+shape = none
+shadow = no
+tint = #5c3c54
+
+[thing]
+id = 25
+at = 82 18 -18
+sprite = arcade
+sprite_height = 26
+shape = none
+shadow = no
+tint = #5c3c54
+
+[thing]
+id = 26
+at = 30 44 -18
+sprite = arcade
+sprite_height = 26
+shape = none
+shadow = no
+tint = #744658
+
+[thing]
+id = 27
+at = 56 44 -18
+sprite = arcade
+sprite_height = 26
+shape = none
+shadow = no
+tint = #744658
+
+[thing]
+id = 28
+at = 82 44 -18
+sprite = arcade
+sprite_height = 26
+shape = none
+shadow = no
+tint = #744658
+
+[thing]
+id = 29
+at = 40 24 -3
+sprite = beam
+sprite_height = 16
+shape = none
+shadow = no
+shine = yes
+tint = #ffd0b060
+roll = 14
+
+[thing]
+id = 30
+at = 55 40 -3
+sprite = beam
+sprite_height = 14
+shape = none
+shadow = no
+shine = yes
+tint = #ffd0b050
+roll = -12
+
+[thing]
+id = 31
+at = 44 50 -3
+sprite = beam
+sprite_height = 14
+shape = none
+shadow = no
+shine = yes
+tint = #ffd8a880
+roll = 14
+
+[thing]
+id = 32
+at = 39 56 -4
+sprite = bell
+sprite_height = 8
+shape = none
+shadow = no
+tint = #c8a090
+
+[thing]
+id = 33
+at = 52 57 -9
+sprite = bell
+sprite_height = 8
+shape = none
+shadow = no
+tint = #906878
+
+[thing]
+id = 34
+at = 42 40 -4
+sprite = chain
+sprite_height = 16
+shape = none
+shadow = no
+tint = #806070
+
+[thing]
+id = 35
+at = 50 28 -5
+sprite = chain
+sprite_height = 16
+shape = none
+shadow = no
+tint = #705468
+
+[thing]
+id = 36
+at = 36 22 3.5
+sprite = ferns
+sprite_height = 3.4
+shape = none
+shadow = no

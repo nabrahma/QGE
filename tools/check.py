@@ -552,6 +552,15 @@ def slice():
     run([sys.executable, ferry / "make/paint.py", "--check"], "samples/night-ferry: its pictures are not those of make/paint.py", TEST_TIMEOUT_S)
     run([PROGRAM, "check", ferry], "samples/night-ferry has a mistake", TEST_TIMEOUT_S)
     print("  samples/night-ferry: " + run([PROGRAM, "play", ferry], "samples/night-ferry: a test did not pass", TEST_TIMEOUT_S).strip().splitlines()[-1])
+    tallow = ROOT / "samples/tallow"                      # it uses what `qge add` gives, and so does the template: each has a copy of its own, and they stay the same
+    for copy in [one for folder in (tallow, ROOT / "templates/side") for name in ("runner", "rooms", "map") if (one := folder / f"{name}.lua").read_bytes() != (ROOT / "parts" / one.name).read_bytes()]:
+        raise Fail(f"{copy.relative_to(ROOT).as_posix()} is not parts/{copy.name}: copy it again")
+    with ThreadPoolExecutor(3) as pool:                   # first what the pictures and sounds are made of, then the climb to its end
+        made = [pool.submit(run, [sys.executable, tallow / f"make/{one}.py", "--check"], f"samples/tallow: its files are not those of make/{one}.py", TEST_TIMEOUT_S) for one in ("make", "tones")]
+        run([PROGRAM, "check", tallow], "samples/tallow has a mistake", TEST_TIMEOUT_S)
+        print("  samples/tallow: " + run([PROGRAM, "play", tallow], "samples/tallow: a test did not pass", TEST_TIMEOUT_S).strip().splitlines()[-1])
+        for one in made:
+            one.result()
     recordings = sorted((ROOT / "tests/replays").glob("*/*.replay"))
     for recording in recordings:  # each next to the scripts it was made with
         run([PROGRAM, "replay", recording.parent, recording], f"{recording} does not replay", TEST_TIMEOUT_S)
@@ -665,7 +674,7 @@ def carried(program, folder, root=ROOT):
     inside |= {path.name: path for path in folder.glob("*.txt")}
     wrong = [f"{name} is missing" for name in wanted.keys() - inside.keys()] + [f"{name} has no source" for name in inside.keys() - wanted.keys()]
     wrong += [f"{name} is not the one of the project" for name in wanted.keys() & inside.keys() if wanted[name].read_bytes() != inside[name].read_bytes()]
-    if wrong or not all(any(name.startswith(start) for name in inside) for start in ("api/qge.lua", "parts/menu.lua", "templates/empty/", "templates/desk/", "templates/room/")):
+    if wrong or not all(any(name.startswith(start) for name in inside) for start in ("api/qge.lua", "parts/menu.lua", "templates/empty/", "templates/desk/", "templates/room/", "templates/side/")):
         raise Fail(f"in {Path(program).name}: {', '.join(sorted(wrong)) or 'a template or the help is missing'}")
     return sorted(inside)
 
@@ -751,9 +760,10 @@ def portable():
         print(f"  it exports the project as one file of {(friend / f'game{EXE}').stat().st_size / 1e6:.1f} MB, and that is the same game")
         if not WINDOWS:
             editor_alone(program, project, alone, dict(env, SDL_VIDEO_DRIVER="offscreen", XDG_DATA_HOME=str(Path(folder) / "home"), XDG_CONFIG_HOME=str(Path(folder) / "home")))
-        packed, original = play(program, "pack:/templates/room", alone), play(PROGRAM, ROOT / "templates/room", ROOT)
-        if packed != original:
-            raise Fail(f"the room alone: {packed}. In the build folder: {original}")
+        for name in ("room", "side"):
+            packed, original = play(program, f"pack:/templates/{name}", alone), play(PROGRAM, ROOT / "templates" / name, ROOT)
+            if packed != original:
+                raise Fail(f"the template {name} alone: {packed}. In the build folder: {original}")
         rest = sorted(path.name for path in alone.iterdir())
         if rest != sorted([program.name, project.name]):
             raise Fail(f"it left something behind: {rest}")

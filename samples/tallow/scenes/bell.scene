@@ -1,0 +1,188 @@
+qge scene 1
+
+# The last room. The ringer sleeps under the bell.
+[scene]
+side = yes
+camera_follow = Tallow
+camera_distance = 18.5
+camera_angle = 36
+bloom = 0.45
+vignette = 0.45
+land_image = rock
+land_fill_size = 6
+land_edge_size = 1.4
+land_rough = 0.1
+sun = 0.55 0.36 0.3
+sun_turn = -30
+sun_height = 50
+sky = 0.62 0.46 0.46
+ground = 0.3 0.18 0.2
+background = #57262a
+fog = #7c3834
+fog_start = 20
+fog_end = 58
+land_color = #80565a
+land_deep = #0e0506
+land_edge = edge_tower
+land_round = 0.3
+land_light = 0.65
+echo = 0.45
+echo_seconds = 3.4
+bright_tint = #ffc88840
+camera_loose = 3
+
+[land]
+at = 116 54
+row = ####################################
+row = ####################################
+row = ####################################
+row = ####............................####
+row = ####............................####
+row = ####............................####
+row = ####............................####
+row = ####............................####
+row = ####............................####
+row = ####............................####
+row = ####............................####
+row = ####............................####
+row = ####............................####
+row = ................................####
+row = ................................####
+row = ................................####
+row = ................................####
+row = ####################################
+row = ####################################
+row = ####################################
+
+# Where he stands when this room is opened in the editor.
+[thing]
+id = 1
+name = Tallow
+kind = tallow
+at = 118 57 0
+
+# He wakes when one comes near.
+[thing]
+id = 2
+kind = ringer
+at = 137 57 0
+
+[thing]
+id = 3
+kind = cord
+at = 134 58.8 -0.3
+
+# The last bell.
+[thing]
+id = 4
+name = Bell
+at = 134 58.5 -9
+sprite = bell
+sprite_height = 17
+shape = none
+shadow = no
+tint = #e8b088
+
+[thing]
+id = 5
+kind = candles
+at = 121.5 57 -0.6
+
+[thing]
+id = 6
+kind = candles
+at = 146 57 -0.6
+
+[thing]
+id = 7
+at = 120 54 -12
+sprite = arcade
+sprite_height = 18
+shape = none
+shadow = no
+tint = #b86a58
+
+[thing]
+id = 8
+at = 138 54 -12
+sprite = arcade
+sprite_height = 18
+shape = none
+shadow = no
+tint = #b86a58
+
+[thing]
+id = 9
+at = 156 54 -12
+sprite = arcade
+sprite_height = 18
+shape = none
+shadow = no
+tint = #b86a58
+
+[thing]
+id = 10
+at = 112 48 -22
+sprite = arcade
+sprite_height = 28
+shape = none
+shadow = no
+tint = #8a463e
+
+[thing]
+id = 11
+at = 140 48 -22
+sprite = arcade
+sprite_height = 28
+shape = none
+shadow = no
+tint = #8a463e
+
+[thing]
+id = 12
+at = 168 48 -22
+sprite = arcade
+sprite_height = 28
+shape = none
+shadow = no
+tint = #8a463e
+
+[thing]
+id = 13
+at = 127 56 -3
+sprite = beam
+sprite_height = 16
+shape = none
+shadow = no
+shine = yes
+tint = #ffc08870
+roll = 14
+
+[thing]
+id = 14
+at = 142 56 -3
+sprite = beam
+sprite_height = 16
+shape = none
+shadow = no
+shine = yes
+tint = #ffc08870
+roll = -14
+
+[thing]
+id = 15
+at = 122 55 -4
+sprite = pillar
+sprite_height = 16
+shape = none
+shadow = no
+tint = #c08878
+
+[thing]
+id = 16
+at = 146 55 -4
+sprite = pillar
+sprite_height = 16
+shape = none
+shadow = no
+tint = #c08878

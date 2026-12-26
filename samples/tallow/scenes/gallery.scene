@@ -1,0 +1,258 @@
+qge scene 1
+
+# High up, and the wind has taken the floor in two places. Both gaps ask for the updraught.
+[scene]
+side = yes
+camera_follow = Tallow
+camera_distance = 18.5
+camera_angle = 36
+bloom = 0.45
+vignette = 0.45
+land_image = rock
+land_fill_size = 6
+land_edge_size = 1.4
+land_rough = 0.1
+sun = 0.5 0.36 0.28
+sun_turn = 40
+sun_height = 40
+sky = 0.66 0.52 0.46
+ground = 0.26 0.18 0.18
+background = #5a2e2c
+fog = #8a4a38
+fog_start = 19
+fog_end = 56
+land_color = #84605a
+land_deep = #0e0605
+land_edge = edge_tower
+land_round = 0.3
+land_light = 0.65
+echo = 0.15
+echo_seconds = 1.4
+bright_tint = #ffd8a040
+
+[land]
+at = 64 50
+row = ####################################################
+row = ####################################################
+row = ####............................................####
+row = ####............................................####
+row = ....................................................
+row = ....................................................
+row = ....................................................
+row = ....................................................
+row = ............===.....................................
+row = ....................................................
+row = ....................................................
+row = .......................................####.........
+row = ...................###.................####.........
+row = ########...........########...........##############
+row = ########...........########...........##############
+row = ########...........########...........##############
+row = ########...........########...........##############
+row = ########...........########...........##############
+row = ####################################################
+row = ####################################################
+
+# Where he stands when this room is opened in the editor.
+[thing]
+id = 1
+name = Tallow
+kind = tallow
+at = 66 57 0
+
+[thing]
+id = 2
+kind = thorns
+at = 77.5 52 0
+wide = 11
+
+[thing]
+id = 3
+kind = thorns
+at = 96.5 52 0
+wide = 11
+
+[thing]
+id = 4
+kind = spitter
+at = 85 58 0
+
+[thing]
+id = 5
+kind = moth
+at = 78 63 0
+
+[thing]
+id = 6
+kind = beetle
+at = 88.5 57 0
+
+[thing]
+id = 7
+kind = spitter
+at = 105 59 0
+
+[thing]
+id = 8
+kind = moth
+at = 97 63 0
+
+[thing]
+id = 9
+kind = bench
+at = 111 57 -0.5
+
+[thing]
+id = 10
+kind = candles
+at = 69 57 -0.4
+
+[thing]
+id = 11
+kind = candles
+at = 89.5 57 -0.4
+
+[thing]
+id = 12
+kind = candles
+at = 113.5 57 -0.4
+
+[thing]
+id = 13
+at = 64 50.5 -7
+sprite = arcade
+sprite_height = 16
+shape = none
+shadow = no
+tint = #b8705a
+
+[thing]
+id = 14
+at = 80 50.5 -7
+sprite = arcade
+sprite_height = 16
+shape = none
+shadow = no
+tint = #b8705a
+
+[thing]
+id = 15
+at = 96 50.5 -7
+sprite = arcade
+sprite_height = 16
+shape = none
+shadow = no
+tint = #b8705a
+
+[thing]
+id = 16
+at = 112 50.5 -7
+sprite = arcade
+sprite_height = 16
+shape = none
+shadow = no
+tint = #b8705a
+
+[thing]
+id = 17
+at = 60 48 -18
+sprite = arcade
+sprite_height = 26
+shape = none
+shadow = no
+tint = #8c4c40
+
+[thing]
+id = 18
+at = 86 48 -18
+sprite = arcade
+sprite_height = 26
+shape = none
+shadow = no
+tint = #8c4c40
+
+[thing]
+id = 19
+at = 112 48 -18
+sprite = arcade
+sprite_height = 26
+shape = none
+shadow = no
+tint = #8c4c40
+
+[thing]
+id = 20
+at = 76 53 -3
+sprite = beam
+sprite_height = 14
+shape = none
+shadow = no
+shine = yes
+tint = #ffc88880
+roll = 14
+
+[thing]
+id = 21
+at = 92 53 -3
+sprite = beam
+sprite_height = 14
+shape = none
+shadow = no
+shine = yes
+tint = #ffc88870
+roll = 14
+
+[thing]
+id = 22
+at = 108 54 -3
+sprite = beam
+sprite_height = 13
+shape = none
+shadow = no
+shine = yes
+tint = #ffc88880
+roll = 14
+
+[thing]
+id = 23
+at = 74 62 -4
+sprite = bell
+sprite_height = 6
+shape = none
+shadow = no
+tint = #e0b090
+
+[thing]
+id = 24
+at = 98 62 -9
+sprite = bell
+sprite_height = 7
+shape = none
+shadow = no
+tint = #b07860
+
+[thing]
+id = 25
+at = 87 55 -4
+sprite = pillar
+sprite_height = 13
+shape = none
+shadow = no
+tint = #c08a78
+
+[thing]
+id = 26
+at = 103 55 -4
+sprite = pillar
+sprite_height = 13
+shape = none
+shadow = no
+tint = #c08a78
+
+[thing]
+id = 27
+at = 87 54.4 3.5
+sprite = ferns
+sprite_height = 3.4
+shape = none
+shadow = no

@@ -283,6 +283,27 @@ def play_room(qge, sample, commands):
     return seen
 
 
+def play_climb(qge):
+    """The template that is seen from the side: its bot gets to the end through three rooms, and would not if nobody could jump."""
+    name = "climb"
+    text = qge(f"new {name} --template side")
+    folder = qge.folder / name
+    made = {path.relative_to(folder).as_posix() for path in folder.rglob("*") if path.is_file()}
+    wanted = {"AGENTS.md", "main.lua", "runner.lua", "rooms.lua", "map.lua", "scenes/cave.scene", "scenes/shaft.scene", "scenes/hall.scene", "tests/win.lua"}
+    expect(wanted <= made and all(f"  {file}" in text for file in made if not file.startswith(".qge/")), f"it made {sorted(made)}")
+    try_guide(qge, name)
+    text = qge(f"play {name}")
+    played = dict(re.findall(rf"^passed {name}/tests/([\w.]+): (\d+ ticks), .*", text, re.M))
+    expect(played.keys() == {"start.play", "fall.play", "win.lua"} and text.endswith("OK 3 tests\n"), text)
+    runner = folder / "runner.lua"
+    whole = runner.read_text(encoding="utf-8")
+    expect("  jump = 3.3," in whole, "runner.lua has no jump")
+    runner.write_text(whole.replace("  jump = 3.3,", "  jump = 0.3,"), encoding="utf-8", newline="\n")
+    expect("FAIL" in qge(f"play {name} --bot {name}/tests/win.lua", 1), "a hero who cannot jump is not noticed")
+    runner.write_text(whole, encoding="utf-8", newline="\n")
+    return played["win.lua"]
+
+
 def play_border(qge, sample):
     """The second desk: a passport with a photo and two pages, papers that are small on a counter, a stamp that is an image. A bot judges three visitors."""
     shutil.copytree(sample, qge.folder / "border", ignore=shutil.ignore_patterns(".qge"))
@@ -708,6 +729,7 @@ def check(program, folder, sample_room, sample_border):
     expect(len(guides[0] ^ guides[1]) == 2, f"the guides differ in more than their own files: {guides[0] ^ guides[1]}")
     same(qge("new empty", 1).splitlines()[-1], "FAIL no game was made. Choose another name", "a folder that is full")
     print(f"  room: the bot wins in {play_fight(qge)}, whoever does nothing falls, and the recording ends in the same way")
+    print(f"  side: the bot gets through its three rooms in {play_climb(qge)}, and nobody would without a jump")
     print(f"  border: {play_border(qge, sample_border)}")
     seen = play_room(qge, sample_room, named)
     for fault in FAULTS:

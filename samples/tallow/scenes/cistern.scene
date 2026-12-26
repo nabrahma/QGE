@@ -1,0 +1,341 @@
+qge scene 1
+
+# Water has eaten the floor away. Slabs on chains go to and fro, and at the far end hang the hooks: up the walls, and back over all of it.
+[scene]
+side = yes
+camera_follow = Tallow
+camera_distance = 18.5
+camera_angle = 36
+bloom = 0.45
+vignette = 0.45
+land_image = rock
+land_fill_size = 6
+land_edge_size = 1.4
+land_rough = 0.1
+sun = 0.3 0.42 0.36
+sun_turn = -30
+sun_height = 60
+sky = 0.4 0.62 0.52
+ground = 0.1 0.22 0.2
+background = #0b2824
+fog = #1a4c42
+fog_start = 19
+fog_end = 48
+land_color = #4a7066
+land_deep = #040c0a
+land_edge = edge_cistern
+land_round = 0.35
+land_light = 0.5
+echo = 0.5
+echo_seconds = 3
+dark_tint = #50b09030
+
+[land]
+at = 108 -14
+row = ####################################################
+row = ................................................####
+row = ................................................####
+row = ................................................####
+row = ................................................####
+row = ................................................####
+row = ##########....##############....############....####
+row = ############################################....####
+row = ############################################....####
+row = ############################################....####
+row = ############################################....####
+row = ###.............................................####
+row = ###.............................................####
+row = ###.............................................####
+row = ................................................####
+row = ................................................####
+row = ...................####.........................####
+row = ...................####.........................####
+row = ###########........####...........##################
+row = ###########........####...........##################
+row = ###########........####...........##################
+row = ###########........####...........##################
+row = ####################################################
+row = ####################################################
+
+# Where he stands when this room is opened in the editor.
+[thing]
+id = 1
+name = Tallow
+kind = tallow
+at = 110 -8 0
+
+[thing]
+id = 2
+kind = bench
+at = 114 -8 -0.5
+
+# A slab on chains: to_x and to_y say how far it goes.
+[thing]
+id = 3
+kind = lift
+at = 120.8 -8.4 0
+wide = 3
+to_x = 4.4
+to_y = 0
+ticks = 130
+
+[thing]
+id = 4
+kind = lift
+at = 133 -6.4 0
+wide = 3
+to_x = 0
+to_y = 3
+ticks = 110
+
+[thing]
+id = 5
+kind = lift
+at = 137.2 -5 0
+wide = 2.6
+to_x = 2.6
+to_y = -2.6
+ticks = 140
+
+[thing]
+id = 6
+kind = thorns
+at = 123 -12 0
+wide = 8
+
+[thing]
+id = 7
+kind = thorns
+at = 136.5 -12 0
+wide = 11
+
+[thing]
+id = 8
+kind = spitter
+at = 129.6 -6 0
+
+[thing]
+id = 9
+kind = moth
+at = 138 -3 0
+
+[thing]
+id = 10
+kind = spitter
+at = 146 -8 0
+
+[thing]
+id = 11
+kind = gift
+at = 154 -8 0
+gives = hooks
+says = The hooks. Hold on to walls, and jump off them.
+
+[thing]
+id = 12
+kind = thorns
+at = 120 3 0
+wide = 4
+
+[thing]
+id = 13
+kind = thorns
+at = 138 3 0
+wide = 4
+
+[thing]
+id = 14
+kind = beetle
+at = 130 4 0
+
+[thing]
+id = 15
+kind = spitter
+at = 112 4 0
+
+[thing]
+id = 16
+kind = candles
+at = 117 -8 -0.4
+
+[thing]
+id = 17
+kind = candles
+at = 149 -8 -0.4
+
+[thing]
+id = 18
+kind = candles
+at = 146 4 -0.4
+
+[thing]
+id = 19
+kind = candles
+at = 133 4 -0.4
+
+[thing]
+id = 20
+at = 110 -13 -7
+sprite = arcade
+sprite_height = 14
+shape = none
+shadow = no
+tint = #3d8070
+
+[thing]
+id = 21
+at = 124 -13 -7
+sprite = arcade
+sprite_height = 14
+shape = none
+shadow = no
+tint = #3d8070
+
+[thing]
+id = 22
+at = 138 -13 -7
+sprite = arcade
+sprite_height = 14
+shape = none
+shadow = no
+tint = #3d8070
+
+[thing]
+id = 23
+at = 152 -13 -7
+sprite = arcade
+sprite_height = 14
+shape = none
+shadow = no
+tint = #3d8070
+
+[thing]
+id = 24
+at = 166 -13 -7
+sprite = arcade
+sprite_height = 14
+shape = none
+shadow = no
+tint = #3d8070
+
+[thing]
+id = 25
+at = 108 -14 -17
+sprite = arcade
+sprite_height = 26
+shape = none
+shadow = no
+tint = #26584e
+
+[thing]
+id = 26
+at = 134 -14 -17
+sprite = arcade
+sprite_height = 26
+shape = none
+shadow = no
+tint = #26584e
+
+[thing]
+id = 27
+at = 160 -14 -17
+sprite = arcade
+sprite_height = 26
+shape = none
+shadow = no
+tint = #26584e
+
+[thing]
+id = 28
+at = 116 -12 -3.5
+sprite = pillar
+sprite_height = 13
+shape = none
+shadow = no
+tint = #7ab0a0
+
+[thing]
+id = 29
+at = 129 -10 -3.5
+sprite = pillar
+sprite_height = 11
+shape = none
+shadow = no
+tint = #7ab0a0
+
+[thing]
+id = 30
+at = 145 -10 -3.5
+sprite = pillar
+sprite_height = 11
+shape = none
+shadow = no
+tint = #7ab0a0
+
+[thing]
+id = 31
+at = 124 -13 -3
+sprite = beam
+sprite_height = 14
+shape = none
+shadow = no
+shine = yes
+tint = #b0ffe060
+roll = 14
+
+[thing]
+id = 32
+at = 138 -13 -3
+sprite = beam
+sprite_height = 14
+shape = none
+shadow = no
+shine = yes
+tint = #b0ffe050
+roll = 14
+
+[thing]
+id = 33
+at = 154 -8 -3
+sprite = beam
+sprite_height = 16
+shape = none
+shadow = no
+shine = yes
+tint = #ffe0a060
+roll = 0
+
+[thing]
+id = 34
+at = 115 -10.6 3.5
+sprite = ferns
+sprite_height = 3.4
+shape = none
+shadow = no
+
+[thing]
+id = 35
+at = 146 -10.6 3.8
+sprite = ferns
+sprite_height = 3.6
+shape = none
+shadow = no
+flip = yes
+
+[thing]
+id = 36
+at = 121 -6 -5
+sprite = chain
+sprite_height = 9
+shape = none
+shadow = no
+tint = #4a7068
+
+[thing]
+id = 37
+at = 141 -6 -5
+sprite = chain
+sprite_height = 9
+shape = none
+shadow = no
+tint = #4a7068

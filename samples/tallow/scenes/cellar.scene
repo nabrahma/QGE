@@ -1,0 +1,129 @@
+qge scene 1
+
+# Behind the cracked wall. Nobody has to find it.
+[scene]
+side = yes
+camera_follow = Tallow
+camera_distance = 18.5
+camera_angle = 36
+bloom = 0.45
+vignette = 0.45
+land_image = rock
+land_fill_size = 6
+land_edge_size = 1.4
+land_rough = 0.1
+sun = 0.5 0.35 0.25
+sun_turn = 30
+sun_height = 60
+sky = 0.6 0.45 0.35
+ground = 0.3 0.18 0.12
+background = #2a1a14
+fog = #4a3020
+fog_start = 19
+fog_end = 50
+land_color = #7a6450
+land_deep = #0c0705
+land_edge = edge_tower
+land_round = 0.3
+land_light = 0.4
+echo = 0.2
+echo_seconds = 1
+
+[land]
+at = 40 -14
+row = ####################
+row = ####################
+row = ####################
+row = ####................
+row = ####................
+row = ####................
+row = ####................
+row = ####................
+row = ####................
+row = #######...####......
+row = ####################
+row = ####################
+row = ####################
+row = ####################
+
+# Where he stands when this room is opened in the editor.
+[thing]
+id = 1
+name = Tallow
+kind = tallow
+at = 57 -10 0
+
+[thing]
+id = 2
+kind = gift
+at = 52 -9 0
+gives = wax
+says = Good wax. You have one more flame.
+
+[thing]
+id = 3
+kind = candles
+at = 45.5 -9 -0.4
+
+[thing]
+id = 4
+kind = candles
+at = 48 -10 -0.6
+
+[thing]
+id = 5
+kind = candles
+at = 55.5 -10 -0.6
+
+[thing]
+id = 6
+at = 40 -12 -6
+sprite = arcade
+sprite_height = 11
+shape = none
+shadow = no
+tint = #8a6448
+
+[thing]
+id = 7
+at = 51 -12 -6
+sprite = arcade
+sprite_height = 11
+shape = none
+shadow = no
+tint = #8a6448
+
+[thing]
+id = 8
+at = 62 -12 -6
+sprite = arcade
+sprite_height = 11
+shape = none
+shadow = no
+tint = #8a6448
+
+[thing]
+id = 9
+at = 49 -11 -3
+sprite = pillar
+sprite_height = 8
+shape = none
+shadow = no
+tint = #b08a68
+
+[thing]
+id = 10
+at = 57 -11 -3
+sprite = pillar
+sprite_height = 8
+shape = none
+shadow = no
+tint = #b08a68
+
+[thing]
+id = 11
+at = 46 -13 3.5
+sprite = ferns
+sprite_height = 3
+shape = none
+shadow = no
