@@ -195,7 +195,7 @@ target_include_directories(cookers SYSTEM PUBLIC third_party)
 target_compile_options(cookers PRIVATE -fno-sanitize=all -fwrapv)   # -fwrapv: stb_image counts on it when a file is damaged
 target_link_libraries(cookers PUBLIC msdfgen Threads::Threads)
 
-set(engine_parts src/base/base.c src/assets/blob.c src/assets/model.c src/platform/pack.c)
+set(engine_parts src/base/base.c src/base/qoa.c src/assets/blob.c src/assets/model.c src/platform/pack.c)
 add_executable(cook tools/cook/tool.cpp ${engine_parts})
 add_executable(cook_font EXCLUDE_FROM_ALL tools/cook/check/cook_font.cpp ${engine_parts})   # makes tests/corpus/text_font_fuzz
 foreach(tool cook cook_font)

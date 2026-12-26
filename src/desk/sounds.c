@@ -7,7 +7,7 @@
 #include <string.h>
 
 enum { SOUND_PATH = 1024, LIST_BYTES = 64 * 1024, SAID = 64, WATCHED = 2 * MAX_SOUNDS };
-enum { SECOND_BYTES = AUDIO_HZ * 2, LONGEST_MINUTES = 10, HEAD_BYTES = 64 };                   // HEAD_BYTES: more than the front of a blob takes
+enum { LONGEST = 24 * 1024 * 1024, WATCH_NOTES = 1024 * 1024 };           // LONGEST: more than ten minutes in two channels take, which is what cook allows. WATCH_NOTES: the paths of all watched files
 enum { SPARE = 12 * 1024 * 1024 };               // so that a loop of a minute can still come, or grow, while the game runs: twice 5.5 MB
 static const uint64_t LIST_EVERY_NS = 500000000;
 static const char ENDING[] = ".blob";
@@ -99,10 +99,10 @@ static void look_into(Survey *s, const char *project, bool own) {
         uint32_t same = 0;
         while (same < s->count && s->found[same].key != f.key) same++;
         const size_t before = same < s->count ? s->found[same].bytes : 0;
-        if (f.bytes > (size_t)LONGEST_MINUTES * 60 * SECOND_BYTES + HEAD_BYTES) SAY(s->log, "the sound '", f.name, "' is longer than ten minutes, and it is left out");
-        else if (s->total - before + f.bytes > (size_t)SOUND_MINUTES * 60 * SECOND_BYTES) SAY(s->log, "all sounds together are longer than 20 minutes, and '", f.name, "' is left out");
+        if (f.bytes > LONGEST) SAY(s->log, "the sound '", f.name, "' is longer than ten minutes, and it is left out");
+        else if (s->total - before + f.bytes > (size_t)SOUND_MEGABYTES * 1024 * 1024) SAY(s->log, "all sounds together take more than 256 MB, and '", f.name, "' is left out");
         else if (same < s->count && strcmp(s->found[same].name, f.name) != 0) SAY(s->log, "the sounds '", f.name, "' and '", s->found[same].name, "' cannot be told apart. Give one of them another name");
-        else if (same == MAX_SOUNDS) SAY(s->log, "there are more than 256 sounds, and '", f.name, "' is left out");
+        else if (same == MAX_SOUNDS) SAY(s->log, "there are more than 1,024 sounds, and '", f.name, "' is left out");
         else {
             s->found[same] = f;
             s->total += f.bytes - before;
@@ -158,7 +158,7 @@ static size_t largest(const Survey *s) {
 }
 static size_t in_pool(size_t bytes) { return (bytes + BLOB_ALIGN - 1) / BLOB_ALIGN * BLOB_ALIGN; }
 static size_t pool_bytes(const Survey *s) { return s->total + s->count * BLOB_ALIGN + (2 * largest(s) > SPARE ? 2 * largest(s) : SPARE); }
-static size_t watch_bytes(const Survey *s) { return 2 * largest(s) + SPARE + 256 * 1024; }     // the watcher takes twice the size of the file that it reads, and the largest one comes first
+static size_t watch_bytes(const Survey *s) { return 2 * largest(s) + SPARE + WATCH_NOTES; }     // the watcher takes twice the size of the file that it reads, and the largest one comes first
 size_t sounds_bytes(const char *project) {
     const Survey s = survey(project, found_now, NULL);
     return sizeof(SoundBank) + pool_bytes(&s) + watch_bytes(&s) + 1024;
@@ -180,13 +180,12 @@ static size_t find_room(const SoundBank *b, size_t bytes) {
     return at <= b->pool_bytes && bytes <= b->pool_bytes - at ? at : SIZE_MAX;
 }
 
-static const int16_t *samples_at(const SoundBank *b, size_t at, uint32_t *frames) {            // of a blob that was checked
+static AudioSamples samples_at(const SoundBank *b, size_t at) {              // of a blob that was checked
     BlobHeader h;
     SoundBlob sound;
     memcpy(&h, b->pool + at, sizeof h);
     memcpy(&sound, b->pool + at + sizeof h, sizeof sound);
-    *frames = sound.frames;
-    return (const int16_t *)(const void *)(b->pool + at + h.gpu_offset);
+    return (AudioSamples){.data = b->pool + at + h.gpu_offset, .frames = sound.frames, .channels = sound.channels, .packed = sound.packed != 0};
 }
 
 static bool first_time(SoundBank *b, const char *what, const char *name) {
@@ -212,7 +211,7 @@ static void take(SoundBank *b, uint32_t entry, const void *blob, size_t bytes, b
     }
     const bool there = (const uint8_t *)blob >= b->pool && (const uint8_t *)blob < b->pool + b->pool_bytes;
     const size_t at = there ? (size_t)((const uint8_t *)blob - b->pool) : find_room(b, bytes);
-    if (at == SIZE_MAX || bytes > (size_t)LONGEST_MINUTES * 60 * SECOND_BYTES + HEAD_BYTES) {
+    if (at == SIZE_MAX || bytes > LONGEST) {
         no_room(b, e->name);
         return;
     }
@@ -222,9 +221,8 @@ static void take(SoundBank *b, uint32_t entry, const void *blob, size_t bytes, b
         b->change.on = true, b->change.sent = false, b->change.entry = entry, b->change.at = at, b->change.bytes = bytes;
         return;
     }
-    uint32_t frames;
-    const int16_t *samples = samples_at(b, at, &frames);
-    e->plays = audio_add_sound(e->key, samples, frames);
+    const AudioSamples samples = samples_at(b, at);
+    e->plays = audio_add_samples(e->key, &samples);
     if (!e->plays) { SAY(b->log, "the sound '", e->name, "' cannot be used: ", plat_error()); return; }
     e->at = at, e->bytes = bytes;
     if (b->music == e->key) b->music = 0;                        // it was asked for before it was there: it begins now
@@ -234,9 +232,8 @@ static void take(SoundBank *b, uint32_t entry, const void *blob, size_t bytes, b
 static void go_on_changing(SoundBank *b) {
     Entry *e = &b->entries[b->change.entry];
     if (!b->change.sent) {
-        uint32_t frames;
-        const int16_t *samples = samples_at(b, b->change.at, &frames);
-        b->change.ticket = audio_change_sound(e->key, samples, frames);
+        const AudioSamples samples = samples_at(b, b->change.at);
+        b->change.ticket = audio_change_samples(e->key, &samples);
         if (!b->change.ticket) return;                           // the queue is full: again in the next frame
         const size_t old_at = e->at, old_bytes = e->bytes;
         e->at = b->change.at, e->bytes = b->change.bytes;
@@ -311,7 +308,7 @@ static void new_files(SoundBank *b) {
         while (known < b->watched_count && !(b->watched[known].entry == entry && b->watched[known].own)) known++;
         if (known < b->watched_count) continue;
         if (entry == MAX_SOUNDS) {
-            if (first_time(b, "count", kept)) SAY(b->log, "there are more than 256 sounds, and '", kept, "' is left out");
+            if (first_time(b, "count", kept)) SAY(b->log, "there are more than 1,024 sounds, and '", kept, "' is left out");
             continue;
         }
         watch(b, entry < b->count ? entry : add_entry(b, kept, false), true, NULL, 0);

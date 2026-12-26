@@ -32,7 +32,7 @@ static bool said(const char *part) {
 static void sound(const char *name, uint32_t frames, int16_t value) {
     int16_t *samples = malloc(frames * sizeof *samples);
     for (uint32_t i = 0; i < frames; i++) samples[i] = value;
-    cooked_blob(cooked(name), BLOB_SOUND, &(SoundBlob){frames, AUDIO_HZ}, sizeof(SoundBlob), samples, frames * sizeof *samples);
+    cooked_blob(cooked(name), BLOB_SOUND, &(SoundBlob){frames, AUDIO_HZ, 1, 0}, sizeof(SoundBlob), samples, frames * sizeof *samples);
     free(samples);
 }
 static void fresh_project(void) {
@@ -76,23 +76,24 @@ TEST(sounds_are_found_or_said) {
 
     // Too long, too many. The engine's own are never the ones that are left out.
     log_text[0] = 0;
-    static const char *const LONG[] = {"long0", "long1", "long2", "long3"};
-    for (int i = 0; i < 4; i++) {                                  // nobody reads them here: only their size is asked
-        FILE *f = fopen(cooked(LONG[i]), "wb");
-        CHECK(f && fseek(f, i == 0 ? 10 * 60 * AUDIO_HZ * 2 + 2000 : 9 * 60 * AUDIO_HZ * 2, SEEK_SET) == 0 && fputc(0, f) == 0);
+    for (int i = 0; i <= 12; i++) {                                // nobody reads them here: only their size is asked
+        char name[16];
+        snprintf(name, sizeof name, "long%02d", i);
+        FILE *f = fopen(cooked(name), "wb");
+        CHECK(f && fseek(f, (i == 0 ? 25 : 22) * 1024 * 1024, SEEK_SET) == 0 && fputc(0, f) == 0);
         if (f) fclose(f);
     }
-    CHECK_EQ(sounds_names(project, names, log_line), engine + 2 + 2);                         // two of nine minutes and the little ones; the third does not fit any more
-    CHECK(said("qge: the sound 'long0' is longer than ten minutes, and it is left out") && said("qge: all sounds together are longer than 20 minutes, and 'long3' is left out"));
-    CHECK(has_line(names, "long1") && has_line(names, "long2") && !has_line(names, "long3") && !has_line(names, "long0") && has_line(names, "ring"));
+    CHECK_EQ(sounds_names(project, names, log_line), engine + 2 + 11);                        // eleven long ones and the little ones; the twelfth does not fit any more
+    CHECK(said("qge: the sound 'long00' is longer than ten minutes, and it is left out") && said("qge: all sounds together take more than 256 MB, and 'long12' is left out"));
+    CHECK(has_line(names, "long01") && has_line(names, "long11") && !has_line(names, "long12") && !has_line(names, "long00") && has_line(names, "ring"));
     fresh_project();
-    for (int i = 0; i < 260; i++) {
+    for (int i = 0; i < 1030; i++) {
         char name[16];
-        snprintf(name, sizeof name, "many%03d", i);
+        snprintf(name, sizeof name, "many%04d", i);
         sound(name, 10, 1);
     }
     CHECK_EQ(sounds_names(project, names, log_line), MAX_SOUNDS);
-    CHECK(has_line(names, "ring") && has_line(names, "many252") && !has_line(names, "many253") && said("qge: there are more than 256 sounds, and 'many259' is left out"));
+    CHECK(has_line(names, "ring") && has_line(names, "many1020") && !has_line(names, "many1021") && said("qge: there are more than 1,024 sounds, and 'many1029' is left out"));
     fresh_project();
     plat_shutdown();
 }
@@ -257,7 +258,7 @@ static void cook_wav(const char *name) {                           // 16,000 sam
     memcpy(in, wav + 44, count * sizeof *in);
     in[count] = in[count - 1];
     for (uint32_t i = 0; i < count * 3; i++) out[i] = (int16_t)(in[i / 3] + (in[i / 3 + 1] - in[i / 3]) * (int32_t)(i % 3) / 3);
-    cooked_blob(cooked(name), BLOB_SOUND, &(SoundBlob){count * 3, AUDIO_HZ}, sizeof(SoundBlob), out, (size_t)count * 3 * sizeof *out);
+    cooked_blob(cooked(name), BLOB_SOUND, &(SoundBlob){count * 3, AUDIO_HZ, 1, 0}, sizeof(SoundBlob), out, (size_t)count * 3 * sizeof *out);
     free(wav), free(in), free(out);
 }
 static Session *test_room(void *memory) {

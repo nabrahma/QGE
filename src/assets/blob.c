@@ -1,6 +1,7 @@
 // Apart from the loader, so that the cook tool can check what it wrote with the same code.
 #include "assets/assets.h"
 #include "assets/model_blob.h"
+#include "base/qoa.h"
 #include <string.h>
 
 enum { IMAGE_SIDE_MAX = 16384, SOUND_HZ = 48000 };
@@ -31,7 +32,8 @@ bool blob_valid(const void *blob, size_t bytes, BlobType type) {
         SoundBlob sound;
         if (h.cpu_size != sizeof sound) return false;
         memcpy(&sound, payload, sizeof sound);
-        if (sound.hz != SOUND_HZ || sound.frames == 0 || h.gpu_size != (uint64_t)sound.frames * sizeof(int16_t)) return false;
+        if (sound.hz != SOUND_HZ || sound.frames == 0 || sound.frames > INT32_MAX || sound.channels < 1 || sound.channels > 2 || sound.packed > 1) return false;
+        if (h.gpu_size != (sound.packed ? qoa_bytes(sound.frames, sound.channels) : (uint64_t)sound.frames * sound.channels * sizeof(int16_t))) return false;
         break;
     }
     case BLOB_MODEL:

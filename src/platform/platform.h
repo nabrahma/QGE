@@ -166,12 +166,19 @@ FileResult  plat_file_poll(int32_t request);               // reports DONE or FA
 void        plat_file_finish(void);                        // blocks until all requests are done and forgets their answers: before the memory they read into goes away
 
 // ---- sound: the simulation says what to play as data, the audio thread mixes ----
-enum { MAX_SOUNDS = 256, AUDIO_HZ = 48000 };
+enum { MAX_SOUNDS = 1024, AUDIO_HZ = 48000 };
+typedef struct {
+    const void *data;                                      // int16_t, two channels side by side; or packed: a file of base/qoa.h. It must stay alive
+    uint32_t    frames, channels;                          // 1 or 2; one goes to both ears
+    bool        packed;
+} AudioSamples;
 bool        audio_init(bool with_device);                  // false for with_device: only audio_mix works
                                                            // no speakers found is not an error: true, and plat_error says why. The queue is then never full
 void        audio_shutdown(void);
-bool        audio_add_sound(uint32_t name, const int16_t *mono, uint32_t frames);     // hash_name("ring"); samples must stay alive
+bool        audio_add_samples(uint32_t name, const AudioSamples *samples);            // hash_name("ring")
+bool        audio_add_sound(uint32_t name, const int16_t *mono, uint32_t frames);     // the same for one channel
 // Other samples for a sound that is there, at any time: what is playing goes on in them at the same place. Gives a ticket, 0 = not now, ask again.
+uint32_t    audio_change_samples(uint32_t name, const AudioSamples *samples);
 uint32_t    audio_change_sound(uint32_t name, const int16_t *mono, uint32_t frames);
 bool        audio_done(uint32_t ticket);                   // true: the audio thread has let go of the old samples, their memory is free
 

@@ -31,7 +31,7 @@ static const Kind KINDS[] = {
     {"fonts", {".ttf"}, BLOB_FONT, 3, cook_font, "only .ttf files are used here"},
     {"images", {".png", ".jpg", ".jpeg"}, BLOB_IMAGE, 2, cook_image, "only .png and .jpg files are used here"},
     {"models", {".glb"}, BLOB_MODEL, 2, cook_model, "only .glb files are used here. Blender: File > Export > glTF 2.0"},
-    {"sounds", {".wav", ".ogg"}, BLOB_SOUND, 1, cook_sound, "only .wav and .ogg files are used here"},
+    {"sounds", {".wav", ".ogg"}, BLOB_SOUND, 2, cook_sound, "only .wav and .ogg files are used here"},
 };
 static const char LIST[] = "cooked.txt";   // one line per blob: key, hash of the blob, name
 

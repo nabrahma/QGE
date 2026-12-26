@@ -1,6 +1,7 @@
 // The mixer. It adds up whole numbers and divides once at the end, so every compiler makes the same sound.
 // The main thread only writes commands into a queue; the audio thread takes them out and owns everything that sounds.
 #include "platform/internal.h"
+#include "base/qoa.h"
 #include <assert.h>
 #include <stdatomic.h>
 #include <string.h>
@@ -13,11 +14,12 @@ enum { FULL = 1 << 15,                           // volume 1
        WHOLE = 1 << 30 };                        // the limiter does nothing
 #define ONE (1ull << 32)                         // one sample, for places between two of them
 
-typedef struct { uint32_t name, frames; const int16_t *samples; } Sound;             // never without a sample: audio_add_sound and audio_change_sound refuse that
-typedef struct { Sound sound; uint64_t at, step; int32_t left, right; } Voice;       // at and step in samples * ONE, left and right in FULL
+typedef struct { uint32_t name, frames; const void *samples; uint8_t channels; bool packed; } Sound;             // never without a sample: audio_add_samples and audio_change_samples refuse that
+typedef struct { QoaReader reader; uint32_t slice[2]; int16_t open[2][QOA_SLICE][2]; } Unpacked;     // the last two slices of a packed sound that somebody asked for; slice: their number + 1
+typedef struct { Sound sound; uint64_t at, step; int32_t left, right; Unpacked open; } Voice;        // at and step in samples * ONE, left and right in FULL
 typedef struct { Sound sound; int32_t volume; uint32_t fade; } Piece;                // fade in samples
-typedef struct { bool on, ending; Sound sound; uint32_t at; int32_t level, target, step; } Loop;   // levels in FULL * FINE, step per sample
-typedef struct { enum { START_VOICE, START_MUSIC, NEW_SAMPLES } kind; Voice voice; Piece piece; const int16_t *old; } Command;
+typedef struct { bool on, ending; Sound sound; uint32_t at; int32_t level, target, step; Unpacked open; } Loop;   // levels in FULL * FINE, step per sample
+typedef struct { enum { START_VOICE, START_MUSIC, NEW_SAMPLES } kind; Sound sound; uint64_t step; int32_t left, right; Piece piece; const void *old; } Command;
 
 static struct {
     bool     on, device;
@@ -69,14 +71,18 @@ static Sound *find(uint32_t name) {
     return NULL;
 }
 
-bool audio_add_sound(uint32_t name, const int16_t *mono, uint32_t frames) {
+static bool usable(const AudioSamples *s) { return s->data && s->frames > 0 && s->frames <= INT32_MAX && (s->channels == 1 || s->channels == 2); }
+static Sound sound_of(uint32_t name, const AudioSamples *s) { return (Sound){name, s->frames, s->data, (uint8_t)s->channels, s->packed}; }
+
+bool audio_add_samples(uint32_t name, const AudioSamples *samples) {
     assert(audio.on);
-    if (!mono || frames == 0 || frames > INT32_MAX) return plat_fail("sound", "no samples");
+    if (!usable(samples)) return plat_fail("sound", "no samples");
     if (audio.sound_count == MAX_SOUNDS) return plat_fail("sound", "no room for more sounds");
     if (find(name)) return plat_fail("sound", "the name is taken");
-    audio.sounds[audio.sound_count++] = (Sound){name, frames, mono};
+    audio.sounds[audio.sound_count++] = sound_of(name, samples);
     return true;
 }
+bool audio_add_sound(uint32_t name, const int16_t *mono, uint32_t frames) { return audio_add_samples(name, &(AudioSamples){mono, frames, 1, false}); }
 
 static void refuse(void) { atomic_fetch_add_explicit(&audio.refused, 1, memory_order_relaxed); }
 uint32_t    audio_refused(void) { return atomic_load_explicit(&audio.refused, memory_order_relaxed); }
@@ -113,10 +119,10 @@ void audio_play_with(const AudioPlay *play) {
         pitch *= 1 + 0.25f * vary * higher;
         volume *= 1 - 0.5f * vary * softer;
     }
-    Command c = {.kind = START_VOICE, .voice = {.sound = *sound, .step = (uint64_t)((double)pitch * (double)ONE)}};
-    c.voice.left = volume_of(volume * (side > 0 ? 1 - side : 1));     // in the middle both ears hear all of it
-    c.voice.right = volume_of(volume * (side < 0 ? 1 + side : 1));
-    if ((c.voice.left || c.voice.right) && !send(&c)) refuse();       // one that nobody hears takes no voice
+    Command c = {.kind = START_VOICE, .sound = *sound, .step = (uint64_t)((double)pitch * (double)ONE)};
+    c.left = volume_of(volume * (side > 0 ? 1 - side : 1));           // in the middle both ears hear all of it
+    c.right = volume_of(volume * (side < 0 ? 1 + side : 1));
+    if ((c.left || c.right) && !send(&c)) refuse();       // one that nobody hears takes no voice
 }
 
 void audio_play(uint32_t name) { audio_play_with(&(AudioPlay){.name = name, .volume = 1, .pitch = 1}); }
@@ -132,16 +138,17 @@ bool audio_music(uint32_t name, float volume, uint32_t fade_ticks) {
 }
 
 // Other samples under the same name, while everything sounds.
-uint32_t audio_change_sound(uint32_t name, const int16_t *mono, uint32_t frames) {
+uint32_t audio_change_samples(uint32_t name, const AudioSamples *samples) {
     Sound *sound = audio.on ? find(name) : NULL;
-    if (!sound || !mono || frames == 0 || frames > INT32_MAX) return 0;
-    Command c = {.kind = NEW_SAMPLES, .old = sound->samples, .piece.sound = {name, frames, mono}};
+    if (!sound || !usable(samples)) return 0;
+    Command c = {.kind = NEW_SAMPLES, .old = sound->samples, .sound = sound_of(name, samples)};
     uint32_t ticket = send(&c);
     if (!ticket) return 0;
-    *sound = c.piece.sound;
+    *sound = c.sound;
     if (!audio.device) take_commands();          // nobody else would
     return ticket;
 }
+uint32_t audio_change_sound(uint32_t name, const int16_t *mono, uint32_t frames) { return audio_change_samples(name, &(AudioSamples){mono, frames, 1, false}); }
 
 bool audio_done(uint32_t ticket) { return !audio.on || (int32_t)(atomic_load_explicit(&audio.taken, memory_order_acquire) - ticket) >= 0; }
 
@@ -191,11 +198,11 @@ static void start_music(const Piece *piece) {
 }
 
 // A voice keeps its place. Whether there is still a sample at that place is asked at every step below.
-static void new_samples(const int16_t *old, const Sound *sound) {
+static void new_samples(const void *old, const Sound *sound) {
     for (uint32_t v = 0; v < audio.voice_count; v++)
-        if (audio.voices[v].sound.samples == old) audio.voices[v].sound = *sound;
+        if (audio.voices[v].sound.samples == old) audio.voices[v].sound = *sound, audio.voices[v].open = (Unpacked){0};
     for (int i = 0; i < MUSIC_VOICES; i++)
-        if (audio.music[i].sound.samples == old) audio.music[i].sound = *sound;
+        if (audio.music[i].sound.samples == old) audio.music[i].sound = *sound, audio.music[i].open = (Unpacked){0};
     if (audio.next.sound.samples == old) audio.next.sound = *sound;
 }
 
@@ -206,14 +213,30 @@ static void take_commands(void) {
         const Command *c = &audio.queue[taken % AUDIO_QUEUE];
         switch (c->kind) {
         case START_VOICE:
-            if (audio.voice_count < MAX_VOICES) audio.voices[audio.voice_count++] = c->voice;
+            if (audio.voice_count < MAX_VOICES) audio.voices[audio.voice_count++] = (Voice){.sound = c->sound, .step = c->step, .left = c->left, .right = c->right};
             else refuse();
             break;
         case START_MUSIC: start_music(&c->piece); break;
-        case NEW_SAMPLES: new_samples(c->old, &c->piece.sound); break;
+        case NEW_SAMPLES: new_samples(c->old, &c->sound); break;
         }
     }
     atomic_store_explicit(&audio.taken, taken, memory_order_release);
+}
+
+// What both ears hear at one place of a sound. In a packed one two slices stay open, for a voice looks at two samples at a time.
+static const int16_t *sample_at(const Sound *s, Unpacked *open, uint32_t at, int16_t mono[2]) {
+    if (s->packed) {
+        const uint32_t slice = at / QOA_SLICE, place = slice % 2;
+        if (open->slice[place] != slice + 1) {
+            qoa_slice(&open->reader, s->samples, s->channels, slice, open->open[place]);
+            open->slice[place] = slice + 1;
+        }
+        return open->open[place][at % QOA_SLICE];
+    }
+    const int16_t *samples = s->samples;
+    if (s->channels == 2) return samples + (size_t)at * 2;
+    mono[0] = mono[1] = samples[at];
+    return mono;
 }
 
 // false: it is over
@@ -221,10 +244,13 @@ static bool mix_voice(Voice *voice, int32_t *sum, uint32_t frames) {
     uint64_t end = voice->sound.frames * ONE;
     for (uint32_t i = 0; i < frames && voice->at < end; i++, voice->at += voice->step) {
         uint32_t at = (uint32_t)(voice->at / ONE), part = (uint32_t)(voice->at % ONE / (ONE / FULL));
-        int32_t s = voice->sound.samples[at], following = at + 1 < voice->sound.frames ? voice->sound.samples[at + 1] : 0;
-        s += (following - s) * (int32_t)part / FULL;
-        sum[2 * i] += s * voice->left / FULL;
-        sum[2 * i + 1] += s * voice->right / FULL;
+        static const int16_t NOTHING[2] = {0, 0};
+        int16_t room[2][2];
+        const int16_t *now = sample_at(&voice->sound, &voice->open, at, room[0]);
+        const int16_t *following = at + 1 < voice->sound.frames ? sample_at(&voice->sound, &voice->open, at + 1, room[1]) : NOTHING;
+        const int32_t l = now[0] + (following[0] - now[0]) * (int32_t)part / FULL, r = now[1] + (following[1] - now[1]) * (int32_t)part / FULL;
+        sum[2 * i] += l * voice->left / FULL;
+        sum[2 * i + 1] += r * voice->right / FULL;
     }
     return voice->at < end;
 }
@@ -232,9 +258,11 @@ static bool mix_voice(Voice *voice, int32_t *sum, uint32_t frames) {
 static bool mix_music(Loop *m, int32_t *sum, uint32_t frames) {
     for (uint32_t i = 0; i < frames; i++) {
         if (m->at >= m->sound.frames) m->at = 0;
-        int32_t s = m->sound.samples[m->at++] * ((m->level + FINE / 2) / FINE) / FULL;
-        sum[2 * i] += s;
-        sum[2 * i + 1] += s;
+        int16_t room[2];
+        const int16_t *now = sample_at(&m->sound, &m->open, m->at++, room);
+        const int32_t level = (m->level + FINE / 2) / FINE;
+        sum[2 * i] += now[0] * level / FULL;
+        sum[2 * i + 1] += now[1] * level / FULL;
         if (m->level < m->target) m->level = m->target - m->level > m->step ? m->level + m->step : m->target;
         else if (m->level > m->target) m->level = m->level - m->target > m->step ? m->level - m->step : m->target;
         else if (m->ending) return false;

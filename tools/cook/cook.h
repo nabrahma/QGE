@@ -20,7 +20,7 @@ struct Cooked {
 // The same input always gives the same bytes, on every system. On failure `error` says why and false is returned.
 bool cook_font(const Source &source, Cooked &out, std::string &error);    // .ttf: font.cpp, read back by src/text
 bool cook_image(const Source &source, Cooked &out, std::string &error);   // .png, .jpg: image.cpp, an ImageBlob and RGBA8 pixels
-bool cook_sound(const Source &source, Cooked &out, std::string &error);   // .wav, .ogg: sound.cpp, a SoundBlob and int16 mono at 48 kHz
+bool cook_sound(const Source &source, Cooked &out, std::string &error);   // .wav, .ogg: sound.cpp, a SoundBlob at 48 kHz
 bool cook_model(const Source &source, Cooked &out, std::string &error);   // .glb: model.cpp, src/assets/model_blob.h
 
 bool read_picture(const uint8_t *file, size_t bytes, uint32_t &width, uint32_t &height, Bytes &rgba, std::string &error);   // image.cpp

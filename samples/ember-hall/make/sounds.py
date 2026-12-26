@@ -315,15 +315,16 @@ def loudness(samples, hz=HZ):
     return sqrt(most / n)
 
 
-def levelled(samples, loud, hz=HZ):
-    size = 0.32 * loud / loudness(samples, hz)
-    peak = max(abs(s) for s in samples) * size
-    if peak > 0.97:                                         # its highest points are bent, or all of it would have to be softer
-        def bent(x):
-            over = abs(x) - 0.6
-            return x if over <= 0 else (0.6 + 0.38 * over / (over + 0.38)) * (1 if x > 0 else -1)
-        return [bent(s * size) for s in samples]
-    return [s * size for s in samples]
+def levelled(ears, loud, hz=HZ):
+    """One list of samples or two, all by the same measure, so that what is on the left stays there."""
+    size = 0.32 * loud / loudness([sum(both) / len(ears) for both in zip(*ears)], hz)
+    if max(abs(s) for samples in ears for s in samples) * size <= 0.97:
+        return [[s * size for s in samples] for samples in ears]
+
+    def bent(x):                                            # its highest points are bent, or all of it would have to be softer
+        over = abs(x) - 0.6
+        return x if over <= 0 else (0.6 + 0.38 * over / (over + 0.38)) * (1 if x > 0 else -1)
+    return [[bent(s * size) for s in samples] for samples in ears]
 
 
 # ---- the music: 24 bars at 96 beats a minute, one minute exactly. Both pieces have the same chords at the same time ----
@@ -343,22 +344,30 @@ class Loop:
     """What still rings at the end is heard at the beginning, so nobody hears where it starts again."""
 
     def __init__(self):
-        self.samples = [0.0] * (60 * MUSIC_HZ)
+        self.ears = [0.0] * (60 * MUSIC_HZ), [0.0] * (60 * MUSIC_HZ)
 
-    def add(self, beat, sound, loud=1.0):
-        at, n, samples = int(beat * 0.625 * MUSIC_HZ + 0.5), len(self.samples), self.samples
-        for i, s in enumerate(sound):
-            samples[(at + i) % n] += s * loud
+    def add(self, beat, sound, loud=1.0, side=0.0):
+        """side: -1 is only heard on the left, 1 only on the right."""
+        at = int(beat * 0.625 * MUSIC_HZ + 0.5)
+        for samples, much in zip(self.ears, (loud * min(1, 1 - side), loud * min(1, 1 + side))):
+            n = len(samples)
+            for i, s in enumerate(sound):
+                samples[(at + i) % n] += s * much
+
+    def strings(self, beat, pair, loud):
+        """The two of them stand apart, so that the hall is wide."""
+        self.add(beat, pair[0], loud, -0.75)
+        self.add(beat, pair[1], loud, 0.75)
 
 
 @lru_cache(None)
 def pad(pitch, beats, bright):
-    """A slow string: comes and goes over its whole length."""
+    """Two slow strings, a little apart in pitch: they come and go over their whole length."""
     seconds = beats * 0.625 + 1.6
     parts = ((1, 1.0), (2, 0.4 * bright), (3, 0.22 * bright), (4, 0.1 * bright), (5, 0.06 * bright))
     a, b = tone(seconds, pitch * 0.9975, hz=MUSIC_HZ, partials=parts), tone(seconds, pitch * 1.0025, hz=MUSIC_HZ, partials=parts)
     rise, n = 1.6 * MUSIC_HZ, len(a)
-    return [(x + y) * min(1.0, i / rise, (n - i) / rise) for i, (x, y) in enumerate(zip(a, b))]
+    return tuple([s * min(1.0, i / rise, (n - i) / rise) for i, s in enumerate(string)] for string in (a, b))
 
 
 @lru_cache(None)
@@ -384,15 +393,15 @@ def drum(start, end, half, skin, seed):
 def calm():
     loop = Loop()
     for k, (root, chord) in enumerate(CHORDS):
-        loop.add(8 * k - 1, pad(note(root), 8, 1.3), 0.13)
+        loop.strings(8 * k - 1, pad(note(root), 8, 1.3), 0.13)
         for name in chord.split():
-            loop.add(8 * k - 1, pad(note(name), 8, 0.5), 0.09)
+            loop.strings(8 * k - 1, pad(note(name), 8, 0.5), 0.09)
     # A tune that is mostly waiting: beat, note. Somebody hums it while he walks from lamp to lamp.
     for beat, name in ((2, "A4"), (3, "D5"), (4, "F5"), (7, "E5"), (10, "C5"), (12, "A4"), (18, "F4"), (19, "Bb4"), (20, "D5"), (23, "C5"), (26, "G4"), (28, "E4"),
                        (34, "A4"), (35, "D5"), (36, "F5"), (39, "A5"), (42, "G5"), (43, "F5"), (44, "D5"), (50, "F5"), (51, "E5"), (52, "D5"), (56, "E5"), (58, "A4"),
                        (66, "D5"), (67, "E5"), (68, "F5"), (74, "D5"), (76, "Bb4"), (80, "A4"), (82, "C#5"), (84, "E5"), (88, "D5"), (92, "A4")):
-        loop.add(beat, pluck(note(name), 0.5, 0.6), 0.2)
-        loop.add(beat + 0.75, pluck(note(name), 0.4, 0.3), 0.055)                    # the hall answers
+        loop.add(beat, pluck(note(name), 0.5, 0.6), 0.2, -0.2)
+        loop.add(beat + 0.75, pluck(note(name), 0.4, 0.3), 0.065, 0.7)               # the hall answers
     wind = low(low(noise(60, 301, MUSIC_HZ), 320, hz=MUSIC_HZ), 500, hz=MUSIC_HZ)
     wind = [s * (0.5 + 0.3 * TABLE[int(i * 4096 * 4 / len(wind)) % 4096] + 0.2 * TABLE[int(i * 4096 * 7 / len(wind)) % 4096]) for i, s in enumerate(wind)]
     n = MUSIC_HZ                                            # its last second goes over into the first one
@@ -401,8 +410,9 @@ def calm():
     for i in range(n):
         wind[i] += tail[i] * 0.5 * (1 - i / n) * i / n * 4
         wind[len(wind) - n + i] *= 1 - i / n
-    loop.add(0, wind, 0.5)
-    return loop.samples
+    loop.add(0, wind, 0.4, -0.9)                            # it blows from the left, and a little later from the right
+    loop.add(0.8, wind, 0.4, 0.9)
+    return loop.ears
 
 
 def fight():
@@ -413,9 +423,9 @@ def fight():
         for beat, loud in ((0, 1.0), (1.5, 0.7), (2.5, 0.85)) + (((3.25, 0.6), (3.5, 0.75), (3.75, 0.9)) if last else ()):
             loop.add(at + beat, deep, 0.5 * loud)
         for beat, loud in ((1, 0.9), (3, 1.0)) + (((2.75, 0.5),) if bar % 2 else ()):
-            loop.add(at + beat, middle, 0.3 * loud)
+            loop.add(at + beat, middle, 0.3 * loud, 0.25)
         for k in range(8):
-            loop.add(at + k / 2, rim, 0.13 if k % 2 else 0.07)
+            loop.add(at + k / 2, rim, 0.13 if k % 2 else 0.07, 0.5 if k % 2 else -0.5)
     for k, (root, chord) in enumerate(CHORDS):
         names = chord.split()
         bass = pluck(note(root) * (2 if note(root) < 60 else 1), 0.09, 1.4)
@@ -423,28 +433,30 @@ def fight():
         for half in range(16):                              # the engine of it: eighths, with a push before every third
             loop.add(8 * k + half / 2, fifth if half % 8 in (3, 6) else bass, 0.34 if half % 8 in (0, 3, 6) else 0.22)
         for name in names[1:]:
-            loop.add(8 * k - 0.5, pad(note(name), 8, 1.3), 0.05)
+            loop.strings(8 * k - 0.5, pad(note(name), 8, 1.3), 0.05)
         for q, which in enumerate((0, 2, 1, 3, 2, 3, 1, 2)):                          # short strings above
-            loop.add(8 * k + q * 0.75, pluck(note(names[which]) * 2, 0.06, 1.5), 0.1)
+            loop.add(8 * k + q * 0.75, pluck(note(names[which]) * 2, 0.06, 1.5), 0.1, -0.6 if q % 2 else 0.6)
     for beat, name, long in ((0, "D4", 6), (6, "E4", 2), (8, "F4", 6), (14, "C4", 2), (16, "D4", 6), (22, "F4", 2), (24, "E4", 8), (32, "A4", 6), (38, "G4", 2), (40, "Bb4", 6), (46, "A4", 2),
                              (48, "F4", 6), (54, "G4", 2), (56, "E4", 8), (64, "D4", 4), (68, "F4", 4), (72, "G4", 6), (78, "Bb4", 2), (80, "A4", 4), (84, "C#5", 4), (88, "D5", 7)):
         horn = tone(long * 0.625 + 0.3, note(name), hz=MUSIC_HZ, partials=((1, 1.0), (2, 0.55), (3, 0.35), (4, 0.16), (5, 0.08)))
-        loop.add(beat, fade(horn, 0.07, 0.5, long * 0.4, hz=MUSIC_HZ), 0.075)
-    return loop.samples
+        loop.add(beat, fade(horn, 0.07, 0.5, long * 0.4, hz=MUSIC_HZ), 0.075, -0.15)
+    return loop.ears
 
 
 MUSIC = {"calm": (calm, 0.3), "fight": (fight, 0.55)}
 
 
-def write(path, samples, hz):
-    data = struct.pack(f"<{len(samples)}h", *(int(max(-1.0, min(1.0, s)) * 32767 + (0.5 if s >= 0 else -0.5)) for s in samples))
-    path.write_bytes(b"RIFF" + struct.pack("<I", 36 + len(data)) + b"WAVEfmt " + struct.pack("<IHHIIHH", 16, 1, 1, hz, hz * 2, 2, 16) + b"data" + struct.pack("<I", len(data)) + data)
+def write(path, ears, hz):
+    n = len(ears)
+    data = struct.pack(f"<{n * len(ears[0])}h", *(int(max(-1.0, min(1.0, s)) * 32767 + (0.5 if s >= 0 else -0.5)) for both in zip(*ears) for s in both))
+    path.write_bytes(b"RIFF" + struct.pack("<I", 36 + len(data)) + b"WAVEfmt " + struct.pack("<IHHIIHH", 16, 1, n, hz, hz * 2 * n, 2 * n, 16) + b"data" + struct.pack("<I", len(data)) + data)
     return len(data) + 44
 
 
 def one(folder, name):
     sound, loud = {**SHORT, **MUSIC}[name]
     hz = MUSIC_HZ if name in MUSIC else HZ
-    samples = levelled(sound(), loud, hz)
-    size = write(folder / f"{name}.wav", samples, hz)
-    return f"{name}: {size} bytes, {len(samples) / hz:.2f} s, highest {max(abs(s) for s in samples):.2f}, loud {loudness(samples, hz):.3f}"
+    made = sound()
+    ears = levelled(made if name in MUSIC else [made], loud, hz)
+    size = write(folder / f"{name}.wav", ears, hz)
+    return f"{name}: {size} bytes, {len(ears[0]) / hz:.2f} s, highest {max(abs(s) for samples in ears for s in samples):.2f}"

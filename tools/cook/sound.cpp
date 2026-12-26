@@ -1,9 +1,11 @@
-// .wav with 16-bit samples, or .ogg with Vorbis, to a SoundBlob: one channel at 48 kHz.
+// .wav with 16-bit samples, or .ogg with Vorbis, to a SoundBlob: at 48 kHz, in two channels if the file has two that
+// differ, otherwise in one. What lasts longer than ten seconds, such as music, is packed: src/base/qoa.h.
 // All in whole numbers, so every system gives the same samples: straight lines between samples to go up
 // in rate, the exact average over each new sample's time to go down.
 #define _Static_assert static_assert
 extern "C" {
 #include "assets/assets.h"
+#include "base/qoa.h"
 }
 #include "cook.h"
 #include <algorithm>
@@ -55,8 +57,13 @@ static double whole_power(double base, int times) {
 #undef R
 #pragma GCC diagnostic pop
 
-static const int64_t HZ = 48000, MOST_SECONDS = 600;
-struct Samples { int64_t channels = 0, rate = 0; std::vector<int64_t> sums; };   // sums: over the channels, in 16 bits each; divided once, at the end
+static const int64_t HZ = 48000, MOST_SECONDS = 600, PACKED_FROM = 10 * HZ;
+// Two channels stay apart. One is itself, and more than two are added up in the first one and divided once, at the end.
+struct Samples {
+    int64_t channels = 0, rate = 0;
+    std::vector<int64_t> parts[2];
+    size_t ears() const { return channels == 2 ? 2 : 1; }
+};
 
 static uint32_t u16(const uint8_t *p) { return static_cast<uint32_t>(p[0] | p[1] << 8); }
 static uint32_t u32(const uint8_t *p) { return u16(p) | u16(p + 2) << 16; }
@@ -86,9 +93,9 @@ static const char *read_wav(const Bytes &source, Samples &out) {
     out.rate = u32(format + 4);
     if (out.channels < 1 || out.channels > 8) return "must have 1 to 8 channels";
     const int64_t frames = static_cast<int64_t>(data_bytes) / (2 * out.channels);
-    out.sums.resize(static_cast<size_t>(frames));
+    for (size_t ear = 0; ear < out.ears(); ear++) out.parts[ear].resize(static_cast<size_t>(frames));
     for (int64_t i = 0; i < frames; i++)
-        for (int64_t c = 0; c < out.channels; c++) out.sums[static_cast<size_t>(i)] += static_cast<int16_t>(u16(data + 2 * (i * out.channels + c)));
+        for (int64_t c = 0; c < out.channels; c++) out.parts[out.channels == 2 ? c : 0][static_cast<size_t>(i)] += static_cast<int16_t>(u16(data + 2 * (i * out.channels + c)));
     return nullptr;
 }
 
@@ -133,14 +140,14 @@ static const char *read_ogg(const Bytes &source, Samples &out, std::vector<std::
     float **parts;
     for (int n; (n = stb_vorbis_get_frame_float(vorbis, nullptr, &parts)) > 0;) {
         for (int i = 0; i < n; i++) {
-            int64_t sum = 0;
+            int64_t sum[2] = {0, 0};
             for (int c = 0; c < info.channels; c++) {
                 const float v = std::floor(parts[c][i] * 32768.0f + 0.5f);
-                sum += v >= 32767 ? 32767 : v > -32768 ? static_cast<int64_t>(v) : -32768;   // also when it is not a number
+                sum[info.channels == 2 ? c : 0] += v >= 32767 ? 32767 : v > -32768 ? static_cast<int64_t>(v) : -32768;   // also when it is not a number
             }
-            out.sums.push_back(sum);
+            for (size_t ear = 0; ear < out.ears(); ear++) out.parts[ear].push_back(sum[ear]);
         }
-        if (static_cast<int64_t>(out.sums.size()) / std::max<int64_t>(out.rate, 1) > MOST_SECONDS) break;
+        if (static_cast<int64_t>(out.parts[0].size()) / std::max<int64_t>(out.rate, 1) > MOST_SECONDS) break;
     }
     problem = stb_vorbis_get_error(vorbis);
     stb_vorbis_close(vorbis);
@@ -153,34 +160,44 @@ bool cook_sound(const Source &source, Cooked &out, std::string &error) {
     auto refuse = [&](const char *why) { error = why; return false; };
     Samples in;
     if (const char *why = source.ending == ".ogg" ? read_ogg(source.bytes, in, out.warnings) : read_wav(source.bytes, in)) return refuse(why);
-    const int64_t frames = static_cast<int64_t>(in.sums.size()), rate = in.rate;
+    const int64_t frames = static_cast<int64_t>(in.parts[0].size()), rate = in.rate, share = in.channels == 2 ? 1 : in.channels;
     if (rate < 1000 || rate > 384000) return refuse("must have a sample rate from 1,000 to 384,000");
     if (frames == 0) return refuse("has no samples");
     if (frames / rate > MOST_SECONDS) return refuse("is longer than ten minutes");
-    auto at = [&](int64_t i) { return in.sums[static_cast<size_t>(std::min(i, frames - 1))]; };
 
+    const size_t ears = in.ears() == 2 && in.parts[0] != in.parts[1] ? 2 : 1;       // the same twice is once
     const int64_t count = std::max<int64_t>(1, (frames * HZ + rate / 2) / rate);
-    out.gpu.resize(static_cast<size_t>(count) * 2);
-    for (int64_t i = 0; i < count; i++) {   // one source sample lasts HZ units of time, one new sample lasts `rate`
-        const int64_t start = i * rate, end = start + rate;
-        int64_t total = 0, weight = 0;
-        if (rate <= HZ) {
-            const int64_t between = start % HZ;
-            total = at(start / HZ) * (HZ - between) + at(start / HZ + 1) * between;
-            weight = HZ;
-        } else {
-            for (int64_t t = start; t < end;) {
-                const int64_t next = std::min(end, (t / HZ + 1) * HZ);
-                total += at(t / HZ) * (next - t);
-                t = next;
+    std::vector<int16_t> samples(static_cast<size_t>(count) * ears);
+    for (size_t ear = 0; ear < ears; ear++) {
+        auto at = [&](int64_t i) { return in.parts[ear][static_cast<size_t>(std::min(i, frames - 1))]; };
+        for (int64_t i = 0; i < count; i++) {   // one source sample lasts HZ units of time, one new sample lasts `rate`
+            const int64_t start = i * rate, end = start + rate;
+            int64_t total = 0, weight = 0;
+            if (rate <= HZ) {
+                const int64_t between = start % HZ;
+                total = at(start / HZ) * (HZ - between) + at(start / HZ + 1) * between;
+                weight = HZ;
+            } else {
+                for (int64_t t = start; t < end;) {
+                    const int64_t next = std::min(end, (t / HZ + 1) * HZ);
+                    total += at(t / HZ) * (next - t);
+                    t = next;
+                }
+                weight = rate;
             }
-            weight = rate;
+            samples[static_cast<size_t>(i) * ears + ear] = static_cast<int16_t>(divide(total, weight * share));
         }
-        const uint16_t sample = static_cast<uint16_t>(divide(total, weight * in.channels));
-        out.gpu[static_cast<size_t>(i) * 2] = static_cast<uint8_t>(sample);
-        out.gpu[static_cast<size_t>(i) * 2 + 1] = static_cast<uint8_t>(sample >> 8);
     }
-    const SoundBlob sound = {static_cast<uint32_t>(count), static_cast<uint32_t>(HZ)};
+    const SoundBlob sound = {static_cast<uint32_t>(count), static_cast<uint32_t>(HZ), static_cast<uint32_t>(ears), count > PACKED_FROM ? 1u : 0u};
+    if (sound.packed) {
+        out.gpu.resize(qoa_bytes(sound.frames, sound.channels));
+        qoa_encode(samples.data(), sound.frames, sound.channels, out.gpu.data());
+    } else {
+        for (const int16_t sample : samples) {
+            out.gpu.push_back(static_cast<uint8_t>(static_cast<uint16_t>(sample)));
+            out.gpu.push_back(static_cast<uint8_t>(static_cast<uint16_t>(sample) >> 8));
+        }
+    }
     out.cpu.resize(sizeof sound);
     std::memcpy(out.cpu.data(), &sound, sizeof sound);
     return true;

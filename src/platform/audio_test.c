@@ -1,8 +1,10 @@
 // The mixer without a sound card: what it hands to the speakers is looked at sample by sample.
 #include "platform/platform.h"
+#include "base/qoa.h"
 #include "base/test.h"
 #include "platform/internal.h"
 #include <math.h>
+#include <string.h>
 
 enum { SECOND = AUDIO_HZ, TICK = AUDIO_HZ / 60 };
 static float heard[2 * 4 * SECOND];
@@ -428,4 +430,53 @@ TEST(audio_new_samples_while_the_thread_mixes) {
     CHECK(changed > 20);
     audio_shutdown();
     free(effect.now), free(effect.old), free(music.now), free(music.old);
+}
+
+// Two channels stay in their ears, with a side, with another pitch and as music.
+TEST(audio_two_channels) {
+    static int16_t both[2 * 400];
+    for (int i = 0; i < 400; i++) both[2 * i] = 12000, both[2 * i + 1] = -8000;
+    CHECK(audio_init(false) && audio_add_samples(1, &(AudioSamples){both, 400, 2, false}) && !audio_add_samples(2, &(AudioSamples){both, 400, 3, false}));
+    static const struct { float side, pitch; int32_t left, right; } cases[] = {{0, 1, 12000, -8000}, {-0.5f, 1, 12000, -4000}, {1, 1, 0, -8000}, {0, 0.5f, 12000, -8000}, {0, 3, 12000, -8000}};
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
+        audio_play_with(&(AudioPlay){.name = 1, .volume = 1, .pitch = cases[i].pitch, .side = cases[i].side});
+        mix(1000);
+        CHECK_EQ(left(100), cases[i].left);
+        CHECK_EQ(right(100), cases[i].right);
+        CHECK(left(999) == 0 && right(999) == 0);
+    }
+    CHECK(audio_music(1, 0.5f, 0));
+    mix(1000);
+    CHECK(left(999) == 6000 && right(999) == -4000);
+    audio_shutdown();
+}
+
+// A packed sound is heard exactly like its samples, however it is played: from the start, over its end, faster, slower, and when
+// it takes the place of another one in the middle of a piece.
+TEST(audio_packed_is_the_same_sound) {
+    enum { FRAMES = QOA_FRAME + 777 };
+    static int16_t samples[FRAMES * 2], open[(FRAMES + QOA_SLICE) * 2];
+    static uint8_t packed[FRAMES * 2];
+    static float first[2 * 2 * SECOND];
+    for (uint32_t i = 0; i < FRAMES; i++) samples[2 * i] = (int16_t)(sin_q15((uint16_t)(i * 700)) / 3), samples[2 * i + 1] = (int16_t)(sin_q15((uint16_t)(i * 411)) / 4);
+    CHECK(qoa_bytes(FRAMES, 2) <= sizeof packed);
+    qoa_encode(samples, FRAMES, 2, packed);
+    QoaReader r = {0};
+    for (uint32_t s = 0; s * QOA_SLICE < FRAMES; s++) qoa_slice(&r, packed, 2, s, (int16_t (*)[2])(void *)(open + s * QOA_SLICE * 2));
+    const AudioSamples kinds[2] = {{open, FRAMES, 2, false}, {packed, FRAMES, 2, true}};
+    static int16_t other[2 * FRAMES];
+    for (int part = 0; part < 6; part++) for (int kind = 0; kind < 2; kind++) {
+        CHECK(audio_init(false) && audio_add_samples(1, &kinds[kind]) && audio_add_samples(2, &(AudioSamples){other, FRAMES, 2, false}));
+        if (part < 4) audio_play_with(&(AudioPlay){.name = 1, .volume = 1, .pitch = (const float[]){1, 0.37f, 1.9f, 4}[part], .side = 0.2f});
+        else CHECK(audio_music(part == 4 ? 1 : 2, 1, 0));
+        if (part == 5) {                                           // silence of the same length plays, and the piece comes in its place
+            mix(4321);
+            CHECK(audio_change_samples(2, &kinds[kind]));
+        }
+        mix(2 * SECOND);
+        if (kind == 0) memcpy(first, heard, sizeof first);
+        else CHECK(memcmp(first, heard, sizeof first) == 0);
+        CHECK(left(1234) != 0 || right(1234) != 0);
+        audio_shutdown();
+    }
 }

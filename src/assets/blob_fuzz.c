@@ -1,5 +1,6 @@
 // Any bytes may arrive in blob_valid. A blob that it accepts must be readable at every place its sizes name.
 #include "assets/assets.h"
+#include "base/qoa.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -15,7 +16,11 @@ static void read_all(const uint8_t *blob, size_t size, BlobType type) {
         for (size_t i = 0; i < (size_t)image->width * image->height; i++) sum += ((const uint32_t *)(blob + h->gpu_offset))[i];
     } else if (type == BLOB_SOUND) {
         const SoundBlob *sound = (const SoundBlob *)(h + 1);
-        for (uint32_t i = 0; i < sound->frames; i++) sum += (uint32_t)((const int16_t *)(blob + h->gpu_offset))[i];
+        const uint8_t *data = blob + h->gpu_offset;
+        QoaReader reader = {0};
+        int16_t out[QOA_SLICE][2];
+        if (sound->packed) for (uint32_t i = 0; i < sound->frames; i += QOA_SLICE) qoa_slice(&reader, data, sound->channels, i / QOA_SLICE, out), sum += (uint32_t)out[0][0];
+        else for (uint32_t i = 0; i < sound->frames * sound->channels; i++) sum += (uint32_t)((const int16_t *)(const void *)data)[i];
     }
 }
 

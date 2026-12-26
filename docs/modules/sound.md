@@ -25,6 +25,8 @@ From `qge.play("hit", { x = me.x, z = me.z })` to the speakers. Contracts: the a
 - **Nothing is locked.** The main thread writes commands into a queue of 64 with two counters, the callback reads them. When the queue is full the call says so: plays are counted in `audio_refused`, music and changed samples are asked for again with the next frame. Without speakers there is no callback, so whoever sends also empties the queue.
 - **Samples belong to the bank.** The callback only reads them. After `audio_change_sound` the old ones may still be read, until `audio_done(ticket)` says no. So a file changes under a loop without a gap: the loop goes on in the new samples at the same place, or from the start of them if they are shorter.
 - **The position in the samples is checked at every step**, not once per block: with a pitch, at the end of a loop and after a change it could be anywhere.
+- **Two channels** stay in their ears, for sounds and for music. A side takes from the other ear and moves nothing over.
+- **What lasts longer than ten seconds is packed** by the cook tool (`src/base/qoa.h`, the Quite OK Audio format): 3.2 bits for a sample instead of 16. The mixer opens it while it plays, 20 samples at a time, in whole numbers, so every system hears the same. What is lost lies 45 to 58 decibels below Ember Hall's music. Short sounds stay as they are: many play at once, and their beginnings are what one hears most. Vorbis would be half as large again but works with floats and allocates while it plays.
 - **Pitch** is a 32.32 fixed point step and a straight line between two samples. At pitch 1 the samples are copied exactly.
 - **Loops of one length stay in step.** The new piece begins at the moment where the old one is, so a calm and a fight version can take turns. Others begin at 0. No fade is shorter than 10 ms, so nothing clicks.
 - **A third piece** that is asked for while two are fading waits for the first one to be gone. Turning round in the middle of a fade goes back from where the volume is. The piece that ends keeps its own fade, whatever is asked of the new one. Only silence or a third piece can make it end sooner, and nothing makes it end later.
@@ -37,12 +39,12 @@ From `qge.play("hit", { x = me.x, z = me.z })` to the speakers. Contracts: the a
 
 | Limit | Beyond it |
 |---|---|
-| 256 sounds, names up to 63 letters | the rest is left out, and the log names each |
-| one sound 10 minutes, all together 20 (115 MB) | left out, and the log names it |
+| 1,024 sounds, names up to 63 letters | the rest is left out, and the log names each |
+| one sound 10 minutes, all together 256 MB: 110 minutes of music in two channels | left out, and the log names it |
 | 32 plays per frame, 16 at once | the later ones are not heard; `audio_refused` counts |
 | a file that comes while the game runs: room for 12 MB, or twice the largest sound of the start | "there is no room for the new ...": after the next start it is there |
 
-Memory: samples are 96 KB per second, all of them loaded. Next to them the bank keeps twice the largest sound free for changes, and as much for reading files, 12 MB each at least. A game with 60 sounds of half a second and two loops of a minute: 14.4 MB of samples, 51 MB in all. Twenty minutes in which one piece lasts ten: 358 MB.
+Memory: everything is loaded. A second takes 96 KB for each channel, and 19.4 KB when it is packed: a minute of music in two channels is 2.3 MB. Next to them the bank keeps twice the largest sound free for changes, and as much for reading files, 12 MB each at least.
 
 ## Traps
 

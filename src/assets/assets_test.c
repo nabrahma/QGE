@@ -21,7 +21,7 @@ static size_t make_blob(uint8_t *out, BlobType type, const void *cpu, size_t cpu
 static size_t make_sound(uint8_t *out, uint32_t frames, int16_t first) {
     static int16_t samples[65536];
     for (uint32_t i = 0; i < frames; i++) samples[i] = (int16_t)(first + (int32_t)i);
-    return make_blob(out, BLOB_SOUND, &(SoundBlob){frames, 48000}, sizeof(SoundBlob), samples, frames * 2);
+    return make_blob(out, BLOB_SOUND, &(SoundBlob){frames, 48000, 1, 0}, sizeof(SoundBlob), samples, frames * 2);
 }
 static size_t make_image(uint8_t *out, uint32_t w, uint32_t h) {
     static uint8_t pixels[64 * 64 * 4];
@@ -83,10 +83,10 @@ TEST(assets_blob_damage_is_found) {
         bytes = make_blob(copy, BLOB_IMAGE, &images[i], sizeof(ImageBlob), blob, 9 * 5 * 4);
         CHECK_EQ(blob_valid(copy, bytes, BLOB_IMAGE), i == 3 || i == 7);   // 45 x 1 has as many pixels, and 3 by 5 pictures fit
     }
-    static const SoundBlob sounds[] = {{0, 48000}, {10, 44100}, {9, 48000}, {0x80000005u, 48000}, {10, 48000}};
+    static const SoundBlob sounds[] = {{0, 48000, 1, 0}, {10, 44100, 1, 0}, {9, 48000, 1, 0}, {0x80000005u, 48000, 1, 0}, {10, 48000, 0, 0}, {5, 48000, 3, 0}, {10, 48000, 1, 1}, {10, 48000, 1, 2}, {5, 48000, 2, 0}, {10, 48000, 1, 0}};
     for (size_t i = 0; i < sizeof sounds / sizeof *sounds; i++) {
         bytes = make_blob(copy, BLOB_SOUND, &sounds[i], sizeof(SoundBlob), blob, 20);
-        CHECK_EQ(blob_valid(copy, bytes, BLOB_SOUND), i == 4);
+        CHECK_EQ(blob_valid(copy, bytes, BLOB_SOUND), i >= 8);
     }
     bytes = make_blob(copy, BLOB_IMAGE, blob, 0, blob, 16);
     CHECK(!blob_valid(copy, bytes, BLOB_IMAGE) && !blob_valid(copy, bytes, BLOB_FONT));

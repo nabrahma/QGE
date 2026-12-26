@@ -14,12 +14,13 @@ typedef int32_t Rel;                                       // offset from this f
 static inline const void *rel_get(const Rel *r) { return *r ? (const char *)r + *r : NULL; }
 
 enum { BLOB_MAGIC = 0x42454751, BLOB_ALIGN = 16 };         // "QGEB"
-enum { BLOB_VERSION = 2 };                                 // raised when the layout of any blob changes
+enum { BLOB_VERSION = 3 };                                 // raised when the layout of any blob changes
 typedef enum { BLOB_FONT = 1, BLOB_IMAGE = 2, BLOB_SOUND = 3, BLOB_MODEL = 4 } BlobType;   // BLOB_MODEL: assets/model_blob.h
 // Then RGBA8 pixels, sRGB, not premultiplied, at gpu_offset. A sheet has columns * rows pictures of the same size: the first
 // is at the top left, the next one to its right. An image that is no sheet is a sheet of one.
 typedef struct { uint32_t width, height, columns, rows; } ImageBlob;
-typedef struct { uint32_t frames, hz; } SoundBlob;         // then int16 mono samples at gpu_offset
+// Then, at gpu_offset, int16 samples, two channels side by side, or packed: a file of base/qoa.h.
+typedef struct { uint32_t frames, hz, channels, packed; } SoundBlob;
 
 bool        blob_valid(const void *blob, size_t bytes, BlobType type);     // checks every offset; any bytes are safe input
 

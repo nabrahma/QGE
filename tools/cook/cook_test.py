@@ -47,7 +47,10 @@ def wav(rate, channels, frames, extensible=False):
 
 
 def resample(rate, channels, frames):
-    """The slow reference for sound.cpp, with exact fractions."""
+    """The slow reference for sound.cpp, with exact fractions. Two channels stay apart, more are put together."""
+    if channels == 2:
+        both = [resample(rate, 1, [frame[ear:ear + 1] for frame in frames]) for ear in range(2)]
+        return [value for pair in zip(*both) for value in pair]
     mono = [Fraction(sum(frame), channels) for frame in frames]
     last = len(mono) - 1
     out = []
@@ -65,10 +68,33 @@ def resample(rate, channels, frames):
     return out
 
 
+def unpacked(data, count, channels):
+    """The slow reference for src/base/qoa.c, from the specification of the Quite OK Audio format: the samples of a file."""
+    assert data[:8] == b"qoaf" + struct.pack(">I", count)
+    sizes = [floor((s + 1) ** 2.75 + 0.5) for s in range(16)]
+    factors = [Fraction(3, 4), Fraction(-3, 4), Fraction(5, 2), Fraction(-5, 2), Fraction(9, 2), Fraction(-9, 2), Fraction(7), Fraction(-7)]
+    nearest = [[floor(f * s + Fraction(1, 2)) if f > 0 else -floor(-f * s + Fraction(1, 2)) for f in factors] for s in sizes]
+    out, at = [[] for _ in range(channels)], 8
+    while at < len(data):
+        kind, rate, here, whole = data[at], int.from_bytes(data[at + 1:at + 4], "big"), *struct.unpack_from(">HH", data, at + 4)
+        assert (kind, rate) == (channels, 48000) and whole <= len(data) - at
+        state = [(list(struct.unpack_from(">4h", data, at + 8 + 16 * c)), list(struct.unpack_from(">4h", data, at + 16 + 16 * c))) for c in range(channels)]
+        for n in range((here + 19) // 20 * channels):
+            bits, (past, weight) = int.from_bytes(data[at + 8 + 16 * channels + 8 * n:][:8], "big"), state[n % channels]
+            for i in range(20):
+                step = nearest[bits >> 60][bits >> (57 - 3 * i) & 7]
+                sample = max(-32768, min(32767, (sum(p * w for p, w in zip(past, weight)) >> 13) + step))
+                weight[:] = [w + (-(step >> 4) if p < 0 else step >> 4) for p, w in zip(past, weight)]
+                past[:] = past[1:] + [sample]
+                out[n % channels].append(sample)
+        at += whole
+    return [channel[:count] for channel in out]
+
+
 def parts(blob):
     """Header fields, CPU part, GPU part."""
     magic, kind, version, total, _, cpu, gpu_at, gpu, pad = struct.unpack_from("<IIIIQIIII", blob)
-    assert (magic, version, total, pad) == (0x42454751, 2, len(blob), 0) and gpu_at == (40 + cpu + 15) // 16 * 16 and gpu_at + gpu == total
+    assert (magic, version, total, pad) == (0x42454751, 3, len(blob), 0) and gpu_at == (40 + cpu + 15) // 16 * 16 and gpu_at + gpu == total
     return kind, blob[40:40 + cpu], blob[gpu_at:]
 
 
@@ -145,12 +171,30 @@ def try_sounds(folder):
     (source / "sounds/tone.ogg").write_bytes(tone)
     cook(source, output)
     kind, cpu, gpu = parts((output / "sounds/tone.blob").read_bytes())
-    frames, hz = struct.unpack("<II", cpu)
-    assert kind == 3 and hz == 48000 and abs(frames - 12000) <= 1, frames      # a quarter of a second
-    samples = struct.unpack(f"<{frames}h", gpu)
-    # 440 Hz, half as loud as possible on the left and a quarter on the right, so 0.375 together.
-    off = max(abs(samples[i] - 32768 * 0.375 * math.sin(2 * math.pi * 440 * i / 48000)) for i in range(480, frames - 480))
+    frames, hz, channels, packed = struct.unpack("<IIII", cpu)
+    assert kind == 3 and (hz, channels, packed) == (48000, 2, 0) and abs(frames - 12000) <= 1, frames      # a quarter of a second
+    samples = struct.unpack(f"<{2 * frames}h", gpu)
+    # 440 Hz, half as loud as possible on the left and a quarter on the right.
+    off = max(abs(samples[2 * i + ear] - 32768 * loud * math.sin(2 * math.pi * 440 * i / 48000)) for ear, loud in ((0, 0.5), (1, 0.25)) for i in range(480, frames - 480))
     assert off < 32768 * 0.02, off
+    # What is longer than ten seconds is packed. The same in both channels is one channel.
+    long = [(int(9000 * math.sin(i / 21)), int(7000 * math.sin(i / 33))) for i in range(81000)]           # ten seconds and an eighth
+    (source / "sounds/long.wav").write_bytes(wav(8000, 2, long))
+    (source / "sounds/twice.wav").write_bytes(wav(48000, 2, [(5, 5), (-7, -7)]))
+    (source / "sounds/tone.ogg").unlink()
+    cook(source, output)
+    kind, cpu, gpu = parts((output / "sounds/long.blob").read_bytes())
+    count = len(long) * 6
+    assert struct.unpack("<IIII", cpu) == (count, 48000, 2, 1) and len(gpu) < count * 4 / 4.9
+    wanted = resample(8000, 2, long[:8000])[:2 * 40000]    # the first seconds are enough: exact fractions take their time
+    both = unpacked(gpu[:8] + gpu[8:8 + 8 * (8 + 32 + 16 * 256)], count, 2)
+    noise = sum((both[i % 2][i // 2] - v) ** 2 for i, v in enumerate(wanted)) / len(wanted)
+    assert noise < 60 ** 2, noise                          # 43 decibels below this music
+    kind, cpu, gpu = parts((output / "sounds/twice.blob").read_bytes())
+    assert struct.unpack("<IIII", cpu) == (2, 48000, 1, 0) and struct.unpack("<2h", gpu) == (5, -7)
+    (source / "sounds/long.wav").unlink()
+    (source / "sounds/twice.wav").unlink()
+    print(f"  music is packed to a fifth and read by the specification, {math.sqrt(noise):.0f} steps of 32,768 beside what went in")
     bad = {"is an Opus sound": (CORPUS / "opus.ogg").read_bytes(), "is not an Ogg file": b"RIFF and more", "is cut off": tone[:-1], "is damaged": tone[:3000] + b"?" + tone[3001:],
            "more than one stream": tone + ogg_page(b"\x01vorbis", 2, 7), "is not an Ogg Vorbis sound": ogg_page(b"\x80theora", 2), "kind of Vorbis": ogg_page(b"\x01vorbis and nothing else", 6)}
     for why, data in bad.items():
@@ -394,7 +438,8 @@ def main():
         for name, (rate, channels, _) in sounds.items():
             kind, cpu, gpu = parts((output / f"sounds/{name}.blob").read_bytes())
             expected = resample(rate, channels, frames[name])
-            assert kind == 3 and cpu == struct.pack("<II", len(expected), 48000) and list(struct.unpack(f"<{len(expected)}h", gpu)) == expected, name
+            ears = 2 if channels == 2 else 1
+            assert kind == 3 and cpu == struct.pack("<IIII", len(expected) // ears, 48000, ears, 0) and list(struct.unpack(f"<{len(expected)}h", gpu)) == expected, name
         print("  images and sounds match the slow reference")
 
         def written():

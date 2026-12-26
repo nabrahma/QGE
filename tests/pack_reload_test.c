@@ -11,7 +11,7 @@
 static size_t make_sound(uint8_t *out, uint32_t frames) {
     size_t gpu_at = (sizeof(BlobHeader) + sizeof(SoundBlob) + BLOB_ALIGN - 1) / BLOB_ALIGN * BLOB_ALIGN, total = gpu_at + frames * 2;
     memset(out, 0, total);
-    memcpy(out + sizeof(BlobHeader), &(SoundBlob){frames, 48000}, sizeof(SoundBlob));
+    memcpy(out + sizeof(BlobHeader), &(SoundBlob){frames, 48000, 1, 0}, sizeof(SoundBlob));
     BlobHeader h = {.magic = BLOB_MAGIC, .type = BLOB_SOUND, .version = BLOB_VERSION, .total_size = (uint32_t)total, .cpu_size = sizeof(SoundBlob),
                     .gpu_offset = (uint32_t)gpu_at, .gpu_size = frames * 2};
     h.content_hash = hash_bytes(HASH_START, out + sizeof h, total - sizeof h);
