@@ -382,11 +382,11 @@ uint32_t ed_add_thing(Editor *e, const char *what, const char *kind, const float
     if (!id) return ed_scene_cancel(e), room_full(e), 0;
     if (place) memcpy(at, place, sizeof at);
     else ed_view_middle(e, at);
-    for (int i = 0; i < 3; i += 2) at[i] = e->snap ? roundf(at[i] / e->snap_by) * e->snap_by : roundf(at[i] * 100) / 100;
+    for (int i = 0; i < 3; i += ed_side(e) ? 1 : 2) at[i] = e->snap ? roundf(at[i] / e->snap_by) * e->snap_by : roundf(at[i] * 100) / 100;
     if (kind[0]) world_set_text(w, id, "kind", kind, NULL);
     set_all(w, id, what);
     const bool goes_on = !place && strncmp(what, "name=wall", 9) == 0 && before && after_wall(w, before, id);
-    if (!place && !goes_on && !strstr(what, "model=plane")) free_place(w, id, at);
+    if (!place && !goes_on && !strstr(what, "model=plane") && !ed_side(e)) free_place(w, id, at);
     if (!goes_on) ed_set(w, id, "at", (double)at[0], (double)at[1], (double)at[2]);
     ed_give_kinds(e, w);
     ed_own_name(e, id);
@@ -478,10 +478,11 @@ void ed_carry(Editor *e, const char *path, bool let_go) {
     if (s->carried) {
         float from[3], way[3], at[3];
         ed_view_ray(e, e->ui.x, e->ui.y, from, way);
-        if (!ed_on_ground(from, way, 0, at)) ed_view_middle(e, at);
+        if (!ed_on_stage(e, from, way, 0, at)) ed_view_middle(e, at);
         const float step = e->snap && !(ui_mods() & UI_CTRL) ? e->snap_by : 0.01f;
-        for (int i = 0; i < 3; i += 2) at[i] = roundf(at[i] / step) * step;
-        ed_set(w, s->carried, "at", (double)at[0], 0, (double)at[2]);
+        const int second = ed_side(e) ? 1 : 2;                 // over the ground, or over the wall
+        at[0] = roundf(at[0] / step) * step, at[second] = roundf(at[second] / step) * step, at[3 - second] = 0;
+        ed_set(w, s->carried, "at", (double)at[0], (double)at[1], (double)at[2]);
     }
     if (!let_go) return;
     const uint32_t id = s->carried;

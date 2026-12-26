@@ -204,8 +204,8 @@ typedef struct {
 } Small;
 
 // ---- the Scene screen: the one scene that is on it ----
-typedef enum { HAND_FREE, HAND_LOOK, HAND_PUSH, HAND_ORBIT, HAND_PRESS, HAND_BOX, HAND_HOLD, HAND_CARRY } Hand;             // PRESS: on a thing, and nothing has moved yet. HOLD: see Move. CARRY: a file from the list
-typedef enum { TOOL_MOVE, TOOL_TURN, TOOL_SCALE, TOOL_COUNT } Tool;
+typedef enum { HAND_FREE, HAND_LOOK, HAND_PUSH, HAND_ORBIT, HAND_PRESS, HAND_BOX, HAND_HOLD, HAND_CARRY, HAND_PAINT } Hand;             // PRESS: on a thing, and nothing has moved yet. HOLD: see Move. CARRY: a file from the list
+typedef enum { TOOL_MOVE, TOOL_TURN, TOOL_SCALE, TOOL_LAND, TOOL_COUNT } Tool;                    // LAND: only in side rooms, see ed_land.c
 typedef enum { GRAB_NONE, GRAB_X, GRAB_Y, GRAB_Z, GRAB_GROUND, GRAB_RING, GRAB_ALL } Grab;                    // the parts of the handles
 typedef struct {                                           // what is being moved, turned or scaled
     Grab     grab;
@@ -248,6 +248,9 @@ typedef struct {
     float       press_x, press_y, click_x, click_y;        // where the button went down; and where somebody was chosen last
     uint32_t    pressed;                                   // who was under it, 0 = nobody
     uint32_t    carried;                                   // what stands in the room for the file that is on its way, 0 = it is nothing for a room
+    uint32_t    brush, brush_size;                         // what is painted onto the land of a side room: a line of BRUSH in ed_land.c; metres
+    int32_t     land_from[2], land_last[2];                // the cells where the button went down, and that were painted last
+    bool        land_changed, land_full;                   // since then; somebody painted further out than a land can reach
     uint8_t     fly;                                       // keys that are held, a bit for each of FLY_KEYS
     float       fly_speed;                                 // times the usual one
     bool        clips, aids;                               // clips play; lines for what cannot be seen
@@ -521,7 +524,7 @@ void  ed_project_moved(Editor *e, const char *folder);     // it is here now, or
 void  ed_ask_history(Editor *e, const char *path);
 void  ed_history_dialog(Editor *e);
 extern const char *const ED_TEMPLATES[][3];                // folder, title, what it is
-enum { TEMPLATE_COUNT = 3 };
+enum { TEMPLATE_COUNT = 4 };
 
 // ---- ed_keep.c ----
 size_t ed_plain(char *text, size_t n);                     // a file as the editor has it: only '\n' ends a line, no mark at the start. In place
@@ -588,6 +591,20 @@ bool  ed_view_moves(const Editor *e);                      // it changes by itse
 bool  ed_view_spot(const Editor *e, const float at[3], float *x, float *y);              // a place of the room in the window, in units. False: it is behind the eye
 void  ed_view_ray(const Editor *e, float x, float y, float from[3], float way[3]);       // and back, for a place in units
 
+// ---- ed_land.c ----
+bool  ed_side(const Editor *e);                            // the room on the Scene screen is seen from the side
+bool  ed_on_stage(const Editor *e, const float from[3], const float way[3], float level, float out[3]);     // where things stand: ed_on_ground, or on the wall z = level of a side room
+void  ed_land_press(Editor *e);
+void  ed_land_moves(Editor *e);
+void  ed_land_done(Editor *e);
+void  ed_land_back(Editor *e);
+void  ed_land_keys(Editor *e);
+void  ed_land_lines(Editor *e, const World *w);
+const char *ed_side_scene(const Editor *e);               // the text of a new side room that lies to the right of the open one, as rooms.lua wants it
+Rect  ed_land_bar_of(const Editor *e);
+void  ed_land_bar(Editor *e);
+
+void  ed_line_box(Editor *e, float x0, float y0, float x1, float y1, uint32_t color);       // ed_view.c: upright, at z = 0
 bool  ed_on_ground(const float from[3], const float way[3], float height, float out[3]);         // where a ray meets a level
 void  ed_view_middle(const Editor *e, float out[3]);       // the place on the ground that the picture looks at
 

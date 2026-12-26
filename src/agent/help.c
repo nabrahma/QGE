@@ -497,7 +497,7 @@ static const struct { const char *command, *text; } PAGES[] = {
              "  95 expect drawn \"GAME OVER\"  on a paper or written by on_draw. Also `expect not drawn \"...\"`\n"
              "  300 end                      play on until here\n"
              "  # a remark\n"
-             "  30 press dash                attack, special, dash, use, first, second or menu. Also `30 down dash`, `34 up dash`\n"
+             "  30 press dash                attack, special, dash, jump, use, first, second or menu. Also `30 down dash`, `34 up dash`\n"
              "  10 move 1 0                  walks this way, x and z on the ground, each from -1 to 1, until another move. `move 0 0` stops.\n"
              "                               In a menu 0 1 is down\n"
              "Only in a game with a room (`qge api Game`):\n"

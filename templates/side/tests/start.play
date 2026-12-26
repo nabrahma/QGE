@@ -1,0 +1,22 @@
+# The first moments of the game. The number is the tick, 60 ticks are a second. `qge help play` shows all words.
+1 expect room.Hero.on_ground == true
+1 expect drawn "Space: jump"
+2 press use                   # not at the bench yet
+3 move 1 0
+14 expect room.Hero.vx == 7.5
+20 press use                  # and now he rests
+21 expect state.world.rests == true
+30 down jump
+31 move 1 0
+46 up jump
+50 expect room.Hero.y > 6
+70 expect room.Hero.x > 12
+80 press first
+82 expect state.map == true
+82 expect drawn "back"
+109 expect room.Hero.vx == 0
+110 press first
+111 move -1 0
+200 expect room.Hero.x < 12
+200 expect state.hp == 4
+200 expect not drawn "Space: jump"

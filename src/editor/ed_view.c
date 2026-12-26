@@ -54,7 +54,13 @@ static void box_of(const Editor *e, const World *w, uint32_t i, Place3D *place, 
     if (only_mark(&w->things[i])) {                        // as room.c lays it down: the scale does not change it
         const Thing *t = &w->things[i];
         const float half = t->mark == SIGN_ARC ? t->mark_open * 0.5f * RADIAN : 180 * RADIAN;      // to each side of where it looks
-        const float far = t->mark_radius, wide = t->mark == SIGN_LINE ? t->mark_width * 0.5f : half < 90 * RADIAN ? far * sinf(half) : far;
+        const float far = t->mark_radius;
+        if (w->scene.side) {                               // there it stands upright
+            *place = place3d((const float[3]){place->m[3], place->m[7] + w->bodies[i].half_z + w->bodies[i].radius, place->m[11]}, 0, (const float[3]){1, 1, 1});
+            low[0] = low[1] = -far, high[0] = high[1] = far, low[2] = 0, high[2] = 0.02f;
+            return;
+        }
+        const float wide = t->mark == SIGN_LINE ? t->mark_width * 0.5f : half < 90 * RADIAN ? far * sinf(half) : far;
         *place = place3d((const float[3]){place->m[3], place->m[7], place->m[11]}, world_place(w, i, 1).turn * RADIAN, (const float[3]){1, 1, 1});
         low[0] = -wide, low[1] = 0, low[2] = t->mark == SIGN_LINE ? 0 : fminf(far * cosf(half), 0);
         high[0] = wide, high[1] = 0.02f, high[2] = far;
@@ -74,6 +80,10 @@ static void corner_of(const Place3D *place, const float low[3], const float high
 
 static bool bounds(const Editor *e, const World *w, const SceneTab *t, float low[3], float high[3]) {         // of the chosen things, or of all
     for (int k = 0; k < 3; k++) low[k] = 1e9f, high[k] = -1e9f;
+    if (w->scene.side && w->land.w && !t->chosen_count) {  // the land, and what stands far behind it does not count
+        low[0] = (float)w->land.x, low[1] = (float)w->land.y, high[0] = low[0] + (float)w->land.w, high[1] = low[1] + (float)w->land.h, low[2] = high[2] = 0;
+        return true;
+    }
     for (uint32_t i = 0; i < w->count; i++) {
         if (t->chosen_count ? !ed_chosen(t, w->things[i].id) : (w->bodies[i].flags & BODY_HIDDEN) != 0) continue;
         Place3D place;
@@ -145,15 +155,15 @@ void ed_view_from(Editor *e, ViewFrom from) {
     look_around(e, t);
     t->from = from;
     Camera3D to = t->camera;
-    if (from == VIEW_ABOVE) to.angle = 0, to.turn = 0, to.tilt = 90 * RADIAN, to.height = 2 * to.distance * tanf(17.5f * RADIAN);
-    else to.angle = 35 * RADIAN, to.tilt = 50 * RADIAN;
+    if (from == VIEW_ABOVE) to.angle = 0, to.turn = 0, to.tilt = ed_side(e) ? 0 : 90 * RADIAN, to.height = 2 * to.distance * tanf(17.5f * RADIAN);
+    else to.angle = 35 * RADIAN, to.tilt = ed_side(e) ? 0 : 50 * RADIAN;
     glide_to(t, to);
 }
 
 static void first_look(Editor *e, const World *w, SceneTab *t) {          // all of it, from where the game looks
     const Camera3D game = room_camera(w, 1, 1920, 1080);
     float low[3], high[3];
-    t->camera = (Camera3D){.distance = 16, .turn = game.turn, .tilt = fminf(fmaxf(game.tilt, 25 * RADIAN), 89 * RADIAN), .angle = 35 * RADIAN};
+    t->camera = (Camera3D){.distance = 16, .turn = game.turn, .tilt = w->scene.side ? 0 : fminf(fmaxf(game.tilt, 25 * RADIAN), 89 * RADIAN), .angle = 35 * RADIAN};
     const uint32_t chosen = t->chosen_count;
     t->chosen_count = 0;
     if (bounds(e, w, t, low, high)) fit(e, &t->camera, low, high, 1.03f);
@@ -239,9 +249,12 @@ static bool mark_hit(const Editor *e, const World *w, uint32_t i, const float fr
     float low[3], high[3], at[3];
     if (!only_mark(t) || (w->bodies[i].flags & BODY_HIDDEN)) return false;
     box_of(e, w, i, &place, low, high);
-    if (!ed_on_ground(from, way, place.m[7], at)) return false;
+    if (w->scene.side ? !ed_on_stage(e, from, way, place.m[11], at) : !ed_on_ground(from, way, place.m[7], at)) return false;
     // In its own directions: forward is the way it looks. A thin line can be hit a few pixels beside it.
-    const float x = at[0] - place.m[3], z = at[2] - place.m[11], beside = x * place.m[0] + z * place.m[8], forward = x * place.m[2] + z * place.m[10];
+    float sine = 0, cosine = 1;
+    if (w->scene.side) world_direction(t->turn != 0 ? t->turn : t->flip ? -90 : 90, &sine, &cosine);        // as room.c turns it
+    const float x = at[0] - place.m[3], z = w->scene.side ? place.m[7] - at[1] : at[2] - place.m[11];
+    const float beside = w->scene.side ? x * cosine - z * sine : x * place.m[0] + z * place.m[8], forward = w->scene.side ? x * sine + z * cosine : x * place.m[2] + z * place.m[10];
     const float far = hypotf(x, z), near = 5 * metres_per_unit(e), thick = fmaxf(t->mark_width * 0.5f, near);
     *distance = hypotf(hypotf(at[0] - from[0], at[1] - from[1]), at[2] - from[2]);
     if (t->mark == SIGN_LINE) return forward > -near && forward < t->mark_radius + near && fabsf(beside) < thick;
@@ -296,12 +309,13 @@ static float height_of(Editor *e, const World *w, uint32_t id, float x, float y)
     Hit3D hit;
     ed_view_ray(e, x, y, from, way);
     for (int tries = 0; tries < 256 && list3d_hit(&e->room.list, from, way, &hit); tries++) {
-        if (hit.id == id) return hit.at[1];
+        if (hit.id == id) return hit.at[w->scene.side ? 2 : 1];
         along(from, from, way, hit.distance + 0.002f);
     }
     const uint32_t i = world_index(w, id);
     float at[3];
     drawn_at(e, w, i, at);
+    if (w->scene.side) return at[2];
     return at[1] + (w->things[i].lamp_range > 0 ? w->things[i].lamp_height : 0);
 }
 
@@ -351,7 +365,7 @@ static void zoom(Editor *e, const World *w, SceneTab *t, float steps) {   // the
     room_picture(&e->room.list, w, 1, e->room.art, &s->seen, 0);
     Hit3D hit;
     if (list3d_hit(&e->room.list, from, way, &hit)) memcpy(point, hit.at, sizeof point);
-    else if (!ed_on_ground(from, way, 0, point)) along(point, from, way, t->camera.distance);
+    else if (!ed_on_stage(e, from, way, 0, point)) along(point, from, way, t->camera.distance);
     Camera3D *c = &t->camera;
     const float distance = fminf(fmaxf(c->distance * powf(0.86f, steps), 0.4f), WORLD_FAR), f = distance / c->distance;
     for (int i = 0; i < 3; i++) c->at[i] = point[i] + (c->at[i] - point[i]) * f;
@@ -433,16 +447,17 @@ static void mouse(Editor *e, const World *w, SceneTab *t, bool covered) {
         }
     }
     if (s->hand == HAND_CARRY) ed_carry_back(e);
-    if (s->hand == HAND_FREE && t->chosen_count && m.over && !(ui_mods() & UI_ALT)) s->hot = ed_handles_under(e, w, t);
+    if (s->hand == HAND_FREE && s->tool != TOOL_LAND && t->chosen_count && m.over && !(ui_mods() & UI_ALT)) s->hot = ed_handles_under(e, w, t);
     if (s->hot) ui_set_cursor(UI_CURSOR_HAND);
     switch (s->hand) {
     case HAND_FREE:
-        if (m.pressed && s->hot && !m.twice) {
+        if (m.pressed && s->tool == TOOL_LAND && !(ui_mods() & UI_ALT)) ed_land_press(e);
+        else if (m.pressed && s->hot && !m.twice) {
             s->press_x = e->ui.x, s->press_y = e->ui.y;
             s->moved = false;
             float seen[3];
             ed_seen_at(e, w, world_index(w, who[t->chosen_count - 1]), seen);
-            if (ed_grab(e, s->hot, 0, seen[1])) s->hand = HAND_HOLD, s->move.by_handle = true;
+            if (ed_grab(e, s->hot, 0, seen[ed_side(e) ? 2 : 1])) s->hand = HAND_HOLD, s->move.by_handle = true;
         } else if (m.pressed && !(ui_mods() & UI_ALT)) click(e, w, m.twice);
         else if (m.pressed || m.right || (m.over && went_down(e, 3))) {
             look_around(e, t);
@@ -512,6 +527,10 @@ static void mouse(Editor *e, const World *w, SceneTab *t, bool covered) {
     case HAND_BOX:
         if (!m.held && !ui_held(1)) let_go(e, w), s->hand = HAND_FREE;
         break;
+    case HAND_PAINT:
+        ed_land_moves(e);
+        if (!m.held && !ui_held(1)) ed_land_done(e);
+        break;
     case HAND_CARRY:
         break;
     }
@@ -536,12 +555,20 @@ static void line_on(Editor *e, float x0, float y0, float z0, float x1, float y1,
     line(e, x0, y0, z0, x1, y1, z1, alpha(DARK_LINE, 170.0f / 255 * (float)(color >> 24) / 255), width + 2);
     line(e, x0, y0, z0, x1, y1, z1, color, width);
 }
+void ed_line_box(Editor *e, float x0, float y0, float x1, float y1, uint32_t color) {
+    line_on(e, x0, y0, 0.02f, x1, y0, 0.02f, color, 1.8f), line_on(e, x1, y0, 0.02f, x1, y1, 0.02f, color, 1.8f);
+    line_on(e, x1, y1, 0.02f, x0, y1, 0.02f, color, 1.8f), line_on(e, x0, y1, 0.02f, x0, y0, 0.02f, color, 1.8f);
+}
+
+// A circle on the ground, and in a side room one on its wall.
 static void circle(Editor *e, const float at[3], float radius, uint32_t color, float width, int parts) {
-    float x = at[0] + radius, z = at[2];
+    const bool side = ed_side(e);
+    float x = at[0] + radius, second = at[side ? 1 : 2];
     for (int i = 1; i <= parts; i++) {
-        const float a = (float)i * 6.2831853f / (float)parts, to_x = at[0] + radius * cosf(a), to_z = at[2] + radius * sinf(a);
-        line(e, x, at[1], z, to_x, at[1], to_z, color, width);
-        x = to_x, z = to_z;
+        const float a = (float)i * 6.2831853f / (float)parts, to_x = at[0] + radius * cosf(a), to = at[side ? 1 : 2] + radius * sinf(a);
+        if (side) line(e, x, second, at[2], to_x, to, at[2], color, width);
+        else line(e, x, at[1], second, to_x, at[1], to, color, width);
+        x = to_x, second = to;
     }
 }
 
@@ -563,17 +590,23 @@ static void grid(Editor *e) {
     int bold;
     const Camera3D *c = &e->scene.seen;
     const float cell = cell_of(e, &bold), step = cell * (float)bold, height = 0.012f, half = cell * GRID;
-    const float mid[2] = {roundf(c->at[0] / step) * step, roundf(c->at[2] / step) * step};
+    const bool side = ed_side(e);                          // then it hangs on the wall: y takes the place of z
+    const float mid[2] = {roundf(c->at[0] / step) * step, roundf(c->at[side ? 1 : 2] / step) * step};
     for (int axis = 0; axis < 2; axis++) {                 // 0: lines along z, at x = ...
         for (int i = -GRID; i <= GRID; i++) {
             const float at = mid[axis] + (float)i * cell;
             const bool zero = fabsf(at) < cell * 0.01f, strong = fabsf(at / step - roundf(at / step)) < 0.01f;
-            const uint32_t color = zero ? (axis ? X_COLOR : Z_COLOR) : UI_RGB(0xE2E0DA);
+            const uint32_t color = zero ? (axis ? X_COLOR : side ? Y_COLOR : Z_COLOR) : UI_RGB(0xE2E0DA);
             for (int k = 0; k < GRID_PARTS; k++) {
                 const float a = mid[!axis] - half + (float)k * 2 * half / GRID_PARTS, b = a + 2 * half / GRID_PARTS;
                 const float away = hypotf((a + b) * 0.5f - mid[!axis], at - mid[axis]) / half, fade = 1 - away * away;
                 if (fade <= 0) continue;
                 const uint32_t shown = alpha(color, fade * (zero || strong ? 0.40f : 0.16f));
+                if (side) {
+                    if (axis) line(e, a, at, 0, b, at, 0, shown, zero ? 1.5f : 1);
+                    else line(e, at, a, 0, at, b, 0, shown, zero ? 1.5f : 1);
+                    continue;
+                }
                 if (strong || zero) {
                     const uint32_t under = alpha(DARK_LINE, fade * 0.30f);
                     if (axis) line(e, a, height, at, b, height, at, under, 2);
@@ -595,7 +628,17 @@ static void shapes(Editor *e, const World *w, const SceneTab *t) {
         const bool chosen = ed_chosen(t, w->things[i].id);
         if (!(b->flags & BODY_SHAPE) || ((b->flags & BODY_HIDDEN) && !chosen) || (!(b->flags & (BODY_SOLID | BODY_SENSOR)) && !w->things[i].floor && !chosen)) continue;
         const uint32_t color = alpha(b->flags & BODY_SENSOR ? SENSOR_COLOR : b->flags & BODY_LOW ? LOW_COLOR : b->flags & BODY_SOLID ? SOLID_COLOR : UI_DIM, chosen ? 1 : 0.6f);
-        const float at[3] = {b->at[0], b->at[1] + 0.03f, b->at[2]}, width = chosen ? 2 : 1.3f;
+        const float width = chosen ? 2 : 1.3f;
+        if (w->scene.side) {                               // its body hangs on the wall, and the picture may be far behind it
+            const float mid[3] = {b->mid[0], -b->mid[1], 0.03f}, hx = b->half_x + b->radius, hz = b->half_z + b->radius;
+            if (b->half_x <= 0 && b->half_z <= 0) { (chosen && t->chosen_count < 60 ? circle_on : circle)(e, mid, b->radius, color, width, parts); continue; }
+            for (int k = 0; k < 4; k++) {
+                static const float C[5][2] = {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}, {-1, -1}};
+                (chosen && t->chosen_count < 60 ? line_on : line)(e, mid[0] + C[k][0] * hx, mid[1] + C[k][1] * hz, mid[2], mid[0] + C[k + 1][0] * hx, mid[1] + C[k + 1][1] * hz, mid[2], color, width);
+            }
+            continue;
+        }
+        const float at[3] = {b->at[0], b->at[1] + 0.03f, b->at[2]};
         if (b->half_x <= 0 && b->half_z <= 0) {
             (chosen && t->chosen_count < 60 ? circle_on : circle)(e, at, b->radius, color, width, chosen && t->chosen_count < 20 ? 64 : parts);
             continue;
@@ -665,6 +708,10 @@ static void lamps(Editor *e, const World *w, const SceneTab *t) {
             const Lamp3D *shines = NULL;                            // it knows where a spotlight in a hand points to
             for (uint32_t k = 0; k < e->room.list.lamp_count && !shines; k++) if (e->room.list.lamps[k].own == one->id) shines = &e->room.list.lamps[k];
             if (shines) cone(e, shines, dark ? parts / 4 * 4 > 40 ? 40 : parts / 4 * 4 : 4);
+            continue;
+        }
+        if (w->scene.side) {
+            (dark ? circle_on : circle)(e, (const float[3]){at[0], top, 0.03f}, one->lamp_range, alpha(LAMP_COLOR, 0.9f), 1.6f, parts);
             continue;
         }
         (dark ? circle_on : circle)(e, (const float[3]){at[0], 0.03f, at[2]}, one->lamp_range, alpha(LAMP_COLOR, 0.9f), 1.6f, parts);
@@ -778,8 +825,13 @@ void ed_view_frame(Editor *e) {
     }
     room_picture(&e->room.list, w, 1, e->room.art, &s->seen, 0);
     w = s->world;
+    if (w->scene.side && w->scene.fog_end > 0 && s->seen.distance > w->scene.camera_distance) {          // seen from further away, layers have the haze that they have in the game
+        const float more = s->seen.distance - w->scene.camera_distance;
+        e->room.list.look.fog_from += more, e->room.list.look.fog_to += more;
+    }
     if (s->aids) grid(e), shapes(e, w, t), lamps(e, w, t);
-    if (s->aids && t->from != VIEW_GAME && w->count) sun(e, w, t), camera(e, w, t);
+    if (w->scene.side && (s->aids || s->tool == TOOL_LAND)) ed_land_lines(e, w);
+    if (s->aids && t->from != VIEW_GAME && w->count && !w->scene.side) sun(e, w, t), camera(e, w, t);
     frames(e, w, t);
 }
 
@@ -798,7 +850,8 @@ static void numbers(Editor *e, ViewFrom from) {                           // met
     const SceneView *s = &e->scene;
     const Camera3D *c = &s->seen;
     const float cell = cell_of(e, &bold), step = cell * (float)bold, half = cell * GRID;
-    const float mid[2] = {roundf(c->at[0] / step) * step, roundf(c->at[2] / step) * step};
+    const bool side = ed_side(e);
+    const float mid[2] = {roundf(c->at[0] / step) * step, roundf(c->at[side ? 1 : 2] / step) * step};
     const Rect in = {s->shown.x + 10, s->shown.y + 48, s->shown.w - 20, s->shown.h - (from != VIEW_FREE ? 92 : hinted(e) ? 84 : 60)};     // what stands at the lower edge covers no number
     float r[3], u[3], b[3], eye[3];
     axes(c, r, u, b);
@@ -810,7 +863,7 @@ static void numbers(Editor *e, ViewFrom from) {                           // met
             const float at = mid[axis] + (float)i * step;
             float best_x = 0, best_y = 0, best = -1e9f;
             for (int k = 0; k <= 48; k++) {                // the last place along the line that is still in the picture: x at the bottom, z at the left
-                const float other = mid[!axis] + half * 0.8f * ((float)k / 24 - 1), point[3] = {axis ? other : at, 0, axis ? at : other};
+                const float other = mid[!axis] + half * 0.8f * ((float)k / 24 - 1), second = axis ? at : other, point[3] = {axis ? other : at, side ? second : 0, side ? 0 : second};
                 float x, y;
                 if (!ed_view_spot(e, point, &x, &y) || !ui_inside(in, x, y) || (x > in.x + in.w - 84 && y > in.y + in.h - 84)) continue;     // the compass is there
                 const float score = axis ? -x : y;
@@ -825,7 +878,7 @@ static void numbers(Editor *e, ViewFrom from) {                           // met
             char text[24];
             ed_text(text, sizeof text, "%g", (double)at);
             ui_fill(ui_middle(here, ui_width(FONT_TEXT, 12, text) + 8, 16), CHIP, 4);
-            ui_text_font(here, FONT_TEXT, 12, text, fabsf(at) < 0.001f ? UI_TEXT : axis ? UI_RGB(0x9DC0F2) : UI_RGB(0xEFA7A3), UI_CENTRE);
+            ui_text_font(here, FONT_TEXT, 12, text, fabsf(at) < 0.001f ? UI_TEXT : axis ? side ? UI_RGB(0xA6D8AB) : UI_RGB(0x9DC0F2) : UI_RGB(0xEFA7A3), UI_CENTRE);
         }
     }
 }
@@ -885,8 +938,8 @@ void ed_view_middle(const Editor *e, float out[3]) {
     const SceneView *s = &e->scene;
     float from[3], way[3];
     ed_view_ray(e, s->shown.x + s->shown.w * 0.5f, s->shown.y + s->shown.h * 0.5f, from, way);
-    if (!ed_on_ground(from, way, 0, out) || hypotf(out[0] - from[0], out[2] - from[2]) > 200) along(out, from, way, 10);     // it looks at the sky
-    out[1] = 0;
+    if (!ed_on_stage(e, from, way, 0, out) || hypotf(out[0] - from[0], out[2] - from[2]) > 200) along(out, from, way, 10);     // it looks at the sky
+    out[ed_side(e) ? 2 : 1] = 0;
 }
 
 // One of several that is chosen, such as a tool: in the colour of what is chosen everywhere. A switch that is on, such as the grid, stays grey,
@@ -934,16 +987,16 @@ static void snap_menu(Editor *e) {                         // how far one step g
     ui_popup_end();
 }
 
-enum { TOOLS_W = 74 + 6 + 3 * 28 + 6 + 28 + 66 + 6, NARROW_W = 28 + 6 + 3 * 28 + 6 + 28 + 20 + 6 };
+enum { TOOLS_W = 74 + 6 + 3 * 28 + 6 + 28 + 66 + 6, NARROW_W = 28 + 6 + 3 * 28 + 6 + 28 + 20 + 6, LAND_W = 28 };      // LAND_W more in a side room
 static void tool_bar(Editor *e, Rect r, bool narrow) {     // narrow: without words, so that both bars have room in the smallest window
     SceneView *s = &e->scene;
-    static const char *const ICONS[TOOL_COUNT] = {ICON_MOVE, ICON_ROTATE_CW, ICON_SCALING}, *const TIPS[TOOL_COUNT] = {"Move (W)", "Turn (E)", "Scale (R)"};
+    static const char *const ICONS[TOOL_COUNT] = {ICON_MOVE, ICON_ROTATE_CW, ICON_SCALING, ICON_PENCIL}, *const TIPS[TOOL_COUNT] = {"Move (W)", "Turn (E)", "Scale (R)", "Paint the land (B)"};
     const float x = r.x;
     bar(r);
     r = ui_inset(r, 3);
     if (narrow ? ed_tool(ui_cut_left(&r, 28), ICON_PLUS, "Add", false, true) : ui_button_icon(ui_cut_left(&r, 74), ICON_PLUS, "Add", false)) ed_want_add(e), s->add_x = x, s->add_y = r.y + r.h + 8;
     ui_cut_left(&r, 6);
-    for (int i = 0; i < TOOL_COUNT; i++)
+    for (int i = 0; i < (ed_side(e) ? TOOL_COUNT : TOOL_LAND); i++)
         if (choice(ui_cut_left(&r, 28), ICONS[i], NULL, TIPS[i], s->tool == (Tool)i)) s->tool = (Tool)i;
     ui_cut_left(&r, 6);
     if (ed_tool(ui_cut_left(&r, 28), ICON_MAGNET, "In steps (N). Hold Ctrl for none", e->snap, true)) e->snap = !e->snap;
@@ -1020,9 +1073,13 @@ void ed_view(Editor *e, Rect r) {
     }
     s->seen = t->from == VIEW_GAME ? room_camera(w, 1, (uint32_t)s->width, (uint32_t)s->height) : t->camera;
 
-    const bool narrow = s->shown.w < TOOLS_W + views_wide(s) + 3 * 8;
-    const Rect right = {s->shown.x + s->shown.w - 8 - views_wide(s), s->shown.y + 8, views_wide(s), BAR}, left = {s->shown.x + 8, s->shown.y + 8, narrow ? NARROW_W : TOOLS_W, BAR};
-    const bool covered = ui_inside(right, e->ui.x, e->ui.y) || ui_inside(left, e->ui.x, e->ui.y) || (!w->count && ui_inside(card_of(s), e->ui.x, e->ui.y))
+    const bool side = ed_side(e);
+    if (!side && s->tool == TOOL_LAND) s->tool = TOOL_MOVE;
+    const float more = side ? LAND_W : 0;
+    const bool narrow = s->shown.w < TOOLS_W + more + views_wide(s) + 3 * 8;
+    const Rect right = {s->shown.x + s->shown.w - 8 - views_wide(s), s->shown.y + 8, views_wide(s), BAR}, left = {s->shown.x + 8, s->shown.y + 8, (narrow ? NARROW_W : TOOLS_W) + more, BAR};
+    const bool covered = ui_inside(right, e->ui.x, e->ui.y) || ui_inside(left, e->ui.x, e->ui.y) || (!w->count && !side && ui_inside(card_of(s), e->ui.x, e->ui.y))
+        || (s->tool == TOOL_LAND && ui_inside(ed_land_bar_of(e), e->ui.x, e->ui.y))
         || (w->count && t->from != VIEW_FREE && ui_inside(pill_of(e, t->from), e->ui.x, e->ui.y));
     const float steps = covered ? 0 : ui_wheel(s->shown);
     if (steps != 0) zoom(e, w, t, steps), e->looked |= 2;
@@ -1036,20 +1093,21 @@ void ed_view(Editor *e, Rect r) {
     else if (s->aids) numbers(e, t->from);
     icons(e, w, t);
     float at[3], x, y;
-    if (s->aids && t->from != VIEW_GAME && w->count && sun_place(w, at) && ed_view_spot(e, at, &x, &y) && ui_inside(s->shown, x, y))
+    if (s->aids && t->from != VIEW_GAME && w->count && !side && sun_place(w, at) && ed_view_spot(e, at, &x, &y) && ui_inside(s->shown, x, y))
         ui_icon((Rect){x - 10, y - 10, 20, 20}, ICON_SUN, 18, alpha(LAMP_COLOR, strength(t)));
-    if (t->chosen_count && s->hand != HAND_BOX && s->hand != HAND_CARRY) ed_handles_draw(e, w, t);
+    if (t->chosen_count && s->tool != TOOL_LAND && s->hand != HAND_BOX && s->hand != HAND_CARRY) ed_handles_draw(e, w, t);
     if (s->hand == HAND_BOX && s->moved) {
         const Rect box = {fminf(s->press_x, e->ui.x), fminf(s->press_y, e->ui.y), fabsf(e->ui.x - s->press_x), fabsf(e->ui.y - s->press_y)};
         ui_fill(box, UI_RGBA(0xD9, 0xA4, 0x41, 30), 0);
         ui_frame(box, UI_ACCENT, 0, 1);
     }
     compass(s);
-    if (!w->count) empty_card(e);
+    if (!w->count && !side) empty_card(e);
     else if (t->from != VIEW_FREE) back_pill(e, t);
     else hint(e);
     ed_handles_text(e);
     tool_bar(e, left, narrow);
+    if (s->tool == TOOL_LAND) ed_land_bar(e);
     view_bar(e, t, right);
     ui_unclip();
     ui_frame(ui_inset(s->shown, -4), UI_BACK, ROUND + 4, 4.5f);              // round corners, as the game's picture has them

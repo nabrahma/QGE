@@ -134,10 +134,12 @@ static bool frame_of(const Editor *e, const float at[3], float turn, Frame *f) {
     }
     return true;
 }
+// In a side room things turn like the hand of a clock, by `roll`: 0 is up there.
 static bool ring_spot(const Editor *e, const Frame *f, float turn, float *x, float *y) {
     const float radius = RING * f->arm;
     float dx, dz;
     world_direction(turn, &dx, &dz);
+    if (ed_side(e)) return ed_view_spot(e, (const float[3]){f->at[0] + dx * radius * f->unit, f->at[1] + dz * radius * f->unit, f->at[2]}, x, y);
     return ed_view_spot(e, (const float[3]){f->at[0] + dx * radius * f->unit, f->at[1], f->at[2] + dz * radius * f->unit}, x, y);
 }
 
@@ -150,6 +152,7 @@ static void square_of(const Editor *e, const Frame *f, float out[4][2]) {       
     static const float CORNER[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
     for (int k = 0; k < 4; k++) {
         const float a = (CORNER[k][0] > 0 ? SQUARE_TO : SQUARE_FROM) * f->arm * f->unit, b = (CORNER[k][1] > 0 ? SQUARE_TO : SQUARE_FROM) * f->arm * f->unit;
+        if (ed_side(e)) { ed_view_spot(e, (const float[3]){f->at[0] + a, f->at[1] + b, f->at[2]}, &out[k][0], &out[k][1]); continue; }
         ed_view_spot(e, (const float[3]){f->at[0] + f->axis[0][0] * a + f->axis[2][0] * b, f->at[1], f->at[2] + f->axis[0][2] * a + f->axis[2][2] * b}, &out[k][0], &out[k][1]);
     }
 }
@@ -229,8 +232,13 @@ static bool measure(const Editor *e, float x, float y, float out[3]) {
     ed_view_ray(e, x, y, from, way);
     switch (m->grab) {
     case GRAB_X: case GRAB_Y: case GRAB_Z: return along_axis(from, way, m->middle, m->axis[m->grab - GRAB_X], &out[0]);
-    case GRAB_GROUND: return on_plane(from, way, m->height, out);
+    case GRAB_GROUND: return ed_side(e) ? ed_on_stage(e, from, way, m->height, out) : on_plane(from, way, m->height, out);
     case GRAB_RING:
+        if (ed_side(e)) {
+            if (!ed_on_stage(e, from, way, m->middle[2], out)) return false;
+            out[0] = world_turn_to(out[0] - m->middle[0], out[1] - m->middle[1]);
+            return true;
+        }
         if (!on_plane(from, way, m->middle[1], out)) return false;
         out[0] = world_turn_to(out[0] - m->middle[0], out[2] - m->middle[2]);
         return true;
@@ -263,7 +271,7 @@ bool ed_grab(Editor *e, Grab grab, uint32_t leader, float height) {
         const Thing *one = &w->things[index];
         ed_seen_at(e, w, index, m->at[i]);
         memcpy(m->scale[i], one->scale, sizeof m->scale[i]);
-        m->turn[i] = one->turn;
+        m->turn[i] = w->scene.side ? one->roll : one->turn;
         m->round[i] = w->bodies[index].turn;
         m->low = fminf(m->low, m->at[i][1]);
     }
@@ -285,7 +293,7 @@ static void move_all(Editor *e, const float to[3]) {
     Move *m = &s->move;
     const float step = snaps(e) ? e->snap_by : 0, *start = m->at[m->leader];
     float by[3] = {0};
-    if (m->grab == GRAB_GROUND) by[0] = to[0] - m->from[0], by[2] = to[2] - m->from[2];
+    if (m->grab == GRAB_GROUND) by[0] = to[0] - m->from[0], by[ed_side(e) ? 1 : 2] = to[ed_side(e) ? 1 : 2] - m->from[ed_side(e) ? 1 : 2];
     else by[m->grab - GRAB_X] = to[0] - m->from[0];
     for (int k = 0; k < 3; k++)                            // onto the grid of the room: the one that is held, and the others as far
         if (by[k] != 0) by[k] = (step > 0 ? round_to(start[k] + by[k], step) : tidy(start[k] + by[k])) - start[k];
@@ -307,12 +315,18 @@ static float whole_turn(float degrees) {                   // -180 to 180, 180 i
 static void turn_all(Editor *e, float to) {
     SceneView *s = &e->scene;
     Move *m = &s->move;
-    const float step = snaps(e) ? e->snap_turn : 0, start = m->count == 1 ? m->turn[0] : 0;
+    const float step = snaps(e) ? e->snap_turn : 0, start = m->count != 1 ? 0 : ed_side(e) ? -m->turn[0] : m->turn[0];     // a roll goes the other way round
     m->turned = m->turned + whole_turn(to - m->from[0] - m->turned);                             // more than half a turn is one, too
     float by = step > 0 ? round_to(start + m->turned, step) - start : roundf(m->turned * 10) / 10, sine, cosine;
     world_direction(by, &sine, &cosine);
     for (uint32_t i = 0; i < m->count; i++) {
-        const float x = m->at[i][0] - m->middle[0], z = m->at[i][2] - m->middle[2];
+        const float x = m->at[i][0] - m->middle[0], z = m->at[i][2] - m->middle[2], y = m->at[i][1] - m->middle[1];
+        if (ed_side(e)) {
+            const float to_there[3] = {tidy(m->middle[0] + x * cosine + y * sine), tidy(m->middle[1] + y * cosine - x * sine), m->at[i][2]};
+            if (m->count > 1) set_place(e, s->world, m->ids[i], to_there);
+            ed_set(s->world, m->ids[i], "roll", (double)tidy(whole_turn(m->turn[i] - by)), 0, 0);
+            continue;
+        }
         const float at[3] = {tidy(m->middle[0] + x * cosine + z * sine), m->at[i][1], tidy(m->middle[2] + z * cosine - x * sine)};
         if (m->count > 1) set_place(e, s->world, m->ids[i], at);
         ed_set(s->world, m->ids[i], "turn", (double)tidy(whole_turn(m->turn[i] + by)), 0, 0);
@@ -375,6 +389,7 @@ void ed_scene_settle(Editor *e) {
     if (!s->visible || !ed_scene(e)) return;
     if (s->hand == HAND_HOLD) s->hand = HAND_FREE, ed_grab_done(e);
     if (s->hand == HAND_CARRY) ed_carry_back(e);
+    if (s->hand == HAND_PAINT) ed_land_done(e);
     if (s->editing) ed_inspect_settle(e);
 }
 
@@ -408,7 +423,8 @@ void ed_nudge(Editor *e, float right, float up, float away) {                   
     const uint32_t count = ed_tops(s->world, t, ids);
     float dx, dz;
     world_direction(roundf(s->seen.turn / RADIAN / 90) * 90, &dx, &dz);                          // from what it looks at to the eye, along an axis of the room
-    const float by[3] = {(right * dz - away * dx) * e->snap_by, up * e->snap_by, (-right * dx - away * dz) * e->snap_by};
+    const bool side = ed_side(e);                          // there the arrows go over the wall, and page up comes nearer
+    const float by[3] = {side ? right * e->snap_by : (right * dz - away * dx) * e->snap_by, (side ? away : up) * e->snap_by, side ? up * e->snap_by : (-right * dx - away * dz) * e->snap_by};
     for (uint32_t i = 0; i < count; i++) {
         float now[3];
         ed_seen_at(e, s->world, world_index(s->world, ids[i]), now);
@@ -456,7 +472,7 @@ void ed_handles_draw(Editor *e, const World *w, const SceneTab *t) {
         ring(e, &f, 6, ui_fade(EDGE_COLOR, 0.6f));
         ring(e, &f, hot == GRAB_RING ? 4.5f : 3.5f, color);
         const uint32_t first = world_index(w, t->chosen[t->chosen_count - 1]);
-        if (first != NO_THING && ring_spot(e, &f, w->bodies[first].turn, &x1, &y1)) {      // where it looks
+        if (first != NO_THING && ring_spot(e, &f, w->scene.side ? -w->things[first].roll : w->bodies[first].turn, &x1, &y1)) {      // where it looks
             ui_line(f.x, f.y, x1, y1, 2, ui_fade(color, 0.7f));
             ui_fill((Rect){x1 - 8, y1 - 8, 16, 16}, EDGE_COLOR, 8);
             ui_fill((Rect){x1 - 7, y1 - 7, 14, 14}, color, 7);

@@ -312,6 +312,9 @@ static bool near3(const float a[3], float x, float y, float z) { return fabsf(a[
 static bool near(float a, float b) { return fabsf(a - b) < 0.01f; }
 #define P3(x, y, z) ((const float[3]){x, y, z})
 
+#define SIDE_ROOM "qge scene 1\n\n[scene]\nside = yes\n\n[land]\nat = 0 0\nrow = ############\nrow = #..........#\nrow = #..........#\nrow = #..........#\nrow = #..........#\nrow = #..........#\nrow = ############\nrow = ############\n"  \
+                  "\n[thing]\nid = 1\nmodel = box\nat = 4 2 0\nshape = box\nsolid = yes\n\n[thing]\nid = 2\nname = hill\nmodel = box\nshape = none\nat = 9 0 -12\nscale = 3 9 1\n"
+
 TEST(scene_opens_as_a_room) {
     if (!open_room("a room")) return;
     Editor *e = r->e;
@@ -2513,19 +2516,22 @@ TEST(scene_second_look) {
     end();
 }
 
-TEST(scene_monkey) {                                       // --scene_monkey=20000 for the whole gate, --scene_seed=2 for another one
+static void monkey_in(const char *project, const char *scene, bool side) {
     static World fresh, world, new_world;                  // 2 MB each: comparing is faster than hashing
-    if (!open_room("monkey in a room")) return;           // tests run side by side, each in a folder of its own
+    if (!open_room(project)) return;                       // tests run side by side, each in a folder of its own
     Editor *e = r->e;
     Pcg32 random;
     pcg32_seed(&random, (uint64_t)test_option("scene_seed", 1), 11);
     const uint32_t rounds = (uint32_t)test_option("scene_monkey", test_rounds(1600));
-    uint32_t changes = 0, others = 0;
+    uint32_t changes = 0, others = 0, painted = 0;
+    if (side && !open_scene(scene, SIDE_ROOM)) return;
     const char *last[4] = {"", "", "", ""};
     for (uint32_t n = 0; n < rounds; n++) {
         if (e->ask) e->ask = ASK_NOTHING;                  // no new projects, and no end
         if (e->screen != SCREEN_SCENE && any(&random, 4) == 0) robot_key(r, UK_ESCAPE, 0), robot_key(r, UK_F1, 0), robot_frame(r);
-        if (e->screen == SCREEN_SCENE && !(ed_tab(e) && ed_as_room(ed_tab(e)))) ed_visit(e, "scenes/arena.scene"), robot_frame(r);
+        if (e->screen == SCREEN_SCENE && !(ed_tab(e) && ed_as_room(ed_tab(e)))) ed_visit(e, scene), robot_frame(r);
+        if (side && is_room() && any(&random, 4) == 0) v->tool = TOOL_LAND, v->brush = any(&random, 8);
+        const uint64_t land = is_room() ? room()->land_hash : 0;
         if (e->play.on && any(&random, 6) == 0) robot_key(r, UK_F1 + 4, UI_SHIFT);               // a game beside it takes most of the time
         const bool was_room = is_room() && v->hand == HAND_FREE;
         char path[PATH_IN];
@@ -2558,13 +2564,126 @@ TEST(scene_monkey) {                                       // --scene_monkey=200
                 if (text_hash() != new_text || memcmp(room(), &new_world, sizeof world) != 0) wrong = "done again, it is not what it was";
             }
         }
+        painted += is_room() && room()->land_hash != land;
         if (!wrong) continue;
         printf("round %u: %s. The last steps: %s, %s, %s, %s\n", n, wrong, last[0], last[1], last[2], last[3]);
         CHECK(!"the monkey found something");
         break;
     }
-    printf("  %u changes undone and done again, %u by others\n", changes, others);
+    printf("  %u changes undone and done again, %u by others, %u times another land\n", changes, others, painted);
+    CHECK(!side || painted > rounds / 400);
     r->lost = NULL;
+    end();
+}
+TEST(scene_monkey) { monkey_in("monkey in a room", "scenes/arena.scene", false); }                 // --scene_monkey=20000 for the whole gate, --scene_seed=2 for another one
+TEST(scene_monkey_in_a_side_room) { monkey_in("monkey at the wall", "scenes/cave.scene", true); }
+
+// ---- rooms seen from the side ----
+static char cell(int x, int y) { return LAND_LETTERS[world_land(room(), (float)x + 0.5f, (float)y + 0.5f)]; }
+static void paint(float x0, float y0, float x1, float y1) {        // from the middle of one cell to that of another
+    hold(P3(x0 + 0.5f, y0 + 0.5f, 0), P3(x1 + 0.5f, y1 + 0.5f, 0));
+    let_go();
+}
+
+TEST(scene_paints_the_land) {
+    if (!open_room("painting")) return;
+    Editor *e = r->e;
+    robot_key(r, 'b', 0);
+    CHECK(v->tool == TOOL_MOVE);                           // this room is seen from above, and has none
+    if (!open_scene("scenes/cave.scene", SIDE_ROOM)) return;
+    CHECK(v->seen.tilt == 0 && v->seen.turn == 0);
+    float x = 0, y = 0;
+    for (int i = 0; i < 4; i++) CHECK(pixel(i & 1 ? 12 : 0, i & 2 ? 8 : 0, 0, &x, &y) && ui_inside(v->shown, x, y));               // all of the land, and not the hill far behind it
+    static char first[4096];
+    ed_copy(first, sizeof first, tab_text());
+    robot_press(r, "Paint the land (B)", 1);
+    CHECK(v->tool == TOOL_LAND);
+
+    paint(3, 5, 8, 5);                                     // rock, and a hand that is faster than the picture
+    for (int c = 3; c <= 8; c++) CHECK_EQ(cell(c, 5), '#');
+    CHECK(cell(2, 5) == '.' && cell(9, 5) == '.' && cell(5, 4) == '.' && strstr(tab_text(), "row = #..######..#\n") && strstr(e->status, "Painted the land"));
+    robot_key(r, 'z', UI_CTRL);
+    CHECK(strcmp(tab_text(), first) == 0);
+    robot_key(r, 'y', UI_CTRL);
+    CHECK_EQ(cell(5, 5), '#');
+    r->in.mods = UI_CTRL;                                  // Ctrl takes it away again
+    paint(3, 5, 8, 5);
+    r->in.mods = 0;
+    CHECK(strcmp(tab_text(), first) == 0);
+
+    robot_key(r, ']', 0), robot_key(r, ']', 0);            // three metres
+    CHECK_EQ(v->brush_size, 3);
+    paint(6, 4, 6, 4);
+    for (int c = 4; c <= 8; c++) for (int n = 2; n <= 6; n++) CHECK_EQ(cell(c, n), c > 4 && c < 8 && n > 2 && n < 6 ? '#' : '.');
+    robot_key(r, 'z', UI_CTRL);
+
+    robot_key(r, '4', 0);                                  // slopes: one cell in each column, also with the wide brush
+    paint(2, 2, 4, 4);
+    CHECK(cell(2, 2) == '/' && cell(3, 3) == '/' && cell(4, 4) == '/' && cell(3, 2) == '.');
+    robot_press(r, "Gentle slope down (7)", 1);
+    paint(6, 2, 9, 2);
+    CHECK(cell(6, 2) == 'c' && cell(7, 2) == 'd' && cell(8, 2) == 'c' && cell(9, 2) == 'd');
+    robot_key(r, '3', 0);
+    paint(5, 5, 9, 5);                                     // three metres wide, and one high
+    CHECK(cell(4, 5) == '=' && cell(10, 5) == '=' && cell(7, 4) == '.' && cell(7, 6) == '.');
+    robot_key(r, '8', 0);                                  // what is there
+    paint(3, 3, 3, 3);
+    CHECK(v->brush == 3);
+
+    robot_key(r, '1', 0), robot_key(r, '[', 0), robot_key(r, '[', 0);           // beside the land: it grows, and goes on as it was at its border
+    CHECK_EQ(v->brush_size, 1);
+    const uint64_t before = room()->land_hash;
+    ed_scene(e)->camera.distance *= 1.4f, robot_frames(r, 2);
+    r->in.mods = UI_CTRL;
+    paint(11, 3, 13, 3);
+    r->in.mods = 0;
+    CHECK(room()->land.w == 14 && room()->land.x == 0 && cell(13, 3) == '.' && cell(12, 4) == '#' && cell(13, 0) == '#');
+    robot_key(r, 'z', UI_CTRL);
+    CHECK(room()->land_hash == before);
+
+    const uint32_t count = steps();                        // Esc in the middle, and a stroke that changes nothing
+    hold(P3(3.5f, 5.5f, 0), P3(8.5f, 6.5f, 0));
+    CHECK(v->hand == HAND_PAINT && room()->land_hash != before);
+    robot_key(r, UK_ESCAPE, 0);
+    CHECK(room()->land_hash == before && v->hand == HAND_FREE);
+    let_go();
+    paint(0, 0, 3, 0);
+    CHECK(steps() == count && room()->land_hash == before);
+
+    robot_press(r, "New scene", 1);                        // the next room lies beside this one
+    robot_type(r, "next");
+    robot_key(r, UK_ENTER, 0), robot_frames(r, 3);
+    CHECK(room()->scene.side && room()->land.x == 12 && room()->land.y == 0 && room()->land.w == 40 && cell(12, 5) == '.' && cell(12, 3) == '#');
+    end();
+}
+
+TEST(scene_things_in_a_side_room) {
+    if (!open_room("at the wall") || !open_scene("scenes/cave.scene", SIDE_ROOM)) return;
+    Editor *e = r->e;
+    const Move *m = &v->move;
+    hold(P3(4, 2.5f, 0.5f), P3(6.1f, 4.4f, 0.5f));         // over the wall, and never into it
+    CHECK(v->hand == HAND_HOLD && strcmp(m->text, "x +2   y +2") == 0);
+    let_go();
+    CHECK(chosen() == 1 && near3(world_thing(room(), 1)->at, 6, 4, 0));
+    robot_key(r, UK_UP, 0), robot_key(r, UK_LEFT, 0), robot_key(r, UK_PAGE_UP, 0);
+    CHECK(near3(world_thing(room(), 1)->at, 5.75f, 4.25f, 0.25f));
+    robot_key(r, UK_PAGE_DOWN, 0);
+    robot_key(r, 'e', 0);                                  // it turns like the hand of a clock
+    const float out = 0.86f * fminf(fmaxf(0.22f * fminf(v->shown.w, v->shown.h), 56), 86);
+    float x = 0, y = 0;
+    CHECK(pixel(5.75f, 4.25f, 0, &x, &y));
+    robot_drag(r, x, y - out, x + out, y, 1);
+    CHECK(near(fabsf(world_thing(room(), 1)->roll), 90) && world_thing(room(), 1)->turn == 0);
+    const Place3D seen = room_place(room(), 0, NULL, 1);   // and its head goes to where the hand went
+    CHECK(near(seen.m[1] * seen.m[5], 0) && seen.m[1] > 0.99f);
+    robot_key(r, 'w', 0);
+    ed_choose(e, 0, false), robot_frames(r, 2);
+    CHECK(ed_add_recipe(e, "Lamp"));                       // new things stand at the wall
+    CHECK(near(world_thing(room(), chosen())->at[2], 0));
+    click_place(9, 6, -12, 1);                             // the hill far behind is there for the mouse, too
+    CHECK_EQ(chosen(), 2);
+    robot_press(r, "From above", 1), robot_frames(r, 20);  // without perspective, from the front
+    CHECK(v->seen.angle == 0 && v->seen.tilt == 0);
     end();
 }
 

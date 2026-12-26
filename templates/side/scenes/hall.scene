@@ -1,0 +1,89 @@
+qge scene 1
+
+# The last room.
+[scene]
+side = yes
+sun = 0.3 0.34 0.45
+sun_turn = -30
+sun_height = 60
+sky = 0.45 0.55 0.7
+ground = 0.2 0.2 0.3
+background = #241a2c
+fog = #33243e
+fog_start = 16
+fog_end = 60
+camera_follow = Hero
+camera_distance = 18
+camera_angle = 36
+bloom = 0.4
+vignette = 0.4
+land_color = #3a2c4a
+land_deep = #070a12
+land_round = 0.35
+land_light = 0.7
+
+[land]
+at = 52 14
+row = ##################################
+row = ##################################
+row = ##################################
+row = #####..........................###
+row = #####..........................###
+row = #####..........................###
+row = #####..........................###
+row = #####..........................###
+row = ..............===..............###
+row = ...............................###
+row = ..................#####........###
+row = ..................#####........###
+row = ........####\.....#####........###
+row = ##################################
+row = ##################################
+row = ##################################
+
+# Where one starts in this room when it is opened in the editor.
+[thing]
+id = 1
+name = Hero
+kind = hero
+at = 54 17 0
+
+[thing]
+id = 2
+kind = crawler
+at = 61.5 18 0
+
+[thing]
+id = 3
+kind = crawler
+at = 72 20 0
+
+# Who reaches it has won.
+[thing]
+id = 4
+kind = goal
+at = 80 17 0
+
+[thing]
+id = 5
+model = box
+at = 58 16 -8
+scale = 2 14 0.6
+tint = #2a2036
+shape = none
+
+[thing]
+id = 6
+model = box
+at = 67 16 -13
+scale = 3 18 0.6
+tint = #281f32
+shape = none
+
+[thing]
+id = 7
+model = box
+at = 77 16 -8
+scale = 2 14 0.6
+tint = #2a2036
+shape = none

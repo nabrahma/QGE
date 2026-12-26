@@ -42,7 +42,7 @@ bool ed_scene_ready(Editor *e) {
                                       .log = no_name, .draw_text = no_words, .draw_rect = no_rect, .why = not_here};
     s->script = script_create(arena_push(&a, SCRIPT_MEMORY, 64), SCRIPT_MEMORY, 1, &NOBODY);
     if (s->script) script_use_room(s->script, &room);
-    if (s->fly_speed == 0) s->fly_speed = 1, s->aids = true;
+    if (s->fly_speed == 0) s->fly_speed = 1, s->brush_size = 1, s->aids = true;
     ed_scene_scripts(e);
     return true;
 }
@@ -577,14 +577,16 @@ static void keys(Editor *e) {                              // whatever no field,
     SceneView *s = &e->scene;
     if (e->ask || e->palette || ui_wants_keys() || s->hand == HAND_LOOK) return;
     if (s->hand == HAND_HOLD && ui_key(UK_ESCAPE, 0)) ed_grab_back(e), s->hand = HAND_FREE;
+    if (s->hand == HAND_PAINT && ui_key(UK_ESCAPE, 0)) ed_land_back(e);
+    if (s->hand == HAND_PAINT) return;
     if (ui_key('z', UI_CTRL)) ed_undo(e, false);
     if (ui_key('y', UI_CTRL) || ui_key('z', UI_CTRL | UI_SHIFT)) ed_undo(e, true);
     if (!ed_scene_world(e)) return;
     if (s->hand == HAND_HOLD || s->hand == HAND_CARRY) return;
     if (ui_key(UK_DELETE, 0) || ui_key(UK_BACKSPACE, 0)) ed_delete_things(e);
     if (ui_key('f', 0)) ed_view_show(e);
-    static const char TOOLS[TOOL_COUNT] = {'w', 'e', 'r'};
-    for (int i = 0; i < TOOL_COUNT; i++)
+    static const char TOOLS[TOOL_COUNT] = {'w', 'e', 'r', 'b'};
+    for (int i = 0; i < (ed_side(e) ? TOOL_COUNT : TOOL_LAND); i++)
         if (ui_key((uint16_t)TOOLS[i], 0)) s->tool = (Tool)i;
     if (ui_key('a', UI_SHIFT)) ed_want_add(e);
     if (ui_key('d', UI_CTRL)) ed_duplicate(e);
@@ -594,6 +596,7 @@ static void keys(Editor *e) {                              // whatever no field,
     if (ui_key('h', 0)) ed_hide_things(e, 0);
     if (ui_key(UK_F1 + 1, 0)) ed_want_rename(e);
     if (ui_key(UK_ENTER, 0)) s->first_field = true;
+    ed_land_keys(e);
     if (ui_key('n', 0)) e->snap = !e->snap;
     if (ui_key('g', 0)) s->aids = !s->aids;
     static const struct { uint16_t key; float right, up, away; } ARROWS[] = {{UK_LEFT, -1, 0, 0}, {UK_RIGHT, 1, 0, 0}, {UK_UP, 0, 0, 1}, {UK_DOWN, 0, 0, -1}, {UK_PAGE_UP, 0, 1, 0}, {UK_PAGE_DOWN, 0, -1, 0}};

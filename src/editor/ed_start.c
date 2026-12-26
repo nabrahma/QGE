@@ -8,6 +8,7 @@ const char *const ED_TEMPLATES[][3] = {
     {"desk", "Desk game", "Papers, stamps and a lens. A whole shift to start from."},
     {"empty", "Empty", "One script with every function a game needs."},
     {"room", "Room game", "Walk, dash and strike. A fight in two rooms."},
+    {"side", "Side game", "Run, jump and climb. Rooms with a map."},
 };
 
 // Every project gets a colour and two letters, so that one finds it without reading.
@@ -161,6 +162,17 @@ static void room_picture_card(Rect r) {                    // walls, pillars, a 
         if (!i) ui_frame(ui_inset(one, -4), UI_RGBA(0x3F, 0x86, 0xF0, 150), one.w * 0.5f + 4, 1.5f);
     }
 }
+static void side_picture(Rect r) {                         // rock, a platform, and somebody in the air
+    ui_fill(r, UI_RGB(0x14202E), ROUND);
+    const float low = r.y + r.h;
+    for (int i = 0; i < (int)r.w - 4; i++) {               // as high as the ground is there
+        const float x = (float)i, high = x < 30 ? 44 : x < 52 ? 44 - (x - 30) * 0.9f : x < r.w - 44 ? 24 : 38;
+        ui_fill((Rect){r.x + 2 + x, low - high, 1, high - 2}, UI_RGB(0x0A1119), 0);
+        ui_fill((Rect){r.x + 2 + x, low - high, 1, 2}, UI_RGB(0x8FA6BE), 0);
+    }
+    ui_fill((Rect){r.x + r.w * 0.5f - 18, r.y + 40, 36, 3}, UI_RGB(0x8FA6BE), 1);
+    ui_fill((Rect){r.x + r.w * 0.5f + 14, r.y + 14, 9, 17}, UI_RGB(0xE8F2FF), 4.5f);
+}
 static void empty_picture(Rect r) {
     ui_fill(r, UI_RGB(0x16181C), ROUND);
     static const struct { float x, w; uint32_t color; } LINES[] = {
@@ -170,8 +182,8 @@ static void empty_picture(Rect r) {
 
 void ed_new_dialog(Editor *e) {
     Rect r;
-    if (!ui_dialog("New project", 560, 442, &r)) return;
-    static const uint32_t SHOWN[] = {0, 2, 1};             // the two kinds of game first, and nothing at last
+    if (!ui_dialog("New project", 720, 442, &r)) return;
+    static const uint32_t SHOWN[] = {0, 2, 3, 1};          // the kinds of game first, and nothing at last
     _Static_assert(sizeof SHOWN / sizeof *SHOWN == TEMPLATE_COUNT, "every template has a card");
     uint32_t place = 0;
     while (place + 1 < TEMPLATE_COUNT && SHOWN[place] != e->ask_kind) place++;
@@ -188,6 +200,7 @@ void ed_new_dialog(Editor *e) {
         if (m.over) ui_set_cursor(UI_CURSOR_HAND);
         if (i == 0) desk_picture(picture);
         else if (i == 2) room_picture_card(picture);
+        else if (i == 3) side_picture(picture);
         else empty_picture(picture);
         ui_text_font((Rect){card.x, card.y + 100, w, 20}, FONT_BOLD, 14, ED_TEMPLATES[i][1], UI_TEXT, UI_LEFT);
         const TextRun *run = text_layout(ED_TEMPLATES[i][2], 12, w - 8);

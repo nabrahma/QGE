@@ -1,0 +1,94 @@
+qge scene 1
+
+# The first room. Its land lies at 0 0 of the world, and the next one begins where it ends: see rooms.lua.
+[scene]
+side = yes
+sun = 0.3 0.34 0.45
+sun_turn = -30
+sun_height = 60
+sky = 0.45 0.55 0.7
+ground = 0.2 0.2 0.3
+background = #141d2c
+fog = #1c2a3e
+fog_start = 16
+fog_end = 60
+camera_follow = Hero
+camera_distance = 18
+camera_angle = 36
+bloom = 0.4
+vignette = 0.4
+land_color = #26364a
+land_deep = #070a12
+land_round = 0.35
+land_light = 0.7
+
+[land]
+at = 0 0
+row = ####################################
+row = ####################################
+row = ####################################
+row = ####################################
+row = #######.......................######
+row = #######.......................######
+row = #######.............................
+row = ###.................................
+row = ###.................................
+row = ###..............====...............
+row = ###.....===.........................
+row = ###.................................
+row = ###.........###.............ab######
+row = ###.........###...../#####ab########
+row = ####################################
+row = ####################################
+row = ####################################
+row = ####################################
+
+# Where one starts in this room when it is opened in the editor.
+[thing]
+id = 1
+name = Hero
+kind = hero
+at = 5.5 4 0
+
+# He rests here, and comes back to it after a fall.
+[thing]
+id = 2
+kind = bench
+at = 8 4 -0.4
+
+[thing]
+id = 3
+kind = crawler
+at = 23 5 0
+
+[thing]
+id = 4
+model = box
+at = 10 3 -8
+scale = 2 14 0.6
+tint = #1a2636
+shape = none
+
+[thing]
+id = 5
+model = box
+at = 19 3 -13
+scale = 3 18 0.6
+tint = #182332
+shape = none
+
+[thing]
+id = 6
+model = box
+at = 28 3 -8
+scale = 2 14 0.6
+tint = #1a2636
+shape = none
+
+[thing]
+id = 7
+model = box
+at = 33 2 -13
+scale = 3 18 0.6
+tint = #182332
+shape = none

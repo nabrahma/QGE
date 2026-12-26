@@ -104,6 +104,18 @@ static bool is_default(const Prop *p, const PropValue *v, int part) {
     return (float)v->n[part] == (float)p->def[part];
 }
 
+// In a side room: what it met in the last tick, as scripts ask for it. They can read these and not write them, so they are no properties.
+enum { MET_COUNT = 5 };
+static const char *const MET[MET_COUNT] = {"on_ground", "on_wall", "on_ceiling", "on_slope", "crushed"};
+static bool met(const World *w, uint32_t id, uint32_t k, char *out, size_t cap) {
+    const uint32_t met_bits = world_thing(w, id)->contact;
+    static const uint32_t BIT[MET_COUNT] = {CONTACT_GROUND, 0, CONTACT_ABOVE, CONTACT_SLOPE, CONTACT_CRUSHED};
+    if (!w->scene.side) return false;
+    if (k == 1) snprintf(out, cap, "%d", met_bits & CONTACT_LEFT ? -1 : met_bits & CONTACT_RIGHT ? 1 : 0);
+    else snprintf(out, cap, met_bits & BIT[k] ? "true" : "false");
+    return true;
+}
+
 static void look_at_thing(Look *l, const World *w, uint32_t id) {
     char path[160], name[96], value[OWN_VALUE + 8];
     room_path(w, id, name, sizeof name);
@@ -119,7 +131,7 @@ static void look_at_thing(Look *l, const World *w, uint32_t id) {
         if (strcmp(p->name, "name") == 0 || strcmp(p->name, "id") == 0 || (strcmp(p->name, "kind") == 0 && strchr(name, '['))) continue;       // its path says that
         for (int part = 0; part < (p->kind == PROP_THREE ? 3 : 1); part++) {
             const char *called = part_name(p, part);
-            const bool place = strcmp(called, "x") == 0 || strcmp(called, "z") == 0;
+            const bool place = strcmp(called, "x") == 0 || strcmp(called, w->scene.side ? "y" : "z") == 0;
             if (is_default(p, &v, part) && !place) continue;
             snprintf(path, sizeof path, "%s.%s", name, called);
             value_text(w, p, &v, part, value, sizeof value);
@@ -128,6 +140,12 @@ static void look_at_thing(Look *l, const World *w, uint32_t id) {
             line->quiet = !changes(called);
             l->lines[at].children++;
         }
+    }
+    for (uint32_t k = 0; k < MET_COUNT; k++) {             // what it met. What it did not is no line, but room_default knows it
+        if (!met(w, id, k, value, sizeof value) || strcmp(value, "false") == 0 || strcmp(value, "0") == 0) continue;
+        snprintf(path, sizeof path, "%s.%s", name, MET[k]);
+        if (!(line = look_add(l, path, "%s", value))) return;
+        l->lines[at].children++;
     }
 }
 
@@ -291,6 +309,7 @@ bool room_default(const World *w, const char *path, char *out, size_t cap) {
                 value_text(w, &THING_TABLE.props[k], &v, part, out, cap);
                 return true;
             }
+        for (uint32_t k = 0; k < MET_COUNT; k++) if (strcmp(dot + 1, MET[k]) == 0) return met(w, w->things[i].id, k, out, cap);
     }
     return false;
 }

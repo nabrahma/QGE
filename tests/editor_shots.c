@@ -195,6 +195,24 @@ static void draw_scenes(const Size *s, const char *settings, const char *project
     robot_wait(r, 0.3f);
     shot(r, s, "43-as-the-game");
     CHECK(v->visible);
+    static const char *const SIDE[] = {"cave.scene", "shaft.scene"};           // a room seen from the side, and the brush over its land
+    for (int i = 0; i < 2; i++) {
+        char from[ED_PATH];
+        CHECK(ed_join(from, sizeof from, "templates/side/scenes/", SIDE[i], "") && ed_join(folder, sizeof folder, e->folder, "scenes/", SIDE[i]) && plat_copy_file(from, folder));
+    }
+    ed_visit(e, "scenes/cave.scene");
+    robot_wait(r, 0.6f);
+    press(r, "Paint the land (B)");
+    robot_key(r, ']', 0), robot_key(r, ']', 0);
+    robot_drag(r, v->shown.x + v->shown.w * 0.50f, v->shown.y + v->shown.h * 0.40f, v->shown.x + v->shown.w * 0.56f, v->shown.y + v->shown.h * 0.36f, 1);
+    robot_wait(r, 0.3f);
+    shot(r, s, "4l-painting-the-land");
+    robot_key(r, 'z', UI_CTRL);
+    robot_key(r, 'w', 0);
+    ed_choose(e, 1, false);
+    robot_key(r, 'f', 0);
+    robot_wait(r, 0.4f);
+    shot(r, s, "4m-the-hero-of-a-side-room");
     static const char MISTAKE[] = "qge scene 1\n\n[scene]\ncamera_distance = far\n";
     ed_join(folder, sizeof folder, e->folder, "scenes/", "cellar.scene");
     plat_write_file(folder, MISTAKE, sizeof MISTAKE - 1);

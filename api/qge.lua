@@ -80,7 +80,7 @@ function qge.random(n) end
 ---    qge.play("ring")
 ---    qge.play("hit", { vary = 0.3, x = me.x, z = me.z })
 ---@param sound string a file name in assets/sounds, without the ending
----@param options? table volume (0 to 1, 1), pitch (0.5 to 2, 1), vary (0 to 1, 0: how much of both is left to chance each time), x and z (a place in the room: heard from its side of the picture, and softer when it is far away), echo (0 to 1: how much of it goes into the echo of the room, see `echo` of the room; 1 with a place, 0 without)
+---@param options? table volume (0 to 1, 1), pitch (0.5 to 2, 1), vary (0 to 1, 0: how much of both is left to chance each time), x and z, or x and y in a side room (a place in the room: heard from its side of the picture, and softer when it is far away), echo (0 to 1: how much of it goes into the echo of the room, see `echo` of the room; 1 with a place, 0 without)
 function qge.play(sound, options) end
 
 ---Lets a piece of music play over and over. The one before fades out. Nothing at all lets the music end.

@@ -1,0 +1,11 @@
+# Whoever is hurt too often falls, and wakes up in the room where he rested last. What he has found stays his.
+0 set state.claws = true
+0 set state.hp = 1
+1 move 1 0
+40 down jump
+60 up jump
+160 expect state.hp <= 1
+400 expect state.falls == 1
+400 expect state.hp == 4
+400 expect state.claws == true
+400 expect state.world.room == "cave"
