@@ -90,6 +90,9 @@ typedef struct {
     // Where something is in the picture that is being drawn, in whole canvas units: `at` in the room, or counted from where the picture
     // of the thing `id` stands. False: not to be seen there. Only during script_draw, and for games with a room.
     bool        (*to_screen)(void *ctx, uint32_t id, const float at[3], int32_t place[2]);
+    void        (*view)(void *ctx, int32_t out[4]);               // left, top, right and bottom of the picture that is being drawn, in canvas units. Only during script_draw
+    // What a player presses for ACTION_... (one bit), or for walking (0), as it is printed there: "Space", "A". Of what they hold now. Only during script_draw
+    void        (*key_name)(void *ctx, uint32_t action, char *out, size_t cap);
     bool        (*hold_stamp)(void *ctx, const char *name);       // NULL = none, and the keys take none either
     bool        (*clear_stamps)(void *ctx, int32_t id);
     bool        (*paper)(void *ctx, int32_t id, ScriptPaper *out);        // false: it is not there

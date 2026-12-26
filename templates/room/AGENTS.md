@@ -43,6 +43,7 @@ When you add or remove some, change this list: whoever comes next reads it.
 - Flat things at the same height flicker, for none of them lies on top: put a path 5 mm above the floor. Not much more, for a mark lies 1 cm above the height of its thing, and what is higher covers it.
 - A thing that was removed is gone, and to ask it for anything but `gone` is an error. If you keep one in a field, ask `me.target.gone` first.
 - A sound of your own is a file `assets/sounds/<name>.wav` or `.ogg`. `qge check` makes it ready for the game. `qge.play("<name>")` plays it, and `qge.music("<name>")` plays it round and round.
+- The names of keys in a hint come from `qge.key("use")`, never from you: a player may have a gamepad, or have changed them.
 - Images are drawn smooth, which makes pixel art soft. For pixel art write `images = square` into `project.qge`. It holds for all images of the game.
 
 ## Done means

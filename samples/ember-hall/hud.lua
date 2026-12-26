@@ -8,9 +8,6 @@ local waves = require "waves"
 
 local hud = {}
 
--- What he has in his hands: the names of the keys, or those of the buttons.
-local function key(state, keyboard, gamepad) return state.gamepad and gamepad or keyboard end
-
 local function candle(x, y, burns, flicker)
   qge.draw_rect(x - 3, y - 3, 34, 70, 0x05070CC0)
   qge.draw_rect(x, y, 28, 64, burns and 0xD8CDB8FF or 0x3A4150FF)
@@ -31,10 +28,11 @@ local function edge(strong)
     qge.draw_rect(1920 - a - b, a + b, b, 1080 - 2 * (a + b), color)
   end
   local color = 0xE0281800 + math.floor(strong * 150)      -- a screen of another shape shows more than 1920 x 1080: all of that, too
-  qge.draw_rect(-1000, -1000, 3920, 1000, color)
-  qge.draw_rect(-1000, 1080, 3920, 1000, color)
-  qge.draw_rect(-1000, 0, 1000, 1080, color)
-  qge.draw_rect(1920, 0, 1000, 1080, color)
+  local left, top, right, bottom = qge.view()
+  qge.draw_rect(left, top, right - left, -top, color)
+  qge.draw_rect(left, 1080, right - left, bottom - 1080, color)
+  qge.draw_rect(left, 0, -left, 1080, color)
+  qge.draw_rect(1920, 0, right - 1920, 1080, color)
 end
 
 local function status(state, keeper)
@@ -59,10 +57,10 @@ end
 
 local function keys(state)
   local new = {}
-  if not state.walked then new[#new + 1] = key(state, "W A S D", "Left stick") .. "  walk" end
-  if not state.struck then new[#new + 1] = key(state, "Left mouse", "X") .. "  hit" end
-  if not state.dashed then new[#new + 1] = key(state, "Space", "A") .. "  dash" end
-  if not state.threw then new[#new + 1] = key(state, "Right mouse", "Y") .. "  ember" end
+  if not state.walked then new[#new + 1] = qge.key("walk") .. "  walk" end
+  if not state.struck then new[#new + 1] = qge.key("attack") .. "  hit" end
+  if not state.dashed then new[#new + 1] = qge.key("dash") .. "  dash" end
+  if not state.threw then new[#new + 1] = qge.key("special") .. "  ember" end
   if #new > 0 then qge.draw_text(table.concat(new, "        "), 1240, 985, 36, 0xE8ECF4FF, "middle") end
 end
 
@@ -82,7 +80,7 @@ local function ending(state)
   for i, id in ipairs(state.boons) do names[i] = boons.get(id).name end
   band(612, 1, "The hall is warm again",
     ("%d:%02d minutes, %s, %s"):format(state.ticks // 3600, state.ticks // 60 % 60, count(state.wounds, "wound"), count(state.falls, "fall")),
-    #names > 0 and table.concat(names, ",  ") or "without any boon", key(state, "E", "B") .. ": once more")
+    #names > 0 and table.concat(names, ",  ") or "without any boon", qge.key("use") .. ": once more")
 end
 
 -- How much life the oldest warden has, at the top, with a line at the half where it breaks.
@@ -104,9 +102,9 @@ local function gifts(state)
   end
   if mine then
     local boon = boons.get(mine.boon)
-    band(700, 1, boon.name, boon.says .. ".   " .. key(state, "E", "B") .. ": take it")
+    band(700, 1, boon.name, boon.says .. ".   " .. qge.key("use") .. ": take it")
   elseif #qge.things("gift") > 0 then
-    band(700, 1, "Choose one", "Walk to a flame and press " .. key(state, "E", "B"))
+    band(700, 1, "Choose one", "Walk to a flame and press " .. qge.key("use"))
   end
 end
 

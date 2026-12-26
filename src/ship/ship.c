@@ -190,6 +190,10 @@ Ship *ship_open(const char *folder, const char *saves, GpuBackend backend, void 
     s->own_pause = session_own_pause(a->session);
     settings_apply(&s->settings, a->session);
     s->pause = (Pause){.title = s->about.title, .folder = s->folder, .room = s->room, .settings = &s->settings};
+    static char licences[64 * 1024];
+    const int64_t letters = plat_read_file("pack:/licences.txt", licences, sizeof licences - 1);
+    licences[letters > 0 ? letters : 0] = 0;
+    if (letters > 0) s->pause.licences = licences;
     for (int c = 0; c < CONTROL_MENU; c++) s->pause.used[c] = c <= CONTROL_DOWN || asks_for(a, ACTIONS[c - CONTROL_ATTACK]);
 
     s->game = number_of(a);
@@ -224,6 +228,7 @@ void ship_close(Ship *s) {
 
 bool ship_paused(const Ship *s) { return s->paused; }
 Session *ship_session(Ship *s) { return s->app.session; }
+const Pause *ship_pause(const Ship *s) { return &s->pause; }
 bool ship_writes(const Ship *s) { return app_saving(&s->app) || s->settings_request >= 0 || s->pause.changed || journal.request >= 0 || journal.gone != journal.bytes; }
 Settings *ship_settings(Ship *s) { return &s->settings; }
 uint64_t ship_hash(Ship *s) { return sim_hash(&s->app.rules); }
@@ -424,7 +429,7 @@ int ship_main(int argc, char **argv) {
         plat_print(line, (size_t)n);
         return 0;
     }
-    if (!plat_init(PLAT_SDL3, about.title, 1600, 900, true)) return stop(about.title, plat_error());
+    if (!plat_init(PLAT_SDL3, about.title, about.window[0], about.window[1], true)) return stop(about.title, plat_error());
     app_file_name(about.title, title, sizeof title);
     if (about.maker[0]) app_file_name(about.maker, maker, sizeof maker);
     plat_name_save_folder(maker, title);

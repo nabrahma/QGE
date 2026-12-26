@@ -575,6 +575,26 @@ static int api_to_screen(lua_State *L) {
     return 3;
 }
 
+// The name of the key that a player presses for an action, for hints.
+static int api_key(lua_State *L) {
+    static const char *const NAMES[] = {"attack", "special", "dash", "use", "first", "second", "menu", "walk"};        // bit n is the nth, and walking is none
+    const ScriptHost *host = &self(L)->host;
+    size_t bytes;
+    if (lua_type(L, 1) != LUA_TSTRING) return bad_argument(L, "action", lua_pushfstring(L, "must be a text such as \"use\", got a %s", type_name(L, 1)));
+    const char *name = lua_tolstring(L, 1, &bytes);
+    uint32_t i = 0;
+    while (i <= ACTION_COUNT && strcmp(NAMES[i], name) != 0) i++;
+    if (i > ACTION_COUNT) {
+        const int32_t near = nearest_word(name, bytes, NAMES, ACTION_COUNT + 1);
+        if (near >= 0) return luaL_error(L, "qge.key: there is no action '%s'. Did you mean '%s'?", name, NAMES[near]);
+        return luaL_error(L, "qge.key: there is no action '%s'. There are walk, attack, special, dash, use, first, second and menu", name);
+    }
+    char out[64] = "";
+    if (host->key_name) host->key_name(host->ctx, i < ACTION_COUNT ? 1u << i : 0, out, sizeof out);
+    lua_pushstring(L, out);
+    return 1;
+}
+
 static int api_sin(lua_State *L) {
     float x, z;
     world_direction(degrees(L, 1, "degrees"), &x, &z);
@@ -624,6 +644,7 @@ const ApiFunction ROOM_API[] = {
     {"flash", api_flash, 2, 2, IN_RULES | IN_ROOM},
     {"sparks", api_sparks, 1, 1, IN_RULES | IN_ROOM},
     {"to_screen", api_to_screen, 1, 3, IN_DRAW | IN_ROOM},
+    {"key", api_key, 1, 1, IN_DRAW | IN_ROOM},
     {"sin", api_sin, 1, 1, IN_ALL},
     {"cos", api_cos, 1, 1, IN_ALL},
     {"turn_to", api_turn_to, 2, 2, IN_ALL},

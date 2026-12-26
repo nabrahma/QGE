@@ -602,6 +602,16 @@ static void keep_value(const TextLine *l, const char *key, char *to, size_t cap)
     memcpy(to, l->value, l->value_bytes);
     to[l->value_bytes] = 0;
 }
+bool app_window(const char *text, size_t bytes, int window[2]) {
+    float side[2];
+    const char *at = text, *end = text + bytes;
+    for (int i = 0; i < 2; i++)
+        if (!text_number(&at, end, &side[i]) || side[i] != floorf(side[i]) || side[i] < (i ? 240 : 320) || side[i] > (i ? 4320 : 7680)) return false;
+    while (at < end && *at == ' ') at++;
+    if (at < end) return false;
+    window[0] = (int)side[0], window[1] = (int)side[1];
+    return true;
+}
 void app_about(const char *folder, GameAbout *out) {
     static char text[64 * 1024];                             // more than a person writes there
     char path[1024], name[sizeof out->title] = "";
@@ -610,7 +620,7 @@ void app_about(const char *folder, GameAbout *out) {
     size_t first = end;
     while (first && folder[first - 1] != '/' && folder[first - 1] != '\\') first--;
     const bool says_nothing = end - first == 0 || end - first >= sizeof name || memcmp(folder + first, "..", end - first < 2 ? end - first : 2) == 0;       // qge run .
-    *out = (GameAbout){.version = "1.0"};
+    *out = (GameAbout){.version = "1.0", .window = {1600, 900}};
     if (says_nothing) memcpy(name, "QGE", 4);
     else memcpy(name, folder + first, end - first);
     const int64_t size = join(path, sizeof path, folder, "/", "project.qge") ? plat_read_file(path, text, sizeof text) : -1;
@@ -622,6 +632,7 @@ void app_about(const char *folder, GameAbout *out) {
         keep_value(&l, "maker", out->maker, sizeof out->maker);
         keep_value(&l, "version", out->version, sizeof out->version);
         keep_value(&l, "icon", out->icon, sizeof out->icon);
+        if (text_is(l.key, l.key_bytes, "window")) app_window(l.value, l.value_bytes, out->window);
     }
     if (!out->title[0]) memcpy(out->title, name, sizeof name);
 }
@@ -647,14 +658,13 @@ void app_file_name(const char *title, char *out, size_t cap) {
 }
 
 static int run_game(const char *folder, const char *record) {
-    if (!plat_init(PLAT_SDL3, "QGE", 1600, 900, true)) {     // hidden: show_window
-        fail(plat_error());
-        return stop("qge: cannot open a window");
-    }
     static App a;
     GameAbout about;
     app_about(folder, &about);
-    plat_set_title(about.title);
+    if (!plat_init(PLAT_SDL3, about.title, about.window[0], about.window[1], true)) {        // hidden: show_window
+        fail(plat_error());
+        return stop("qge: cannot open a window");
+    }
     app_splash(about.title, about.maker);
     if (!app_open(&a, folder)) return stop("qge: cannot load the game");
     a.writes_clips = true;

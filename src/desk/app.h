@@ -88,8 +88,9 @@ const char *app_error(void);
 // like. False: the folder cannot be read, or the names do not fit; SCRIPT_NAMES_BYTES is what the game itself has.
 bool app_list_game(const char *folder, char *names, size_t cap);
 // What project.qge says about the game. title: else its `name`, else the folder, else QGE. version: else 1.0. The others: "" = nothing.
-typedef struct { char title[128], maker[128], version[32], icon[256]; } GameAbout;
+typedef struct { char title[128], maker[128], version[32], icon[256]; int window[2]; } GameAbout;           // window: how large it is when it is not the whole screen, in pixels
 void app_about(const char *folder, GameAbout *out);
+bool app_window(const char *text, size_t bytes, int window[2]);                // "1280 720" of project.qge. False: it is not that, and window stays
 // A small window with the picture that this program carries and two lines, until app_splash_end: the graphics card takes seconds to wake
 // up. After plat_init. The big window gets the picture as its icon, too.
 void app_splash(const char *title, const char *below);

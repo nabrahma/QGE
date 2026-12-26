@@ -20,6 +20,7 @@ void pause_open(Pause *p, Page page) {
     p->page = page;
     p->chosen = page == PAGE_AGAIN ? 1 : 0;                // whoever hurries does not lose a game
     p->side = p->waits = 0;
+    p->read_to = 0;
 }
 static void go_back(Pause *p) {
     const int line = p->came_from;
@@ -195,6 +196,29 @@ static void both_page(Lines *l) {
     p->chosen = p->key_line;
 }
 
+// Whose work is in the game, as their licences want it: with every copy.
+static void licences_page(Lines *l) {
+    enum { HIGH = 32, SMALL = 22 };
+    Pause *p = l->p;
+    const Rect all = {l->area.x, l->area.y, l->area.w, l->area.h - ROW - 20};
+    const int fit = (int)(all.h / HIGH);
+    int count = 0, line = 0;
+    for (const char *at = p->licences; *at; at++) count += *at == '\n';
+    p->read_to = fminf(fmaxf(p->read_to + (float)l->nav.down * 3 - ui_wheel(all) * 3, 0), (float)(count > fit ? count - fit : 0));
+    for (const char *at = p->licences, *end; (end = strchr(at, '\n')) != NULL; at = end + 1, line++) {
+        if (line < (int)p->read_to || line >= (int)p->read_to + fit) continue;
+        char text[128];
+        const bool head = strncmp(at, "== ", 3) == 0 && end - at > 6;
+        snprintf(text, sizeof text, "%.*s", (int)(head ? end - at - 6 : end - at), head ? at + 3 : at);
+        ui_text_font((Rect){all.x + 32, all.y + (float)((line - (int)p->read_to) * HIGH), all.w - 64, HIGH}, FONT_TEXT, head ? LETTERS - 6 : SMALL, text, head ? BRASS : DIM, UI_LEFT);
+    }
+    const float part = (float)fit / (float)(count > fit ? count : fit);                      // how much of it there still is
+    ui_fill((Rect){all.x + all.w - 6, all.y, 6, all.h}, GROOVE, 3);
+    ui_fill((Rect){all.x + all.w - 6, all.y + all.h * p->read_to / (float)(count > 0 ? count : 1), 6, all.h * part}, DIM, 3);
+    l->y = all.y + all.h + 20;
+    if (button(l, "Back") || l->nav.back) go_back(p);
+}
+
 // A key is asked for. Escape and Start take the question back, so they can never be given away.
 static void wait_for_key(Pause *p, const PauseInput *in) {
     if (p->waits < 0) { p->waits = -p->waits; return; }
@@ -212,10 +236,11 @@ static void wait_for_key(Pause *p, const PauseInput *in) {
 // ---- a frame ----
 static float page_height(const Pause *p) {
     int lines = 2;
-    if (p->page == PAGE_PAUSE) lines = p->room ? 8 : 6;
+    if (p->page == PAGE_PAUSE) lines = (p->room ? 8 : 6) + (p->licences != NULL);
     if (p->page == PAGE_KEYS) for (int c = 0; c < CONTROL_MENU; c++) lines += p->used[c];
     if (p->page == PAGE_BOTH) lines = 3;
     if (p->page == PAGE_BROKEN) lines = 3 + p->has_save;
+    if (p->page == PAGE_LICENCES) lines = 12;
     return (float)lines * ROW;
 }
 
@@ -236,7 +261,7 @@ Wish pause_frame(Pause *p, const PauseInput *in, DrawList *list) {
     Lines l = {.p = p, .open = open};
     if (open) l.nav = read_nav(p, in);
     else read_nav(p, in), wait_for_key(p, in);
-    if (l.nav.down && p->lines) p->chosen = ((p->chosen + l.nav.down) % p->lines + p->lines) % p->lines;
+    if (l.nav.down && p->lines && p->page != PAGE_LICENCES) p->chosen = ((p->chosen + l.nav.down) % p->lines + p->lines) % p->lines;
 
     const Page page = p->page;
     ui_fill((Rect){0, 0, w * unit, h * unit}, SHADE, 0);
@@ -245,7 +270,7 @@ Wish pause_frame(Pause *p, const PauseInput *in, DrawList *list) {
     l.area = (Rect){(w * unit - WIDE) / 2, top + above, WIDE, high};
     l.y = l.area.y;
     const Rect head = {l.area.x, top, WIDE, TITLE * 1.4f};
-    ui_text_font(head, FONT_TEXT, TITLE, page == PAGE_KEYS || page == PAGE_BOTH ? "Controls" : page == PAGE_BROKEN ? "Something went wrong" : p->title, PALE, UI_CENTRE);
+    ui_text_font(head, FONT_TEXT, TITLE, page == PAGE_KEYS || page == PAGE_BOTH ? "Controls" : page == PAGE_BROKEN ? "Something went wrong" : page == PAGE_LICENCES ? "Licences" : p->title, PALE, UI_CENTRE);
     ui_fill((Rect){w * unit / 2 - 60, top + TITLE * 1.4f + 14, 120, 3}, BRASS, 1);
     ui_push_number((uint32_t)page);
     switch (page) {
@@ -257,7 +282,12 @@ Wish pause_frame(Pause *p, const PauseInput *in, DrawList *list) {
         if (choice(&l, "Display", p->settings->full ? "Full screen" : "Window")) wish = WISH_FULL;
         if (p->room && button(&l, "Controls")) pause_open(p, PAGE_KEYS);
         if (button(&l, "Start over")) pause_open(p, PAGE_AGAIN);
+        if (p->licences && button(&l, "Licences")) pause_open(p, PAGE_LICENCES);
         if (button(&l, "Quit")) wish = WISH_QUIT;
+        break;
+    case PAGE_LICENCES:
+        licences_page(&l);
+        if (l.nav.start) wish = WISH_GO_ON;
         break;
     case PAGE_KEYS:
         keys_page(&l);

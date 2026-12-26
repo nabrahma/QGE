@@ -188,6 +188,31 @@ static bool host_to_screen(void *ctx, uint32_t id, const float at[3], int32_t pl
     for (int i = 0; i < 2; i++) place[i] = canvas[i] < -FAR_OUT ? -FAR_OUT : canvas[i] > FAR_OUT ? FAR_OUT : (int32_t)floorf(canvas[i] + 0.5f);
     return px >= 0 && py >= 0 && px < w && py < h;
 }
+static void host_view(void *ctx, int32_t out[4]) {
+    const Session *s = ctx;
+    const PlatView v = s->picture.view;
+    out[0] = (int32_t)floorf(-v.x / v.scale), out[1] = (int32_t)floorf(-v.y / v.scale);        // outwards, so that nothing of the edge stays free
+    out[2] = (int32_t)ceilf(((float)s->picture.width - v.x) / v.scale), out[3] = (int32_t)ceilf(((float)s->picture.height - v.y) / v.scale);
+}
+static void add_words(char *out, size_t cap, const char *more) {      // as much of it as there is room for
+    const size_t used = strlen(out), n = strlen(more), room = cap - 1 - used;
+    memcpy(out + used, more, n < room ? n : room);
+    out[used + (n < room ? n : room)] = 0;
+}
+static void host_key_name(void *ctx, uint32_t action, char *out, size_t cap) {
+    static const PlatControl CONTROLS[ACTION_COUNT] = {CONTROL_ATTACK, CONTROL_SPECIAL, CONTROL_DASH, CONTROL_USE, CONTROL_FIRST, CONTROL_SECOND, CONTROL_MENU};     // bit n of ACTION_...
+    static const PlatControl WAYS[4] = {CONTROL_UP, CONTROL_LEFT, CONTROL_DOWN, CONTROL_RIGHT};                      // W A S D
+    const bool pad = ((const Session *)ctx)->pad;
+    out[0] = 0;
+    for (int i = 0; i < ACTION_COUNT; i++) {
+        if (action != 1u << i) continue;
+        const PlatBinding b = plat_binding(CONTROLS[i]);
+        add_words(out, cap, plat_press_name(pad ? b.pad : b.keys[0]));
+    }
+    if (action) return;
+    if (pad) { add_words(out, cap, "Left stick"); return; }
+    for (int i = 0; i < 4; i++) add_words(out, cap, i ? " " : ""), add_words(out, cap, plat_press_name(plat_binding(WAYS[i]).keys[0]));
+}
 static const char *host_why(void *ctx) { return ((Session *)ctx)->why; }
 static void host_sparks(void *ctx, const ScriptSparks *burst) {
     Session *s = ctx;
@@ -254,7 +279,7 @@ Session *session_create(void *memory, size_t bytes, uint64_t seed, void (*log)(c
     const ScriptHost host = {
         .ctx = s, .add_paper = host_add_paper, .slide_paper = host_slide_paper, .remove_paper = host_remove_paper,
         .set_text = host_set_text, .play_with = host_play, .has_sound = host_has_sound, .log = host_log, .draw_text_with = host_draw_text, .text_size = host_text_size,
-        .draw_rect = host_draw_rect, .why = host_why, .scene = host_scene, .sparks = host_sparks, .clip_seconds = host_clip_seconds, .to_screen = host_to_screen,
+        .draw_rect = host_draw_rect, .why = host_why, .scene = host_scene, .sparks = host_sparks, .clip_seconds = host_clip_seconds, .to_screen = host_to_screen, .view = host_view, .key_name = host_key_name,
         .hold_stamp = host_hold_stamp, .clear_stamps = host_clear_stamps, .over_papers = host_over_papers,
         .paper = host_paper, .nth_paper = host_nth_paper, .raise_paper = host_raise_paper, .lock_paper = host_lock_paper,
         .set_picture = host_set_picture, .set_page = host_set_page, .draw_image = host_draw_image,
@@ -339,6 +364,7 @@ static bool let_go(Session *s, const Press *ended) {
 static bool step(void *state, const InputFrame *in) {
     Session *s = state;
     if (s->paused) return false;
+    s->pad = in->keys & KEY_PAD;
     s->good = s->desk;
     if (s->has_room) s->good_world = s->world, s->good_actions = s->actions;
     const uint32_t sounds = s->sounds_before = s->sound_count, born = s->world.next_id, sparks = s->sparks.next;

@@ -54,6 +54,7 @@ static bool st_to_screen(void *ctx, uint32_t id, const float at[3], int32_t plac
     place[0] = 7, place[1] = -8;
     return at[1] >= 0;
 }
+static void st_key(void *ctx, uint32_t action, char *out, size_t cap) { (void)ctx; snprintf(out, cap, "<%u>", action); }
 static float st_clip(void *ctx, const char *model, const char *clip) {
     ((Stage *)ctx)->clips_asked++;
     return strcmp(model, "imp") == 0 && strcmp(clip, "bite") == 0 ? 0.25f : 0;
@@ -74,7 +75,7 @@ static Stage *stage_new(uint64_t seed) {
     st->work_memory = calloc(1, world_work_bytes() + 16);
     st->work = world_work_init((void *)(((uintptr_t)st->work_memory + 15) & ~(uintptr_t)15), world_work_bytes());
     st->scene = ARENA;
-    const ScriptHost host = {.ctx = st, .play_with = st_play, .has_sound = st_has_sound, .log = st_log, .draw_text = st_text, .draw_rect = st_rect, .scene = st_scene, .sparks = st_sparks, .clip_seconds = st_clip, .to_screen = st_to_screen};
+    const ScriptHost host = {.ctx = st, .play_with = st_play, .has_sound = st_has_sound, .log = st_log, .draw_text = st_text, .draw_rect = st_rect, .scene = st_scene, .sparks = st_sparks, .clip_seconds = st_clip, .to_screen = st_to_screen, .key_name = st_key};
     st->s = script_create(st->memory, SCRIPT_MEMORY, seed, &host);
     script_use_room(st->s, &(ScriptRoom){&st->world, st->work, {&st->kinds[0], &st->kinds[1]}});
     return st;
@@ -512,7 +513,7 @@ TEST(script_room_functions) {
         {"qge.play(me)", "qge.play: sound must be a text, got a thing"}, {"qge.music('')", "qge.music: sound is empty. qge.music() without anything lets the music end"}, {"qge.music(5 > 3)", "qge.music: sound must be a text, got a boolean"},
         {"qge.music('calm', { fade = 1.5 })", "qge.music: fade must be a whole number"}, {"qge.music('calm', { fade = -1 })", "qge.music: fade must be from 0 to 3600"}, {"qge.music('calm', { volume = 2 })", "qge.music: volume must be from 0 to 1"},
         {"qge.music('calm', { pitch = 2 })", "qge.music: there is no option 'pitch'"}, {"qge.music('calm', 60)", "qge.music: options must be a table, such as { fade = 60 }, got a number"},
-        {"qge.to_screen(me, 2)", "qge.to_screen works only in on_draw"}, {"qge.to_screen(1, 2, 3)", "qge.to_screen works only in on_draw"},
+        {"qge.key('use')", "qge.key works only in on_draw"}, {"qge.to_screen(me, 2)", "qge.to_screen works only in on_draw"}, {"qge.to_screen(1, 2, 3)", "qge.to_screen works only in on_draw"},
         {"qge.sin('x')", "qge.sin: degrees must be a number"}, {"qge.cos({})", "qge.cos: degrees must be a number"}, {"qge.turn_to(1)", "qge.turn_to takes 2 arguments, got 1"}, {"qge.turn_to(1, 'x')", "qge.turn_to: dz must be a number"},
         {"qge.direction()", "qge.direction takes 1 argument, got 0"}, {"qge.direction(0 / 0)", "qge.direction: turn must be a finite number, got"}, {"qge.sin(1 / 0)", "qge.sin: degrees must be a finite number, got inf: something was divided by 0"}, {"qge.sparks { at = me, turn = -1 / 0 }", "qge.sparks: turn must be a finite number, got -inf"},
         {"qge.hit(me, { turn = 0 / 0 })", "qge.hit: turn must be a finite number"}, {"me.turn = 1 / 0", "something was divided by 0"}, {"qge.sqrt(-1)", "qge.sqrt: n must be from 0"}, {"qge.sqrt('4')", "qge.sqrt: n must be a number, got a string"},
@@ -536,14 +537,14 @@ TEST(script_room_functions) {
     for (int methods = 0; methods < 2; methods++) {
         const char *name;
         for (uint32_t i = 0; (name = methods ? script_method_name(i) : script_api_name(i)) != NULL; i++) {
-            static const char *const desk[] = {"add_paper", "slide_paper", "remove_paper", "set_text", "hold", "clear_stamps", "paper", "papers", "raise", "lock", "random", "log", "draw_text", "text_size", "draw_rect", "draw_image", "set_picture", "set_page"};
-            static const char LATER[] = "to_screen";               // only in on_draw: below
+            static const char *const desk[] = {"add_paper", "slide_paper", "remove_paper", "set_text", "hold", "clear_stamps", "paper", "papers", "raise", "lock", "random", "log", "draw_text", "text_size", "view", "draw_rect", "draw_image", "set_picture", "set_page"};
+            static const char *const LATER[] = {"to_screen", "key"};               // only in on_draw: below
             bool tested = false, refused = false;
             for (size_t k = 0; !methods && k < sizeof desk / sizeof *desk; k++) tested |= strcmp(name, desk[k]) == 0;
             if (tested) continue;                                  // script_api_limits has them
             snprintf(text, sizeof text, "%s%s", methods ? ":" : "qge.", name);
             for (size_t k = 0; k < sizeof good / sizeof *good; k++) tested |= strstr(good[k], text) != NULL;
-            tested |= !methods && strcmp(name, LATER) == 0;
+            tested |= !methods && (strcmp(name, LATER[0]) == 0 || strcmp(name, LATER[1]) == 0);
             for (size_t k = 0; k < sizeof bad / sizeof *bad; k++) refused |= strstr(bad[k].code, text) != NULL;
             if (!tested || !refused) printf("  %s is not tested\n", text);
             CHECK(tested && refused);
@@ -562,7 +563,9 @@ TEST(script_room_functions) {
         {"qge.find('Zoe'):move(1, 0)", "me:move is not allowed in on_draw, which may only draw"}, {"qge.spawn('imp', 1, 1)", "qge.spawn is not allowed in on_draw"}, {"qge.find('Zoe').list[1] = 5", "hero 1.list[1] was changed by on_draw"},
         {"local x, y, seen = qge.to_screen(1, 2, 3) assert(x == 7 and y == -8 and seen == true) x, y, seen = qge.to_screen(1, -2, 3) assert(seen == false and math.type(x) == 'integer')", NULL},
         {"local a, b = select('#', qge.to_screen(qge.find('Zoe'))), select('#', qge.to_screen(qge.find('Zoe'), 2.5)) assert(a == 3 and b == 3)", NULL},
-        {"qge.to_screen()", "qge.to_screen takes 1 to 3 arguments, got 0"}, {"qge.to_screen(1)", "qge.to_screen: y is missing: give x, y and z, or a thing and how high above it"}, {"qge.to_screen(1, 2)", "qge.to_screen: z is missing: give x, y and z, or a thing"},
+        {"assert(qge.key('walk') == '<0>' and qge.key('attack') == '<1>' and qge.key('use') == '<8>' and qge.key('menu') == '<64>')", NULL},
+        {"qge.key('usee')", "qge.key: there is no action 'usee'. Did you mean 'use'?"}, {"qge.key('jump about')", "There are walk, attack, special, dash, use, first, second and menu"}, {"qge.key(8)", "qge.key: action must be a text such as \"use\", got a number"},
+        {"qge.key()", "qge.key takes 1 argument, got 0"}, {"qge.to_screen()", "qge.to_screen takes 1 to 3 arguments, got 0"}, {"qge.to_screen(1)", "qge.to_screen: y is missing: give x, y and z, or a thing and how high above it"}, {"qge.to_screen(1, 2)", "qge.to_screen: z is missing: give x, y and z, or a thing"},
         {"qge.to_screen(nil, 2)", "qge.to_screen: thing must be a thing, got a nil"}, {"qge.to_screen(qge.room())", "thing must be a thing, got a room"}, {"qge.to_screen(qge.find('Zoe'), 'high')", "qge.to_screen: height must be a number, got a string"},
         {"qge.to_screen(qge.find('Zoe'), 2, 3)", "qge.to_screen: x must be a number, got a thing"}, {"qge.to_screen(1, 2, 0 / 0)", "qge.to_screen: z must be from -1000 to 1000"}, {"qge.to_screen(1, 1e9, 2)", "qge.to_screen: y must be from"},
     };
@@ -961,7 +964,7 @@ TEST(script_room_api_matches_contract) {
             CHECK(strcmp(type, "string") == 0 || strcmp(type, "integer") == 0 || strcmp(type, "number") == 0 || strcmp(type, "Thing") == 0 || strcmp(type, "Thing?") == 0 || strcmp(type, "table") == 0 || strcmp(type, "boolean") == 0 || type[0] == '"');
             if (type[0] == '"') CHECK(strstr(line, "\"attack\"|\"special\"|\"dash\"|\"use\"|\"first\"|\"second\"|\"menu\"") || strstr(line, "align? \"left\"|\"middle\"|\"right\""));
         }
-        draws |= strncmp(line, "---Only inside on_draw.", 23) == 0;
+        draws |= strncmp(line, "---", 3) == 0 && strstr(line, "Only inside on_draw");
         if (strncmp(line, "---@overload fun(", 17) == 0) {         // the other way to call it
             most_too = needed_too = 0;
             const char *at = strstr(line, "self: Thing, ") ? strstr(line, "self: Thing, ") + 13 : line + 17;

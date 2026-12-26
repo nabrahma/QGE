@@ -647,7 +647,9 @@ def carried(program, folder, root=ROOT):
     run([root / "build" / ("cook" + EXE), "unpack", program, folder], "the program has no files inside")
     wanted = {f"{to}/{path.relative_to(root / name).as_posix()}": path for name, to in (("templates", "templates"), ("game", "templates/desk"), ("api", "api"))
               for path in (root / name).rglob("*") if path.is_file() and not path.name.startswith("test_") and not any(part.startswith(".") or part == "export" for part in path.relative_to(root / name).parts)}
+    wanted["licences.txt"] = root / "licences.txt"
     inside = {path.relative_to(folder).as_posix(): path for name in ("templates", "api") for path in (folder / name).rglob("*") if path.is_file()}
+    inside |= {path.name: path for path in folder.glob("*.txt")}
     wrong = [f"{name} is missing" for name in wanted.keys() - inside.keys()] + [f"{name} has no source" for name in inside.keys() - wanted.keys()]
     wrong += [f"{name} is not the one of the project" for name in wanted.keys() & inside.keys() if wanted[name].read_bytes() != inside[name].read_bytes()]
     if wrong or not all(any(name.startswith(start) for name in inside) for start in ("api/qge.lua", "templates/empty/", "templates/desk/", "templates/room/")):
@@ -813,6 +815,7 @@ def agent():
 
 def export():
     """Makes finished games of four projects, takes each to a folder with nothing else in it, plays it there, and damages it."""
+    run([sys.executable, ROOT / "tools/make_licences.py", "--check"], "the notices are out of date")
     build(BUILD, need(CLANG_NAMES, 18))
     with tempfile.TemporaryDirectory(prefix="qge-export-", ignore_cleanup_errors=True) as folder:
         try:

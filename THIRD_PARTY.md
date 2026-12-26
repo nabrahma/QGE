@@ -18,4 +18,4 @@ Everything QGE uses that was written elsewhere. PRD section 4 is the list of wha
 | cgltf 1.15 | https://github.com/jkuhlmann/cgltf | tag `v1.15`, `360db1a95480fe102ae9c69b27c5d101167ff5ba` | MIT, `third_party/cgltf/LICENSE` | `tools/cook`, reads `.glb` models |
 
 `tools/cook` is part of `qge`, so the program contains everything in this list. Their licences ask for their notices to come with whatever is given to
-others, also with an exported game.
+others, also with an exported game. `licences.txt` has them all, made by `tools/make_licences.py`: whoever adds a line here adds one there.

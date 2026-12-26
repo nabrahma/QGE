@@ -282,6 +282,7 @@ def check(program, cook, root, folder):
         expect(sorted(listed) == names, f"{name}: export.txt does not say what is inside")
         strange = [one for one in names if re.search(r"tests/|AGENTS|CLAUDE|\.png|\.glb|\.wav|\.ogg|templates/|^api/|lucide|semibold|/\.(?!qge/cooked/)|test_", one)]
         expect(not strange and "game/main.lua" in names and "assets/fonts/noto-sans.blob" in names, f"{name}: this does not belong into a game: {strange}")
+        expect((inside / "licences.txt").read_bytes() == (root / "licences.txt").read_bytes(), f"{name}: the notices of others are missing")
         expect(("images = square" in (inside / "game/project.qge").read_text(encoding="utf-8")) == (name == "large room"), f"{name}: the game is not told how to draw its images")
         whole = data + b"".join((inside / one).read_bytes() for one in names)
         for word in (*traces(), str(project), project.as_posix(), "made here by somebody", "nobody reads this", "only for us"):

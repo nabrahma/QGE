@@ -96,7 +96,7 @@ function qge.music(sound, options) end
 ---@param text string
 function qge.log(text) end
 
----Only inside on_draw. Or in on_draw_under, which draws below the papers. Colours are 0xRRGGBBAA. With "middle" the middle of every line is at x, with "right" its end. How wide a text is says qge.text_size.
+---Writes a text over the desk or the room. Only inside on_draw, or in on_draw_under, which draws below the papers. Colours are 0xRRGGBBAA. With "middle" the middle of every line is at x, with "right" its end. How wide a text is says qge.text_size.
 ---@param text string
 ---@param x integer
 ---@param y integer the top of the first line
@@ -106,7 +106,7 @@ function qge.log(text) end
 ---@param width? integer a line that is longer breaks between two words. nil = only where the text has \n
 function qge.draw_text(text, x, y, size, color, align, width) end
 
----Only inside on_draw. How wide and how high qge.draw_text draws this text: for a box behind it, or for what comes below it.
+---How wide and how high qge.draw_text draws this text: for a box behind it, or for what comes below it. Only inside on_draw.
 ---@param text string
 ---@param size integer as in qge.draw_text
 ---@param width? integer as in qge.draw_text
@@ -114,7 +114,15 @@ function qge.draw_text(text, x, y, size, color, align, width) end
 ---@return integer height of all lines together
 function qge.text_size(text, size, width) end
 
----Only inside on_draw. Or in on_draw_under, which draws below the papers.
+---How far the picture goes. Only inside on_draw. It is 0, 0, 1920, 1080 on a screen of 16 to 9, and more to both sides on a wider one, or above and below on a higher one.
+---For what has to reach the edge, such as a red frame, or stand in a corner. Words belong between 0 and 1920, where everybody sees them.
+---@return integer left 0 or less
+---@return integer top 0 or less
+---@return integer right 1920 or more
+---@return integer bottom 1080 or more
+function qge.view() end
+
+---Fills a rectangle. Only inside on_draw, or in on_draw_under, which draws below the papers.
 ---@param x integer
 ---@param y integer
 ---@param w integer
@@ -122,7 +130,7 @@ function qge.text_size(text, size, width) end
 ---@param color integer
 function qge.draw_rect(x, y, w, h, color) end
 
----Only inside on_draw. Or in on_draw_under, which draws below the papers. An image that is not there is a pink box with its name.
+---Draws an image. Only inside on_draw, or in on_draw_under, which draws below the papers. One that is not there is a pink box with its name.
 ---    qge.draw_image("window", 760, 40, 400, 300)
 ---    qge.draw_image("face", 860, 90, 200, nil, { frame = 3 })
 ---    qge.draw_image("arrow", 100, 100, { turn = 90, color = 0xFFFFFF80 })
@@ -220,7 +228,7 @@ function qge.flash(color, ticks) end
 ---@param options table at (a thing) or x, z; y (metres, 1); count (12), speed (4), up (3), turn and width (degrees, all around), size (0.08), seconds (0.4), gravity (10), glow (2), color (0xFFB050FF), cover (0 is light, 1 is something solid like dust)
 function qge.sparks(options) end
 
----Only inside on_draw. Where a place in the room is in the picture that is being drawn: x and y for qge.draw_rect and qge.draw_text, and whether it can be seen.
+---Where a place in the room is in the picture. Only inside on_draw: x and y for qge.draw_rect and qge.draw_text, and whether it can be seen.
 ---For a bar over somebody say qge.to_screen(me, 2): me.x is from the last tick, but its picture is already on the way to the next one, and the bar would tremble. 2 is how many metres above it.
 ---Behind the camera x and y are far outside, so what is drawn there is not in the way.
 ---@overload fun(thing: Thing, height?: number): integer, integer, boolean
@@ -231,6 +239,12 @@ function qge.sparks(options) end
 ---@return integer y
 ---@return boolean seen false: outside the window, or behind the camera
 function qge.to_screen(x, y, z) end
+
+---What is printed on the key for an action. Only inside on_draw, for a hint such as qge.key("use") .. ": open". On a gamepad it is the name of the button. When a player gives the action another key, it is that one.
+---Never write the names of keys yourself: they are other ones for whoever has changed them.
+---@param action "walk"|"attack"|"special"|"dash"|"use"|"first"|"second"|"menu" "walk" gives all four keys, or the stick
+---@return string name "E", "Space", "Left mouse", "W A S D"
+function qge.key(action) end
 
 ---Exact for quarter turns, and the same on every computer. A counter may go on for years: every finite number is good.
 ---@param degrees number
@@ -265,7 +279,7 @@ function qge.sqrt(n) end
 ---@field move_z number see move_x
 ---@field aim_x number the point on the ground under the cursor. On a gamepad 5 metres from the one the camera follows, where the right stick points, else where he goes or looks. Only in a room
 ---@field aim_z number see aim_x
----@field gamepad boolean from the last press or stick of a gamepad until the next of a key or the mouse: for the names of the keys that you show. Only in a room
+---@field gamepad boolean from the last press or stick of a gamepad until the next of a key or the mouse. For the names of keys there is qge.key, which knows it by itself. Only in a room
 local input = {}
 
 ---True on the tick in which an action began. A press is never lost: not between two ticks, and not while the room is frozen.

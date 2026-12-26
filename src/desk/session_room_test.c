@@ -2,6 +2,7 @@
 #include "base/test.h"
 #include "desk/robot.h"
 #include "desk/session.h"
+#include "text/text.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -460,6 +461,42 @@ TEST(session_room_draws_so_many_bars) {
     CHECK(one_script(s, text));
     for (int i = 0; i < 3; i++) session_draw(s, 0.5f, view, 1280, 720, 0, 0, &desk, &lens);
     CHECK(!*session_error(s) && s->command_count == DRAW_COMMANDS && s->commands[DRAW_COMMANDS - 1].y == DRAW_COMMANDS - 802 && lines_said == 1);
+    free_session(s);
+    free(memory);
+}
+
+// Hints name the key that the player has, of what they hold, and a frame reaches the edge of every screen.
+TEST(session_room_hints_and_edges) {
+    static DrawList desk, lens;
+    enum { FONT_CAP = 32 * 1024 * 1024, LISTS = 4 * 1024 * 1024 };
+    static _Alignas(16) uint8_t for_text[TEXT_ARENA_BYTES];         // text keeps it for the tests that come later
+    void *memory = malloc(LISTS), *blob = malloc(FONT_CAP);
+    Arena block = arena_make(memory, LISTS), shelf = arena_make(for_text, sizeof for_text);
+    FILE *f = fopen(QGE_TEST_FONT, "rb");
+    const size_t bytes = f ? fread(blob, 1, FONT_CAP, f) : 0;
+    if (f) fclose(f);
+    CHECK(bytes && text_init(&shelf, blob, bytes));
+    free(blob);
+    Session *s = new_session();
+    const SimRules rules = session_rules(s);
+    CHECK(draw_list_init(&desk, &block, 4096, 64, 64) && draw_list_init(&lens, &block, 4096, 64, 64) && session_set_scene(s, "one", ONE, strlen(ONE)));
+    CHECK(one_script(s, "local g = { scene = 'one', kinds = { imp = {} } } function g.on_draw() local l, t, r, b = qge.view() qge.draw_rect(l, t, r - l, b - t, 255) "
+                        "qge.draw_text(qge.key('use') .. ', ' .. qge.key('attack') .. ', ' .. qge.key('walk'), 9, 9, 24) end return g") && session_start(s, 1));
+    static const struct { int w, h, left, top, wide, high; } SCREENS[] = {{1280, 720, 0, 0, 1920, 1080}, {2560, 1080, -320, 0, 2560, 1080}, {1280, 800, 0, -60, 1920, 1200}};
+    for (int i = 0; i < 3; i++) {
+        session_draw(s, 1, plat_view(SCREENS[i].w, SCREENS[i].h), SCREENS[i].w, SCREENS[i].h, 0, 0, &desk, &lens);
+        const DrawCommand *c = &s->commands[0];
+        CHECK(!*session_error(s) && c->x == SCREENS[i].left && c->y == SCREENS[i].top && c->w == SCREENS[i].wide && c->h == SCREENS[i].high);
+    }
+    CHECK(session_drew_text(s, "E, Left mouse, W A S D"));
+    const PlatBinding usual = plat_usual_binding(CONTROL_USE);
+    plat_bind(CONTROL_USE, (PlatBinding){.keys = {14}, .pad = PAD_NORTH});                    // 14: K
+    session_draw(s, 1, plat_view(1280, 720), 1280, 720, 0, 0, &desk, &lens);
+    CHECK(session_drew_text(s, "K, Left mouse"));
+    CHECK(rules.step(s, &(InputFrame){.keys = KEY_PAD}));
+    session_draw(s, 1, plat_view(1280, 720), 1280, 720, 0, 0, &desk, &lens);
+    CHECK(session_drew_text(s, "Y, X, Left stick"));
+    plat_bind(CONTROL_USE, usual);
     free_session(s);
     free(memory);
 }

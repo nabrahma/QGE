@@ -2,6 +2,7 @@ qge scene 1
 
 # By evening. One comes at once, the others later.
 [scene]
+place = hall
 sun = 1.1 0.8 0.6
 sun_turn = -50
 sun_height = 40

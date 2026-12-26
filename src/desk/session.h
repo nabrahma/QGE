@@ -79,6 +79,7 @@ struct Session {
     char        scene_text[SESSION_SCENE_BYTES];
     ClipTable   clips;
     Sparks      sparks;                 // for the picture only: neither saved nor hashed, and no script can ask for them
-    struct { PlatView view; int width, height; float alpha; } picture;                // the one that session_draw makes now, for host_to_screen
+    struct { PlatView view; int width, height; float alpha; } picture;                // the one that session_draw makes now, for host_to_screen and host_view
+    bool        pad;                    // the last tick heard a gamepad. For the names of keys in a picture only
 };
 #endif

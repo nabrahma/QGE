@@ -131,6 +131,12 @@ function examples.text_size(state)
   qge.draw_text(story, 100, 300, 32, 0xE2D8C2FF, "left", 400)
 end
 
+-- The whole picture turns dark, on every screen.
+function examples.view()
+  local left, top, right, bottom = qge.view()
+  qge.draw_rect(left, top, right - left, bottom - top, 0x10101080)
+end
+
 function examples.draw_rect(state)
   qge.draw_rect(600, 400, 720, 280, 0x15120EF0)           -- dark, a little see-through; text after it is on top
 end
@@ -289,6 +295,11 @@ function examples.to_screen()
       qge.draw_rect(x - 30, y, 60 * imp.hp // 25, 6, 0xD04030FF)
     end
   end
+end
+
+-- The key of an action in a hint. Called from on_draw.
+function examples.key()
+  qge.draw_text(qge.key("use") .. ": open the door", 960, 1000, 36, 0xFFFFFFFF, "middle")
 end
 
 function examples.sin(me, state)

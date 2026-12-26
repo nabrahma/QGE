@@ -172,6 +172,8 @@ TEST(agent_knows_a_wrong_command) {
         CHECK_EQ(qge(words), 0);
         CHECK(!strstr(printed, "more, use --all"));        // help that is cut off is no help
     }
+    CHECK_EQ(qge("help licences --all"), 0);
+    CHECK(says("== Lua ==\n") && says("== Noto Sans ==\n") && says("SIL OPEN FONT LICENSE"));
     end();
 }
 
@@ -820,6 +822,13 @@ TEST(agent_checks_documents) {
     CHECK(says_only("OK 1 .lua file, 1 document, 0 tests written, 60 ticks without input\n"));
     CHECK_EQ(qge("shot @ --cpu"), 0);
 
+    write_file("project.qge", "name = x\nwindow = 1280 720\nimages = square\n");
+    CHECK_EQ(qge("check @"), 0);
+    write_file("project.qge", "name = x\nwindow = 1280x720\nimages = pixels\n");
+    CHECK_EQ(qge("check @"), 1);
+    CHECK(says("ERROR project.qge:2: window is its width and height in pixels, such as window = 1280 720") && says("ERROR project.qge:3: images is square, for pixel art, or smooth"));
+    write_file("project.qge", "name = x\n");
+
     CHECK(plat_make_folder(path_join(home, "/assets/images", "").text));                  // an image that the script names in quotes, wherever it stands
     write_file("assets/images/zoe@2x1.png", "no picture");
     write_file("later.lua", "return function(state) qge.set_picture(state.papers[1], \"photo\", \"zoe\") qge.set_picture(qge.add_paper(\"call\", 1, 2), \"photo\", \"zoo\") qge.set_picture(1, \"photo\", \"\") qge.set_picture(1, \"photo\", \"z\" .. state.n) qge.draw_image(\"zo\", 1, 1) end\n");
@@ -1071,7 +1080,7 @@ TEST(agent_api_examples_are_true) {
         "game.docs.passport = { w = 300, h = 400, pages = { examples.DocPage(), { items = { examples.DocPicture() } } } }\n"
         "function game.on_click(state, click) examples.Click(state, click) end\nfunction game.on_drop(state, drop) examples.Drop(state, drop) end\n"
         "function game.new_state() return { score = 0, wait = 0 } end\nfunction game.on_start(state) examples.add_paper(state) state.passport = qge.add_paper(\"passport\", 1400, 800) end\n"
-        "function game.on_stamp(state, stamp) examples.Stamp(state, stamp) end\nfunction game.on_draw(state) examples.draw_rect(state) examples.draw_text(state) examples.text_size(state) examples.draw_image(state) end\n"
+        "function game.on_stamp(state, stamp) examples.Stamp(state, stamp) end\nfunction game.on_draw(state) examples.draw_rect(state) examples.draw_text(state) examples.view() examples.text_size(state) examples.draw_image(state) end\n"
         "function game.on_tick(state, input)\n  examples.Input(state, input)\n  examples.play(state)\n  examples.music(state)\n  state.wait = state.wait + 1\n"
         "  examples.hold(state)\n  examples.clear_stamps(state)\n  examples.set_page(state)\n  examples.set_picture(state)\n  if state.wait == 1 then examples.paper(state) examples.papers() end\n"
         "  if state.wait < 90 then examples.raise(state) end\n  if state.wait == 31 or state.wait == 32 then examples.lock(state) end\n  if state.wait == 2 then examples.slide_paper(state) examples.set_text(state) end\n"
@@ -1088,7 +1097,7 @@ TEST(agent_api_examples_are_true) {
         "  local name = calls[state.wait]\n  if name then examples[name](me, state, input) qge.log(name) else examples.me_remove(me) end\nend\n"
         "local game = examples.Game(hero, examples.Kind())\n"
         "function game.on_tick(state) if qge.find(\"end\") then return end if #qge.things(\"hero\") == 0 then state.score = 10 examples.load_scene(nil, state) end end\n"
-        "local draw = game.on_draw\nfunction game.on_draw(state) draw(state) examples.to_screen() end\n"
+        "local draw = game.on_draw\nfunction game.on_draw(state) draw(state) examples.to_screen() examples.key() end\n"
         "return game\n";
     uint32_t count = 0;
     for (const char *at = examples; (at = strstr(at, "\nfunction examples.")) != NULL; count++) {
@@ -1103,7 +1112,7 @@ TEST(agent_api_examples_are_true) {
         CHECK_EQ(qge(words), 0);                           // and all are about something that exists, and are shown
         CHECK(says("Example:\n"));
     }
-    CHECK_EQ(count, 66);
+    CHECK_EQ(count, 68);
     write_image("window", 1), write_image("face", 2), write_image("zoe", 1);                // what they show
     write_file("examples.lua", examples);
     write_file("main.lua", MAIN);

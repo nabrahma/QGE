@@ -1,6 +1,7 @@
 // A player who never saw a line of the game: pauses, turns the music down, gives a key away, quits, comes back, and meets mistakes.
 #include "base/test.h"
 #include "ship/robot.h"
+#include <math.h>
 #include "desk/desk.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -224,6 +225,61 @@ TEST(ship_gives_keys_away) {
     CHECK(robot_click(&r, "Controls", 0.1f) && robot_click(&r, "Reset all", 0.1f));
     CHECK(plat_binding(CONTROL_DASH).keys[0] == K_SPACE);
     leave(&r);
+}
+
+// Their licences want the names of those whose work is in the game to come with every copy.
+TEST(ship_shows_the_licences) {
+    make_games("licences");
+    ShipRobot r = begin("room");
+    robot_frames(&r, 5);
+    robot_key(&r, PKEY_ESCAPE, K_ESCAPE);
+    CHECK(robot_click(&r, "Licences", 0.1f) && there("Back") && !there("Quit"));
+    const char *text = ship_pause(r.s)->licences;
+    CHECK(text && strstr(text, "Lua.org") && strstr(text, "The Noto Project Authors") && strstr(text, "The JetBrains Mono Project Authors") && strstr(text, "Sam Lantinga"));
+    int lines = 0;
+    float widest = 0;
+    for (const char *at = text, *end; (end = strchr(at, '\n')) != NULL; at = end + 1, lines++) {
+        char line[128];
+        CHECK(end - at < (long long)sizeof line);
+        snprintf(line, sizeof line, "%.*s", (int)(end - at), at);
+        widest = fmaxf(widest, ui_width(FONT_TEXT, 22, line));
+    }
+    if (widest >= 1036) printf("  the longest line takes %.0f\n", widest);
+    CHECK(widest > 500 && widest < 1036);                  // no line is cut off at the edge of the page
+    CHECK(ship_pause(r.s)->read_to == 0);
+    robot_pad(&r, PAD_DOWN);
+    CHECK(ship_pause(r.s)->read_to == 3);
+    r.in.steer_y = 1;                                      // held: down to the last line, and no further
+    robot_frames(&r, 1200);
+    const float end = ship_pause(r.s)->read_to;
+    CHECK(end > (float)lines - 30 && end < (float)lines);
+    robot_frames(&r, 60);
+    CHECK(ship_pause(r.s)->read_to == end);
+    r.in.steer_y = 0;
+    robot_pad(&r, PAD_UP);
+    CHECK(ship_pause(r.s)->read_to == end - 3);
+    robot_pad(&r, PAD_SOUTH);
+    CHECK(there("Quit") && there("Continue"));
+    leave(&r);
+}
+
+TEST(ship_window_of_a_project) {
+    static const struct { const char *text; int w, h; bool good; } CASES[] = {
+        {"1280 720", 1280, 720, true}, {"320 240", 320, 240, true}, {"7680 4320 ", 7680, 4320, true}, {"1280", 1, 2, false}, {"1280 720 1", 1, 2, false}, {"1280.5 720", 1, 2, false},
+        {"1280x720", 1, 2, false}, {"-1280 720", 1, 2, false}, {"10 10", 1, 2, false}, {"1280 99999", 1, 2, false}, {"", 1, 2, false}, {"nan nan", 1, 2, false}};
+    for (size_t i = 0; i < sizeof CASES / sizeof *CASES; i++) {
+        int window[2] = {1, 2};
+        CHECK_EQ(app_window(CASES[i].text, strlen(CASES[i].text), window), CASES[i].good);
+        CHECK(window[0] == CASES[i].w && window[1] == CASES[i].h);
+    }
+    make_games("window");
+    GameAbout about;
+    put("room/project.qge", "name = x\n");
+    app_about(in_home("room"), &about);
+    CHECK(about.window[0] == 1600 && about.window[1] == 900);
+    put("room/project.qge", "name = x\nwindow = 1280 720\n");
+    app_about(in_home("room"), &about);
+    CHECK(about.window[0] == 1280 && about.window[1] == 720);
 }
 
 TEST(ship_comes_back_tomorrow) {

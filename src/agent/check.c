@@ -33,6 +33,21 @@ static void check_files(Walk *w) {
     arena_pop_to(&w->arena, start);
 }
 
+// What project.qge says about the game itself. Names and the icon are for `qge export`, which looks at them.
+static void check_project(const Walk *w) {
+    static char text[64 * 1024];
+    const int64_t size = plat_read_file(path_join(w->o->folder, "/project.qge", "").text, text, sizeof text);
+    const char *at = text;
+    int window[2];
+    for (TextLine l = {0}; size > 0 && text_line(&at, text + size, &l);) {
+        if (!l.key) continue;
+        if (text_is(l.key, l.key_bytes, "window") && !app_window(l.value, l.value_bytes, window))
+            mistake("project.qge:%u: window is its width and height in pixels, such as window = 1280 720, from 320 240 to 7680 4320", l.number);
+        if (text_is(l.key, l.key_bytes, "images") && !text_is(l.value, l.value_bytes, "square") && !text_is(l.value, l.value_bytes, "smooth"))
+            mistake("project.qge:%u: images is square, for pixel art, or smooth", l.number);
+    }
+}
+
 // Pictures, models and sounds go through the cook tool in a process of its own, as the editor does it. One check at a time: each of
 // them writes the same files. The lock is kept until clips.txt is written, too. False: not everything is ready, and it is said why.
 static bool check_assets(Walk *w, void **lock) {
@@ -373,6 +388,7 @@ bool check_game(const Options *o, char *said_last, size_t cap) {
     if (!w) { snprintf(said_last, cap, "the game does not load"); return false; }
     App *a = &w->app;
     char why[WHY_BYTES];
+    check_project(w);
     if (!w->loaded) check_files(w);
     if (!w->loaded && mistakes() == 0) say_game_error(app_error());
     void *lock = NULL;

@@ -426,6 +426,14 @@ static int api_text_size(lua_State *L) {
     return 2;
 }
 
+static int api_view(lua_State *L) {
+    const ScriptHost *host = &self(L)->host;
+    int32_t out[4] = {0, 0, 1920, 1080};
+    if (host->view) host->view(host->ctx, out);
+    for (int i = 0; i < 4; i++) lua_pushinteger(L, out[i]);
+    return 4;
+}
+
 static int api_draw_rect(lua_State *L) {
     const ScriptHost *host = &self(L)->host;
     int32_t x = coordinate(L, 1, "x"), y = coordinate(L, 2, "y");
@@ -476,6 +484,7 @@ static const ApiFunction API[] = {   // api/qge.lua is the contract; script_api_
     {"log", api_log, 1, 1, IN_ALL},
     {"draw_text", api_draw_text, 4, 7, IN_DRAW},
     {"text_size", api_text_size, 2, 3, IN_DRAW},
+    {"view", api_view, 0, 0, IN_DRAW},
     {"draw_rect", api_draw_rect, 5, 5, IN_DRAW},
     {"draw_image", api_draw_image, 3, 6, IN_DRAW},
 };

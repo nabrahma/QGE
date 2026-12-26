@@ -73,6 +73,9 @@ int main(int argc, char **argv) {
         click(&r, "Leave it as it was", 0.2f);
         click(&r, "Back", 0.2f);
     }
+    click(&r, "Licences", 0.2f);
+    shot(&r, "7-licences");
+    click(&r, "Back", 0.2f);
     click(&r, "Start over", 0.2f);
     shot(&r, "5-again");
     ship_break(s, "main.lua:12: attempt to index a nil value");

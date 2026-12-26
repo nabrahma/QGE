@@ -19,7 +19,7 @@ size_t settings_write(const Settings *s, char *out, size_t cap);           // 0 
 void   settings_apply(const Settings *s, Session *session);                // the volumes, the shake and the keys. The window is for whoever has one
 
 // ---- pause.c: the pages that lie over the game ----
-typedef enum { PAGE_PAUSE, PAGE_KEYS, PAGE_BOTH, PAGE_AGAIN, PAGE_BROKEN } Page;     // both: one key for two things? again: a new game?
+typedef enum { PAGE_PAUSE, PAGE_KEYS, PAGE_BOTH, PAGE_AGAIN, PAGE_BROKEN, PAGE_LICENCES } Page;     // both: one key for two things? again: a new game?
 typedef enum { WISH_NOTHING, WISH_GO_ON, WISH_LAST_SAVE, WISH_NEW_GAME, WISH_FULL, WISH_SHOW_FOLDER, WISH_QUIT } Wish;
 typedef struct {
     const PlatEvent *events;
@@ -36,6 +36,7 @@ typedef struct {
     bool        room, has_save;
     const char *trouble;                                   // stands at the bottom of the first page until it is over, NULL = none
     bool        used[CONTROL_COUNT];                       // the game asks for this action
+    const char *licences;                                  // the text of that page, NULL = there is no such page
     Settings   *settings;
     bool        changed;                                   // the settings. Whoever saves them sets it back
 
@@ -43,6 +44,7 @@ typedef struct {
     int         chosen, side;                              // which line; which column of the keys, 0 or 1
     int         lines;                                     // of the page, when it was drawn last
     int         came_from, key_line;                       // the line of the first page, and of the keys, to go back to
+    float       read_to;                                   // the first line of the licences that is to be seen
     int         waits;                                     // for a key: 1 + the control, 0 = for none
     bool        waits_pad;                                 // for a button of the gamepad
     uint16_t    both;                                      // the key that two controls would have
@@ -54,6 +56,7 @@ typedef struct {
 } Pause;
 Session  *ship_session(Ship *s);                                             // ship.c, for tests
 Settings *ship_settings(Ship *s);
+const Pause *ship_pause(const Ship *s);
 bool      ship_writes(const Ship *s);                                         // the game, the settings or the log is on its way to the disk
 
 void pause_open(Pause *p, Page page);

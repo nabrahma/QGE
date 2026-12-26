@@ -51,7 +51,8 @@ static bool take(const std::string &project, const char *folder, const char *end
 
 // What the engine needs to play. The templates, the help, and the icons and half-bold letters of the editor stay behind.
 static bool is_needed(const std::string &name) {
-    return name.rfind("shaders/", 0) == 0 || name.rfind("assets/sounds/", 0) == 0 || name == "assets/fonts/noto-sans.blob" || name == "assets/fonts/jetbrains-mono.blob" || name == ICON;
+    return name.rfind("shaders/", 0) == 0 || name.rfind("assets/sounds/", 0) == 0 || name == "assets/fonts/noto-sans.blob" || name == "assets/fonts/jetbrains-mono.blob" ||
+           name == ICON || name == "licences.txt";
 }
 
 static bool read_icon(const std::string &project, const std::string &name, Bytes &rgba, uint32_t &side, std::string &error) {

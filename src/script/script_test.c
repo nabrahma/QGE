@@ -137,6 +137,7 @@ static void rec_draw_text_with(void *ctx, const ScriptText *t) {
     const int n = snprintf(((Recorder *)ctx)->last, 256, "draw_text %.200s %d %d %d %08x%s", t->text, t->x, t->y, t->size, t->color, END[t->align]);
     if (t->width) snprintf(((Recorder *)ctx)->last + n, 256 - (size_t)n, " in %d", t->width);
 }
+static void rec_view(void *ctx, int32_t out[4]) { (void)ctx; out[0] = -240, out[1] = 0, out[2] = 2160, out[3] = 1080; }
 static void rec_text_size(void *ctx, const ScriptText *t, int32_t out[2]) {
     snprintf(((Recorder *)ctx)->last, 256, "text_size %.200s %d %d", t->text, t->size, t->width);
     out[0] = 120, out[1] = t->size;
@@ -149,7 +150,7 @@ static const char *rec_why(void *ctx) { return ((Recorder *)ctx)->refuse; }
 static ScriptHost recorder_host(Recorder *r) {
     return (ScriptHost){.ctx = r, .add_paper = rec_add_paper, .slide_paper = rec_slide_paper, .remove_paper = rec_remove_paper, .set_text = rec_set_text,
                         .set_picture = rec_set_picture, .set_page = rec_set_page, .draw_image = rec_draw_image,
-                        .play = rec_play, .log = rec_log, .draw_text = rec_draw_text, .draw_text_with = rec_draw_text_with, .text_size = rec_text_size, .draw_rect = rec_draw_rect, .why = rec_why,
+                        .play = rec_play, .log = rec_log, .draw_text = rec_draw_text, .draw_text_with = rec_draw_text_with, .text_size = rec_text_size, .view = rec_view, .draw_rect = rec_draw_rect, .why = rec_why,
                         .hold_stamp = rec_hold, .clear_stamps = rec_clear_stamps, .over_papers = rec_over_papers,
                         .paper = rec_paper, .nth_paper = rec_nth_paper, .raise_paper = rec_raise_paper, .lock_paper = rec_lock_paper};
 }
@@ -755,7 +756,7 @@ typedef struct { ApiEntry functions[32]; ApiField fields[64]; int function_count
 
 // Here: the functions of a desk, which take texts, whole numbers and options. script_room_api_matches_contract has the others.
 static bool of_the_desk(const char *name) {
-    static const char *const DESK[] = {"add_paper", "slide_paper", "remove_paper", "set_text", "hold", "clear_stamps", "paper", "papers", "raise", "lock", "random", "play", "music", "log", "draw_text", "text_size", "draw_rect", "draw_image", "set_picture", "set_page"};
+    static const char *const DESK[] = {"add_paper", "slide_paper", "remove_paper", "set_text", "hold", "clear_stamps", "paper", "papers", "raise", "lock", "random", "play", "music", "log", "draw_text", "text_size", "view", "draw_rect", "draw_image", "set_picture", "set_page"};
     for (size_t i = 0; i < sizeof DESK / sizeof *DESK; i++)
         if (strcmp(name, DESK[i]) == 0) return true;
     return false;
@@ -827,12 +828,13 @@ TEST(script_api_matches_contract) {
     char *text = read_file("api/qge.lua", &bytes);
     api_parse(&api, text);
     free(text);
-    CHECK_EQ(api.function_count, 20);
+    CHECK_EQ(api.function_count, 21);
 
     Host *h = host_new(1);
     char message[96];
     for (int i = 0; i < api.function_count; i++) {
         const ApiEntry *f = &api.functions[i];
+        if (strcmp(f->name, "view") == 0) { CHECK(f->draws && f->count == 0 && f->returns == 4); continue; }      // four numbers and nothing to give: script_api_limits has it
         const bool looks = strcmp(f->name, "paper") == 0 || strcmp(f->name, "papers") == 0, everywhere = looks || strcmp(f->name, "log") == 0;
         int needed = 0;
         for (int k = 0; k < f->count; k++) needed += !f->arguments[k].optional;
@@ -950,6 +952,7 @@ TEST(script_api_limits) {
         {"qge.draw_text('Hi', 1, 2, 24, 0xFF, 'center')", NULL}, {"qge.draw_text('Hi', 1, 2, 24, 0xFF, 1)", NULL}, {"qge.draw_text('Hi', 1, 2, 24, 'middle')", NULL}, {"qge.draw_text('Hi', 1, 2, 24, 0xFF, 'left', 1)", "draw_text Hi 1 2 24 000000ff in 1"},
         {"qge.draw_text('Hi', 1, 2, 24, nil, nil, 300)", "draw_text Hi 1 2 24 ffffffff in 300"}, {"qge.draw_text('Hi', 1, 2, 24, 0xFF, 'right', nil)", "draw_text Hi 1 2 24 000000ff right"},
         {"qge.draw_text('Hi', 1, 2, 24, 0xFF, 'left', -1)", NULL}, {"qge.draw_text('Hi', 1, 2, 24, 0xFF, 'left', 'wide')", NULL}, {"qge.draw_text('Hi', 1, 2, 24, 0xFF, 'left', 5, 6)", NULL},
+        {"local l, t, r, b = qge.view() qge.draw_rect(l, t, r - l, b - t, 0xFF)", "draw_rect -240 0 2400 1080 000000ff"}, {"qge.view(1)", NULL},
         {"qge.text_size('Hi')", NULL}, {"qge.text_size('Hi', 23)", NULL}, {"qge.text_size('Hi', 24, -1)", NULL}, {"local w, h = qge.text_size('Hi', 24) qge.draw_rect(0, 0, w, h, 0xFF)", "draw_rect 0 0 120 24 000000ff"},
         {"qge.draw_text('Hi', 1, 2, 23)", NULL}, {"qge.draw_rect(0, 0, -1, 5, 0)", NULL}, {"qge.draw_rect(0, 0, 1, 5, 0x100000000)", NULL}, {"qge.draw_rect(0, 0, 1, 5, -1)", NULL},
     };

@@ -241,6 +241,8 @@ static void say_short(const ApiEntry *e) {                 // one line about a f
 static bool say_joined(uint32_t *entry) {
     static const struct { const char *first, *last, *about; } JOINED[] = {
         {"qge.shake", "qge.flash", "a blow that is felt: the camera shakes, everything stops for a moment or runs slowly, the picture lights up"},
+        {"qge.text_size", "qge.view", "how large a text is, and how far the picture goes"},
+        {"qge.to_screen", "qge.key", "where something of the room is in the picture, and what is printed on the key for an action"},
         {"qge.sin", "qge.sqrt", "the same on every computer"},
         {"input:pressed", "input:released", "has it begun in this tick, does it last, has it ended"},
     };
@@ -437,7 +439,7 @@ static const struct { const char *command, *text; } PAGES[] = {
          "  qge api [name]       the Lua functions and tables, with examples\n"
          "  qge help <command>   everything about one command. `qge help scene`: how a room is written, `qge help document`: a paper\n"
          "Without a folder it is the one you are in. 60 ticks are a second. The screen is 1920 x 1080, 0 0 is its upper left corner.\n"
-         "For people, with a window: qge edit [folder], qge run <folder>.\n"
+         "For people, with a window: qge edit [folder], qge run <folder>. `qge help licences`: whose work is in here.\n"
          "Every command ends with one line, OK or FAIL, and the exit code 0, 1 (a mistake in the game) or 2 (in the command).\n"
          "To start: qge new my-game, then read my-game/AGENTS.md"},
     {"run", "qge run <folder>                        plays the game in a window. This one is for people: it ends when they close it\n"
@@ -591,6 +593,9 @@ static const struct { const char *command, *text; } PAGES[] = {
                "  version = 1.0\n"
                "  # a square .png of at least 256 pixels, in the folder of the game\n"
                "  icon = icon.png\n"
+               "  # how large the window is when it is not the whole screen. `qge run` opens one like it\n"
+               "  window = 1600 900\n"
+               "Whose work is in every game stands on its pause screen, under Licences: `qge help licences --all`.\n"
                "Without a title it is `name`. Saved games lie in a folder named after maker and title, so do not change these two afterwards."},
 };
 
@@ -602,7 +607,13 @@ const char *help_of(const char *command) {
 
 int help_command(const Options *o) {
     print_help_only();
+    static char licences[64 * 1024];
     const char *command = o->given_count ? o->given[0] : "", *text = help_of(command);
+    if (strcmp(command, "licences") == 0) {
+        const int64_t bytes = plat_read_file("pack:/licences.txt", licences, sizeof licences - 1);
+        licences[bytes > 0 ? bytes : 0] = 0;
+        text = bytes > 0 ? licences : NULL;
+    }
     if (!text) return wrong_use("there is no help about %s. `qge help` lists the commands", command);
     for (const char *at = text, *end; *at; at = *end ? end + 1 : end) {
         end = strchr(at, '\n');
