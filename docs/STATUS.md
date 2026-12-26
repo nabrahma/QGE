@@ -19,6 +19,7 @@ Work done in the cloud while the director's PC rests, from 2f8a333 on. The direc
 | [A second look at every choice](research/v0.3-second-look.md) | done 2026-12-26, asked for by the director: every choice held against how Hades and Papers, Please were made. New: pen lines, dark corners and painted effects; music in stereo; pictures packed to a quarter, room for 1,024 images, 512 models and 512 rooms; the input is read after the wait for the screen; `qge run` makes the assets ready; `samples/night-ferry`, a desk game in pixel art |
 | [Animation](research/v0.4-animation.md) | done 2026-12-26, asked for by the director: a change of clip in the middle of another one no longer snaps; clips on a part of the body or on top of the others, two clips in step, a head that looks at somebody, moments that the rules hear. Ember Hall uses it. Files: `src/world/figure.c`, `pose.c`, `room.c`, `script_things.c`, `save.c` (older saves with a room are refused) |
 | [Large engines and Godot](research/v0.5-large-engines-and-godot.md) | done 2026-12-26, asked for by the director: what nobody sees is left out, lamps by tiles, times of each drawing step, art made ready on all cores, stairs and ramps with feet that stand on them, several languages, rumble, a mood for each room, fewer pixels on a slow card, even time. Decisions 19 to 23. Files: `src/draw3d/seen.c`, `src/desk/words.c`, `src/desk/pace.c`, `src/world`, `shaders/finish.hlsl` and `world.hlsli`, `tools/cook/cook.cpp`. Saves with a room from before are refused |
+| [Light, and what else was missing](research/v0.6-light-and-the-rest.md) | done 2026-12-26, asked for by the director: Chinese and Japanese; lamps and spotlights with shadows, light through a picture, baked light from Blender; bands behind blades, sparks that make sparks; an echo for each room; `qge add menu`, `talk`, `film`; achievements, for Steam too; 128 script files. Decisions 24 to 29. Files: `src/draw3d/lamps.c`, `src/desk/trails.c`, `src/platform/echo.c`, `src/text/letters.c`, `src/ship/awards.c` and `steam.c`, `parts/`. Saves with a room from before are refused. Open: nobody has heard the echo or tried the real Steam |
 | The four features that were open | done 2026-12-26: a figure exported by Blender itself (I01), assets that import themselves (I02), the stranger (A02), the program alone (X01). All of `features.json` is true |
 | The real window | tried 2026-12-26 on Linux with a real X server and a real mouse moved by a program: Document screen, Scene screen, Play, Export, the finished game with its pause screen. On Windows and by a person's hand: nobody yet |
 
@@ -72,7 +73,8 @@ the room template begins in the room that is open. `qge api` says in one line wh
 3. Look at `build\pictures` after `.\check.cmd slice`: is the text sharp at every size?
 4. Look at `build\images\desk_cpu.ppm`; if it is right, run `.\check.cmd bless`.
 5. Measure on a Steam Deck, or on a laptop with Intel graphics. Nothing is known there. **And on the RTX 3060 with the new look**: `./check bench`, and a room with `contact`, `ink` and `ink_room` at 0 and at 1.
-7. Play `samples/night-ferry`, and listen to Ember Hall's music with headphones: it is in stereo now.
+7. Play `samples/night-ferry`, and listen to Ember Hall with headphones: its music is in stereo and its rooms have an echo now.
+8. Before a game is sold in Chinese or Japanese, somebody who speaks it has to read it.
 6. Make the GitHub repository private.
 
 ## v0.1, as proved on 2026-12-23

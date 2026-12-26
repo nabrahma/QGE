@@ -16,16 +16,20 @@ The engine is written in C17. Games are written in Lua, and change while they ru
 ## What it can do
 
 - **Rooms:** models with skeletons and animations that blend, lie over each other and look at somebody, sprites, a sun with shadows, 32 lamps, fog, sparks and glow. Things walk, bump, hit and find their way around walls.
+- **Light:** lamps and spotlights that throw shadows, light through a window, and baked light from Blender. `qge help light` says how.
+- **Effects:** bands of light behind blades and shots, and sparks that burst into more sparks.
 - **Look:** pen lines around figures, dark corners, and painted effects that shine, each as strong as you want it. Or square pixel art.
 - **Every room its own mood:** colours, contrast and tints, stairs and ramps that figures climb with their feet on the steps.
 - **Smooth:** nothing off screen is drawn, everything is made ready before the first picture, and on a slow graphics card the room gets a little coarser while texts stay sharp.
 - **Papers:** documents with pictures, fields, pages and colours, stamps of your own, and text that stays sharp from tiny print to 32 times its size.
-- **Sound:** sounds that vary a little each time, and music in stereo that fades from one piece to the next.
+- **Sound:** sounds that vary a little each time, an echo for each room, and music in stereo that fades from one piece to the next.
 - **Room for a large game:** 512 rooms, 512 models, 1,024 images and 110 minutes of music, all loaded at the start.
 - **Mouse, keys and gamepad**, with rumble, and players can change the keys.
 - **Several languages:** `qge play --words de` collects every text of a game into one file to translate. Latin, Cyrillic, Chinese and Japanese letters. A game carries only the Chinese and Japanese ones that it uses, about 4 MB for all of Japanese.
 - **Exact replays:** the same input always gives the same game. So a game can be saved, dragged back in time and tested by a program.
 - **Import:** drop a `.glb` from Blender, a `.png`, `.jpg`, `.wav` or `.ogg` into `assets/`, and it is in the game. No settings.
+- **Ready-made parts:** menus, dialogue that fits what happened, and short films, as Lua files that you change as you like.
+- **Achievements:** kept with the player, and handed to Steam when its library lies next to the game.
 - **Export:** a finished game is one file, with its own name and icon, a pause screen, settings and saved games.
 
 It has no visual scripting, physics engine, networking, or support for macOS, phones and consoles. [PRD.md](PRD.md) has the whole list of what it is not.
