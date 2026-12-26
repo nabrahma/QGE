@@ -157,7 +157,7 @@ bool add3d_sprite(List3D *l, const Sprite3D *s) {
     const float all[4] = {0, 0, 1, 1}, *part = whole ? all : s->part;
     const bool mirror = s->flags & MIRROR_3D;
     i->gpu.part[0] = part[mirror ? 2 : 0], i->gpu.part[1] = part[1], i->gpu.part[2] = part[mirror ? 0 : 2], i->gpu.part[3] = part[3];
-    i->gpu.flags = s->flags;
+    i->gpu.flags = s->flags | (s->flags & SHINE_3D ? UNLIT_3D | NO_SHADOW_3D : 0);
     i->gpu.glow = s->glow > 0 ? s->glow : 0;
     l->item_count += i->gpu.tint[3] > 0;
     return true;
@@ -171,8 +171,12 @@ void sheet3d(float part[4], uint32_t columns, uint32_t rows, uint32_t frame) {
 }
 
 bool add3d_spark(List3D *l, const Spark3D *s) {
-    if (l->spark_count == SPARKS_3D || !sane3d(s->at, 3) || !sane3d(s->tail, 3) || !sane3d((const float[]){s->size, s->glow, s->cover}, 3)) return refuse(l);
-    ((GpuSpark *)l->sparks)[l->spark_count++] = (GpuSpark){.at = {s->at[0], s->at[1], s->at[2]}, .size = s->size, .tail = {s->tail[0], s->tail[1], s->tail[2]},
+    if (l->spark_count == SPARKS_3D || !sane3d(s->at, 3) || !sane3d(s->tail, 3) || !sane3d((const float[]){s->size, s->glow, s->cover, s->turn}, 4)) return refuse(l);
+    if (s->image && (!image_find(s->image) || !sane3d(s->part, 4))) return refuse(l);
+    const bool whole = s->part[2] == 0 && s->part[3] == 0, still = s->image != 0;
+    ((GpuSpark *)l->sparks)[l->spark_count++] = (GpuSpark){.at = {s->at[0], s->at[1], s->at[2]}, .size = s->size,
+        .tail = {still ? 0 : s->tail[0], still ? 0 : s->tail[1], still ? 0 : s->tail[2]}, .turn = s->turn, .image = s->image,
+        .part = {whole ? 0 : s->part[0], whole ? 0 : s->part[1], whole ? 1 : s->part[2], whole ? 1 : s->part[3]},
         .glow = s->glow == 0 ? 1 : s->glow, .color = s->color, .cover = clamp3f(s->cover, 0, 1)};
     return true;
 }

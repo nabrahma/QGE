@@ -35,6 +35,7 @@ static const Prop THING_PROPS[] = {
     {"flash", PROP_COLOR, T(flash), 0, 0, 0, {WHITE}, NULL, "picture", "The colour it shows while flash_ticks run, as after a hit. The last two digits say how strongly."},
     {"flash_ticks", PROP_WHOLE, T(flash_ticks), 0, 3600, 1, {0}, NULL, "picture", "Ticks the flash still lasts. It counts down by itself."},
     {"glow", PROP_NUMBER, T(glow), 0, 20, 0.1f, {0}, NULL, "picture", "Light of its own, whatever the lamps do. Above 1 it blooms."},
+    {"shine", PROP_YES_NO, T(shine), 0, 1, 1, {0}, NULL, "picture", "The sprite only adds light to what is behind it, as fire, lightning and the swing of a blade do. Black parts of it are not seen."},
     {"shadow", PROP_YES_NO, T(shadow), 0, 1, 1, {1}, NULL, "picture", "Throws a shadow in the sun."},
     {"fade_ticks", PROP_WHOLE, T(fade_ticks), 0, 3600, 1, {0}, NULL, "picture", "Set to 8, it becomes see-through with all that hangs on it, and is removed 8 ticks later. Until then nothing hits or touches it, but its on_tick goes on. Back to 0: it is whole again. While it fades, any other number can only end it sooner, so a rule may say it in every tick."},
 
@@ -86,6 +87,9 @@ static const Prop SCENE_PROPS[] = {
     {"ground", PROP_THREE, S(ground), 0, 20, 0.05f, {0.2, 0.16, 0.14}, NULL, "light", "Red, green and blue of the light that comes back from the ground."},
     {"light_edge", PROP_NUMBER, S(light_edge), 0, 1, 0.1f, {0.5}, NULL, "light", "The step from light to dark on a figure: 0 is soft, 1 is hard like a drawing."},
     {"rim", PROP_NUMBER, S(rim), 0, 4, 0.1f, {0.6}, NULL, "light", "The bright edge that lifts figures off the ground."},
+    {"contact", PROP_NUMBER, S(contact), 0, 1, 0.1f, {0}, NULL, "light", "How dark it gets where things touch: in corners, under furniture, on the ground beside a wall. 0: off."},
+    {"ink", PROP_NUMBER, S(ink), 0, 1, 0.1f, {0}, NULL, "light", "Dark lines around figures, as if drawn with a pen. 0: none."},
+    {"ink_room", PROP_NUMBER, S(ink_room), 0, 1, 0.1f, {0}, NULL, "light", "The same lines around everything that is not a figure. 0: none."},
 
     {"background", PROP_COLOR, S(background), 0, 0, 0, {0x14121AFFu}, NULL, "air", "What one sees where nothing is."},
     {"fog", PROP_COLOR, S(fog), 0, 0, 0, {0x2A2836FFu}, NULL, "air", "The colour of the fog. The last two digits say how thick it can get: with FF it hides everything at fog_end, with 80 half of it."},

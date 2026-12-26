@@ -189,6 +189,30 @@ TEST(room_art_loads_and_reloads) {
     memcpy(old, out, bytes);
     CHECK_EQ(room_art_clips(art, old, bytes, out, sizeof out), 0);
 
+    // Painted sparks play the sheet once through, and where there is no such image round ones fly.
+    static Sparks painted;
+    painted = (Sparks){0};
+    ScriptSparks puff = {.width = 360, .size = 1, .seconds = 1, .count = 20, .cover = 1, .color = 0xFFFFFFFF, .image = "ghost"};
+    sparks_start(&painted, &puff, 10, 1);
+    uint32_t seen = 0;
+    for (uint32_t tick = 10; tick < 70; tick++) {
+        list3d_clear(&list);
+        sparks_draw(&list, &painted, art, tick, 1, 0);
+        for (uint32_t i = 0; i < list.spark_count; i++) {
+            const GpuSpark *g = &((const GpuSpark *)list.sparks)[i];
+            const float left = g->part[0] < g->part[2] ? g->part[0] : g->part[2];
+            CHECK(g->image == ghost->handle && fabsf(fabsf(g->part[2] - g->part[0]) - 0.25f) < 1e-6f && g->tail[0] == 0);
+            if (tick == 10) CHECK(left == 0);
+            seen |= 1u << (int)(left * 4 + 0.5f);
+        }
+    }
+    CHECK_EQ(seen, 15);
+    memcpy(puff.image, "nobody", 7);
+    sparks_start(&painted, &puff, 70, 1);
+    list3d_clear(&list);
+    sparks_draw(&list, &painted, art, 71, 1, 0);
+    CHECK(list.spark_count == 20 && !((const GpuSpark *)list.sparks)[0].image && times("there is no image 'nobody'") == 1);
+
     // While it runs: a new model, the broken one repaired, and the hero as somebody else.
     const Handle was = hero->handle;
     Model3DInfo before, after;
@@ -829,7 +853,7 @@ TEST(room_sparks_repeat) {
     uint32_t count = 0;
     for (int run = 0; run < 2; run++) {
         list3d_clear(&list);
-        sparks_draw(&list, &s, 103, 1, 0.5f);
+        sparks_draw(&list, &s, NULL, 103, 1, 0.5f);
         if (!run) memcpy(first, list.sparks, sizeof first), count = list.spark_count;
         CHECK(list.spark_count == count && memcmp(first, list.sparks, count * sizeof(GpuSpark)) == 0);
     }
@@ -838,9 +862,9 @@ TEST(room_sparks_repeat) {
     CHECK(memcmp(&k[0], &k[12], sizeof *k) != 0);
     for (uint32_t i = 0; i < count; i++) CHECK(k[i].at[1] > 0 && fabsf(k[i].at[0] - 1) < 0.5f && fabsf(k[i].at[2] - 2) < 0.5f && k[i].size > 0 && k[i].size < 0.1f);
     list3d_clear(&list);
-    sparks_draw(&list, &s, 124, 1, 0);                                 // 0.4 seconds are 24 ticks
+    sparks_draw(&list, &s, NULL, 124, 1, 0);                                 // 0.4 seconds are 24 ticks
     CHECK_EQ(list.spark_count, 0);
-    sparks_draw(&list, &s, 99, 1, 0);                                  // after F9 a burst may lie ahead
+    sparks_draw(&list, &s, NULL, 99, 1, 0);                                  // after F9 a burst may lie ahead
     CHECK_EQ(list.spark_count, 0);
 
     // More than fit: the oldest are missing, and nothing else breaks.
@@ -848,7 +872,7 @@ TEST(room_sparks_repeat) {
     many.count = 200;
     for (int i = 0; i < 300; i++) sparks_start(&s, &many, 200, 1);
     list3d_clear(&list);
-    sparks_draw(&list, &s, 201, 1, 0);
+    sparks_draw(&list, &s, NULL, 201, 1, 0);
     CHECK(list.spark_count == SPARKS_3D && list.refused == 0);
     close_art();
 }

@@ -296,6 +296,7 @@ static void build(List3D *l, const Shot *shot, bool night) {
         memcpy(l->look.sun, moon, sizeof moon), memcpy(l->look.sky, sky, sizeof sky), memcpy(l->look.ground, ground, sizeof ground), memcpy(l->look.fog, fog, sizeof fog);
         l->look.rim = 1.6f, l->look.bloom = 0.08f, l->look.vignette = 0.35f, l->look.fog_from = 14, l->look.fog_to = 60;
     }
+    l->look.contact = 1, l->look.ink = 0.9f, l->look.ink_room = 0.45f;
     const float lamp = night ? 1 : 0.45f;
 
     model(l, things.room, 0, 0, 0, 0, 1, 0);

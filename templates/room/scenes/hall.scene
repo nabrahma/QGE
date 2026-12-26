@@ -16,6 +16,9 @@ camera_low = -2.5 0 -1.5
 camera_high = 2.5 0 0.5
 bloom = 0.25
 vignette = 0.35
+contact = 1
+ink = 0.9
+ink_room = 0.4
 
 [thing]
 id = 1

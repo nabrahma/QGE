@@ -35,25 +35,23 @@ end
 
 -- Where the lamp is, as in hit1, hit2 and hit3 of make/figures.py. The first two sweep from one side to the other, the third comes down from above.
 local function side_of(me) return me.row == 2 and -1 or 1 end
-local function swept(me, hit, swung) return side_of(me) * look.mix(130, -90, look.around(swung / (hit.active + 1))) end
 local function lifted(hit, swung) return look.mix(-58, 100, look.out(swung / 3)) end
 
 -- One tick of a hit. True in its last one.
 function strike.tick(me, state)
   local hit = boons.hit(state, me.row)
   local swung = me.time - hit.windup                       -- ticks since the staff began to come around
-  if swung == 1 then sound(hit.heavy and "swing_heavy" or "swing_light", me) end
+  if swung == 1 then
+    sound(hit.heavy and "swing_heavy" or "swing_light", me)
+    if not hit.heavy then look.swing(me, side_of(me) == 1, hit.reach) end
+  end
   if swung > -2 and swung <= hit.active then               -- the step goes with the blow
     local x, z = qge.direction(me.turn)
     me:move(x * hit.step / (hit.active + 2), z * hit.step / (hit.active + 2))
   end
   figures.show(me, "hit" .. me.row, me.time)
   if swung >= 1 and swung <= hit.active then
-    if not hit.heavy then
-      look.sweep(me, true, swept(me, hit, swung - 1), swept(me, hit, swung), swung / hit.active, hit.reach)
-    elseif swung <= 3 then
-      look.sweep(me, false, lifted(hit, swung - 1), lifted(hit, swung), swung / 3, hit.reach - 0.3)
-    end
+    if hit.heavy and swung <= 3 then look.sweep(me, lifted(hit, swung - 1), lifted(hit, swung), swung / 3, hit.reach - 0.3) end
     reach(me, hit, state)
     if hit.heavy and swung == 3 then                       -- the lamp meets the ground, whether it met somebody or not
       local x, z = qge.direction(me.turn)

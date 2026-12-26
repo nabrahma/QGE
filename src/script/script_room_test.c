@@ -506,7 +506,7 @@ TEST(script_room_functions) {
         {"qge.slow('a', 5)", "qge.slow: factor must be a number"}, {"qge.slow(0/0, 5)", "qge.slow: factor must be"}, {"qge.slow(0.5, -1)", "qge.slow: ticks must be from 0"},
         {"qge.freeze('x')", "qge.freeze: ticks must be a whole number, got a string"}, {"qge.freeze(-1)", "qge.freeze: ticks must be from 0"}, {"qge.flash(-1, 5)", "qge.flash: color must be from 0"}, {"qge.flash(1, {})", "qge.flash: ticks must be"},
         {"qge.sparks {}", "qge.sparks: say where: { at = me } or { x = ..., z = ... }"}, {"qge.sparks { at = me, cuont = 5 }", "qge.sparks: there is no option 'cuont'. Did you mean 'count'?"}, {"qge.sparks { at = 5 }", "qge.sparks: at must be a thing"},
-        {"qge.sparks { at = me, count = 5000 }", "qge.sparks: count must be from 0 to 1000"}, {"qge.sparks(me)", "qge.sparks: options must be a table"},
+        {"qge.sparks { at = me, image = {} }", "qge.sparks: image must be"}, {"qge.sparks { at = me, count = 5000 }", "qge.sparks: count must be from 0 to 1000"}, {"qge.sparks(me)", "qge.sparks: options must be a table"},
         {"qge.play()", "qge.play takes 1 or 2 arguments, got 0"}, {"qge.play('hit', 0.5)", "qge.play: options must be a table, such as { volume = 0.5 }, got a number"}, {"qge.play('hit', { volume = 1.1 })", "qge.play: volume must be from 0 to 1"},
         {"qge.play('hit', { pitch = 0.4 })", "qge.play: pitch must be from 0.5 to 2"}, {"qge.play('hit', { vary = '1' })", "qge.play: vary must be a number, got a string"}, {"qge.play('hit', { x = 1 })", "qge.play: x and z belong together: { x = me.x, z = me.z }"},
         {"qge.play('hit', { x = 1, z = 1e9 })", "qge.play: z must be from -1000 to 1000"}, {"qge.play('hit', { x = 1, z = true })", "qge.play: z must be a number, got a boolean"}, {"qge.play('hit', { pithc = 1 })", "qge.play: there is no option 'pithc'. Did you mean 'pitch'?"},
@@ -554,7 +554,9 @@ TEST(script_room_functions) {
     // What the picture gets.
     st->bursts = 0;
     CHECK(load_text(st, ROOM("", "qge.sparks { at = one, count = 3 }")) && start(st) && tick(st));
-    CHECK(st->bursts == 1 && st->burst.x == 3 && st->burst.y == 1 && st->burst.count == 3 && st->burst.color == 0xFFB050FFu && st->burst.width == 360);
+    CHECK(st->bursts == 1 && st->burst.x == 3 && st->burst.y == 1 && st->burst.count == 3 && st->burst.color == 0xFFB050FFu && st->burst.width == 360 && st->burst.glow == 2 && !st->burst.image[0]);
+    CHECK(load_text(st, ROOM("", "qge.sparks { at = one, image = 'smoke', cover = 1 }")) && start(st) && tick(st));        // a picture has its own colours
+    CHECK(st->bursts == 2 && strcmp(st->burst.image, "smoke") == 0 && st->burst.color == 0xFFFFFFFFu && st->burst.glow == 1);
 
     // In on_draw one may look, and nothing else.
     static const struct { const char *code, *error; } draw[] = {

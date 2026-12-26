@@ -86,10 +86,10 @@ struct Item3D {
     uint16_t version;
     bool     sprite, see_through;                   // see_through: drawn after everything solid, from far to near
 };
-typedef struct { float at[3], size, tail[3], glow; uint32_t color; float cover, pad[2]; } GpuSpark;
+typedef struct { float at[3], size, tail[3], glow; uint32_t color; float cover, turn; Handle image; float part[4]; } GpuSpark;      // the shader does not read `image`
 typedef struct { float at[3], radius, to[3], width; float turn, open, fill, glow; uint32_t color, kind, pad[2]; } GpuMark;
 typedef struct { float from[3], width, to[3]; uint32_t color; } GpuLine;             // width below 0: on top of everything
-_Static_assert(sizeof(GpuSpark) == 48 && sizeof(GpuMark) == 64 && sizeof(GpuLine) == 32, "as in the shaders");
+_Static_assert(sizeof(GpuSpark) == 64 && sizeof(GpuMark) == 64 && sizeof(GpuLine) == 32, "as in the shaders");
 
 typedef struct { float eye[3], right[3], up[3], forward[3]; float tan_half; } Axes3D;     // tan_half 0 = flat
 Axes3D camera_axes(const Camera3D *c);

@@ -190,17 +190,21 @@ static SDL_GPUGraphicsPipeline *make_pipeline(const ShaderFile *vertex, const Sh
     SDL_GPUGraphicsPipeline *pipe = NULL;
     if (vs && fs) {
         bool color = info->format != GPU_D32F, depth = info->depth != DEPTH_NONE;
-        SDL_GPUBlendFactor behind = info->blend == BLEND_ADD ? SDL_GPU_BLENDFACTOR_ONE : SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
-        SDL_GPUColorTargetDescription target = {.format = color ? sdl_format(info->format) : SDL_GPU_TEXTUREFORMAT_INVALID,
-            .blend_state = {.enable_blend = info->blend == BLEND_OVER || info->blend == BLEND_ADD, .enable_color_write_mask = info->blend == BLEND_HIDDEN,
-                            .src_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE, .dst_color_blendfactor = behind, .color_blend_op = SDL_GPU_BLENDOP_ADD,
-                            .src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE, .dst_alpha_blendfactor = behind, .alpha_blend_op = SDL_GPU_BLENDOP_ADD}};
+        const bool times = info->blend == BLEND_TIMES;
+        SDL_GPUBlendFactor front = times ? SDL_GPU_BLENDFACTOR_ZERO : SDL_GPU_BLENDFACTOR_ONE;
+        SDL_GPUBlendFactor behind = times ? SDL_GPU_BLENDFACTOR_SRC_COLOR : info->blend == BLEND_ADD ? SDL_GPU_BLENDFACTOR_ONE : SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+        SDL_GPUBlendFactor behind_alpha = times ? SDL_GPU_BLENDFACTOR_ONE : behind;             // how solid the picture is stays as it was
+        SDL_GPUColorTargetDescription targets[2] = {{.format = color ? sdl_format(info->format) : SDL_GPU_TEXTUREFORMAT_INVALID,
+            .blend_state = {.enable_blend = info->blend == BLEND_OVER || info->blend == BLEND_ADD || times, .enable_color_write_mask = info->blend == BLEND_HIDDEN,
+                            .src_color_blendfactor = front, .dst_color_blendfactor = behind, .color_blend_op = SDL_GPU_BLENDOP_ADD,
+                            .src_alpha_blendfactor = front, .dst_alpha_blendfactor = behind_alpha, .alpha_blend_op = SDL_GPU_BLENDOP_ADD}},
+            {.format = sdl_format(GPU_RGBA8)}};
         pipe = SDL_CreateGPUGraphicsPipeline(s.device, &(SDL_GPUGraphicsPipelineCreateInfo){.vertex_shader = vs, .fragment_shader = fs,
             .primitive_type = info->triangles ? SDL_GPU_PRIMITIVETYPE_TRIANGLELIST : SDL_GPU_PRIMITIVETYPE_TRIANGLESTRIP,
             .rasterizer_state = {.cull_mode = info->cull ? SDL_GPU_CULLMODE_BACK : SDL_GPU_CULLMODE_NONE, .front_face = SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE,
                                  .enable_depth_clip = true},
             .depth_stencil_state = {.compare_op = SDL_GPU_COMPAREOP_LESS_OR_EQUAL, .enable_depth_test = depth, .enable_depth_write = info->depth == DEPTH_WRITE},
-            .target_info = {.color_target_descriptions = &target, .num_color_targets = color ? 1 : 0,
+            .target_info = {.color_target_descriptions = targets, .num_color_targets = color ? 1 + info->extra : 0,
                             .depth_stencil_format = depth ? SDL_GPU_TEXTUREFORMAT_D32_FLOAT : SDL_GPU_TEXTUREFORMAT_INVALID, .has_depth_stencil_target = depth}});
         if (!pipe) failed(info->name);
     }
@@ -330,11 +334,11 @@ bool sdl_begin(uint32_t *w, uint32_t *h) {
 void sdl_pass_begin(const GpuPass *pass) {
     end_copy();
     SDL_GPULoadOp load = pass->keep ? SDL_GPU_LOADOP_LOAD : SDL_GPU_LOADOP_CLEAR;
-    SDL_GPUColorTargetInfo color = {.texture = s.textures[pass->color.id], .clear_color = {pass->clear[0], pass->clear[1], pass->clear[2], pass->clear[3]},
-        .load_op = load, .store_op = SDL_GPU_STOREOP_STORE};
+    SDL_GPUColorTargetInfo color[2] = {{.texture = s.textures[pass->color.id], .clear_color = {pass->clear[0], pass->clear[1], pass->clear[2], pass->clear[3]},
+        .load_op = load, .store_op = SDL_GPU_STOREOP_STORE}, {.texture = s.textures[pass->extra.id], .load_op = load, .store_op = SDL_GPU_STOREOP_STORE}};
     SDL_GPUDepthStencilTargetInfo depth = {.texture = s.textures[pass->depth.id], .clear_depth = 1, .load_op = load, .store_op = SDL_GPU_STOREOP_STORE,
         .stencil_load_op = SDL_GPU_LOADOP_DONT_CARE, .stencil_store_op = SDL_GPU_STOREOP_DONT_CARE};
-    s.pass = SDL_BeginGPURenderPass(s.commands, &color, pass->depth_only ? 0 : 1, pass->depth.id ? &depth : NULL);
+    s.pass = SDL_BeginGPURenderPass(s.commands, color, pass->depth_only ? 0 : pass->extra.id ? 2 : 1, pass->depth.id ? &depth : NULL);
     if (!s.pass) {
         failed("pass");
         return;

@@ -1437,3 +1437,100 @@ TEST(draw3d_replaced_models_leave_the_list) {
     free(other), free(figure);
     close_all();
 }
+
+// ---- the solid scene looked at once more ----
+static float grey(float x, float y, float z) {                     // of the picture where this point is, the mean of 5 x 5 pixels
+    float px, py, sum = 0;
+    CHECK(camera3d_pixel(&list.camera, (const float[3]){x, y, z}, (float)W, (float)H, &px, &py) && px > 3 && py > 3 && px < W - 3 && py < H - 3);
+    for (int j = -2; j <= 2; j++) for (int i = -2; i <= 2; i++) sum += (float)pixel((uint32_t)(px + (float)i), (uint32_t)(py + (float)j))[1];
+    return sum / 25;
+}
+
+TEST(draw3d_gpu_contact) {
+    if (!on_gpu()) return;
+    static uint8_t before[PIXELS];
+    for (int level = 0; level < 2; level++) {                      // with perspective and without
+        for (int on = 0; on < 2; on++) {
+            plain_look(&list);
+            list.look.sky[0] = list.look.sky[1] = list.look.sky[2] = list.look.ground[0] = list.look.ground[1] = list.look.ground[2] = 0.5f;
+            list.look.contact = (float)on;
+            list.camera = (Camera3D){.at = {0, 0, 1}, .distance = 14, .tilt = 0.9f, .angle = level ? 0 : 0.5f, .height = 7.5f};
+            add3d_model(&list, &(Model3D){.model = MODEL_PLANE, .place = place3d((const float[3]){0, 0, 0}, 0, (const float[3]){60, 1, 60})});
+            add3d_model(&list, &(Model3D){.model = MODEL_BOX, .place = place3d((const float[3]){0, 0, -1}, 0, (const float[3]){30, 3, 1})});        // a wall whose face stands at z = -0.5
+            add3d_model(&list, &(Model3D){.model = MODEL_CYLINDER, .place = place3d((const float[3]){2, 0, 2}, 0, (const float[3]){0.08f, 1.8f, 0.08f})});   // a pole
+            add3d_model(&list, &(Model3D){.model = MODEL_BOX, .place = place3d((const float[3]){-2.5f, 0, 2}, 0, (const float[3]){1, 1, 1}), .tint = 0xFF808080, .flags = UNLIT_3D});
+            shoot(&list, 1, true);
+            if (!on) memcpy(before, pixels, PIXELS);
+        }
+        const float open = grey(0, 0, 2.4f), corner = grey(0, 0, -0.35f), near_wall = grey(0, 0, 0), wall = grey(0, 0.1f, -0.5f), beyond = grey(0, 0, 0.9f);
+        printf("  %s: the open floor %.0f, 40 cm from the wall %.0f, 15 cm %.0f, the foot of the wall %.0f\n", level ? "flat" : "perspective", (double)open, (double)near_wall, (double)corner, (double)wall);
+        CHECK(corner < 0.91f * open && corner < near_wall && near_wall < 0.98f * open && wall < 0.91f * open && beyond > near_wall && beyond > 0.97f * open);
+        // The open floor stays what it was, and so does what shines by itself. A thin pole hardly darkens the ground beside it.
+        float px, py;
+        CHECK(camera3d_pixel(&list.camera, (const float[3]){0, 0, 2.4f}, (float)W, (float)H, &px, &py));
+        CHECK(abs(pixel((uint32_t)px, (uint32_t)py)[0] - before[((uint32_t)py * W + (uint32_t)px) * 4]) <= 2);
+        CHECK(camera3d_pixel(&list.camera, (const float[3]){-2.5f, 0.1f, 2.5f}, (float)W, (float)H, &px, &py));
+        CHECK(pixel((uint32_t)px, (uint32_t)py)[0] == before[((uint32_t)py * W + (uint32_t)px) * 4]);
+        CHECK(grey(2.35f, 0, 2) > 0.95f * open);
+    }
+    close_all();
+}
+
+// A line lies around what stands in front, on what is behind it, and the thing itself stays as it was.
+TEST(draw3d_gpu_ink) {
+    if (!on_gpu()) return;
+    static uint8_t before[PIXELS];
+    const float at[2] = {-0.8f, 0.8f};                             // a figure, and a thing that is none
+    for (int round = 0; round < 4; round++) {                      // no lines, around figures, around everything else, no figure and nothing behind it
+        plain_look(&list);
+        list.look.fog[0] = list.look.fog[1] = list.look.fog[2] = 0.4f;
+        list.look.ink = round & 1 ? 1 : 0, list.look.ink_room = round == 2 ? 1 : 0;
+        if (round < 3) ground(&list, 0xFFB0B0B0, UNLIT_3D);
+        for (int i = 0; i < 2; i++)
+            add3d_model(&list, &(Model3D){.model = MODEL_CYLINDER, .place = place3d((const float[3]){at[i], 0, 0}, 0, (const float[3]){0.8f, 0.6f, 0.8f}), .tint = 0xFF4060C0, .flags = UNLIT_3D | (i ? 0 : FIGURE_3D)});
+        shoot(&list, 1, true);
+        if (!round) memcpy(before, pixels, PIXELS);
+        for (int i = 0; i < 2; i++) {
+            float px = 0, py = 0, edge = 0;
+            CHECK(camera3d_pixel(&list.camera, (const float[3]){at[i], 0.6f, 0}, (float)W, (float)H, &px, &py) && camera3d_pixel(&list.camera, (const float[3]){at[i], 0.6f, 0.4f}, (float)W, (float)H, &px, &edge));
+            // Down from the middle of the lid: its colour, then a dark line of about a pixel, then the ground.
+            uint32_t dark = 0, first = 0;
+            for (uint32_t y = (uint32_t)py; y < (uint32_t)edge + 12; y++) if (pixel((uint32_t)px, y)[1] < 40) first = dark++ ? first : y;
+            const bool wanted = i ? round == 2 : round == 1 || round == 3;
+            CHECK(wanted ? dark >= 1 && dark <= 3 && fabsf((float)first - edge) <= 2 : dark == 0);
+            if (round) for (uint32_t y = (uint32_t)py; y < (uint32_t)edge - 1; y++) CHECK(memcmp(pixel((uint32_t)px, y), before + ((size_t)y * W + (uint32_t)px) * 4, 4) == 0);
+        }
+    }
+    close_all();
+}
+
+// A sprite that shines adds its colours, and its black parts are not there. A painted spark is its picture.
+TEST(draw3d_gpu_shine_and_painted_sparks) {
+    if (!on_gpu()) return;
+    const uint8_t two[2 * 4] = {80, 160, 40, 255, 0, 0, 0, 255};
+    const Handle image = draw3d_image(two, 2, 1, IMAGE_NEAREST);
+    float behind[3], own[3], want[3];
+    light3d(0xFF303030, 1, behind), light3d(0xFF28A050, 1, own);
+    for (int kind = 0; kind < 2; kind++) {
+        plain_look(&list);
+        ground(&list, 0xFF303030, UNLIT_3D);
+        if (kind) add3d_spark(&list, &(Spark3D){.at = {0, 0.1f, 0}, .size = 2, .color = 0xFFFFFFFF, .image = image});
+        else add3d_sprite(&list, &(Sprite3D){.image = image, .at = {0, 0.1f, 0}, .width = 2, .height = 2, .flags = LYING_3D | SHINE_3D});
+        CHECK_EQ(list.refused, 0);
+        shoot(&list, 1, true);
+        for (int i = 0; i < 3; i++) want[i] = behind[i] + own[i];
+        screen_reference(want, 1, want);
+        CHECK(worst_channel(pixel(W / 2 - 50, H / 2), want) <= 2);
+        screen_reference(behind, 1, want);
+        CHECK(worst_channel(pixel(W / 2 + 50, H / 2), want) <= 1);
+    }
+    // One that covers hides what is behind it.
+    plain_look(&list);
+    ground(&list, 0xFF303030, UNLIT_3D);
+    add3d_spark(&list, &(Spark3D){.at = {0, 0.1f, 0}, .size = 2, .color = 0xFFFFFFFF, .image = image, .cover = 1, .part = {0, 0, 0.5f, 1}});
+    shoot(&list, 1, true);
+    screen_reference(own, 1, want);
+    CHECK(worst_channel(pixel(W / 2 + 50, H / 2), want) <= 2);
+    CHECK(!add3d_spark(&list, &(Spark3D){.size = 1, .image = 12345}) && list.refused == 1);
+    close_all();
+}

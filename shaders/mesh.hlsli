@@ -53,7 +53,18 @@ float4 fs_main(Varying v) : SV_Target0 {                     // no colour is wri
     return 0;
 }
 #else
+#ifdef TOLD
+// A way as two numbers from 0 to 1: the eight sides of an octahedron, unfolded into a square.
+float2 pack(float3 n) {
+    n /= abs(n.x) + abs(n.y) + abs(n.z);
+    float2 e = n.z >= 0 ? n.xy : (1 - abs(n.yx)) * float2(n.x < 0 ? -1 : 1, n.y < 0 ? -1 : 1);
+    return e * 0.5 + 0.5;
+}
+struct Told { float4 light : SV_Target0, about : SV_Target1; };           // about: see `told` in around.hlsli
+Told fs_main(Varying v, bool front : SV_IsFrontFace) {
+#else
 float4 fs_main(Varying v, bool front : SV_IsFrontFace) : SV_Target0 {
+#endif
     float4 texel = texel_of(v.uv);
     if (part.flags & CUTOUT) {
         if (texel.a < 0.5) discard;
@@ -69,6 +80,14 @@ float4 fs_main(Varying v, bool front : SV_IsFrontFace) : SV_Target0 {
     color += part.glow.rgb + own;
     color = lerp(color, v.flash.rgb, v.flash.a);
     color = lerp(color, views[part.view].fog.rgb, fog_at(part.view, v.at));
+#ifdef TOLD
+    bool own_light = (v.flags & UNLIT) || (part.flags & PART_UNLIT);
+    Told o;
+    o.light = held(float4(color * v.color.a, v.color.a));
+    o.about = float4(pack(unit(front ? v.normal : -v.normal)), (v.flags & FIGURE) ? 1 : 0, own_light ? 0 : 1 / (1 + v.glow));
+    return o;
+#else
     return held(float4(color * v.color.a, v.color.a));
+#endif
 }
 #endif

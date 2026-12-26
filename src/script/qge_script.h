@@ -26,6 +26,7 @@ typedef struct {
     float    x, y, z, speed, up, turn, width, size, seconds, gravity, glow, cover;
     int32_t  count;
     uint32_t color;                                               // 0xRRGGBBAA
+    char     image[ASSET_NAME];                                   // of the project; "" = round spots
 } ScriptSparks;
 
 // One qge.draw_text with everything that was said about it. In the middle or to the right, every line of the text by itself.

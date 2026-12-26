@@ -7,7 +7,7 @@
 Fill a `List3D`, hand it over with `draw3d_upload` before the first pass, and `draw3d_draw` makes the picture:
 
 1. **Shadow map**, 2048 x 2048, one sun. It covers the ground that the camera sees, and moves in whole texels.
-2. **Scene** into a texture of light: solid models by kind (all copies of a model are one draw per part), sprites on the ground, marks, then everything one can see through from far to near, sparks too.
+2. **Scene** into a texture of light: solid models by kind (all copies of a model are one draw per part), sprites on the ground, marks. Then, when `Look3D` asks for `contact`, `ink` or `ink_room`, the solid scene is looked at once more, see below. Then everything one can see through from far to near, sparks too.
 3. **Glow**: six steps down and up.
 4. **Finish** into the target at full size: glow, exposure, vignette, PBR Neutral, smoothed edges, sRGB. Then the lines, which hide behind things by reading the scene's depth.
 
@@ -36,7 +36,18 @@ All in linear light. `n` is the normal, `v` points to the eye, `smooth(a, b, x)`
 - A square texel: `uv' = (seam + clamp((t - seam) / fwidth(t), -0.5, 0.5)) / size`, with `t = uv * size` and the nearest `seam` between two texels, read smoothly and with the gradients of `uv`.
 - `glow` of a model or sprite is light of its own: `colour * (light + glow)`, whatever the lamps do. 0 draws the same bytes as before it existed. Above 1 it blooms; 1 to 4 is for eyes, blades and shots, and the more, the whiter.
 
-Sources: the warped light is after Team Fortress 2, the glow after Jimenez, the tone curve is Khronos PBR Neutral, the smoothing after the idea of FXAA; see `docs/research/v0.2.md`. All written anew from the descriptions.
+## Dark corners and pen lines
+
+Both come from one look at what is solid. `mesh_told.hlsl` writes a second picture beside the light: the normal, whether it is a figure, and how much of its light comes from outside. With all three numbers at 0 nothing of this runs, and the picture is the same bytes as before it existed.
+
+- `contact.hlsl`, at half the size: for two planes through the eye, four steps to both sides within 1.2 metres; what each step meets covers bits of a half circle of 32 bits, as if it were 80 cm thick. Directions and steps change inside every 4 x 4 pixels, and `contact_soft.hlsl` takes the mean of such a square, on one surface only. So there is no noise to see and nothing depends on the frame before.
+- `ink.hlsl`, at full size, multiplies the light: contact with the bounce of a surface that gives back a quarter, and the lines. A pixel is dark when, nearly three pixels of 1080 away, something stands in front that is no part of its own surface (5 cm and more). So a line lies outside of what it surrounds. Fog takes both away.
+- What shines by itself (`UNLIT_3D`, `glow`) is not darkened. Standing sprites and what is half see-through get no lines: a painted figure brings its own.
+- `contact` darkens all light and not only that of the sky, for the light is already added up when it is known. It is chosen by eye anyway.
+
+`SHINE_3D` sprites and sparks with an `image` are for painted effects: fire, smoke, the swing of a blade. A shining sprite only adds light, so black in it is nothing.
+
+Sources: contact is after Jimenez and others 2016 and the visibility bitmask of Therrien and others 2023, see `docs/research/v0.3-second-look.md`; the warped light is after Team Fortress 2, the glow after Jimenez, the tone curve is Khronos PBR Neutral, the smoothing after the idea of FXAA; see `docs/research/v0.2.md`. All written anew from the descriptions.
 
 ## Decisions
 
@@ -52,7 +63,7 @@ Sources: the warped light is after Team Fortress 2, the glow after Jimenez, the 
 
 ## Memory
 
-With `sizes3d_default()`: 302 MB on the GPU (201 of them for images, 50 for models, 47 for the textures drawn into) and 69 MB in the arena. A list takes 1.5 MB. All pools refuse and count when full; `draw3d_use` says how full they are.
+With `sizes3d_default()`: 315 MB on the GPU (201 of them for images, 50 for models, 60 for the textures drawn into) and 69 MB in the arena. A list takes 1.5 MB. All pools refuse and count when full; `draw3d_use` says how full they are.
 
 ## Traps
 
@@ -63,6 +74,7 @@ With `sizes3d_default()`: 302 MB on the GPU (201 of them for images, 50 for mode
 - The depth of a mark or a lying sprite is moved 1 to 2 cm towards the eye, so it wins against the ground it lies on.
 - The shadow map ends about `2 x distance + 8` metres from what the camera looks at. Farther away everything is in the sun; the change is gradual.
 - `mesh.hlsl` and `mesh_depth.hlsl` must keep the same vertex stage (both are `mesh.hlsli`), or faded models flicker.
+- A pipeline that writes no `SV_Target1` must not run in a pass with an `extra` target: what it leaves there is anything. That is why carpets and marks have a pass of their own.
 
 ## Tests
 

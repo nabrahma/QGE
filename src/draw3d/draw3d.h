@@ -65,6 +65,8 @@ typedef struct {
     float vignette;                 // 0 to 1: how dark the corners get; 0 = off
     float fog_thin;                 // 0 to 1: how much still shows through the thickest fog. 0 = nothing, as said above
     float behind[3];                // what shows through thin fog where nothing is. Without fog_thin nobody sees it
+    float contact;                  // 0 to 1: how dark it gets where solid things touch, in corners and on the ground beside them; 0 = off
+    float ink, ink_room;            // 0 to 1: dark lines around solid figures, and around everything else, as if drawn with a pen; 0 = none
 } Look3D;
 Look3D look3d_default(void);        // a warm afternoon; change what you need
 
@@ -133,6 +135,7 @@ enum {                              // flags of models and sprites
     NO_SHADOW_3D = 4,               // throws none
     LYING_3D = 8,                   // sprites: flat on the ground, the top of the image towards -z. Else it stands and faces the camera
     MIRROR_3D = 16,                 // sprites: left and right swapped
+    SHINE_3D = 32,                  // sprites: only add light to what is behind them, as fire does; no light and no shadow of others
 };
 typedef struct {
     Handle        model;
@@ -164,6 +167,8 @@ typedef struct {
     uint32_t color;                 // A = how much of it
     float    glow;                  // times this; above 1 it shines. 0 counts as 1
     float    cover;                 // 0 = only adds light, as fire; 1 = hides what is behind, as smoke
+    Handle   image;                 // drawn instead of a round spot, for painted fire, smoke and splinters; then `tail` counts for nothing. 0 = none
+    float    part[4], turn;         // of the image, as in Sprite3D; radians on the screen
 } Spark3D;
 
 typedef enum { MARK_DISC, MARK_RING, MARK_ARC, MARK_LINE, MARK_SPOT } MarkKind3D;

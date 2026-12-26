@@ -94,7 +94,7 @@ local function run(me, state)
   local x, z = qge.direction(me.turn)
   local free = me:move(x * my.run / 60, z * my.run / 60)
   hurt_near(me, 1.7, state)
-  qge.sparks { at = me, y = 0.1, count = 5, speed = 2, up = 1.4, gravity = 2, size = 0.28, seconds = 0.6, color = 0x6E7888C0, cover = 1, glow = 0 }
+  qge.sparks { at = me, y = 0.1, count = 2, speed = 1.6, up = 0.8, gravity = 0, size = 1, seconds = 0.6, image = "dust", color = 0x6E7888C0, cover = 1, glow = 0 }
   figures.loop(me, "charge")
   heat(me, 1)
   local wall = qge.ray(me.x, me.z, me.x + x * 1.8, me.z + z * 1.8, { walls = true })
@@ -103,7 +103,7 @@ local function run(me, state)
   if wall then                                             -- it ran against stone, and that costs it some time
     qge.shake(0.3, 24)
     sound("warden_strikes", me)
-    qge.sparks { at = me, y = 1, count = 40, speed = 6, up = 4, size = 0.2, seconds = 0.8, color = 0x9AA8B8FF, cover = 1, glow = 0 }
+    qge.sparks { at = me, y = 1, count = 14, speed = 4, up = 2, gravity = 2, size = 1.1, seconds = 0.9, image = "dust", color = 0x9AA8B8FF, cover = 1, glow = 0 }
   end
   me.stun = wall and my.dazed or my.think
   begin(me, "dazed", "ember_lands")

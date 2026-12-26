@@ -14,6 +14,7 @@ struct View {                                       // GpuView in src/draw3d/dra
     float4 sky, ground;                             // w: rim; how thick the fog gets, 0 to 1
     float4 fog;                                     // w: 1 / the metres it takes to become full, 0 = no fog
     float4 more;                                    // where fog begins, number of lamps, 1 / size of the shadow map, its size
+    float4 lens;                                    // half of what is seen across and up, for a metre away or in metres when flat; two numbers that turn depth into metres
     Lamp   lamps[32];
 };
 struct Item {                                       // GpuItem in src/draw3d/inside.h
@@ -23,7 +24,7 @@ struct Item {                                       // GpuItem in src/draw3d/ins
     float  glow;
     uint   pad;
 };
-static const uint FIGURE = 1, UNLIT = 2, LYING = 8;     // Item.flags, as in draw3d.h
+static const uint FIGURE = 1, UNLIT = 2, LYING = 8, SHINE = 32;     // Item.flags, as in draw3d.h
 
 [[vk::binding(0, 0)]] StructuredBuffer<View> v_views;
 [[vk::binding(1, 0)]] StructuredBuffer<Item> v_items;

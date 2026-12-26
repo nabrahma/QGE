@@ -543,9 +543,14 @@ static int api_sparks(lua_State *L) {
     b.gravity = option_number(&o, "gravity", 10, -100, 100);
     b.size = option_number(&o, "size", 0.08, 0.001, 10);
     b.seconds = option_number(&o, "seconds", 0.4, 0.01, 10);
-    b.glow = option_number(&o, "glow", 2, 0, 20);
     b.cover = option_number(&o, "cover", 0, 0, 1);
     b.count = option(&o, "count") ? whole(L, -1, "count", 0, 1000) : 12;
+    if (option(&o, "image")) {                                     // a picture has colours of its own
+        const char *name = text_argument(L, lua_gettop(L), "image", ASSET_NAME - 1);
+        memcpy(b.image, name, strlen(name) + 1);
+        b.color = 0xFFFFFFFFu;
+    }
+    b.glow = option_number(&o, "glow", b.image[0] ? 1 : 2, 0, 20);
     if (option(&o, "color")) b.color = (uint32_t)whole(L, -1, "color", 0, UINT32_MAX);
     options_end(&o);
     if (place) b.color = (b.color & ~255u) | (uint32_t)((float)(b.color & 255) * place->shown + 0.5f);      // whoever fades does not throw bright sparks

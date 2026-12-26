@@ -54,7 +54,7 @@ local function strike(me, state)
     qge.shake(0.3, 28)
     qge.spawn("ripple", me.x, me.z, { from = 0.8, to = my.reach + 0.9, life = 18, mark_width = 0.3, mark_color = 0xFF7A38D0 })
     qge.sparks { at = me, y = 0.1, count = 50, speed = 8, up = 3, seconds = 0.6, color = 0xFF7A38FF }
-    qge.sparks { at = me, y = 0.1, count = 24, speed = 6, up = 1.5, gravity = 2, size = 0.3, seconds = 0.7, color = 0x6E7888C0, cover = 1, glow = 0 }
+    qge.sparks { at = me, y = 0.1, count = 12, speed = 5, up = 0.8, gravity = 0, size = 1.2, seconds = 0.8, image = "dust", color = 0x6E7888C0, cover = 1, glow = 0 }
   end
   if me.time <= my.active then
     for _, one in ipairs(qge.hit(me, { distance = my.reach, team = 1 })) do

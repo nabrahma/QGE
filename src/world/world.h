@@ -58,13 +58,13 @@ typedef struct {
     float    mark_radius, mark_width, mark_open, mark_fill, mark_glow;
     int32_t  fade_ticks;
     // yes or no
-    bool     hidden, flip, shadow, clip_loop, solid, sensor, fixed, low, flies, ghost;
+    bool     hidden, flip, shadow, clip_loop, solid, sensor, fixed, low, flies, ghost, shine;
     uint8_t  sprite_way, shape, mark;
 
     // Kept by the world, not in the table. While clip_left > 0 the picture is a mix of `clip_was`, which stands still at
     // clip_was_time, and `clip`: the share of the old one is clip_left / clip_blend.
     char     clip_was[THING_NAME];
-    uint8_t  pad[3];                      // named, so it is zero in every copy: worlds are compared as they lie in memory
+    uint8_t  pad[2];                      // named, so it is zero in every copy: worlds are compared as they lie in memory
     float    clip_was_time, clip_left;
     int32_t  fade_from;                   // fade_ticks is what is left of this many steps; 0 = it does not fade. See world_faded
     uint64_t given;                       // bit n: property n was set for this thing, and does not come from its kind
@@ -74,7 +74,7 @@ typedef struct {
 typedef struct {
     float    sun[3], sun_turn, sun_height, sun_shadow, sky[3], ground[3];
     uint32_t background, fog;
-    float    fog_start, fog_end, light_edge, rim, exposure, bloom, vignette;
+    float    fog_start, fog_end, light_edge, rim, contact, ink, ink_room, exposure, bloom, vignette;
     float    camera_at[3], camera_distance, camera_pitch, camera_turn, camera_angle, camera_soft, camera_low[3], camera_high[3];
     char     camera_follow[THING_NAME];
     bool     camera_flat;

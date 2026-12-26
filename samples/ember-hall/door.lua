@@ -27,7 +27,7 @@ function Door.on_tick(me, state)
   me.lamp_height, me.lamp_range = 1.2 - me.y, 7 * down     -- counted from the door, so the light stays in the passage
   me.light.mark_glow = down * (0.7 + 0.25 * look.wave(me.time, 4))
   if me.time % 4 == 0 and down < 1 then
-    qge.sparks { x = me.x, z = me.z + 0.4, y = 0.1, count = 8, speed = 1.6, up = 1, gravity = 2, size = 0.2, seconds = 0.6, color = 0x6E7888C0, cover = 1, glow = 0 }
+    qge.sparks { x = me.x, z = me.z + 0.4, y = 0.1, count = 4, speed = 1.6, up = 0.6, gravity = 0, size = 0.8, seconds = 0.6, image = "dust", color = 0x6E7888C0, cover = 1, glow = 0 }
   end
   local keeper = qge.find("Keeper")
   if state.leaving == 0 and down >= 1 and keeper.hp > 0 and keeper:distance(me) < 1.3 then state.leaving = 1 end

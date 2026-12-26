@@ -4,7 +4,7 @@
 #define QGE_GPU_BACKEND_H
 #include "gpu/gpu.h"
 
-enum { GPU_BINDINGS = 6, MAX_BUFFERS = 32, MAX_TEXTURES = 32, MAX_PIPELINES = 32 };
+enum { GPU_BINDINGS = 6, MAX_BUFFERS = 32, MAX_TEXTURES = 32, MAX_PIPELINES = 40 };
 enum { MAX_POOL = 192, ALL_TEXTURES = MAX_TEXTURES + MAX_POOL };     // ids of pool textures come after those of gpu_texture
 
 typedef enum {
@@ -12,6 +12,7 @@ typedef enum {
     BLEND_ADD,
     BLEND_OFF,                                       // replaces it
     BLEND_HIDDEN,                                    // leaves the picture alone and writes only depth
+    BLEND_TIMES,                                     // what is there times this
 } Blend;
 typedef enum { DEPTH_NONE, DEPTH_TEST, DEPTH_WRITE } Depth;          // none: the pass has no depth texture. Write also tests
 typedef struct {
@@ -23,6 +24,7 @@ typedef struct {
     Depth       depth;
     bool        triangles;                           // three vertices each instead of a strip
     bool        cull;                                // back faces; the front is counterclockwise
+    bool        extra;                               // writes SV_Target1 too, RGBA8: for passes with an extra target
 } PipelineInfo;
 
 void gpu_fail(const char *format, ...) __attribute__((format(printf, 1, 2)));     // sets gpu_error

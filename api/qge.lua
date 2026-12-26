@@ -225,7 +225,7 @@ function qge.slow(factor, ticks) end
 function qge.flash(color, ticks) end
 
 ---A burst of sparks, dust or splinters. Only the picture shows it: the game never sees it again.
----@param options table at (a thing) or x, z; y (metres, 1); count (12), speed (4), up (3), turn and width (degrees, all around), size (0.08), seconds (0.4), gravity (10), glow (2), color (0xFFB050FF), cover (0 is light, 1 is something solid like dust)
+---@param options table at (a thing) or x, z; y (metres, 1); count (12), speed (4), up (3), turn and width (degrees, all around), size (0.08), seconds (0.4), gravity (10), glow (2), color (0xFFB050FF), cover (0 is light, 1 is something solid like dust), image (painted fire or smoke instead of round spots: each plays all pictures of the sheet once)
 function qge.sparks(options) end
 
 ---Where a place in the room is in the picture. Only inside on_draw: x and y for qge.draw_rect and qge.draw_text, and whether it can be seen.
@@ -431,6 +431,7 @@ function me:hang_on(other, joint) end
 ---@field flash integer The colour it shows while flash_ticks run, as after a hit. The last two digits say how strongly.
 ---@field flash_ticks integer Ticks the flash still lasts. It counts down by itself.
 ---@field glow number Light of its own, whatever the lamps do. Above 1 it blooms.
+---@field shine boolean The sprite only adds light to what is behind it, as fire, lightning and the swing of a blade do. Black parts of it are not seen.
 ---@field shadow boolean Throws a shadow in the sun.
 ---@field fade_ticks integer Set to 8, it becomes see-through with all that hangs on it, and is removed 8 ticks later. Until then nothing hits or touches it, but its on_tick goes on. Back to 0: it is whole again. While it fades, any other number can only end it sooner, so a rule may say it in every tick.
 ---@field clip string The animation of the model that plays. A new one starts at 0 and blends in.
@@ -486,6 +487,9 @@ function me:hang_on(other, joint) end
 ---@field ground_b number The third number of ground.
 ---@field light_edge number The step from light to dark on a figure: 0 is soft, 1 is hard like a drawing.
 ---@field rim number The bright edge that lifts figures off the ground.
+---@field contact number How dark it gets where things touch: in corners, under furniture, on the ground beside a wall. 0: off.
+---@field ink number Dark lines around figures, as if drawn with a pen. 0: none.
+---@field ink_room number The same lines around everything that is not a figure. 0: none.
 ---@field background integer What one sees where nothing is.
 ---@field fog integer The colour of the fog. The last two digits say how thick it can get: with FF it hides everything at fog_end, with 80 half of it.
 ---@field fog_start number Metres from the camera where the fog begins.

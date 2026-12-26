@@ -18,9 +18,9 @@
 | `lamp.lua`, `flame.lua`, `door.lua`, `gift.lua`, `boons.lua` | after a fight: the lamp catches fire, the pillars follow, three gifts, the door sinks |
 | `moment.lua` | hit stop, slow time, the camera's lean, kick and closeness. Goes on while the room stands still |
 | `figures.lua` | the bodies: which clip is shown when, and what glows on them before a blow |
-| `look.lua` | the sweep of the lamp, the shadow of a dash, the pieces of who falls |
+| `look.lua` | the swing of the lamp (painted) and its sweep from above, the shadow of a dash, the pieces of who falls |
 | `sound.lua` | name of a sound to the file that plays for it, in layers and in kinds |
-| `make/make.py` | makes everything in `assets/`, byte for byte: `figures.py` the four figures with their clips, `hall.py` the building, `sounds.py` sounds and music. `shapes.py`, `glb.py` and `exact.py` are what they need |
+| `make/make.py` | makes everything in `assets/`, byte for byte: `figures.py` the four figures with their clips, `hall.py` the building, `sounds.py` sounds and music, `paint.py` the painted effects. `shapes.py`, `glb.py` and `exact.py` are what they need |
 | `hud.lua`, `pause.lua` | what is written over the picture |
 | `stone.lua`, `ripple.lua`, `shard.lua` | the building, and things that are only to be seen |
 

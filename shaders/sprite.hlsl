@@ -81,6 +81,8 @@ float4 fs_main(Varying v) : SV_Target0 {
     }
     color.rgb += own;
     color.rgb = lerp(color.rgb, v.flash.rgb * color.a, v.flash.a);
-    color.rgb = lerp(color.rgb, views[sheet.view].fog.rgb * color.a, fog_at(sheet.view, v.at));
+    float fog = fog_at(sheet.view, v.at);
+    if (v.flags & SHINE) return held(float4(color.rgb * (1 - fog) * v.tint.a, 0));          // alpha 0 adds; fog swallows light, it does not become light
+    color.rgb = lerp(color.rgb, views[sheet.view].fog.rgb * color.a, fog);
     return held(color * v.tint.a);
 }

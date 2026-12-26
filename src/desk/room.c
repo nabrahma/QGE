@@ -166,7 +166,7 @@ static void add_sprite(List3D *l, RoomArt *art, const Thing *t, const Place *p, 
     const float aspect = (float)f->w * (float)t->rows / ((float)f->h * (float)t->columns);
     Sprite3D s = {.image = f->handle, .at = {at[0], at[1], at[2]}, .width = t->sprite_height * aspect * p->scale[0], .height = t->sprite_height * p->scale[lies ? 2 : 1],
                   .turn = (lies ? p->turn : p->roll) * DEGREE, .tint = solid(t->tint), .fade = see_through(t, p->shown), .glow = t->glow, .flash = flash_of(t),
-                  .flags = flags | (lies ? LYING_3D : 0) | (t->flip ? MIRROR_3D : 0), .id = t->id};
+                  .flags = flags | (lies ? LYING_3D : 0) | (t->flip ? MIRROR_3D : 0) | (t->shine ? SHINE_3D : 0), .id = t->id};
     sheet3d(s.part, (uint32_t)t->columns, (uint32_t)t->rows, (uint32_t)thing_frame(t, p->turn, camera_turn));
     add3d_sprite(l, &s);
 }
@@ -242,7 +242,7 @@ static Look3D look_of(const Scene *s) {
         look.sky[i] = s->sky[i] + s->sun[i] * (1 - s->sun_shadow) * 0.6f;
         look.ground[i] = s->ground[i] + s->sun[i] * (1 - s->sun_shadow) * 0.2f;
     }
-    look.edge = s->light_edge, look.rim = s->rim;
+    look.edge = s->light_edge, look.rim = s->rim, look.contact = s->contact, look.ink = s->ink, look.ink_room = s->ink_room;
     // Whatever is far away goes over into one colour, and that has to be the one behind it. Fog that is thin lets something through:
     // of the far things, and of the background where nothing is.
     light3d(solid(s->fog_end > 0 ? s->fog : s->background), 1, look.fog);
@@ -302,10 +302,13 @@ void sparks_start(Sparks *s, const ScriptSparks *burst, uint32_t tick, uint32_t 
 
 static float dice(Pcg32 *r, float low, float high) { return low + (high - low) * ((float)pcg32_below(r, 65536) / 65536); }
 
-static bool draw_burst(List3D *l, const Burst *b, float age) {      // false: the list is full
+static bool draw_burst(List3D *l, const Burst *b, RoomArt *art, float age) {      // false: the list is full
     const ScriptSparks *k = &b->what;
     Pcg32 r;
     pcg32_seed(&r, b->tick, b->order);
+    const ArtFile *painted = k->image[0] && art ? art_find(art, k->image, true) : NULL;
+    if (painted && !painted->handle) painted = NULL;
+    if (k->image[0] && art && !painted) art_missing(art, "image", k->image, "");       // round spots fly instead
     for (int32_t i = 0; i < k->count; i++) {
         const float way = dice(&r, -0.5f, 0.5f), fast = dice(&r, 0.35f, 1), climb = dice(&r, 0.3f, 1), life = dice(&r, 0.5f, 1) * k->seconds, wide = dice(&r, 0.6f, 1);
         if (age >= life) continue;
@@ -316,20 +319,26 @@ static bool draw_burst(List3D *l, const Burst *b, float age) {      // false: th
         Spark3D spark = {.at = {k->x + vx * travel, y, k->z + vz * travel}, .size = k->size * wide * (smoke ? 1 + gone : 1 - 0.8f * gone), .glow = k->glow, .cover = k->cover};
         const bool lies = y < spark.size * 0.5f && k->y >= 0;
         if (lies) spark.at[1] = spark.size * 0.5f;
-        if (!smoke) spark.tail[0] = -vx * slow * 0.03f, spark.tail[1] = lies ? 0 : -vy * 0.03f, spark.tail[2] = -vz * slow * 0.03f;
+        if (painted) {                                             // each plays the pictures of the sheet once, and no two look alike
+            const uint32_t pictures = painted->columns * painted->rows, now = (uint32_t)(gone * (float)pictures);
+            spark.image = painted->handle, spark.turn = way * 1.2f;
+            spark.size = k->size * wide * (1 + 0.4f * gone);
+            sheet3d(spark.part, painted->columns, painted->rows, now < pictures ? now : pictures - 1);
+            if (i & 2) { const float left = spark.part[0]; spark.part[0] = spark.part[2], spark.part[2] = left; }
+        } else if (!smoke) spark.tail[0] = -vx * slow * 0.03f, spark.tail[1] = lies ? 0 : -vy * 0.03f, spark.tail[2] = -vz * slow * 0.03f;
         spark.color = (uint32_t)((float)(k->color & 255) * (1 - gone * gone)) << 24 | (solid(k->color) & 0xFFFFFF);
         if (l->spark_count == SPARKS_3D || !add3d_spark(l, &spark)) return false;
     }
     return true;
 }
 
-void sparks_draw(List3D *l, const Sparks *s, uint32_t tick, uint32_t room, float alpha) {
+void sparks_draw(List3D *l, const Sparks *s, RoomArt *art, uint32_t tick, uint32_t room, float alpha) {
     const uint32_t oldest = s->next > SPARK_BURSTS ? s->next - SPARK_BURSTS : 0;
     for (uint32_t n = s->next; n-- > oldest;) {                    // the newest first: when they are too many, old ones are missing
         const Burst *b = &s->bursts[n % SPARK_BURSTS];
         const float age = ((float)(tick - b->tick) + alpha) * TICK_SECONDS;
         // Another number: a tick that was undone wrote over it.
-        if (b->number == n && b->room == room && tick >= b->tick && age < b->what.seconds && !draw_burst(l, b, age)) return;
+        if (b->number == n && b->room == room && tick >= b->tick && age < b->what.seconds && !draw_burst(l, b, art, age)) return;
     }
 }
 

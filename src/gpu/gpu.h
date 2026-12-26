@@ -30,6 +30,7 @@ typedef struct {
     float      clear[4];
     bool       keep;                                       // do not clear, neither colour nor depth
     GpuTexture depth;                                      // id 0 = none; cleared to 1
+    GpuTexture extra;                                      // a second colour of the same size, SV_Target1, cleared to zeros; id 0 = none
     bool       depth_only;                                 // there is no colour target, not even the window
     uint32_t   w, h;                                       // draw into this part, from the top left corner; 0 = all of it. A clear always clears everything
 } GpuPass;

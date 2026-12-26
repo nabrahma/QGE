@@ -50,7 +50,7 @@ local function walk(me, input)
     me.steps = me.steps + 1
     if me.steps % 14 == 0 then
       sound("step", me)
-      qge.sparks { at = me, y = 0.08, count = 3, speed = 0.8, up = 0.7, gravity = 1, size = 0.16, seconds = 0.4, color = 0x8C96A890, cover = 1, glow = 0 }
+      qge.sparks { at = me, y = 0.08, count = 1, speed = 0.6, up = 0.4, gravity = 0, size = 0.45, seconds = 0.4, image = "dust", color = 0x8C96A890, cover = 1, glow = 0 }
     end
   end
   if me.reel > 0 then figures.show(me, "hurt", 11 - me.reel)
@@ -139,8 +139,8 @@ function Keeper.on_tick(me, state, input)
     me.time, me.wish = 1, ""
     me.leap = leap.way(me, feel.keeper.dash_way + boons.sum(state, "dash_way"))
     sound("dash", me)
-    qge.sparks { at = me, y = 0.1, turn = me.turn + 180, width = 80, count = 9, speed = 2.5, up = 1, gravity = 1,
-      size = 0.22, seconds = 0.45, color = 0x8C96A8B0, cover = 1, glow = 0 }
+    qge.sparks { at = me, y = 0.1, turn = me.turn + 180, width = 80, count = 4, speed = 2, up = 0.4, gravity = 0,
+      size = 0.8, seconds = 0.45, image = "dust", color = 0x8C96A8B0, cover = 1 }
   elseif me.wish == "attack" and may(me, "attack") then
     me:look_at(input.aim_x, input.aim_z)
     strike.help_aim(me, feel.keeper)

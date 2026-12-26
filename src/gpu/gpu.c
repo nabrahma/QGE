@@ -28,8 +28,14 @@ static const PipelineInfo known_pipelines[] = {
     {.name = "sprite_lying", .shader = "sprite", .buffers = 2, .textures = 2, .format = GPU_RGBA16F, .depth = DEPTH_TEST},
     {.name = "sprite_shadow", .buffers = 2, .textures = 1, .format = GPU_D32F, .depth = DEPTH_WRITE},
     {.name = "spark", .buffers = 2, .format = GPU_RGBA16F, .depth = DEPTH_TEST},
+    {.name = "spark_image", .buffers = 2, .textures = 1, .format = GPU_RGBA16F, .depth = DEPTH_TEST},
     {.name = "mark", .buffers = 2, .format = GPU_RGBA16F, .depth = DEPTH_TEST},
     {.name = "line", .buffers = 2, .textures = 1},                       // on the finished picture; the texture is the scene's depth
+    {.name = "mesh_told", .buffers = 4, .textures = 2, .format = GPU_RGBA16F, .blend = BLEND_OFF, .depth = DEPTH_WRITE, .triangles = true, .cull = true, .extra = true},
+    {.name = "mesh_told_open", .shader = "mesh_told", .buffers = 4, .textures = 2, .format = GPU_RGBA16F, .blend = BLEND_OFF, .depth = DEPTH_WRITE, .triangles = true, .extra = true},
+    {.name = "contact", .buffers = 1, .textures = 3, .blend = BLEND_OFF},             // around.hlsli: depth, what mesh_told says, contact so far
+    {.name = "contact_soft", .buffers = 1, .textures = 3, .blend = BLEND_OFF},
+    {.name = "ink", .buffers = 1, .textures = 3, .format = GPU_RGBA16F, .blend = BLEND_TIMES},
     {.name = "bloom_down", .textures = 1, .format = GPU_RGBA16F, .blend = BLEND_OFF},
     {.name = "bloom_up", .textures = 1, .format = GPU_RGBA16F, .blend = BLEND_ADD},
     {.name = "finish", .textures = 2, .blend = BLEND_OFF},
@@ -299,6 +305,8 @@ void gpu_pass_begin(const GpuPass *pass) {
     assert(pass->color.id <= g.texture_count && (pass->color.id == 0 || (color->target && color->format != GPU_D32F)));
     assert(pass->depth.id <= g.texture_count && (pass->depth.id == 0 || depth->format == GPU_D32F));
     assert(pass->depth_only ? pass->depth.id > 0 && pass->color.id == 0 : true);
+    const TextureInfo *extra = &g.textures[pass->extra.id];
+    assert(pass->extra.id <= g.texture_count && (pass->extra.id == 0 || (pass->color.id && extra->target && extra->format == GPU_RGBA8 && extra->w == color->w && extra->h == color->h)));
     const TextureInfo *size = pass->depth_only ? depth : color;
     uint32_t w = pass->depth_only || pass->color.id ? size->w : g.frame_w, h = pass->depth_only || pass->color.id ? size->h : g.frame_h;
     assert(pass->depth.id == 0 || (depth->w == w && depth->h == h && "colour and depth have one size"));
@@ -306,6 +314,7 @@ void gpu_pass_begin(const GpuPass *pass) {
     g.in_pass = g.had_pass = true;
     g.pass = *pass;
     record("pass %s", pass->depth_only ? "nothing" : pass->color.id ? color->name : "window");
+    if (pass->extra.id) record(" and %s", extra->name);
     if (pass->depth.id) record(" and %s", depth->name);
     if (pass->w) record(", %ux%u of it", pass->w, pass->h);
     if (pass->keep) record(", keep\n");
@@ -321,11 +330,12 @@ void gpu_draw(const GpuDraw *draw, const void *constants, size_t bytes) {
     for (uint32_t i = 0; i < GPU_BINDINGS; i++) {       // exactly what the shader binds, no more and no less
         assert(i < info->buffers ? draw->buffers[i].id > 0 && draw->buffers[i].id <= g.buffer_count : draw->buffers[i].id == 0);
         assert(i < info->textures ? known_texture(draw->textures[i].id) : draw->textures[i].id == 0);
-        assert((draw->textures[i].id == 0 || (draw->textures[i].id != g.pass.color.id && draw->textures[i].id != g.pass.depth.id)) && "a texture cannot be drawn to and sampled at once");
+        assert((draw->textures[i].id == 0 || (draw->textures[i].id != g.pass.color.id && draw->textures[i].id != g.pass.depth.id && draw->textures[i].id != g.pass.extra.id)) && "a texture cannot be drawn to and sampled at once");
         assert(draw->samplers[i] <= GPU_SHADOW && (draw->samplers[i] != GPU_SHADOW || g.textures[draw->textures[i].id].format == GPU_D32F));
     }
     assert(info->format == (g.pass.depth_only ? GPU_D32F : g.textures[g.pass.color.id].format) && "the pipeline was made for another target");
     assert((info->depth != DEPTH_NONE) == (g.pass.depth.id != 0) && "the pipeline and the pass disagree about depth");
+    assert(info->extra == (g.pass.extra.id != 0) && "the pipeline and the pass disagree about a second colour");
     if (draw->indices.id) {
         assert(draw->indices.id <= g.buffer_count && g.buffers[draw->indices.id].indices && draw->vertex_count == 0);
         assert(((size_t)draw->first_index + draw->index_count) * 4 <= g.buffers[draw->indices.id].bytes);
