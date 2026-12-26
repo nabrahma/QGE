@@ -366,10 +366,12 @@ def compilers():
                 ("gcc-O0", gcc, "-O0"), ("gcc-O3", gcc, "-O3 -mavx2 -mfma")]
 
     ready = cook_program()
+    # gcc makes the cook tool itself, too. Not in the copies of selftest: there it only has to see that two builds disagree, and that takes minutes less.
+    spared = (clang, gcc) if "QGE_QUICK" in os.environ else (clang,)
 
     def one(variant):
         name, compiler, flags = variant
-        build(BUILD / name, compiler, f"-DQGE_OPTIMIZE={flags}", *([ready] if compiler == clang else []))
+        build(BUILD / name, compiler, f"-DQGE_OPTIMIZE={flags}", *([ready] if compiler in spared else []))
         return unit_tests(BUILD / name)
 
     with ThreadPoolExecutor(max_workers=2) as pool:

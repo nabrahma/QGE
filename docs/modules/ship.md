@@ -47,7 +47,7 @@ matches with everything before, then Huffman codes of at most 12 bits. The reade
 - Two builds of the same code are equal byte for byte. `/Brepro` keeps the time out of the file. `./check portable` tests it.
 - Data behind a program is what Godot does too. A signature is made with the pack in place and then stands behind the trailer. `pack_open` finds the pack before it: see "Trust" below.
 - The clang variants and the sanitizer build of `./check` take `build/cook` instead of building it again (`QGE_COOK`), and have no program of their own. It would be the
-  same one, and `selftest` on Linux makes all of them three times within a limit. gcc builds everything itself.
+  same one, and `selftest` on Linux makes all of them three times within a limit. gcc builds everything itself, except in the copies of `selftest`.
 - **A file that goes away changes no time**, so a build does not notice it. That is what `pack.list` and `assets.list` are for. A `.spv` whose shader is gone stays in `build/shaders`,
   but only shaders with a source are in the list. `selftest` renames and deletes files in a copy and looks into the next program.
 - `qge.pack` is made again when `pack.list`, a file in it or `pack.c` changes, not for every change of `cook`: squeezing takes about a second.
