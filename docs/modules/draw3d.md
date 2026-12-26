@@ -16,7 +16,7 @@ Several views share the textures; a small picture uses their upper left corner. 
 | File | What |
 |---|---|
 | `models.c`, `shapes.c` | Checking a model, the pools, the built-in shapes |
-| `pose.c` | Clips, blending, the place of a joint |
+| `pose.c` | Clips, blending, parts of the body, adding, aiming, the place of a joint. `pose3d_over` fixes the side that a joint turns to by its rest pose, `pose3d_blend` takes the shorter way |
 | `list.c` | Places, the camera, `add3d_`, what a ray hits |
 | `draw3d.c` | The numbers of a view, the order, the passes |
 | `shaders/world.hlsli` | Light, shadow, fog. `skin.hlsli`: a corner's way into the world |

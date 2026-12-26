@@ -123,7 +123,7 @@ TEST(world_scene_random_rooms) {
             if (i % 5 == 0) world_set_own(&w, id, i % 2 ? "hp" : "leads_to", TEXTS[pcg32_below(&r, 5)], NULL);
             if (i % 40 == 0) world_remove(&w, 1 + pcg32_below(&r, things + 1));
         }
-        for (uint32_t i = 0; i < w.count; i++) memset(w.things[i].clip_was, 0, sizeof w.things[i].clip_was), w.things[i].clip_left = w.things[i].clip_was_time = 0;
+        memset(w.figures, 0, sizeof w.figures), w.figure_count = 0;                         // a scene file knows nothing of what plays
         const size_t bytes = scene_write(&w, page, sizeof page);
         SceneError e;
         CHECK(bytes > 0 && scene_read(&other, &work, page, bytes, &e));

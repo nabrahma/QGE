@@ -21,7 +21,6 @@ local Keeper = {
   most = 0, embers = 0, warm = 0,                          -- the same for embers, and hits since the last one came back
   swing = 0,                                               -- counts his hits, so that one hit hurts nobody twice
   reel = 0,                                                -- ticks that he still leans back from a wound
-  steps = 0,                                               -- how far he ran, for the dust
 }
 
 function Keeper.on_spawn(me, state)
@@ -47,14 +46,13 @@ local function walk(me, input)
   if moving then
     me:move(input.move_x * feel.keeper.speed / 60, input.move_z * feel.keeper.speed / 60)
     me:look_at(me.x + input.move_x, me.z + input.move_z)
-    me.steps = me.steps + 1
-    if me.steps % 14 == 0 then
+    if me.body.clip == "run" and (me.body:clip_at(0) or me.body:clip_at(14 / 60)) then     -- a foot comes down
       sound("step", me)
       qge.sparks { at = me, y = 0.08, count = 1, speed = 0.6, up = 0.4, gravity = 0, size = 0.45, seconds = 0.4, image = "dust", color = 0x8C96A890, cover = 1, glow = 0 }
     end
   end
-  if me.reel > 0 then figures.show(me, "hurt", 11 - me.reel)
-  elseif moving then figures.loop(me, "run")
+  if me.reel > 0 and not moving then figures.show(me, "hurt", 11 - me.reel)
+  elseif moving then figures.loop(me, "run")               -- wounded or not: his legs go on, see Keeper.hurt
   else figures.loop(me, "idle") end
 end
 
@@ -122,6 +120,16 @@ local function may(me, wish)
   return wish == "walk" and swung > hit.active + hit.loose
 end
 
+-- The foe that his head turns to.
+local function danger(me)
+  local near, least
+  for _, one in ipairs(qge.hit(me, { distance = 7, team = 2 })) do
+    local far = me:distance(one)
+    if not near or far < least then near, least = one, far end
+  end
+  return near
+end
+
 function Keeper.on_tick(me, state, input)
   me.time, me.tired, me.safe, me.open = me.time + 1, me.tired - 1, me.safe - 1, me.open - 1
   me.reel = math.max(0, me.reel - 1)
@@ -131,11 +139,13 @@ function Keeper.on_tick(me, state, input)
     return
   end
   remember(me, input, state)
+  figures.watch(me, me.doing == "walk" and danger(me) or nil)
   local moving = input.move_x ~= 0 or input.move_z ~= 0
   if me.wish == "dash" and may(me, "dash") then
     if moving then me:look_at(me.x + input.move_x, me.z + input.move_z) end
     if me.doing == "hit" then me.open = feel.keeper.dash + feel.keeper.open end      -- a dash does not end the row
     begin(me, "dash")
+    me.body:clip_stop()
     me.time, me.wish = 1, ""
     me.leap = leap.way(me, feel.keeper.dash_way + boons.sum(state, "dash_way"))
     sound("dash", me)
@@ -176,6 +186,7 @@ function Keeper.hurt(me, amount, from, state)
   local x, z = qge.direction(from.turn)
   me.vx, me.vz = x * my.hurt_push * me.drag, z * my.hurt_push * me.drag
   me.body.flash_ticks = 5
+  if me.hp > 0 then figures.flinch(me) end
   state.now.red = 40
   moment.stop(state, my.hurt_stop)
   moment.slow(state, my.hurt_slow)

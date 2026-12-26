@@ -479,6 +479,72 @@ TEST(draw3d_poses) {
     close_all();
 }
 
+// Layers, adding and aiming, against the same with matrices in the space of the whole model.
+TEST(draw3d_poses_in_parts) {
+    CHECK(open_with(GPU_NULL, &SMALL));
+    const Handle hero = figure_load(&HERO_OUTFIT);
+    const Model *m = model_find(hero);
+    Pcg32 r;
+    pcg32_seed(&r, 3, 9);
+    float most = 0;
+    for (int round = 0; round < 200; round++) {
+        Pose3D a, b, first, c;
+        const int32_t one_clip = (int32_t)pcg32_below(&r, 3), other_clip = (int32_t)pcg32_below(&r, 3);
+        const float one_time = random_part(&r), other_time = random_part(&r), part = random_part(&r);
+        pose3d_sample(hero, one_clip, one_time, true, &a);
+        pose3d_sample(hero, other_clip, other_time, true, &b);
+
+        c = a;
+        pose3d_over(hero, &c, &b, ARM_R, part);
+        for (int j = 0; j < FIGURE_JOINTS; j++) {
+            Pose3D one = a;
+            if (j == ARM_R || j == FOREARM_R || j == HAND_R) pose3d_blend(&one, &b, part);
+            CHECK(memcmp(&c.joints[j], &one.joints[j], sizeof one.joints[j]) == 0);         // near to each other, both ways are one
+        }
+        // A staff that turns from one side to the other, past half a circle from the other clip: it goes on turning, and never jumps.
+        Pose3D left = a, right = a, was = {0};
+        const float open = random_from(&r, 1.7f, 3.0f);
+        left.joints[HAND_L].rotation[1] = -eng_sinf(open / 2), left.joints[HAND_L].rotation[3] = eng_cosf(open / 2), left.joints[HAND_L].rotation[0] = left.joints[HAND_L].rotation[2] = 0;
+        for (int k = 0; k <= 60; k++) {
+            const float now = (float)k / 60 * 3.0f;
+            right.joints[HAND_L].rotation[1] = eng_sinf(now / 2), right.joints[HAND_L].rotation[3] = eng_cosf(now / 2), right.joints[HAND_L].rotation[0] = right.joints[HAND_L].rotation[2] = 0;
+            c = left, pose3d_over(hero, &c, &right, -1, 0.3f);
+            if (k) CHECK(fabsf(c.joints[HAND_L].rotation[1] - was.joints[HAND_L].rotation[1]) < 0.2f);
+            was = c;
+        }
+        c = a, pose3d_over(hero, &c, &b, -1, 1), first = a, pose3d_blend(&first, &b, 1);
+        CHECK(memcmp(c.joints, first.joints, FIGURE_JOINTS * sizeof *c.joints) == 0);
+
+        // From a moment to itself nothing is added; on top of the first moment, all of it is the later one.
+        c = a, pose3d_add(hero, &c, &b, &b, -1, 1);
+        for (int j = 0; j < FIGURE_JOINTS; j++) for (int k = 0; k < 4; k++) most = max3f(most, fabsf(c.joints[j].rotation[k] - a.joints[j].rotation[k]));
+        c = a, pose3d_add(hero, &c, &b, &a, -1, 1);
+        Place3D is[JOINTS_3D], want[JOINTS_3D];
+        pose_matrices(m, &c, is), pose_matrices(m, &b, want);
+        for (int j = 0; j < FIGURE_JOINTS; j++) for (int k = 0; k < 12; k++) most = max3f(most, fabsf(is[j].m[k] - want[j].m[k]));
+        c = a, pose3d_add(hero, &c, &b, &a, -1, 0);
+        for (int j = 0; j < FIGURE_JOINTS; j++) for (int k = 0; k < 4; k++) most = max3f(most, fabsf(c.joints[j].rotation[k] - a.joints[j].rotation[k]));
+
+        // The aim: the joint keeps its place, and its own axes are turned as those of a thing would be.
+        const float turn = random_from(&r, -3, 3), pitch = random_from(&r, -1.5f, 1.5f), s = eng_sinf(turn), k = eng_cosf(turn), t = eng_sinf(pitch), q = eng_cosf(pitch);
+        c = a, pose3d_aim(hero, &c, HEAD, turn, pitch);
+        pose_matrices(m, &a, want), pose_matrices(m, &c, is);
+        const Place3D by = {{k, s * t, s * q, 0, 0, q, -t, 0, -s, k * t, k * q, 0}};       // around y after around x
+        Place3D old = want[HEAD];
+        for (int i = 0; i < 3; i++) old.m[i * 4 + 3] = 0;
+        Place3D turned = place3d_mul(&by, &old);
+        for (int i = 0; i < 3; i++) turned.m[i * 4 + 3] = want[HEAD].m[i * 4 + 3];
+        for (int i = 0; i < 12; i++) most = max3f(most, fabsf(is[HEAD].m[i] - turned.m[i]));
+        for (int i = 0; i < 12; i++) CHECK(is[SPINE].m[i] == want[SPINE].m[i]);
+    }
+    CHECK(most < 2e-4f);
+    Pose3D same, before;
+    pose3d_sample(hero, 0, 0, true, &same), before = same;
+    pose3d_over(hero, &same, &before, 99, 1), pose3d_aim(hero, &same, 99, 1, 1), pose3d_aim(hero, &same, -1, 1, 1), pose3d_add(hero, &same, &before, &before, 99, 1);
+    CHECK(memcmp(&same, &before, sizeof same.joints[0] * FIGURE_JOINTS) == 0);
+    close_all();
+}
+
 // ---- rays ----
 static void random_room(List3D *l, Pcg32 *r, Handle figure, Handle image, uint32_t things) {
     list3d_clear(l);

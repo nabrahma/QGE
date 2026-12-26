@@ -368,6 +368,24 @@ function examples.me_clip_done(me)
   if me.clip == "attack" and me:clip_done() then me:play "idle" end
 end
 
+function examples.me_clip_at(me)
+  if me.clip == "run" and me:clip_at(0.2) then qge.play "ring" end      -- a foot comes down
+end
+
+function examples.me_clip_stop(me, state, input)
+  if input:pressed("attack") then me:play("throw", { from = "spine" }) end        -- the legs run on
+  if input:pressed("dash") then me:clip_stop("spine") end
+end
+
+function examples.me_clip_mix(me)
+  if me.clip == "run" then me:clip_mix("limp", 1 - math.min(1, (me.hp or 100) / 100)) end
+end
+
+function examples.me_aim_joint(me)
+  local imp = qge.nearest("imp", me)
+  if imp then me:aim_joint("head", imp) else me:aim_joint("head") end
+end
+
 function examples.me_remove(me)
   me.left = (me.left or 90) - 1
   if me.left == 0 then me:remove() end

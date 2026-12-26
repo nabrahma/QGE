@@ -22,6 +22,7 @@
 
 enum {
     MAX_THINGS = 1024, MAX_PAIRS = 2048, MAX_TOUCHES = 2 * MAX_PAIRS, MAX_WAYS = 8, MAX_DEPTH = 16,
+    MAX_FIGURES = 256, CLIP_PASTS = 3, CLIP_LAYERS = 3,
     MAX_OWN = 4096, OWN_TEXT = 96 * 1024, OWN_NAME = 32, OWN_VALUE = 256,
     THING_NAME = 32, ASSET_NAME = 64, WORLD_WHY = 160, WORLD_SAVE_BYTES = 1 << 20,
 };
@@ -61,14 +62,41 @@ typedef struct {
     bool     hidden, flip, shadow, clip_loop, solid, sensor, fixed, low, flies, ghost, shine;
     uint8_t  sprite_way, shape, mark;
 
-    // Kept by the world, not in the table. While clip_left > 0 the picture is a mix of `clip_was`, which stands still at
-    // clip_was_time, and `clip`: the share of the old one is clip_left / clip_blend.
-    char     clip_was[THING_NAME];
+    // Kept by the world, not in the table
     uint8_t  pad[2];                      // named, so it is zero in every copy: worlds are compared as they lie in memory
-    float    clip_was_time, clip_left;
     int32_t  fade_from;                   // fade_ticks is what is left of this many steps; 0 = it does not fade. See world_faded
     uint64_t given;                       // bit n: property n was set for this thing, and does not come from its kind
 } Thing;
+
+// ---- a figure: what its animation has besides the one `clip` of the thing ----
+// There is one only for a thing that needs it: while clips blend, while one is laid over a part of the body, is mixed with another,
+// or a joint is aimed. Rules make them with the functions below, saves keep them, and a scene file knows nothing of them. With
+// MAX_FIGURES at once, one more changes its clips without blending, and world_play, world_mix and world_aim refuse it.
+typedef struct {                          // a clip that was left. One that loops plays on until the one that came after it has taken over
+    char     clip[THING_NAME], with[THING_NAME];
+    float    time, speed, length, share;
+    float    left, whole;                 // seconds: what comes after it has gone 1 - left / whole of the way
+    float    time_was, left_was;          // at the start of this step, like Body.from
+    bool     loop;
+    uint8_t  pad[3];
+} ClipPast;
+enum { LAYER_PLAYS, LAYER_ENDS, LAYER_COVERED };                  // COVERED: stays until a newer one on the same joints is all there
+typedef struct {
+    char     clip[THING_NAME], from[THING_NAME];                  // from: a joint; it moves that one and all that hang on it. Empty: all
+    float    time, speed, length, blend;
+    float    shown;                       // 0 = not there yet, 1 = all of it
+    float    time_was, shown_was;
+    bool     loop, add;                   // add: moves the joints further, by as much as the clip is away from how it ends
+    uint8_t  state, pad;
+} ClipLayer;
+typedef struct {
+    uint32_t  id;                         // of the thing
+    char      with[THING_NAME];           // a second clip that goes in step with `clip` of the thing, `share` of it
+    char      aim[THING_NAME];            // a joint that is turned further, by degrees
+    float     share, share_was, aim_turn, aim_pitch, to_turn, to_pitch, turn_was, pitch_was;     // to: where the aim goes, a fifth of the way in each step
+    ClipPast  past[CLIP_PASTS];           // the last one first. Those that are used have a clip
+    ClipLayer layers[CLIP_LAYERS];        // the oldest first; a later one lies over the earlier ones
+} Figure;
 
 // ---- the settings of the room: a second table of the same kind ----
 typedef struct {
@@ -124,7 +152,7 @@ enum {
     BODY_FADES = 2048,                    // it or something it hangs on is on its way out: it has no shape any more, whatever it says
 };
 // What only the picture needs to glide between two steps, as it was at the start of this one.
-typedef struct { float pitch, roll, scale[3], clip_time, clip_left, mark_radius, mark_fill; } Glide;
+typedef struct { float pitch, roll, scale[3], clip_time, mark_radius, mark_fill; } Glide;
 typedef struct {
     float    at[3], turn, scale[3], was[3], was_turn;    // was: at the start of this step
     float    sine, cosine, half_x, half_z, radius, reach;   // reach: of a circle around all of the shape
@@ -132,6 +160,7 @@ typedef struct {
     uint32_t root, kind, flags;           // root: id of the topmost parent; kind: hash_name
     int32_t  team;
     Glide    from;
+    uint8_t  pad[4];                      // named, see Thing
     uint64_t wall;                        // hash of the shape while it is a wall, or 0
     uint64_t clear_of;                    // walls_hash when it was last found to stand in no wall, here and with this shape
 } Body;
@@ -158,13 +187,15 @@ typedef struct {
 typedef struct {
     uint32_t tick, next_id, count;        // frozen steps do not count as ticks
     uint32_t refused;                     // things, touches and ways that did not fit, for a message
-    uint32_t touch_count, pair_count, wall_count, child_count, own_count, own_bytes;
+    uint32_t touch_count, pair_count, wall_count, child_count, own_count, own_bytes, figure_count;
+    uint8_t  pad[4];                      // named, see Thing
     uint64_t walls_hash;                  // changes whenever a wall changes
     Scene    scene;
     Camera   camera;
     Thing    things[MAX_THINGS];          // by rising id
     Body     bodies[MAX_THINGS];          // of the thing with the same index
     uint32_t ids[MAX_THINGS];
+    Figure   figures[MAX_FIGURES];        // by rising id
     uint16_t walls[MAX_THINGS];           // indices of walls, rising
     Touch    touches[MAX_TOUCHES];        // what began and ended in the last tick, in the order it happened
     struct { uint32_t a, b; } pairs[MAX_PAIRS];               // who touches whom
@@ -205,6 +236,27 @@ bool      world_set_from_kind(World *w, uint32_t id, uint32_t prop, const PropVa
 bool      world_reset(World *w, uint32_t id, uint32_t prop);     // back to the default, and no longer given
 bool      world_given(const World *w, uint32_t id, uint32_t prop);
 bool      world_set_text(World *w, uint32_t id, const char *name, const char *text, char why[WORLD_WHY]);   // both as in a scene file
+
+// ---- animation beyond the property `clip` ----
+// Lays a clip over the figure: from the joint `from` on, or with `add` on top of all that moves already. The same one again goes on
+// where it is, with the new speed, loop and length. Another one from the same joint takes its place, and blends. One that does not
+// loop fades out towards its end and is gone then. When all layers are taken, the one that shows least makes room.
+typedef struct {
+    const char *clip, *from;              // from: "" only with add
+    float       speed, length, blend;     // length: seconds, more than 0. blend: seconds, to come and to go
+    float       time;                     // where it is now; less than 0 = wherever it is, a new one at its start
+    bool        loop, add, again;         // again: from the start, even when it is playing
+} ClipPlay;
+bool world_play(World *w, uint32_t id, const ClipPlay *play, char why[WORLD_WHY]);
+void world_stop(World *w, uint32_t id, const char *from);         // the layers from this joint fade out; NULL = every layer
+bool world_play_again(World *w, uint32_t id);                    // `clip` of the thing from its start, blended out of where it is
+bool world_mix(World *w, uint32_t id, const char *with, float share, char why[WORLD_WHY]);          // until its clip changes; share 0 ends it
+bool world_aim(World *w, uint32_t id, const char *joint, float turn, float pitch, char why[WORLD_WHY]);      // one joint at a time; 0, 0 lets go of it
+const Figure    *world_figure(const World *w, uint32_t id);      // or NULL: it has nothing but its clip
+const ClipLayer *world_layer(const World *w, uint32_t id, const char *from);     // the newest one from this joint that was not covered, or NULL
+bool world_figure_at(const World *w, uint32_t id, float alpha, Figure *out);     // for drawing: every time, share and turn between two steps
+// Does a clip pass this moment in the step that comes now? True once in every round, whatever the speed, and never while it stands still.
+bool clip_passes(float time, float speed, float length, bool loop, float moment);
 
 // ---- a thing's own fields: everything in a scene file that is not in the table, like `hp = 30` ----
 // The world keeps them, saves them and writes them back, and does nothing else with them. The start values of a thing's
@@ -285,7 +337,7 @@ uint32_t world_pace(const World *w);                             // how fast tim
 // alpha: the way from the last step to the next one, 0 to 1. 1 is exactly where things are, for the editor.
 typedef struct {
     float at[3], turn, pitch, roll, scale[3], shown;     // shown: how much of it a fading thing still has, 1 = all
-    float clip_time, clip_left, mark_radius, mark_fill;  // clip_time may be a little below 0 while a clip begins again: count back from its end
+    float clip_time, mark_radius, mark_fill;             // clip_time may be a little below 0 while a clip begins again: count back from its end
     bool  hidden;
 } Place;                                                 // flat: what hangs on something that leans is moved by room_place in src/desk
 typedef struct {

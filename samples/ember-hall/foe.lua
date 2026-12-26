@@ -1,6 +1,7 @@
 -- What all foes have in common: they rise from the ash, they are hurt, and they fall apart. What makes each of them another
 -- question stands in its own file.
 local feel = require "feel"
+local figures = require "figures"
 local moment = require "moment"
 local look = require "look"
 local peace = require "peace"
@@ -25,7 +26,10 @@ function foe.kind(more)
   return kind
 end
 
-function foe.begin(me, doing) me.doing, me.time = doing, 0 end
+function foe.begin(me, doing)
+  me.doing, me.time = doing, 0
+  figures.watch(me, nil)
+end
 
 function foe.come(me, my)
   me.hp, me.signs = my.life, {}
@@ -110,7 +114,10 @@ function foe.hurt(me, hit, from, state, my, stops)
   local x, z = qge.direction(from.turn)
   me.vx, me.vz = x * hit.push * my.light * me.drag, z * hit.push * my.light * me.drag
   moment.stop(state, hit.stop)
-  if not stops then return false end
+  if not stops then
+    figures.flinch(me)                                     -- one sees that it was hit, and that it goes on all the same
+    return false
+  end
   foe.drop_signs(me, 6)
   turns.give_back(me)
   me:look_at(from)                                         -- it falls back, so it looks at him

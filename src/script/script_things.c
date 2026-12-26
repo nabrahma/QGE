@@ -376,6 +376,22 @@ static bool is_sheet(const Thing *t) { return t->frames > 1 && t->frame_rate > 0
 
 // The length belongs to the rules: a blow lands when its animation is over. So it comes from a text file of the project and not
 // from the model, which may not be there. What nobody knows yet lasts half a second, so that a game can be made before its models.
+static float clip_seconds(Script *s, const Thing *t, const char *clip, bool sheet) {
+    const float known = s->host.clip_seconds ? s->host.clip_seconds(s->host.ctx, t->model, clip) : 0;
+    if (known > 0 && known <= 3600) return known;
+    if (sheet) return (float)t->frames / t->frame_rate;
+    if (!t->model[0] || !s->host.log) return 0.5f;
+    const uint32_t hash = hash_name(t->model) * 31 + hash_name(clip);
+    uint32_t i = 0;
+    while (i < s->clips_missing_count && s->clips_missing[i] != hash) i++;
+    if (i < s->clips_missing_count || i == sizeof s->clips_missing / sizeof *s->clips_missing) return 0.5f;
+    char text[256];
+    s->clips_missing[s->clips_missing_count++] = hash;
+    snprintf(text, sizeof text, "qge: nobody knows how long the clip '%s' of the model '%s' is. It counts as half a second", clip, t->model);
+    s->host.log(s->host.ctx, text);
+    return 0.5f;
+}
+
 void clip_length_now(Script *s, uint32_t id) {
     World *w = s->room.world;
     const uint32_t prop = thing_prop("clip_length");
@@ -383,23 +399,8 @@ void clip_length_now(Script *s, uint32_t id) {
     if (world_given(w, id, prop)) return;
     const int32_t kind = kind_of(&s->kinds, w, id);
     PropValue v = {.n = {0}};
-    if (kind >= 0 && world_given(s->kinds.gives, (uint32_t)kind + 1, prop)) {
-        v = world_get(s->kinds.gives, (uint32_t)kind + 1, prop);
-    } else if (t->clip[0]) {
-        const float known = s->host.clip_seconds ? s->host.clip_seconds(s->host.ctx, t->model, t->clip) : 0;
-        v.n[0] = known > 0 && known <= 3600 ? known : is_sheet(t) ? (float)t->frames / t->frame_rate : 0.5f;
-        if (known <= 0 && !is_sheet(t) && t->model[0] && s->host.log) {
-            const uint32_t hash = hash_name(t->model) * 31 + hash_name(t->clip);
-            uint32_t i = 0;
-            while (i < s->clips_missing_count && s->clips_missing[i] != hash) i++;
-            if (i == s->clips_missing_count && i < sizeof s->clips_missing / sizeof *s->clips_missing) {
-                char text[256];
-                s->clips_missing[s->clips_missing_count++] = hash;
-                snprintf(text, sizeof text, "qge: nobody knows how long the clip '%s' of the model '%s' is. It counts as half a second", t->clip, t->model);
-                s->host.log(s->host.ctx, text);
-            }
-        }
-    }
+    if (kind >= 0 && world_given(s->kinds.gives, (uint32_t)kind + 1, prop)) v = world_get(s->kinds.gives, (uint32_t)kind + 1, prop);
+    else if (t->clip[0]) v.n[0] = clip_seconds(s, t, t->clip, is_sheet(t));
     world_set_from_kind(w, id, prop, &v, NULL);
 }
 
@@ -468,14 +469,26 @@ static int me_play(lua_State *L) {
     World *w = s->room.world;
     const uint32_t id = me_id(L);
     const char *clip = text_argument(L, 2, "clip", THING_NAME - 1);
-    char why[WORLD_WHY];
+    char why[WORLD_WHY], from[THING_NAME];
     Options o = options_begin(L, 3, "loop = false");
-    const bool loop = option_yes(&o, "loop", true), again = option_yes(&o, "again", false);
+    option_text(&o, "from", from, sizeof from);
+    const bool add = option_yes(&o, "add", false), layer = add || from[0];
+    const bool loop = option_yes(&o, "loop", !layer), again = option_yes(&o, "again", false);         // a layer is a blow or a flinch, and those end
     const float speed = option_number(&o, "speed", 1, 0, 10), blend = option_number(&o, "blend", -1, 0, 2), length = option_number(&o, "length", 0, 0, 3600);
+    const float time = option_number(&o, "time", -1, 0, 3600);
     options_end(&o);
-    if (!world_set(w, id, thing_prop("clip"), &(PropValue){.text = clip, .bytes = (uint32_t)strlen(clip)}, why)) return luaL_error(L, "%s: %s", running(L), why);
-    if (blend >= 0) set_number_of(w, id, "clip_blend", blend);
-    if (again) set_number_of(w, id, "clip_time", 0);
+    if (layer) {
+        const Thing *t = world_thing(w, id);
+        const ClipPlay play = {.clip = clip, .from = from, .speed = speed, .length = length > 0 ? length : clip[0] ? clip_seconds(s, t, clip, false) : 0.5f,
+                               .blend = blend >= 0 ? blend : 0.1f, .time = time, .loop = loop, .add = add, .again = again};
+        return world_play(w, id, &play, why) ? 0 : luaL_error(L, "%s: %s", running(L), why);
+    }
+    PropValue v = {.text = clip, .bytes = (uint32_t)strlen(clip)};
+    if (!prop_check(&THING_TABLE.props[thing_prop("clip")], &v, why)) return luaL_error(L, "%s: %s", running(L), why);
+    if (blend >= 0) set_number_of(w, id, "clip_blend", blend);     // before the clip, for that is how long this change takes
+    if (again && strcmp(world_thing(w, id)->clip, clip) == 0) world_play_again(w, id);
+    world_set(w, id, thing_prop("clip"), &v, NULL);
+    if (time >= 0) set_number_of(w, id, "clip_time", time);
     set_number_of(w, id, "clip_loop", loop);
     set_number_of(w, id, "clip_speed", speed);
     if (length > 0) {
@@ -487,10 +500,66 @@ static int me_play(lua_State *L) {
     return 0;
 }
 
+static const char *from_argument(lua_State *L, int i) { return lua_isnoneornil(L, i) ? "" : text_argument(L, i, "from", THING_NAME - 1); }
+
+static int me_clip_stop(lua_State *L) {
+    world_stop(self(L)->room.world, me_id(L), lua_isnoneornil(L, 2) ? NULL : from_argument(L, 2));
+    return 0;
+}
+
+static int me_clip_mix(lua_State *L) {
+    char why[WORLD_WHY];
+    const char *clip = text_argument(L, 2, "clip", THING_NAME - 1);
+    if (!world_mix(self(L)->room.world, me_id(L), clip, (float)number(L, 3, "share", 0, 1), why)) return luaL_error(L, "%s: %s", running(L), why);
+    return 0;
+}
+
+// (joint, turn, pitch) from where the figure looks; (joint, other) at somebody, as far as a neck goes; (joint) lets go.
+static int me_aim_joint(lua_State *L) {
+    enum { NECK = 80, BEHIND = 130 };                              // degrees
+    World *w = self(L)->room.world;
+    const uint32_t id = me_id(L);
+    const char *joint = text_argument(L, 2, "joint", THING_NAME - 1);
+    float turn = 0, pitch = 0;
+    if (lua_gettop(L) == 3 && lua_type(L, 3) != LUA_TNUMBER && !lua_isnil(L, 3)) {
+        const Body *me = body_of(L, id), *other = body_of(L, thing_argument(L, 3, "other"));
+        const float dx = other->at[0] - me->at[0], dz = other->at[2] - me->at[2];
+        turn = dx == 0 && dz == 0 ? 0 : world_turn_to(dx, dz) - me->turn;
+        turn -= 360 * (float)(int32_t)(turn / 360);
+        turn = turn > 180 ? turn - 360 : turn < -180 ? turn + 360 : turn;
+        if (turn > BEHIND || turn < -BEHIND) turn = 0;
+        turn = turn > NECK ? NECK : turn < -NECK ? -NECK : turn;
+    } else {
+        if (!lua_isnoneornil(L, 3)) turn = (float)number(L, 3, "turn", -180, 180);
+        if (!lua_isnoneornil(L, 4)) pitch = (float)number(L, 4, "pitch", -90, 90);
+    }
+    char why[WORLD_WHY];
+    if (!world_aim(w, id, joint, turn, pitch, why)) return luaL_error(L, "%s: %s", running(L), why);
+    return 0;
+}
+
 static int me_clip_done(lua_State *L) {
-    const Thing *t = world_thing(self(L)->room.world, me_id(L));
+    const World *w = self(L)->room.world;
+    const Thing *t = world_thing(w, me_id(L));
+    const char *from = from_argument(L, 2);
+    if (from[0]) {
+        const ClipLayer *l = world_layer(w, t->id, from);
+        lua_pushboolean(L, !l || (!l->loop && l->time >= l->length) || (l->loop && l->state == LAYER_ENDS));
+        return 1;
+    }
     const float length = t->clip_length > 0 ? t->clip_length : is_sheet(t) ? (float)t->frames / t->frame_rate : 0;
     lua_pushboolean(L, length == 0 || (!t->clip_loop && t->clip_time >= length));
+    return 1;
+}
+
+static int me_clip_at(lua_State *L) {
+    const World *w = self(L)->room.world;
+    const Thing *t = world_thing(w, me_id(L));
+    const float moment = (float)number(L, 2, "seconds", 0, 3600);
+    const char *from = from_argument(L, 3);
+    const ClipLayer *l = from[0] ? world_layer(w, t->id, from) : NULL;
+    const float length = t->clip_length > 0 ? t->clip_length : is_sheet(t) ? (float)t->frames / t->frame_rate : 0;
+    lua_pushboolean(L, from[0] ? l && clip_passes(l->time, l->speed, l->length, l->loop, moment) : (t->clip[0] || length > 0) && clip_passes(t->clip_time, t->clip_speed, length, t->clip_loop, moment));
     return 1;
 }
 
@@ -532,7 +601,11 @@ static const ApiFunction METHODS[] = {
     {"distance", me_distance, 1, 2, IN_RULES | IN_DRAW | IN_ROOM},
     {"sees", me_sees, 1, 1, IN_RULES | IN_DRAW | IN_ROOM},
     {"play", me_play, 1, 2, IN_RULES | IN_ROOM},
-    {"clip_done", me_clip_done, 0, 0, IN_RULES | IN_DRAW | IN_ROOM},
+    {"clip_done", me_clip_done, 0, 1, IN_RULES | IN_DRAW | IN_ROOM},
+    {"clip_at", me_clip_at, 1, 2, IN_RULES | IN_ROOM},
+    {"clip_stop", me_clip_stop, 0, 1, IN_RULES | IN_ROOM},
+    {"clip_mix", me_clip_mix, 2, 2, IN_RULES | IN_ROOM},
+    {"aim_joint", me_aim_joint, 1, 3, IN_RULES | IN_ROOM},
     {"remove", me_remove, 0, 0, IN_RULES | IN_ROOM},
     {"hang_on", me_hang_on, 1, 2, IN_RULES | IN_ROOM},
 };
@@ -733,6 +806,14 @@ float option_degrees(Options *o, const char *name, double fallback) {
     const float n = degrees(o->L, -1, name);
     lua_pop(o->L, 1);
     return n;
+}
+
+void option_text(Options *o, const char *name, char *out, size_t cap) {
+    memset(out, 0, cap);
+    if (!option(o, name)) return;
+    const char *text = text_argument(o->L, -1, name, cap - 1);
+    memcpy(out, text, strlen(text));
+    lua_pop(o->L, 1);
 }
 
 bool option_yes(Options *o, const char *name, bool fallback) {

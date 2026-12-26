@@ -39,6 +39,12 @@ function figures.go(me, usual)
   me.fast = 0
 end
 
+-- Shaken by a blow that does not stop it: on top of whatever the body does, from the chest up.
+function figures.flinch(me) me.body:play("hurt", { add = true, from = "chest", again = true, blend = 0.05 }) end
+
+-- The head follows somebody. nil: nobody.
+function figures.watch(me, other) me.body:aim_joint("head", other) end
+
 -- Something hot that hangs on a joint of the body: it glows before a blow. heat from 0 to 1.
 local function hot(me, joint, model, size, range, more)
   local fields = { joint = joint, lamp = "#ff5a20", lamp_power = 5, lamp_height = 0, shadow = false }

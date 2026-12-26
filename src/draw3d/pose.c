@@ -15,14 +15,16 @@ static void quaternion_unit(float q[4]) {
 }
 
 // The short way round, by straight lines and back to length 1. Between two frames of a clip nobody can see the difference to a slerp.
-static void joint_blend(Joint3D *a, const Joint3D *b, float part) {
-    const float side = a->rotation[0] * b->rotation[0] + a->rotation[1] * b->rotation[1] + a->rotation[2] * b->rotation[2] + a->rotation[3] * b->rotation[3];
-    const float other = side < 0 ? -part : part;
+static float dot4(const float a[4], const float b[4]) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3]; }
+static void joint_mix(Joint3D *a, const Joint3D *b, float part, bool turned) {     // turned: -q of the one goes with q of the other
+    const float other = turned ? -part : part;
     for (int i = 0; i < 3; i++) a->position[i] += (b->position[i] - a->position[i]) * part;
     for (int i = 0; i < 4; i++) a->rotation[i] = a->rotation[i] * (1 - part) + b->rotation[i] * other;
     a->scale += (b->scale - a->scale) * part;
     quaternion_unit(a->rotation);
 }
+
+static void joint_blend(Joint3D *a, const Joint3D *b, float part) { joint_mix(a, b, part, dot4(a->rotation, b->rotation) < 0); }
 
 static void joint_of_frame(const ModelPose *m, Joint3D *out) {
     memcpy(out->position, m->position, sizeof out->position);
@@ -61,6 +63,77 @@ bool pose3d_sample(Handle model, int32_t clip, float seconds, bool loop, Pose3D 
 void pose3d_blend(Pose3D *pose, const Pose3D *other, float part) {
     part = clamp3f(part, 0, 1);
     for (uint32_t i = 0; i < pose->count && i < other->count; i++) joint_blend(&pose->joints[i], &other->joints[i], part);
+}
+
+// Which joints are moved: a parent always stands before its children, so one pass is enough.
+static uint64_t joints_from(const Model *m, int32_t from) {
+    if (from < 0) return ~0ull;
+    const ModelJoint *joint = model_joint_data(m);
+    uint64_t bits = 0;
+    for (uint32_t i = (uint32_t)from; i < m->joint_count; i++)
+        if (i == (uint32_t)from || (joint[i].parent >= 0 && bits >> joint[i].parent & 1)) bits |= 1ull << i;
+    return bits;
+}
+_Static_assert(JOINTS_3D <= 64, "one bit for each joint");
+
+void pose3d_over(Handle model, Pose3D *pose, const Pose3D *other, int32_t from, float part) {
+    const Model *m = model_find(model);
+    if (!m || from >= (int32_t)m->joint_count || pose->count != m->joint_count || other->count != m->joint_count) return;
+    const uint64_t bits = joints_from(m, from);
+    part = clamp3f(part, 0, 1);
+    // Two clips that both move can be half a circle apart, and then the shorter way is another one in every tick: a staff snaps around.
+    // So the way is the one that does not pass the back of the joint, seen from how it was modelled. That stays the same.
+    for (uint32_t i = 0; i < m->joint_count; i++) {
+        if (!(bits >> i & 1)) continue;
+        const float *rest = model_joint_data(m)[i].rotation;
+        joint_mix(&pose->joints[i], &other->joints[i], part, dot4(pose->joints[i].rotation, rest) * dot4(other->joints[i].rotation, rest) < 0);
+    }
+}
+
+static void turn_mul(const float a[4], const float b[4], float out[4]) {   // first b, then a. out may be one of them
+    const float x = a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], y = a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0];
+    const float z = a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3], w = a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2];
+    out[0] = x, out[1] = y, out[2] = z, out[3] = w;
+}
+static void turn_back(const float q[4], float out[4]) { out[0] = -q[0], out[1] = -q[1], out[2] = -q[2], out[3] = q[3]; }
+
+void pose3d_add(Handle model, Pose3D *pose, const Pose3D *moment, const Pose3D *calm, int32_t from, float part) {
+    const Model *m = model_find(model);
+    if (!m || from >= (int32_t)m->joint_count || pose->count != m->joint_count || moment->count != m->joint_count || calm->count != m->joint_count) return;
+    const uint64_t bits = joints_from(m, from);
+    part = clamp3f(part, 0, 1);
+    for (uint32_t i = 0; i < m->joint_count; i++) {
+        if (!(bits >> i & 1)) continue;
+        Joint3D *j = &pose->joints[i];
+        const Joint3D *now = &moment->joints[i], *was = &calm->joints[i];
+        for (int k = 0; k < 3; k++) j->position[k] += (now->position[k] - was->position[k]) * part;
+        if (was->scale > 1e-6f) j->scale *= 1 + (now->scale / was->scale - 1) * part;
+        float by[4];
+        turn_back(was->rotation, by);
+        turn_mul(by, now->rotation, by);                           // in the space of the joint itself, so that an arm bends the same way wherever it is
+        const float side = by[3] < 0 ? -part : part;
+        for (int k = 0; k < 3; k++) by[k] *= side;
+        by[3] = by[3] * side + 1 - part;
+        quaternion_unit(by);
+        turn_mul(j->rotation, by, j->rotation);
+        quaternion_unit(j->rotation);
+    }
+}
+
+void pose3d_aim(Handle model, Pose3D *pose, int32_t joint, float turn, float pitch) {
+    const Model *m = model_find(model);
+    if (!m || joint < 0 || (uint32_t)joint >= m->joint_count || pose->count != m->joint_count) return;
+    const ModelJoint *data = model_joint_data(m);
+    float above[4] = {0, 0, 0, 1}, back[4], by[4];                 // how its parent is turned inside the model
+    for (int32_t at = data[joint].parent; at >= 0; at = data[at].parent) turn_mul(pose->joints[at].rotation, above, above);
+    const float yaw[4] = {0, eng_sinf(turn / 2), 0, eng_cosf(turn / 2)}, down[4] = {eng_sinf(pitch / 2), 0, 0, eng_cosf(pitch / 2)};
+    turn_mul(yaw, down, by);
+    turn_back(above, back);
+    float *q = pose->joints[joint].rotation;
+    turn_mul(above, q, q);
+    turn_mul(by, q, q);
+    turn_mul(back, q, q);
+    quaternion_unit(q);
 }
 
 static Place3D place_of_joint(const Joint3D *j) {

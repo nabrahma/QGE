@@ -30,6 +30,7 @@ local function walk(me, keeper, state)
     return
   end
   figures.go(me, 1.67)
+  figures.watch(me, keeper)
 end
 
 local function announce(me)

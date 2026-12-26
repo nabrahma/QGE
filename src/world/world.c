@@ -151,7 +151,7 @@ void remember(World *w, uint32_t index) {                        // from here on
     memcpy(b->was, b->at, sizeof b->was);
     b->was_turn = b->turn;
     b->was_shown = b->shown;
-    b->from = (Glide){t->pitch, t->roll, {b->scale[0], b->scale[1], b->scale[2]}, t->clip_time, t->clip_left, t->mark_radius, t->mark_fill};
+    b->from = (Glide){t->pitch, t->roll, {b->scale[0], b->scale[1], b->scale[2]}, t->clip_time, t->mark_radius, t->mark_fill};
 }
 
 static void refresh_one(World *w, uint32_t index) {
@@ -201,6 +201,7 @@ void refresh_all(World *w) {
         refresh_one(w, i);
         remember(w, i);
     }
+    figures_begin(w);
     list_walls(w);
 }
 
@@ -259,6 +260,7 @@ bool world_remove(World *w, uint32_t id) {
         kept++;
     }
     w->count = kept;
+    figures_sweep(w);
     list_walls(w);
     return true;
 }
@@ -325,11 +327,8 @@ static bool set(World *w, uint32_t id, uint32_t prop, const PropValue *value, bo
         w->child_count += (now != 0) - (uint32_t)(before != 0);
     }
     if (p->at == offsetof(Thing, clip) && !text_is(v.text, v.bytes, t->clip)) {
-        memcpy(t->clip_was, t->clip, sizeof t->clip_was);
-        t->clip_was_time = t->clip_time;
-        t->clip_left = t->clip[0] ? t->clip_blend : 0;
+        figure_leaves(w, index, v.bytes > 0);
         t->clip_time = 0;
-        if (t->clip_left == 0) memset(t->clip_was, 0, sizeof t->clip_was), t->clip_was_time = 0;
     }
     if (p->at == offsetof(Thing, fade_ticks)) {
         const int32_t now = (int32_t)v.n[0], left = t->fade_ticks, whole = t->fade_from;
@@ -594,12 +593,6 @@ static float mix_turn(float a, float b, float alpha) {             // the short 
     by = by > 180 ? by - 360 : by < -180 ? by + 360 : by;
     return alpha >= 1 ? b : a + by * alpha;
 }
-// A clip that goes on is between its two moments, also across its end. One that began anew, or stands still, is where it is now.
-static float mix_clip(const Thing *t, float was, float alpha) {
-    float gone = t->clip_time - was;
-    if (gone < 0 && t->clip_loop) gone += t->clip_length;
-    return gone > 0 && gone <= t->clip_speed * TICK * 1.01f ? t->clip_time - gone * (1 - alpha) : t->clip_time;
-}
 
 Place world_place(const World *w, uint32_t index, float alpha) {
     const Thing *t = &w->things[index];
@@ -607,8 +600,7 @@ Place world_place(const World *w, uint32_t index, float alpha) {
     const Glide *from = &b->from;
     const float own = b->flags & BODY_NEW ? 1 : alpha;             // who came in this step is what it was made, whatever was set last
     Place p = {.turn = mix_turn(b->was_turn, b->turn, alpha), .pitch = mix_turn(from->pitch, t->pitch, own), .roll = mix_turn(from->roll, t->roll, own),
-               .shown = mix(b->was_shown, b->shown, alpha), .clip_time = own < 1 ? mix_clip(t, from->clip_time, own) : t->clip_time,
-               .clip_left = from->clip_left > t->clip_left ? mix(from->clip_left, t->clip_left, own) : t->clip_left,       // more than before: a new one begins
+               .shown = mix(b->was_shown, b->shown, alpha), .clip_time = clip_between(from->clip_time, t->clip_time, t->clip_speed, t->clip_length, t->clip_loop, own),
                .mark_radius = mix(from->mark_radius, t->mark_radius, own), .mark_fill = mix(from->mark_fill, t->mark_fill, own), .hidden = b->flags & BODY_HIDDEN};
     for (int i = 0; i < 3; i++) {
         p.at[i] = mix(b->was[i], b->at[i], alpha);

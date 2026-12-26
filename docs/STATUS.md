@@ -17,6 +17,7 @@ Work done in the cloud while the director's PC rests, from 2f8a333 on. The direc
 | [008 Document screen](work/008-document-screen.md) | done 2026-12-26, with the slip of the desk game made in it, [reviewed](work/008-review.md) and repaired |
 | [017 a stranger makes a game](work/017-stranger-test.md) | done 2026-12-26: rounds 2 to 4, six games. What they went round is there now: `state --changes`, `play --seeds --show`, `qge.text_size`, a width for `qge.draw_text` |
 | [A second look at every choice](research/v0.3-second-look.md) | done 2026-12-26, asked for by the director: every choice held against how Hades and Papers, Please were made. New: pen lines, dark corners and painted effects; music in stereo; pictures packed to a quarter, room for 1,024 images, 512 models and 512 rooms; the input is read after the wait for the screen; `qge run` makes the assets ready; `samples/night-ferry`, a desk game in pixel art |
+| [Animation](research/v0.4-animation.md) | done 2026-12-26, asked for by the director: a change of clip in the middle of another one no longer snaps; clips on a part of the body or on top of the others, two clips in step, a head that looks at somebody, moments that the rules hear. Ember Hall uses it. Files: `src/world/figure.c`, `pose.c`, `room.c`, `script_things.c`, `save.c` (older saves with a room are refused) |
 | The four features that were open | done 2026-12-26: a figure exported by Blender itself (I01), assets that import themselves (I02), the stranger (A02), the program alone (X01). All of `features.json` is true |
 | The real window | tried 2026-12-26 on Linux with a real X server and a real mouse moved by a program: Document screen, Scene screen, Play, Export, the finished game with its pause screen. On Windows and by a person's hand: nobody yet |
 
@@ -48,7 +49,8 @@ the room template begins in the room that is open. `qge api` says in one line wh
 2. GitHub was green for each push to `duet`. If the rare crash of the picture tests ever comes back (decision 13), its lines in `build/ready/*.log` name the function.
 3. `fast` measured 7.6 to 8.2 s on the PC on 2026-12-24, before many tests came: measure it again there. It takes 28 s on the small machine in the cloud, and its limit is 10 s.
 4. The desk game with more in it than one shift: the director says which.
-5. The copy in `D:\For coding\QGE\play` is still the first room of Ember Hall: replace it after the merge.
+5. The next thing for speed is `cull` (M13): what the camera does not see is still drawn. After that the times of the graphics card for each step, which SDL does not give yet.
+6. The copy in `D:\For coding\QGE\play` is still the first room of Ember Hall: replace it after the merge.
 
 ## Done in v0.2
 

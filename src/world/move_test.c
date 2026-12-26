@@ -720,9 +720,9 @@ TEST(world_clocks) {
     set(a, "clip", "run");
     set(a, "clip_loop", "yes");
     for (int i = 0; i < 8; i++) step();
-    CHECK(thing(a)->clip_left > 0 && strcmp(thing(a)->clip_was, "attack") == 0 && thing(a)->clip_was_time == 0.5f);
+    CHECK(world_figure(&w, a) && strcmp(world_figure(&w, a)->past[0].clip, "attack") == 0 && world_figure(&w, a)->past[0].time == 0.5f);
     for (int i = 0; i < 3; i++) step();
-    CHECK(thing(a)->clip_left == 0 && thing(a)->clip_was[0] == 0);
+    CHECK(!world_figure(&w, a) && w.figure_count == 0);
     set3(a, "turn", 35990, 0, 0);
     for (int i = 0; i < 100; i++) { set3(a, "turn", thing(a)->turn + 7, 0, 0); step(); CHECK(fabsf(thing(a)->turn) <= 360); }
 }

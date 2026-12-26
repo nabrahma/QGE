@@ -451,22 +451,10 @@ static void find_touches(World *w, WorldWork *k) {
 static void clocks(Thing *t) {
     if (t->flash_ticks > 0) t->flash_ticks--;
     if (t->fade_ticks > 0) t->fade_ticks--;
-    if (t->clip_left > 0) {
-        t->clip_left -= TICK;
-        if (t->clip_left <= 0) {
-            memset(t->clip_was, 0, sizeof t->clip_was);
-            t->clip_left = t->clip_was_time = 0;
-        }
-    }
     const bool sheet = t->frames > 1 && t->frame_rate > 0;
     if (!t->clip[0] && !sheet && t->clip_length == 0) return;
-    float length = t->clip_length > 0 ? t->clip_length : sheet && !t->clip[0] ? (float)t->frames / t->frame_rate : 0;
-    t->clip_time += t->clip_speed * TICK;
-    if (length > 0 && t->clip_time >= length) {
-        const float times = t->clip_time / length;
-        t->clip_time = !t->clip_loop ? length : times < 1e6f ? clampf(t->clip_time - length * (float)(int32_t)times, 0, length) : 0;
-    }
-    if (t->clip_time > 1e6f) t->clip_time = 1e6f;
+    const float length = t->clip_length > 0 ? t->clip_length : sheet && !t->clip[0] ? (float)t->frames / t->frame_rate : 0;
+    t->clip_time = clip_on(t->clip_time, t->clip_speed, length, t->clip_loop);
 }
 
 static void move_by_velocity(World *w, WorldWork *k, uint32_t i) {
@@ -515,6 +503,7 @@ bool world_begin(World *w) {
         remember(w, i);
         b->flags &= ~(uint32_t)BODY_NEW;
     }
+    figures_begin(w);
     if (w->camera.freeze == 0) return true;
     w->camera.freeze--;
     return false;
@@ -522,6 +511,7 @@ bool world_begin(World *w) {
 
 void world_tick(World *w, WorldWork *k) {
     w->tick++;
+    figures_tick(w);
     memset(k->hit_wall, 0xFF, sizeof k->hit_wall);
     for (uint32_t i = 0; i < w->count; i++) {
         Thing *t = &w->things[i];

@@ -449,6 +449,9 @@ TEST(script_room_functions) {
         "assert(me:sees(one)) one.x = 9 assert(not me:sees(one))",
         "two.model = 'imp' two:play('bite') assert(two.clip == 'bite' and two.clip_length == 0.25 and two.clip_loop and not two:clip_done())",
         "two:play('walk', { loop = false, speed = 2, blend = 0.5, length = 0.1 }) two:play('walk', { again = true, loop = false }) assert(two.clip_length == 0.5 and two.clip_blend == 0.5 and two.clip_speed == 1 and not two:clip_done()) two.clip_time = 1 assert(two:clip_done()) two.clip = '' assert(two:clip_done())",
+        "two.model = 'imp' two:play('walk', { blend = 0.3 }) two:play('bite', { from = 'arm', length = 0.4 }) assert(two.clip == 'walk' and two:clip_done('arm') == false and two:clip_done('leg') and two:clip_at(0, 'arm') and not two:clip_at(0.3, 'arm')) two:play('bite', { add = true }) two:clip_stop('arm') two:clip_stop()",
+        "two:play('walk', { time = 0.25 }) assert(two.clip_time == 0.25 and two:clip_at(0.26) and not two:clip_at(0.24) and not two:clip_at(0.27)) two:clip_mix('limp', 0.5) two:clip_mix('limp', 0) two:clip_mix('', 0)",
+        "me:aim_joint('head', one) me:aim_joint('head', 20) me:aim_joint('head', 20, -5) me:aim_joint('head', nil) me:aim_joint('head') me:aim_joint('head', me)",
         "one:hang_on(me) assert(one.parent == me and one.x == 0) me.x = 2 one.z = 1 one:hang_on(nil) assert(one.parent == nil and one.x == 2 and one.z == 1)",
         "one:hang_on(me, 'hand') assert(one.joint == 'hand') me:remove() assert(one.gone and me.gone)",
 
@@ -483,7 +486,11 @@ TEST(script_room_functions) {
         {"me:play()", "me:play takes 1 or 2 arguments, got 0"}, {"me:play('a', 5)", "me:play: options must be a table"}, {"me:play('a', { lopo = true })", "me:play: there is no option 'lopo'. Did you mean 'loop'?"},
         {"me:play('a', { loop = 1 })", "me:play: loop must be true or false, got a number"}, {"me:play('a', { speed = -1 })", "me:play: speed must be from 0"}, {"me:play('a', { 5 })", "me:play: options have names"},
         {"me:play('../a')", "clip must be a name inside the project"},
-        {"me:clip_done(1)", "me:clip_done takes 0 arguments, got 1"}, {"me:remove(1)", "me:remove takes 0 arguments, got 1"},
+        {"me:clip_done('a', 1)", "me:clip_done takes 0 or 1 arguments, got 2"}, {"me:clip_done({})", "me:clip_done: from must be a text, got a table"},
+        {"me:clip_at()", "me:clip_at takes 1 or 2 arguments, got 0"}, {"me:clip_at(-1)", "me:clip_at: seconds must be from 0"}, {"me:clip_stop(true)", "me:clip_stop: from must be a text, got a boolean"},
+        {"me:clip_mix('a')", "me:clip_mix takes 2 arguments, got 1"}, {"me:clip_mix('a', 2)", "me:clip_mix: share must be from 0 to 1"}, {"me.clip = '' me:clip_mix('a', 1)", "me:clip_mix: there is no clip to mix it with"},
+        {"me:aim_joint()", "me:aim_joint takes 1 to 3 arguments, got 0"}, {"me:aim_joint('')", "me:aim_joint: a joint must have a name"}, {"me:aim_joint('head', 200)", "me:aim_joint: turn must be from -180 to 180"}, {"me:aim_joint('head', 'x')", "me:aim_joint: other must be a thing, got a string"},
+        {"me:play('a', { from = 5 > 3 })", "me:play: from must be a text, got a boolean"}, {"me:play('', { from = 'arm' })", "me:play: a layer needs a clip"}, {"me:play('a', { from = '../b' })", "joint must be"}, {"me:remove(1)", "me:remove takes 0 arguments, got 1"},
         {"me:hang_on()", "me:hang_on takes 1 or 2 arguments, got 0"}, {"me:hang_on(me)", "me:hang_on: "}, {"me:hang_on(one, 5 > 3)", "me:hang_on: joint must be a text, got a boolean"},
 
         {"qge.spawn('ipm', 1, 2)", "qge.spawn: there is no kind 'ipm' in main.lua's kinds. Did you mean 'imp'?"}, {"qge.spawn('imp', 1)", "qge.spawn takes 3 or 4 arguments, got 2"},

@@ -37,18 +37,57 @@ static Handle model_of(const RoomArt *art, const Thing *t) {
     return f ? f->handle : shape_of(t->model);
 }
 
-// How the figure stands at this moment. False: `pose` is how it was modelled. A clip glides between two ticks like a place, for in slow
-// time a tick is long enough to be seen.
-static bool pose_of(RoomArt *art, const Thing *t, const Place *p, Handle model, Pose3D *pose) {
-    const int32_t clip = t->clip[0] ? draw3d_clip(model, t->clip) : -1;
-    if (clip < 0 && t->clip[0] && art) art_missing(art, "clip", t->clip, t->model);
-    if (!pose3d_sample(model, clip, p->clip_time, t->clip_loop, pose)) return false;
-    const int32_t was = t->clip_left > 0 && t->clip_was[0] ? draw3d_clip(model, t->clip_was) : -1;
-    Pose3D old;
-    // One that is over stands at its end. Only a time behind the end, which nobody has cut to the length of the clip, goes round.
-    const bool round = was >= 0 && t->clip_was_time > draw3d_clip_seconds(model, was) + 0.001f;
-    if (was >= 0 && pose3d_sample(model, was, t->clip_was_time, round, &old)) pose3d_blend(pose, &old, t->clip_blend > 0 ? p->clip_left / t->clip_blend : 0);
+// A clip, and another one that goes in step with it: both are at the same part of their way, so that a foot of the one is on the
+// ground when it is in the other. False: the figure is as it was modelled.
+static bool clips_of(RoomArt *art, const char *model_name, Handle model, const char *clip, const char *with, float share, float time, bool loop, Pose3D *pose) {
+    const int32_t one = clip[0] ? draw3d_clip(model, clip) : -1, other = with[0] && share > 0 ? draw3d_clip(model, with) : -1;
+    if (one < 0 && clip[0] && art) art_missing(art, "clip", clip, model_name);
+    if (other < 0 && with[0] && art) art_missing(art, "clip", with, model_name);
+    if (!pose3d_sample(model, one, time, loop, pose)) return false;
+    const float seconds = draw3d_clip_seconds(model, one);
+    Pose3D second;
+    if (other >= 0 && pose3d_sample(model, other, seconds > 0 ? time / seconds * draw3d_clip_seconds(model, other) : 0, loop, &second)) pose3d_over(model, pose, &second, -1, share);
     return true;
+}
+
+static int32_t joint_of(RoomArt *art, const Thing *t, Handle model, const char *name) {
+    const int32_t joint = draw3d_joint(model, name);
+    if (joint < 0 && art) art_missing(art, "joint", name, t->model);
+    return joint;
+}
+
+// How the figure stands at this moment. False: `pose` is how it was modelled. A clip glides between two ticks like a place, for in slow
+// time a tick is long enough to be seen. First the clip with those it came from, the oldest first; then the layers; the aim last, so
+// that a head looks where it should, whatever the body does.
+static bool pose_of(RoomArt *art, const World *w, const Thing *t, float clip_time, float alpha, Handle model, Pose3D *pose) {
+    Figure f;
+    if (!world_figure_at(w, t->id, alpha, &f)) return clips_of(art, t->model, model, t->clip, "", 0, clip_time, t->clip_loop, pose);
+    bool moves = clips_of(art, t->model, model, t->clip, f.with, f.share, clip_time, t->clip_loop, pose);
+    if (moves) {
+        Pose3D sum, one;
+        bool any = false;
+        for (int k = CLIP_PASTS - 1; k >= 0; k--) {                // each one is hidden by the next as far as that one has come
+            const ClipPast *p = &f.past[k];
+            if (!p->clip[0] || !clips_of(art, t->model, model, p->clip, p->with, p->share, p->time, p->loop, &one)) continue;
+            if (any) pose3d_over(model, &one, &sum, -1, f.past[k + 1].left / f.past[k + 1].whole);
+            sum = one, any = true;
+        }
+        if (any) pose3d_over(model, pose, &sum, -1, f.past[0].left / f.past[0].whole);
+    }
+    for (uint32_t k = 0; k < CLIP_LAYERS && f.layers[k].clip[0]; k++) {
+        const ClipLayer *l = &f.layers[k];
+        const int32_t from = l->from[0] ? joint_of(art, t, model, l->from) : -1;
+        Pose3D over, calm;
+        if ((l->from[0] && from < 0) || !clips_of(art, t->model, model, l->clip, "", 0, l->time, l->loop, &over)) continue;
+        if (l->add) {                                              // a flinch begins with the blow and ends calm, so its end is what counts as nothing
+            pose3d_sample(model, draw3d_clip(model, l->clip), 1e6f, false, &calm);
+            pose3d_add(model, pose, &over, &calm, from, l->shown);
+        } else pose3d_over(model, pose, &over, from, l->shown);
+        moves = true;
+    }
+    const int32_t aim = f.aim[0] ? joint_of(art, t, model, f.aim) : -1;
+    if (aim >= 0) pose3d_aim(model, pose, aim, f.aim_turn * DEGREE, f.aim_pitch * DEGREE);
+    return moves || aim >= 0;
 }
 
 // Where the picture of a thing is. What hangs on a joint follows the joint, and so does everything that hangs on that.
@@ -98,7 +137,7 @@ static Place3D space_of(RoomArt *art, const World *w, uint32_t i, float alpha, i
         Place3D hand;
         if (joint < 0 && art) art_missing(art, "joint", t->joint, w->things[holder].model);
         const Place held = world_place(w, holder, alpha);
-        pose_of(art, &w->things[holder], &held, model, &pose);
+        pose_of(art, w, &w->things[holder], held.clip_time, alpha, model, &pose);
         if (joint >= 0 && pose3d_joint(model, &pose, joint, &hand)) outer = place3d_mul(&outer, &hand);
     }
     return outer;
@@ -130,14 +169,14 @@ static uint32_t flash_of(const Thing *t) {
 // `left` in all of these: how much of a fading thing is still there, 1 = all of it.
 static float see_through(const Thing *t, float left) { return 1 - (float)(t->tint & 255) / 255 * left; }
 
-static void add_model(List3D *l, RoomArt *art, const Thing *t, const Place *p, const Place3D *place, uint32_t flags) {
+static void add_model(List3D *l, const World *w, RoomArt *art, const Thing *t, const Place *p, const Place3D *place, float alpha, uint32_t flags) {
     Pose3D pose;
     Model3D m = {.model = model_of(art, t), .place = *place, .tint = solid(t->tint), .fade = see_through(t, p->shown), .glow = t->glow,
                  .flash = flash_of(t), .flags = flags, .id = t->id};
     if (!m.model) {
         if (art) art_missing(art, "model", t->model, "");
         m.model = MODEL_BOX, m.tint = ART_MISSING_COLOR, m.flags |= UNLIT_3D, m.fade = 1 - p->shown, m.glow = 0;
-    } else if (m.model > MODEL_SHAPES && pose_of(art, t, p, m.model, &pose)) {
+    } else if (m.model > MODEL_SHAPES && pose_of(art, w, t, p->clip_time, alpha, m.model, &pose)) {
         m.pose = &pose;
     }
     const uint32_t refused = l->refused;
@@ -270,7 +309,7 @@ void room_picture(List3D *l, const World *w, float alpha, RoomArt *art, const Ca
         const float at[3] = {place.m[3], place.m[7], place.m[11]};
         const bool figure = !(b->flags & BODY_ROOTED) && (t->kind[0] || t->clip[0]);
         const uint32_t flags = (figure ? FIGURE_3D : 0) | (t->shadow ? 0 : NO_SHADOW_3D);
-        if (t->model[0]) add_model(l, art, t, &p, &place, flags);
+        if (t->model[0]) add_model(l, w, art, t, &p, &place, alpha, flags);
         if (t->sprite[0]) add_sprite(l, art, t, &p, at, camera->turn / DEGREE, flags);
         // A soft dark spot sets it on the ground, also where the sun does not reach. It gets lighter when somebody jumps. The signs
         // that the game shows are what a player has to see: in a crowd they keep their place, and spots are missing.

@@ -4,7 +4,7 @@
 #include <assert.h>
 #include <string.h>
 
-enum { MAGIC = 0x57454751, VERSION = 1 };                          // "QGEW"
+enum { MAGIC = 0x57454751, VERSION = 2 };                          // "QGEW"
 
 typedef struct { uint8_t *out; const uint8_t *in; size_t at, cap; uint64_t hash; bool ok; } Bytes;   // neither out nor in: hash
 
@@ -78,18 +78,65 @@ static void things_bytes(Bytes *b, World *w) {
         if (b->in) *t = *thing_default();
         table_bytes(b, &THING_TABLE, t, thing_default(), &t->given);
         expect(b, t->id > (i ? t[-1].id : 0) && t->id < w->next_id);
-        uint8_t kept = (t->clip_left > 0 ? 1 : 0) | (t->fade_from ? 2 : 0);                   // what is not in the table
+        uint8_t kept = t->fade_from ? 1 : 0;                                                  // what is not in the table
         N(kept);
-        expect(b, kept <= 3 && (kept & 2 || t->fade_ticks == 0));
-        if (kept & 2) {
-            N(t->fade_from);
-            expect(b, t->fade_from > 0 && t->fade_from <= 3600 && t->fade_ticks <= t->fade_from);
+        expect(b, kept <= 1 && (kept || t->fade_ticks == 0));
+        if (!kept) continue;
+        N(t->fade_from);
+        expect(b, t->fade_from > 0 && t->fade_from <= 3600 && t->fade_ticks <= t->fade_from);
+    }
+}
+
+// Only for its things, and only what is used: a room in which nothing blends is as small as ever.
+static void clip_bytes(Bytes *b, char clip[THING_NAME], float *time, float *speed, float *length, bool *loop) {
+    text_bytes(b, clip, THING_NAME);
+    N(*time); N(*speed); N(*length);
+    uint8_t round = *loop;
+    N(round);
+    *loop = round != 0;
+    expect(b, clip[0] && round <= 1 && in_range(*time, 0, 1e6f) && in_range(*speed, 0, 10) && in_range(*length, 0, 3600));
+}
+
+static void figures_bytes(Bytes *b, World *w) {
+    N(w->figure_count);
+    expect(b, w->figure_count <= MAX_FIGURES);
+    for (uint32_t i = 0; b->ok && i < w->figure_count; i++) {
+        Figure *f = &w->figures[i];
+        if (b->in) memset(f, 0, sizeof *f);
+        N(f->id);
+        expect(b, (i == 0 || f->id > f[-1].id) && world_index(w, f->id) != NO_THING);
+        uint8_t kept = (f->with[0] ? 1 : 0) | (f->aim[0] ? 2 : 0), pasts = 0, layers = 0;
+        while (pasts < CLIP_PASTS && f->past[pasts].clip[0]) pasts++;
+        while (layers < CLIP_LAYERS && f->layers[layers].clip[0]) layers++;
+        N(kept); N(pasts); N(layers);
+        expect(b, kept <= 3 && pasts <= CLIP_PASTS && layers <= CLIP_LAYERS);
+        if (!b->ok) return;
+        if (kept & 1) {
+            text_bytes(b, f->with, sizeof f->with);
+            N(f->share);
+            expect(b, f->with[0] && f->share > 0 && f->share <= 1);
         }
-        if (!(kept & 1) || !b->ok) continue;
-        text_bytes(b, t->clip_was, sizeof t->clip_was);
-        N(t->clip_was_time);
-        N(t->clip_left);
-        expect(b, in_range(t->clip_was_time, 0, 1e6f) && t->clip_left > 0 && t->clip_left <= 2);
+        if (kept & 2) {
+            text_bytes(b, f->aim, sizeof f->aim);
+            N(f->aim_turn); N(f->aim_pitch); N(f->to_turn); N(f->to_pitch);
+            expect(b, f->aim[0] && in_range(f->aim_turn, -180, 180) && in_range(f->aim_pitch, -90, 90) && in_range(f->to_turn, -180, 180) && in_range(f->to_pitch, -90, 90));
+        }
+        for (uint8_t k = 0; b->ok && k < pasts; k++) {
+            ClipPast *p = &f->past[k];
+            clip_bytes(b, p->clip, &p->time, &p->speed, &p->length, &p->loop);
+            text_bytes(b, p->with, sizeof p->with);
+            N(p->share); N(p->left); N(p->whole);
+            expect(b, in_range(p->share, 0, 1) && (p->with[0] != 0) == (p->share > 0) && p->left > 0 && p->left <= p->whole && p->whole <= 2);
+        }
+        for (uint8_t k = 0; b->ok && k < layers; k++) {
+            ClipLayer *l = &f->layers[k];
+            clip_bytes(b, l->clip, &l->time, &l->speed, &l->length, &l->loop);
+            text_bytes(b, l->from, sizeof l->from);
+            uint8_t add = l->add;
+            N(l->blend); N(l->shown); N(add); N(l->state);
+            l->add = add != 0;
+            expect(b, in_range(l->blend, 0, 2) && in_range(l->shown, 0, 1) && l->length > 0 && add <= 1 && (add || l->from[0]) && l->state <= LAYER_COVERED);
+        }
     }
 }
 
@@ -204,6 +251,7 @@ size_t world_save(const World *w, void *dst, size_t cap) {
     World *readable = (World *)w;                                  // writing out changes nothing
     head_bytes(&b, readable);
     things_bytes(&b, readable);
+    figures_bytes(&b, readable);
     room_bytes(&b, readable);
     return b.ok ? b.at : 0;
 }
@@ -219,6 +267,7 @@ bool world_load(World *w, WorldWork *k, const void *src, size_t len) {
     for (uint32_t i = 0; i < fresh->count; i++) fresh->ids[i] = fresh->things[i].id;
     for (uint32_t i = 0; i < fresh->count; i++)
         if (parents_wrong(fresh, i)) return false;
+    figures_bytes(&b, fresh);
     room_bytes(&b, fresh);
     if (!b.ok || b.at != len) return false;
     refresh_all(fresh);
@@ -230,6 +279,7 @@ bool world_load(World *w, WorldWork *k, const void *src, size_t len) {
 uint32_t world_sections(const World *w, SimSection out[2]) {
     Bytes things = {.hash = HASH_START, .ok = true}, room = things;
     things_bytes(&things, (World *)w);
+    figures_bytes(&things, (World *)w);
     bytes(&room, (void *)&w->next_id, sizeof w->next_id);
     room_bytes(&room, (World *)w);
     out[0] = (SimSection){"world things", things.hash};

@@ -15,7 +15,7 @@ The engine is written in C17. Games are written in Lua, and change while they ru
 
 ## What it can do
 
-- **Rooms:** models with skeletons and animations, sprites, a sun with shadows, 32 lamps, fog, sparks and glow. Things walk, bump, hit and find their way around walls.
+- **Rooms:** models with skeletons and animations that blend, lie over each other and look at somebody, sprites, a sun with shadows, 32 lamps, fog, sparks and glow. Things walk, bump, hit and find their way around walls.
 - **Look:** pen lines around figures, dark corners, and painted effects that shine, each as strong as you want it. Or square pixel art.
 - **Papers:** documents with pictures, fields, pages and colours, stamps of your own, and text that stays sharp from tiny print to 32 times its size.
 - **Sound:** sounds that vary a little each time, and music in stereo that fades from one piece to the next.

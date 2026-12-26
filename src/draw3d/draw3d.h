@@ -126,6 +126,13 @@ typedef struct { float position[3], rotation[4], scale; } Joint3D;       // rela
 typedef struct { uint32_t count; Joint3D joints[JOINTS_3D]; } Pose3D;
 bool pose3d_sample(Handle model, int32_t clip, float seconds, bool loop, Pose3D *out);  // no such clip: at rest, and false
 void pose3d_blend(Pose3D *pose, const Pose3D *other, float part);        // part 0 leaves `pose` as it is, 1 makes it `other`
+// The same, only for this joint and all that hang on it: the arms strike while the legs run on. A joint below 0 = the whole figure.
+// While both go on moving, take this one, for a joint never changes the way it turns; pose3d_blend takes the shorter way each time.
+void pose3d_over(Handle model, Pose3D *pose, const Pose3D *other, int32_t from, float part);
+// Turns and moves the joints further, by what lies between two moments of a clip: a flinch on top of whatever the figure does.
+void pose3d_add(Handle model, Pose3D *pose, const Pose3D *moment, const Pose3D *calm, int32_t from, float part);
+// Turns a joint further around the upright axis of the figure and then lets it look down by `pitch`, whatever its bones point to. Radians.
+void pose3d_aim(Handle model, Pose3D *pose, int32_t joint, float turn, float pitch);
 // The place of a joint inside the model. For a sword in a hand: sword.place = place3d_mul(&figure.place, &hand).
 bool pose3d_joint(Handle model, const Pose3D *pose, int32_t joint, Place3D *out);
 

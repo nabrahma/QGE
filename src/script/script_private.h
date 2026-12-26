@@ -155,6 +155,7 @@ Options     options_begin(lua_State *L, int i, const char *example);            
 bool        option(Options *o, const char *name);                  // true: its value is on the stack, pop it
 float       option_number(Options *o, const char *name, double fallback, double min, double max);
 float       option_degrees(Options *o, const char *name, double fallback);
+void        option_text(Options *o, const char *name, char *out, size_t cap);     // "" when it is not there
 bool        option_yes(Options *o, const char *name, bool fallback);
 void        options_end(Options *o);
 

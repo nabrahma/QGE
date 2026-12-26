@@ -245,6 +245,7 @@ static bool say_joined(uint32_t *entry) {
         {"qge.to_screen", "qge.key", "where something of the room is in the picture, and what is printed on the key for an action"},
         {"qge.sin", "qge.sqrt", "the same on every computer"},
         {"input:pressed", "input:released", "has it begun in this tick, does it last, has it ended"},
+        {"me:clip_done", "me:aim_joint", "is an animation over, does it pass this moment now; end a layer, mix in a second one in step, turn a head further"},
     };
     for (size_t k = 0; k < sizeof JOINED / sizeof *JOINED; k++) {
         if (!same(A.entries[*entry].name, JOINED[k].first)) continue;

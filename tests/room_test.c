@@ -625,7 +625,7 @@ TEST(room_picture_blends_clips) {
         show(art);
         Pose3D want, old;
         static Place3D skin[JOINTS_3D];
-        CHECK(pose3d_sample(model, draw3d_clip(model, "swing"), t->clip_time, true, &want) && pose3d_sample(model, draw3d_clip(model, "idle"), t->clip_was_time, true, &old));
+        CHECK(pose3d_sample(model, draw3d_clip(model, "swing"), t->clip_time, true, &want) && pose3d_sample(model, draw3d_clip(model, "idle"), (float)(20 + tick) / 60, true, &old));     // which plays on
         const float part = 1 - (float)tick / 12;
         if (part > 0) pose3d_blend(&want, &old, part);
         pose_skin(model_find(model), &want, skin);
@@ -634,6 +634,90 @@ TEST(room_picture_blends_clips) {
         ticks(1);
     }
     CHECK(most < 1e-4f);
+    close_art();
+}
+
+// How far the hand, the head and a foot jump, in metres in a tick: how much faster or slower they are than a tick ago.
+static float hardest_jerk(RoomArt *art, float places[3][3][3], int seen) {
+    static const char *const JOINTS[] = {"hand.R", "head", "foot.L"};
+    float hardest = 0;
+    memmove(places[0], places[1], 2 * sizeof places[0]);
+    for (int j = 0; j < 3; j++) {
+        const Place3D at = room_place(&world, world_index(&world, (uint32_t)j + 2), art, 1);
+        CHECK(strcmp(world.things[j + 1].joint, JOINTS[j]) == 0);
+        float jerk = 0;
+        for (int k = 0; k < 3; k++) {
+            places[2][j][k] = at.m[k * 4 + 3];
+            const float by = places[2][j][k] - 2 * places[1][j][k] + places[0][j][k];
+            jerk += by * by;
+        }
+        if (seen >= 2) hardest = max3f(hardest, sqrtf(jerk));
+    }
+    return hardest;
+}
+
+// A blow out of a run, a dash out of the blow that has just begun, and back: nothing jumps, although each comes before the last is over.
+TEST(room_picture_does_not_jump_when_clips_interrupt_each_other) {
+    cook_figures(FOLDER "cut/");
+    RoomArt *art = open_art(FOLDER "cut/");
+    float worst[2] = {0};
+    for (int way = 0; way < 2; way++) {                            // 1: as if only the last clip was remembered, for comparison
+        room("qge scene 1\n[thing]\nid = 1\nmodel = hero\nclip = walk\nclip_blend = 0.15\n[thing]\nid = 2\nparent = 1\njoint = hand.R\n"
+             "[thing]\nid = 3\nparent = 1\njoint = head\n[thing]\nid = 4\nparent = 1\njoint = foot.L\n");
+        ticks(7);
+        float places[3][3][3];
+        for (int tick = 0; tick < 48; tick++) {                    // the last blow is over after 51
+            if (tick == 10) set(1, "clip", "swing");
+            if (tick == 14) set(1, "clip", "idle");
+            if (tick == 17) set(1, "clip", "walk");
+            if (tick == 21) set(1, "clip", "swing");
+            if (way && world.figure_count) memset(&world.figures[0].past[1], 0, 2 * sizeof world.figures[0].past[1]);
+            worst[way] = max3f(worst[way], hardest_jerk(art, places, tick));
+            ticks(1);
+        }
+    }
+    printf("  hardest jerk %.1f cm in a tick, with one clip remembered it was %.1f\n", (double)worst[0] * 100, (double)worst[1] * 100);
+    CHECK(worst[0] < 0.3f && worst[1] > 3 * worst[0]);           // the blow alone is as fast as that
+    close_art();
+}
+
+// Layers, a clip in step, an added one and an aim, against the same made by hand from the poses.
+TEST(room_picture_lays_clips_over_each_other) {
+    cook_figures(FOLDER "over/");
+    RoomArt *art = open_art(FOLDER "over/");
+    room("qge scene 1\n[thing]\nid = 1\nmodel = hero\nclip = walk\nclip_length = 0.7\n");
+    ticks(9);
+    char why[WORLD_WHY];
+    CHECK(world_mix(&world, 1, "idle", 0.4f, why) && world_aim(&world, 1, "head", 50, 10, why));
+    CHECK(world_play(&world, 1, &(ClipPlay){.clip = "swing", .from = "arm.R", .speed = 1, .length = 0.5f, .blend = 0.1f, .time = -1}, why));
+    CHECK(world_play(&world, 1, &(ClipPlay){.clip = "swing", .from = "", .add = true, .speed = 0.5f, .length = 0.5f, .blend = 0.2f, .time = -1}, why));
+    const Handle model = art_find(art, "hero", false)->handle;
+    const int32_t walk = draw3d_clip(model, "walk"), idle = draw3d_clip(model, "idle"), swing = draw3d_clip(model, "swing");
+    float most = 0;
+    for (int tick = 0; tick < 20; tick++) {
+        show(art);
+        const Figure *f = world_figure(&world, 1);
+        const float time = world.things[0].clip_time;
+        Pose3D want, other, first;
+        static Place3D skin[JOINTS_3D];
+        pose3d_sample(model, walk, time, true, &want), pose3d_sample(model, idle, time / 0.7f * draw3d_clip_seconds(model, idle), true, &other);
+        pose3d_blend(&want, &other, 0.4f);
+        pose3d_sample(model, swing, (float)tick / 60, false, &other);
+        pose3d_over(model, &want, &other, ARM_R, min3f((float)tick / 6, 1));
+        pose3d_sample(model, swing, (float)tick / 120, false, &other), pose3d_sample(model, swing, 9, false, &first);
+        pose3d_add(model, &want, &other, &first, -1, min3f((float)tick / 12, 1));
+        pose3d_aim(model, &want, HEAD, f->aim_turn * 0.0174532925f, f->aim_pitch * 0.0174532925f);
+        pose_skin(model_find(model), &want, skin);
+        const Place3D *got = &list.joints[item(1)->gpu.joints - 1];
+        for (int j = 0; j < FIGURE_JOINTS; j++) for (int k = 0; k < 12; k++) most = max3f(most, fabsf(got[j].m[k] - skin[j].m[k]));
+        ticks(1);
+    }
+    CHECK(most < 1e-4f);
+    // Names that the model does not have are said once, and the figure moves as if nobody had asked.
+    world_stop(&world, 1, NULL), ticks(30);
+    CHECK(world_play(&world, 1, &(ClipPlay){.clip = "swing", .from = "tail", .speed = 1, .length = 1, .blend = 0, .time = -1}, why) && world_aim(&world, 1, "wing", 9, 9, why));
+    ticks(1), show(art), show(art);
+    CHECK(times("tail") == 1 && times("wing") == 1);
     close_art();
 }
 

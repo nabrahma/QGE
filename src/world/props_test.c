@@ -121,11 +121,12 @@ TEST(world_props_given_and_kind) {
 TEST(world_props_new_clip_blends) {
     world_init(&w);
     const uint32_t id = world_add(&w);
-    CHECK(world_set_text(&w, id, "clip", "run", why) && w.things[0].clip_left == 0);        // from nothing there is nothing to blend
+    CHECK(world_set_text(&w, id, "clip", "run", why) && w.figure_count == 0);               // from nothing there is nothing to blend
     CHECK(world_set_text(&w, id, "clip_time", "1.5", why));
     CHECK(world_set_text(&w, id, "clip", "run", why) && w.things[0].clip_time == 1.5f);     // the same one runs on
     CHECK(world_set_text(&w, id, "clip", "attack", why));
-    CHECK(strcmp(w.things[0].clip_was, "run") == 0 && w.things[0].clip_was_time == 1.5f && w.things[0].clip_left == 0.15f && w.things[0].clip_time == 0);
+    const ClipPast *p = &w.figures[0].past[0];
+    CHECK(w.figure_count == 1 && strcmp(p->clip, "run") == 0 && p->time == 1.5f && p->left == 0.15f && w.things[0].clip_time == 0);
 }
 
 TEST(world_own_fields) {

@@ -35,6 +35,14 @@ void     camera_remember(World *w);                                // where the 
 void     remember(World *w, uint32_t index);                       // the same for one thing
 void     camera_tick(World *w);
 
+// ---- figure.c ----
+float    clip_on(float time, float speed, float length, bool loop);        // one step later. length 0: it only counts
+float    clip_between(float was, float now, float speed, float length, bool loop, float alpha);
+void     figure_leaves(World *w, uint32_t index, bool for_another);        // its clip is about to change
+void     figures_begin(World *w);
+void     figures_tick(World *w);
+void     figures_sweep(World *w);                                  // away with those that nobody needs, and whose thing is gone
+
 // ---- scene.c ----
 typedef struct { char *to; size_t at, cap; } Page;                 // counts on when it is full
 void     page_put(Page *p, const char *text, size_t bytes);

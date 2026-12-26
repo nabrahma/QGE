@@ -383,14 +383,38 @@ function me:distance(other) end
 ---@return boolean
 function me:sees(other) end
 
----Plays an animation of its model. The same one again goes on where it is, so this can be called in every tick. How long it lasts stands in clips.txt, which `qge run` writes from the models; one that is not in there counts as half a second.
+---Plays an animation of its model. The same one again goes on where it is, so this can be called in every tick. A new one blends out of whatever moved before. How long it lasts stands in clips.txt, which `qge run` writes from the models; one that is not in there counts as half a second.
+---With `from`, the name of a joint, only that joint and all that hang on it play this clip, over what the rest does: the arms throw while the legs run. With `add` it is put on top of the movement that is there, as a flinch is: by as much as the clip is away from how it ends. Both end by themselves unless they loop, so call them once, when it begins.
 ---@param clip string
----@param options? table loop (true), speed (1), blend (seconds, 0.15), length (seconds, the clip's own), again (true: from the start)
+---@param options? table loop (true; false with from or add), speed (1), blend (seconds, 0.15; 0.1 with from or add), length (seconds, the clip's own), time (seconds, where it is now), again (true: from the start), from (a joint), add (true: on top)
 function me:play(clip, options) end
 
----True when an animation that does not loop is over, and when there is none.
+---True when an animation that does not loop is over, and when there is none. With `from`: the one that was laid over this joint.
+---@param from? string
 ---@return boolean
-function me:clip_done() end
+function me:clip_done(from) end
+
+---True in the one tick in which the animation passes this moment, in every round of one that loops: a foot comes down, an arrow leaves the bow. Ask in every on_tick, after me:play. With `from`: the one that was laid over this joint.
+---@param seconds number
+---@param from? string
+---@return boolean
+function me:clip_at(seconds, from) end
+
+---Lets the animation that was laid over this joint fade out. Without `from`: all that were laid over it or added.
+---@param from? string
+function me:clip_stop(from) end
+
+---Mixes a second animation into the one that plays, for example a limp into a run. Both go in step, however long each is. It ends when another clip is played.
+---@param clip string
+---@param share number 0 is only the one that plays, 1 only this one
+function me:clip_mix(clip, share) end
+
+---Turns a joint further than the animation does: a head that looks at somebody. It goes there softly. Only the picture changes, and only one joint at a time. With a thing in the place of turn, me:aim_joint("head", other), it looks at that, up to 80 degrees to each side, and not at what is behind it. Without turn it lets go.
+---@overload fun(self: Thing, joint: string, other: Thing)
+---@param joint string
+---@param turn? number degrees from where the figure looks, -180 to 180
+---@param pitch? number degrees down, -90 to 90
+function me:aim_joint(joint, turn, pitch) end
 
 ---Takes it out of the room, with everything that hangs on it. on_remove runs first, once for each of them.
 function me:remove() end

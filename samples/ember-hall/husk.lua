@@ -45,6 +45,7 @@ local function walk(me, keeper, state)
     foe.circle(me, my.stroll, far < my.ring - 0.6 and 0.8 or 0)
   end
   figures.go(me, 3.2)
+  figures.watch(me, keeper)
 end
 
 local function announce(me, keeper)
