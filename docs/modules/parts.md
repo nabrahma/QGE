@@ -6,6 +6,9 @@ Ready-made pieces of a game in Lua. `qge add <name>` copies one into a project, 
 |---|---|---|
 | `menu.lua` | lines to choose from with mouse, keys and gamepad: buttons, numbers, choices, yes or no, a grid, a list that rolls | Xbox Accessibility Guideline 112: one order for the eye and the keys, everything reachable without a mouse, the end of a line of buttons leads to its beginning and that of a grid does not |
 | `talk.lua` | words that write themselves, faces, answers, and which talk fits now | the most specific rule that holds wins, after Elan Ruskin's talk about Left 4 Dead; what was said least often comes first, as in Hades |
+| `runner.lua` | running, jumping, wall slides, dashes, a second jump, for somebody in a side room. Its numbers are the game | Maddy Thorson's "Celeste & Forgiveness": a jump a moment after the edge or before the ground counts, less weight at the top, walls that need not be touched exactly |
+| `rooms.lua` | a world of rooms that lie next to each other, with what was taken, a bench to come back to, and the dark in between | |
+| `map.lua` | a map of the rooms he has seen, drawn from their land | |
 | `film.lua` | steps for the camera and for people, one after the other or together, and a way to skip them | |
 
 ## Rules
@@ -15,6 +18,10 @@ Ready-made pieces of a game in Lua. `qge add <name>` copies one into a project, 
 - **The mouse chooses only when it moves.** It lies somewhere while somebody plays with a gamepad.
 - **Skipping does everything**: people stand where they would, every `run` is done, and only an answer stops it.
 - **Words are drawn with `written`, never cut.** A cut text has no translation, and its lines would jump.
+
+## Copies
+
+`templates/side` and `samples/tallow` have copies of `runner`, `rooms` and `map`, as every game does. `./check slice` fails when one differs from `parts/`: whoever changes a part copies it again.
 
 ## Tests
 

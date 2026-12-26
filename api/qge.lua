@@ -421,7 +421,7 @@ function me:way_to(other) end
 ---@param other Thing
 function me:look_at(other) end
 
----In a side room: for so many ticks no platform holds it, so it falls through the one it stands on.
+---For so many ticks no platform of a side room holds it, so it falls through the one it stands on.
 ---@param ticks? integer 10 when nothing is said
 function me:drop(ticks) end
 

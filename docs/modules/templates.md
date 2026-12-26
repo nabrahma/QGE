@@ -1,6 +1,6 @@
 # templates: what a new project begins with
 
-`templates/empty`, `templates/room`, and `game/`, which is the template `desk`. `qge new --template <name>`, the cards of the editor and the pack inside of `qge.exe` take them from there. How the room came to be: [`../work/015-room-template.md`](../work/015-room-template.md).
+`templates/empty`, `templates/room`, `templates/side`, and `game/`, which is the template `desk`. `qge new --template <name>`, the cards of the editor and the pack inside of `qge.exe` take them from there. How the room came to be: [`../work/015-room-template.md`](../work/015-room-template.md).
 
 ## The idea
 
@@ -21,6 +21,10 @@
 | `tests/` | `start` (walk, a press too early, the closed door), `dash` (not hurt in the tick of the blow), `idle` (falls), `win.lua` (a bot from the start to the end) |
 
 What is only to be seen has no kind: the sword, the fan of light behind it, the ghost of an imp, the light at the door are `qge.spawn("", ...)`, and `fade_ticks` takes them away.
+
+## The side
+
+Three rooms seen from the side: a cave with a bench, a shaft with something to find that lets one climb, a hall with the goal. `world.lua` names them, `hero.lua` strikes and is hurt, `runner.lua`, `rooms.lua` and `map.lua` are the parts. `tests/win.lua` plays it to the end. A larger example of the same is `samples/tallow`.
 
 ## Traps
 

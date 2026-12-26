@@ -1,15 +1,18 @@
 # QGE
 
-**Quietide Games Engine**: a small engine with its own editor, for two kinds of game.
+**Quietide Games Engine**: a small engine with its own editor, for three kinds of game.
 
 - **Desk games**, where you drag papers, stamp them and read small print through a lens.
 - **Action games seen from above**, with rooms in 3D, light and shadow, and fast fights.
+- **Games seen from the side**, where you run, jump and climb through a world of rooms, with painted layers behind each other.
 
 The engine is written in C17. Games are written in Lua, and change while they run. Everything is one program: no installer, and nothing next to it.
 
 ![Ember Hall, the sample action game](docs/images/ember-hall.png)
 
 ![The chapel of Ember Hall: moonlight through two windows, and what stands in it throws a shadow](docs/images/chapel.png)
+
+![Tallow, the sample game seen from the side: a candle against the ringer of the last bell](docs/images/tallow.png)
 
 ![The Last Ferry, a sample desk game in pixel art](docs/images/night-ferry.png)
 
@@ -23,6 +26,7 @@ The engine is written in C17. Games are written in Lua, and change while they ru
 - **Look:** pen lines around figures, dark corners, and painted effects that shine, each as strong as you want it. Or square pixel art.
 - **Every room its own mood:** colours, contrast and tints, stairs and ramps that figures climb with their feet on the steps.
 - **Smooth:** nothing off screen is drawn, everything is made ready before the first picture, and on a slow graphics card the room gets a little coarser while texts stay sharp.
+- **Rooms seen from the side:** gravity, slopes, platforms, walls to climb, slabs that carry you, and a camera that stays inside the room. The ground is painted in cells and drawn with round corners and grass along its edge.
 - **Papers:** documents with pictures, fields, pages and colours, stamps of your own, and text that stays sharp from tiny print to 32 times its size.
 - **Sound:** sounds that vary a little each time, an echo for each room, and music in stereo that fades from one piece to the next.
 - **Room for a large game:** 512 rooms, 512 models, 1,024 images and 110 minutes of music, all loaded at the start.
@@ -30,7 +34,7 @@ The engine is written in C17. Games are written in Lua, and change while they ru
 - **Several languages:** `qge play --words de` collects every text of a game into one file to translate. Latin, Cyrillic, Chinese and Japanese letters. A game carries only the Chinese and Japanese ones that it uses, about 4 MB for all of Japanese.
 - **Exact replays:** the same input always gives the same game. So a game can be saved, dragged back in time and tested by a program.
 - **Import:** drop a `.glb` from Blender, a `.png`, `.jpg`, `.wav` or `.ogg` into `assets/`, and it is in the game. No settings.
-- **Ready-made parts:** menus, dialogue that fits what happened, and short films, as Lua files that you change as you like.
+- **Ready-made parts:** menus, dialogue that fits what happened, short films, running and jumping, a world of rooms with benches, and a map, as Lua files that you change as you like.
 - **Achievements:** kept with the player, and handed to Steam when its library lies next to the game.
 - **Export:** a finished game is one file, with its own name and icon, a pause screen, settings and saved games.
 
@@ -52,6 +56,7 @@ To play the games that come with it:
 
 ```
 .\build\qge.exe run samples\ember-hall       # the action game
+.\build\qge.exe run samples\tallow           # seen from the side: climb a drowned bell tower
 .\build\qge.exe run samples\night-ferry      # a desk game in pixel art: who may board the last ferry?
 .\build\qge.exe run game                     # the switchboard, a desk game with a lens
 ```
@@ -70,13 +75,15 @@ The first start of a game takes a little longer, because its assets are made rea
 | `Escape` | | Pause | Start |
 | `F5` / `F9` | Save / load | Save / load | |
 
+In Tallow you walk with `A` and `D` or the left stick, jump with `Space` (`A` on a gamepad), strike with the left mouse button (`X`), dash with the left `Shift` (right trigger) and rest on a bench with `E` (`B`). Hold `S` and jump to drop through a platform. `Tab` (left shoulder button) shows the map.
+
 ## The editor
 
-Start it with `edit.cmd`, or with `qge` alone. **New project** offers three beginnings: a desk game, a room game, or almost nothing.
+Start it with `edit.cmd`, or with `qge` alone. **New project** offers four beginnings: a desk game, a room game, a side game, or almost nothing.
 
 | Screen | What you do there |
 |---|---|
-| Scene (`F1`) | Build a room with the mouse: place, move, turn, scale, light |
+| Scene (`F1`) | Build a room with the mouse: place, move, turn, scale, light. In a room seen from the side, paint its ground with a brush (`B`) |
 | Document (`F2`) | Lay out a paper: texts, fields, pictures, places for stamps, pages |
 | Code (`F3`) | Write Lua with colours, completion and help. Mistakes are marked in their line |
 | Game (`F4`) | Play, pause, go one tick at a time, drag time back, look into the state |
@@ -84,6 +91,8 @@ Start it with `edit.cmd`, or with `qge` alone. **New project** offers three begi
 `F5` plays what is open, and a saved script is in the running game at once. `Ctrl+P` opens any file, and `F12` shows all keys. **Export...** is in the menu of the project, at its name.
 
 ![The Scene screen with the room template](docs/images/scene-screen.png)
+
+![Painting the ground of a side room](docs/images/side-screen.png)
 
 ![The Document screen with a passport](docs/images/document-screen.png)
 
@@ -93,8 +102,8 @@ Everything in a project is a text file or an asset, and every step is also a com
 
 | Command | Does |
 |---|---|
-| `qge new <folder>` | Makes a small game that already runs, with an `AGENTS.md` that says how to go on. `--template room` or `desk` for the others |
-| `qge add <part>` | Puts a ready-made `menu`, `talk` or `film` into the game: menus, dialogue and short scenes, to change as one likes |
+| `qge new <folder>` | Makes a small game that already runs, with an `AGENTS.md` that says how to go on. `--template room`, `side` or `desk` for the others |
+| `qge add <part>` | Puts a ready-made `menu`, `talk`, `film`, `runner`, `rooms` or `map` into the game, to change as one likes |
 | `qge check` | Finds the mistakes in all files |
 | `qge play` | Plays the tests of the game, with written input or with a bot |
 | `qge shot` | Draws a picture of any moment |
@@ -110,6 +119,7 @@ Everything in a project is a text file or an asset, and every step is also a com
 |---|---|
 | `game/` | The desk game, in Lua. Start with `main.lua` |
 | `samples/ember-hall/` | The action game: five rooms, three kinds of enemy and one that is larger |
+| `samples/tallow/` | The game seen from the side: seven rooms, things to find that open the way, a map and a boss. Its pictures and sounds are made by two scripts |
 | `samples/night-ferry/` | A small desk game: six travellers, two papers each, two stamps. Its pictures are made by one script |
 | `templates/` | What new projects start from |
 | `api/qge.lua` | Every function a game can call. `api/examples.lua` has an example of each |

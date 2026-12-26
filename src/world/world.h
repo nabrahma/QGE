@@ -76,7 +76,7 @@ typedef struct {
     int32_t  fade_ticks;
     // yes or no
     bool     hidden, flip, shadow, clip_loop, solid, sensor, fixed, low, flies, ghost, shine, lamp_baked, camera_zone;
-    uint8_t  sprite_way, shape, mark, floor;
+    uint8_t  sprite_way, shape, mark, floor, gap[3];  // gap: named, see pad
 
     // Kept by the world, not in the table
     int32_t  fade_from;                   // fade_ticks is what is left of this many steps; 0 = it does not fade. See world_faded
@@ -131,7 +131,7 @@ typedef struct {
     char     land_image[ASSET_NAME], land_edge[ASSET_NAME];
     char     camera_follow[THING_NAME];
     bool     camera_flat, camera_inside, side;
-    uint8_t  pad[7];                       // all that is left before `given`, so it is zero in every copy
+    uint8_t  pad[9];                       // all that is left before `given`, so it is zero in every copy
     Given    given;
 } Scene;
 

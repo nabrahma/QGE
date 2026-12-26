@@ -350,10 +350,11 @@ Before M0, write a date in `docs/STATUS.md` by which M9a must be playable. Eight
 
 ## 11. Goal
 
-**Open QGE, press New, press Play, and change everything from there.** v0.2 turns the engine into a program with windows, a code editor and a scene editor. It can make two kinds of game, and no third kind:
+**Open QGE, press New, press Play, and change everything from there.** v0.2 turns the engine into a program with windows, a code editor and a scene editor. It can make three kinds of game. The third came on 2026-12-26, asked for by the director:
 
 - **Desk games** like Papers, Please: documents, stamps, a lens. Built in v0.1. v0.2 adds photos, colours and pages on papers, stamps of the game's own, and a counter where papers are handed over (order 013).
 - **Action games seen from above** like Hades: a 3D or painted 2D room, a fixed slanted camera, fast fighting, many enemies.
+- **Games seen from the side** like Hollow Knight: painted layers with depth, running, jumping and climbing, and a world of rooms that belong together.
 
 One game may use both, for example a desk with a room behind it.
 
@@ -378,7 +379,7 @@ One game may use both, for example a desk with a room behind it.
 
 Visual scripting, plugins, an asset store, rigid-body physics, slopes and jumping, navigation meshes, terrain, a shader editor, an animation editor (use Blender), global illumination, networking, consoles, mobile and macOS. If a game of ours needs one of these, it gets a line here first.
 
-Added since, because the director asked for an engine that can stand beside the others (2026-12-26): **slopes** as a matter of the picture alone, without jumping (decision 21), and **translations** (decision 22).
+Added since, because the director asked for an engine that can stand beside the others (2026-12-26): **slopes** as a matter of the picture alone, without jumping (decision 21), and **translations** (decision 22). And **jumping, with slopes that count in the rules**, in rooms seen from the side only (decisions 30 to 32).
 
 ## 12. Decisions for v0.2
 

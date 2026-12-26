@@ -37,6 +37,10 @@ The program one works in: projects, code, the running game and its past. `qge ed
 - **The picture** is drawn first and the interface over it, with a hole. So menus and tips can lie on top. `gpu_resize` happens in `editor_frame`, never inside a GPU frame.
 - **Rest.** `editor_rest` says for how long nothing will happen by itself. Anything new that moves or waits must be in it, or it will stand still until the mouse moves.
 
+## Rooms seen from the side
+
+`ed_side` asks whether the open scene is one. Then the camera looks from the front, grid, numbers, shapes and lamps lie on the wall, things move over x and y (arrow keys too, page up and down change `z`), and the ring changes `roll`. `ed_land.c` is the brush (`B`): digits choose what it paints, `[` and `]` its size, Ctrl takes away. Painting beside the land makes the land larger, and what is new there continues the rock that was at the edge. A stroke is one step of undo. A new scene beside a side room lies right of it in the world, so that `rooms.lua` finds it.
+
 ## Scenes
 
 - **The text is the truth, the `World` is a view of it** (decision 7). `ed_scene_begin`, any calls of `world.h` on `e->scene.world`, `ed_scene_done(e, "moved %s", name)`. The last one writes the world as text, puts only the lines that changed into the document as one edit (`scene_change` in `src/world`), says in the last line what was done, and reads the room again from it, also when the text came out equal: a value that was reset has lost what its kind says. So drafts, earlier versions, saving, questions, undo and the way back to the first byte are those of every other text, and a room can never say something else than its file. `ed_scene_cancel` reads the room again without a change. No code outside this pair may change the world.

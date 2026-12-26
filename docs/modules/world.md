@@ -17,6 +17,7 @@ One room full of things: what they are, where they are, how they move, touch and
 | `world.c` | things, parents, own fields, camera, what drawing asks |
 | `shape.c` | gap and sweep for one shape: a box with round corners, circles among them |
 | `move.c` | a tick: walking, sliding, pushing, touches, clocks |
+| `land.c`, `side.c` | the cells of a side room; a step in it |
 | `ask.c` | nearest, circle, arc, ray, sight |
 | `way.c` | the way around walls |
 | `scene.c`, `save.c` | scene files; saves and hashes |
@@ -45,6 +46,18 @@ One room full of things: what they are, where they are, how they move, touch and
 - **`clip_passes`** looks at the step that comes: from now up to, not including, where the next one begins. So a moment is heard once in every round, and never again while a clip stands at its end.
 - **Gliding.** `world_place` and `world_view` are the picture between two steps. Besides the place these glide: `pitch`, `roll`, `scale`, the moment of a clip, `mark_radius`, `mark_fill`, the distance and angles of the camera, a flash. `Body.from` and `Camera.view_was` hold them from the start of the step, are in no save, and nothing in the rules reads them. Colours, glow, lamps and the pictures of a sheet change with the step.
 - **Limits.** 1,024 things, 2,048 touching pairs, 8 goals, 4,096 own fields with 96 KB of text, 16 parents deep. Whatever does not fit is refused and counted in `refused`.
+
+## Rooms seen from the side
+
+`side = yes` in the scene (`Settings.side`). Same world, same functions, another way of looking at two of the axes (decision 30).
+
+- **The rules' plane is (x, -y).** `Body` and everything in `ask.c`, `way.c` and the touches count in x and z, and there z is minus the height. So "down" is "towards the camera" for them, and nothing had to be written twice. `z` of a thing is only how far away its picture is. Scripts never see this: they get x and y everywhere (`second_name` in `src/script`).
+- **`at` is the middle of the feet**, as in a room seen from above. `body.y` for the rules is the middle of the box.
+- **The land** (`Land`, 32,768 cells, a side at most 512) is part of the scene, the save and the hash. Letters in a file: `. # = / \ a b c d`. Outside of it there is nothing to stand on, though the picture lets the rock go on: who runs out falls, and `parts/rooms.lua` finds the room that lies there.
+- **A tick** (`side.c`): gravity, then the way aside, then up or down. A long way is gone in parts of 45 cm, so nobody passes through a cell however fast. On a slope only the middle of the feet counts, and they follow the ground down unless he jumps. A head that meets the edge of a ceiling by up to 20 cm slides around it.
+- **Fixed things with a velocity move first.** Who stands on one comes along; who is in its way is pushed; who has no room is `crushed`, and the script decides what that means.
+- **`low`** is open from below, for cells and for things. `me:drop()` lets him through for some ticks.
+- **Solid things that are not fixed stand upright**, whatever their `roll`.
 
 ## Traps
 

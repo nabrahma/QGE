@@ -230,6 +230,19 @@ def chain():
     return c
 
 
+def slab():
+    """What hangs on chains and goes to and fro: four blocks held by iron."""
+    c, chance = Canvas(384, 64), Chance(17)
+    for i in range(4):
+        x, tone = 4 + i * 94, mix(STONE, STONE_LIGHT, chance(0.1, 0.45))
+        c.fill(smooth([(x + 2, 8), (x + 8, 4), (x + 86, 5), (x + 92, 9), (x + 90, 46), (x + 78, 56), (x + 14, 58), (x + 4, 48)], steps=4), lambda y, tone=tone: mix(tone, STONE_DARK, y / 90))
+        c.stroke([(x + 8, 8), (x + 86, 9)], (4, 4), STONE_LIGHT, 0.8)
+    c.stroke([(2, 32), (382, 32)], (9, 9), STONE_DARK)
+    for x in (26, 358):
+        c.fill(oval(x, 32, 10), BRASS)
+    return c
+
+
 def beam():
     """Light that falls through a window: soft at its sides, and it gets weaker."""
     c = Canvas(256, 512)
@@ -297,7 +310,7 @@ def lever():
 
 
 ALL = {"arcade": arcade, "pillar": pillar, "bell": bell, "bench": bench, "candles": candle, "flame@4x1": flame, "slash@4x1": slash, "drop@4x1": drops, "rock": rock, "spikes": spikes, "ferns": ferns,
-       "chain": chain, "beam": beam, "halo": halo, "gate": gate, "lever@2x1": lever,
+       "chain": chain, "slab": slab, "beam": beam, "halo": halo, "gate": gate, "lever@2x1": lever,
        "gift_draught": lambda: gift("draught"), "gift_hooks": lambda: gift("hooks"), "gift_updraught": lambda: gift("updraught"), "gift_wax": lambda: gift("wax"),
        "edge_nave": lambda: edge(1, 260, 90, rgb("33485a"), rgb("8fc0c4"), 90), "edge_crypt": lambda: edge(2, 120, 60, rgb("3a3f4e"), rgb("9a9fb4"), 150),
        "edge_cistern": lambda: edge(3, 330, 160, rgb("27504c"), rgb("7fd0a8"), 230), "edge_tower": lambda: edge(4, 90, 40, rgb("51404e"), rgb("d8a88c"), 70)}

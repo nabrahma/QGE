@@ -3,7 +3,7 @@ local Lift = { shape = "box", size = { 3, 0.4, 0.5 }, solid = true, fixed = true
 
 function Lift.on_spawn(me)
   me.width, me.from_x, me.from_y = me.wide, me.x, me.y
-  qge.spawn("", 0, 0, { parent = me, model = "box", scale = { me.wide, 0.4, 0.5 }, tint = "#5a6a80", shadow = false })
+  qge.spawn("", 0, -0.08, { parent = me, sprite = "slab", sprite_height = me.wide / 6, shadow = false })
   for _, side in ipairs { -1, 1 } do
     qge.spawn("", side * (me.wide / 2 - 0.2), 0.3, { parent = me, z = -0.4, sprite = "chain", sprite_height = me.chain, tint = "#506078", shadow = false })
   end

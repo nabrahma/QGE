@@ -243,6 +243,8 @@ static bool say_joined(uint32_t *entry) {
         {"qge.shake", "qge.flash", "a blow that is felt: the camera shakes, everything stops for a moment or runs slowly, the picture lights up"},
         {"qge.achieve", "qge.log", "an achievement for the player; a line for whoever makes the game"},
         {"qge.text_size", "qge.view", "how large a text is, and how far the picture goes"},
+        {"qge.land", "qge.scene", "what the ground of a side room is at this place; change it; what another scene says, without going there"},
+        {"qge.room", "qge.follow", "the settings of the room, to read and to write; whom the camera goes with"},
         {"qge.to_screen", "qge.key", "where something of the room is in the picture, and what is printed on the key for an action"},
         {"qge.sin", "qge.sqrt", "the same on every computer"},
         {"input:pressed", "input:steer", "has it begun in this tick, does it last, has it ended; which way for a menu"},

@@ -84,6 +84,10 @@ An `emissiveTexture` with a UV map of its own is baked light (`tools/cook/check/
 - **Light ends at 64 times white** (`shaders/held.hlsli`). Glow carries whatever is in the picture of light over the whole screen, so every shader that writes there or into the glow ends with `held`: what is no number becomes 0, the rest ends at 64. Guarding every read instead cost half a millisecond on the Radeon. Before that, `add3d_` refuses and counts such numbers, and a wrong number in `Look3D` takes its usual value.
 - **Replacing keeps the old until the new one is complete**, images too. So for a moment both are in memory.
 
+## The land of a side room
+
+`land.c` turns the cells into a picture of distances, 16 texels a metre or fewer, at most 2^20 texels: how far to the border, positive inside, exact near it. `land.hlsl` draws one large rectangle and asks it once for the shape and four times for the direction of the border, which says whether this is a floor, a wall or a ceiling, and so which row of `land_edge` runs there. `land_round` is taken off and put on again, which rounds corners; `land_rough` moves the border by a noise that belongs to the place. `land3d_field` is the slow version on the processor that the tests compare with. The field is made again when a cell changed, not in every frame. Land, sprites and faded models are sorted together, from far to near.
+
 ## Memory
 
 With `sizes3d_default()`: 380 MB on the GPU (201 of them for images, 58 for models, 60 for the textures drawn into, 56 for lamp shadows and their pictures) and 69 MB in the arena. A list takes 1.5 MB. All pools refuse and count when full; `draw3d_use` says how full they are.
