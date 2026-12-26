@@ -189,7 +189,8 @@ Ship *ship_open(const char *folder, const char *saves, GpuBackend backend, void 
     s->room = session_has_room(a->session);
     s->own_pause = session_own_pause(a->session);
     settings_apply(&s->settings, a->session);
-    s->pause = (Pause){.title = s->about.title, .folder = s->folder, .room = s->room, .settings = &s->settings};
+    s->pause = (Pause){.title = s->about.title, .folder = s->folder, .room = s->room, .settings = &s->settings, .app = a, .own_language = s->about.language};
+    if (a->language_count && !app_language(a, !s->settings.language[0] ? app_own_language(a) : strcmp(s->settings.language, "-") == 0 ? "" : s->settings.language)) plat_log(app_error());
     static char licences[64 * 1024];
     const int64_t letters = plat_read_file("pack:/licences.txt", licences, sizeof licences - 1);
     licences[letters > 0 ? letters : 0] = 0;
@@ -457,6 +458,7 @@ int ship_main(int argc, char **argv) {
         const ShipInput in = listen();
         if (!ship_frame(s, &in)) break;
         app_hear(&s->app);
+        plat_rumble(s->paused ? 0 : session_rumble(s->app.session));
         if (!draw(s)) plat_sleep_ns(10000000);
         plat_cursor(ship_paused(s) ? (PlatCursor)ui_cursor() : CURSOR_ARROW);
     }

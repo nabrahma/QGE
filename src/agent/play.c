@@ -184,6 +184,7 @@ int play_command(const Options *o) {
     if (o->input && o->bot) return wrong_use("either --input or --bot, not both");
     if ((o->seeds || o->show) && all) return wrong_use("%s needs --input, --bot or --ticks", o->seeds ? "--seeds" : "--show");
     if (o->seeds && (o->out || o->times)) return wrong_use("--seeds plays many games: leave out %s", o->out ? "--out" : "--times");
+    if (o->words && (o->seeds || o->times)) return wrong_use("--words listens to what the game says: leave out %s", o->seeds ? "--seeds" : "--times");
     if (o->out && !all && !may_write(o->out, ".replay", "a recording")) return 2;
     const int64_t found = all ? walk_tests(o, names) : 1;
     if (found < 0) return end_fail("nothing was played");
@@ -194,6 +195,7 @@ int play_command(const Options *o) {
     if (!w) return end_fail("the game does not load");
     if (!walk_graphics(w, false)) { walk_close(w); return end_fail("the game does not start"); }
     gpu_seal();
+    if (o->words && !words_open(w)) { walk_close(w); return end_fail("nothing was played"); }
     if (o->times && !(w->times = arena_push(&w->arena, TIMES * sizeof *w->times, 16))) mistake("not enough memory for --times");
     if (w->times) memset(w->times, 0, TIMES * sizeof *w->times), print_reserve();
     const Since start = {plat_work(), plat_now_ns()};
@@ -202,6 +204,7 @@ int play_command(const Options *o) {
         bool ok = play_one(w, NULL, line, sizeof line);
         if (shown[0]) say("%s", shown);
         say_times(w, start, false);
+        ok &= !o->words || words_close(w);
         walk_close(w);
         return ok ? end_ok("%s", line) : end_fail("%s", line);
     }
@@ -220,7 +223,9 @@ int play_command(const Options *o) {
         failed += !ok;
     }
     say_times(w, start, true);
+    const bool written = !o->words || words_close(w);
     walk_close(w);
+    if (!written) return end_fail("the languages could not be written");
     if (!count) return end_fail("nothing was played: every file in tests/ only has something for others");
     if (failed) return end_fail("%u of %u test%s did not pass", failed, count, count == 1 ? "" : "s");
     return end_ok("%u test%s", count, count == 1 ? "" : "s");

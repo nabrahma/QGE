@@ -4,7 +4,7 @@ struct Constants {
     float2 to_source;                                        // a pixel of the target to uv in the source
     float2 texel, limit;                                     // of the source: one texel, and the uv of the last one's middle
     float  a, b;                                             // what each pass says
-    float4 c, d, e;
+    float4 c, d, e, f, g;
 };
 [[vk::binding(0, 2)]] Texture2DArray source;
 [[vk::binding(0, 2)]] SamplerState   source_sampler;

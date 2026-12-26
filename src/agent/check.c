@@ -426,6 +426,7 @@ bool check_game(const Options *o, char *said_last, size_t cap) {
             plat_unlock(lock);
             lock = NULL;
             gpu_seal();
+            check_words(w);
             if (!walk_run(w)) snprintf(why, sizeof why, "it stopped in tick %u", w->tick), stopped = why;
             else if (!survives_reload(w, why)) mistake("the game is not the same after saving and loading: %s", why);
         }

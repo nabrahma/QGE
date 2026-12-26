@@ -495,7 +495,7 @@ function me:hang_on(other, joint) end
 ---@field mark_fill number How much of it is full, from the middle outwards. Let it grow from 0 to 1, and one sees when the blow comes.
 ---@field mark_color integer The colour of its mark. The last two digits say how strong it is.
 ---@field mark_glow number Light of its own, on top of its colour. Above 1 it blooms.
----@field floor "none"|"flat"|"ramp"|"stairs" Whoever walks over its box stands on it, as high as the box is: a platform, or a way up from its front, where z grows, to its back. It needs no `solid`.
+---@field ground "none"|"flat"|"ramp"|"stairs" Whoever walks over its box stands on it, as high as the box is: a platform, or a way up from its front, where z grows, to its back. It needs no `solid`.
 
 ---@class Room
 ---@field sun_r number The first number of sun. Red, green and blue of the sun's light. 0 0 0 is night.
@@ -538,6 +538,10 @@ function me:hang_on(other, joint) end
 ---@field camera_high_x number The first number of camera_high. The point it looks at never goes above these three numbers.
 ---@field camera_high_y number The second number of camera_high.
 ---@field camera_high_z number The third number of camera_high.
+---@field saturation number How strong all colours are. 0 is black and white, 1 as they are, 2 twice as strong.
+---@field contrast number How far bright and dark are apart. Below 1 it is misty, above 1 hard.
+---@field dark_tint integer A glass of this colour in front of the dark parts of the picture, such as #7080FFFF for a night. The last two digits say how much of it.
+---@field bright_tint integer The same in front of the bright parts, such as #FFE0B0FF for candles.
 -- end of the made part
 
 -- A kind is a file like imp.lua that returns such a table; main.lua lists it in game.kinds. Its properties are what every thing

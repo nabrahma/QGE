@@ -10,6 +10,7 @@ enum { SETTINGS_BYTES = 4096 };
 typedef struct {
     float       sound, music, shake;                       // 0 to 1
     bool        full;                                      // the whole screen
+    char        language[16];                              // "de" for languages/de.txt, "-" = as the game was written, "" = that of the computer
     uint32_t    game;                                      // a number for the scripts that wrote the saved game, 0 = nobody knows
     PlatBinding keys[CONTROL_COUNT];                       // that of CONTROL_MENU stays as it is, so there is always a way back
 } Settings;
@@ -32,11 +33,13 @@ typedef struct {
     uint64_t         now_ns;
 } PauseInput;
 typedef struct {
+    const char *own_language;                              // what the language is called in which the game was written
     const char *title, *folder;                            // of the game; where its log lies
     bool        room, has_save;
     const char *trouble;                                   // stands at the bottom of the first page until it is over, NULL = none
     bool        used[CONTROL_COUNT];                       // the game asks for this action
     const char *licences;                                  // the text of that page, NULL = there is no such page
+    App        *app;                                       // for its languages, and for what the lines are called in them. NULL = it has none
     Settings   *settings;
     bool        changed;                                   // the settings. Whoever saves them sets it back
 

@@ -346,12 +346,17 @@ TEST(session_room_goes_on_for_a_player) {
     s = new_session();
     rules = session_rules(s);
     CHECK(session_set_scene(s, "one", ONE, strlen(ONE)) && one_script(s, GAME("", "if state.n == 0 then qge.shake(0.5, 60) end state.n = 1")) && session_start(s, 1));
-    float widest = 0;
+    CHECK(session_rumble(s) == 0);                         // the motors of a gamepad follow the shake: hard at first, then less and less
+    float widest = 0, last = 2;
     for (int i = 0; i < 20; i++) {
         CHECK(rules.step(s, &in));
         const uint64_t hash = sim_hash(&rules);
         const Camera3D whole = drawn_camera(s, 1, 1920, 1080);
+        const float hard = session_rumble(s);
+        CHECK(hard > 0 && hard <= 1 && hard <= last);
+        last = hard;
         session_set_shake(s, 0);
+        CHECK(session_rumble(s) == 0);
         const Camera3D none = drawn_camera(s, 1, 1920, 1080);
         session_set_shake(s, 0.5f);
         const Camera3D half = drawn_camera(s, 1, 1920, 1080);
@@ -366,6 +371,8 @@ TEST(session_room_goes_on_for_a_player) {
         }
     }
     CHECK(widest > 0.05f);
+    for (int i = 0; i < 60; i++) CHECK(rules.step(s, &in));
+    CHECK(session_rumble(s) == 0);
     free_session(s);
 }
 

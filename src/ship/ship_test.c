@@ -104,7 +104,7 @@ TEST(ship_pauses_and_goes_on) {
     robot_frame(&r);
     CHECK(ship_hash(r.s) != before);
     robot_key(&r, PKEY_ESCAPE, K_ESCAPE);
-    CHECK(ship_paused(r.s) && there("Continue") && there("Sound") && there("Quit") && !there("Controls") && !there("Screen shake"));       // no room
+    CHECK(ship_paused(r.s) && there("Continue") && there("Sound") && there("Quit") && !there("Controls") && !there("Shake and rumble"));       // no room
     const uint64_t stands = ship_hash(r.s);
     robot_frames(&r, 100);
     CHECK(ship_hash(r.s) == stands);
@@ -260,6 +260,60 @@ TEST(ship_shows_the_licences) {
     CHECK(ship_pause(r.s)->read_to == end - 3);
     robot_pad(&r, PAD_SOUTH);
     CHECK(there("Quit") && there("Continue"));
+    leave(&r);
+}
+
+// Every page of the pause screen is opened, and what it says is what translators get. The game changes its language at once, and next time too.
+TEST(ship_speaks_another_language) {
+    make_games("languages");
+    CHECK(plat_make_folder(in_home("room/languages")));
+    static char all[16 * 1024];
+    size_t n = (size_t)snprintf(all, sizeof all, "qge language 1 Deutsch\n");
+    for (uint32_t i = 0; WORDS_OF_PAUSE[i]; i++) {
+        for (const char *c = WORDS_OF_PAUSE[i]; *c; c++) if (*c == '\n') all[n++] = '\\', all[n++] = 'n'; else all[n++] = *c;
+        n += (size_t)snprintf(all + n, sizeof all - n, " = %s\n", strcmp(WORDS_OF_PAUSE[i], "Quit") == 0 ? "Beenden" : "");
+    }
+    put("room/languages/de.txt", all);
+    put("room/languages/xx.txt", "this is no language\n");
+    ShipRobot r = begin("room");
+    App *a = ship_pause(r.s)->app;
+    CHECK(a && a->language_count == 2 && !a->language[0]);                                   // no computer speaks "xx", and this one has no windows and no wishes
+    robot_key(&r, PKEY_ESCAPE, K_ESCAPE);
+    CHECK(there("Language"));
+    CHECK(robot_click(&r, "Language", 0.1f));
+    CHECK(strcmp(a->language, "de") == 0 && strcmp(ship_settings(r.s)->language, "de") == 0);
+    CHECK(strcmp(words_of(a->words, "Quit"), "Beenden") == 0);
+    words_hear(a->words, true);
+    robot_frames(&r, 2);
+    CHECK(robot_click(&r, "Controls", 0.1f)), robot_frames(&r, 2);
+    CHECK(robot_click(&r, "Dash", 0.1f)), robot_frames(&r, 2);
+    robot_key(&r, PKEY_ESCAPE, K_ESCAPE);
+    CHECK(robot_click(&r, "Back", 0.1f)), robot_frames(&r, 2);
+    CHECK(robot_click(&r, "Start over", 0.1f)), robot_frames(&r, 2);
+    CHECK(robot_click(&r, "Keep playing this one", 0.1f)), robot_frames(&r, 2);
+    static char heard[4096];
+    size_t bytes;
+    words_heard(a->words, heard, sizeof heard, &bytes);
+    for (char *at = heard, *end; (end = strchr(at, '\n')) != NULL; at = end + 1) {
+        *end = 0;
+        printf("  the pause screen says, and translators do not know: %s\n", at);
+        CHECK(strncmp(at, "room", 4) == 0);                // the title of the game
+    }
+    words_hear(a->words, false);
+    leave(&r);
+    CHECK(strstr(file("settings.txt"), "language = de\n"));
+
+    r = begin("room");                                     // tomorrow, and the damaged one is passed over
+    a = ship_pause(r.s)->app;
+    CHECK(strcmp(a->language, "de") == 0);
+    robot_frames(&r, 2);
+    CHECK(robot_click(&r, "Language", 0.1f));
+    CHECK(!a->language[0] && strcmp(ship_settings(r.s)->language, "-") == 0);
+    leave(&r);
+    remove(in_home("room/languages/de.txt")), remove(in_home("room/languages/xx.txt"));
+    r = begin("room");
+    robot_frames(&r, 2);
+    CHECK(there("Continue") && !there("Language"));
     leave(&r);
 }
 

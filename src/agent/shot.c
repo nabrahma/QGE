@@ -243,6 +243,9 @@ int shot_command(const Options *o) {
     int code = 1;
     if (!walk_hands(w, o->input, o->bot) || !open_pictures(w)) {
         end_fail("no picture was made");
+    } else if (o->language && !app_language(&w->app, o->language)) {
+        mistake("%s", app_error());
+        end_fail("no picture was made");
     } else if (!walk_to(w, S.count ? o->from + (S.count - 1) * S.step : o->at)) {
         end_fail("no picture was made");
         code = 2;

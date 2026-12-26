@@ -149,7 +149,7 @@ TEST(agent_knows_a_wrong_command) {
         {"chek @", "ERROR there is no command chek. Did you mean check? `qge help` lists them\nFAIL nothing was done, because the command is not right\n"},
         {"check @/nowhere", "ERROR @/nowhere: there is no such folder. `qge new @/nowhere` makes a game there\nFAIL nothing was done, because the command is not right\n"},
         {"check @", "ERROR @: this folder has no main.lua, so it is not a game\nFAIL nothing was done, because the command is not right\n"},
-        {"shot @ --ticks 5", "ERROR qge shot has no option --ticks. It has --input, --bot, --seed, --times, --set, --at, --sheet, --crop, --size, --cpu, --out, --all\nFAIL nothing was done, because the command is not right\n"},
+        {"shot @ --ticks 5", "ERROR qge shot has no option --ticks. It has --input, --bot, --seed, --times, --set, --at, --sheet, --crop, --size, --cpu, --out, --language, --all\nFAIL nothing was done, because the command is not right\n"},
         {"shot @ --at", "ERROR --at needs something after it. See qge help shot\nFAIL nothing was done, because the command is not right\n"},
         {"shot @ --at 1.5", "ERROR --at takes a tick from 0 to 1000000, not 1.5\nFAIL nothing was done, because the command is not right\n"},
         {"shot @ --sheet 5:5", "ERROR --sheet takes from:to:step in ticks, such as 0:600:50, not 5:5\nFAIL nothing was done, because the command is not right\n"},
@@ -1286,6 +1286,50 @@ TEST(agent_takes_pictures) {
 }
 
 // ---- a new game ----
+// What a translator gets, and what `check` says about what they gave back.
+TEST(agent_hears_every_text) {
+    if (!begin("languages")) return;
+    char path[600];
+    snprintf(path, sizeof path, "%s/languages/de.txt", home);
+    remove(path);
+    write_file("main.lua", GAME);
+    write_file("tests/a.play", "10 click 5 5\n40 expect drawn \"clicks 1\"\n40 end\n");
+    CHECK_EQ(qge("play @ --words de"), 0);
+    CHECK(says("languages/de.txt: ") && says(" 0 not translated yet") == false);
+    static char text[64 * 1024];
+    int64_t n = plat_read_file(path, text, sizeof text - 1);
+    CHECK(n > 0);
+    text[n > 0 ? n : 0] = 0;
+    CHECK(strncmp(text, "qge language 1 de\n", 18) == 0 && strstr(text, "\nclicks {} =\n") && strstr(text, "\nSIGN HERE =\n") && strstr(text, "\nAda Finch =\n") && strstr(text, "\nconnect =\n") && strstr(text, "\nStart over =\n"));
+    CHECK_EQ(qge("play @ --words de"), 0);                 // nothing is new
+    CHECK(says(" 0 new, "));
+    CHECK_EQ(qge("check @"), 0);
+    CHECK(says("texts have no translation yet"));
+    write_file("languages/de.txt", "qge language 1 Deutsch\nclicks {} = {} Klicks\nSIGN HERE = HIER ZEICHNEN\n");
+    CHECK_EQ(qge("play @"), 0);                            // the test asks for what main.lua writes
+    CHECK_EQ(qge("play @ --words de"), 0);
+    CHECK_EQ(qge("shot @ --cpu --out @/en.png"), 0);
+    uint32_t w, h;
+    static uint8_t first[960 * 540 * 3];
+    const uint8_t *rgb = picture("en.png", &w, &h);
+    CHECK(rgb && w == 960 && h == 540);
+    if (rgb) memcpy(first, rgb, sizeof first);
+    CHECK_EQ(qge("shot @ --cpu --language de --out @/de.png"), 0);
+    rgb = picture("de.png", &w, &h);
+    CHECK(rgb && memcmp(first, rgb, sizeof first) != 0);
+    CHECK_EQ(qge("shot @ --cpu --language fr"), 1);
+    CHECK(says("there is no such language"));
+    CHECK_EQ(qge("shot @ --cpu --language ../a"), 2);
+    write_file("languages/ja.txt", "qge language 1 Nihongo\nSIGN HERE = \xE6\x97\xA5\n");
+    CHECK_EQ(qge("check @"), 1);
+    CHECK(says("languages/ja.txt:2: there is a letter in it that the font does not have"));
+    write_file("languages/ja.txt", "qge language 1 Nihongo\nSIGN HERE\n");
+    CHECK_EQ(qge("check @"), 1);
+    CHECK(says("languages/ja.txt:2: a line has the text as the game writes it"));
+    snprintf(path, sizeof path, "%s/languages/ja.txt", home);
+    remove(path);
+}
+
 TEST(agent_makes_a_new_game) {
     if (!begin("new")) return;
     CHECK_EQ(qge("new @/game"), 0);                        // ./check agent makes one from every template

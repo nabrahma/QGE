@@ -14,6 +14,7 @@ typedef struct {
     const char *command, *folder;                          // folder without a '/' at its end; "" when the command has none
     const char *given[2];                                  // words that are no options: the folder, the name for `api`
     uint32_t    given_count;
+    const char *words, *language;                          // --words of play, --language of shot: "de"
     const char *input, *bot, *out, *path, *template, *target, *show;                   // NULL = not given. target: --to of export
     uint32_t    at, diff, ticks;                           // NOT_GIVEN = not given
     uint32_t    from, to, step;                            // --sheet; step NOT_GIVEN = as many pictures as fit
@@ -231,6 +232,9 @@ bool   png_is_ours(const uint8_t *file, size_t bytes);     // written by png_wri
 
 const char *play_busy(float others, uint64_t ns);         // what --times adds when other programs used so much of the processor for so long; "" = nothing
 int play_command(const Options *o);                        // play.c
+bool words_open(Walk *w);                                  // words.c, for play --words: from here on the game is heard. False: it is said why
+bool words_close(Walk *w);                                 // writes what it said into languages/<code>.txt
+uint32_t check_words(Walk *w);                             // every file of languages/. How many there are. The font has to be loaded
 int state_command(const Options *o);                       // look.c
 int check_command(const Options *o);                       // check.c
 bool check_game(const Options *o, char *said_last, size_t cap);                        // all of it but the last line, which is in said_last

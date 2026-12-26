@@ -186,6 +186,23 @@ bool         room_art_update(RoomArt *art);                                  // 
 enum { CLIPS_BYTES = 512 * 1024 };
 size_t       room_art_clips(RoomArt *art, const char *old, size_t old_bytes, char *out, size_t cap);
 
+// ---- words.c: the game in another language ----
+// A file of the project, languages/de.txt, says "Day {} = Tag {}" in each line, after "qge language 1 Deutsch". The text on the left is what the
+// game writes, {} is anything that changes in it, and {2} on the right is the second of them. Only what is drawn is another text then: scripts,
+// tests, saves and replays never see it.
+enum { WORDS_BYTES = 512 * 1024, WORDS_LINES = 8192 };
+typedef struct Words Words;
+size_t      words_bytes(void);
+Words      *words_init(void *memory);                               // words_bytes of it, for any type
+uint32_t    words_read(Words *w, const char *text, size_t bytes, const char **why);        // in place of what was there. 0, or the line that is wrong; those before it count
+const char *words_name(const Words *w);                             // of the language, in the language
+uint32_t    words_count(const Words *w, uint32_t *missing);         // how many texts, and how many of them have no translation yet
+const char *words_of(Words *w, const char *text);                   // or the text itself. Good until the fourth call after it. w NULL: nobody translates
+void        words_hear(Words *w, bool on);                          // remember every text that is asked for and is not in the file
+uint32_t    words_heard(const Words *w, char *out, size_t cap, size_t *bytes);             // those, as lines for the file: "Day {} ="
+extern const char *const WORDS_OF_PAUSE[];                          // what the pause screen of an exported game says; NULL ends it
+void        session_set_words(Session *s, Words *w);                // for what it draws; NULL = as it was written
+
 // Fills the list with every thing that is not hidden: camera, mood, models with their clips and joints, sprites, and the 32 lamps
 // that matter most to this camera. alpha 1 is the world as it is, less is on the way there from the last tick. What the world names
 // and nobody has is a pink box and one line in the log; art NULL = there are only the built-in shapes. Item.id is the id of the
@@ -227,6 +244,7 @@ void         sounds_update(SoundBank *bank);                                 // 
 void         sounds_hear(SoundBank *bank, Session *s);                       // hands on what the game wants to play since the last call, and its music. NULL = no game runs: the music ends
 uint32_t     sounds_count(const SoundBank *bank);
 
+float        session_rumble(const Session *s);                             // 0 to 1: how hard a gamepad should shake now. It follows qge.shake, as far as session_set_shake lets it
 float        session_shake(const Session *s);                              // what session_set_shake was told last
 bool         session_add_fields(Session *s);                               // see script_add_fields
 size_t       session_describe(Session *s, char *dst, size_t cap);           // the script's state as lines, see script_describe

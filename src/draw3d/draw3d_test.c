@@ -88,6 +88,9 @@ static float worst_channel(const uint8_t *got, const float want[3]) {
 
 static float random_part(Pcg32 *r) { return (float)pcg32_below(r, 100001) / 100000; }
 static float random_from(Pcg32 *r, float low, float high) { return low + (high - low) * random_part(r); }
+static void random_spot(Pcg32 *r, const float low[3], const float high[3], float out[3]) {
+    for (int i = 0; i < 3; i++) out[i] = random_from(r, low[i], high[i]);
+}
 
 // ---- places and the camera ----
 TEST(draw3d_places_and_camera) {
@@ -750,6 +753,36 @@ TEST(draw3d_gpu_tone_curve) {
     CHECK(worst_channel(pixel(W / 2, H / 2), want) <= 1.6f);
     screen_reference(light, 0.5f * 1.002f, want);
     CHECK(worst_channel(pixel(0, 0), want) <= 2);
+    close_all();
+}
+
+// The mood of a room: colours, contrast, and a glass before the dark and the bright parts, as the formula in finish.hlsl says it.
+TEST(draw3d_gpu_mood) {
+    if (!on_gpu()) return;
+    static const uint32_t COLORS[] = {0xFFE8E0D0, 0xFF808080, 0xFF2040F0, 0xFFF0A010, 0xFF202830, 0xFF00C000};
+    static const struct { float color, contrast, dark[3], bright[3]; } MOODS[] = {
+        {-1, 0, {0}, {0}}, {0.6f, 0, {0}, {0}}, {0, 0.5f, {0}, {0}}, {0, -0.5f, {0}, {0}}, {0, 0, {0.5f, 0.4f, 0}, {0, 0.1f, 0.3f}}, {-0.4f, 0.2f, {0.3f, 0.2f, 0}, {0, 0, 0.2f}}, {-7, 9, {-3, 0, 0}, {0, 0, 0}}};
+    float worst = 0;
+    for (int c = 0; c < 6; c++) for (int m = 0; m < 7; m++) {
+        plain_look(&list);
+        ground(&list, COLORS[c], UNLIT_3D);
+        list.look.more_color = MOODS[m].color, list.look.more_contrast = MOODS[m].contrast;
+        memcpy(list.look.dark_off, MOODS[m].dark, sizeof MOODS[m].dark), memcpy(list.look.bright_off, MOODS[m].bright, sizeof MOODS[m].bright);
+        shoot(&list, 1, false);
+        float light[3], plain[3], want[3];
+        light3d(COLORS[c], 1, light);
+        screen_reference(light, 1, plain);
+        const float strong = 1 + fminf(fmaxf(MOODS[m].color, -1), 1), hard = 1 + fminf(fmaxf(MOODS[m].contrast, -1), 1);
+        const float bright = (0.2126f * plain[0] + 0.7152f * plain[1] + 0.0722f * plain[2]) / 255, part = bright * bright * (3 - 2 * bright);
+        for (int i = 0; i < 3; i++) {
+            const float dark = 1 - fmaxf(MOODS[m].dark[i], 0), light_part = 1 - MOODS[m].bright[i];
+            const float x = ((bright + (plain[i] / 255 - bright) * strong) - 0.45f) * hard + 0.45f;
+            want[i] = 255 * fminf(fmaxf(x * (dark + (light_part - dark) * part), 0), 1);
+        }
+        worst = max3f(worst, worst_channel(pixel(100, 300), want));
+    }
+    printf("  the largest difference to the formula is %.2f of 255\n", (double)worst);
+    CHECK(worst <= 1.6f);
     close_all();
 }
 
@@ -1705,19 +1738,34 @@ TEST(draw3d_gpu_shine_and_painted_sparks) {
 
 // ---- what is left out ----
 static Camera3D any_camera(Pcg32 *r) {
-    Camera3D c = {.at = {random_from(r, -8, 8), random_from(r, 0, 2), random_from(r, -8, 8)}, .distance = random_from(r, 0, 25), .turn = random_from(r, -7, 7),
-                  .tilt = random_from(r, -0.4f, 1.57f), .angle = random_from(r, 0.2f, 1.6f)};
+    Camera3D c = {.distance = random_from(r, 0, 25)};
+    random_spot(r, (const float[3]){-8, 0, -8}, (const float[3]){8, 2, 8}, c.at);
+    c.turn = random_from(r, -7, 7);
+    c.tilt = random_from(r, -0.4f, 1.57f);
+    c.angle = random_from(r, 0.2f, 1.6f);
     if (pcg32_below(r, 3) == 0) c.angle = 0, c.height = random_from(r, 2, 20);
     return c;
 }
 
 static Pose3D any_pose(Handle who, Pcg32 *r) {              // two clips mixed, over a part of the body too, and a turned head
     Pose3D a, b;
-    pose3d_sample(who, (int32_t)pcg32_below(r, 3) - 1, random_from(r, 0, 3), true, &a);
-    pose3d_sample(who, (int32_t)pcg32_below(r, 3) - 1, random_from(r, 0, 3), true, &b);
-    if (pcg32_below(r, 2)) pose3d_blend(&a, &b, random_part(r));
-    else pose3d_over(who, &a, &b, (int32_t)pcg32_below(r, a.count), random_part(r));
-    pose3d_aim(who, &a, (int32_t)pcg32_below(r, a.count), random_from(r, -3, 3), random_from(r, -1, 1));
+    int32_t clip[2];
+    float seconds[2];
+    for (int i = 0; i < 2; i++) {
+        clip[i] = (int32_t)pcg32_below(r, 3) - 1;
+        seconds[i] = random_from(r, 0, 3);
+    }
+    pose3d_sample(who, clip[0], seconds[0], true, &a);
+    pose3d_sample(who, clip[1], seconds[1], true, &b);
+    const bool all = pcg32_below(r, 2) != 0;
+    const float part = random_part(r);
+    const int32_t from = (int32_t)pcg32_below(r, a.count);
+    const int32_t head = (int32_t)pcg32_below(r, a.count);
+    if (all) pose3d_blend(&a, &b, part);
+    else pose3d_over(who, &a, &b, from, part);
+    const float turn = random_from(r, -3, 3);
+    const float up = random_from(r, -1, 1);
+    pose3d_aim(who, &a, head, turn, up);
     return a;
 }
 
@@ -1739,13 +1787,17 @@ TEST(draw3d_seen_keeps_what_shows) {
     for (int round = 0; round < 300; round++) {
         list3d_clear(&list);
         list.look = look3d_default();
-        list.look.sun_way[0] = random_from(&r, -2, 2), list.look.sun_way[2] = random_from(&r, -2, 2);
+        list.look.sun_way[0] = random_from(&r, -2, 2);
+        list.look.sun_way[2] = random_from(&r, -2, 2);
         list.camera = any_camera(&r);
         list3d_frame(&list, 16.0f / 9);
         const Handle h = who[round & 1];
         const Pose3D pose = any_pose(h, &r);
-        const float at[3] = {random_from(&r, -25, 25), random_from(&r, 0, 3), random_from(&r, -25, 25)}, size = random_from(&r, 0.3f, 2);
-        const Place3D place = place3d(at, random_from(&r, -3, 3), (const float[3]){size, size, size});
+        float at[3];
+        random_spot(&r, (const float[3]){-25, 0, -25}, (const float[3]){25, 3, 25}, at);
+        const float size = random_from(&r, 0.3f, 2);
+        const float turn = random_from(&r, -3, 3);
+        const Place3D place = place3d(at, turn, (const float[3]){size, size, size});
         CHECK(add3d_model(&list, &(Model3D){.model = h, .place = place, .pose = &pose}));
         const uint32_t got = seen_box(&list.seen, &list.items[0].box);
         const Model *m = model_find(h);
@@ -1788,7 +1840,9 @@ TEST(draw3d_lamp_tiles_forget_nobody) {
         list3d_clear(&list);
         list.camera = any_camera(&r);
         for (int i = 0; i < LAMPS_3D; i++) {
-            const Lamp3D lamp = {.at = {random_from(&r, -15, 15), random_from(&r, 0, 4), random_from(&r, -15, 15)}, .reach = random_from(&r, 0.2f, 7), .light = {1, 1, 1}};
+            Lamp3D lamp = {.light = {1, 1, 1}};
+            random_spot(&r, (const float[3]){-15, 0, -15}, (const float[3]){15, 4, 15}, lamp.at);
+            lamp.reach = random_from(&r, 0.2f, 7);
             CHECK(add3d_lamp(&list, &lamp));
         }
         lamp_tiles(&list, 16.0f / 9, false, tiles);
@@ -1829,22 +1883,37 @@ TEST(draw3d_gpu_leaves_out_only_what_nobody_sees) {
     for (int round = 0; round < ROUNDS; round++) {
         list3d_clear(&list);
         list.look = look3d_default();
-        list.look.sun_way[0] = random_from(&r, -2, 2), list.look.sun_way[2] = random_from(&r, -2, 2);
+        list.look.sun_way[0] = random_from(&r, -2, 2);
+        list.look.sun_way[2] = random_from(&r, -2, 2);
         list.look.contact = round & 1 ? 0.8f : 0, list.look.ink = round & 2 ? 1 : 0;
         list.camera = any_camera(&r);
-        list.camera.tilt = random_from(&r, 0.3f, 1.4f), list.camera.distance = random_from(&r, 4, 20);
+        list.camera.tilt = random_from(&r, 0.3f, 1.4f);
+        list.camera.distance = random_from(&r, 4, 20);
         add3d_model(&list, &(Model3D){.model = MODEL_PLANE, .place = place3d((const float[3]){0, 0, 0}, 0, (const float[3]){80, 1, 80}), .tint = 0xFF8090A0});
         for (int i = 0; i < 60; i++) {
-            const float at[3] = {random_from(&r, -22, 22), i % 9 ? 0 : 1.5f, random_from(&r, -22, 22)}, size[3] = {1, random_from(&r, 0.5f, 3), 1};
+            float at[3], size[3] = {1, 1, 1};
+            random_spot(&r, (const float[3]){-22, 0, -22}, (const float[3]){22, 0, 22}, at);
+            at[1] = i % 9 ? 0 : 1.5f;
+            size[1] = random_from(&r, 0.5f, 3);
             const Pose3D pose = any_pose(who[i & 1], &r);
             const float fade = i % 5 == 0 ? random_part(&r) : 0;
             if (i % 3 == 0) add3d_model(&list, &(Model3D){.model = MODEL_BOX + (uint32_t)i % 5, .place = place3d(at, (float)i, size), .fade = fade, .flags = i % 4 ? 0 : NO_SHADOW_3D});
             else if (i % 3 == 1) add3d_model(&list, &(Model3D){.model = who[i & 1], .place = place3d(at, (float)i, NULL), .pose = &pose, .fade = fade, .flags = FIGURE_3D});
             else add3d_sprite(&list, &(Sprite3D){.image = image, .at = {at[0], at[1], at[2]}, .width = 1.4f, .height = size[1], .turn = i % 4 ? 0 : 0.5f, .fade = fade, .flags = i % 7 ? 0 : LYING_3D});
         }
-        for (int i = 0; i < 200; i++) add3d_spark(&list, &(Spark3D){.at = {random_from(&r, -20, 20), random_from(&r, 0, 3), random_from(&r, -20, 20)}, .size = random_from(&r, 0.05f, 1),
-            .tail = {random_from(&r, -2, 2), 0.3f, random_from(&r, -2, 2)}, .color = 0x90FFC060, .cover = i & 1 ? 1 : 0, .image = i % 3 ? 0 : image, .turn = (float)i});
-        for (int i = 0; i < LAMPS_3D; i++) add3d_lamp(&list, &(Lamp3D){.at = {random_from(&r, -18, 18), 1.4f, random_from(&r, -18, 18)}, .reach = random_from(&r, 1, 7), .light = {2, 1, 0.5f}});
+        for (int i = 0; i < 200; i++) {
+            Spark3D spark = {.color = 0x90FFC060, .cover = i & 1 ? 1 : 0, .image = i % 3 ? 0 : image, .turn = (float)i};
+            random_spot(&r, (const float[3]){-20, 0, -20}, (const float[3]){20, 3, 20}, spark.at);
+            random_spot(&r, (const float[3]){-2, 0.3f, -2}, (const float[3]){2, 0.3f, 2}, spark.tail);
+            spark.size = random_from(&r, 0.05f, 1);
+            add3d_spark(&list, &spark);
+        }
+        for (int i = 0; i < LAMPS_3D; i++) {
+            Lamp3D lamp = {.light = {2, 1, 0.5f}};
+            random_spot(&r, (const float[3]){-18, 1.4f, -18}, (const float[3]){18, 1.4f, 18}, lamp.at);
+            lamp.reach = random_from(&r, 1, 7);
+            add3d_lamp(&list, &lamp);
+        }
         CHECK_EQ(list.refused, 0);
         for (int pass = 0; pass < 2; pass++) {
             CHECK(gpu_begin(NULL, NULL));
@@ -1884,7 +1953,9 @@ TEST(draw3d_legs_reach_the_ground) {
         pose3d_feet(who, &pose, at);
         const uint32_t foot = round & 1;
         // Up by a high step, or down by as much as a bent knee gives back.
-        const float to[3] = {at[foot][0] + random_from(&r, -0.05f, 0.05f), at[foot][1] + random_from(&r, -0.02f, 0.4f), at[foot][2] + random_from(&r, -0.1f, 0.1f)};
+        float to[3];
+        random_spot(&r, (const float[3]){-0.05f, -0.02f, -0.1f}, (const float[3]){0.05f, 0.4f, 0.1f}, to);
+        for (int i = 0; i < 3; i++) to[i] += at[foot][i];
         const Pose3D before = pose;
         pose3d_step(who, &pose, foot, to, NULL);
         pose3d_feet(who, &pose, now);

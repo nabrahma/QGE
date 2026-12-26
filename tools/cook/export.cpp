@@ -85,7 +85,7 @@ static int export_game(const std::string &program, const std::string &project, c
     }
 
     Files files;
-    for (const auto &[folder, ending] : {std::pair<const char *, const char *>{"", ".lua"}, {"scenes/", ".scene"}, {"documents/", ".doc"},
+    for (const auto &[folder, ending] : {std::pair<const char *, const char *>{"", ".lua"}, {"scenes/", ".scene"}, {"documents/", ".doc"}, {"languages/", ".txt"},
                                          {".qge/cooked/images/", ".blob"}, {".qge/cooked/models/", ".blob"}, {".qge/cooked/sounds/", ".blob"}})
         if (!take(project, folder, ending, files, error)) { std::printf("ERROR %s\n", error.c_str()); return 1; }
     if (fs::exists(fs::u8path(project + "/clips.txt"), none) && !read_file(project + "/clips.txt", files["game/clips.txt"].content)) return fail("clips.txt", "cannot be read");

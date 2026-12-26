@@ -337,6 +337,99 @@ static void reload_clips(App *a) {
 }
 
 // ---- opening and closing ----
+static void notice(App *a, const char *text) {
+    if (a->finished) return;                                 // src/ship saves by itself, and says something when that fails
+    session_notice(a->session, text);
+    a->notice_ns = plat_now_ns();
+}
+
+// ---- languages ----
+static bool words_wrong(const char *code, uint32_t line, const char *why) {
+    static char text[320];
+    char number[12] = {0};
+    uint32_t at = sizeof number - 1;
+    do number[--at] = (char)('0' + line % 10); while ((line /= 10) != 0);
+    char where[64];
+    if (!join(where, sizeof where, code, ".txt:", number + at) || !join(text, sizeof text, "languages/", where, ": ")) return fail(why);
+    const size_t n = strlen(text);
+    strncat(text, why, sizeof text - n - 1);
+    return fail(text);
+}
+
+static bool words_now(App *a, const char *code, const char *text, size_t bytes) {
+    const char *why;
+    const uint32_t line = words_read(a->words, text, bytes, &why);
+    text_forget();                                           // the layouts of the old words are of no use any more
+    return !line || words_wrong(code, line, why);
+}
+
+bool app_language(App *a, const char *code) {
+    char path[APP_PATH];
+    if (strlen(code) >= sizeof a->language) return fail("there is no such language");
+    if (code[0]) {
+        uint32_t i = 0;
+        while (i < a->language_count && strcmp(a->languages[i].code, code) != 0) i++;
+        if (i == a->language_count || !a->words || !join(path, sizeof path, a->folder, "languages/", code) || !join(path + strlen(path), 8, ".txt", "", "")) return fail("there is no such language");
+        Scratch temp = scratch_begin(&a->memory, NULL);
+        char *text = arena_push(temp.arena, WORDS_BYTES, 16);
+        const int64_t bytes = text ? plat_read_file(path, text, WORDS_BYTES) : -1;
+        const bool good = bytes >= 0 ? words_now(a, code, text, (size_t)bytes) : fail(plat_error());
+        if (good && !a->finished && a->words_watcher) watcher_add_loaded(a->words_watcher, path, text, (size_t)bytes);
+        scratch_end(temp);
+        if (!good) return false;
+    }
+    memcpy(a->language, code, strlen(code) + 1);
+    session_set_words(a->session, code[0] ? a->words : NULL);
+    text_forget();
+    return true;
+}
+
+const char *app_own_language(const App *a) {
+    char wish[16];
+    for (uint32_t n = 0; plat_language(n, wish); n++)       // "pt-BR" may be there as such, or as pt
+        for (int whole = 1; whole >= 0; whole--) {
+            if (!whole) wish[strcspn(wish, "-")] = 0;
+            for (uint32_t i = 0; i < a->language_count; i++) if (strcmp(a->languages[i].code, wish) == 0) return a->languages[i].code;
+        }
+    return "";
+}
+
+static void find_languages(App *a) {
+    char path[APP_PATH], names[2048];
+    if (!join(path, sizeof path, a->folder, "languages", "") || plat_list_files(path, ".txt", names, sizeof names) <= 0) return;
+    void *room = arena_push(&a->memory.permanent, words_bytes(), 16);
+    if (!room) return;
+    a->words = words_init(room);
+    a->words_watcher = watcher_create(&a->memory.permanent, 1);
+    for (char *at = names, *end; (end = strchr(at, '\n')) != NULL && a->language_count < sizeof a->languages / sizeof *a->languages; at = end + 1) {
+        *end = 0;
+        const size_t n = strlen(at) - 4;
+        if (n == 0 || n >= sizeof a->languages[0].code) continue;
+        memcpy(a->languages[a->language_count].code, at, n);
+        // Its name stands in the first line. One that cannot be read keeps the name of its file.
+        char head[256];
+        memcpy(a->languages[a->language_count].name, a->languages[a->language_count].code, n + 1);
+        Scratch temp = scratch_begin(&a->memory, NULL);
+        char *text = arena_push(temp.arena, WORDS_BYTES, 16);
+        const char *why;
+        if (text && join(head, sizeof head, "languages/", at, "") && join(path, sizeof path, a->folder, head, "")) {
+            const int64_t bytes = plat_read_file(path, text, WORDS_BYTES);
+            if (bytes > 0) words_read(a->words, text, (size_t)bytes, &why);
+            if (bytes > 0 && words_name(a->words)[0]) memcpy(a->languages[a->language_count].name, words_name(a->words), sizeof a->languages[0].name);
+        }
+        scratch_end(temp);
+        a->language_count++;
+    }
+}
+
+static void reload_words(App *a) {                           // whoever translates sees each line where it stands in the game
+    int32_t changed;
+    if (!a->language[0] || !a->words_watcher || !watcher_poll(a->words_watcher, plat_now_ns(), &changed, 1)) return;
+    size_t bytes;
+    const void *text = watcher_content(a->words_watcher, &bytes);
+    if (!words_now(a, a->language, text, bytes)) plat_log(app_error()), notice(a, app_error());
+}
+
 bool app_open(App *a, const char *folder) {
     memset(a, 0, sizeof *a);
     a->save_request = a->load_request = a->list_request = a->scene_request = a->scene_list_request = a->clips_request = -1;
@@ -365,6 +458,7 @@ bool app_open(App *a, const char *folder) {
     static char sounds[SOUND_NAMES_BYTES];
     sounds_names(a->folder, sounds, NULL);
     session_set_sounds(a->session, sounds);
+    find_languages(a);
     return load_scenes_now(a) && load_scripts_now(a);
 }
 
@@ -464,12 +558,6 @@ void app_draw(App *a, float alpha, PlatView view, int width, int height, int16_t
     gpu_pass_end();
 }
 
-static void notice(App *a, const char *text) {
-    if (a->finished) return;                                 // src/ship saves by itself, and says something when that fails
-    session_notice(a->session, text);
-    a->notice_ns = plat_now_ns();
-}
-
 static void save_and_load(App *a, const PlatInput *in) {
     if (a->save_request >= 0) {
         FileState state = plat_file_poll(a->save_request).state;
@@ -517,6 +605,7 @@ void app_update(App *a, const PlatInput *in) {
     if (!a->finished) {
         reload_scenes(a);
         reload_scripts(a);
+        reload_words(a);
         if (a->art && room_art_update(a->art)) a->clips_dirty = a->writes_clips;
         reload_clips(a);
     }
@@ -638,6 +727,7 @@ static void play(App *a) {
         last = now;
         const uint64_t picture = plat_now_ns();
         app_hear(a);
+        plat_rumble(session_rumble(a->session));
 
         memory_next_frame(&a->memory);
         if (!draw_frame(a, alpha, &in.frame)) plat_sleep_ns(10000000);
@@ -675,7 +765,7 @@ void app_about(const char *folder, GameAbout *out) {
     size_t first = end;
     while (first && folder[first - 1] != '/' && folder[first - 1] != '\\') first--;
     const bool says_nothing = end - first == 0 || end - first >= sizeof name || memcmp(folder + first, "..", end - first < 2 ? end - first : 2) == 0;       // qge run .
-    *out = (GameAbout){.version = "1.0", .window = {1600, 900}};
+    *out = (GameAbout){.version = "1.0", .language = "English", .window = {1600, 900}};
     if (says_nothing) memcpy(name, "QGE", 4);
     else memcpy(name, folder + first, end - first);
     const int64_t size = join(path, sizeof path, folder, "/", "project.qge") ? plat_read_file(path, text, sizeof text) : -1;
@@ -687,6 +777,7 @@ void app_about(const char *folder, GameAbout *out) {
         keep_value(&l, "maker", out->maker, sizeof out->maker);
         keep_value(&l, "version", out->version, sizeof out->version);
         keep_value(&l, "icon", out->icon, sizeof out->icon);
+        keep_value(&l, "language", out->language, sizeof out->language);
         if (text_is(l.key, l.key_bytes, "window")) app_window(l.value, l.value_bytes, out->window);
     }
     if (!out->title[0]) memcpy(out->title, name, sizeof name);
@@ -712,7 +803,7 @@ void app_file_name(const char *title, char *out, size_t cap) {
     else if (taken) memmove(out + 1, out, n + 1), out[0] = '_';
 }
 
-static int run_game(const char *folder, const char *record) {
+static int run_game(const char *folder, const char *record, const char *language) {
     static App a;
     GameAbout about;
     app_about(folder, &about);
@@ -725,6 +816,7 @@ static int run_game(const char *folder, const char *record) {
     a.writes_clips = true;
     if (!app_open_graphics(&a, GPU_SDL3, plat_window())) return stop("qge: cannot start the graphics");
     gpu_seal();
+    if (language && !app_language(&a, language)) return stop("qge: cannot speak this language");
     if (!join(a.save_path, sizeof a.save_path, plat_save_folder(), "save.qgs", "")) return stop("qge: no place for saved games");
 
     uint64_t seed = plat_random_seed();
@@ -811,14 +903,15 @@ static int check_replay(const char *folder, const char *file) {
 }
 
 int app_main(int argc, char **argv) {
-    if (argc == 3 && strcmp(argv[1], "run") == 0) return run_game(argv[2], NULL);
+    if (argc == 3 && strcmp(argv[1], "run") == 0) return run_game(argv[2], NULL, NULL);
     if (argc == 5 && strcmp(argv[1], "run") == 0 && strcmp(argv[3], "--ticks") == 0) {
         uint32_t ticks = 0;
         for (const char *c = argv[4]; *c >= '0' && *c <= '9' && ticks < 10000000; c++) ticks = ticks * 10 + (uint32_t)(*c - '0');
         return run_ticks(argv[2], ticks);
     }
-    if (argc == 5 && strcmp(argv[1], "run") == 0 && strcmp(argv[3], "--record") == 0) return run_game(argv[2], argv[4]);
+    if (argc == 5 && strcmp(argv[1], "run") == 0 && strcmp(argv[3], "--record") == 0) return run_game(argv[2], argv[4], NULL);
+    if (argc == 5 && strcmp(argv[1], "run") == 0 && strcmp(argv[3], "--language") == 0) return run_game(argv[2], NULL, argv[4]);
     if (argc == 4 && strcmp(argv[1], "replay") == 0) return check_replay(argv[2], argv[3]);
-    plat_log("usage: qge [edit [<folder>]]\n       qge run <folder> [--record <file>]\n       qge replay <folder> <file>\n       qge cook <assets folder> <output folder>");
+    plat_log("usage: qge [edit [<folder>]]\n       qge run <folder> [--record <file>]\n       qge run <folder> [--language <de>]\n       qge replay <folder> <file>\n       qge cook <assets folder> <output folder>");
     return 2;
 }

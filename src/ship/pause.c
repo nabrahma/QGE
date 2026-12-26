@@ -61,6 +61,7 @@ static Nav read_nav(Pause *p, const PauseInput *in) {
 }
 
 // ---- lines ----
+static const char *in_words(const Pause *p, const char *text) { return p->app && p->app->language[0] ? words_of(p->app->words, text) : text; }
 typedef struct { Rect r; bool chosen, done; UiMouse mouse; } Line;         // done: it was clicked, or accepted
 static Line next_line(Lines *l, const char *label) {
     Pause *p = l->p;
@@ -76,7 +77,7 @@ static Line next_line(Lines *l, const char *label) {
         ui_fill((Rect){out.r.x, out.r.y + 12, 5, ROW - 24}, BRASS, 2);
     }
     if (out.mouse.over && l->open) ui_set_cursor(UI_CURSOR_HAND);
-    ui_text_font((Rect){out.r.x + 32, out.r.y, 470, ROW}, FONT_TEXT, LETTERS, label, out.chosen ? PALE : DIM, UI_LEFT);
+    ui_text_font((Rect){out.r.x + 32, out.r.y, 470, ROW}, FONT_TEXT, LETTERS, in_words(p, label), out.chosen ? PALE : DIM, UI_LEFT);
     l->y += ROW;
     return out;
 }
@@ -105,6 +106,23 @@ static bool choice(Lines *l, const char *label, const char *value) {       // tr
     const Line line = next_line(l, label);
     ui_text_font((Rect){line.r.x + 520, line.r.y, 540, ROW}, FONT_TEXT, LETTERS, value, line.chosen ? PALE : DIM, UI_LEFT);
     return line.done || (l->open && line.chosen && l->nav.side != 0);
+}
+
+// How the game was written comes first, then the others in the order of their files.
+static void language_line(Lines *l) {
+    Pause *p = l->p;
+    App *a = p->app;
+    int now = 0;
+    for (uint32_t i = 0; i < a->language_count; i++) if (strcmp(a->languages[i].code, a->language) == 0) now = (int)i + 1;
+    const int count = (int)a->language_count + 1, step = l->open && l->nav.side < 0 ? count - 1 : 1;
+    if (!choice(l, "Language", now ? a->languages[now - 1].name : p->own_language)) return;
+    for (int tries = 0; tries < count; tries++) {          // one whose file is damaged is passed over
+        now = (now + step) % count;
+        if (app_language(a, now ? a->languages[now - 1].code : "")) break;
+        plat_log(app_error());
+    }
+    snprintf(p->settings->language, sizeof p->settings->language, "%s", now ? a->languages[now - 1].code : "-");
+    p->changed = true;
 }
 
 static void words(Rect r, float size, const char *text, uint32_t color) {  // in the middle, over several lines
@@ -142,8 +160,8 @@ static void keys_page(Lines *l) {
     Settings *s = p->settings;
     const float first = l->area.x + 430, second = l->area.x + 800;
     if (l->open && l->nav.side) p->side = l->nav.side > 0;
-    ui_text_font((Rect){first, l->y - 54, 340, 50}, FONT_TEXT, 26, "Keys and mouse", DIM, UI_LEFT);
-    ui_text_font((Rect){second, l->y - 54, 300, 50}, FONT_TEXT, 26, "Gamepad", DIM, UI_LEFT);
+    ui_text_font((Rect){first, l->y - 54, 340, 50}, FONT_TEXT, 26, in_words(p, "Keys and mouse"), DIM, UI_LEFT);
+    ui_text_font((Rect){second, l->y - 54, 300, 50}, FONT_TEXT, 26, in_words(p, "Gamepad"), DIM, UI_LEFT);
     for (int c = 0; c < CONTROL_MENU; c++) {
         if (!p->used[c]) continue;
         const bool walks = c <= CONTROL_DOWN;
@@ -159,8 +177,8 @@ static void keys_page(Lines *l) {
                 key_name(s->keys[c].keys[1], more, sizeof more);
                 snprintf(text + strlen(text), sizeof text - strlen(text), " or %s", more);
             }
-            if (k && walks) snprintf(text, sizeof text, "Left stick");
-            if (asks) snprintf(text, sizeof text, k ? "Press a button" : "Press a key");
+            if (k && walks) snprintf(text, sizeof text, "%s", in_words(p, "Left stick"));
+            if (asks) snprintf(text, sizeof text, "%s", in_words(p, k ? "Press a button" : "Press a key"));
             if (here) ui_frame(cell, asks ? BRASS : GROOVE, 6, 2);
             ui_text_font((Rect){cell.x + 16, line.r.y, cell.w - 24, ROW}, FONT_TEXT, LETTERS - 4, text, asks ? BRASS : here ? PALE : DIM, UI_LEFT);
         }
@@ -179,7 +197,7 @@ static void both_page(Lines *l) {
     char text[256], name[48];
     key_name(p->both, name, sizeof name);
     snprintf(text, sizeof text, "%s is there for \"%s\" already", name, ACTIONS[p->other]);
-    words((Rect){l->area.x, l->y - 120, l->area.w, 0}, LETTERS, text, PALE);
+    words((Rect){l->area.x, l->y - 120, l->area.w, 0}, LETTERS, in_words(p, text), PALE);
     const bool pad = p->both >= PRESS_PAD, swap = button(l, "Swap the two"), share = button(l, "Use it for both"), none = button(l, "Leave it as it was") || l->nav.back;
     if (!swap && !share && !none) return;
     if (swap || share) {
@@ -236,7 +254,7 @@ static void wait_for_key(Pause *p, const PauseInput *in) {
 // ---- a frame ----
 static float page_height(const Pause *p) {
     int lines = 2;
-    if (p->page == PAGE_PAUSE) lines = (p->room ? 8 : 6) + (p->licences != NULL);
+    if (p->page == PAGE_PAUSE) lines = (p->room ? 8 : 6) + (p->licences != NULL) + (p->app && p->app->language_count > 0);
     if (p->page == PAGE_KEYS) for (int c = 0; c < CONTROL_MENU; c++) lines += p->used[c];
     if (p->page == PAGE_BOTH) lines = 3;
     if (p->page == PAGE_BROKEN) lines = 3 + p->has_save;
@@ -270,7 +288,7 @@ Wish pause_frame(Pause *p, const PauseInput *in, DrawList *list) {
     l.area = (Rect){(w * unit - WIDE) / 2, top + above, WIDE, high};
     l.y = l.area.y;
     const Rect head = {l.area.x, top, WIDE, TITLE * 1.4f};
-    ui_text_font(head, FONT_TEXT, TITLE, page == PAGE_KEYS || page == PAGE_BOTH ? "Controls" : page == PAGE_BROKEN ? "Something went wrong" : page == PAGE_LICENCES ? "Licences" : p->title, PALE, UI_CENTRE);
+    ui_text_font(head, FONT_TEXT, TITLE, in_words(p, page == PAGE_KEYS || page == PAGE_BOTH ? "Controls" : page == PAGE_BROKEN ? "Something went wrong" : page == PAGE_LICENCES ? "Licences" : p->title), PALE, UI_CENTRE);
     ui_fill((Rect){w * unit / 2 - 60, top + TITLE * 1.4f + 14, 120, 3}, BRASS, 1);
     ui_push_number((uint32_t)page);
     switch (page) {
@@ -278,8 +296,9 @@ Wish pause_frame(Pause *p, const PauseInput *in, DrawList *list) {
         if (button(&l, "Continue") || l.nav.back || l.nav.start) wish = WISH_GO_ON;
         p->changed |= slider(&l, "Sound", &p->settings->sound);
         p->changed |= slider(&l, "Music", &p->settings->music);
-        if (p->room) p->changed |= slider(&l, "Screen shake", &p->settings->shake);
-        if (choice(&l, "Display", p->settings->full ? "Full screen" : "Window")) wish = WISH_FULL;
+        if (p->room) p->changed |= slider(&l, "Shake and rumble", &p->settings->shake);
+        if (choice(&l, "Display", in_words(p, p->settings->full ? "Full screen" : "Window"))) wish = WISH_FULL;
+        if (p->app && p->app->language_count) language_line(&l);
         if (p->room && button(&l, "Controls")) pause_open(p, PAGE_KEYS);
         if (button(&l, "Start over")) pause_open(p, PAGE_AGAIN);
         if (p->licences && button(&l, "Licences")) pause_open(p, PAGE_LICENCES);
@@ -295,17 +314,17 @@ Wish pause_frame(Pause *p, const PauseInput *in, DrawList *list) {
         break;
     case PAGE_BOTH: both_page(&l); break;
     case PAGE_AGAIN:
-        words((Rect){l.area.x, top + above - 50, WIDE, 0}, LETTERS - 4, "Where you are now will be lost.", DIM);
+        words((Rect){l.area.x, top + above - 50, WIDE, 0}, LETTERS - 4, in_words(p, "Where you are now will be lost."), DIM);
         l.y += 30;
         if (button(&l, "Start over from the beginning")) wish = WISH_NEW_GAME;
         if (button(&l, "Keep playing this one") || l.nav.back) go_back(p);
         if (l.nav.start) wish = WISH_GO_ON;
         break;
     case PAGE_BROKEN: {
-        if (p->trouble) ui_text_font((Rect){l.area.x, h * unit - 70, WIDE, 40}, FONT_TEXT, 24, p->trouble, BRASS, UI_CENTRE);
+        if (p->trouble) ui_text_font((Rect){l.area.x, h * unit - 70, WIDE, 40}, FONT_TEXT, 24, in_words(p, p->trouble), BRASS, UI_CENTRE);
         char text[1400];
         snprintf(text, sizeof text, "The game cannot go on from here, and that is not your fault.\nWhat happened is written down for the people who made it, in\n%s", p->folder);
-        words((Rect){l.area.x - 200, top + 150, WIDE + 400, 0}, LETTERS - 4, text, DIM);
+        words((Rect){l.area.x - 200, top + 150, WIDE + 400, 0}, LETTERS - 4, in_words(p, text), DIM);
         if (p->has_save && button(&l, "Back to the last save")) wish = WISH_LAST_SAVE;
         if (button(&l, "Start over")) wish = WISH_NEW_GAME;
         if (button(&l, "Show me the folder")) wish = WISH_SHOW_FOLDER;
@@ -318,9 +337,9 @@ Wish pause_frame(Pause *p, const PauseInput *in, DrawList *list) {
     else p->lines = 0;
     if (page == PAGE_PAUSE) {
         const char *hint = in->gamepad ? "Start or B goes back to the game. It is saved when you quit" : "Escape goes back to the game. It is saved when you quit";
-        ui_text_font((Rect){l.area.x, h * unit - 70, WIDE, 40}, FONT_TEXT, 24, p->trouble ? p->trouble : hint, p->trouble ? BRASS : DIM, UI_CENTRE);
+        ui_text_font((Rect){l.area.x, h * unit - 70, WIDE, 40}, FONT_TEXT, 24, in_words(p, p->trouble ? p->trouble : hint), p->trouble ? BRASS : DIM, UI_CENTRE);
     }
-    if (page == PAGE_KEYS && !open) ui_text_font((Rect){l.area.x, h * unit - 70, WIDE, 40}, FONT_TEXT, 24, p->waits_pad ? "Start leaves it as it was" : "Escape leaves it as it was", DIM, UI_CENTRE);
+    if (page == PAGE_KEYS && !open) ui_text_font((Rect){l.area.x, h * unit - 70, WIDE, 40}, FONT_TEXT, 24, in_words(p, p->waits_pad ? "Start leaves it as it was" : "Escape leaves it as it was"), DIM, UI_CENTRE);
     ui_end();
     draw_list_finish(list);
     return wish;

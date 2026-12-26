@@ -146,11 +146,11 @@ const TextRun *drawn_text(const DrawCommand *c, const char *text, float *x) {
     return text_layout_aligned(FONT_TEXT, text, (float)c->size, (float)c->wrap, (uint32_t)c->align);
 }
 static void host_text_size(void *ctx, const ScriptText *t, int32_t out[2]) {
-    (void)ctx;
-    const TextRun *run = text_layout(t->text, (float)t->size, (float)t->width);
+    const char *text = words_of(((Session *)ctx)->words, t->text);
+    const TextRun *run = text_layout(text, (float)t->size, (float)t->width);
     if (!run) {                                                    // a game that measures thousands of texts in one picture. Nobody holds a layout while on_draw runs
         text_forget();
-        run = text_layout(t->text, (float)t->size, (float)t->width);
+        run = text_layout(text, (float)t->size, (float)t->width);
     }
     if (run) out[0] = (int32_t)ceilf(run->width), out[1] = (int32_t)ceilf(run->height);
 }
@@ -484,7 +484,13 @@ bool session_add_fields(Session *s) { return !s->has_scripts || script_add_field
 void session_for_player(Session *s) { s->for_player = true; }
 uint32_t session_failures(const Session *s) { return s->paused ? UINT32_MAX : s->failures; }
 bool session_own_pause(const Session *s) { return s->has_scripts && script_own_pause(s->script); }
+float session_rumble(const Session *s) {
+    if (!s->has_room || s->paused || s->still >= 1) return 0;
+    const float part = world_shaking(&s->world) * 4 * (1 - s->still);          // a quarter of a metre is all that a motor can do, 0.1 is a blow
+    return part < 1 ? part : 1;
+}
 float session_shake(const Session *s) { return 1 - s->still; }
+void session_set_words(Session *s, Words *w) { s->words = w; }
 void session_set_shake(Session *s, float part) { s->still = part > 0 ? part < 1 ? 1 - part : 0 : 1; }
 const DeskState *session_desk(const Session *s) { return &s->desk; }
 bool session_has_room(const Session *s) { return s->has_room; }

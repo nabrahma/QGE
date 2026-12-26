@@ -60,6 +60,7 @@ struct Session {
     uint32_t    failures;
     Pictures   *pictures;               // see session_set_pictures
     bool        asked_pictures;         // a script used one of the functions, whatever its text looked like
+    Words      *words;                  // see session_set_words
     float       still;                  // how much of a shake is not drawn, 0 to 1
     bool        unstarted;              // on_start failed: the next good reload starts again, with the same seed
     bool        said_too_much;          // on_draw drew more than fits, and the log says so once per reload

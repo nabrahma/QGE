@@ -28,8 +28,9 @@ typedef struct {
     const DocSet    *docs;
     const DeskState *desk;
     Pictures        *pictures;
+    Words           *words;             // NULL: as it was written
 } Papers;
-static Papers papers_of(const Session *s) { return (Papers){&s->docs, &s->desk, s->pictures}; }
+static Papers papers_of(const Session *s) { return (Papers){&s->docs, &s->desk, s->pictures, s->words}; }
 
 typedef struct { float x, y, share; uint16_t angle; } PaperPlace;                  // the middle in canvas units; share: 1 = full size
 
@@ -93,12 +94,12 @@ static Inst *draw_picture(Pictures *from, const Target *t, uint16_t xform, uint1
 static void draw_item(const Papers *s, const Target *t, uint16_t xform, uint16_t clip, const PaperPlace *at, const DocDef *doc, const Paper *p, const DocItem *it) {
     const float x = (float)it->x, y = (float)it->y, w = (float)it->w, h = (float)it->h;
     switch (it->kind) {
-    case DOC_TEXT: draw_letters(t, xform, clip, at, doc, it->text, it); break;
+    case DOC_TEXT: draw_letters(t, xform, clip, at, doc, words_of(s->words, it->text), it); break;
     case DOC_FIELD: {
         const uint16_t key = desk_field_key(it->text);
         if (it->underline) draw_rule(t, xform, clip, it, y + (float)it->size * 1.36f);                       // as high as a line of the font
         for (uint32_t k = 0; k < s->desk->field_count; k++)
-            if (s->desk->fields[k].paper_id == p->id && s->desk->fields[k].field == key) draw_letters(t, xform, clip, at, doc, s->desk->fields[k].text, it);
+            if (s->desk->fields[k].paper_id == p->id && s->desk->fields[k].field == key) draw_letters(t, xform, clip, at, doc, words_of(s->words, s->desk->fields[k].text), it);
         break;
     }
     case DOC_REGION:
@@ -136,7 +137,7 @@ static void draw_stamp(const Papers *s, const Target *t, uint16_t clip, const Pa
     if (!def) def = &UNKNOWN_STAMP;
     PictureCut cut = {.w = 1, .h = 1};
     if (def->picture && !def->w) pictures_find(s->pictures, def->picture, 0, 0, 0, 1, false, &cut);        // as wide as the image makes it
-    const TextRun *run = def->picture ? NULL : text_layout(def->text, (float)def->size, 0);
+    const TextRun *run = def->picture ? NULL : text_layout(words_of(s->words, def->text), (float)def->size, 0);
     const float h = (float)def->h, usual = h * STAMP_WIDTH / STAMP_HEIGHT, wide = (run ? run->width : 0) + h * 0.6f;
     const float w = def->w ? (float)def->w : def->picture ? h * (float)cut.w / (float)cut.h : wide > usual ? wide : usual;
     float px, py;
@@ -235,7 +236,7 @@ static void draw_script(const Session *s, const Target *t, uint32_t depth, uint3
             draw_inst(t->list, K_RECT, xform, t->clip, (float)c->x, (float)c->y, (float)c->w, (float)c->h, c->color);
         } else {
             float x;
-            const TextRun *run = drawn_text(c, s->command_text + c->text, &x);
+            const TextRun *run = drawn_text(c, words_of(s->words, s->command_text + c->text), &x);
             text_draw(t->list, run, x, (float)c->y, c->color, xform, t->clip, t->mode);
         }
     }
@@ -243,10 +244,10 @@ static void draw_script(const Session *s, const Target *t, uint32_t depth, uint3
 
 // The chosen stamp hangs at the lower right of the cursor, where it hides nothing the player points at. With the lens
 // that is the lower right of its ring.
-static void draw_tool(const StampDef *stamp, DrawList *l, float scale, float px, float py) {
+static void draw_tool(Words *words, const StampDef *stamp, DrawList *l, float scale, float px, float py) {
     const uint32_t color = stamp->picture && stamp->color == 0xFFFFFFFF ? PANEL : script_color(stamp->color) | 0xFF000000u;
     const uint32_t light = 3 * (color & 255) + 6 * (color >> 8 & 255) + (color >> 16 & 255);     // of 2550
-    const TextRun *run = text_layout(stamp->text, 24, 0);
+    const TextRun *run = text_layout(words_of(words, stamp->text), 24, 0);
     const float w = run && run->width > 112 ? run->width + 20 : 132;
     draw_depth(l, DEPTH_TOOL);
     uint16_t xform = draw_xform(l, px, py, 0, scale, 0, 0);
@@ -351,7 +352,7 @@ static void draw_ring(const Target *t, float unit) {
 void sheet_draw(const SheetLook *look, PlatView view, int width, int height, DrawList *sheet, DrawList *lens) {
     draw_list_clear(sheet);
     draw_list_clear(lens);
-    const Papers papers = {look->docs, look->desk, look->pictures};
+    const Papers papers = {look->docs, look->desk, look->pictures, NULL};
     const Paper *p = &look->desk->papers[0];
     const DocDef *doc = desk_doc(look->docs, p->doc);
     const PaperPlace at = {(float)doc->w * 0.5f, (float)doc->h * 0.5f, 1, 0};
@@ -411,9 +412,9 @@ void session_draw(Session *s, float alpha, PlatView view, int width, int height,
     if (lens_on) {
         const Target *t = &targets[1];
         draw_ring(t, view.scale);
-        if (tool_on) draw_tool(in_hand, lens, view.scale, cx + 0.72f * t->reach, cy + 0.72f * t->reach);
+        if (tool_on) draw_tool(s->words, in_hand, lens, view.scale, cx + 0.72f * t->reach, cy + 0.72f * t->reach);
     } else if (tool_on) {
-        draw_tool(in_hand, desk, view.scale, cx, cy);
+        draw_tool(s->words, in_hand, desk, view.scale, cx, cy);
     }
     if (s->error[0] && !s->for_player) draw_error(s, &targets[0]);
     if (s->notice) draw_notice(desk, view, s->notice);

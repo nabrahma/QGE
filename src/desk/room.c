@@ -325,6 +325,9 @@ Camera3D room_camera(const World *w, float alpha, uint32_t width, uint32_t heigh
     return c;
 }
 
+static float held_back(uint32_t color, int channel) {              // by a glass #RRGGBBAA. The last two digits: how much of it is there
+    return (float)(255 - (color >> (24 - 8 * channel) & 255)) / 255 * (float)(color & 255) / 255;
+}
 static Look3D look_of(const Scene *s) {
     Look3D look = look3d_default();
     const float turn = s->sun_turn * DEGREE, high = s->sun_height * DEGREE;
@@ -343,6 +346,10 @@ static Look3D look_of(const Scene *s) {
     look.fog_from = s->fog_start, look.fog_to = s->fog_end;
     look.bloom = s->bloom < 3 ? s->bloom / 3 : 1;                  // draw3d wants the part of the picture that is glow, and 0.05 is normal there
     look.exposure = s->exposure, look.vignette = s->vignette;
+    look.more_color = s->saturation - 1, look.more_contrast = s->contrast - 1;
+    for (int i = 0; i < 3; i++) {                                  // as on the screen, not as light: it is a glass before the picture
+        look.dark_off[i] = held_back(s->dark_tint, i), look.bright_off[i] = held_back(s->bright_tint, i);
+    }
     return look;
 }
 

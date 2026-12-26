@@ -66,6 +66,8 @@ typedef struct {
     float fog_thin;                 // 0 to 1: how much still shows through the thickest fog. 0 = nothing, as said above
     float behind[3];                // what shows through thin fog where nothing is. Without fog_thin nobody sees it
     float contact;                  // 0 to 1: how dark it gets where solid things touch, in corners and on the ground beside them; 0 = off
+    float more_color, more_contrast;     // -1 to 1, of the finished picture: -1 takes all of it, 0 = as it is, 1 = twice as much
+    float dark_off[3], bright_off[3];    // 0 to 1, as on the screen: how much red, green and blue its dark and its bright parts lose; 0 = nothing
     float ink, ink_room;            // 0 to 1: dark lines around solid figures, and around everything else, as if drawn with a pen; 0 = none
 } Look3D;
 Look3D look3d_default(void);        // a warm afternoon; change what you need

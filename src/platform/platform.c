@@ -388,6 +388,26 @@ void plat_null_input(const InputFrame *in) { plat.next = *in; }
 
 // ---- time ----
 uint64_t plat_now_ns(void) { return SDL_GetTicksNS(); }
+bool plat_language(uint32_t nth, char out[16]) {
+    if (plat.null) return false;                                  // a test goes the same way on every computer
+    int count = 0;
+    SDL_Locale **all = SDL_GetPreferredLocales(&count);
+    const bool there = all && nth < (uint32_t)count && all[nth]->language;
+    if (there) SDL_snprintf(out, 16, "%s%s%s", all[nth]->language, all[nth]->country ? "-" : "", all[nth]->country ? all[nth]->country : "");
+    SDL_free(all);
+    return there;
+}
+
+void plat_rumble(float strength) {
+    static float now;                                             // what the gamepad was told last
+    const float wanted = plat.pad < 0 || !(strength > 0) ? 0 : strength < 1 ? strength : 1;
+    if (wanted == 0 && now == 0) return;
+    now = wanted;
+    // The heavy motor carries a blow, the light one gives it an edge. A tenth of a second longer than a frame, so nothing buzzes on when the game hangs.
+    for (int i = 0; i < MAX_PADS; i++)
+        if (plat.pads[i].open) SDL_RumbleGamepad(plat.pads[i].open, i == plat.pad ? (Uint16)(wanted * 65535) : 0, i == plat.pad ? (Uint16)(wanted * wanted * 40000) : 0, 100);
+}
+
 void plat_sleep_ns(uint64_t ns) { SDL_DelayNS(ns); }
 
 // ---- the rest of the system ----

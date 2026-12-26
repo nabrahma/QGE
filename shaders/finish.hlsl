@@ -1,6 +1,7 @@
 // From light to the colours of the screen: glow, exposure, darker corners, the tone curve, sRGB.
 // a: exposure, b: how much glow. c: how dark the corners get, 1 / the target's size, 1 / the number of steps in the glow.
 // d: a pixel to uv in the glow, and the uv of its last texel's middle. e.x: 1 = smooth the stairs along edges.
+// e.yzw, f.xyz: what dark and bright parts are multiplied with. f.w: contrast, g.x: how strong the colours are.
 #include "post.hlsli"
 [[vk::binding(1, 2)]] Texture2DArray glow;
 [[vk::binding(1, 2)]] SamplerState   glow_sampler;
@@ -68,6 +69,13 @@ float4 fs_main(float4 pixel : SV_Position) : SV_Target0 {
     bright_here = k.a * (1 - k.c.x * smoothstep(0.5, 2.0, dot(from_middle, from_middle)));
     float3 color = k.e.x > 0 ? smoothed(uv) : shown(uv);
     color = lerp(color * 12.92, 1.055 * pow(max(color, 1e-6), 1 / 2.4) - 0.055, step(0.0031308, color));
+    // The mood, last of all and on what the eye sees, so that the numbers mean the same in a dark room and in the sun.
+    if (any(k.e.yzw != 1) || any(k.f != 1) || k.g.x != 1) {
+        float bright = dot(color, float3(0.2126, 0.7152, 0.0722));
+        color = lerp(bright.xxx, color, k.g.x);
+        color = (color - 0.45) * k.f.w + 0.45;
+        color = saturate(color * lerp(k.e.yzw, k.f.xyz, smoothstep(0, 1, bright)));
+    }
     // Half a step of noise: 256 shades are too few for a dark, foggy wall.
     float noise = frac(52.9829189 * frac(dot(pixel.xy, float2(0.06711056, 0.00583715)))) - 0.5;
     return float4(color + noise / 255, 1);

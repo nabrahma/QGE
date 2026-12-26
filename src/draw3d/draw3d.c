@@ -18,7 +18,7 @@ _Static_assert(sizeof(GpuView) == 1312 + 4 * TILES_3D && sizeof(GpuView) % 16 ==
 typedef struct { uint32_t view, flags; float square[2], color[4], glow[4]; } PartConstants;
 typedef struct { uint32_t view, square; float size[2]; } SheetConstants;
 typedef struct { uint32_t view, pad; float size[2], used[2], pad2[2]; } LineConstants;
-typedef struct { float to_source[2], texel[2], limit[2], a, b, c[4], d[4], e[4]; } PostConstants;
+typedef struct { float to_source[2], texel[2], limit[2], a, b, c[4], d[4], e[4], f[4], g, pad[3]; } PostConstants;
 
 typedef struct { uint32_t view; float reach, amount, thick, size[2], one[2], half_size[2], half_one[2], ink, ink_room, line_width, pad; } AroundConstants;       // struct Around in shaders/around.hlsli
 
@@ -32,7 +32,7 @@ typedef struct {
     uint32_t   first_run, solid_runs, run_count;    // solid runs, then lying sprites, then everything from far to near
     uint32_t   lying_runs;
     bool       shadow, stairs;
-    float      background[3], bloom, exposure, vignette, contact, ink, ink_room;
+    float      background[3], bloom, exposure, vignette, contact, ink, ink_room, saturation, contrast, dark_tint[3], bright_tint[3];
     GpuTexture target;
     Seen3DCount seen;
 } ViewState;
@@ -227,6 +227,8 @@ static void look_view(const List3D *l, float aspect, GpuView *v, ViewState *stat
     }
     state->contact = clamp3f(look->contact, 0, 1), state->ink = clamp3f(look->ink, 0, 1), state->ink_room = clamp3f(look->ink_room, 0, 1);
     state->bloom = clamp3f(look->bloom, 0, 1), state->exposure = look->exposure, state->vignette = clamp3f(look->vignette, 0, 1);
+    state->saturation = 1 + clamp3f(look->more_color, -1, 1), state->contrast = 1 + clamp3f(look->more_contrast, -1, 1);
+    for (int i = 0; i < 3; i++) state->dark_tint[i] = 1 - clamp3f(look->dark_off[i], 0, 1), state->bright_tint[i] = 1 - clamp3f(look->bright_off[i], 0, 1);
 }
 
 // ---- order ----
@@ -514,7 +516,7 @@ void draw3d_draw(uint32_t view) {
     gpu_pass_begin(&(GpuPass){.name = "to the screen", .color = v->target, .clear = {0, 0, 0, 1}, .w = v->target_w, .h = v->target_h});
     const Part2D glow = step[1];
     post(d.finish, d.light, d.glow[0], step[0], w, h, (PostConstants){.a = v->exposure, .b = v->bloom, .c = {v->vignette, 1 / w, 1 / h, 1.0f / GLOW_STEPS},
-         .e = {v->stairs ? 0.0f : 1.0f}, .d = {(float)glow.w / (float)glow.full_w / w, (float)glow.h / (float)glow.full_h / h, ((float)glow.w - 0.5f) / (float)glow.full_w, ((float)glow.h - 0.5f) / (float)glow.full_h}});
+         .e = {v->stairs ? 0.0f : 1.0f, v->dark_tint[0], v->dark_tint[1], v->dark_tint[2]}, .f = {v->bright_tint[0], v->bright_tint[1], v->bright_tint[2], v->contrast}, .g = v->saturation, .d = {(float)glow.w / (float)glow.full_w / w, (float)glow.h / (float)glow.full_h / h, ((float)glow.w - 0.5f) / (float)glow.full_w, ((float)glow.h - 0.5f) / (float)glow.full_h}});
     if (v->line_count > 0) {
         const LineConstants c = {.view = view, .size = {w, h}, .used = {(float)v->w / (float)d.sizes.w, (float)v->h / (float)d.sizes.h}};
         gpu_draw(&(GpuDraw){.pipe = d.line, .buffers = {d.views, d.lines}, .textures = {d.depth}, .samplers = {GPU_NEAREST}, .vertex_count = 4,

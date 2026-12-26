@@ -77,7 +77,7 @@ static const Prop THING_PROPS[] = {
     {"mark_color", PROP_COLOR, T(mark_color), 0, 0, 0, {WHITE}, NULL, "mark", "The colour of its mark. The last two digits say how strong it is."},
     {"mark_glow", PROP_NUMBER, T(mark_glow), 0, 20, 0.1f, {0}, NULL, "mark", "Light of its own, on top of its colour. Above 1 it blooms."},
 
-    {"floor", PROP_CHOICE, T(floor), 0, 3, 1, {FLOOR_NONE}, "none|flat|ramp|stairs", "floor", "Whoever walks over its box stands on it, as high as the box is: a platform, or a way up from its front, where z grows, to its back. It needs no `solid`."},
+    {"ground", PROP_CHOICE, T(floor), 0, 3, 1, {FLOOR_NONE}, "none|flat|ramp|stairs", "ground", "Whoever walks over its box stands on it, as high as the box is: a platform, or a way up from its front, where z grows, to its back. It needs no `solid`."},
 };
 
 static const Prop SCENE_PROPS[] = {
@@ -112,6 +112,12 @@ static const Prop SCENE_PROPS[] = {
     {"camera_soft", PROP_NUMBER, S(camera_soft), 0, 5, 0.05f, {0.3}, NULL, "camera", "Seconds it stays behind whom it follows. 0: it is glued to them."},
     {"camera_low", PROP_THREE, S(camera_low), -WORLD_FAR, WORLD_FAR, 0.5f, {-1000, -1000, -1000}, NULL, "camera", "The point it looks at never goes below these three numbers, so that it stays in the room."},
     {"camera_high", PROP_THREE, S(camera_high), -WORLD_FAR, WORLD_FAR, 0.5f, {1000, 1000, 1000}, NULL, "camera", "The point it looks at never goes above these three numbers."},
+
+    // Below, though they are of the film too: the order of this table is in saved games.
+    {"saturation", PROP_NUMBER, S(saturation), 0, 2, 0.05f, {1}, NULL, "mood", "How strong all colours are. 0 is black and white, 1 as they are, 2 twice as strong."},
+    {"contrast", PROP_NUMBER, S(contrast), 0, 2, 0.05f, {1}, NULL, "mood", "How far bright and dark are apart. Below 1 it is misty, above 1 hard."},
+    {"dark_tint", PROP_COLOR, S(dark_tint), 0, 0, 0, {0xFFFFFFFFu}, NULL, "mood", "A glass of this colour in front of the dark parts of the picture, such as #7080FFFF for a night. The last two digits say how much of it."},
+    {"bright_tint", PROP_COLOR, S(bright_tint), 0, 0, 0, {0xFFFFFFFFu}, NULL, "mood", "The same in front of the bright parts, such as #FFE0B0FF for candles."},
 };
 
 #define COUNT(table) (sizeof(table) / sizeof *(table))

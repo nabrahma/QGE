@@ -75,6 +75,11 @@ typedef struct {
         uint32_t frames;
         char     line[512];
     } meter;
+    struct { char code[16], name[64]; } languages[24];     // the files in languages/, by their names: "de" is de.txt
+    uint32_t     language_count;
+    Words       *words;                                    // NULL = the game speaks one language only
+    char         language[16];                             // "" = as the game was written
+    Watcher     *words_watcher;
     bool         finished;                                 // a game that somebody plays who does not make it: no file is looked at again, and whoever saves looks at `saved` and `not_saved`. Set it between app_open and app_open_graphics
     DrawList     over;                                     // drawn over everything, when it has something in it. Only in a finished game
     SimClock     clock;                                    // of app_tick
@@ -93,8 +98,8 @@ const char *app_error(void);
 // Loading time: the names of the files that script_load wants, one per line. First the .lua files, then "documents/passport.doc" and the
 // like. False: the folder cannot be read, or the names do not fit; SCRIPT_NAMES_BYTES is what the game itself has.
 bool app_list_game(const char *folder, char *names, size_t cap);
-// What project.qge says about the game. title: else its `name`, else the folder, else QGE. version: else 1.0. The others: "" = nothing.
-typedef struct { char title[128], maker[128], version[32], icon[256]; int window[2]; } GameAbout;           // window: how large it is when it is not the whole screen, in pixels
+// What project.qge says about the game. title: else its `name`, else the folder, else QGE. version: else 1.0. language, in which it was written: else English. The others: "" = nothing.
+typedef struct { char title[128], maker[128], version[32], icon[256], language[64]; int window[2]; } GameAbout;           // window: how large it is when it is not the whole screen, in pixels
 void app_about(const char *folder, GameAbout *out);
 bool app_window(const char *text, size_t bytes, int window[2]);                // "1280 720" of project.qge. False: it is not that, and window stays
 // A small window with the picture that this program carries and two lines, until app_splash_end: the graphics card takes seconds to wake
@@ -111,6 +116,10 @@ bool app_saving(const App *a);                             // quitting waits for
 // The ticks that are due after so much time, at most 5, with everything that was pressed since the last ones. How long a tick takes is up
 // to the game: qge.slow. Returns alpha for app_draw.
 float app_tick(App *a, uint64_t elapsed_ns, const InputFrame *polled);
+// Another language from the next picture on: "de", or "" for how the game was written. False: there is no such file, or app_error says which line of
+// it is wrong. app_open looks which there are. app_own_language: the one that this computer speaks, "" when the game has none of those.
+bool app_language(App *a, const char *code);
+const char *app_own_language(const App *a);
 void app_open_sounds(App *a);                               // after audio_init. A missing sound or a missing sound card is no reason to stop
 void app_hear(App *a);                                     // once per frame, after app_tick: what the game wants to be heard
 void app_draw(App *a, float alpha, PlatView view, int width, int height, int16_t cursor_x, int16_t cursor_y, GpuTexture target);

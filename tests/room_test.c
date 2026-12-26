@@ -1125,8 +1125,8 @@ TEST(room_feet_stand_on_stairs) {
     cook_model(FOLDER "feet/models/hero.blob", figure(&HERO_OUTFIT));
     RoomArt *art = open_art(folder);
     static const char HERO[] = "qge scene 1\n[thing]\nid = 1\nkind = hero\nmodel = hero\nclip = walk\nclip_length = 0.7\nat = 0 0 4\nturn = 180\nmark = ring\n";
-    static const char FLOORS[] = "[thing]\nshape = box\nfixed = yes\nfloor = stairs\nsize = 3 1.4 2.8\nat = 0 0 1.6\n[thing]\nshape = box\nfixed = yes\nfloor = flat\nsize = 3 1.4 2\nat = 0 0 -0.8\n"
-                                 "[thing]\nshape = box\nfixed = yes\nfloor = ramp\nsize = 3 1.4 3.5\nturn = 180\nat = 0 0 -3.55\n";
+    static const char FLOORS[] = "[thing]\nshape = box\nfixed = yes\nground = stairs\nsize = 3 1.4 2.8\nat = 0 0 1.6\n[thing]\nshape = box\nfixed = yes\nground = flat\nsize = 3 1.4 2\nat = 0 0 -0.8\n"
+                                 "[thing]\nshape = box\nfixed = yes\nground = ramp\nsize = 3 1.4 3.5\nturn = 180\nat = 0 0 -3.55\n";
     static char text[1024];
     enum { STEPS = 420, FEET = 2 };
     static float flat[STEPS][FEET][3];

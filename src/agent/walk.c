@@ -336,7 +336,7 @@ static bool expects(const Walk *w) {                       // it may ask for wha
 
 static bool visit(Walk *w) {
     App *a = &w->app;
-    const bool drawn = walk_tries_all(w) || w->tick % 60 == 0 || expects(w);            // a long game: once in a second is enough to find a mistake in on_draw
+    const bool drawn = walk_tries_all(w) || w->o->words || w->tick % 60 == 0 || expects(w);            // a long game: once in a second is enough to find a mistake in on_draw
     if (drawn) session_draw(a->session, 1, plat_view(VIEW_W, VIEW_H), VIEW_W, VIEW_H, w->frame.cursor_x, w->frame.cursor_y, &a->desk, &a->lens);
     if (*session_error(a->session)) return stopped(w);     // on_draw has a mistake, and a player would see it now
     if (a->room && drawn && w->purpose != FOR_SHOT && w->tick % ART_EVERY == 0) session_draw_room(a->session, 1, a->room, a->art, VIEW_W, VIEW_H);       // says which models and images nobody has

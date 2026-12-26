@@ -103,7 +103,8 @@ typedef struct {
 typedef struct {
     float    sun[3], sun_turn, sun_height, sun_shadow, sky[3], ground[3];
     uint32_t background, fog;
-    float    fog_start, fog_end, light_edge, rim, contact, ink, ink_room, exposure, bloom, vignette;
+    float    fog_start, fog_end, light_edge, rim, contact, ink, ink_room, exposure, bloom, vignette, saturation, contrast;
+    uint32_t dark_tint, bright_tint;
     float    camera_at[3], camera_distance, camera_pitch, camera_turn, camera_angle, camera_soft, camera_low[3], camera_high[3];
     char     camera_follow[THING_NAME];
     bool     camera_flat;
@@ -328,6 +329,7 @@ void  world_direction(float turn, float *dx, float *dz);         // one long; ex
 void world_follow(World *w, uint32_t id);                        // 0 = whom the scene names
 void world_shake(World *w, float metres, int32_t ticks);         // dies out; a weaker one does not end a stronger one
 void world_shake_along(World *w, float metres, int32_t ticks, float turn);        // the same, but first this way and then back and forth on this line
+float world_shaking(const World *w);                             // metres, of the blow that is felt just now, for the motors of a gamepad
 void world_freeze(World *w, int32_t ticks);                      // hit stop: the next steps are frozen. Keep the player's presses for later
 void world_flash(World *w, uint32_t color, int32_t ticks);       // over the whole picture, dies out
 // Slow time: for so many steps a second has 60 x factor of them, 0.1 to 1, and in the last quarter it gets faster again. A new one takes

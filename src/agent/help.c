@@ -439,12 +439,13 @@ static const struct { const char *command, *text; } PAGES[] = {
          "  qge state [folder]   what the game remembers at one tick, or what changed since another\n"
          "  qge api [name]       the Lua functions and tables, with examples\n"
          "  qge export [folder]  the finished game as one file, for people who have no QGE\n"
-         "  qge help <command>   everything about one command. `qge help scene`: how a room is written, `qge help document`: a paper\n"
+         "  qge help <command>   everything about one command. `qge help scene`: how a room is written, `qge help document`: a paper,\n                       `qge help languages`: translations\n"
          "Without a folder it is the one you are in. 60 ticks are a second. The screen is 1920 x 1080, 0 0 is its upper left corner.\n"
          "For people, with a window: qge edit [folder], qge run <folder>. `qge help licences`: whose work is in here.\n"
          "Every command ends with one line, OK or FAIL, and the exit code 0, 1 (a mistake in the game) or 2 (in the command).\n"
          "To start: qge new my-game, then read my-game/AGENTS.md"},
     {"run", "qge run <folder>                        plays the game in a window. This one is for people: it ends when they close it\n"
+            "  --language de              with the words of languages/de.txt\n"
             "  --record <file>            keeps what they do. `qge play <folder> --input <file>` plays it again without a window\n"
             "Without a window play it with `qge play`, and look at it with `qge shot`."},
     {"edit", "qge edit [folder]                      opens the editor with this project, in a window. This one is for people\n"
@@ -474,6 +475,7 @@ static const struct { const char *command, *text; } PAGES[] = {
              "  --times     one more line: how long the rules took, without the picture: 16.67 ms are all there is for both\n"
              "  --seeds 20  twenty games of --input or --bot, each with other random numbers, and a line for each: how often does the bot win?\n"
              "  --show state.won,state.home   what these are at the end of the game, or of each one\n"
+             "  --words de  writes every text that was drawn into languages/de.txt, for a translation: qge help languages\n"
              "  --all       tries every tick with drawing, saving and loading. Otherwise only the first 3600 of each game, a minute\n"
              "A script (tests/<name>.play) has one thing in each line, with the tick in front. 60 ticks are a second, the first tick is 1.\n"
              "  30 click 960 540             press and let go. `right` at the end for the right button\n"
@@ -513,6 +515,7 @@ static const struct { const char *command, *text; } PAGES[] = {
              "  --out <file.png>           where it goes, .qge/shots/ otherwise\n"
              "  --cpu                      draw without the graphics card. It looks the same, but the things of a room are missing\n"
              "  --seed <n>                 other random numbers\n"
+             "  --language de              with the words of languages/de.txt: qge help languages\n"
              "  --set room=hearth          a value in state before the first tick, as in qge help play\n"
              "  --times                    what each part of the picture costs the graphics card, and how much of the room is in it. Use --size 1920x1080\n"
              "                             and the computer that counts. In `qge run` F3 shows the same while playing\n"
@@ -586,6 +589,21 @@ static const struct { const char *command, *text; } PAGES[] = {
                  "What comes later lies over what comes earlier. A text is one line, \\n in it begins a new one. A remark has a line of its own.\n"
                  "A second side, as in a passport, begins with [page], and qge.set_page(id, 2) turns to it.\n"
                  "game.docs in Lua can say the same. A name can stand in one of the two only. `qge api DocField` explains the names below [field]:"},
+    {"languages", "The same game for people who read something else. Nothing in main.lua or in a paper changes for it.\n"
+                  "1. qge play --words de      plays the tests and writes every text that the game drew into languages/de.txt\n"
+                  "2. Put the name into the first line, qge language 1 Deutsch, and the translations on the right:\n"
+                  "     The bell rings = Die Glocke läutet\n"
+                  "     Day {} = Tag {}\n"
+                  "     {} of {} lamps = Von {2} Lampen: {1}\n"
+                  "   {} is what changes, a number or a name. {1} and {2} are for a language that wants them in another order. \\n is a new line.\n"
+                  "3. qge check                every line, letters that the font lacks, and how many texts have no translation yet\n"
+                  "4. qge shot --language de   does it fit where it stands? In a window: qge run <folder> --language de, and what is saved in the file shows at once\n"
+                  "Call the first one again when the game has new texts: it adds them and touches nothing else. A text without a translation shows as it was written.\n"
+                  "The exported game starts in the language of the computer if there is a file for it, and has a line for it on the pause screen, whose own words are\n"
+                  "in the file too. `language = English` in project.qge says what the game itself is written in.\n"
+                  "Rules never see a translation: a test expects the text as main.lua writes it, and a recording is the same in every language.\n"
+                  "The letters: Latin ones of Europe and the Americas, and Cyrillic ones. A text that is only drawn in a moment that no test reaches is not heard:\n"
+                  "write it into the file yourself, or a test that gets there."},
     {"export", "qge export [folder]                     the finished game as one file, for people who have no QGE\n"
                "  --to <file>                instead of export/<title>, with .exe at its end on Windows\n"
                "It looks for mistakes first, as `qge check` does, and makes nothing of a game that has some. The file needs nothing next to it. It\n"
@@ -600,6 +618,8 @@ static const struct { const char *command, *text; } PAGES[] = {
                "  # how large the window is when it is not the whole screen. `qge run` opens one like it\n"
                "  window = 1600 900\n"
                "Whose work is in every game stands on its pause screen, under Licences: `qge help licences --all`.\n"
+               "  # what the game is written in, for a game with languages/. English otherwise\n"
+               "  language = English\n"
                "Without a title it is `name`. Saved games lie in a folder named after maker and title, so do not change these two afterwards."},
 };
 

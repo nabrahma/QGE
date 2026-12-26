@@ -683,6 +683,8 @@ static void shake_at(const Camera *c, int32_t left, float *right, float *up) {
     *up = strength * (float)sin_q15(angle);
 }
 
+float world_shaking(const World *w) { return shake_now(&w->camera, w->camera.shake_left); }
+
 WorldView world_view(const World *w, float alpha) {
     const Camera *c = &w->camera;
     const Scene *s = &w->scene;

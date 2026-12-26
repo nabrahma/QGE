@@ -245,7 +245,7 @@ enum { COMMAND_COUNT = sizeof COMMANDS / sizeof *COMMANDS };
 static const struct { const char *name, *commands; } OPTIONS[] = {
     {"--template", "new"}, {"--input", "play shot state"}, {"--bot", "play shot state"}, {"--seed", "play shot state"}, {"--ticks", "play"}, {"--times", "play shot"}, {"--set", "play shot state"},
     {"--at", "shot state"}, {"--diff", "state"}, {"--path", "state"}, {"--changes", "state"}, {"--seeds", "play"}, {"--show", "play"}, {"--sheet", "shot"}, {"--crop", "shot"}, {"--size", "shot"},
-    {"--cpu", "shot"}, {"--out", "play shot"}, {"--to", "export"}, {"--all", "new check play shot state api help export"},
+    {"--cpu", "shot"}, {"--out", "play shot"}, {"--to", "export"}, {"--words", "play"}, {"--language", "shot"}, {"--all", "new check play shot state api help export"},
 };
 enum { OPTION_COUNT = sizeof OPTIONS / sizeof *OPTIONS };
 
@@ -296,6 +296,11 @@ static int read_option(Options *o, const char *name, const char *value) {       
     else if (strcmp(name, "--path") == 0) o->path = value;
     else if (strcmp(name, "--show") == 0) o->show = value;
     else if (strcmp(name, "--template") == 0) o->template = value;
+    else if (strcmp(name, "--words") == 0 || strcmp(name, "--language") == 0) {
+        const size_t letters = strspn(value, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-");
+        if (!letters || value[letters] || letters > 15) return wrong_use("%s takes the code of a language, such as de or pt-BR, not %s", name, value);
+        *(strcmp(name, "--words") == 0 ? &o->words : &o->language) = value;
+    }
     else if (strcmp(name, "--set") == 0) {
         const char *equals = strchr(value, '=');
         if (!equals || equals == value) return wrong_use("--set takes a name in state and its value, such as --set room=hearth, not %s", value);
