@@ -12,7 +12,7 @@
 #include <stdint.h>
 
 enum {
-    MODEL_VERSION = 1,
+    MODEL_VERSION = 2,
     MODEL_MAX_VERTICES = 262144, MODEL_MAX_INDICES = 1048576, MODEL_MAX_PARTS = 32, MODEL_MAX_IMAGES = 16, MODEL_MAX_IMAGE_SIZE = 2048,
     MODEL_MAX_JOINTS = 64, MODEL_MAX_CLIPS = 64, MODEL_MAX_FRAMES = 3600, MODEL_CLIP_HZ = 30,
     MODEL_NAME = 32,                      // bytes with the zero; longer names are cut by cook, with a warning
@@ -35,7 +35,12 @@ typedef struct {
     char     name[MODEL_NAME];            // of the material
 } ModelPart;
 
-typedef struct { uint32_t width, height, pixels; } ModelImage;    // pixels: offset of RGBA8, sRGB, not premultiplied
+typedef struct {
+    uint32_t width, height;
+    uint32_t pixels;                      // offset of RGBA8, sRGB, not premultiplied; or of packed_bytes of BC7 as in ImageBlob, premultiplied when a part cuts it out
+    uint32_t packed;                      // 1 = BC7
+    uint32_t key[2];                      // of the content: models with the same picture share it on the GPU. 0 0 = nobody shares it
+} ModelImage;
 
 typedef struct {
     int32_t parent;                       // -1 = root; always smaller than its own number

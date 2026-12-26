@@ -122,6 +122,7 @@ static SDL_GPUTextureFormat sdl_format(GpuFormat f) {
     case GPU_RGBA8:      return SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
     case GPU_R8:         return SDL_GPU_TEXTUREFORMAT_R8_UNORM;
     case GPU_RGBA8_SRGB: return SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM_SRGB;
+    case GPU_BC7_SRGB:   return SDL_GPU_TEXTUREFORMAT_BC7_RGBA_UNORM_SRGB;
     case GPU_RGBA16F:    return SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT;
     case GPU_D32F:       return SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
     }
@@ -132,7 +133,7 @@ bool sdl_texture(uint32_t id, uint32_t w, uint32_t h, uint32_t layers, uint32_t 
     SDL_PropertiesID properties = named(SDL_PROP_GPU_TEXTURE_CREATE_NAME_STRING, name);
     SDL_GPUTextureUsageFlags usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
     if (format == GPU_D32F) usage |= SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET;
-    else if (target || levels > 1) usage |= SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;     // SDL draws the smaller levels
+    else if (target || (levels > 1 && format != GPU_BC7_SRGB)) usage |= SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;     // SDL draws the smaller levels
     SDL_GPUTexture *made = SDL_CreateGPUTexture(s.device, &(SDL_GPUTextureCreateInfo){
         .type = SDL_GPU_TEXTURETYPE_2D_ARRAY,
         .format = sdl_format(format), .usage = usage, .width = w, .height = h, .layer_count_or_depth = layers, .num_levels = levels, .props = properties});
@@ -283,6 +284,20 @@ void sdl_upload_texture(uint32_t id, uint32_t layer, uint32_t x, uint32_t y, uin
         uint32_t at = stage((const uint8_t *)pixels + done * row, rows * row);
         SDL_UploadToGPUTexture(s.copy, &(SDL_GPUTextureTransferInfo){.transfer_buffer = s.staging, .offset = at},
                                &(SDL_GPUTextureRegion){.texture = s.textures[id], .layer = layer, .x = x, .y = y + done, .w = w, .h = rows, .d = 1}, false);
+        done += rows;
+    }
+    end_upload();
+}
+
+void sdl_upload_blocks(uint32_t id, uint32_t level, uint32_t w, uint32_t h, const void *blocks) {
+    if (!begin_copy()) return;
+    const size_t row = (size_t)((w + 3) / 4) * 16;
+    const uint32_t down = (h + 3) / 4;
+    for (uint32_t done = 0; done < down;) {
+        const uint32_t rows = SDL_min(down - done, (uint32_t)(STAGING_BYTES / row));
+        const uint32_t at = stage((const uint8_t *)blocks + done * row, rows * row);
+        SDL_UploadToGPUTexture(s.copy, &(SDL_GPUTextureTransferInfo){.transfer_buffer = s.staging, .offset = at},
+                               &(SDL_GPUTextureRegion){.texture = s.textures[id], .mip_level = level, .y = done * 4, .w = w, .h = SDL_min(rows * 4, h - done * 4), .d = 1}, false);
         done += rows;
     }
     end_upload();

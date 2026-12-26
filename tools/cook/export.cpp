@@ -116,7 +116,7 @@ static int export_game(const std::string &program, const std::string &project, c
         BlobHeader head;
         std::memcpy(&head, blob.data(), sizeof head);
         dress.side = image.width;
-        dress.icon.assign(blob.begin() + head.gpu_offset, blob.end());
+        dress.icon.assign(blob.begin() + head.gpu_offset, blob.begin() + head.gpu_offset + static_cast<std::ptrdiff_t>(image.width) * image.height * 4);
     } else {
         Bytes small;
         if (!read_icon(project, icon, dress.icon, dress.side, error)) { std::printf("ERROR %s\n", error.c_str()); return 1; }

@@ -412,7 +412,7 @@ TEST(gpu_null_knows_depth_pools_and_indices) {
     GpuBuffer indices = gpu_index_buffer(24, "indices");
     mistake_light = gpu_texture(16, 8, 1, GPU_RGBA16F, true, "light");
     mistake_depth = gpu_texture(8, 8, 1, GPU_D32F, true, "depth");
-    GpuTexture pool = gpu_texture_pool(192, GPU_RGBA8_SRGB, "pictures");
+    GpuTexture pool = gpu_texture_pool(1056, GPU_RGBA8_SRGB, "pictures");
     CHECK(pool.id > 0);
     CHECK_EQ(gpu_texture_pool(1, GPU_RGBA8_SRGB, "one too many").id, 0);
     CHECK(gpu_texture(1, 1, 1, GPU_R8, false, "still room").id > 0);     // the pools have their own table

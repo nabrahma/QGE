@@ -1,4 +1,5 @@
 // Any bytes may arrive in model_valid. In a model that it accepts, whoever draws may follow every number without looking.
+#include "assets/assets.h"
 #include "assets/model_blob.h"
 #include <stdlib.h>
 #include <string.h>
@@ -21,7 +22,7 @@ static float draw(const uint8_t *model) {
         }
         if (part->image < 0) continue;
         const ModelImage *image = (const ModelImage *)(model + m->images) + part->image;
-        for (uint32_t i = 0; i < image->width * image->height; i++) sum += (float)((const uint32_t *)(model + image->pixels))[i];
+        for (uint32_t i = 0; i < (image->packed ? packed_bytes(image->width, image->height) / 4 : image->width * image->height); i++) sum += (float)((const uint32_t *)(model + image->pixels))[i];
     }
     for (uint32_t c = 0; c < m->clip_count; c++) {
         const ModelClip *clip = (const ModelClip *)(model + m->clips) + c;

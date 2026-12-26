@@ -112,6 +112,7 @@ static const char *format_name(GpuFormat f) {
     case GPU_RGBA8:      return "RGBA8";
     case GPU_R8:         return "R8";
     case GPU_RGBA8_SRGB: return "sRGB";
+    case GPU_BC7_SRGB:   return "BC7";
     case GPU_RGBA16F:    return "RGBA16F";
     case GPU_D32F:       return "D32F";
     }
@@ -132,9 +133,11 @@ static uint32_t level_count(const TextureInfo *t) {
 }
 
 // Makes the texture that `now` describes in the place of the one that is there. False: that one stays.
+static size_t texture_bytes(const TextureInfo *t) {        // of the full size
+    return (size_t)t->w * t->h * t->layers * texel_bytes(t->format) / (t->format == GPU_BC7_SRGB ? 4 : 1);
+}
 static bool make_texture(uint32_t id, const TextureInfo *now) {
-    const TextureInfo *old = &g.textures[id];
-    const size_t was = (size_t)old->w * old->h * old->layers * texel_bytes(old->format), bytes = (size_t)now->w * now->h * now->layers * texel_bytes(now->format);
+    const size_t was = texture_bytes(&g.textures[id]), bytes = texture_bytes(now);
     if (g.texture_limit && g.texture_bytes - was + bytes > g.texture_limit) {
         gpu_fail("%s: no memory for %ux%u, the limit of gpu_memory_limit is reached", now->name, now->w, now->h);
         return false;
@@ -203,14 +206,18 @@ GpuTexture gpu_texture_pool(uint32_t count, GpuFormat format, const char *name) 
     return (GpuTexture){first};
 }
 
-bool gpu_resize(GpuTexture t, uint32_t w, uint32_t h) {
+bool gpu_resize(GpuTexture t, uint32_t w, uint32_t h) { return gpu_resize_as(t, w, h, g.textures[t.id].format); }
+
+bool gpu_resize_as(GpuTexture t, uint32_t w, uint32_t h, GpuFormat format) {
     assert(g.open && !g.in_frame && known_texture(t.id) && w > 0 && h > 0);
     TextureInfo info = g.textures[t.id];
-    if (info.w == w && info.h == h) return true;
+    assert((format == info.format || (info.levels && (format == GPU_BC7_SRGB || format == GPU_RGBA8_SRGB))) && "only pool textures change what they hold");
+    if (info.w == w && info.h == h && info.format == format) return true;
     info.w = w;
     info.h = h;
+    info.format = format;
     if (!make_texture(t.id, &info)) return false;
-    record("resize %s to %ux%u\n", info.name, w, h);
+    record("resize %s to %ux%u%s\n", info.name, w, h, format == GPU_BC7_SRGB ? ", BC7" : "");
     return true;
 }
 
@@ -285,7 +292,7 @@ void gpu_upload(GpuBuffer dst, size_t offset, const void *src, size_t bytes) {
 
 void gpu_upload_texture(GpuTexture dst, uint32_t layer, uint32_t x, uint32_t y, uint32_t w, uint32_t h, const void *pixels) {
     check_upload();
-    assert(known_texture(dst.id) && g.textures[dst.id].format != GPU_D32F);
+    assert(known_texture(dst.id) && g.textures[dst.id].format != GPU_D32F && g.textures[dst.id].format != GPU_BC7_SRGB);
     const TextureInfo *t = &g.textures[dst.id];
     assert(layer < t->layers && x <= t->w && w <= t->w - x && y <= t->h && h <= t->h - y);
     record("upload %s layer %u, %ux%u at %u %u\n", t->name, layer, w, h, x, y);
@@ -294,9 +301,21 @@ void gpu_upload_texture(GpuTexture dst, uint32_t layer, uint32_t x, uint32_t y, 
 
 void gpu_shrink(GpuTexture t) {
     check_upload();
-    assert(known_texture(t.id) && g.textures[t.id].levels && "only pool textures have smaller levels");
+    assert(known_texture(t.id) && g.textures[t.id].levels && g.textures[t.id].format != GPU_BC7_SRGB && "only pool textures have smaller levels, and packed ones bring theirs");
     record("shrink %s, %u levels\n", g.textures[t.id].name, level_count(&g.textures[t.id]));
     if (level_count(&g.textures[t.id]) > 1 && g.backend != GPU_NULL) sdl_shrink(t.id);
+}
+
+void gpu_upload_packed(GpuTexture t, const void *blocks) {
+    check_upload();
+    assert(known_texture(t.id) && g.textures[t.id].format == GPU_BC7_SRGB);
+    const TextureInfo *info = &g.textures[t.id];
+    record("upload %s packed, %u levels of %ux%u\n", info->name, level_count(info), info->w, info->h);
+    const uint8_t *from = blocks;
+    for (uint32_t level = 0, w = info->w, h = info->h; level < level_count(info); level++, w = w > 1 ? w / 2 : 1, h = h > 1 ? h / 2 : 1) {
+        if (g.backend != GPU_NULL) sdl_upload_blocks(t.id, level, w, h, from);
+        from += (size_t)((w + 3) / 4) * ((h + 3) / 4) * 16;
+    }
 }
 
 void gpu_pass_begin(const GpuPass *pass) {

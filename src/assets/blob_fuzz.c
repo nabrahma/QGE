@@ -13,7 +13,7 @@ static void read_all(const uint8_t *blob, size_t size, BlobType type) {
     for (uint32_t i = 0; i < h->cpu_size; i++) sum += blob[sizeof *h + i];
     if (type == BLOB_IMAGE) {
         const ImageBlob *image = (const ImageBlob *)(h + 1);
-        for (size_t i = 0; i < (size_t)image->width * image->height; i++) sum += ((const uint32_t *)(blob + h->gpu_offset))[i];
+        for (size_t i = 0; i < (size_t)image->width * image->height + (image->packed ? packed_bytes(image->width, image->height) / 4 : 0); i++) sum += ((const uint32_t *)(blob + h->gpu_offset))[i];
     } else if (type == BLOB_SOUND) {
         const SoundBlob *sound = (const SoundBlob *)(h + 1);
         const uint8_t *data = blob + h->gpu_offset;

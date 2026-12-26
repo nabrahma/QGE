@@ -26,7 +26,7 @@ enum {
     LAMPS_3D = 32, SPARKS_3D = 4096, MARKS_3D = 256, LINES_3D = 8192,
     JOINTS_3D = 64,                 // of one figure
     LIST_JOINTS_3D = 16384,         // of all figures of one list: 256 with 64 joints
-    MODELS_3D = 256, IMAGES_3D = 160,       // loaded at once; the images of models count too
+    MODELS_3D = 512, IMAGES_3D = 1024,      // loaded at once; the images of models count too, those with the same content once
     IMAGE_SIDE_3D = 4096,
     VIEWS_3D = 2,                   // pictures in one frame: the scene, and a small preview
 };
@@ -80,7 +80,8 @@ typedef struct {
 // Shapes that need no file. One metre in size, standing on the ground at 0 0 0, white. A plane lies on the ground and is seen from
 // above; a wedge is high at the back and falls towards +z.
 enum { MODEL_BOX = 1, MODEL_SPHERE, MODEL_CYLINDER, MODEL_CONE, MODEL_CAPSULE, MODEL_PLANE, MODEL_WEDGE, MODEL_SHAPES = MODEL_WEDGE };
-enum { IMAGE_NEAREST = 1 };         // draw3d_image: keep the texels square, for pixel art
+enum { IMAGE_NEAREST = 1,           // draw3d_image: keep the texels square, for pixel art
+       IMAGE_PACKED = 2 };          // what comes is not RGBA8 but packed_bytes of BC7 (assets/assets.h)
 
 typedef struct {                    // how much memory the pools take; the arena holds the parts that are also needed on the CPU
     uint32_t vertices, indices;     // of all models together: 36 and 4 bytes each, on the GPU and in the arena
@@ -99,7 +100,7 @@ const char *draw3d_error(void);                         // why the last model or
 // `blob` is a ModelBlob (src/assets/model_blob.h) at an address that is a multiple of 4. Every number in it is checked, nothing of it is kept.
 Handle draw3d_model(const void *blob, size_t bytes);
 bool   draw3d_model_replace(Handle model, const void *blob, size_t bytes);       // false: the old one stays
-Handle draw3d_image(const uint8_t *rgba, uint32_t w, uint32_t h, uint32_t flags);        // sRGB, not premultiplied, as in ImageBlob
+Handle draw3d_image(const uint8_t *rgba, uint32_t w, uint32_t h, uint32_t flags);        // sRGB, not premultiplied, as in ImageBlob; or see IMAGE_PACKED
 bool   draw3d_image_replace(Handle image, const uint8_t *rgba, uint32_t w, uint32_t h, uint32_t flags);
 void   draw3d_square(bool on);      // as if every image had IMAGE_NEAREST, also those of models. Off after draw3d_init and draw3d_forget
 void   draw3d_forget(void);         // all loaded models and images, when another project is opened. The shapes stay

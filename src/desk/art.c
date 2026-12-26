@@ -3,7 +3,7 @@
 #include "desk/room.h"
 #include <string.h>
 
-enum { ART_FILES = MODELS_3D + IMAGES_3D, ART_SLOTS = 1024, ART_NAMES = 32 * 1024, ART_PATH = 1024, ART_SAID = 256 };
+enum { ART_FILES = MODELS_3D + IMAGES_3D, ART_SLOTS = 4096, ART_NAMES = 128 * 1024, ART_PATH = 1024, ART_SAID = 256 };
 enum { SMALLEST_BUFFER = 16 * 1024 * 1024 };                        // so that a first larger model can still come while the game runs
 static const uint64_t LIST_EVERY_NS = 500000000;
 static const char *const FOLDERS[2] = {"models", "images"};
@@ -100,9 +100,10 @@ static bool take(RoomArt *art, uint32_t index, const void *blob, size_t bytes) {
         const BlobHeader *h = blob;
         if (f->image) {
             const ImageBlob *image = (const ImageBlob *)(h + 1);
-            const uint8_t *pixels = (const uint8_t *)blob + h->gpu_offset;
-            if (f->handle) ok = draw3d_image_replace(f->handle, pixels, image->width, image->height, 0);
-            else ok = (f->handle = draw3d_image(pixels, image->width, image->height, 0)) != 0;
+            const uint8_t *pixels = (const uint8_t *)blob + h->gpu_offset + (image->packed ? (size_t)image->width * image->height * 4 : 0);
+            const uint32_t flags = image->packed ? IMAGE_PACKED : 0;
+            if (f->handle) ok = draw3d_image_replace(f->handle, pixels, image->width, image->height, flags);
+            else ok = (f->handle = draw3d_image(pixels, image->width, image->height, flags)) != 0;
             if (ok) f->w = image->width, f->h = image->height, f->columns = image->columns, f->rows = image->rows;
         } else if (f->handle) ok = draw3d_model_replace(f->handle, h + 1, h->cpu_size);
         else ok = (f->handle = draw3d_model(h + 1, h->cpu_size)) != 0;

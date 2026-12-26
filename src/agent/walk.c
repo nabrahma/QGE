@@ -115,8 +115,8 @@ static int64_t names_in(const Path *folder, const char *shown, const char *endin
 bool walk_fits(const Options *o) {
     static const struct { const char *folder, *shown, *ending; uint32_t files, bytes; } LISTS[] = {
         {"/scenes", "scenes", ".scene", SESSION_SCENES, SCENE_NAMES_BYTES - 1},
-        {"/.qge/cooked/models", "assets/models", ".blob", MODELS_3D, 32 * 1024 - 1},    // ART_NAMES in src/desk/art.c
-        {"/.qge/cooked/images", "assets/images", ".blob", IMAGES_3D, 32 * 1024 - 1},
+        {"/.qge/cooked/models", "assets/models", ".blob", MODELS_3D, 128 * 1024 - 1},    // ART_NAMES in src/desk/art.c
+        {"/.qge/cooked/images", "assets/images", ".blob", IMAGES_3D, 128 * 1024 - 1},
     };
     static char names[256 * 1024];
     const uint32_t before = mistakes();

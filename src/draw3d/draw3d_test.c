@@ -181,6 +181,59 @@ static size_t box_blob(uint8_t **blob, float size, uint32_t image_side) {       
     return bytes;
 }
 
+// Two pictures by their keys, 0 = nobody shares it. Every part shows its own.
+static size_t pictured_blob(uint8_t **blob, uint32_t key, uint32_t other) {
+    static const uint8_t texels[16 * 16 * 4];
+    Maker *m = maker_new();
+    const uint32_t keys[2] = {key, other};
+    for (int i = 0; i < 2; i++) {
+        const int32_t image = maker_image(m, texels, 16, 16);
+        m->images[image].key = keys[i];
+        maker_part(m, "one", image, 0, 0, 0, 0);
+        maker_box(m, 0, (float)i, 0, 1, 1, 1, 0);
+    }
+    const size_t bytes = maker_blob(m, blob);
+    free(m);
+    return bytes;
+}
+
+// A kit of a hundred models with one sheet of textures holds that sheet once.
+TEST(draw3d_models_share_their_images) {
+    CHECK(open_with(GPU_NULL, &SMALL));
+    enum { KEYS = 6, LIVE = 12 };
+    uint8_t *blobs[KEYS][KEYS];
+    size_t sizes[KEYS][KEYS];
+    for (uint32_t a = 0; a < KEYS; a++) for (uint32_t b = 0; b < KEYS; b++) sizes[a][b] = pictured_blob(&blobs[a][b], a, b);
+    const size_t one = 16 * 16 * 16 / 3;
+    const Handle first = draw3d_model(blobs[1][2], sizes[1][2]), again = draw3d_model(blobs[2][1], sizes[2][1]), twice = draw3d_model(blobs[1][1], sizes[1][1]);
+    CHECK(first && again && twice && draw3d_use().images == 2 && draw3d_use().image_bytes == 2 * one);
+    CHECK(draw3d_model_replace(first, blobs[3][3], sizes[3][3]) && draw3d_use().images == 3);
+    CHECK(draw3d_model_replace(again, blobs[3][3], sizes[3][3]) && draw3d_use().images == 2);         // nobody shows the second one any more
+    CHECK(draw3d_model_replace(twice, blobs[0][0], sizes[0][0]) && draw3d_use().images == 3);         // and those without a key stay alone
+    draw3d_forget();
+    CHECK(draw3d_use().images == 0 && draw3d_use().image_bytes == 0);
+
+    Pcg32 r;
+    pcg32_seed(&r, 11, 3);
+    Handle kept[LIVE] = {0};
+    uint32_t shown[LIVE][2];
+    for (int step = 0; step < 2000; step++) {
+        const uint32_t i = pcg32_below(&r, LIVE), a = pcg32_below(&r, KEYS), b = pcg32_below(&r, KEYS);
+        if (kept[i]) CHECK(draw3d_model_replace(kept[i], blobs[a][b], sizes[a][b]));
+        else CHECK((kept[i] = draw3d_model(blobs[a][b], sizes[a][b])) != 0);
+        shown[i][0] = a, shown[i][1] = b;
+        uint32_t wanted = 0;
+        bool found[KEYS] = {0};
+        for (int k = 0; k < LIVE; k++) for (int n = 0; kept[k] && n < 2; n++) {
+            wanted += shown[k][n] == 0 || !found[shown[k][n]];
+            found[shown[k][n]] = true;
+        }
+        if (draw3d_use().images != wanted || draw3d_use().image_bytes != wanted * one) { CHECK_EQ(draw3d_use().images, wanted); break; }
+    }
+    for (uint32_t a = 0; a < KEYS; a++) for (uint32_t b = 0; b < KEYS; b++) free(blobs[a][b]);
+    close_all();
+}
+
 TEST(draw3d_refuses_damaged_models) {
     CHECK(open_with(GPU_NULL, &SMALL));
     uint8_t *good, *bad;
@@ -189,7 +242,7 @@ TEST(draw3d_refuses_damaged_models) {
     CHECK(model_check(good, bytes) == NULL);
     for (size_t cut = 0; cut < bytes; cut += 4 + cut / 16) CHECK(model_check(good, cut) != NULL);
 #define BREAK(what) do { memcpy(bad, good, bytes); ModelBlob *b = (ModelBlob *)bad; what; const char *why = model_check(bad, bytes); CHECK(why != NULL); if (!why) printf("  accepted: %s\n", #what); } while (0)
-    BREAK(b->version = 2);
+    BREAK(b->version = 1);
     BREAK(b->vertex_count = 0);
     BREAK(b->part_count = MODEL_MAX_PARTS + 1);
     BREAK(b->vertices = 0);
@@ -1501,6 +1554,55 @@ TEST(draw3d_gpu_ink) {
             if (round) for (uint32_t y = (uint32_t)py; y < (uint32_t)edge - 1; y++) CHECK(memcmp(pixel((uint32_t)px, y), before + ((size_t)y * W + (uint32_t)px) * 4, 4) == 0);
         }
     }
+    close_all();
+}
+
+// The graphics card reads the packed pictures of tools/cook/pack_picture.cpp by itself. So it is asked what the table of parts there
+// means: 64 blocks with black in the first part and white in the second, except where an index has one bit less.
+TEST(draw3d_gpu_packed_pictures) {
+    static const uint16_t PARTS[64] = {
+        0xCCCC, 0x8888, 0xEEEE, 0xECC8, 0xC880, 0xFEEC, 0xFEC8, 0xEC80, 0xC800, 0xFFEC, 0xFE80, 0xE800, 0xFFE8, 0xFF00, 0xFFF0, 0xF000,
+        0xF710, 0x008E, 0x7100, 0x08CE, 0x008C, 0x7310, 0x3100, 0x8CCE, 0x088C, 0x3110, 0x6666, 0x366C, 0x17E8, 0x0FF0, 0x718E, 0x399C,
+        0xAAAA, 0xF0F0, 0x5A5A, 0x33CC, 0x3C3C, 0x55AA, 0x9696, 0xA55A, 0x73CE, 0x13C8, 0x324C, 0x3BDC, 0x6996, 0xC33C, 0x9966, 0x0660,
+        0x0272, 0x04E4, 0x4E40, 0x2720, 0xC936, 0x936C, 0x39C6, 0x639C, 0x9336, 0x9CC6, 0x817E, 0xE718, 0xCCF0, 0x0FCC, 0x7744, 0xEE22};
+    static const uint8_t LAST[64] = {
+        15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 2, 8, 2, 2, 8, 8, 15, 2, 8, 2, 2, 8, 8, 2, 2,
+        15, 15, 6, 8, 2, 8, 15, 15, 2, 8, 2, 2, 2, 15, 15, 6, 6, 2, 6, 8, 15, 15, 2, 2, 15, 15, 15, 15, 15, 2, 2, 15};
+    if (!on_gpu()) return;
+    static uint8_t blocks[64 * 16 * 2];
+    CHECK(packed_bytes(32, 32) <= sizeof blocks);
+    memset(blocks, 0, sizeof blocks);
+    for (uint32_t p = 0; p < 64; p++) {
+        uint8_t *out = blocks + p * 16;
+        uint32_t at = 0;
+#define BITS(value, count) for (uint32_t k = 0; k < (count); k++, at++) out[at / 8] |= (uint8_t)(((uint32_t)(value) >> k & 1) << (at % 8))
+        BITS(2, 2);
+        BITS(p, 6);
+        for (int c = 0; c < 3; c++) { BITS(0, 6); BITS(0, 6); BITS(0, 6); BITS(63, 6); }        // black to black, black to white
+        BITS(2, 2);                                                                             // the last bits: 0 for the first line, 1 for the second
+        BITS(0xFFFFFFFF, 32);
+        BITS(0x3FFF, 14);
+#undef BITS
+    }
+    const Handle image = draw3d_image(blocks, 32, 32, IMAGE_PACKED | IMAGE_NEAREST);
+    CHECK(image && draw3d_use().image_bytes == packed_bytes(32, 32));
+    plain_look(&list);
+    ground(&list, 0xFF000000, UNLIT_3D);
+    add3d_sprite(&list, &(Sprite3D){.image = image, .at = {0, 0.1f, 0}, .width = 2.4f, .height = 2.4f, .flags = LYING_3D | UNLIT_3D});
+    shoot(&list, 1, true);
+    int left = W, right = 0, top = H, bottom = 0;                      // of the white: every edge of the picture has some
+    for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) if (pixel(x, y)[1] > 200) left = x < left ? x : left, right = x > right ? x : right, top = y < top ? y : top, bottom = y > bottom ? y : bottom;
+    CHECK(right - left > 150 && bottom - top > 150);
+    uint32_t wrong = 0;
+    for (uint32_t p = 0; p < 64; p++) for (uint32_t t = 0; t < 16; t++) {
+        const uint32_t x = p % 8 * 4 + t % 4, y = p / 8 * 4 + t / 4;
+        const int light = pixel(left + (int)(((float)x + 0.5f) * (float)(right + 1 - left) / 32), top + (int)(((float)y + 0.5f) * (float)(bottom + 1 - top) / 32))[1];
+        wrong += PARTS[p] >> t & 1 ? (t == LAST[p] ? light < 60 || light > 150 : light < 220) : light > 8;
+    }
+    CHECK_EQ(wrong, 0);
+    CHECK(draw3d_image_replace(image, (const uint8_t[16]){255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255}, 2, 2, 0));       // and back to an exact one
+    shoot(&list, 1, true);
+    CHECK(pixel(W / 2, H / 2)[0] > pixel(W / 2, H / 2)[1] + 100);
     close_all();
 }
 

@@ -49,7 +49,7 @@ static struct {
 
 // ---- starting ----
 Sizes3D sizes3d_default(void) {
-    return (Sizes3D){.vertices = 1u << 20, .indices = 3u << 20, .clip_bytes = 16u << 20, .image_bytes = 192u << 20, .w = 1920, .h = 1080};
+    return (Sizes3D){.vertices = 2u << 20, .indices = 6u << 20, .clip_bytes = 48u << 20, .image_bytes = 768u << 20, .w = 1920, .h = 1080};
 }
 
 size_t sizes3d_arena(const Sizes3D *s) {

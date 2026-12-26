@@ -86,7 +86,8 @@ const char *model_check(const void *blob, size_t bytes) {
     const ModelImage *image = (const ModelImage *)(at + b->images);
     for (uint32_t i = 0; i < b->image_count; i++) {
         if (image[i].width == 0 || image[i].width > MODEL_MAX_IMAGE_SIZE || image[i].height == 0 || image[i].height > MODEL_MAX_IMAGE_SIZE) return "an image has an impossible size";
-        if (!range_ok(bytes, image[i].pixels, image[i].width * image[i].height, 4)) return "an image lies outside of it";
+        const size_t need = image[i].packed ? packed_bytes(image[i].width, image[i].height) : (size_t)image[i].width * image[i].height * 4;
+        if (image[i].packed > 1 || !range_ok(bytes, image[i].pixels, (uint32_t)(need / 4), 4)) return "an image lies outside of it";
     }
     const ModelJoint *joint = (const ModelJoint *)(at + b->joints);
     for (uint32_t i = 0; i < b->joint_count; i++) {
@@ -128,33 +129,46 @@ static uint32_t find_gap(Pool pool, uint32_t cap, uint32_t need, uint32_t replac
     }
 }
 
-static size_t image_cost(uint32_t w, uint32_t h) { return (size_t)w * h * 16 / 3; }      // a third more for the smaller levels
+static size_t image_cost(uint32_t w, uint32_t h, bool packed) { return packed ? packed_bytes(w, h) : (size_t)w * h * 16 / 3; }      // a third more for the smaller levels
+static size_t image_costs(const Image *i) { return image_cost(i->w, i->h, i->flags & IMAGE_PACKED); }
 
-// Slots and bytes that a new version of this model could take.
-static uint32_t images_free(uint32_t replaced_model, size_t *bytes) {
-    uint32_t n = IMAGES_3D;
-    *bytes = p.sizes.image_bytes - p.image_bytes;
-    for (uint32_t i = 0; i < IMAGE_SLOTS; i++) n -= p.images[i].used;
-    if (replaced_model < SLOTS && p.models[replaced_model].used) {
-        const Model *m = &p.models[replaced_model];
-        bool seen[IMAGE_SLOTS] = {0};
-        for (uint32_t i = 0; i < m->part_count; i++) {
-            const int32_t slot = m->parts[i].image;
-            if (slot < 0 || seen[slot]) continue;
-            seen[slot] = true;
-            n++;
-            *bytes += image_cost(p.images[slot].w, p.images[slot].h);
-        }
+// The images of a model, each once although several parts may show it.
+static uint32_t images_of(const Model *m, uint32_t slots[MODEL_MAX_PARTS]) {
+    uint32_t n = 0;
+    for (uint32_t i = 0; i < m->part_count; i++) {
+        uint32_t k = 0;
+        while (k < n && (int32_t)slots[k] != m->parts[i].image) k++;
+        if (m->parts[i].image >= 0 && k == n) slots[n++] = (uint32_t)m->parts[i].image;
     }
     return n;
 }
 
+// Slots and bytes that a new version of this model could take. Only what no other model shows gets free with it.
+static uint32_t images_free(uint32_t replaced_model, size_t *bytes) {
+    uint32_t n = IMAGES_3D;
+    *bytes = p.sizes.image_bytes - p.image_bytes;
+    for (uint32_t i = 0; i < IMAGE_SLOTS; i++) n -= p.images[i].used;
+    uint32_t slots[MODEL_MAX_PARTS];
+    const uint32_t count = replaced_model < SLOTS && p.models[replaced_model].used ? images_of(&p.models[replaced_model], slots) : 0;
+    for (uint32_t i = 0; i < count; i++) if (p.images[slots[i]].users == 1) n++, *bytes += image_costs(&p.images[slots[i]]);
+    return n;
+}
+
+static int32_t image_shared(const ModelImage *m) {     // the slot that holds the same picture already, or -1
+    for (uint32_t i = 0; (m->key[0] || m->key[1]) && i < IMAGE_SLOTS; i++) {
+        const Image *it = &p.images[i];
+        if (it->used && it->owned && it->key[0] == m->key[0] && it->key[1] == m->key[1] && it->w == m->width && it->h == m->height && !(it->flags & IMAGE_PACKED) == !m->packed) return (int32_t)i;
+    }
+    return -1;
+}
+
 static void image_drop(uint32_t slot) {
     Image *i = &p.images[slot];
-    p.image_bytes -= image_cost(i->w, i->h);
+    if (i->users > 1) { i->users--; return; }
+    p.image_bytes -= image_costs(i);
     i->used = false;
     i->generation = (uint16_t)(i->generation % 0xFFFF + 1);
-    gpu_resize((GpuTexture){p.gpu_images.id + slot}, 1, 1);
+    gpu_resize_as((GpuTexture){p.gpu_images.id + slot}, 1, 1, GPU_RGBA8_SRGB);
 }
 
 // Colours are multiplied by alpha, as light: then the smaller levels and the edges of a cut out shape have no dark or bright seam.
@@ -162,10 +176,15 @@ static void image_drop(uint32_t slot) {
 static bool image_fill(uint32_t slot, const uint8_t *rgba, uint32_t w, uint32_t h, uint32_t flags, bool owned, bool cutout) {
     Image *i = &p.images[slot];
     const GpuTexture t = {p.gpu_images.id + slot};
-    if (!gpu_resize(t, w, h)) return refuse("the GPU has no memory for an image of %u x %u", w, h);
-    if (i->used) p.image_bytes -= image_cost(i->w, i->h);
-    p.image_bytes += image_cost(w, h);
-    *i = (Image){.used = true, .owned = owned, .generation = i->generation, .w = w, .h = h, .flags = flags};
+    const bool packed = flags & IMAGE_PACKED;
+    if (!gpu_resize_as(t, w, h, packed ? GPU_BC7_SRGB : GPU_RGBA8_SRGB)) return refuse("the GPU has no memory for an image of %u x %u", w, h);
+    if (i->used) p.image_bytes -= image_costs(i);
+    p.image_bytes += image_cost(w, h, packed);
+    *i = (Image){.used = true, .owned = owned, .generation = i->generation, .w = w, .h = h, .flags = flags, .users = 1};
+    if (packed) {                                   // the cook tool did all that follows
+        gpu_upload_packed(t, rgba);
+        return true;
+    }
     bool solid = true;
     for (size_t k = 0; cutout && solid && k < (size_t)w * h; k++) solid = rgba[k * 4 + 3] == 255;
     const uint32_t rows = solid ? h : STRIP_BYTES / (w * 4);
@@ -192,7 +211,9 @@ static int32_t image_place(const uint8_t *rgba, uint32_t w, uint32_t h, uint32_t
 
 static void model_drop(uint32_t slot) {
     Model *m = &p.models[slot];
-    for (uint32_t i = 0; i < m->part_count; i++) if (m->parts[i].image >= 0 && p.images[m->parts[i].image].used) image_drop((uint32_t)m->parts[i].image);
+    uint32_t slots[MODEL_MAX_PARTS];
+    const uint32_t count = images_of(m, slots);
+    for (uint32_t i = 0; i < count; i++) image_drop(slots[i]);
     m->used = false;
 }
 
@@ -236,13 +257,29 @@ static bool model_place(uint32_t slot, const ModelBlob *b) {
     bool wanted[MODEL_MAX_IMAGES] = {0}, cutout[MODEL_MAX_IMAGES] = {0};
     const ModelPart *part = (const ModelPart *)(at + b->parts);
     for (uint32_t i = 0; i < b->part_count; i++) if (part[i].image >= 0) wanted[part[i].image] = true, cutout[part[i].image] |= (part[i].flags & MODEL_CUTOUT) != 0;
-    for (uint32_t i = 0; i < b->image_count; i++) if (wanted[i]) image_need += image_cost(image[i].width, image[i].height), image_slots++;
+    uint32_t old[MODEL_MAX_PARTS];
+    const uint32_t old_count = p.models[slot].used ? images_of(&p.models[slot], old) : 0;
+    for (uint32_t i = 0; i < b->image_count; i++) {
+        const int32_t there = wanted[i] ? image_shared(&image[i]) : -1;
+        bool only_old = false;                                      // then images_free counted it as free
+        for (uint32_t k = 0; there >= 0 && k < old_count; k++) only_old |= old[k] == (uint32_t)there && p.images[there].users == 1;
+        if (wanted[i] && (there < 0 || only_old)) image_need += image_cost(image[i].width, image[i].height, image[i].packed), image_slots++;
+    }
     if (images_free(slot, &image_room) < image_slots || image_room < image_need) return refuse("there is no room for its %u images", image_slots);
 
     for (uint32_t i = 0; i < b->image_count; i++) {
-        placed[i] = wanted[i] ? image_place(at + image[i].pixels, image[i].width, image[i].height, 0, true, cutout[i]) : -1;
+        placed[i] = wanted[i] ? image_shared(&image[i]) : -1;
+        bool counted = false;                                       // twice the same picture in one model is one user
+        for (uint32_t k = 0; k < i; k++) counted |= placed[i] >= 0 && placed[k] == placed[i];
+        if (placed[i] >= 0) p.images[placed[i]].users += !counted;
+        else if (wanted[i] && (placed[i] = image_place(at + image[i].pixels, image[i].width, image[i].height, image[i].packed ? IMAGE_PACKED : 0, true, cutout[i])) >= 0)
+            memcpy(p.images[placed[i]].key, image[i].key, sizeof image[i].key);
         if (!wanted[i] || placed[i] >= 0) continue;
-        while (i-- > 0) if (placed[i] >= 0) image_drop((uint32_t)placed[i]);       // no memory: as if nothing had been tried
+        while (i-- > 0) {                                           // no memory: as if nothing had been tried
+            bool again = false;
+            for (uint32_t k = 0; k < i; k++) again |= placed[k] == placed[i];
+            if (placed[i] >= 0 && !again) image_drop((uint32_t)placed[i]);
+        }
         return false;
     }
     Model *m = &p.models[slot];
@@ -314,15 +351,15 @@ bool draw3d_model_replace(Handle model, const void *blob, size_t bytes) {
     return wrong ? refuse("%s", wrong) : model_place(model_slot(model), blob);
 }
 
-static bool image_size_ok(const uint8_t *rgba, uint32_t w, uint32_t h, size_t room) {
+static bool image_size_ok(const uint8_t *rgba, uint32_t w, uint32_t h, bool packed, size_t room) {
     if (!rgba || w == 0 || h == 0 || w > IMAGE_SIDE_3D || h > IMAGE_SIDE_3D) return refuse("an image may have 1 to %d pixels a side", IMAGE_SIDE_3D);
-    return image_cost(w, h) <= room || refuse("there is no room for %u x %u pixels", w, h);
+    return image_cost(w, h, packed) <= room || refuse("there is no room for %u x %u pixels", w, h);
 }
 
 Handle draw3d_image(const uint8_t *rgba, uint32_t w, uint32_t h, uint32_t flags) {
     assert(p.models && "draw3d_init comes first");
     p.error[0] = 0;
-    if (!image_size_ok(rgba, w, h, p.sizes.image_bytes - p.image_bytes)) return 0;
+    if (!image_size_ok(rgba, w, h, flags & IMAGE_PACKED, p.sizes.image_bytes - p.image_bytes)) return 0;
     size_t room;
     if (images_free(SLOTS, &room) == 0) return refuse("%d images are loaded already", IMAGES_3D), 0;
     const int32_t slot = image_place(rgba, w, h, flags, false, true);
@@ -334,7 +371,7 @@ bool draw3d_image_replace(Handle image, const uint8_t *rgba, uint32_t w, uint32_
     p.error[0] = 0;
     const Image *i = image_find(image);
     if (!i) return refuse("there is no such image to replace");
-    if (!image_size_ok(rgba, w, h, p.sizes.image_bytes - p.image_bytes + image_cost(i->w, i->h))) return false;
+    if (!image_size_ok(rgba, w, h, flags & IMAGE_PACKED, p.sizes.image_bytes - p.image_bytes + image_costs(i))) return false;
     return image_fill(image_slot(image), rgba, w, h, flags, false, true);
 }
 
@@ -344,7 +381,7 @@ void draw3d_forget(void) {
         model_drop(i);
         p.models[i].generation = (uint16_t)(p.models[i].generation % 0xFFFF + 1);
     }
-    for (uint32_t i = 0; i < IMAGE_SLOTS; i++) if (p.images[i].used) image_drop(i);
+    for (uint32_t i = 0; i < IMAGE_SLOTS; i++) while (p.images[i].used) image_drop(i);
     p.square = false;
 }
 

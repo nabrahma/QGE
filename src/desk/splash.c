@@ -4,7 +4,7 @@
 #include <string.h>
 
 enum { WIDTH = 460, HEIGHT = 170, ICON = 98, LEFT = 36 };      // units of 1/96 inch
-enum { INSTS = 512, FONT_BYTES = 12 * 1024 * 1024, PICTURE_BYTES = 1024 * 1024 + 256 };
+enum { INSTS = 512, FONT_BYTES = 12 * 1024 * 1024, PICTURE_BYTES = 1536 * 1024 };
 #define RGBA(r, g, b, a) ((uint32_t)(r) | (uint32_t)(g) << 8 | (uint32_t)(b) << 16 | (uint32_t)(a) << 24)
 static const uint32_t BACK = RGBA(20, 21, 24, 255), LINE = RGBA(47, 51, 58, 255), PALE = RGBA(226, 224, 218, 255), DIM = RGBA(138, 141, 147, 255);
 

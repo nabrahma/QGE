@@ -94,8 +94,99 @@ def unpacked(data, count, channels):
 def parts(blob):
     """Header fields, CPU part, GPU part."""
     magic, kind, version, total, _, cpu, gpu_at, gpu, pad = struct.unpack_from("<IIIIQIIII", blob)
-    assert (magic, version, total, pad) == (0x42454751, 3, len(blob), 0) and gpu_at == (40 + cpu + 15) // 16 * 16 and gpu_at + gpu == total
+    assert (magic, version, total, pad) == (0x42454751, 4, len(blob), 0) and gpu_at == (40 + cpu + 15) // 16 * 16 and gpu_at + gpu == total
     return kind, blob[40:40 + cpu], blob[gpu_at:]
+
+
+def opened(data, w, h):
+    """The texels of one level of BC7, for the two modes that cook writes. The parts of mode 1 are the format's own table, one bit a texel."""
+    table = bytes.fromhex("CCCC8888EEEEECC8C880FEECFEC8EC80C800FFECFE80E800FFE8FF00FFF0F000F710008E710008CE008C731031008CCE088C31106666366C17E80FF0718E399C"
+                          "AAAAF0F05A5A33CC3C3C55AA9696A55A73CE13C8324C3BDC6996C33C99660660027204E44E402720C936936C39C6639C93369CC6817EE718CCF00FCC7744EE22")
+    last = [15] * 17 + [2, 8, 2, 2, 8, 8, 15, 2, 8, 2, 2, 8, 8, 2, 2, 15, 15, 6, 8, 2, 8, 15, 15, 2, 8, 2, 2, 2, 15, 15, 6, 6, 2, 6, 8, 15, 15, 2, 2, 15, 15, 15, 15, 15, 2, 2, 15]
+    across, out = (w + 3) // 4, bytearray(w * h * 4)
+    for n in range(across * ((h + 3) // 4)):
+        bits, at = int.from_bytes(data[n * 16:n * 16 + 16], "little"), 0
+
+        def take(count):
+            nonlocal at
+            at += count
+            return bits >> (at - count) & (1 << count) - 1
+
+        if bits & 1:
+            raise AssertionError("mode 0")
+        if bits & 2:
+            take(2)
+            part = take(6)
+            ends = [[take(6) for _ in range(4)] for _ in range(3)]
+            ones = [take(1), take(1)]
+            lines = [[[(e := (ends[c][2 * k + side] << 1 | ones[k]) << 1) | e >> 7 for c in range(3)] + [255] for side in (0, 1)] for k in (0, 1)]
+            of = [table[2 * part] << 8 | table[2 * part + 1]] * 16
+            short, count, weights = (0, last[part]), 3, (0, 9, 18, 27, 37, 46, 55, 64)
+        else:
+            assert take(7) == 64, "neither mode 1 nor 6"
+            ends = [[take(7), take(7)] for _ in range(4)]
+            ones = [take(1), take(1)]
+            lines = [[[ends[c][side] << 1 | ones[side] for c in range(4)] for side in (0, 1)]]
+            of, short, count, weights = [0] * 16, (0,), 4, (0, 4, 9, 13, 17, 21, 26, 30, 34, 38, 43, 47, 51, 55, 60, 64)
+        for t in range(16):
+            weight = weights[take(count - (t in short))]
+            x, y = n % across * 4 + t % 4, n // across * 4 + t // 4
+            if x < w and y < h:
+                a, b = lines[of[t] >> t & 1]
+                out[(y * w + x) * 4:(y * w + x) * 4 + 4] = bytes((i * (64 - weight) + j * weight + 32) >> 6 for i, j in zip(a, b))
+        assert at == 128
+    return bytes(out)
+
+
+def noise_of(one, other):
+    return sum((a - b) ** 2 for a, b in zip(one, other)) / len(one)
+
+
+def light(byte):
+    v = byte / 255
+    return v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
+
+
+def shown(value):
+    return round((value * 12.92 if value <= 0.0031308 else 1.055 * value ** (1 / 2.4) - 0.055) * 255)
+
+
+def try_packing(folder):
+    """What is large and painted lies in the blob twice: exact for papers, packed for the 3D room."""
+    source, output = folder / "packing in", folder / "packing out"
+    (source / "images").mkdir(parents=True)
+    w, h, noisy = 150, 131, random.Random(5)
+
+    def painted(x, y):                                     # soft colours, and the ink lines of a drawing across them
+        ink = abs((x * 3 + y * 2) % 47 - 20) < 3 or (x - 90) ** 2 + (y - 60) ** 2 in range(1500, 1800)
+        return (24, 18, 30) if ink else (60 + x, 200 - y, 90 + (x + y) // 4)
+
+    solid = b"".join(bytes((*painted(x, y), 255)) for y in range(h) for x in range(w))
+    soft = b"".join(bytes((240, 120 + x // 2, 40, max(0, 255 - (x - 75) ** 2 // 24 - (y - 65) ** 2 // 20))) for y in range(h) for x in range(w))
+    for name, pixels, size in (("painted", solid, (w, h)), ("smoke", soft, (w, h)), ("noise", noisy.randbytes(w * h * 4), (w, h)), ("small", solid[:100 * 100 * 4], (100, 100))):
+        (source / f"images/{name}.png").write_bytes(png(*size, pixels, 4))
+    cook(source, output)
+    told = []
+    for name, pixels in (("painted", solid), ("smoke", soft)):
+        _, cpu, gpu = parts((output / f"images/{name}.blob").read_bytes())
+        assert cpu == struct.pack("<5I", w, h, 1, 1, 1) and gpu[:len(pixels)] == pixels and len(gpu) == len(pixels) + model_reference.packed_bytes(w, h), name
+        lights = [[light(pixels[i + c]) * pixels[i + 3] / 255 for c in range(3)] + [pixels[i + 3]] for i in range(0, len(pixels), 4)]
+        at = len(pixels)
+        for number, (a, b) in enumerate(model_reference.packed_sizes(w, h)):
+            if number:
+                lights = [[sum(lights[min(2 * y + j, high - 1) * wide + min(2 * x + i, wide - 1)][c] for j in (0, 1) for i in (0, 1)) / 4 for c in range(4)] for y in range(b) for x in range(a)]
+            wide, high = a, b
+            wanted = bytes(v for texel in lights for v in (*(shown(c) for c in texel[:3]), round(texel[3])))
+            lost = noise_of(opened(gpu[at:], a, b), wanted)
+            assert lost < (4 if number == 0 else 24 if min(a, b) > 8 else 99), (name, a, b, lost)
+            if number == 0:
+                told.append(f"{name} {10 * math.log10(65025 / lost):.0f} dB")
+            at += (a + 3) // 4 * ((b + 3) // 4) * 16
+        assert at == len(gpu)
+    for name in ("noise", "small"):
+        _, cpu, gpu = parts((output / f"images/{name}.blob").read_bytes())
+        assert struct.unpack("<5I", cpu)[4] == 0 and len(gpu) == struct.unpack("<5I", cpu)[0] * struct.unpack("<5I", cpu)[1] * 4, name
+    print("  large painted pictures are packed as well, " + ", ".join(told) + "; what would suffer stays exact")
 
 
 def ogg_page(packet, flags=0, serial=1):
@@ -124,9 +215,9 @@ def try_pictures(folder):
     report = cook(source, output, code=1)
     for name, columns, rows in images.values():
         kind, cpu, gpu = parts((output / f"images/{name}.blob").read_bytes())
-        assert kind == 2 and cpu == struct.pack("<IIII", 24, 8, columns, rows) and gpu == pixels, name
+        assert kind == 2 and cpu == struct.pack("<5I", 24, 8, columns, rows, 0) and gpu == pixels, name
     _, cpu, gpu = parts((output / "images/slope.blob").read_bytes())
-    assert cpu == struct.pack("<IIII", 24, 16, 1, 1)
+    assert cpu == struct.pack("<5I", 24, 16, 1, 1, 0)
     worst = max(abs(gpu[(y * 24 + x) * 4 + c] - (x * 10, y * 15, 128)[c]) for y in range(16) for x in range(24) for c in range(3))
     assert worst < 24, worst                               # JPEG is close, not equal
     lines = report.splitlines()
@@ -139,7 +230,7 @@ def try_pictures(folder):
     (source / "images/odd@5x1.png").unlink()
     (source / "images/hero@9x9.jpg").unlink()
     assert "cooked 1, reused 4" in cook(source, output)
-    assert parts((output / "images/hero.blob").read_bytes())[1] == struct.pack("<IIII", 24, 8, 3, 4)
+    assert parts((output / "images/hero.blob").read_bytes())[1] == struct.pack("<5I", 24, 8, 3, 4, 0)
     print("  sheets, JPEG and strange names, into a project folder")
 
     # Windows writes Hero.blob and hero.blob into the same file, so they are one name everywhere.
@@ -329,7 +420,7 @@ def try_models(folder):
     blob = model_reference.Blob(data)
     assert [(p["name"], p["flags"], p["image"]) for p in blob.parts] == [("steel", 3, -1), ("skin", 0, 0), ("ember", 0, -1), ("light", 4, -1)], blob.parts
     assert blob.parts[2]["glow"] == (4, 2, 1) and all(abs(a - b) < 1e-6 for a, b in zip(blob.parts[1]["color"], (1, 0.8, 0.6, 1)))
-    assert [(w, h) for w, h, _ in blob.images] == [(4, 4)] and blob.images[0][2][:8] == bytes((40, 0, 0, 255, 255, 60, 0, 255))
+    assert [(w, h, packed) for w, h, _, packed in blob.images] == [(4, 4, 0)] and blob.images[0][2][:8] == bytes((40, 0, 0, 255, 255, 60, 0, 255))
     assert [(c["name"], c["frames"]) for c in blob.clips] == [("Walk", 31), ("Strike", 16)], blob.clips
     assert [j["name"] for j in blob.joints if j["parent"] == -1] == ["Armature", "wheel", "still"], blob.joints
     assert all(j["parent"] < i for i, j in enumerate(blob.joints))
@@ -434,7 +525,7 @@ def main():
             kind, cpu, gpu = parts((output / f"images/{name}.blob").read_bytes())
             data = pixels[name]
             expected = data if c == 4 else b"".join(data[i:i + 3] + b"\xff" for i in range(0, len(data), 3))
-            assert kind == 2 and cpu == struct.pack("<IIII", w, h, 1, 1) and gpu == expected, name
+            assert kind == 2 and cpu == struct.pack("<5I", w, h, 1, 1, 0) and gpu == expected, name
         for name, (rate, channels, _) in sounds.items():
             kind, cpu, gpu = parts((output / f"sounds/{name}.blob").read_bytes())
             expected = resample(rate, channels, frames[name])
@@ -479,6 +570,7 @@ def main():
         print("  a broken file is reported and its last good blob stays")
 
         try_pictures(folder)
+        try_packing(folder)
         try_sounds(folder)
         try_models(folder)
         try_shapes(folder)

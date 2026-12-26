@@ -25,7 +25,7 @@ bool blob_valid(const void *blob, size_t bytes, BlobType type) {
         memcpy(&image, payload, sizeof image);
         if (image.width == 0 || image.width > IMAGE_SIDE_MAX || image.height == 0 || image.height > IMAGE_SIDE_MAX) return false;
         if (image.columns == 0 || image.rows == 0 || image.width % image.columns != 0 || image.height % image.rows != 0) return false;
-        if (h.gpu_size != (uint64_t)image.width * image.height * 4) return false;
+        if (image.packed > 1 || h.gpu_size != (uint64_t)image.width * image.height * 4 + (image.packed ? packed_bytes(image.width, image.height) : 0)) return false;
         break;
     }
     case BLOB_SOUND: {

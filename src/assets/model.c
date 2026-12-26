@@ -1,4 +1,5 @@
 // Checks a cooked model, number by number. cook uses the same code on what it wrote.
+#include "assets/assets.h"
 #include "assets/model_blob.h"
 #include <math.h>
 #include <string.h>
@@ -55,7 +56,8 @@ bool model_valid(const void *model, size_t bytes) {
     for (uint32_t i = 0; i < h.image_count; i++) {
         const ModelImage *image = &images[i];
         if (image->width - 1 >= MODEL_MAX_IMAGE_SIZE || image->height - 1 >= MODEL_MAX_IMAGE_SIZE) return false;
-        if (!array(&b, image->pixels, (uint64_t)image->width * image->height, 4)) return false;
+        if (image->packed > 1) return false;
+        if (!(image->packed ? array(&b, image->pixels, packed_bytes(image->width, image->height), 1) : array(&b, image->pixels, (uint64_t)image->width * image->height, 4))) return false;
     }
     for (uint32_t i = 0; i < h.joint_count; i++) {
         const ModelJoint *j = &joints[i];

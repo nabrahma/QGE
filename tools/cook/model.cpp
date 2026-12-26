@@ -854,6 +854,16 @@ struct Maker {
         const uint32_t w = size.width, h = size.height;
         while (size.width > MODEL_MAX_IMAGE_SIZE || size.height > MODEL_MAX_IMAGE_SIZE) halve(size, rgba);
         if (size.width != w) warn("its picture " + name + " is made smaller, from " + number(w) + " by " + number(h) + " pixels to " + number(size.width) + " by " + number(size.height));
+        bool cut_out = false;
+        for (const ModelPart &part : parts) cut_out |= part.image == static_cast<int32_t>(image_sizes.size()) && (part.flags & MODEL_CUTOUT);
+        if (worth_packing(size.width, size.height, 0)) {
+            double noise = 0;
+            Bytes packed = pack_picture(rgba, size.width, size.height, cut_out, &noise);
+            size.packed = worth_packing(size.width, size.height, noise);
+            if (size.packed) rgba = std::move(packed);
+        }
+        const uint64_t key = hash_bytes(HASH_START + cut_out, rgba.data(), rgba.size());
+        size.key[0] = static_cast<uint32_t>(key), size.key[1] = static_cast<uint32_t>(key >> 32);
         image_sizes.push_back(size);
         pixels.push_back(std::move(rgba));
     }

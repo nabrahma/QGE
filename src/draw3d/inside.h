@@ -2,6 +2,7 @@
 #ifndef QGE_DRAW3D_INSIDE_H
 #define QGE_DRAW3D_INSIDE_H
 #include "draw3d/draw3d.h"
+#include "assets/assets.h"
 #include "assets/model_blob.h"
 #include <math.h>
 
@@ -40,6 +41,7 @@ typedef struct {
     bool     used, owned;                           // owned: belongs to a model
     uint16_t generation;
     uint32_t w, h, flags;
+    uint32_t users, key[2];                         // so many models show it: those with the same key and size share one. 0 0 = nobody shares it
 } Image;
 
 const Model  *model_find(Handle h);                 // NULL when stale

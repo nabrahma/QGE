@@ -97,6 +97,7 @@ TEST(assets_model_damage_is_found) {
     REFUSED(images[0].width = 0);
     REFUSED(images[0].height = MODEL_MAX_IMAGE_SIZE + 1);
     REFUSED(images[0].pixels = (uint32_t)bytes - 60);
+    REFUSED(images[0].packed = 2);
     ModelJoint *joints = (ModelJoint *)(copy + m->joints);
     REFUSED(joints[1].parent = 1);
     REFUSED(joints[1].parent = -2);

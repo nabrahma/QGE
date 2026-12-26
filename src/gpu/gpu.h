@@ -15,6 +15,7 @@ typedef struct { uint32_t id; } GpuPipeline;
 typedef enum { GPU_NULL, GPU_SDL3, GPU_OFFSCREEN } GpuBackend;       // offscreen: SDL3 without a window
 typedef enum {
     GPU_RGBA8, GPU_R8,                                     // the numbers as they are stored
+    GPU_BC7_SRGB,                                          // packed, for pool textures: 16 bytes for 4 by 4 texels, sRGB
     GPU_RGBA8_SRGB,                                        // the same bytes; the shader reads linear light
     GPU_RGBA16F,                                           // light brighter than 1
     GPU_D32F,                                              // depth, 0 near to 1 far; always a target
@@ -55,6 +56,7 @@ GpuTexture  gpu_texture(uint32_t w, uint32_t h, uint32_t layers, GpuFormat forma
 // smaller levels, and is 1x1 until gpu_resize gives it a size. After an upload gpu_shrink fills the smaller levels.
 GpuTexture  gpu_texture_pool(uint32_t count, GpuFormat format, const char *name);
 bool        gpu_resize(GpuTexture t, uint32_t w, uint32_t h);           // between frames, also later; its content is lost. False: no memory, and it stays as it was
+bool        gpu_resize_as(GpuTexture t, uint32_t w, uint32_t h, GpuFormat format);     // the same, and it holds GPU_BC7_SRGB or the format of the pool from now on
 void        gpu_memory_limit(size_t bytes);            // of all textures together, for tests of what happens when there is no more; 0 = none
 GpuPipeline gpu_pipeline(const char *name);                // a line of the table in gpu.c: its shader, what it binds, blending, depth
 void        gpu_seal(void);                                // loading is over
@@ -66,6 +68,7 @@ bool        gpu_begin(uint32_t *w, uint32_t *h);           // size of color.id 0
 void        gpu_upload(GpuBuffer dst, size_t offset, const void *src, size_t bytes);  // whole multiples of 4
 void        gpu_upload_texture(GpuTexture dst, uint32_t layer, uint32_t x, uint32_t y, uint32_t w, uint32_t h, const void *pixels);
 void        gpu_shrink(GpuTexture t);                      // like an upload: the smaller levels of a pool texture from the full size
+void        gpu_upload_packed(GpuTexture t, const void *blocks);               // all levels of a GPU_BC7_SRGB texture, packed_bytes of them (assets/assets.h)
 void        gpu_pass_begin(const GpuPass *pass);
 void        gpu_draw(const GpuDraw *draw, const void *constants, size_t bytes);       // the same constants for both stages
 void        gpu_pass_end(void);

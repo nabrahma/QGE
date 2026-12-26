@@ -1,4 +1,4 @@
-// .png and .jpg to an ImageBlob: RGBA8, not premultiplied, the top row first.
+// .png and .jpg to an ImageBlob: RGBA8, not premultiplied, the top row first, and once more packed for the 3D room when that is worth it.
 #define _Static_assert static_assert
 extern "C" {
 #include "assets/assets.h"
@@ -61,13 +61,23 @@ bool read_picture(const uint8_t *file, size_t bytes, uint32_t &width, uint32_t &
     return true;
 }
 
+// Small ones save nothing. And a picture that would lose what an eye sees, as pixel art and thin strokes with many alphas do, stays
+// exact: 42 decibels are where that begins. Painted pictures lose less, 50 decibels.
+bool worth_packing(uint32_t w, uint32_t h, double noise) { return w * h >= 128 * 128 && noise <= 4; }
+
 bool cook_image(const Source &source, Cooked &out, std::string &error) {
-    ImageBlob image = {0, 0, source.columns, source.rows};
+    ImageBlob image = {0, 0, source.columns, source.rows, 0};
     if (!read_picture(source.bytes.data(), source.bytes.size(), image.width, image.height, out.gpu, error)) return false;
     if (image.width % image.columns || image.height % image.rows) {
         error = "is " + std::to_string(image.width) + " by " + std::to_string(image.height) + " pixels, which cannot be cut into "
               + std::to_string(image.columns) + " by " + std::to_string(image.rows) + " pictures of the same size";
         return false;
+    }
+    double noise = 0;
+    if (worth_packing(image.width, image.height, 0)) {
+        const Bytes packed = pack_picture(out.gpu, image.width, image.height, true, &noise);
+        image.packed = worth_packing(image.width, image.height, noise);
+        if (image.packed) out.gpu.insert(out.gpu.end(), packed.begin(), packed.end());
     }
     out.cpu.resize(sizeof image);
     std::memcpy(out.cpu.data(), &image, sizeof image);

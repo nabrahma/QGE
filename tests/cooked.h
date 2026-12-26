@@ -31,7 +31,7 @@ static inline void cooked_figure(const char *path, const Outfit *outfit) {      
 static inline void cooked_image(const char *path, uint32_t w, uint32_t h, uint32_t columns, uint32_t rows) {                 // colours that say where one is
     uint8_t *rgba = malloc((size_t)w * h * 4);
     for (uint32_t i = 0; i < w * h; i++) memcpy(rgba + i * 4, (const uint8_t[4]){(uint8_t)(i % w * 255 / w), (uint8_t)(i / w * 255 / h), 90, 255}, 4);
-    const ImageBlob image = {w, h, columns, rows};
+    const ImageBlob image = {w, h, columns, rows, 0};
     cooked_blob(path, BLOB_IMAGE, &image, sizeof image, rgba, (size_t)w * h * 4);
     free(rgba);
 }

@@ -5,7 +5,7 @@
 #include "gpu/gpu.h"
 
 enum { GPU_BINDINGS = 6, MAX_BUFFERS = 32, MAX_TEXTURES = 32, MAX_PIPELINES = 40 };
-enum { MAX_POOL = 192, ALL_TEXTURES = MAX_TEXTURES + MAX_POOL };     // ids of pool textures come after those of gpu_texture
+enum { MAX_POOL = 1056, ALL_TEXTURES = MAX_TEXTURES + MAX_POOL };     // ids of pool textures come after those of gpu_texture
 
 typedef enum {
     BLEND_OVER,                                      // premultiplied, over what is there
@@ -41,6 +41,7 @@ bool     sdl_begin(uint32_t *w, uint32_t *h);                                   
 void     sdl_upload(uint32_t id, size_t offset, const void *src, size_t bytes);
 void     sdl_upload_texture(uint32_t id, uint32_t layer, uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t texel_bytes, const void *pixels);
 void     sdl_shrink(uint32_t id);
+void     sdl_upload_blocks(uint32_t id, uint32_t level, uint32_t w, uint32_t h, const void *blocks);       // w, h: of the level
 void     sdl_pass_begin(const GpuPass *pass);
 void     sdl_draw(const GpuDraw *draw, const PipelineInfo *info, const void *constants, size_t bytes);
 void     sdl_pass_end(void);

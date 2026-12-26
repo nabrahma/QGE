@@ -13,7 +13,7 @@ typedef struct {
     uint32_t    i[MAKER_INDICES], vn, in;
     ModelPart   parts[MODEL_MAX_PARTS];
     uint32_t    part_count;
-    struct { const uint8_t *rgba; uint32_t w, h; } images[MODEL_MAX_IMAGES];
+    struct { const uint8_t *rgba; uint32_t w, h, key; bool packed; } images[MODEL_MAX_IMAGES];      // packed: rgba is packed_bytes of BC7
     uint32_t    image_count;
     ModelJoint  joints[MODEL_MAX_JOINTS];
     float       joint_at[MODEL_MAX_JOINTS][3];      // in the model, at rest; no joint is turned at rest
@@ -198,11 +198,12 @@ static inline void maker_turn(ModelPose *p, float x, float y, float z) {
     for (int i = 0; i < 4; i++) p->rotation[i] = (int16_t)lrintf(q[i] * 32767);
 }
 
+static inline uint32_t maker_image_bytes(const Maker *m, uint32_t i) { return m->images[i].packed ? (uint32_t)packed_bytes(m->images[i].w, m->images[i].h) : m->images[i].w * m->images[i].h * 4; }
 static inline size_t maker_blob(const Maker *m, uint8_t **out) {
     uint64_t need = sizeof(ModelBlob) + m->vn * sizeof(ModelVertex) + m->in * 4u + m->part_count * sizeof(ModelPart) + m->image_count * sizeof(ModelImage) +
                     m->joint_count * sizeof(ModelJoint) + m->clip_count * sizeof(ModelClip);
     for (uint32_t i = 0; i < m->clip_count; i++) need += m->clips[i].frames * m->joint_count * sizeof(ModelPose);
-    for (uint32_t i = 0; i < m->image_count; i++) need += (uint64_t)m->images[i].w * m->images[i].h * 4;
+    for (uint32_t i = 0; i < m->image_count; i++) need += maker_image_bytes(m, i);
     uint8_t *b = calloc(1, need);
     uint32_t at = sizeof(ModelBlob);
     ModelBlob *head = (ModelBlob *)b;
@@ -227,8 +228,8 @@ static inline size_t maker_blob(const Maker *m, uint8_t **out) {
         for (uint32_t f = 0; f < c->frames; f++, at += m->joint_count * (uint32_t)sizeof(ModelPose)) memcpy(b + at, m->clips[i].poses[f], m->joint_count * sizeof(ModelPose));
     }
     for (uint32_t i = 0; i < m->image_count; i++) {
-        const uint32_t bytes = m->images[i].w * m->images[i].h * 4;
-        ((ModelImage *)(b + head->images))[i] = (ModelImage){m->images[i].w, m->images[i].h, at};
+        const uint32_t bytes = maker_image_bytes(m, i);
+        ((ModelImage *)(b + head->images))[i] = (ModelImage){.width = m->images[i].w, .height = m->images[i].h, .pixels = at, .packed = m->images[i].packed, .key = {m->images[i].key, 0}};
         memcpy(b + at, m->images[i].rgba, bytes);
         at += bytes;
     }

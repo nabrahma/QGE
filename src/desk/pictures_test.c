@@ -27,7 +27,7 @@ static void write_image(const char *name, uint32_t w, uint32_t h, uint32_t colum
     const size_t gpu_at = (sizeof(BlobHeader) + sizeof(ImageBlob) + BLOB_ALIGN - 1) / BLOB_ALIGN * BLOB_ALIGN, total = gpu_at + (size_t)w * h * 4;
     uint8_t *file = calloc(1, total);
     char path[300];
-    const ImageBlob image = {w, h, columns, rows};
+    const ImageBlob image = {w, h, columns, rows, 0};
     memcpy(file + sizeof(BlobHeader), &image, sizeof image);
     for (uint32_t i = 0; i < w * h; i++)
         memcpy(file + gpu_at + (size_t)i * 4, (const uint8_t[4]){(uint8_t)(40 * (i % w / (w / columns)) + 40), (uint8_t)(40 * (i / w / (h / rows)) + 40), blue, 255}, 4);

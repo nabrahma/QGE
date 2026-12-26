@@ -37,7 +37,7 @@ static void write_file(const char *name, const char *text) {
 
 // As `qge cook` would write it: so many pictures of 2 by 2 texels in a row. There is no assets/, so nobody cooks it again.
 static void write_image(const char *name, uint32_t columns) {
-    struct { BlobHeader head; ImageBlob image; uint8_t pad[BLOB_ALIGN - (sizeof(BlobHeader) + sizeof(ImageBlob)) % BLOB_ALIGN]; uint8_t texels[64]; } b = {.image = {2 * columns, 2, columns, 1}};
+    struct { BlobHeader head; ImageBlob image; uint8_t pad[BLOB_ALIGN - (sizeof(BlobHeader) + sizeof(ImageBlob)) % BLOB_ALIGN]; uint8_t texels[64]; } b = {.image = {2 * columns, 2, columns, 1, 0}};
     char path[ASSET_NAME + 32];
     memset(b.texels, 200, sizeof b.texels);
     b.head = (BlobHeader){.magic = BLOB_MAGIC, .type = BLOB_IMAGE, .version = BLOB_VERSION, .total_size = (uint32_t)(offsetof(__typeof__(b), texels) + 16 * columns), .cpu_size = sizeof(ImageBlob),
