@@ -27,6 +27,7 @@ static struct {
     size_t staged, download_bytes;
 
     SDL_GPUCommandBuffer *commands;                 // of the current frame, or of one upload while loading
+    SDL_GPUCommandBuffer *last;                     // while measuring: holds the swapchain and is sent at the end, the parts go before it
     SDL_GPUCopyPass *copy;
     SDL_GPURenderPass *pass;
     SDL_GPUTexture *swapchain;
@@ -321,7 +322,7 @@ static bool frame_texture(uint32_t w, uint32_t h) {
 
 void sdl_await(void) { if (s.window) SDL_WaitForGPUSwapchain(s.device, s.window); }
 
-bool sdl_begin(uint32_t *w, uint32_t *h) {
+bool sdl_begin(uint32_t *w, uint32_t *h, bool in_parts) {
     s.commands = SDL_AcquireGPUCommandBuffer(s.device);
     if (!s.commands) return failed("begin");
     if (s.window) {
@@ -343,9 +344,24 @@ bool sdl_begin(uint32_t *w, uint32_t *h) {
         s.commands = NULL;
         return false;
     }
+    if (in_parts && (s.last = s.commands, s.commands = SDL_AcquireGPUCommandBuffer(s.device)) == NULL) s.commands = s.last, s.last = NULL;
     s.in_frame = true;
     s.staged = STAGING_BYTES;                       // the first upload cycles the staging buffer
     return true;
+}
+
+float sdl_flush(void) {
+    end_copy();
+    if (!s.last) return 0;
+    SDL_GPUCommandBuffer *next = SDL_AcquireGPUCommandBuffer(s.device);
+    if (!next) return 0;                            // then it stays with the rest of the frame
+    const uint64_t start = plat_now_ns();
+    SDL_GPUFence *fence = SDL_SubmitGPUCommandBufferAndAcquireFence(s.commands);
+    if (fence) SDL_WaitForGPUFences(s.device, true, &fence, 1);
+    const uint64_t end = plat_now_ns();
+    SDL_ReleaseGPUFence(s.device, fence);
+    s.commands = next;
+    return (float)(end - start) * 1e-6f;
 }
 
 void sdl_pass_begin(const GpuPass *pass) {
@@ -397,6 +413,10 @@ void sdl_pass_end(void) {
 
 void sdl_end(void) {
     end_copy();
+    if (s.last) {
+        SDL_SubmitGPUCommandBuffer(s.commands);
+        s.commands = s.last, s.last = NULL;
+    }
     bool ok;
     if (s.window) {
         SDL_BlitGPUTexture(s.commands, &(SDL_GPUBlitInfo){.source = {.texture = s.textures[0], .w = s.frame_w, .h = s.frame_h},

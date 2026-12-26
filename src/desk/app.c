@@ -459,7 +459,7 @@ void app_draw(App *a, float alpha, PlatView view, int width, int height, int16_t
     }
     draw2d_upload(lists, count);
     if (room) draw3d_draw(0);
-    gpu_pass_begin(&(GpuPass){.color = target, .clear = {0, 0, 0, 1}, .keep = room});
+    gpu_pass_begin(&(GpuPass){.name = "desk", .color = target, .clear = {0, 0, 0, 1}, .keep = room});
     for (uint32_t i = 0; i < count; i++) draw2d_draw(i, (uint32_t)width, (uint32_t)height);
     gpu_pass_end();
 }
@@ -537,6 +537,57 @@ void app_update(App *a, const PlatInput *in) {
     assets_update();
 }
 
+typedef struct { char *to; size_t at, cap; } Line;           // cut where it is full
+static void say_text(Line *l, const char *text) {
+    while (*text && l->at + 1 < l->cap) l->to[l->at++] = *text++;
+    l->to[l->at] = 0;
+}
+static void say_number(Line *l, const char *before, double v, int places, const char *after) {
+    char text[24];
+    uint32_t at = sizeof text, whole = (uint32_t)(fmin(fmax(v, 0), 4e6) * (places == 2 ? 100 : places == 1 ? 10 : 1) + 0.5);
+    text[--at] = 0;
+    for (int i = 0; i <= places || whole; i++, whole /= 10) {
+        if (i == places && places) text[--at] = '.';
+        text[--at] = (char)('0' + whole % 10);
+    }
+    say_text(l, before), say_text(l, text + at), say_text(l, after);
+}
+
+// Half a second is long enough to be read and short enough to belong to what one sees.
+static void meter(App *a, const PlatInput *in, uint64_t frame_ns, uint64_t rules_ns, uint64_t picture_ns) {
+    const uint64_t now = plat_now_ns();
+    if (in->meter && !a->finished) {
+        a->meter.shows = (a->meter.shows + 1) % 3;
+        gpu_measure(a->meter.shows == 2);
+        a->meter.since_ns = 0;
+        if (!a->meter.shows) session_notice(a->session, NULL);
+    }
+    if (!a->meter.shows) return;
+    if (!a->meter.since_ns) { a->meter.since_ns = now, a->meter.frame_ns = a->meter.worst_ns = a->meter.rules_ns = a->meter.picture_ns = 0, a->meter.frames = 0; return; }
+    a->meter.frame_ns += frame_ns, a->meter.rules_ns += rules_ns, a->meter.picture_ns += picture_ns, a->meter.frames++;
+    if (frame_ns > a->meter.worst_ns) a->meter.worst_ns = frame_ns;
+    if (now - a->meter.since_ns < 500000000 || a->notice_ns) return;            // "Saved" may be read first
+    const double each = 1e-6 / a->meter.frames;
+    Line l = {.to = a->meter.line, .cap = sizeof a->meter.line};
+    say_number(&l, "", 1e3 / ((double)a->meter.frame_ns * each), 0, " pictures a second, ");
+    say_number(&l, "the slowest ", (double)a->meter.worst_ns * 1e-6, 1, " ms. ");
+    say_number(&l, "Rules ", (double)a->meter.rules_ns * each, 2, " ms, ");
+    say_number(&l, "making the picture ", (double)a->meter.picture_ns * each, 2, " ms, ");
+    say_number(&l, "", gpu_draw_count(), 0, " draws");
+    if (a->room && session_has_room(a->session)) {
+        const Seen3DCount n = draw3d_seen(0);
+        say_number(&l, "\n", n.seen, 0, " of "), say_number(&l, "", n.items, 0, " things seen, "), say_number(&l, "", n.shadows, 0, " throw shadows, ");
+        say_number(&l, "", (double)n.lamps, 1, " lamps for a pixel");
+    }
+    const char *names[16];
+    float ms[16];
+    const uint32_t parts = gpu_timings(names, ms, 16);
+    for (uint32_t i = 0; i < parts; i++) say_text(&l, i ? ", " : "\nGraphics card, in ms: "), say_text(&l, names[i]), say_number(&l, " ", (double)ms[i], 2, "");
+    if (parts) say_text(&l, ". All is slower meanwhile");
+    session_notice(a->session, a->meter.line);
+    a->meter.since_ns = 0;
+}
+
 static bool draw_frame(App *a, float alpha, const InputFrame *in) {
     uint32_t w, h;
     if (!gpu_begin(&w, &h)) return false;                    // minimised
@@ -582,12 +633,15 @@ static void play(App *a) {
         }
         uint64_t now = plat_now_ns();
         app_update(a, &in);
-        const float alpha = app_tick(a, now - last, &in.frame);
+        const uint64_t passed = now - last, rules = plat_now_ns();
+        const float alpha = app_tick(a, passed, &in.frame);
         last = now;
+        const uint64_t picture = plat_now_ns();
         app_hear(a);
 
         memory_next_frame(&a->memory);
         if (!draw_frame(a, alpha, &in.frame)) plat_sleep_ns(10000000);
+        meter(a, &in, passed, picture - rules, plat_now_ns() - picture);
     }
 }
 

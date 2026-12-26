@@ -10,6 +10,7 @@ typedef enum { PLAT_NULL, PLAT_SDL3 } PlatBackend;         // null: no window, i
 typedef struct {
     bool       quit;
     bool       save, load;                                 // F5 and F9 went down
+    bool       meter;                                      // F3 did
     bool       resized;
     InputFrame frame;                                      // tick is 0, the caller numbers it
 } PlatInput;

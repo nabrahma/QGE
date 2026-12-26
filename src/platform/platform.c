@@ -347,6 +347,7 @@ static PlatInput poll_window(void) {
             if (e.key.down && !e.key.repeat) {
                 in.save |= e.key.scancode == SDL_SCANCODE_F5;
                 in.load |= e.key.scancode == SDL_SCANCODE_F9;
+                in.meter |= e.key.scancode == SDL_SCANCODE_F3;
             }
             if (e.key.down && e.key.scancode == SDL_SCANCODE_RETURN && e.key.mod & SDL_KMOD_ALT) break;              // changes the window, and is no Enter
             if (!e.key.repeat) went((uint16_t)e.key.scancode, e.key.down);

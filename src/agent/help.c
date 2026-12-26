@@ -514,6 +514,8 @@ static const struct { const char *command, *text; } PAGES[] = {
              "  --cpu                      draw without the graphics card. It looks the same, but the things of a room are missing\n"
              "  --seed <n>                 other random numbers\n"
              "  --set room=hearth          a value in state before the first tick, as in qge help play\n"
+             "  --times                    what each part of the picture costs the graphics card, and how much of the room is in it. Use --size 1920x1080\n"
+             "                             and the computer that counts. In `qge run` F3 shows the same while playing\n"
              "It prints the name of the picture. Look at it with the tool that shows you pictures.\n"
              "A room is drawn as in the window. A bright pink box: this model or image is not there, or `qge cook` was not called yet."},
     {"state", "qge state [folder]                      what the game remembers after tick 60: state, desk with the papers on it, and room\n"

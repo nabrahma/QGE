@@ -243,7 +243,7 @@ static const struct { const char *name; int (*run)(const Options *); unsigned ne
 enum { COMMAND_COUNT = sizeof COMMANDS / sizeof *COMMANDS };
 
 static const struct { const char *name, *commands; } OPTIONS[] = {
-    {"--template", "new"}, {"--input", "play shot state"}, {"--bot", "play shot state"}, {"--seed", "play shot state"}, {"--ticks", "play"}, {"--times", "play"}, {"--set", "play shot state"},
+    {"--template", "new"}, {"--input", "play shot state"}, {"--bot", "play shot state"}, {"--seed", "play shot state"}, {"--ticks", "play"}, {"--times", "play shot"}, {"--set", "play shot state"},
     {"--at", "shot state"}, {"--diff", "state"}, {"--path", "state"}, {"--changes", "state"}, {"--seeds", "play"}, {"--show", "play"}, {"--sheet", "shot"}, {"--crop", "shot"}, {"--size", "shot"},
     {"--cpu", "shot"}, {"--out", "play shot"}, {"--to", "export"}, {"--all", "new check play shot state api help export"},
 };

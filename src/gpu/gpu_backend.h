@@ -38,7 +38,8 @@ bool     sdl_texture(uint32_t id, uint32_t w, uint32_t h, uint32_t layers, uint3
 bool     sdl_pipeline(uint32_t id, const PipelineInfo *info);
 bool     sdl_reload(uint32_t id, const PipelineInfo *info);                       // true if a new pipeline is in place
 void     sdl_await(void);
-bool     sdl_begin(uint32_t *w, uint32_t *h);                                     // offscreen: reads them
+bool     sdl_begin(uint32_t *w, uint32_t *h, bool in_parts);                      // offscreen: reads them. in_parts: sdl_flush will be used
+float    sdl_flush(void);                                                         // sends what there is of the frame, waits for it, and says how long that took in ms
 void     sdl_upload(uint32_t id, size_t offset, const void *src, size_t bytes);
 void     sdl_upload_texture(uint32_t id, uint32_t layer, uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t texel_bytes, const void *pixels);
 void     sdl_shrink(uint32_t id);

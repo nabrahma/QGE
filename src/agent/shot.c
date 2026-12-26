@@ -5,6 +5,7 @@
 #include "text/text.h"
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 enum { CELLS_MAX = 12, SHEET_W = 1536, GAP = 4, LABEL_H = 22, SHOT_W = 960, SHOT_H = 540, SHOT_MAX_W = 1920, SHOT_MAX_H = 1080, ROOM_MAX_SCALE = 2 };
@@ -191,6 +192,48 @@ static bool open_pictures(Walk *w) {
     return true;
 }
 
+// --times: the same picture a few times more, each part by itself. Not in the same line as the picture, for this is never the same twice.
+static int slower(const void *a, const void *b) { const float x = *(const float *)a, y = *(const float *)b; return (x > y) - (x < y); }
+static float middle_of(float *ms, uint32_t n) { qsort(ms, n, sizeof *ms, slower); return ms[n / 2]; }
+static void say_times(Walk *w) {
+    enum { ROUNDS = 15, PARTS = 16 };
+    static float part[PARTS][ROUNDS], make[ROUNDS];
+    const char *names[PARTS], *now[PARTS];
+    float ms[PARTS], sum = 0;
+    uint32_t count = 0;
+    if (!S.gpu) { say("--times looks at the graphics card, and there is none here"); return; }
+    memset(part, 0, sizeof part);
+    for (uint32_t r = 0; r < ROUNDS; r++) {
+        gpu_measure(false);
+        const uint64_t start = plat_now_ns();
+        if (!draw_cell(w)) return;
+        gpu_wait();
+        make[r] = (float)(plat_now_ns() - start) * 1e-6f;          // everything at once, the processor's part too
+        gpu_measure(true);
+        if (!draw_cell(w)) return;
+        const uint32_t n = gpu_timings(now, ms, PARTS);
+        for (uint32_t i = 0; i < n; i++) {
+            uint32_t k = 0;
+            while (k < count && strcmp(names[k], now[i]) != 0) k++;
+            if (k == count) names[count++] = now[i];
+            part[k][r] = ms[i];
+        }
+    }
+    gpu_measure(false);
+    char line[512];
+    size_t at = 0;
+    for (uint32_t k = 0; k < count && at < sizeof line; k++) {
+        const float m = middle_of(part[k], ROUNDS);
+        sum += m;
+        at += (size_t)snprintf(line + at, sizeof line - at, "%s%s %.2f", k ? ", " : "", names[k], (double)m);
+    }
+    say("%s, %ux%u, in ms: %s. Together %.2f; the whole picture with reading it back %.2f", gpu_device_name(), S.target_w, S.target_h, line, (double)sum, (double)middle_of(make, ROUNDS));
+    if (session_has_room(w->app.session)) {
+        const Seen3DCount n = draw3d_seen(0);
+        say("The picture of the room knows %u things: %u are seen and %u throw a shadow into it. %u of %u sparks. A pixel asks %.1f lamps on average", n.items, n.seen, n.shadows, n.sparks_seen, n.sparks, (double)n.lamps);
+    }
+}
+
 int shot_command(const Options *o) {
     if (o->input && o->bot) return wrong_use("either --input or --bot, not both");
     if (!plan(o)) return 2;
@@ -221,6 +264,7 @@ int shot_command(const Options *o) {
             end_fail("no picture was made");
         } else {
             say("%s", path.text);
+            if (o->times) say_times(w);
             uint32_t tokens = ((S.sheet_w + 27) / 28) * ((S.sheet_h + 27) / 28);        // what an agent pays for looking
             if (!S.count) code = end_ok("tick %u, %ux%u, about %u tokens", w->tick, S.sheet_w, S.sheet_h, tokens);
             else code = end_ok("%u tick%s from %u to %u%s, %ux%u, about %u tokens", S.drawn, S.drawn == 1 ? "" : "s", o->from, S.ticks[S.drawn - 1],

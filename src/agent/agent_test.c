@@ -149,7 +149,7 @@ TEST(agent_knows_a_wrong_command) {
         {"chek @", "ERROR there is no command chek. Did you mean check? `qge help` lists them\nFAIL nothing was done, because the command is not right\n"},
         {"check @/nowhere", "ERROR @/nowhere: there is no such folder. `qge new @/nowhere` makes a game there\nFAIL nothing was done, because the command is not right\n"},
         {"check @", "ERROR @: this folder has no main.lua, so it is not a game\nFAIL nothing was done, because the command is not right\n"},
-        {"shot @ --ticks 5", "ERROR qge shot has no option --ticks. It has --input, --bot, --seed, --set, --at, --sheet, --crop, --size, --cpu, --out, --all\nFAIL nothing was done, because the command is not right\n"},
+        {"shot @ --ticks 5", "ERROR qge shot has no option --ticks. It has --input, --bot, --seed, --times, --set, --at, --sheet, --crop, --size, --cpu, --out, --all\nFAIL nothing was done, because the command is not right\n"},
         {"shot @ --at", "ERROR --at needs something after it. See qge help shot\nFAIL nothing was done, because the command is not right\n"},
         {"shot @ --at 1.5", "ERROR --at takes a tick from 0 to 1000000, not 1.5\nFAIL nothing was done, because the command is not right\n"},
         {"shot @ --sheet 5:5", "ERROR --sheet takes from:to:step in ticks, such as 0:600:50, not 5:5\nFAIL nothing was done, because the command is not right\n"},

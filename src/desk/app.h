@@ -69,6 +69,12 @@ typedef struct {
     int32_t      clips_request;                            // -1 = none
     bool         writes_clips, clips_dirty;                // set by whoever plays in a window, before app_open_graphics: clips.txt follows the models
 
+    struct {                                               // F3: how long everything takes, as a line at the bottom. Not in a finished game
+        int      shows;                                    // 0 nothing, 1 the frame, 2 the graphics card too, which slows everything down
+        uint64_t since_ns, frame_ns, worst_ns, rules_ns, picture_ns;        // added up since then
+        uint32_t frames;
+        char     line[512];
+    } meter;
     bool         finished;                                 // a game that somebody plays who does not make it: no file is looked at again, and whoever saves looks at `saved` and `not_saved`. Set it between app_open and app_open_graphics
     DrawList     over;                                     // drawn over everything, when it has something in it. Only in a finished game
     SimClock     clock;                                    // of app_tick

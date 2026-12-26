@@ -40,13 +40,18 @@ static const PipelineInfo known_pipelines[] = {
     {.name = "bloom_up", .textures = 1, .format = GPU_RGBA16F, .blend = BLEND_ADD},
     {.name = "finish", .textures = 2, .blend = BLEND_OFF},
 };
-enum { NAME_CAP = 24, LOG_CAP = 16384, MAX_CONSTANTS = 256 };
+enum { NAME_CAP = 24, LOG_CAP = 16384, MAX_CONSTANTS = 256, MAX_TIMINGS = 16 };
 
 typedef struct { size_t bytes; bool indices; char name[NAME_CAP]; } BufferInfo;
 typedef struct { uint32_t w, h, layers; GpuFormat format; bool target, levels; char name[NAME_CAP]; } TextureInfo;
+typedef struct { const char *name; float ms; } Timing;
 
 static struct {
     bool open, sealed, in_frame, in_pass, had_pass;
+    bool measures, had_first;                           // had_first: the uploads of this frame were timed
+    float empty_ms;                                     // what sending nothing takes
+    uint32_t timing_count;
+    Timing timings[MAX_TIMINGS];
     GpuBackend backend;
     size_t texture_bytes, texture_limit;                // limit 0 = none
     uint32_t wanted_w, wanted_h;                        // of the next frame, when there is no window
@@ -266,6 +271,17 @@ uint32_t gpu_reload_shaders(void) {
 }
 
 // ---- frames ----
+// Everything that was recorded goes out by itself, and its time counts for `name`. NULL: it only has to be over before the next one starts.
+static void take_time(const char *name) {
+    const float ms = sdl_flush() - g.empty_ms;
+    if (!name) return;
+    uint32_t i = 0;
+    while (i < g.timing_count && strcmp(g.timings[i].name, name) != 0) i++;
+    if (i == MAX_TIMINGS) return;
+    if (i == g.timing_count) g.timings[g.timing_count++] = (Timing){.name = name};
+    g.timings[i].ms += ms > 0 ? ms : 0;
+}
+
 void gpu_frame_size(uint32_t w, uint32_t h) {
     assert(g.open && !g.in_frame && g.backend != GPU_SDL3 && w > 0 && h > 0);
     g.wanted_w = w;
@@ -280,14 +296,18 @@ void gpu_await(void) {
 bool gpu_begin(uint32_t *w, uint32_t *h) {
     assert(g.open && !g.in_frame);
     uint32_t width = g.wanted_w, height = g.wanted_h;
-    if (g.backend != GPU_NULL && !sdl_begin(&width, &height)) return false;
+    if (g.backend != GPU_NULL && !sdl_begin(&width, &height, g.measures)) return false;
     g.frame_w = width;
     g.frame_h = height;
     if (w) *w = width;
     if (h) *h = height;
     g.in_frame = true;
-    g.had_pass = false;
+    g.had_pass = g.had_first = false;
     g.draws = 0;
+    if (g.measures) {                                      // the fastest of a few that hold nothing
+        g.timing_count = 0, g.empty_ms = 1e9f;
+        for (int i = 0; i < 4; i++) { const float ms = sdl_flush(); if (ms < g.empty_ms) g.empty_ms = ms; }
+    }
     g.log_length = 0;
     record("begin %ux%u\n", width, height);
     return true;
@@ -355,6 +375,7 @@ void gpu_pass_begin(const GpuPass *pass) {
     if (pass->w) record(", %ux%u of it", pass->w, pass->h);
     if (pass->keep) record(", keep\n");
     else record(", clear %g %g %g %g\n", (double)pass->clear[0], (double)pass->clear[1], (double)pass->clear[2], (double)pass->clear[3]);
+    if (g.measures && !g.had_first) g.had_first = true, take_time("uploads");
     if (g.backend != GPU_NULL) sdl_pass_begin(pass);
 }
 
@@ -391,6 +412,7 @@ void gpu_pass_end(void) {
     g.in_pass = false;
     record("end pass\n");
     if (g.backend != GPU_NULL) sdl_pass_end();
+    if (g.measures) take_time(g.pass.name ? g.pass.name : g.pass.color.id || g.pass.depth_only ? g.textures[g.pass.depth_only ? g.pass.depth.id : g.pass.color.id].name : "window");
 }
 
 void gpu_end(void) {
@@ -417,9 +439,17 @@ void gpu_wait(void) {
     if (g.backend != GPU_NULL) sdl_wait();
 }
 
-uint32_t gpu_timings(const char **names, float *ms, uint32_t cap) {
-    (void)names, (void)ms, (void)cap;
-    return 0;
+void gpu_measure(bool on) {
+    assert(g.open && !g.in_frame);
+    g.measures = on && g.backend != GPU_NULL;
+    if (!g.measures) g.timing_count = 0;
 }
+
+uint32_t gpu_timings(const char **names, float *ms, uint32_t cap) {
+    uint32_t n = g.timing_count < cap ? g.timing_count : cap;
+    for (uint32_t i = 0; i < n; i++) names[i] = g.timings[i].name, ms[i] = g.timings[i].ms;
+    return n;
+}
+
 
 uint32_t gpu_draw_count(void) { return g.draws; }

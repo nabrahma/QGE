@@ -27,6 +27,7 @@ typedef enum {
     GPU_SHADOW,                                            // compares with a depth texture: SamplerComparisonState, 1 = not farther away
 } GpuSampler;
 typedef struct {
+    const char *name;                                      // what gpu_timings calls it, a constant; NULL = by its target
     GpuTexture color;                                      // id 0 = the window
     float      clear[4];
     bool       keep;                                       // do not clear, neither colour nor depth
@@ -79,7 +80,10 @@ void        gpu_pass_end(void);
 void        gpu_end(void);
 bool        gpu_readback(GpuTexture src, void *dst, size_t bytes);                    // waits; tests and screenshots only. id 0 = the last frame, as the player saw it
 void        gpu_wait(void);                                // between frames, until the GPU has finished everything: measurements
-uint32_t    gpu_timings(const char **names, float *ms, uint32_t cap);                 // 0: SDL 3.4 has no timestamps
+// SDL 3.4 has no timestamps, so this is done by hand: while measuring, each pass is sent alone and waited for. A frame then takes longer
+// than it does otherwise, but one sees which part of it costs what. `ms` is what a pass takes beyond an empty one. Between frames.
+void        gpu_measure(bool on);
+uint32_t    gpu_timings(const char **names, float *ms, uint32_t cap);                 // of the last frame that was measured; passes with one name count together
 uint32_t    gpu_draw_count(void);                          // draws since gpu_begin
 void        gpu_frame_size(uint32_t w, uint32_t h);        // without a window: the size of color.id 0, 1280x720 until set
 const char *gpu_device_name(void);

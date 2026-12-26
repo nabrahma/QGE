@@ -588,3 +588,37 @@ TEST(gpu_planted_binding_bug) {
     printf("  planted pipeline %u\n", unbound.id);
     gpu_shutdown();
 }
+
+TEST(gpu_measures_each_pass) {
+    if (!test_option("gpu", 0)) { printf("  skipped, needs --gpu=1\n"); return; }
+    if (!gpu_init(GPU_OFFSCREEN, NULL, QGE_BUILD "/shaders")) { printf("  skipped: %s\n", gpu_error()); return; }
+    const GpuTexture small = gpu_texture(64, 64, 1, GPU_RGBA8, true, "small"), large = gpu_texture(4096, 4096, 1, GPU_RGBA16F, true, "large");
+    gpu_seal();
+    const char *names[8];
+    float ms[8];
+    uint8_t *pixels = malloc(2 * 64 * 64 * 4);
+    for (int on = 0; on < 2; on++) {
+        gpu_measure(on);
+        CHECK(gpu_begin(NULL, NULL));
+        for (int i = 0; i < 2; i++) {
+            gpu_pass_begin(&(GpuPass){.name = "twice", .color = large, .clear = {0.2f, 0.4f, 0.6f, 1}});
+            gpu_pass_end();
+        }
+        gpu_pass_begin(&(GpuPass){.color = small, .clear = {1, 0, 0.5f, 1}});
+        gpu_pass_end();
+        gpu_end();
+        CHECK(gpu_readback(small, pixels + on * 64 * 64 * 4, 64 * 64 * 4));
+        const uint32_t n = gpu_timings(names, ms, 8);
+        CHECK_EQ(n, on ? 3 : 0);
+        if (on) {
+            CHECK(strcmp(names[0], "uploads") == 0 && strcmp(names[1], "twice") == 0 && strcmp(names[2], "small") == 0);
+            for (uint32_t i = 0; i < n; i++) CHECK(ms[i] >= 0 && ms[i] < 5000);
+            CHECK(ms[1] > ms[2]);
+        }
+    }
+    CHECK(memcmp(pixels, pixels + 64 * 64 * 4, 64 * 64 * 4) == 0);      // looking changes nothing
+    gpu_measure(false);
+    CHECK_EQ(gpu_timings(names, ms, 8), 0);
+    free(pixels);
+    gpu_shutdown();
+}

@@ -415,7 +415,7 @@ static void draw_sprites(GpuPipeline pipe, uint32_t view, const Run *r, bool sha
 
 static void shadow_pass(uint32_t view) {
     const ViewState *v = &d.view[view];
-    gpu_pass_begin(&(GpuPass){.depth = d.shadow, .depth_only = true});
+    gpu_pass_begin(&(GpuPass){.name = "shadows", .depth = d.shadow, .depth_only = true});
     for (uint32_t i = 0; i < v->run_count; i++) {
         const Run *r = &d.runs[v->first_run + i];
         if (r->casting == 0) continue;
@@ -434,7 +434,7 @@ static void around_passes(uint32_t view) {
         .line_width = max3f(1, (float)v->h / 400)};                // the same line in every size of the picture: nearly three pixels of 1080
     const struct { GpuPipeline pipe; GpuTexture from, to; } steps[] = {{d.contact_pipe, d.shadow, d.contact[0]}, {d.contact_soft, d.contact[0], d.contact[1]}, {d.ink, d.contact[1], d.light}};
     for (int i = v->contact > 0 ? 0 : 2; i < 3; i++) {             // the first has no contact yet and does not read its third texture
-        gpu_pass_begin(&(GpuPass){.color = steps[i].to, .keep = i == 2, .w = i == 2 ? v->w : w, .h = i == 2 ? v->h : h});
+        gpu_pass_begin(&(GpuPass){.name = i < 2 ? "contact" : "lines", .color = steps[i].to, .keep = i == 2, .w = i == 2 ? v->w : w, .h = i == 2 ? v->h : h});
         gpu_draw(&(GpuDraw){.pipe = steps[i].pipe, .buffers = {d.views}, .textures = {d.depth, d.about, steps[i].from}, .samplers = {GPU_NEAREST, GPU_NEAREST, GPU_NEAREST},
                             .vertex_count = 4, .instance_count = 1}, &c, sizeof c);
         gpu_pass_end();
@@ -446,7 +446,7 @@ static void scene_pass(uint32_t view) {
     const Run *runs = &d.runs[v->first_run];
     const uint32_t ground = v->solid_runs + v->lying_runs, constants[4] = {view, 0, 0, 0};
     const bool around = v->contact > 0 || v->ink > 0 || v->ink_room > 0;
-    GpuPass pass = {.color = d.light, .depth = d.depth, .extra = around ? d.about : (GpuTexture){0}, .clear = {v->background[0], v->background[1], v->background[2], 1}, .w = v->w, .h = v->h};
+    GpuPass pass = {.name = "room", .color = d.light, .depth = d.depth, .extra = around ? d.about : (GpuTexture){0}, .clear = {v->background[0], v->background[1], v->background[2], 1}, .w = v->w, .h = v->h};
     gpu_pass_begin(&pass);
     for (uint32_t i = 0; i < v->solid_runs; i++) if (runs[i].count > runs[i].unseen) draw_model(around ? d.told : d.mesh, around ? d.told_open : d.mesh_open, view, &runs[i], runs[i].unseen, runs[i].count - runs[i].unseen, true);
     if (around) {                                                  // what is flat on the ground has nothing to tell
@@ -499,19 +499,19 @@ void draw3d_draw(uint32_t view) {
     for (int i = 0; i < GLOW_STEPS; i++) step[i + 1] = (Part2D){half_of(step[i].w), half_of(step[i].h), half_of(step[i].full_w), half_of(step[i].full_h)};
     if (v->bloom > 0) {
         for (int i = 0; i < GLOW_STEPS; i++) {
-            gpu_pass_begin(&(GpuPass){.color = d.glow[i], .w = step[i + 1].w, .h = step[i + 1].h});
+            gpu_pass_begin(&(GpuPass){.name = "glow", .color = d.glow[i], .w = step[i + 1].w, .h = step[i + 1].h});
             post(d.down, i ? d.glow[i - 1] : d.light, (GpuTexture){0}, step[i], (float)step[i + 1].w, (float)step[i + 1].h, (PostConstants){0});
             gpu_pass_end();
         }
         for (int i = GLOW_STEPS - 1; i > 0; i--) {
-            gpu_pass_begin(&(GpuPass){.color = d.glow[i - 1], .keep = true, .w = step[i].w, .h = step[i].h});
+            gpu_pass_begin(&(GpuPass){.name = "glow", .color = d.glow[i - 1], .keep = true, .w = step[i].w, .h = step[i].h});
             post(d.up, d.glow[i], (GpuTexture){0}, step[i + 1], (float)step[i].w, (float)step[i].h, (PostConstants){0});
             gpu_pass_end();
         }
     }
 
     const float w = (float)v->target_w, h = (float)v->target_h;
-    gpu_pass_begin(&(GpuPass){.color = v->target, .clear = {0, 0, 0, 1}, .w = v->target_w, .h = v->target_h});
+    gpu_pass_begin(&(GpuPass){.name = "to the screen", .color = v->target, .clear = {0, 0, 0, 1}, .w = v->target_w, .h = v->target_h});
     const Part2D glow = step[1];
     post(d.finish, d.light, d.glow[0], step[0], w, h, (PostConstants){.a = v->exposure, .b = v->bloom, .c = {v->vignette, 1 / w, 1 / h, 1.0f / GLOW_STEPS},
          .e = {v->stairs ? 0.0f : 1.0f}, .d = {(float)glow.w / (float)glow.full_w / w, (float)glow.h / (float)glow.full_h / h, ((float)glow.w - 0.5f) / (float)glow.full_w, ((float)glow.h - 0.5f) / (float)glow.full_h}});
