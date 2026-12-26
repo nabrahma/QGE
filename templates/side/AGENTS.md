@@ -19,7 +19,7 @@ When you add or remove some, change this list: whoever comes next reads it.
 - `main.lua` has the rules: the functions that QGE calls. It must end with `return game`.
 - `world.lua` names the rooms. A new scene needs its name there.
 - Every kind of thing has a file, with its numbers at the top: `hero.lua`, `crawler.lua`, `bench.lua`, `gift.lua` (something he can do from now on), `goal.lua`. A new one needs its line in `game.kinds`.
-- `runner.lua` is how the hero runs and jumps, `rooms.lua` leads from one room into the next and knows what was taken, `map.lua` draws the map. They came from `qge add`, they are yours, and how to use each stands at its beginning.
+- `runner.lua` is how the hero runs and jumps, `rooms.lua` leads from one room into the next and knows what was taken, `map.lua` draws the map. They came from `qge help add`, they are yours, and how to use each stands at its beginning.
 - `scenes/*.scene` are the rooms. They are text, `qge help scene` explains it, and a person paints the land and moves things in the editor.
 - `tests/*.play` are scripts of what a player does, `tests/*.lua` are bots that look at the state and decide. `qge play` plays them all. Keep `start.play` true, and add more.
 - `.qge/` is made by `qge`: pictures, recordings. Do not write there. `project.qge` belongs to the editor.
@@ -28,7 +28,7 @@ When you add or remove some, change this list: whoever comes next reads it.
 - `side = yes` in [scene]. Places are metres: x to the right, y up. z is only how far away a picture is: -8 is a pillar far behind that moves slowly when the camera moves, 2 is a branch in front of everybody. Whoever plays stands at z = 0. Functions that take x and z in other games take x and y here.
 - The ground is the land: the rows below [land], one letter for each square metre. `#` is solid, `.` is air, `=` a platform one can jump through from below, `/` and `\` are slopes, `ab` and `cd` gentle ones over two cells. QGE rounds and roughens it in the picture, and lays an image along its edge if `land_edge` names one. `qge.set_land` changes it: a wall that breaks.
 - `at` in [land] is the place of its lower left corner in the world, not only in the room. Rooms whose lands touch are neighbours: whoever runs out of one comes into the other at the same place. Leave the same opening in both, and make it 3 metres high or more.
-- The world does gravity, walls, slopes, and platforms that move (a solid, fixed thing with a velocity). A kind sets `me.vx` and `me.vy`, and reads `me.on_ground`, `me.on_wall`, `me.stands_on`. `qge api Thing` lists the rest.
+- The world does gravity, walls, slopes, and platforms that move (a solid, fixed thing with a velocity). A kind sets `me.vx` and `me.vy`, and reads `me.on_ground`, `me.on_wall`, `me.stands_on`. `qge api Thing --all` lists the rest.
 - How high and far he gets decides what a room may look like: with `jump = 3.3` a step of 3 metres is the highest, and he runs 7.5 metres in a second, so a gap of 5 metres is wide. Whoever builds a room lets a bot jump through it.
 - A turn of 90 looks right, -90 left, 180 up, 0 down. `qge.hit(me, { turn = 0, width = 130 })` strikes downwards.
 - In every tick `on_tick` of `main.lua` runs first, then that of each thing, the oldest first, then `on_touch`. `qge api Game` and `qge api Kind` show all functions that QGE calls.

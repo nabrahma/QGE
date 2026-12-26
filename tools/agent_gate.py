@@ -297,8 +297,8 @@ def play_climb(qge):
     expect(played.keys() == {"start.play", "fall.play", "win.lua"} and text.endswith("OK 3 tests\n"), text)
     runner = folder / "runner.lua"
     whole = runner.read_text(encoding="utf-8")
-    expect("  jump = 3.3," in whole, "runner.lua has no jump")
-    runner.write_text(whole.replace("  jump = 3.3,", "  jump = 0.3,"), encoding="utf-8", newline="\n")
+    expect("leap(me, S.jump)" in whole, "runner.lua has no jump")
+    runner.write_text(whole.replace("leap(me, S.jump)", "leap(me, 0.3)"), encoding="utf-8", newline="\n")
     expect("FAIL" in qge(f"play {name} --bot {name}/tests/win.lua", 1), "a hero who cannot jump is not noticed")
     runner.write_text(whole, encoding="utf-8", newline="\n")
     return played["win.lua"]
