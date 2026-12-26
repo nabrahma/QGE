@@ -104,6 +104,7 @@ int ed_open_file(Editor *e, const char *path, uint32_t line) {
         e->tabs[i].disk = hash;
         e->tabs[i].ends = ends;
     }
+    if (i != e->tab) ed_settle(e);                         // what is held or typed belongs to the one that was in front
     e->tab = i;
     e->tabs[i].used = ++e->use_count;
     if (line) e->tabs[i].jump = line, e->tabs[i].as_text = true;           // a line is something to read
@@ -115,6 +116,10 @@ int ed_open_file(Editor *e, const char *path, uint32_t line) {
 // ---- which one is in front ----
 // Scenes, documents and scripts share one row of tabs. Every tab knows the screen it belongs to, so a click on one also chooses the screen.
 static Screen screen_of(const Tab *t) { return ed_as_room(t) ? SCREEN_SCENE : ed_as_sheet(t) ? SCREEN_PAPER : SCREEN_CODE; }
+void ed_settle(Editor *e) {                                // before another file comes to the front, or this one goes anywhere
+    ed_scene_settle(e);
+    ed_paper_settle(e);
+}
 void ed_show_tab(Editor *e) {
     const Tab *t = ed_tab(e);
     ed_screen(e, t ? screen_of(t) : SCREEN_CODE);
@@ -158,7 +163,7 @@ void ed_front(Editor *e, Screen screen) {
 }
 
 bool ed_close_tab(Editor *e, int i) {
-    if (i == e->tab) ed_paper_settle(e);
+    if (i == e->tab) ed_settle(e);
     if (!ed_let_go(e, &e->tabs[i])) {
         ed_status(e, SAY_BAD, "This file stays open: its text could not be kept anywhere else");
         return false;
@@ -285,7 +290,7 @@ static bool write_tab(Editor *e, Tab *t) {
 
 bool ed_save_tab(Editor *e, Tab *t) {
     char text[MESSAGE_BYTES], path[PATH_IN];
-    ed_paper_settle(e);
+    ed_settle(e);
     if (!ed_tab_changed(t)) {
         ed_status(e, SAY_NOTE, "Nothing has changed since it was saved");
         return true;
@@ -299,7 +304,7 @@ bool ed_save_tab(Editor *e, Tab *t) {
 }
 
 bool ed_save_all(Editor *e) {
-    ed_paper_settle(e);
+    ed_settle(e);
     bool ok = true;
     int saved = 0;
     for (int i = 0; i < e->tab_count; i++) {
@@ -369,6 +374,7 @@ void ed_files_changed(Editor *e) {
             continue;
         }
         t->looks = 0;
+        if (t == ed_tab(e)) ed_settle(e);                  // what is being typed counts as a change
         uint64_t hash = hash_bytes(HASH_START, e->buffer, (size_t)bytes);
         LineEnds ends = ed_line_ends(e->buffer, (size_t)bytes);
         size_t n = ed_plain(e->buffer, (size_t)bytes);
@@ -709,7 +715,7 @@ void ed_tabs(Editor *e, Rect *all) {
         const Rect other = ui_inset(ui_cut_right(&r, 32), 1);
         const bool as_text = screen_of(in_front) == SCREEN_CODE;
         if (!as_text ? ed_tool(other, ICON_CODE, "Open as text", false, true) : in_front->scene ? ed_tool(other, ICON_CLAPPERBOARD, "Show the room", false, true) : ed_tool(other, ICON_STAMP, "Show the paper", false, true)) {
-            ed_paper_settle(e);
+            ed_settle(e);
             const bool wrong = !as_text && (in_front->scene ? !ed_scene_world(e) : !ed_paper(e));
             in_front->as_text = !in_front->as_text;
             if (wrong) in_front->jump = in_front->scene ? e->scene.error.line : e->paper.error.line;       // whoever leaves a room with a mistake wants to repair it

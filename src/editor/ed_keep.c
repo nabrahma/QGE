@@ -321,7 +321,7 @@ static size_t draft_text(Editor *e, const char *path, const char *text, size_t n
     return (size_t)head + n;
 }
 
-static void start_draft(Editor *e, Tab *t) {
+static void start_draft(Editor *e, Tab *t, const char *text, size_t bytes, uint32_t version) {
     char path[ED_PATH];
     if (!t->draft[0]) {
         uint64_t random = plat_random_seed();              // two editors never choose the same name
@@ -330,10 +330,10 @@ static void start_draft(Editor *e, Tab *t) {
         plat_make_folder(path);
     }
     if (!draft_file(e, t->draft, path)) return;
-    e->draft_request = plat_file_write(path, e->draft, draft_text(e, t->path, t->doc.text, t->doc.length));
+    e->draft_request = plat_file_write(path, e->draft, draft_text(e, t->path, text, bytes));
     if (e->draft_request < 0) return;
     ed_copy(e->draft_name, sizeof e->draft_name, t->draft);
-    e->draft_version = t->keeping = t->doc.version;
+    e->draft_version = t->keeping = version;
 }
 
 void ed_drop_draft(Editor *e, Tab *t) {                    // its own one; its text is somewhere else now
@@ -350,6 +350,16 @@ void ed_drafts_frame(Editor *e) {
     look_after_draft(e);
     for (int i = 0; i < e->tab_count; i++) {
         Tab *t = &e->tabs[i];
+        PaperView *v = &e->paper;
+        if (t == ed_tab(e) && t->paper && v->ahead && v->typing && strcmp(v->path, t->path) == 0) {                   // what is typed on a paper is not yet in the text of its tab
+            if (v->typed_kept == v->typed.version) continue;
+            if (t->keep_in <= 0) t->keep_in = KEEP_AFTER;
+            t->keep_in -= e->seconds;
+            if (t->keep_in > 0) continue;
+            if (e->draft_request >= 0) t->keep_in = 0.01f;
+            else start_draft(e, t, v->texts[0], v->bytes, 0), v->typed_kept = v->typed.version, t->keep_in = 0;       // version 0: when the typing ends there is another one
+            continue;
+        }
         if (!ed_tab_changed(t)) {
             if (t->draft[0]) ed_drop_draft(e, t);
             t->keep_in = 0;
@@ -358,7 +368,7 @@ void ed_drafts_frame(Editor *e) {
             t->keep_in -= e->seconds;
             if (t->keep_in > 0) continue;
             if (e->draft_request >= 0) t->keep_in = 0.01f;                        // the one before it is not finished: at once afterwards
-            else start_draft(e, t), t->keep_in = 0;
+            else start_draft(e, t, t->doc.text, t->doc.length, t->doc.version), t->keep_in = 0;
         }
     }
 }

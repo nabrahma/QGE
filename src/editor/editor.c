@@ -109,7 +109,7 @@ void ed_do(Editor *e, Command command) {
         break;
     case DO_NEXT_TAB:
     case DO_LAST_TAB:
-        ed_paper_settle(e);
+        ed_settle(e);
         if (e->tab_count) e->tab = (e->tab + (command == DO_NEXT_TAB ? 1 : e->tab_count - 1)) % e->tab_count;
         if (ed_tab(e)) ed_tab(e)->used = ++e->use_count;
         e->tabs_moved = true;
@@ -214,7 +214,7 @@ void ed_status(Editor *e, Say kind, const char *text) {
 }
 
 void ed_screen(Editor *e, Screen screen) {
-    if (e->screen != screen) ed_paper_settle(e), ui_unfocus();
+    if (e->screen != screen) ed_settle(e), ui_unfocus();
     if (e->has_project && screen != SCREEN_GAME) ed_front(e, screen);
     e->screen = screen;
     if (screen == SCREEN_CODE) e->focus_code = true;
@@ -654,6 +654,7 @@ static void then(Editor *e) {                              // nothing is in the 
 static bool asked_about(const Editor *e, const Tab *t) { return ed_tab_changed(t) && (e->then != THEN_CLOSE_TAB || strcmp(t->path, e->then_path) == 0); }
 
 void ed_leave(Editor *e, int what, const char *path) {
+    ed_settle(e);
     e->then = what;
     ed_copy(e->then_path, sizeof e->then_path, path);
     bool unsaved = false;

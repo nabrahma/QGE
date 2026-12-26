@@ -705,7 +705,11 @@ static void value_menu(const Sheet *s) {
     const Prop *p = prop >= 0 ? &s->table->props[prop] : NULL;
     const PropValue *kind = p ? from_kind(s, (uint32_t)prop) : NULL;
     const char *says = v->menu_own ? kind_says(s, v->menu_prop) : NULL;
-    const bool needed = s->paper && prop >= 0 && (uint32_t)prop < DOC_BLOCK[s->paper->kinds[s->first]].needed;
+    bool needed = false;                                   // by one of them, whose table may have it at another place than the common one
+    for (uint32_t i = 0; i < s->count && s->paper && p; i++) {
+        const int32_t own = prop_find(&DOC_BLOCK[s->paper->kinds[s->ids[i]]].table, p->name, (uint32_t)strlen(p->name));
+        needed |= own >= 0 && (uint32_t)own < DOC_BLOCK[s->paper->kinds[s->ids[i]]].needed;
+    }
     PropValue def = {0};
     char value[ASSET_NAME + 8] = "", from[ASSET_NAME + THING_NAME + 40] = "";
     if (says) ed_text(from, sizeof from, "Its kind %s says: %.60s", s->thing->kind, says);

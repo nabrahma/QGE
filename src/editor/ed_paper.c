@@ -104,14 +104,15 @@ static void clamp_chosen(PaperView *v, PaperTab *t) {      // the text is anothe
     uint32_t kept = 0;
     if (t->page >= v->page_count) t->page = v->page_count - 1;
     for (uint32_t i = 0; i < t->chosen_count; i++)
-        if (t->chosen[i] && t->chosen[i] < v->count && v->page_of[t->chosen[i]] == t->page) t->chosen[kept++] = t->chosen[i];
+        if (t->chosen[i] && t->chosen[i] < v->count && v->page_of[t->chosen[i]] == t->page && (t->chosen_count == 1 || v->kinds[t->chosen[i]] != DOC_PAGE)) t->chosen[kept++] = t->chosen[i];            // the heading of a page only alone
     t->chosen_count = kept;
 }
 
 static void nothing_held(PaperView *v) {
     v->hand = SHEET_FREE;
     v->editing = false;
-    v->typing = v->carried = 0;
+    v->typing = v->carried = v->pressed = 0;
+    v->typed_new = v->typed_focus = v->typed_wrong = false;
     v->dragged = v->row_press = v->page_dragged = 0;
     v->guide[0].on = v->guide[1].on = false;
     v->label[0] = 0;
@@ -272,6 +273,7 @@ bool ed_paper_done(Editor *e, const char *format, ...) {
     }
     v->ahead = false;
     v->version = t->doc.version;
+    v->pressed = v->row_press = 0;                         // whatever is still under a button that is held has another number now
     clamp_chosen(v, t->paper);
     uint32_t now[PAPER_BLOCKS + 1];
     now[0] = t->paper->page;
@@ -290,7 +292,7 @@ void ed_paper_settle(Editor *e) {
     if (!v->block || !ed_paper_open(e) || strcmp(v->path, ed_tab(e)->path) != 0) return;
     if (v->editing) ed_paper_edited(e);
     else if (v->carried) ed_paper_back(e);
-    else if (v->typing) ed_paper_done(e, "typed a text");
+    else if (v->typing) ed_typing_ends(e, true);
     else if (v->ahead) ed_paper_done(e, "changed the paper");
     nothing_held(v);
 }

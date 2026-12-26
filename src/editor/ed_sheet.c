@@ -194,7 +194,9 @@ void ed_type_in_place(Editor *e, uint32_t block, bool fresh) {
     doc_choose(&v->typed, 0, v->typed.length);
     v->typing = block;
     v->typed_new = fresh;
-    ui_focus("on the paper");
+    v->typed_focus = true;                                 // typing() asks for it: here the names of a list or a menu may stand before this one
+    v->typed_wrong = false;
+    v->typed_kept = v->typed.version;
 }
 
 static DocPart fresh_part;                                 // of the one that is being typed for the first time: tried again with every letter
@@ -202,8 +204,12 @@ static uint64_t fresh_given;
 static bool take_typed(Editor *e, PaperView *v) {          // the text so far onto the paper
     const DocBlockKind kind = v->kinds[v->typing];
     char text[SCRIPT_LINE_MAX + 1];
-    size_t most = one_line(kind) ? SCRIPT_NAME_MAX : kind == DOC_FIELD ? SCRIPT_TEXT_MAX : SCRIPT_LINE_MAX;
-    ed_copy(text, most + 1, v->typed.text);
+    const size_t most = one_line(kind) ? SCRIPT_NAME_MAX : kind == DOC_FIELD ? SCRIPT_TEXT_MAX : SCRIPT_LINE_MAX;
+    if (v->typed.length > most) {
+        ed_text(v->error.message, sizeof v->error.message, "there is room for %d letters here", (int)most);
+        return false;
+    }
+    ed_copy(text, sizeof text, v->typed.text);
     if (one_line(kind)) text[strcspn(text, "\n")] = 0;
     if (one_line(kind) && !text[0]) return true;           // a name is never empty: the last one stays
     const uint32_t block = v->typing;
@@ -216,15 +222,20 @@ static bool take_typed(Editor *e, PaperView *v) {          // the text so far on
     ed_paper_set(v, block, typed_prop(kind), &(PropValue){.text = text, .bytes = (uint32_t)strlen(text)});
     return ed_paper_try(e);
 }
-static void end_typing(Editor *e, bool keep) {
+void ed_typing_ends(Editor *e, bool keep) {
     PaperView *v = &e->paper;
     const uint32_t block = v->typing;
-    const bool fresh = v->typed_new;
+    const bool fresh = v->typed_new, wrong = v->typed_wrong;
     char name[64];
     v->typing = 0;
-    v->typed_new = false;
+    v->typed_new = v->typed_focus = v->typed_wrong = false;
     if (!block) return;
     const bool empty = v->kinds[block] == DOC_TEXT && !v->parts[block].text[0];
+    if (wrong && keep) {                                   // a name that cannot be: the old one, and why
+        ed_paper_back(e);
+        ed_paper_refuse(e);
+        return;
+    }
     if ((!keep && !fresh) || (fresh && empty)) { ed_paper_back(e); return; }                     // an empty text that was just drawn was not meant
     if (empty) { ed_paper_back(e), ed_paper_choose(e, block, false), ed_paper_delete(e); return; }
     ed_paper_name(v, block, name, sizeof name);
@@ -268,7 +279,7 @@ static void typing(Editor *e, PaperView *v, const PaperTab *t) {
         ui_fill(in, UI_FIELD, 4);
         ui_text_font((Rect){in.x + 8, in.y, in.w, in.h}, FONT_TEXT, UI_SIZE, v->typed.text, UI_TEXT, UI_LEFT);
     }
-    ui_frame(ui_inset(in, -3), PICKED, 3, 1.5f);
+    ui_frame(ui_inset(in, -3), v->typed_wrong ? UI_RED : PICKED, 3, 1.5f);
     const uint32_t from = v->typed.caret < v->typed.anchor ? v->typed.caret : v->typed.anchor, to = v->typed.caret + v->typed.anchor - from;
     for (uint32_t i = 0; i < count; i++) {
         const float x = x0 + places[i].x * share, y = y0 + (float)places[i].line * high;
@@ -279,9 +290,22 @@ static void typing(Editor *e, PaperView *v, const PaperTab *t) {
         if (places[i].byte == v->typed.caret && ui_caret()) ui_fill((Rect){x - 1, y, 2, high}, plain ? UI_TEXT : UI_RGB(0x2A6BD0), 0);
     }
 
+    static char before[TYPED_CAP + 1];
+    const uint32_t bytes = v->typed.length, caret = v->typed.caret, anchor = v->typed.anchor;
+    memcpy(before, v->typed.text, bytes);
+    if (v->typed_focus) v->typed_focus = false, ui_focus("on the paper");
     const UiEdit edit = ui_typing("on the paper", in, &v->typed, !plain);
-    if (edit == UI_CHANGED && !take_typed(e, v)) ed_paper_refuse(e), doc_undo(&v->typed);
-    if (edit == UI_DONE || edit == UI_GIVEN_UP) end_typing(e, edit == UI_DONE);
+    if (edit == UI_CHANGED) {
+        const bool ok = take_typed(e, v), long_one = v->typed.length > bytes && !plain;
+        v->typed_wrong = !ok;
+        if (!ok) ed_paper_refuse(e);
+        if (!ok && (long_one || v->typed.length > SCRIPT_NAME_MAX)) {                 // only this letter was too many. A name may be wrong on its way to a right one
+            ed_replace_text(&v->typed, before, bytes);
+            v->typed.caret = caret, v->typed.anchor = anchor;
+            v->typed_wrong = plain && !take_typed(e, v);
+        }
+    }
+    if (edit == UI_DONE || edit == UI_GIVEN_UP) ed_typing_ends(e, edit == UI_DONE);
 }
 
 // ---- drawing something new ----
@@ -816,7 +840,7 @@ static void hint(const Editor *e, const PaperView *v) {
         NULL, "Click where the text begins, or drag how wide it may be", "Drag how wide the text may be that the game writes here", "Drag where the picture goes, or drag a file from Files onto the paper",
         "Drag a box. Shift: as high as wide", "Drag a line. Shift: straight", "Drag the place that a stamp or a click shall hit"};
     char text[160];
-    if (v->typing) ed_copy(text, sizeof text, one_line(v->kinds[v->typing]) ? "Enter: done. Esc: as before" : "Enter: a new line. Ctrl+Enter, or a click beside it: done. Esc: as before");
+    if (v->typing) ed_copy(text, sizeof text, one_line(v->kinds[v->typing]) ? "Enter: done. Esc: as before" : v->typed_new ? "Enter: a new line. Ctrl+Enter, Esc, or a click beside it: done" : "Enter: a new line. Ctrl+Enter, or a click beside it: done. Esc: as before");
     else if (v->lens) ed_copy(text, sizeof text, "Wheel: nearer. Space: put the lens away");
     else if (v->bare) ed_copy(text, sizeof text, "As in the game. G: show the helpers again");
     else if (v->pen != PEN_CHOOSE) ed_copy(text, sizeof text, SAYS[v->pen]);

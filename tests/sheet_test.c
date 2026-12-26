@@ -398,6 +398,173 @@ TEST(sheet_typing_in_place) {
     end();
 }
 
+// What is typed on a paper is not in the text of its tab until the typing ends. So whatever else happens has to end it first.
+static const char HELLO[] = "qge document 1\n[paper]\nsize = 600 400\n[text]\nat = 100 100\nsize = 30\ntext = Hello\n";
+static void type_a_letter(void) {
+    twice(120, 120);
+    CHECK(v->typing == 1);
+    robot_type(r, "A long letter");
+    CHECK(strcmp(v->parts[1].text, "A long letter") == 0 && steps() == 0);
+}
+static const char *text_of(const char *path) {
+    for (int i = 0; i < r->e->tab_count; i++)
+        if (strcmp(r->e->tabs[i].path, path) == 0) return r->e->tabs[i].doc.text;
+    return "";
+}
+static char *file_of(const char *folder) {                 // the first one in it
+    static char names[4096], text[4096];
+    char path[ED_PATH];
+    if (plat_list_files(folder, ".txt", names, sizeof names) <= 0) return NULL;
+    names[strcspn(names, "\n")] = 0;
+    ed_join(path, sizeof path, folder, "/", names);
+    const int64_t n = plat_read_file(path, text, sizeof text - 1);
+    text[n > 0 ? n : 0] = 0;
+    return text;
+}
+TEST(sheet_typing_is_never_lost) {
+    static const char KEPT[] = "text = A long letter\n";
+    for (int way = 0; way < 6; way++) {
+        char name[40];
+        Rect at;
+        ed_text(name, sizeof name, "sheet typed %d", way);
+        if (!open_document(name, HELLO)) return;
+        if (way < 2) {                                     // another file, out of the list or in the row of tabs
+            write_file("documents/other.doc", EMPTY);
+            robot_wait(r, 1.5f);
+            ed_visit(r->e, "documents/other.doc"), robot_frames(r, 2);
+            ed_visit(r->e, "documents/pass.doc"), robot_frames(r, 2);
+            if (!ui_find("documents/other.doc", &at)) robot_press(r, "documents", 1), robot_frames(r, 2);
+        }
+        type_a_letter();
+        const char *say = "";
+        if (way == 0) robot_press(r, "documents/other.doc", 1);
+        if (way == 1) robot_key(r, UK_TAB, UI_CTRL);       // the editor's own key goes to the next tab
+        if (way == 2) r->in.in.quit = true, robot_frame(r), say = "quit";
+        if (way == 3) robot_key(r, 'q', UI_CTRL);
+        if (way == 4) robot_key(r, 'w', UI_CTRL);
+        if (way == 5) write_file("documents/pass.doc", "qge document 1\n[paper]\nsize = 600 401\n"), robot_wait(r, 2);                 // another program
+        robot_frames(r, 2);
+        if (!strstr(text_of("documents/pass.doc"), KEPT)) printf("  way %d %s: %s\n", way, say, text_of("documents/pass.doc")), CHECK(!"it is there");
+        if (way == 2 || way == 3 || way == 4) CHECK(r->open && r->e->ask == ASK_UNSAVED);
+        if (way == 5) CHECK(ed_tab(r->e)->trouble == TROUBLE_CHANGED);
+        end();
+    }
+    // And after a crash: a draft of it, two seconds after the last letter.
+    if (!open_document("sheet typed draft", HELLO)) return;
+    char drafts[ED_PATH];
+    ed_join(drafts, sizeof drafts, r->e->settings_folder, "drafts", "");
+    type_a_letter();
+    robot_wait(r, 4), ed_wait_for_draft(r->e);
+    const char *kept = file_of(drafts);
+    CHECK(kept && strstr(kept, KEPT) && v->typing);
+    robot_key(r, UK_ESCAPE, 0);                            // as before, so there is nothing to keep
+    robot_frames(r, 3), ed_wait_for_draft(r->e);
+    CHECK(!file_of(drafts) && strcmp(text_now(), HELLO) == 0);
+    type_a_letter();
+    robot_wait(r, 4), ed_wait_for_draft(r->e);
+    robot_type(r, "!"), robot_key(r, UK_ENTER, UI_CTRL);
+    robot_wait(r, 4), ed_wait_for_draft(r->e);
+    CHECK((kept = file_of(drafts)) != NULL && strstr(kept, "text = A long letter!\n"));
+    end();
+}
+TEST(sheet_all_ways_into_typing) {
+    Rect at;
+    for (int way = 0; way < 3; way++) {
+        char name[40], doc[1400];
+        ed_text(name, sizeof name, "sheet into typing %d", way);
+        ed_copy(doc, sizeof doc, HELLO);
+        if (way == 2) memset(doc + strlen(doc) - 1, 'a', 1015), strcpy(doc + sizeof HELLO - 2 + 1015, "\n");
+        if (!open_document(name, doc)) return;
+        if (way == 0) {                                    // the list
+            CHECK(ui_find("Hello", &at));
+            robot_click_at(r, at.x + 40, at.y + 10, 1);
+            robot_button(r, 1, true, 2), robot_button(r, 1, false, 2);
+        }
+        if (way == 1) robot_click_at(r, win_x(120), win_y(120), 2), robot_frames(r, 2), robot_press(r, "Type its text", 1);                   // the menu
+        if (way == 2) ed_paper_choose(r->e, 1, false), robot_frames(r, 2), robot_press(r, "Type it on the paper", 1);                         // the inspector
+        robot_frames(r, 2);
+        CHECK_EQ(v->typing, 1);
+        robot_type(r, "Bye"), robot_key(r, UK_ENTER, UI_CTRL);
+        CHECK(has("text = Bye\n") && steps() == 1);
+        end();
+    }
+}
+TEST(sheet_typing_what_cannot_be) {
+    static char many[1300];
+    if (!open_document("sheet typing refused", HELLO)) return;
+    memset(many, 'x', sizeof many - 1);
+    twice(120, 120);                                       // one letter too many is only one letter
+    robot_type(r, "a"), robot_key(r, UK_ENTER, 0);
+    many[1020] = 0, robot_type(r, many);                    // a new line has two in the file
+    CHECK(v->typed.length == 1022 && strlen(v->parts[1].text) == 1022);
+    robot_type(r, "y");
+    CHECK(v->typed.length == 1022 && v->typing == 1 && r->e->status_kind == SAY_BAD && strstr(r->e->status, "too long: at most 1023 bytes"));
+    robot_key(r, UK_BACKSPACE, 0), robot_type(r, "z"), robot_key(r, UK_ENTER, UI_CTRL);
+    CHECK(strlen(v->parts[1].text) == 1022 && v->parts[1].text[0] == 'a' && v->parts[1].text[1] == '\n' && v->parts[1].text[1021] == 'z' && steps() == 1);
+    many[1020] = 'x', twice(120, 120), robot_type(r, "b");                             // more at once than there is room for: none of it
+    plat_copy_text(many), robot_key(r, 'v', UI_CTRL);
+    CHECK(r->e->status_kind == SAY_BAD && strcmp(v->typed.text, "b") == 0);
+    robot_key(r, UK_ESCAPE, 0);
+    end();
+
+    if (!open_document("sheet names refused", "qge document 1\n[paper]\nsize = 600 400\n[picture]\nat = 20 50\nsize = 100 100\nname = photo\n[picture]\nat = 300 50\nsize = 200 200\nname = x\n")) return;
+    twice(400, 150);
+    robot_type(r, "photo");
+    CHECK(v->typing == 2 && v->typed_wrong && r->e->status_kind == SAY_BAD);           // there is one, but the name is not finished
+    robot_type(r, "_left"), robot_key(r, UK_ENTER, 0);
+    CHECK(has("name = photo_left\n") && !v->typed_wrong && steps() == 1);
+    twice(400, 150), robot_type(r, "photo"), robot_key(r, UK_ENTER, 0);                // now it is
+    CHECK(has("name = photo_left\n") && !v->typing && steps() == 1 && r->e->status_kind == SAY_BAD);
+    many[70] = 0, twice(400, 150), robot_type(r, "n"), plat_copy_text(many), robot_key(r, 'v', UI_CTRL);
+    CHECK(strcmp(v->typed.text, "n") == 0 && !v->typed_wrong);
+    robot_key(r, UK_ESCAPE, 0);
+    end();
+
+    if (!open_document("sheet empty text", EMPTY)) return;                             // a new one that stays empty was not meant, however the typing ends
+    robot_key(r, 't', 0), click(50, 350), robot_key(r, UK_BACKSPACE, 0), robot_key(r, 's', UI_CTRL), robot_frames(r, 2);
+    CHECK(blocks() == 1 && !has("[text]") && steps() == 0);
+    robot_key(r, 't', 0), click(50, 350), robot_type(r, "yes"), robot_key(r, UK_ESCAPE, 0);                                                   // and one with letters stays: Esc says that it is done
+    CHECK(blocks() == 2 && has("text = yes\n") && steps() == 1);
+    end();
+}
+TEST(sheet_keys_while_the_button_is_down) {
+    static const char TWO[] = "qge document 1\n[paper]\nsize = 600 400\n[box]\nat = 20 50\nsize = 100 100\n[text]\nat = 300 50\nsize = 20\ntext = Zoe\n[box]\nat = 20 200\nsize = 9 9\n";
+    for (int list = 0; list < 2; list++) {
+        Rect at;
+        if (!open_document(list ? "sheet keys list" : "sheet keys", TWO)) return;
+        ed_paper_choose(r->e, 1, false), ed_paper_choose(r->e, 2, true), robot_frame(r);
+        if (list) CHECK(ui_find("Zoe", &at)), robot_move(r, at.x + 40, at.y + 10);
+        else robot_move(r, win_x(310), win_y(60)), r->in.mods = UI_SHIFT;
+        robot_button(r, 1, true, 1);
+        r->in.mods = 0;
+        robot_key(r, UK_DELETE, 0);
+        CHECK_EQ(blocks(), 2);
+        let_go();
+        CHECK_EQ(look()->chosen_count, 0);                 // the block that is left has the number of one that is gone
+        end();
+    }
+}
+TEST(sheet_needed_by_several) {
+    static const char TWO[] = "qge document 1\n[paper]\nsize = 600 400\n[field]\nname = a\nat = 20 50\nsize = 20\nwidth = 100\n[field]\nname = b\nat = 20 90\nsize = 20\nwidth = 200\n";
+    if (!open_document("sheet needed", TWO)) return;
+    for (int both = 0; both < 2; both++) {                 // a width can go back to the usual one, for one and for two, and a size cannot
+        ed_paper_choose(r->e, 1, false);
+        if (both) ed_paper_choose(r->e, 2, true);
+        robot_frames(r, 2), robot_press(r, "width?", 1), robot_frames(r, 2), robot_press(r, "Back to that value", 1), robot_frames(r, 2);
+        CHECK(!has("width = 100") && has("width = 200") == !both);
+        robot_key(r, UK_ESCAPE, 0), robot_key(r, 'z', UI_CTRL);
+        CHECK(strcmp(text_now(), TWO) == 0);
+    }
+    Rect none;
+    robot_press(r, "size?", 1), robot_frames(r, 2);
+    CHECK(!ui_find("Back to that value", &none));
+    robot_key(r, UK_ESCAPE, 0), robot_key(r, UK_ESCAPE, 0);
+    ed_paper_choose(r->e, 0, false), ed_paper_choose(r->e, 1, false), ed_paper_choose(r->e, 2, true), robot_frames(r, 2);
+    robot_press(r, "width?", 1), robot_frames(r, 2);
+    CHECK(ui_find("Back to that value", &none));
+    end();
+}
+
 TEST(sheet_an_example_that_does_not_fit) {
     static const char FIRST[] = "qge document 1\n[paper]\nsize = 600 400\n[field]\nname = name\nat = 100 200\nsize = 30\nwidth = 100\nunderline = yes\nexample = Ada\n[text]\nat = 550 20\nsize = 30\ntext = far to the right\n";
     if (!open_document("fits", FIRST)) return;
@@ -736,7 +903,41 @@ static const char *monkey_does(Pcg32 *random) {
     const float w = e->ui.w, h = e->ui.h;
     const Rect right = {w - e->right_w - 8, 84, e->right_w, h - 120}, left = {8, 60, e->left_w, h - 100}, view = v->shown;
     float x, y, to_x, to_y;
-    const uint32_t what = any(random, 40);
+    const uint32_t what = any(random, 43);
+    if (what == 40) {                                      // a button that is held where it is, keys, and only then it comes up
+        const bool list = any(random, 3) == 0;
+        anywhere(random, list ? left : view, &x, &y);
+        if (!list && is_sheet() && look()->chosen_count && any(random, 2)) {
+            int32_t box[4];
+            ed_paper_box(v, look()->chosen[0], true, box);
+            x = win_x((float)(box[0] + box[2]) / 2), y = win_y((float)(box[1] + box[3]) / 2);
+        }
+        const uint32_t mods = any(random, 3), keys = 1 + any(random, 3);
+        robot_move(r, x, y);
+        r->in.mods = mods == 0 ? UI_SHIFT : mods == 1 ? UI_CTRL : 0;
+        robot_button(r, 1, true, 1);
+        r->in.mods = 0;
+        for (uint32_t k = 0; k < keys; k++) {
+            if (any(random, 2)) robot_key(r, KEYS[any(random, sizeof KEYS / sizeof *KEYS)], 0);
+            else robot_key(r, WITH_CTRL[any(random, sizeof WITH_CTRL / sizeof *WITH_CTRL)], UI_CTRL);
+        }
+        robot_button(r, 1, false, 1);
+        return "keys while the button is down";
+    }
+    if (what == 41) {                                      // another program writes the file
+        static const char *const TEXTS[] = {"qge document 1\n[paper]\nsize = 300 200\n[page]\n[box]\nat = 10 10\nsize = 50 40\n[page]", "qge document 1\n[paper]\nsize = 1 1\n[box]\nat = 0 0\nsize = 1 1\n", "broken",
+                                            "qge document 1\n[paper]\nsize = 600 400\n[text]\nat = 1 1\nsize = 20\ntext =\n[text]\nat = 5 5\nsize = 30\ntext = a\\nb\n"};
+        if (any(random, 6)) return "nothing";
+        write_file(ed_tab(e) && ed_tab(e)->paper ? ed_tab(e)->path : "documents/other.doc", TEXTS[any(random, 4)]);
+        robot_wait(r, 1.5f);
+        return "another program";
+    }
+    if (what == 42) {                                      // what other programs leave in the clipboard
+        static const char *const TEXTS[] = {"[box]\nat = 5 5\nsize = 9999 1\n", "[box]\nat = 5 5\nsize = 10 10\n[field]\nname = q\nat = 10 10\nsize = 20\n", "[text]\nat = 1 1\n", "\t\r\n \\q", "[page]\n", "\xff\xfe"};
+        plat_copy_text(TEXTS[any(random, 6)]);
+        robot_key(r, 'v', UI_CTRL);
+        return "an odd clipboard";
+    }
     if (what < 13) {                                       // the hand on the paper: tools, things, handles, boxes
         if (what > 9) { const uint32_t pen = any(random, PEN_COUNT); v->pen = (Pen)pen; }
         anywhere(random, view, &x, &y);
@@ -864,6 +1065,7 @@ TEST(sheet_monkey) {                                       // --sheet_monkey=200
             else if (!same_items(&fresh, v->docs)) wrong = "the items are not those of the text";
             for (uint32_t i = 0; i < look()->chosen_count; i++)
                 if (look()->chosen[i] >= v->count || v->page_of[look()->chosen[i]] != look()->page) wrong = "somebody is chosen who is not there";
+                else if (look()->chosen_count > 1 && v->kinds[look()->chosen[i]] == DOC_PAGE) wrong = "the heading of a page is chosen among other things";
         }
         if (!wrong && was && is_sheet() && !v->ahead && strcmp(path, ed_tab(e)->path) == 0) {
             const bool other = strcmp(text_now(), text) != 0;

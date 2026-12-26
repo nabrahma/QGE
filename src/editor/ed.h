@@ -323,6 +323,8 @@ typedef struct {
     uint32_t     typing;                                   // the block whose text is being typed in place, 0 = none
     TextDoc      typed;
     bool         typed_new;                                // it was made for this typing
+    bool         typed_focus, typed_wrong;                 // it gets the keyboard in the next frame; the paper does not have what stands in it, because its reader said no
+    uint32_t     typed_kept;                               // the version of `typed` that a draft has
 
     uint32_t     dragged, row_press, show_row;             // in the list
     uint32_t     page_dragged;                             // + 1
@@ -603,6 +605,8 @@ bool  ed_paper_done(Editor *e, const char *format, ...) __attribute__((format(pr
 void  ed_paper_back(Editor *e);                            // as it was before
 void  ed_paper_refuse(Editor *e);                          // says v->error in the last line
 void  ed_paper_settle(Editor *e);                          // before something takes the screen away
+void  ed_typing_ends(Editor *e, bool keep);                // of a text on the paper
+void  ed_settle(Editor *e);                                // of whatever is in front, a room or a paper: before another file comes there, or this one goes anywhere
 bool  ed_paper_chosen(const PaperTab *t, uint32_t block);
 void  ed_paper_choose(Editor *e, uint32_t block, bool add);        // 0 = none
 void  ed_paper_page(Editor *e, uint32_t page);
