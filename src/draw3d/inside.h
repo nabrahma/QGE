@@ -36,6 +36,8 @@ typedef struct {
     float       low[3], high[3];
     float       middle[JOINTS_3D][3], reach[JOINTS_3D];    // a ball around the corners that hang on each joint, at rest; reach -1 = none
     float       any_reach;                          // draw3d_model_reach
+    uint32_t    foot_count;
+    struct { int16_t hip, knee, foot; float end[3]; } feet[FEET_3D];       // joints; foot -1 = the shin ends at `end`, in its own space
     ModelPart   parts[MODEL_MAX_PARTS];             // .image is a slot of the image pool, or -1
 } Model;
 typedef struct {
@@ -93,7 +95,7 @@ struct Item3D {
 };
 typedef struct { float at[3], size, tail[3], glow; uint32_t color; float cover, turn; Handle image; float part[4]; } GpuSpark;      // the shader does not read `image`
 bool seen_spark(const Seen3D *s, const GpuSpark *k);         // seen.c
-typedef struct { float at[3], radius, to[3], width; float turn, open, fill, glow; uint32_t color, kind, pad[2]; } GpuMark;
+typedef struct { float at[3], radius, to[3], width; float turn, open, fill, glow; uint32_t color, kind; float slope[2]; } GpuMark;
 typedef struct { float from[3], width, to[3]; uint32_t color; } GpuLine;             // width below 0: on top of everything
 _Static_assert(sizeof(GpuSpark) == 64 && sizeof(GpuMark) == 64 && sizeof(GpuLine) == 32, "as in the shaders");
 

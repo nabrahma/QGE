@@ -119,6 +119,13 @@ static void put_spot(World *w, uint32_t n) {
     w->wall_spots[n].reach = b->reach;
 }
 
+static bool is_floor(const Thing *t) { return t->floor != FLOOR_NONE && t->shape == SHAPE_BOX; }
+static void list_floors(World *w) {                              // more than fit are none
+    w->floor_count = 0;
+    for (uint32_t i = 0; i < w->count && w->floor_count < MAX_FLOORS; i++)
+        if (is_floor(&w->things[i])) w->floors[w->floor_count++] = (uint16_t)i;
+}
+
 static void list_walls(World *w) {
     w->wall_count = 0;
     for (uint32_t i = 0; i < w->count; i++) {
@@ -176,6 +183,9 @@ static void refresh_one(World *w, uint32_t index) {
     b->clear_of = 0;
     if (b->flags & BODY_NEW) remember(w, index);                   // it came here without a way
     wall_changed(w, index);
+    bool listed = false;
+    for (uint32_t n = 0; n < w->floor_count; n++) listed |= w->floors[n] == index;
+    if (listed != is_floor(t)) list_floors(w);
 }
 
 void refresh_children(World *w) {
@@ -195,7 +205,7 @@ void refresh(World *w, uint32_t index) {
 void refresh_all(World *w) {
     memset(w->bodies, 0, w->count * sizeof *w->bodies);
     w->walls_hash = 0;
-    w->child_count = 0;
+    w->child_count = w->floor_count = 0;
     for (uint32_t i = 0; i < w->count; i++) w->ids[i] = w->things[i].id, w->child_count += w->things[i].parent != 0;
     for (uint32_t i = 0; i < w->count; i++) {
         refresh_one(w, i);
@@ -203,6 +213,7 @@ void refresh_all(World *w) {
     }
     figures_begin(w);
     list_walls(w);
+    list_floors(w);
 }
 
 void body_moved(World *w, uint32_t index) {
@@ -262,6 +273,7 @@ bool world_remove(World *w, uint32_t id) {
     w->count = kept;
     figures_sweep(w);
     list_walls(w);
+    list_floors(w);
     return true;
 }
 
@@ -347,7 +359,8 @@ static bool set(World *w, uint32_t id, uint32_t prop, const PropValue *value, bo
     // Only what the body is made of. A tint or a clip changes often and touches nothing on the ground.
     static const uint16_t BODY_PROPS[] = {offsetof(Thing, kind), offsetof(Thing, parent), offsetof(Thing, at), offsetof(Thing, turn),
         offsetof(Thing, scale), offsetof(Thing, hidden), offsetof(Thing, shape), offsetof(Thing, radius), offsetof(Thing, size), offsetof(Thing, solid),
-        offsetof(Thing, sensor), offsetof(Thing, fixed), offsetof(Thing, low), offsetof(Thing, flies), offsetof(Thing, ghost), offsetof(Thing, team), offsetof(Thing, fade_ticks)};
+        offsetof(Thing, sensor), offsetof(Thing, fixed), offsetof(Thing, low), offsetof(Thing, flies), offsetof(Thing, ghost), offsetof(Thing, team), offsetof(Thing, fade_ticks),
+        offsetof(Thing, floor)};
     for (uint32_t i = 0; i < sizeof BODY_PROPS / sizeof *BODY_PROPS; i++)
         if (BODY_PROPS[i] == p->at) { refresh(w, index); break; }
     if (p->at != offsetof(Thing, at) && p->at != offsetof(Thing, parent)) return true;
@@ -487,11 +500,57 @@ uint32_t world_followed(const World *w) {
 }
 
 // Where the camera would be if it had no weight.
+// ---- floors ----
+static float mix(float a, float b, float alpha) { return alpha >= 1 ? b : a + (b - a) * alpha; }
+float world_floor(const World *w, float x, float z, bool steps, float slope[2]) {
+    float best = 0;
+    bool any = false;
+    if (slope) slope[0] = slope[1] = 0;
+    for (uint32_t n = 0; n < w->floor_count; n++) {
+        const Body *b = &w->bodies[w->floors[n]];
+        const Thing *t = &w->things[w->floors[n]];
+        const float dx = x - b->at[0], dz = z - b->at[2];
+        if (absf(dx) > b->reach || absf(dz) > b->reach || (b->flags & BODY_HIDDEN)) continue;
+        const float across = dx * b->cosine - dz * b->sine, deep = dx * b->sine + dz * b->cosine;       // in the frame of the box
+        if (absf(across) > b->half_x || absf(deep) > b->half_z) continue;
+        const float high = t->size[1] * b->scale[1], whole = 2 * b->half_z;
+        float up = high, rise = 0;                                 // rise: for a metre towards its back
+        if (t->floor != FLOOR_FLAT && whole > 0) {
+            float part = (b->half_z - deep) / whole;               // 0 at the front, 1 at the back
+            rise = high / whole;
+            if (steps && t->floor == FLOOR_STAIRS) {
+                const int32_t wanted = (int32_t)(high / 0.2f + 0.5f), count = wanted < 1 ? 1 : wanted;       // 20 cm each, as in a house
+                const float at = part * (float)count, step = at < (float)count ? (float)(int32_t)at : (float)(count - 1), in = clampf((at - step) * 4, 0, 1);
+                part = (step + in * in * (3 - 2 * in)) / (float)count;
+                rise = 0;
+            }
+            up = high * part;
+        }
+        if (any && b->at[1] + up <= best) continue;
+        any = true;
+        best = b->at[1] + up;
+        if (slope) slope[0] = -rise * b->sine, slope[1] = -rise * b->cosine;
+    }
+    return best;
+}
+
+// How much higher it is than its y says, because of the ground that it, or whatever it hangs on, stands on. What is fixed was put where
+// it is and does not follow the ground, and neither does scenery: what has no kind and no clip, and is neither solid nor a sensor.
+static float lift_of(const World *w, uint32_t index, float alpha) {
+    if (!w->floor_count || w->bodies[index].flags & BODY_ROOTED) return 0;
+    const uint32_t root = w->things[index].parent ? world_index(w, w->bodies[index].root) : index;
+    if (root == NO_THING || is_floor(&w->things[root])) return 0;
+    const Thing *t = &w->things[root];
+    if (!t->kind[0] && !t->clip[0] && !(w->bodies[root].flags & (BODY_SOLID | BODY_SENSOR))) return 0;
+    const Body *b = &w->bodies[root];
+    return world_floor(w, mix(b->was[0], b->at[0], alpha), mix(b->was[2], b->at[2], alpha), false, NULL);
+}
+
 static void camera_goal(const World *w, float goal[3]) {
     const Scene *s = &w->scene;
     const uint32_t who = followed(w);
     for (int i = 0; i < 3; i++) {
-        goal[i] = s->camera_at[i] + (who == NO_THING ? 0 : w->bodies[who].at[i]);
+        goal[i] = s->camera_at[i] + (who == NO_THING ? 0 : w->bodies[who].at[i] + (i == 1 ? lift_of(w, who, 1) : 0));
         goal[i] = goal[i] < s->camera_low[i] ? s->camera_low[i] : goal[i];
         goal[i] = goal[i] > s->camera_high[i] ? s->camera_high[i] : goal[i];
     }
@@ -586,7 +645,6 @@ uint32_t world_pace(const World *w) {
 }
 
 // ---- for drawing ----
-static float mix(float a, float b, float alpha) { return alpha >= 1 ? b : a + (b - a) * alpha; }
 static float mix_turn(float a, float b, float alpha) {             // the short way round
     float by = b - a;
     by -= 360 * (float)(int32_t)(by / 360);
@@ -606,6 +664,7 @@ Place world_place(const World *w, uint32_t index, float alpha) {
         p.at[i] = mix(b->was[i], b->at[i], alpha);
         p.scale[i] = mix(from->scale[i], b->scale[i], own);
     }
+    p.at[1] += lift_of(w, index, alpha);
     return p;
 }
 

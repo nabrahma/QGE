@@ -1,7 +1,7 @@
 // Marks on the ground: a disc, a ring, an arc or a line, with a bright edge and a part that is filled. Or a soft spot.
 #define TEXTURES 0
 #include "world.hlsli"
-struct Mark { float4 at_radius, to_width; float turn, open, fill, glow; uint color, kind, pad0, pad1; };
+struct Mark { float4 at_radius, to_width; float turn, open, fill, glow; uint color, kind; float2 slope; };
 [[vk::binding(1, 0)]] StructuredBuffer<Mark> v_marks;
 [[vk::binding(1, 2)]] StructuredBuffer<Mark> marks;
 struct Constants { uint view, pad0, pad1, pad2; };
@@ -31,6 +31,7 @@ Varying vs_main(uint corner : SV_VertexID, uint index : SV_InstanceID) {
     Varying o;
     o.local = float2(k.x * outer, k.y > 0 ? reach + outer : -outer);
     o.at = m.at_radius.xyz + side * o.local.x + along * o.local.y;
+    o.at.y += dot(o.at.xz - m.at_radius.xz, m.slope);        // only for what lies flat: a line says itself where it ends
     o.position = to_clip(v_c.view, lift(v_c.view, o.at, 0.02));
     o.index = index;
     return o;

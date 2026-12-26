@@ -120,6 +120,12 @@ void pose3d_add(Handle model, Pose3D *pose, const Pose3D *moment, const Pose3D *
     }
 }
 
+void pose3d_shift(Handle model, Pose3D *pose, const float by[3]) {
+    const Model *m = model_find(model);
+    if (!m || pose->count != m->joint_count) return;
+    for (uint32_t i = 0; i < m->joint_count; i++) if (model_joint_data(m)[i].parent < 0) for (int k = 0; k < 3; k++) pose->joints[i].position[k] += by[k];
+}
+
 void pose3d_aim(Handle model, Pose3D *pose, int32_t joint, float turn, float pitch) {
     const Model *m = model_find(model);
     if (!m || joint < 0 || (uint32_t)joint >= m->joint_count || pose->count != m->joint_count) return;
@@ -165,4 +171,75 @@ bool pose3d_joint(Handle model, const Pose3D *pose, int32_t joint, Place3D *out)
     pose_matrices(m, pose, world);
     *out = world[joint];
     return true;
+}
+
+// ---- legs ----
+static void turn_of(const Model *m, const Pose3D *pose, int32_t joint, float out[4]) {      // inside the model, with its parents; -1 = none
+    out[0] = out[1] = out[2] = 0, out[3] = 1;
+    for (; joint >= 0; joint = model_joint_data(m)[joint].parent) turn_mul(pose->joints[joint].rotation, out, out);
+}
+static void turn_joint(const Model *m, Pose3D *pose, int32_t joint, const float by[4]) {     // further by a turn in the space of the model
+    float above[4], back[4], *q = pose->joints[joint].rotation;
+    turn_of(m, pose, model_joint_data(m)[joint].parent, above);
+    turn_back(above, back);
+    turn_mul(above, q, q);
+    turn_mul(by, q, q);
+    turn_mul(back, q, q);
+    quaternion_unit(q);
+}
+static void turn_from_to(const float from[3], const float to[3], float out[4]) {             // the shortest one; both 1 long
+    cross3(from, to, out);
+    out[3] = 1 + dot3(from, to);
+    if (out[3] < 1e-6f) out[0] = 1, out[1] = out[2] = out[3] = 0;
+    quaternion_unit(out);
+}
+static void leg_at(const Model *m, const Pose3D *pose, uint32_t foot, float hip[3], float knee[3], float end[3]) {
+    Place3D world[JOINTS_3D];
+    pose_matrices(m, pose, world);
+    const int32_t ankle = m->feet[foot].foot;
+    for (int i = 0; i < 3; i++) hip[i] = world[m->feet[foot].hip].m[i * 4 + 3], knee[i] = world[m->feet[foot].knee].m[i * 4 + 3];
+    if (ankle >= 0) for (int i = 0; i < 3; i++) end[i] = world[ankle].m[i * 4 + 3];
+    else place3d_point(&world[m->feet[foot].knee], m->feet[foot].end, end);
+}
+
+uint32_t pose3d_feet(Handle model, const Pose3D *pose, float at[FEET_3D][3]) {
+    const Model *m = model_find(model);
+    if (!m || pose->count != m->joint_count) return 0;
+    float hip[3], knee[3];
+    for (uint32_t f = 0; f < m->foot_count; f++) leg_at(m, pose, f, hip, knee, at[f]);
+    return m->foot_count;
+}
+
+void pose3d_step(Handle model, Pose3D *pose, uint32_t foot, const float to[3], const float tilt[4]) {
+    const Model *m = model_find(model);
+    if (!m || pose->count != m->joint_count || foot >= m->foot_count) return;
+    const int32_t h = m->feet[foot].hip, k = m->feet[foot].knee, f = m->feet[foot].foot;
+    float hip[3], knee[3], end[3], pointed[4], thigh[3], shin[3], whole[3], way[3], axis[3];
+    leg_at(m, pose, foot, hip, knee, end);
+    if (f >= 0) turn_of(m, pose, f, pointed);
+    for (int i = 0; i < 3; i++) thigh[i] = knee[i] - hip[i], shin[i] = end[i] - knee[i], way[i] = to[i] - hip[i];
+    const float a = unit3(thigh), b = unit3(shin), far = unit3(way);
+    if (!(a > 1e-4f && b > 1e-4f && far > 1e-4f)) return;
+    const float reach = clamp3f(far, fabsf(a - b) + 1e-3f * (a + b), (a + b) * 0.9995f);
+    cross3(thigh, shin, axis);                                     // a knee that is bent goes on bending the same way. A straight one bends forward
+    if (dot3(axis, axis) < 1e-6f) cross3((const float[3]){0, 0, -1}, thigh, axis);
+    if (dot3(axis, axis) < 1e-6f) axis[0] = 1, axis[1] = axis[2] = 0;
+    unit3(axis);
+    // The angle at the knee between both bones, as it is and as it has to be for this distance.
+    const float is = clamp3f(dot3(thigh, shin), -1, 1), wanted = clamp3f((reach * reach - a * a - b * b) / (2 * a * b), -1, 1);
+    const float turn = (eng_atan2f(sqrtf(1 - wanted * wanted), wanted) - eng_atan2f(sqrtf(1 - is * is), is)) * 0.5f, s = eng_sinf(turn);
+    turn_joint(m, pose, k, (const float[4]){axis[0] * s, axis[1] * s, axis[2] * s, eng_cosf(turn)});
+    leg_at(m, pose, foot, hip, knee, end);
+    float swing[4];
+    for (int i = 0; i < 3; i++) whole[i] = end[i] - hip[i];
+    unit3(whole);
+    turn_from_to(whole, way, swing);
+    turn_joint(m, pose, h, swing);
+    if (f < 0) return;
+    float above[4], *q = pose->joints[f].rotation;
+    if (tilt) turn_mul(tilt, pointed, pointed);
+    turn_of(m, pose, model_joint_data(m)[f].parent, above);
+    turn_back(above, above);
+    turn_mul(above, pointed, q);
+    quaternion_unit(q);
 }

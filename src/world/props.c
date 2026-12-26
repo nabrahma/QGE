@@ -49,7 +49,7 @@ static const Prop THING_PROPS[] = {
 
     {"shape", PROP_CHOICE, T(shape), 0, 2, 1, {SHAPE_CIRCLE}, "none|circle|box", "body", "Its shape on the ground. With none, nothing can touch it. Every thing has a circle of half a metre until it says something else."},
     {"radius", PROP_NUMBER, T(radius), 0, 100, 0.05f, {0.5}, NULL, "body", "Of the circle, in metres."},
-    {"size", PROP_THREE, T(size), 0, 200, 0.25f, {1, 1, 1}, NULL, "body", "Of the box in metres: width, height, depth. The height is only for looking at."},
+    {"size", PROP_THREE, T(size), 0, 200, 0.25f, {1, 1, 1}, NULL, "body", "Of the box in metres: width, height, depth. The height counts for a floor, and otherwise it is only for looking at."},
     {"solid", PROP_YES_NO, T(solid), 0, 1, 1, {0}, NULL, "body", "Other solid things cannot walk through it."},
     {"sensor", PROP_YES_NO, T(sensor), 0, 1, 1, {0}, NULL, "body", "Notices solid things that touch it and lets them through: a trap, a door sill, an arrow."},
     {"fixed", PROP_YES_NO, T(fixed), 0, 1, 1, {0}, NULL, "body", "Nothing pushes it. Solid and fixed together make a wall."},
@@ -76,6 +76,8 @@ static const Prop THING_PROPS[] = {
     {"mark_fill", PROP_NUMBER, T(mark_fill), 0, 1, 0.1f, {1}, NULL, "mark", "How much of it is full, from the middle outwards. Let it grow from 0 to 1, and one sees when the blow comes."},
     {"mark_color", PROP_COLOR, T(mark_color), 0, 0, 0, {WHITE}, NULL, "mark", "The colour of its mark. The last two digits say how strong it is."},
     {"mark_glow", PROP_NUMBER, T(mark_glow), 0, 20, 0.1f, {0}, NULL, "mark", "Light of its own, on top of its colour. Above 1 it blooms."},
+
+    {"floor", PROP_CHOICE, T(floor), 0, 3, 1, {FLOOR_NONE}, "none|flat|ramp|stairs", "floor", "Whoever walks over its box stands on it, as high as the box is: a platform, or a way up from its front, where z grows, to its back. It needs no `solid`."},
 };
 
 static const Prop SCENE_PROPS[] = {

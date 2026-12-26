@@ -6,6 +6,7 @@
 
 #define DEGREE 0.0174532925f
 #define TICK_SECONDS (1.0f / SIM_HZ)
+#define FOOT_MOST 0.45f                             // metres that a foot goes up or down for the ground
 #define LINE_EDGE 0.06f                             // metres: the bright edge of a mark that is a line
 
 // ---- places ----
@@ -56,10 +57,40 @@ static int32_t joint_of(RoomArt *art, const Thing *t, Handle model, const char *
     return joint;
 }
 
+// On stairs and ramps the clip alone would leave one foot in the air and the other one in the stone. The figure itself goes up a slope;
+// here every foot goes as much higher or lower as the ground under it is, and the body comes down as far as the lower leg needs.
+static bool set_feet(const World *w, const Thing *t, float alpha, Handle model, Pose3D *pose) {
+    const uint32_t index = w->floor_count ? world_index(w, t->id) : NO_THING;
+    if (index == NO_THING || t->parent || w->bodies[index].flags & BODY_ROOTED || t->pitch != 0 || t->roll != 0) return false;
+    const Place p = world_place(w, index, alpha);
+    const float ground = world_floor(w, p.at[0], p.at[2], false, NULL), near = 1 - fmaxf(p.at[1] - ground, 0) / 0.3f;
+    float at[FEET_3D][3], to[FEET_3D][3], tilt[FEET_3D][4], drop = 0, lowest = 1e9f, most = 0;
+    const uint32_t count = near > 0 && p.scale[1] > 1e-3f ? pose3d_feet(model, pose, at) : 0;       // who jumps has other worries
+    const Place3D place = placed(p.at, p.turn, 0, 0, p.scale);
+    const float s = eng_sinf(p.turn * DEGREE), c = eng_cosf(p.turn * DEGREE);
+    for (uint32_t i = 0; i < count; i++) lowest = fminf(lowest, at[i][1]);
+    for (uint32_t i = 0; i < count; i++) {
+        float foot[3], slope[2];
+        place3d_point(&place, at[i], foot);
+        const float higher = world_floor(w, foot[0], foot[2], true, slope) - ground;       // a step is level, so there the slope is 0
+        const float up = fmaxf(-FOOT_MOST, fminf(higher, FOOT_MOST)) * near, planted = fmaxf(0, 1 - (at[i][1] - lowest) * p.scale[1] / 0.25f);
+        drop = fminf(drop, up * planted), most = fmaxf(most, fmaxf(fabsf(up), fabsf(slope[0]) + fabsf(slope[1])));
+        to[i][0] = at[i][0], to[i][1] = at[i][1] + up / p.scale[1], to[i][2] = at[i][2];
+        // While a foot carries, its sole lies on the ground: turned from straight up to (-x, 1, -z), as the figure sees it.
+        const float part = near * planted, x = (slope[0] * c - slope[1] * s) * part, z = (slope[0] * s + slope[1] * c) * part;
+        const float n = sqrtf(x * x + z * z + 1), whole = sqrtf((n + 1) * (n + 1) + x * x + z * z);
+        tilt[i][0] = -z / whole, tilt[i][1] = 0, tilt[i][2] = x / whole, tilt[i][3] = (n + 1) / whole;
+    }
+    if (most < 1e-3f) return false;
+    pose3d_shift(model, pose, (const float[3]){0, drop / p.scale[1], 0});
+    for (uint32_t i = 0; i < count; i++) pose3d_step(model, pose, i, to[i], tilt[i]);
+    return true;
+}
+
 // How the figure stands at this moment. False: `pose` is how it was modelled. A clip glides between two ticks like a place, for in slow
 // time a tick is long enough to be seen. First the clip with those it came from, the oldest first; then the layers; the aim last, so
 // that a head looks where it should, whatever the body does.
-static bool pose_of(RoomArt *art, const World *w, const Thing *t, float clip_time, float alpha, Handle model, Pose3D *pose) {
+static bool pose_moved(RoomArt *art, const World *w, const Thing *t, float clip_time, float alpha, Handle model, Pose3D *pose) {
     Figure f;
     if (!world_figure_at(w, t->id, alpha, &f)) return clips_of(art, t->model, model, t->clip, "", 0, clip_time, t->clip_loop, pose);
     bool moves = clips_of(art, t->model, model, t->clip, f.with, f.share, clip_time, t->clip_loop, pose);
@@ -88,6 +119,10 @@ static bool pose_of(RoomArt *art, const World *w, const Thing *t, float clip_tim
     const int32_t aim = f.aim[0] ? joint_of(art, t, model, f.aim) : -1;
     if (aim >= 0) pose3d_aim(model, pose, aim, f.aim_turn * DEGREE, f.aim_pitch * DEGREE);
     return moves || aim >= 0;
+}
+static bool pose_of(RoomArt *art, const World *w, const Thing *t, float clip_time, float alpha, Handle model, Pose3D *pose) {
+    const bool moves = pose_moved(art, w, t, clip_time, alpha, model, pose);
+    return set_feet(w, t, alpha, model, pose) || moves;
 }
 
 // Where the picture of a thing is. What hangs on a joint follows the joint, and so does everything that hangs on that.
@@ -180,7 +215,7 @@ static bool can_show(const List3D *l, const World *w, const Thing *t, Handle mod
         for (int b = 0; b < 3; b++) sum += fabsf(place->m[a] * place->m[b] + place->m[4 + a] * place->m[4 + b] + place->m[8 + a] * place->m[8 + b]);
         most = fmaxf(most, sum);
     }
-    return list3d_sees(l, (const float[3]){place->m[3], place->m[7], place->m[11]}, draw3d_model_reach(model) * sqrtf(most));
+    return list3d_sees(l, (const float[3]){place->m[3], place->m[7], place->m[11]}, draw3d_model_reach(model) * sqrtf(most) + (w->floor_count ? FOOT_MOST : 0));
 }
 
 static void add_model(List3D *l, const World *w, RoomArt *art, const Thing *t, const Place *p, const Place3D *place, float alpha, uint32_t flags) {
@@ -229,14 +264,15 @@ static void add_sprite(List3D *l, RoomArt *art, const Thing *t, const Place *p, 
 
 // The sign of a thing: flat where the thing is, and turned with it. Its size is its own, so that a warning of two metres is two
 // metres, however large whoever threatens was made.
-static void add_sign(List3D *l, const Thing *t, const Place *p, const Place3D *place, float turn) {
+static void add_sign(List3D *l, const World *w, const Thing *t, const Place *p, const Place3D *place, float turn, bool follows) {
     Mark3D m = {.kind = (MarkKind3D)(t->mark - SIGN_DISC), .at = {place->m[3], place->m[7], place->m[11]}, .radius = p->mark_radius, .width = t->mark_width,
                 .turn = turn, .open = t->mark_open * DEGREE, .fill = p->mark_fill, .glow = 1 + t->mark_glow};
     m.color = (uint32_t)((float)(t->mark_color & 255) * p->shown + 0.5f) << 24 | (solid(t->mark_color) & 0xFFFFFF);
     if (m.kind == MARK_LINE) {
         m.to[0] = m.at[0] + eng_sinf(turn) * m.radius, m.to[1] = m.at[1], m.to[2] = m.at[2] + eng_cosf(turn) * m.radius;
         m.radius = t->mark_width / 2, m.width = LINE_EDGE;
-    }
+        if (follows) m.to[1] += world_floor(w, m.to[0], m.to[2], false, NULL) - world_floor(w, m.at[0], m.at[2], false, NULL);
+    } else if (follows) world_floor(w, m.at[0], m.at[2], false, m.slope);
     add3d_mark(l, &m);
 }
 
@@ -331,9 +367,11 @@ void room_picture(List3D *l, const World *w, float alpha, RoomArt *art, const Ca
         if (t->sprite[0]) add_sprite(l, art, t, &p, at, camera->turn / DEGREE, flags);
         // A soft dark spot sets it on the ground, also where the sun does not reach. It gets lighter when somebody jumps. The signs
         // that the game shows are what a player has to see: in a crowd they keep their place, and spots are missing.
-        if (figure && t->shadow && !t->parent && b->reach > 0 && at[1] < 3 && at[1] > -0.5f) {
+        float slope[2] = {0};
+        const float ground = w->floor_count ? world_floor(w, at[0], at[2], false, slope) : 0, high = at[1] - ground;
+        if (figure && t->shadow && !t->parent && b->reach > 0 && high < 3 && high > -0.5f) {
             if (l->mark_count + signs >= MARKS_3D) l->refused++;
-            else add3d_mark(l, &(Mark3D){.kind = MARK_SPOT, .at = {at[0], 0, at[2]}, .radius = b->reach * 1.5f, .color = (uint32_t)(130 * (1 - (at[1] > 0 ? at[1] : 0) / 3) * (float)(t->tint & 255) / 255 * p.shown) << 24});
+            else add3d_mark(l, &(Mark3D){.kind = MARK_SPOT, .at = {at[0], ground, at[2]}, .slope = {slope[0], slope[1]}, .radius = b->reach * 1.5f, .color = (uint32_t)(130 * (1 - (high > 0 ? high : 0) / 3) * (float)(t->tint & 255) / 255 * p.shown) << 24});
         }
     }
     for (uint32_t i = 0; signs && i < w->count; i++) {             // after the spots, or the dark under a figure would lie over its own sign
@@ -342,7 +380,7 @@ void room_picture(List3D *l, const World *w, float alpha, RoomArt *art, const Ca
         const Place p = world_place(w, i, alpha);
         if (p.shown <= 0) continue;
         const Place3D place = place_of(art, w, i, alpha, 0);
-        add_sign(l, t, &p, &place, on_joint(w, i) ? eng_atan2f(place.m[2], place.m[10]) : p.turn * DEGREE);
+        add_sign(l, w, t, &p, &place, on_joint(w, i) ? eng_atan2f(place.m[2], place.m[10]) : p.turn * DEGREE, w->floor_count && !(w->bodies[i].flags & BODY_ROOTED));
     }
     add_lamps(l, art, w, alpha);
 }
@@ -359,13 +397,14 @@ void sparks_start(Sparks *s, const ScriptSparks *burst, uint32_t tick, uint32_t 
 
 static float dice(Pcg32 *r, float low, float high) { return low + (high - low) * ((float)pcg32_below(r, 65536) / 65536); }
 
-static bool draw_burst(List3D *l, const Burst *b, RoomArt *art, float age) {      // false: the list is full
+static bool draw_burst(List3D *l, const World *w, const Burst *b, RoomArt *art, float age) {      // false: the list is full
     const ScriptSparks *k = &b->what;
     Pcg32 r;
     pcg32_seed(&r, b->tick, b->order);
     const ArtFile *painted = k->image[0] && art ? art_find(art, k->image, true) : NULL;
     if (painted && !painted->handle) painted = NULL;
     if (k->image[0] && art && !painted) art_missing(art, "image", k->image, "");       // round spots fly instead
+    const float ground = world_floor(w, k->x, k->z, false, NULL);      // where it began, and it falls back to that
     for (int32_t i = 0; i < k->count; i++) {
         const float way = dice(&r, -0.5f, 0.5f), fast = dice(&r, 0.35f, 1), climb = dice(&r, 0.3f, 1), life = dice(&r, 0.5f, 1) * k->seconds, wide = dice(&r, 0.6f, 1);
         if (age >= life) continue;
@@ -384,18 +423,19 @@ static bool draw_burst(List3D *l, const Burst *b, RoomArt *art, float age) {    
             if (i & 2) { const float left = spark.part[0]; spark.part[0] = spark.part[2], spark.part[2] = left; }
         } else if (!smoke) spark.tail[0] = -vx * slow * 0.03f, spark.tail[1] = lies ? 0 : -vy * 0.03f, spark.tail[2] = -vz * slow * 0.03f;
         spark.color = (uint32_t)((float)(k->color & 255) * (1 - gone * gone)) << 24 | (solid(k->color) & 0xFFFFFF);
+        spark.at[1] += ground;
         if (l->spark_count == SPARKS_3D || !add3d_spark(l, &spark)) return false;
     }
     return true;
 }
 
-void sparks_draw(List3D *l, const Sparks *s, RoomArt *art, uint32_t tick, uint32_t room, float alpha) {
+void sparks_draw(List3D *l, const World *w, const Sparks *s, RoomArt *art, uint32_t tick, uint32_t room, float alpha) {
     const uint32_t oldest = s->next > SPARK_BURSTS ? s->next - SPARK_BURSTS : 0;
     for (uint32_t n = s->next; n-- > oldest;) {                    // the newest first: when they are too many, old ones are missing
         const Burst *b = &s->bursts[n % SPARK_BURSTS];
         const float age = ((float)(tick - b->tick) + alpha) * TICK_SECONDS;
         // Another number: a tick that was undone wrote over it.
-        if (b->number == n && b->room == room && tick >= b->tick && age < b->what.seconds && !draw_burst(l, b, art, age)) return;
+        if (b->number == n && b->room == room && tick >= b->tick && age < b->what.seconds && !draw_burst(l, w, b, art, age)) return;
     }
 }
 

@@ -683,3 +683,59 @@ TEST(world_full_room) {
     for (int i = 0; i < 20; i++) step(&w);
     check_room(&w);
 }
+
+// ---- floors ----
+static uint32_t with(World *w, const char *const *words) {         // name, value, ..., NULL
+    const uint32_t id = world_add(w);
+    for (; *words; words += 2) if (!world_set_text(w, id, words[0], words[1], why)) printf("  %s: %s\n", words[0], why), CHECK(false);
+    return id;
+}
+TEST(world_floors) {
+    static World w;
+    world_init(&w);
+    const uint32_t hero = with(&w, (const char *const[]){"name", "Zoe", "at", "0 0 9", "solid", "yes", NULL});
+    const uint32_t sword = with(&w, (const char *const[]){"parent", "1", "at", "0 1 0", NULL}), pillar = with(&w, (const char *const[]){"at", "0 0 -4", "fixed", "yes", NULL});
+    float slope[2];
+    CHECK(world_floor(&w, 0, 0, false, slope) == 0 && slope[0] == 0 && world_place(&w, 0, 1).at[1] == 0);
+    // Up a stair of 1.5 metres from z = 2 to z = -1, and there is a platform behind it.
+    const uint32_t stairs = with(&w, (const char *const[]){"shape", "box", "size", "4 1.5 3", "at", "0 0 0.5", "floor", "stairs", "fixed", "yes", NULL});
+    const uint32_t platform = with(&w, (const char *const[]){"shape", "box", "size", "8 1.5 6", "at", "0 0 -4", "floor", "flat", "fixed", "yes", NULL});
+    CHECK_EQ(w.floor_count, 2);
+    CHECK(world_floor(&w, 0, 2.1f, false, NULL) == 0 && absf(world_floor(&w, 0, 0.5f, false, slope) - 0.75f) < 1e-5f && absf(slope[0]) < 1e-6f && absf(slope[1] + 0.5f) < 1e-6f);
+    CHECK(world_floor(&w, 0, -3, false, slope) == 1.5f && slope[1] == 0 && world_floor(&w, 4.1f, -3, false, NULL) == 0 && world_floor(&w, 2.1f, 0.5f, false, NULL) == 0);
+    // Each step is level but for its edge, they only go up, and never far from the slope.
+    float before = 0, level = 0;
+    for (int k = 1; k < 3000; k++) {
+        const float z = 2 - (float)k * 0.001f, up = world_floor(&w, 0.3f, z, true, slope), smooth = world_floor(&w, 0.3f, z, false, NULL);
+        CHECK(up >= before && up - before < 0.01f && up >= smooth - 2e-3f && up - smooth < 0.2f && slope[0] == 0 && slope[1] == 0);
+        level += up == before;
+        before = up;
+    }
+    CHECK(before == 1.5f && level > 2100);
+    // y stays what it was for the rules. The picture, the camera and what hangs on the hero go up; what is fixed stays.
+    CHECK(world_set_text(&w, 0, "camera_follow", "Zoe", why) && world_set_text(&w, 0, "camera_soft", "0", why));
+    CHECK(world_set_text(&w, hero, "at", "0 0 -3", why) && world_set_text(&w, hero, "floor", "none", why));
+    if (world_begin(&w)) world_tick(&w, &work);
+    const uint32_t a = world_index(&w, hero), b = world_index(&w, sword), c = world_index(&w, pillar);
+    CHECK(w.things[a].at[1] == 0 && world_place(&w, a, 1).at[1] == 1.5f && world_place(&w, b, 1).at[1] == 2.5f && world_place(&w, c, 1).at[1] == 0);
+    CHECK(world_view(&w, 1).at[1] == 1.5f);
+    // The highest one counts, also when both are below 0; a hidden one and one that is gone do not.
+    CHECK(world_set_text(&w, platform, "at", "0 -3 -4", why) && world_floor(&w, 0, -3, false, NULL) == -1.5f);
+    const uint32_t deeper = with(&w, (const char *const[]){"shape", "box", "size", "1 1 1", "at", "0 -9 -3", "floor", "flat", NULL});
+    CHECK(world_floor(&w, 0, -3, false, NULL) == -1.5f && w.floor_count == 3);
+    CHECK(world_set_text(&w, platform, "hidden", "yes", why) && world_floor(&w, 0, -3, false, NULL) == -8);
+    CHECK(world_remove(&w, deeper) && w.floor_count == 2 && world_floor(&w, 0, -3, false, NULL) == 0);
+    // Turned and made larger: the way up looks to the right then.
+    CHECK(world_set_text(&w, stairs, "turn", "-90", why) && world_set_text(&w, stairs, "scale", "1 2 2", why) && world_set_text(&w, stairs, "floor", "ramp", why));
+    CHECK(absf(world_floor(&w, 0, 0.5f, true, slope) - 1.5f) < 1e-5f && absf(slope[0] - 0.5f) < 1e-5f && absf(slope[1]) < 1e-5f && world_floor(&w, 2, 0.5f, false, NULL) > 2.4f);
+    // Saved, loaded and looked up again: the same.
+    static World back;
+    const size_t bytes = world_save(&w, save, sizeof save);
+    CHECK(bytes > 0 && world_load(&back, &work, save, bytes) && back.floor_count == w.floor_count);
+    for (int k = 0; k < 400; k++) {
+        const float x = (float)(k % 20) * 0.7f - 7, z = (float)(k / 20) * 0.7f - 7;
+        CHECK(world_floor(&w, x, z, k & 1, NULL) == world_floor(&back, x, z, k & 1, NULL));
+    }
+    for (int k = 0; k < 100; k++) with(&w, (const char *const[]){"shape", "box", "floor", "flat", NULL});
+    CHECK_EQ(w.floor_count, MAX_FLOORS);
+}

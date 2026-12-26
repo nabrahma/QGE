@@ -1865,3 +1865,53 @@ TEST(draw3d_gpu_leaves_out_only_what_nobody_sees) {
     free(whole);
     close_all();
 }
+
+// ---- legs ----
+TEST(draw3d_legs_reach_the_ground) {
+    if (!open_with(GPU_NULL, &SMALL)) return;
+    const Handle who = figure_load(&HERO_OUTFIT);
+    const int32_t walk = draw3d_clip(who, "walk");
+    float at[FEET_3D][3], now[FEET_3D][3];
+    Pose3D pose;
+    pose3d_sample(who, -1, 0, true, &pose);
+    CHECK_EQ(pose3d_feet(who, &pose, at), 2);
+    CHECK(at[0][1] < 0.15f && at[1][1] < 0.15f && at[0][0] * at[1][0] < 0);
+    Pcg32 r;
+    pcg32_seed(&r, 6, 6);
+    float worst = 0, other = 0;
+    for (int round = 0; round < 2000; round++) {
+        pose3d_sample(who, walk, random_from(&r, 0, 2), true, &pose);
+        pose3d_feet(who, &pose, at);
+        const uint32_t foot = round & 1;
+        // Up by a high step, or down by as much as a bent knee gives back.
+        const float to[3] = {at[foot][0] + random_from(&r, -0.05f, 0.05f), at[foot][1] + random_from(&r, -0.02f, 0.4f), at[foot][2] + random_from(&r, -0.1f, 0.1f)};
+        const Pose3D before = pose;
+        pose3d_step(who, &pose, foot, to, NULL);
+        pose3d_feet(who, &pose, now);
+        const Model *m = model_find(who);
+        float hip[3], miss[3] = {now[foot][0] - to[0], now[foot][1] - to[1], now[foot][2] - to[2]};
+        Place3D place;
+        pose3d_joint(who, &pose, m->feet[foot].hip, &place);
+        for (int i = 0; i < 3; i++) hip[i] = place.m[i * 4 + 3] - to[i], other = max3f(other, fabsf(now[!foot][i] - at[!foot][i]));
+        const float far = sqrtf(dot3(miss, miss)), leg = sqrtf(dot3(hip, hip));
+        if (leg < 0.785f) worst = max3f(worst, far);
+        for (uint32_t j = 0; j < pose.count; j++) {                 // nothing but the leg moves, and no bone gets longer
+            const bool of_leg = (int32_t)j == m->feet[foot].hip || (int32_t)j == m->feet[foot].knee || (int32_t)j == m->feet[foot].foot;
+            CHECK(memcmp(pose.joints[j].position, before.joints[j].position, sizeof(float[3])) == 0 && pose.joints[j].scale == before.joints[j].scale);
+            CHECK(of_leg || memcmp(&pose.joints[j], &before.joints[j], sizeof(Joint3D)) == 0);
+        }
+    }
+    printf("  an ankle comes to within %.4f mm of its place, the other one moves by %.4f mm\n", (double)worst * 1000, (double)other * 1000);
+    CHECK(worst < 5e-4f && other == 0);
+    // A place that no leg reaches: it points there, and everything stays a number.
+    pose3d_sample(who, walk, 0.3f, true, &pose);
+    pose3d_step(who, &pose, 0, (const float[3]){0, -50, 0}, NULL), pose3d_step(who, &pose, 1, (const float[3]){0, 3, 0}, NULL);
+    pose3d_step(who, &pose, 9, (const float[3]){0, 0, 0}, NULL);
+    CHECK(sane3d(pose.joints[0].position, pose.count * 8u));
+    // Shifting takes the feet along, and nothing else changes.
+    pose3d_feet(who, &pose, at), pose3d_shift(who, &pose, (const float[3]){0.1f, -0.2f, 0.3f}), pose3d_feet(who, &pose, now);
+    for (int f = 0; f < 2; f++) CHECK(fabsf(now[f][0] - at[f][0] - 0.1f) < 1e-5f && fabsf(now[f][1] - at[f][1] + 0.2f) < 1e-5f && fabsf(now[f][2] - at[f][2] - 0.3f) < 1e-5f);
+    float none[FEET_3D][3];
+    CHECK_EQ(pose3d_feet(MODEL_BOX, &pose, none), 0);
+    close_all();
+}

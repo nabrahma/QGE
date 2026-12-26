@@ -132,8 +132,16 @@ void pose3d_blend(Pose3D *pose, const Pose3D *other, float part);        // part
 void pose3d_over(Handle model, Pose3D *pose, const Pose3D *other, int32_t from, float part);
 // Turns and moves the joints further, by what lies between two moments of a clip: a flinch on top of whatever the figure does.
 void pose3d_add(Handle model, Pose3D *pose, const Pose3D *moment, const Pose3D *calm, int32_t from, float part);
+void pose3d_shift(Handle model, Pose3D *pose, const float by[3]);           // all of the figure, inside its model
 // Turns a joint further around the upright axis of the figure and then lets it look down by `pitch`, whatever its bones point to. Radians.
 void pose3d_aim(Handle model, Pose3D *pose, int32_t joint, float turn, float pitch);
+// Legs that reach the ground. While a model is loaded its legs are found by the names of their joints: whatever ends in a joint called
+// foot, paw or hoof, or in a shin or calf without one; the ones for tools (ik, pole, roll) are left alone. 0: it has none.
+enum { FEET_3D = 8 };
+uint32_t pose3d_feet(Handle model, const Pose3D *pose, float at[FEET_3D][3]);          // where the ankles are, in the model
+// Bends knee and hip so that this ankle comes to `to`, or as near as the leg is long. The knee stays in the plane it is in, and the foot
+// keeps the way it points, turned further by `tilt`, a quaternion in the space of the model; NULL = not turned.
+void     pose3d_step(Handle model, Pose3D *pose, uint32_t foot, const float to[3], const float tilt[4]);
 // The place of a joint inside the model. For a sword in a hand: sword.place = place3d_mul(&figure.place, &hand).
 bool pose3d_joint(Handle model, const Pose3D *pose, int32_t joint, Place3D *out);
 
@@ -191,6 +199,7 @@ typedef struct {                    // on the ground, under everything that stan
     float      fill;                // 0 to 1: how much is filled, from the centre or start outwards: a warning that runs out
     uint32_t   color;
     float      glow;                // as in Spark3D
+    float      slope[2];            // how much higher the ground is a metre further along x and along z. It lies on a ramp then
 } Mark3D;
 
 typedef struct Item3D Item3D;       // private to src/draw3d, as everything below that is called private

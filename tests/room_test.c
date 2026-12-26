@@ -197,7 +197,7 @@ TEST(room_art_loads_and_reloads) {
     uint32_t seen = 0;
     for (uint32_t tick = 10; tick < 70; tick++) {
         list3d_clear(&list);
-        sparks_draw(&list, &painted, art, tick, 1, 0);
+        sparks_draw(&list, &world, &painted, art, tick, 1, 0);
         for (uint32_t i = 0; i < list.spark_count; i++) {
             const GpuSpark *g = &((const GpuSpark *)list.sparks)[i];
             const float left = g->part[0] < g->part[2] ? g->part[0] : g->part[2];
@@ -210,7 +210,7 @@ TEST(room_art_loads_and_reloads) {
     memcpy(puff.image, "nobody", 7);
     sparks_start(&painted, &puff, 70, 1);
     list3d_clear(&list);
-    sparks_draw(&list, &painted, art, 71, 1, 0);
+    sparks_draw(&list, &world, &painted, art, 71, 1, 0);
     CHECK(list.spark_count == 20 && !((const GpuSpark *)list.sparks)[0].image && times("there is no image 'nobody'") == 1);
 
     // While it runs: a new model, the broken one repaired, and the hero as somebody else.
@@ -937,7 +937,7 @@ TEST(room_sparks_repeat) {
     uint32_t count = 0;
     for (int run = 0; run < 2; run++) {
         list3d_clear(&list);
-        sparks_draw(&list, &s, NULL, 103, 1, 0.5f);
+        sparks_draw(&list, &world, &s, NULL, 103, 1, 0.5f);
         if (!run) memcpy(first, list.sparks, sizeof first), count = list.spark_count;
         CHECK(list.spark_count == count && memcmp(first, list.sparks, count * sizeof(GpuSpark)) == 0);
     }
@@ -946,9 +946,9 @@ TEST(room_sparks_repeat) {
     CHECK(memcmp(&k[0], &k[12], sizeof *k) != 0);
     for (uint32_t i = 0; i < count; i++) CHECK(k[i].at[1] > 0 && fabsf(k[i].at[0] - 1) < 0.5f && fabsf(k[i].at[2] - 2) < 0.5f && k[i].size > 0 && k[i].size < 0.1f);
     list3d_clear(&list);
-    sparks_draw(&list, &s, NULL, 124, 1, 0);                                 // 0.4 seconds are 24 ticks
+    sparks_draw(&list, &world, &s, NULL, 124, 1, 0);                                 // 0.4 seconds are 24 ticks
     CHECK_EQ(list.spark_count, 0);
-    sparks_draw(&list, &s, NULL, 99, 1, 0);                                  // after F9 a burst may lie ahead
+    sparks_draw(&list, &world, &s, NULL, 99, 1, 0);                                  // after F9 a burst may lie ahead
     CHECK_EQ(list.spark_count, 0);
 
     // More than fit: the oldest are missing, and nothing else breaks.
@@ -956,7 +956,7 @@ TEST(room_sparks_repeat) {
     many.count = 200;
     for (int i = 0; i < 300; i++) sparks_start(&s, &many, 200, 1);
     list3d_clear(&list);
-    sparks_draw(&list, &s, NULL, 201, 1, 0);
+    sparks_draw(&list, &world, &s, NULL, 201, 1, 0);
     CHECK(list.spark_count == SPARKS_3D && list.refused == 0);
     close_art();
 }
@@ -1114,4 +1114,67 @@ TEST(room_game_with_figures) {
     }
     CHECK_EQ(sim_hash(&app.rules), known);
     app_close(&app);
+}
+
+// ---- floors ----
+// A figure walks up a stair, over a platform and down a ramp. Each ankle has to be as high above what is under it as it is above the
+// ground in the same moment of a flat room; its shadow, its sign and sparks lie on the ground there, and nothing jumps.
+TEST(room_feet_stand_on_stairs) {
+    const char *folder = FOLDER "feet/", *models = FOLDER "feet/models";
+    CHECK(plat_make_folder(folder) && plat_make_folder(models));
+    cook_model(FOLDER "feet/models/hero.blob", figure(&HERO_OUTFIT));
+    RoomArt *art = open_art(folder);
+    static const char HERO[] = "qge scene 1\n[thing]\nid = 1\nkind = hero\nmodel = hero\nclip = walk\nclip_length = 0.7\nat = 0 0 4\nturn = 180\nmark = ring\n";
+    static const char FLOORS[] = "[thing]\nshape = box\nfixed = yes\nfloor = stairs\nsize = 3 1.4 2.8\nat = 0 0 1.6\n[thing]\nshape = box\nfixed = yes\nfloor = flat\nsize = 3 1.4 2\nat = 0 0 -0.8\n"
+                                 "[thing]\nshape = box\nfixed = yes\nfloor = ramp\nsize = 3 1.4 3.5\nturn = 180\nat = 0 0 -3.55\n";
+    static char text[1024];
+    enum { STEPS = 420, FEET = 2 };
+    static float flat[STEPS][FEET][3];
+    const float rest[FEET][3] = {{0.13f, 0.09f, -0.01f}, {-0.13f, 0.09f, -0.01f}};
+    float worst = 0, last[3] = {0}, most = 0;
+    uint32_t short_leg = 0;
+    for (int pass = 0; pass < 2; pass++) {
+        snprintf(text, sizeof text, "%s%s", HERO, pass ? FLOORS : "");
+        room(text);
+        for (int k = 0; k < STEPS; k++) {
+            CHECK(world_begin(&world));
+            world_move(&world, 1, 0, -0.023f);
+            world_tick(&world, work);
+            const float alpha = (float)(k % 4) / 4;
+            const Camera3D camera = room_camera(&world, 1, 1920, 1080);
+            room_picture(&list, &world, alpha, art, &camera, 0);
+            const Item3D *hero = item(1);
+            CHECK(hero && hero->gpu.joints);
+            if (!hero || !hero->gpu.joints) continue;
+            Place3D place;
+            memcpy(&place, hero->gpu.row, sizeof place);
+            const float ground = world_floor(&world, place.m[3], place.m[11], false, NULL);
+            CHECK(fabsf(place.m[7] - ground) < 1e-5f);
+            for (int f = 0; f < FEET; f++) {
+                float in[3], at[3];
+                place3d_point(&list.joints[hero->gpu.joints - 1 + (uint32_t)(f ? FOOT_R : FOOT_L)], rest[f], in);
+                place3d_point(&place, in, at);
+                if (!pass) { memcpy(flat[k][f], at, sizeof at); continue; }
+                const float want = flat[k][f][1] + world_floor(&world, flat[k][f][0], flat[k][f][2], true, NULL), miss = fabsf(at[1] - want);
+                if (miss > 0.01f) short_leg++;                      // it hangs in the air, and there the leg may be too short for a deep step
+                else worst = fmaxf(worst, miss);
+                CHECK(miss < 0.2f && at[1] > world_floor(&world, at[0], at[2], true, NULL) - 0.02f);
+            }
+            if (!pass) continue;
+            const GpuMark *mark = list.marks;                      // first the spot under it, then its sign
+            CHECK(list.mark_count == 2 && fabsf(mark[0].at[1] - ground) < 1e-5f && fabsf(mark[1].at[1] - ground) < 1e-5f && mark[0].slope[1] == mark[1].slope[1]);
+            if (k) most = fmaxf(most, fabsf(place.m[7] - last[1]));
+            last[0] = place.m[3], last[1] = place.m[7], last[2] = place.m[11];
+        }
+    }
+    printf("  an ankle is at most %.3f mm off, %u of %d times the leg was too short; the body climbs %.1f mm in a tick at most\n", (double)worst * 1000, short_leg, STEPS * FEET, (double)most * 1000);
+    CHECK(short_leg < STEPS * FEET / 10 && most < 0.03f);
+    static Sparks s;
+    sparks_start(&s, &(ScriptSparks){.x = 0, .y = 1, .z = -0.8f, .speed = 1, .width = 360, .size = 0.08f, .seconds = 1, .gravity = 10, .glow = 2, .count = 8, .color = 0xFFB050FF}, 100, 1);
+    list3d_clear(&list);
+    sparks_draw(&list, &world, &s, NULL, 101, 1, 0);
+    for (uint32_t i = 0; i < list.spark_count; i++) CHECK(((const GpuSpark *)list.sparks)[i].at[1] > 2.2f && ((const GpuSpark *)list.sparks)[i].at[1] < 2.6f);
+    CHECK_EQ(list.spark_count, 8);
+    clean(models);
+    close_art();
 }

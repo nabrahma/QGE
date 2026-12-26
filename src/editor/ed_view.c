@@ -593,7 +593,7 @@ static void shapes(Editor *e, const World *w, const SceneTab *t) {
     for (uint32_t i = 0; i < w->count; i++) {
         const Body *b = &w->bodies[i];
         const bool chosen = ed_chosen(t, w->things[i].id);
-        if (!(b->flags & BODY_SHAPE) || ((b->flags & BODY_HIDDEN) && !chosen) || (!(b->flags & (BODY_SOLID | BODY_SENSOR)) && !chosen)) continue;
+        if (!(b->flags & BODY_SHAPE) || ((b->flags & BODY_HIDDEN) && !chosen) || (!(b->flags & (BODY_SOLID | BODY_SENSOR)) && !w->things[i].floor && !chosen)) continue;
         const uint32_t color = alpha(b->flags & BODY_SENSOR ? SENSOR_COLOR : b->flags & BODY_LOW ? LOW_COLOR : b->flags & BODY_SOLID ? SOLID_COLOR : UI_DIM, chosen ? 1 : 0.6f);
         const float at[3] = {b->at[0], b->at[1] + 0.03f, b->at[2]}, width = chosen ? 2 : 1.3f;
         if (b->half_x <= 0 && b->half_z <= 0) {
@@ -607,6 +607,13 @@ static void shapes(Editor *e, const World *w, const SceneTab *t) {
             x[k] = at[0] + a * b->cosine + c * b->sine, z[k] = at[2] - a * b->sine + c * b->cosine;
         }
         for (int k = 0; k < 4; k++) (chosen && t->chosen_count < 60 ? line_on : line)(e, x[k], at[1], z[k], x[(k + 1) & 3], at[1], z[(k + 1) & 3], color, width);
+        const Thing *thing = &w->things[i];
+        if (thing->floor == FLOOR_NONE) continue;          // where one stands on it: its top, or the way up from its front to its back
+        const float high = at[1] + thing->size[1] * b->scale[1], front = thing->floor == FLOOR_FLAT ? high : at[1];
+        for (int k = 0; k < 4; k++) {
+            const int next = (k + 1) & 3;
+            line(e, x[k], k < 2 ? high : front, z[k], x[next], next < 2 ? high : front, z[next], color, width);
+        }
     }
 }
 

@@ -22,7 +22,7 @@
 
 enum {
     MAX_THINGS = 1024, MAX_PAIRS = 2048, MAX_TOUCHES = 2 * MAX_PAIRS, MAX_WAYS = 8, MAX_DEPTH = 16,
-    MAX_FIGURES = 256, CLIP_PASTS = 3, CLIP_LAYERS = 3,
+    MAX_FIGURES = 256, CLIP_PASTS = 3, CLIP_LAYERS = 3, MAX_FLOORS = 64,
     MAX_OWN = 4096, OWN_TEXT = 96 * 1024, OWN_NAME = 32, OWN_VALUE = 256,
     THING_NAME = 32, ASSET_NAME = 64, WORLD_WHY = 160, WORLD_SAVE_BYTES = 1 << 20,
 };
@@ -32,6 +32,7 @@ enum {
 // ---- a thing ----
 enum { SPRITE_STANDS, SPRITE_LIES };                  // Thing.sprite_way
 enum { SHAPE_NONE, SHAPE_CIRCLE, SHAPE_BOX };         // Thing.shape
+enum { FLOOR_NONE, FLOOR_FLAT, FLOOR_RAMP, FLOOR_STAIRS };       // Thing.floor
 enum { SIGN_NONE, SIGN_DISC, SIGN_RING, SIGN_ARC, SIGN_LINE, SIGN_SPOT };              // Thing.mark, in the order of MarkKind3D
 
 typedef struct {
@@ -60,10 +61,10 @@ typedef struct {
     int32_t  fade_ticks;
     // yes or no
     bool     hidden, flip, shadow, clip_loop, solid, sensor, fixed, low, flies, ghost, shine;
-    uint8_t  sprite_way, shape, mark;
+    uint8_t  sprite_way, shape, mark, floor;
 
     // Kept by the world, not in the table
-    uint8_t  pad[2];                      // named, so it is zero in every copy: worlds are compared as they lie in memory
+    uint8_t  pad;                         // named, so it is zero in every copy: worlds are compared as they lie in memory
     int32_t  fade_from;                   // fade_ticks is what is left of this many steps; 0 = it does not fade. See world_faded
     uint64_t given;                       // bit n: property n was set for this thing, and does not come from its kind
 } Thing;
@@ -188,7 +189,7 @@ typedef struct {
     uint32_t tick, next_id, count;        // frozen steps do not count as ticks
     uint32_t refused;                     // things, touches and ways that did not fit, for a message
     uint32_t touch_count, pair_count, wall_count, child_count, own_count, own_bytes, figure_count;
-    uint8_t  pad[4];                      // named, see Thing
+    uint32_t floor_count;
     uint64_t walls_hash;                  // changes whenever a wall changes
     Scene    scene;
     Camera   camera;
@@ -197,6 +198,7 @@ typedef struct {
     uint32_t ids[MAX_THINGS];
     Figure   figures[MAX_FIGURES];        // by rising id
     uint16_t walls[MAX_THINGS];           // indices of walls, rising
+    uint16_t floors[MAX_FLOORS];          // and of the things that others stand on
     Touch    touches[MAX_TOUCHES];        // what began and ended in the last tick, in the order it happened
     struct { uint32_t a, b; } pairs[MAX_PAIRS];               // who touches whom
     struct { float x, z, reach; } wall_spots[MAX_THINGS];     // of the walls in `walls`
@@ -349,6 +351,12 @@ typedef struct {
 } WorldView;
 uint32_t  world_followed(const World *w);  // whom the camera goes with: an id, 0 = nobody
 Place     world_place(const World *w, uint32_t index, float alpha);
+// How high the ground is here: 0, or the highest floor above this point, also when that is below 0. Rules know nothing of it, for
+// the y of everybody who may move counts from the ground he is on; world_place, the camera and the picture add it. Who that is: whatever
+// has a kind or a clip, or is solid or a sensor, and is not fixed. Everything else is scenery, and its y counts from 0. A step of a stair is a slope for whoever
+// walks over it, and only `steps` shows it, for feet: with the edges a little round, so that no foot jumps. slope: how much higher it is
+// a metre further along x and along z; may be NULL.
+float     world_floor(const World *w, float x, float z, bool steps, float slope[2]);
 WorldView world_view(const World *w, float alpha);
 int32_t   thing_frame(const Thing *t, float turn, float camera_turn);   // the picture in its sheet, from 0, left to right, then down; turn: from its Place
 

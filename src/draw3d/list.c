@@ -226,9 +226,9 @@ bool add3d_spark(List3D *l, const Spark3D *s) {
 }
 
 bool add3d_mark(List3D *l, const Mark3D *m) {
-    if (l->mark_count == MARKS_3D || !sane3d(m->at, 3) || !sane3d(m->to, 3) || !sane3d((const float[]){m->radius, m->width, m->turn, m->open, m->fill, m->glow}, 6)) return refuse(l);
+    if (l->mark_count == MARKS_3D || !sane3d(m->at, 3) || !sane3d(m->to, 3) || !sane3d((const float[]){m->radius, m->width, m->turn, m->open, m->fill, m->glow, m->slope[0], m->slope[1]}, 8)) return refuse(l);
     ((GpuMark *)l->marks)[l->mark_count++] = (GpuMark){.at = {m->at[0], m->at[1], m->at[2]}, .radius = m->radius, .to = {m->to[0], m->to[1], m->to[2]}, .width = m->width,
-        .turn = m->turn, .open = m->open, .fill = clamp3f(m->fill, 0, 1), .glow = m->glow == 0 ? 1 : m->glow, .color = m->color, .kind = (uint32_t)m->kind};
+        .turn = m->turn, .open = m->open, .fill = clamp3f(m->fill, 0, 1), .glow = m->glow == 0 ? 1 : m->glow, .color = m->color, .kind = (uint32_t)m->kind, .slope = {m->slope[0], m->slope[1]}};
     return true;
 }
 

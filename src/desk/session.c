@@ -180,7 +180,7 @@ static bool host_to_screen(void *ctx, uint32_t id, const float at[3], int32_t pl
     if (id) {
         const Place3D p = room_place(&s->world, world_index(&s->world, id), NULL, s->picture.alpha);
         for (int i = 0; i < 3; i++) where[i] += p.m[i * 4 + 3];
-    }
+    } else where[1] += world_floor(&s->world, at[0], at[2], false, NULL);       // y counts from the ground, as it does for everybody
     const Camera3D camera = drawn_camera(s, s->picture.alpha, (uint32_t)s->picture.width, (uint32_t)s->picture.height);
     place[0] = place[1] = -FAR_OUT;
     if (!camera3d_pixel(&camera, where, w, h, &px, &py)) return false;                // behind the eye it has no place

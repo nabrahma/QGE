@@ -467,7 +467,7 @@ function me:hang_on(other, joint) end
 ---@field joint string The joint of the parent's model that holds it, like a sword in a hand. Only the picture follows it.
 ---@field shape "none"|"circle"|"box" Its shape on the ground. With none, nothing can touch it. Every thing has a circle of half a metre until it says something else.
 ---@field radius number Of the circle, in metres.
----@field width number The first number of size. Of the box in metres: width, height, depth. The height is only for looking at.
+---@field width number The first number of size. Of the box in metres: width, height, depth. The height counts for a floor, and otherwise it is only for looking at.
 ---@field height number The second number of size.
 ---@field depth number The third number of size.
 ---@field solid boolean Other solid things cannot walk through it.
@@ -495,6 +495,7 @@ function me:hang_on(other, joint) end
 ---@field mark_fill number How much of it is full, from the middle outwards. Let it grow from 0 to 1, and one sees when the blow comes.
 ---@field mark_color integer The colour of its mark. The last two digits say how strong it is.
 ---@field mark_glow number Light of its own, on top of its colour. Above 1 it blooms.
+---@field floor "none"|"flat"|"ramp"|"stairs" Whoever walks over its box stands on it, as high as the box is: a platform, or a way up from its front, where z grows, to its back. It needs no `solid`.
 
 ---@class Room
 ---@field sun_r number The first number of sun. Red, green and blue of the sun's light. 0 0 0 is night.

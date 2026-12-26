@@ -238,6 +238,50 @@ static void bound_joints(Model *m) {
     }
 }
 
+// ---- legs ----
+static bool has(const char *name, const char *part) {              // capital letters or small ones
+    for (; *name; name++) {
+        size_t i = 0;
+        while (part[i] && (name[i] >= 'A' && name[i] <= 'Z' ? name[i] + 32 : name[i]) == part[i]) i++;
+        if (!part[i]) return true;
+    }
+    return false;
+}
+static bool is_tool(const char *n) { return has(n, "ik") || has(n, "pole") || has(n, "roll") || has(n, "ctrl") || has(n, "target") || has(n, "twist"); }
+static bool is_shin(const char *n) { return (has(n, "shin") || has(n, "calf") || has(n, "lowerleg") || has(n, "lower_leg") || has(n, "leg_lower")) && !is_tool(n); }
+static bool is_foot(const char *n) { return (has(n, "foot") || has(n, "paw") || has(n, "hoof")) && !has(n, "toe") && !is_tool(n); }
+
+static void find_legs(Model *m) {
+    const ModelJoint *joint = model_joint_data(m);
+    m->foot_count = 0;
+    for (uint32_t j = 0; j < m->joint_count && m->foot_count < FEET_3D; j++) {
+        int32_t foot = is_foot(joint[j].name) ? (int32_t)j : -1, knee = foot >= 0 ? joint[j].parent : is_shin(joint[j].name) ? (int32_t)j : -1;
+        if (knee < 0 || (foot >= 0 && is_foot(joint[knee].name))) continue;            // part of a foot is not another one
+        for (uint32_t k = j + 1; foot < 0 && k < m->joint_count; k++)                  // a shin with a foot, or in two pieces: counted there
+            for (int32_t up = joint[k].parent; up >= 0; up = joint[up].parent) if (up == (int32_t)j && (is_foot(joint[k].name) || is_shin(joint[k].name))) knee = -1;
+        if (knee < 0) continue;
+        while (is_shin(joint[knee].name) && joint[knee].parent >= 0 && is_shin(joint[joint[knee].parent].name)) knee = joint[knee].parent;
+        int32_t hip = joint[knee].parent;
+        while (hip >= 0 && joint[hip].parent >= 0 && has(joint[hip].name, "thigh") && has(joint[joint[hip].parent].name, "thigh")) hip = joint[hip].parent;
+        if (hip < 0 || joint[hip].parent < 0) continue;                                // a leg hangs on something
+        float end[3] = {0};
+        if (foot < 0) {                                                                // the lowest corners that hang on the shin
+            const ModelVertex *v = model_vertex_data(m);
+            float low = 1e9f, count = 0, sum[3] = {0};
+            for (int pass = 0; pass < 2; pass++) for (uint32_t c = 0; c < m->vertices.count; c++) for (int k = 0; k < 4; k++) {
+                if (v[c].joints[k] != j || v[c].weights[k] < 128) continue;
+                if (!pass) low = min3f(low, v[c].position[1]);
+                else if (v[c].position[1] < low + 0.03f) for (int i = 0; i < 3; i++) sum[i] += v[c].position[i], count += i == 0;
+            }
+            if (count == 0) continue;
+            for (int i = 0; i < 3; i++) sum[i] /= count;
+            place3d_point((const Place3D *)joint[knee].inverse_bind, sum, end);
+        }
+        m->feet[m->foot_count].hip = (int16_t)hip, m->feet[m->foot_count].knee = (int16_t)knee, m->feet[m->foot_count].foot = (int16_t)foot;
+        memcpy(m->feet[m->foot_count++].end, end, sizeof end);
+    }
+}
+
 // How far any pose can take a corner from the origin of the model: each joint as far from its parent as any clip puts it, all of them in
 // one line. Turning a joint changes nothing about that, and neither does mixing clips. Generous, a figure of 1.8 metres has about 2.5.
 static float farthest(const Model *m) {
@@ -331,7 +375,7 @@ static bool model_place(uint32_t slot, const ModelBlob *b) {
         memcpy(p.bytes + to, at + clips[i].poses, clips[i].frames * b->joint_count * sizeof(ModelPose));
         to += clips[i].frames * b->joint_count * (uint32_t)sizeof(ModelPose);
     }
-    if (b->joint_count) bound_joints(m);
+    if (b->joint_count) bound_joints(m), find_legs(m);
     m->any_reach = farthest(m);
     gpu_upload(p.gpu_vertices, vertex * sizeof(ModelVertex), p.vertices + vertex, b->vertex_count * sizeof(ModelVertex));
     gpu_upload(p.gpu_indices, index * sizeof(uint32_t), p.indices + index, b->index_count * sizeof(uint32_t));

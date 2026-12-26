@@ -37,5 +37,5 @@ enum { SPARK_BURSTS = 64 };                                         // at the sa
 typedef struct { ScriptSparks what; uint32_t tick, number, order, room; } Burst;  // order: among those of the same tick. room: they end with it
 typedef struct { Burst bursts[SPARK_BURSTS]; uint32_t next; } Sparks;
 void sparks_start(Sparks *s, const ScriptSparks *burst, uint32_t tick, uint32_t room);
-void sparks_draw(List3D *l, const Sparks *s, RoomArt *art, uint32_t tick, uint32_t room, float alpha);
+void sparks_draw(List3D *l, const World *w, const Sparks *s, RoomArt *art, uint32_t tick, uint32_t room, float alpha);
 #endif
