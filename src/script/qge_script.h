@@ -224,6 +224,8 @@ size_t      doc_write(const char *text, size_t bytes, const DocChange *change, c
 uint32_t    doc_blocks(const char *text, size_t bytes, DocBlockKind *kinds, uint32_t cap);    // how many there are, and the first `cap` of what they are: DOC_BLOCKS = nothing we know
 // One of them, for an inspector: its values, and which of them the file gives. When all is well, error->line is that of its head.
 bool        doc_block(const char *text, size_t bytes, uint32_t block, DocBlockKind *kind, DocPart *part, uint64_t *given, SceneError *error);
+// All of them in one go, of a text that doc_read takes; lines: of their heads. Returns how many, 0 = more than `cap`, or it is no such text.
+uint32_t    doc_parts(const char *text, size_t bytes, DocBlockKind *kinds, DocPart *parts, uint64_t *given, uint32_t *lines, uint32_t cap);
 
 // ---- the room: a game whose main.lua gives `kinds` or `scene` has one, see api/qge.lua ----
 // The script changes `world` through world.h and keeps the own fields of things in Lua. Both sides belong together: the caller

@@ -145,6 +145,16 @@ void         session_draw(Session *s, float alpha, PlatView view, int width, int
                           DrawList *desk, DrawList *lens);
 
 // ---- images on papers and on the screen ----
+// One paper alone, for the Document screen of the editor: by the same code as on the desk, flat, with its upper left corner at 0, 0 of the view.
+typedef struct {
+    const DocSet    *docs;
+    const DeskState *desk;                 // paper 0 is the one, with its page and what its fields hold
+    struct Pictures *pictures;
+    uint32_t         ground;               // around it, as Inst.color
+    float            ring, x, y, nearer, unit;     // the lens: its radius and its middle in pixels, ring 0 = none; so many times nearer; pixels in a unit of the interface
+} SheetLook;
+void         sheet_draw(const SheetLook *look, PlatView view, int width, int height, DrawList *sheet, DrawList *lens);
+
 // The cooked images of a project for what session_draw makes: one texture for all of them, so that a desk stays one draw. Each is in it
 // in several sizes, for a photo on a small paper would flicker otherwise. What is larger than the texture has room for gets softer.
 typedef struct Pictures Pictures;

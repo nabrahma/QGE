@@ -583,6 +583,33 @@ static bool key(TextDoc *d, const CodeStyle *style, const UiEvent *e, int page) 
     return true;
 }
 
+UiEdit ui_typing(const char *name, Rect r, TextDoc *d, bool lines) {
+    static const CodeStyle PLAIN = {.size = UI_SIZE};
+    const UiId id = ui_id(name);
+    const uint32_t version = d->version;
+    if (ui.focus_next == id) ui.focus_next = 0, ui_set_focus(id);
+    if (ui.focus != id) return UI_DONE;
+    ui.focus_seen = true, ui.focus_layer = ui.layer, ui.focus_at = r;
+    UiEdit said = UI_SAME;
+    for (uint32_t i = 0; i < ui.in.count && said == UI_SAME; i++) {
+        UiEvent *e = &ui.in.events[i];
+        if (e->used) continue;
+        if (e->kind == UI_TYPED && (!(e->mods & UI_CTRL) || (e->mods & UI_ALT))) {
+            if (!d->typing) doc_step(d);
+            put(d, e->text, (uint32_t)strlen(e->text));                  // no second bracket: these are words for people
+            d->typing = true;
+        } else if (e->kind != UI_KEY || e->key >= UK_F1) continue;
+        else if (e->key == UK_ESCAPE) said = UI_GIVEN_UP;
+        else if ((e->key == UK_ENTER && (!lines || e->mods & UI_CTRL)) || e->key == UK_TAB) said = UI_DONE;
+        else if (!key(d, &PLAIN, e, 10)) continue;
+        e->used = true;
+        ui_blink();
+    }
+    if (said != UI_SAME) ui_unfocus();
+    return said != UI_SAME ? said : d->version != version ? UI_CHANGED : UI_SAME;
+}
+bool ui_caret(void) { return ui_caret_on(); }
+
 // ---- brackets that belong together ----
 static bool partner(const TextDoc *d, uint32_t at, uint32_t *other) {
     static const char OPEN[] = "([{", CLOSE[] = ")]}";

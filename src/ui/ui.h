@@ -228,6 +228,10 @@ typedef struct {
     bool            lua;                                   // colours and completion
 } CodeStyle;
 bool code_view(Rect r, const char *name, TextDoc *d, const CodeStyle *style);          // true when the text changed
+// The keyboard for a text that somebody else draws, such as one on a paper. Give it ui_focus(name) once, then call this in every frame; r:
+// where the text is. lines: Enter begins a new one, and Ctrl+Enter ends it. Done as soon as the keyboard goes elsewhere.
+UiEdit ui_typing(const char *name, Rect r, TextDoc *d, bool lines);
+bool   ui_caret(void);                                     // does the caret show right now?
 bool code_jump(const char *name, TextDoc *d, uint32_t line);                           // to a line, in the middle of the view, and gives it the keyboard
 void code_comment(TextDoc *d);                             // puts -- before the chosen lines, or takes it away
 #endif

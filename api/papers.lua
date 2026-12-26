@@ -41,6 +41,7 @@
 ---@field align? "left"|"middle"|"right" Where each line goes within width. Without a width it goes around its place. Usually "left".
 ---@field font? "plain"|"typed" plain is print. typed is a typewriter: every letter is as wide as the others. Usually "plain".
 ---@field underline? boolean A thin line below it, also while it is empty. It is as long as width. Usually false.
+---@field example? string What the Document screen writes there, so that one sees how much room a text needs. The game never shows it. At most 155 bytes.
 
 ---A part of the paper that knows when a stamp or a click hits it: { region = "yes", value = 1, x = 40, y = 300, w = 260, h = 90 }
 ---@class DocRegion

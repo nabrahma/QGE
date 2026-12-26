@@ -38,6 +38,7 @@ static const Prop FIELD_PROPS[] = {
     {"align", PROP_CHOICE, P(align), 0, 2, 1, {ALIGN_LEFT}, "left|middle|right", "text", "Where each line goes within width. Without a width it goes around its place."},
     {"font", PROP_CHOICE, P(font), 0, 1, 1, {DOC_PLAIN}, "plain|typed", "text", "plain is print. typed is a typewriter: every letter is as wide as the others."},
     {"underline", PROP_YES_NO, P(underline), 0, 1, 1, {0}, NULL, "text", "A thin line below it, also while it is empty. It is as long as width."},
+    {"example", PROP_TEXT, P(text), 0, 0, 0, {0}, NULL, "field", "What the Document screen writes there, so that one sees how much room a text needs. The game never shows it. At most 155 bytes."},
 };
 static const Prop REGION_PROPS[] = {
     {"name", PROP_TEXT, P(name), 0, 0, 0, {0}, NULL, "region", "What on_stamp and on_click get as region. Several may have the same name."},
@@ -163,6 +164,7 @@ bool doc_item(DocSet *docs, DocBlockKind kind, const DocPart *p, char why[WORLD_
     if (it.x + it.w > doc->w) return sticks_out(why, "ends", it.x + it.w, doc->w, false);
     const int32_t bottom = it.y + (letters ? it.size : it.h);
     if (bottom > doc->h) return sticks_out(why, "ends", bottom, doc->h, true);
+    if (kind == DOC_FIELD && strlen(p->text) > SCRIPT_TEXT_MAX) return refuse_doc(why, "example is longer than 155 bytes, and qge.set_text takes no more", NULL);
     if (kind == DOC_PICTURE && !p->picture[0] && !text[0]) return refuse_doc(why, "a picture needs picture = and the name of an image, or a name of its own for qge.set_picture", NULL);
     for (uint32_t i = 0; (kind == DOC_FIELD || (kind == DOC_PICTURE && text[0])) && i < doc->item_count; i++) {       // set_text and set_picture could not tell them apart
         const DocItem *other = &docs->items[doc->first_item + i];
@@ -406,6 +408,31 @@ bool doc_block(const char *text, size_t bytes, uint32_t block, DocBlockKind *kin
     *given = r.seen;
     error->line = b.line;
     return true;
+}
+
+uint32_t doc_parts(const char *text, size_t bytes, DocBlockKind *kinds, DocPart *parts, uint64_t *given, uint32_t *lines, uint32_t cap) {
+    const char *at = after_mark(text, bytes), *end = text + bytes;
+    TextLine line = {0};
+    SceneError error;
+    Reading r = {.error = &error, .block = IN_NOTHING};
+    uint32_t found = 0;
+    while (text_line(&at, end, &line)) {
+        if (line.section) {
+            if (found == cap || (r.block = block_named(&line)) == IN_NOTHING) return 0;
+            kinds[found] = (DocBlockKind)r.block;
+            lines[found] = line.number;
+            given[found] = r.seen = 0;
+            doc_part_start(&parts[found++], (DocBlockKind)r.block);
+            r.line = line.number;
+        } else if (found) {
+            if (!line.key || !read_property(&r, &line)) return 0;
+            const Prop *p = &DOC_BLOCK[r.block].table.props[prop_find(&DOC_BLOCK[r.block].table, line.key, line.key_bytes)];
+            const PropValue v = prop_load(p, &r.part);
+            prop_store(p, &parts[found - 1], &v);
+            given[found - 1] = r.seen;
+        }
+    }
+    return found;
 }
 
 typedef struct { char *text; size_t used, cap; const char *line_end; } Out;      // used may pass cap: then it did not fit
