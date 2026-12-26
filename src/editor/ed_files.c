@@ -192,6 +192,7 @@ void ed_look_of(const Entry *f, const char **icon, uint32_t *color) {
     if (f->folder) *icon = f->open ? ICON_FOLDER_OPEN : ICON_FOLDER, *color = UI_ACCENT;
     else if (ed_ends_with(f->path, ".lua")) *icon = ICON_FILE_CODE, *color = UI_BLUE;
     else if (ed_ends_with(f->path, ".scene")) *icon = ICON_CLAPPERBOARD, *color = UI_GREEN;
+    else if (ed_is_paper(f->path)) *icon = ICON_STAMP, *color = UI_RGB(0xD98C6B);
     else if (ed_ends_with(f->path, ".png") || ed_ends_with(f->path, ".jpg")) *icon = ICON_IMAGE;
     else if (ed_ends_with(f->path, ".glb")) *icon = ICON_BOX;
     else if (ed_ends_with(f->path, ".wav") || ed_ends_with(f->path, ".ogg")) *icon = ICON_MUSIC;
@@ -215,8 +216,9 @@ static void folder_of(const Entry *f, char out[PATH_IN]) {
 }
 
 void ed_files_dock(Editor *e, Rect r) {
-    Rect inside = ed_panel(r, "FILES"), tools = {r.x + r.w - 86, r.y + 3, 82, 26};
+    Rect inside = ed_panel(r, "FILES"), tools = {r.x + r.w - 112, r.y + 3, 108, 26};
     if (ui_icon_button(ui_cut_right(&tools, 26), ICON_FOLDER_PLUS, "New folder", false)) ed_ask_create(e, "", 1);
+    if (ui_icon_button(ui_cut_right(&tools, 26), ICON_STAMP, "New document", false)) ed_do(e, DO_NEW_PAPER);
     if (ui_icon_button(ui_cut_right(&tools, 26), ICON_CLAPPERBOARD, "New scene", false)) ed_do(e, DO_NEW_SCENE);
     if (ui_icon_button(ui_cut_right(&tools, 26), ICON_FILE_PLUS, "New script (Ctrl+N)", false)) ed_ask_create(e, "", 0);
     ui_push("files", 5);
@@ -233,7 +235,7 @@ void ed_files_dock(Editor *e, Rect r) {
         uint32_t color;
         ed_look_of(f, &icon, &color);
         bool chosen = strcmp(e->chosen_file, f->path) == 0;
-        if (chosen && e->screen != SCREEN_CODE && e->screen != SCREEN_SCENE) ui_fill(line, UI_RAISED, 4), chosen = false;                // brass only where the file is what one works on
+        if (chosen && e->screen == SCREEN_GAME) ui_fill(line, UI_RAISED, 4), chosen = false;                // brass only where the file is what one works on
         UiRow row = ui_row(line, f->path, (float)f->depth * 16, icon, color, ed_file_name(f->path), chosen, f->folder ? f->open : folders ? -1 : -2);
         if (row.clicked || row.right) ed_copy(e->chosen_file, sizeof e->chosen_file, f->path);
         if (row.toggled || (row.clicked && f->folder)) toggle(e, f->path), changed = true;
@@ -253,12 +255,13 @@ void ed_files_dock(Editor *e, Rect r) {
     for (uint32_t i = 0; i < e->entry_count; i++)
         if (strcmp(e->entries[i].path, e->chosen_file) == 0) menu_for = e->entries[i];
     Rect menu;
-    if (ui_popup("file menu", 220, 8 * UI_ROW + 28, &menu)) {
+    if (ui_popup("file menu", 220, 9 * UI_ROW + 28, &menu)) {
         char folder[PATH_IN];
         bool one = menu_for.path[0] != 0;
         folder_of(&menu_for, folder);
         if (ui_item(&menu, ICON_FILE_PLUS, "New script...", "Ctrl+N", true)) ed_ask_create(e, "", 0);
         if (ui_item(&menu, ICON_CLAPPERBOARD, "New scene...", "", true)) ed_do(e, DO_NEW_SCENE);
+        if (ui_item(&menu, ICON_STAMP, "New document...", "", true)) ed_do(e, DO_NEW_PAPER);
         if (ui_item(&menu, ICON_FOLDER_PLUS, "New folder...", "", true)) ed_ask_create(e, folder, 1);
         ui_item_line(&menu);
         if (ui_item(&menu, ICON_PENCIL, "Rename...", "", one)) ed_ask_rename(e, menu_for.path);
@@ -303,29 +306,30 @@ static const char LONG_SCRIPT[] = "The name of a script has at most 63 letters, 
 bool ed_create(Editor *e) {
     char path[PATH_IN], full[ED_PATH];
     if (!good_name(e->ask_name)) return refuse(e, BAD_NAME);
-    const bool script = e->ask_kind == 0, scene = e->ask_kind == 2;
-    const char *ending = script && !ed_ends_with(e->ask_name, ".lua") ? ".lua" : scene && !ed_is_scene(e->ask_name) ? ".scene" : "";
+    const bool script = e->ask_kind == 0, scene = e->ask_kind == 2, paper = e->ask_kind == 3;
+    const char *ending = script && !ed_ends_with(e->ask_name, ".lua") ? ".lua" : scene && !ed_is_scene(e->ask_name) ? ".scene" : paper && !ed_ends_with(e->ask_name, ".doc") ? ".doc" : "";
     char name[PATH_IN + 8];
     ed_text(name, sizeof name, "%s%s", e->ask_name, ending);
     if (script && !good_script_name(name)) return refuse(e, LONG_SCRIPT);
     if (!ed_join(path, sizeof path, e->ask_path, e->ask_path[0] ? "/" : "", name)) return refuse(e, "The name is too long");
+    if (paper && !ed_is_paper(path)) return refuse(e, "The name of a document has at most 63 letters");
     ed_full_path(e, path, full);
-    if (!script && !scene) {
+    if (!script && !scene && !paper) {
         if (plat_is_folder(full)) return refuse(e, "There is already a folder with this name");
         if (!plat_make_folder(full)) return refuse(e, "The folder could not be made. Is the name too long, or the disk write protected?");
         if (e->ask_path[0] && !is_open(e, e->ask_path)) toggle(e, e->ask_path);
     } else {
-        const char *text = script ? "local M = {}\n\n\nreturn M\n" : "qge scene 1\n\n[scene]\n";
+        const char *text = script ? "local M = {}\n\n\nreturn M\n" : scene ? "qge scene 1\n\n[scene]\n" : "qge document 1\n\n[paper]\nsize = 620 800\n";
         uint64_t seen = NOT_SEEN;
         const char *why;
         char folder[ED_PATH];
         ed_full_path(e, e->ask_path, folder);
-        if (scene && plat_is_folder(e->folder)) plat_make_folder(folder);         // a desk game had none until now
+        if (!script && plat_is_folder(e->folder)) plat_make_folder(folder);       // most games have none until now
         Trouble now = ed_write(e, path, &seen, text, strlen(text), (LineEnds){0}, &why);
         if (now == TROUBLE_CHANGED || now == TROUBLE_LARGE || (now == TROUBLE_LOCKED && !*why)) return refuse(e, "There is already a file with this name");
         if (now) return refuse(e, *why ? why : "The project's folder is not there any more");
         if (script) ed_open_file(e, path, 2), ed_screen(e, SCREEN_CODE), ed_scripts_changed(e);
-        else ed_visit(e, path);
+        else ed_visit(e, path), ed_scripts_changed(e);
     }
     ed_copy(e->chosen_file, sizeof e->chosen_file, path);
     ed_look_at_folder(e);

@@ -408,6 +408,14 @@ static bool named_by(const char *path, const char *folder, const char *ending, c
 }
 
 // What stands in the room for it. false: nothing, and `why` says it.
+bool ed_image_name(const char *path, char name[PATH_IN]) {
+    if (!named_by(path, "assets/images/", ".png", name) && !named_by(path, "assets/images/", ".jpg", name) && !named_by(path, "assets/images/", ".jpeg", name)) return false;
+    char *sheet = strrchr(name, '@');                      // hero@8x4 is a sheet and is called hero
+    unsigned columns, lines;
+    int used = 0;
+    if (sheet && sheet != name && sscanf(sheet, "@%3ux%3u%n", &columns, &lines, &used) == 2 && !sheet[used]) *sheet = 0;
+    return true;
+}
 static bool what_it_is(const Editor *e, const char *path, char what[PATH_IN + 32], char kind[PATH_IN], char why[MESSAGE_BYTES]) {
     char name[PATH_IN];
     what[0] = kind[0] = why[0] = 0;
@@ -415,11 +423,7 @@ static bool what_it_is(const Editor *e, const char *path, char what[PATH_IN + 32
         ed_text(what, PATH_IN + 32, "model=%s\n", name);
         return true;
     }
-    if (named_by(path, "assets/images/", ".png", name) || named_by(path, "assets/images/", ".jpg", name) || named_by(path, "assets/images/", ".jpeg", name)) {
-        char *sheet = strrchr(name, '@');                  // hero@8x4 is a sheet and is called hero
-        unsigned columns, lines;
-        int used = 0;
-        if (sheet && sheet != name && sscanf(sheet, "@%3ux%3u%n", &columns, &lines, &used) == 2 && !sheet[used]) *sheet = 0;
+    if (ed_image_name(path, name)) {
         ed_text(what, PATH_IN + 32, "sprite=%s\nshape=none\n", name);
         return true;
     }

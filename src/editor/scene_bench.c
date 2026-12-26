@@ -78,7 +78,7 @@ TEST(editor_bench_scene) {
             robot_button(r, 1, false, 1);
             ends[k] = (float)(plat_now_ns() - before) * 1e-6f;
             CHECK(ed_tab(e)->doc.step_now == 1);
-            ed_scene_undo(e, false);
+            ed_undo(e, false);
             robot_frame(r);
         }
         const float middle = of_all(n, 50), late = of_all(n, 99);

@@ -158,6 +158,31 @@ TEST(text_aligned_lines) {
     CHECK(!text_layout_aligned(FONT_TEXT, "a", 28, 0, 3));
 }
 
+TEST(text_places_for_a_caret) {                             // one before every character, where its glyph is, and one behind every paragraph
+    if (!begin()) return;
+    static TextPlace places[200];
+    static const char *const TEXTS[] = {"", "a", "Zo\xC3\xAB  from the mill, AVA", "one\n\ntwo\r\nthree ", "a long line that has to be broken a few times before it ends"};
+    for (size_t t = 0; t < sizeof TEXTS / sizeof *TEXTS; t++)
+        for (int column = 0; column <= 150; column += 150) for (uint32_t align = TEXT_LEFT; align <= TEXT_RIGHT; align++) {
+            const char *text = TEXTS[t];
+            const TextRun *run = text_layout_aligned(FONT_TEXT, text, 28, (float)column, align);
+            const uint32_t count = text_places(FONT_TEXT, text, 28, (float)column, align, places, 200);
+            uint32_t n = 0, glyph = 0;
+            for (const char *at = text;; at++) {
+                if ((*at & 0xC0) == 0x80 || *at == '\r') continue;
+                CHECK(n < count && places[n].byte == (uint32_t)(at - text));
+                if (n && (uint8_t)*at > ' ') {
+                    CHECK(places[n].line == run->glyphs[glyph].line && fabsf(places[n].x - run->glyphs[glyph].x) < 0.01f);
+                    glyph++;
+                } else glyph += (uint8_t)*at > ' ';
+                n++;
+                if (!*at) break;
+            }
+            CHECK(n == count && places[count - 1].line == run->line_count - 1 && glyph == run->glyph_count);
+        }
+    CHECK(text_places(FONT_TEXT, "abc", 28, 0, 0, places, 3) == 0 && text_places(FONT_TEXT, "abc", 28, 0, 0, places, 4) == 4);
+}
+
 // ---- shaping ----
 static stbtt_fontinfo ttf;
 

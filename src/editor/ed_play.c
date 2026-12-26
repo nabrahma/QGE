@@ -362,6 +362,7 @@ void ed_play(Editor *e) {
     char scene[ASSET_NAME] = "";
     if (!e->has_project) return;
     ed_scene_settle(e);
+    ed_paper_settle(e);
     const bool here = scene_here(e, scene);
     if (p->on && here && !ed_play_is_here(e)) {            // who builds a room wants to see this room, with what was just changed
         ed_restart(e);
@@ -387,6 +388,7 @@ void ed_restart(Editor *e) {                               // the same room agai
     char scene[ASSET_NAME];
     if (!e->has_project) return;
     ed_scene_settle(e);
+    ed_paper_settle(e);
     if (!scene_here(e, scene)) ed_copy(scene, sizeof scene, e->play.from);
     ed_save_all(e);
     start(e, scene);

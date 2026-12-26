@@ -63,6 +63,7 @@ static const struct { const char *name, *keys, *icon; uint16_t key; uint8_t mods
     [DO_GAME] = {"Show Game", "F4", ICON_GAMEPAD_2, UK_F1 + 3, 0, true},
     [DO_NEW_SCRIPT] = {"New script", "Ctrl+N", ICON_FILE_PLUS, 'n', UI_CTRL, true},
     [DO_NEW_SCENE] = {"New scene", "", ICON_CLAPPERBOARD, 0, 0, true},
+    [DO_NEW_PAPER] = {"New document", "", ICON_STAMP, 0, 0, true},
     [DO_NEW_FOLDER] = {"New folder", "", ICON_FOLDER_PLUS, 0, 0, true},
     [DO_RENAME] = {"Rename the file", "", ICON_PENCIL, 0, 0, true},
     [DO_DELETE] = {"Delete the file", "", ICON_TRASH_2, 0, 0, true},
@@ -86,7 +87,7 @@ static void open_palette(Editor *e, const char *text) {
 }
 
 static const char *file_in_hand(const Editor *e) {         // for renaming and deleting: chosen in the tree, or on the screen
-    return (e->screen == SCREEN_CODE || e->screen == SCREEN_SCENE) && e->tab >= 0 ? e->tabs[e->tab].path : e->chosen_file;
+    return e->screen != SCREEN_GAME && e->tab >= 0 ? e->tabs[e->tab].path : e->chosen_file;
 }
 
 static void change_speed(Editor *e, int by) {
@@ -96,7 +97,7 @@ static void change_speed(Editor *e, int by) {
 
 void ed_do(Editor *e, Command command) {
     if (COMMANDS[command].project && !e->has_project) return;
-    const bool writing = !ed_tab(e) || !ed_as_room(ed_tab(e));               // what only makes sense in a text
+    const bool writing = !ed_tab(e) || (!ed_as_room(ed_tab(e)) && !ed_as_sheet(ed_tab(e)));                   // what only makes sense in a text
     switch (command) {
     case DO_FILES: open_palette(e, ""); break;
     case DO_COMMANDS: open_palette(e, ">"); break;
@@ -104,10 +105,11 @@ void ed_do(Editor *e, Command command) {
     case DO_SAVE: if (ed_tab(e)) ed_save_tab(e, ed_tab(e)); break;
     case DO_SAVE_ALL: ed_save_all(e); break;
     case DO_CLOSE_TAB:
-        if ((e->screen == SCREEN_CODE || e->screen == SCREEN_SCENE) && ed_tab(e)) ed_leave(e, THEN_CLOSE_TAB, ed_tab(e)->path);
+        if (e->screen != SCREEN_GAME && ed_tab(e)) ed_leave(e, THEN_CLOSE_TAB, ed_tab(e)->path);
         break;
     case DO_NEXT_TAB:
     case DO_LAST_TAB:
+        ed_paper_settle(e);
         if (e->tab_count) e->tab = (e->tab + (command == DO_NEXT_TAB ? 1 : e->tab_count - 1)) % e->tab_count;
         if (ed_tab(e)) ed_tab(e)->used = ++e->use_count;
         e->tabs_moved = true;
@@ -139,6 +141,7 @@ void ed_do(Editor *e, Command command) {
     case DO_GAME: ed_screen(e, SCREEN_GAME); break;
     case DO_NEW_SCRIPT: ed_ask_create(e, "", 0); break;
     case DO_NEW_SCENE: ed_ask_create(e, "scenes", 2); break;
+    case DO_NEW_PAPER: ed_ask_create(e, "documents", 3); break;
     case DO_NEW_FOLDER: ed_ask_create(e, "", 1); break;
     case DO_RENAME: if (*file_in_hand(e)) ed_ask_rename(e, file_in_hand(e)); break;
     case DO_DELETE: if (*file_in_hand(e)) ed_ask_delete(e, file_in_hand(e)); break;
@@ -200,7 +203,7 @@ void ed_say_tip(Editor *e, const char *tip) {
     if (e->message_count) ed_copy(e->messages[(e->message_first + e->message_count - 1) % MAX_MESSAGES].tip, ED_PATH, tip);
 }
 
-bool *ed_bottom(Editor *e) { return e->screen == SCREEN_SCENE ? &e->room_bottom_open : &e->bottom_open; }
+bool *ed_bottom(Editor *e) { return e->screen == SCREEN_SCENE || e->screen == SCREEN_PAPER ? &e->room_bottom_open : &e->bottom_open; }
 
 void ed_status(Editor *e, Say kind, const char *text) {
     e->status_count++;
@@ -211,8 +214,8 @@ void ed_status(Editor *e, Say kind, const char *text) {
 }
 
 void ed_screen(Editor *e, Screen screen) {
-    if (e->screen != screen) ui_unfocus();
-    if (e->has_project && (screen == SCREEN_SCENE || screen == SCREEN_CODE)) ed_front(e, screen == SCREEN_SCENE);
+    if (e->screen != screen) ed_paper_settle(e), ui_unfocus();
+    if (e->has_project && screen != SCREEN_GAME) ed_front(e, screen);
     e->screen = screen;
     if (screen == SCREEN_CODE) e->focus_code = true;
     if (screen != SCREEN_GAME) e->wide = false;
@@ -309,7 +312,7 @@ static void top_bar(Editor *e, Rect r) {
     const bool narrow = r.w < 1000;                        // then the words alone
     const float tab_w = narrow ? 76 : 108, tabs_w = tab_w * SCREEN_COUNT + 6;
 
-    const bool room_here = ed_tab(e) && ed_as_room(ed_tab(e)) && e->screen == SCREEN_SCENE;
+    const bool room_here = ed_tab(e) && ((ed_as_room(ed_tab(e)) && e->screen == SCREEN_SCENE) || (ed_as_sheet(ed_tab(e)) && e->screen == SCREEN_PAPER));
     float name_w = fminf(ui_width(FONT_BOLD, 14, e->name), fmaxf((r.w - tabs_w) * 0.5f - (room_here ? 174 : 110), 40));
     Rect home = {r.x + GAP, r.y + 7, name_w + 66, 30};
     UiMouse m = ui_mouse(ui_id("project"), home);
@@ -322,10 +325,10 @@ static void top_bar(Editor *e, Rect r) {
     if (room_here) {                                       // the way back is to be seen, and says where it goes
         Rect back = {home.x + home.w + 8, r.y + 8, 56, 28};
         for (int redo = 0; redo < 2; redo++) {
-            const char *what = ed_scene_next_undo(e, redo != 0);
+            const char *what = ed_next_undo(e, redo != 0);
             char tip[CHANGE_NAME + 24];
             ed_text(tip, sizeof tip, redo ? "Redo: %s (Ctrl+Y)" : "Undo: %s (Ctrl+Z)", what ? what : "nothing");
-            if (ed_tool(ui_cut_left(&back, 28), redo ? ICON_REDO_2 : ICON_UNDO_2, tip, false, what != NULL)) ed_scene_undo(e, redo != 0);
+            if (ed_tool(ui_cut_left(&back, 28), redo ? ICON_REDO_2 : ICON_UNDO_2, tip, false, what != NULL)) ed_undo(e, redo != 0);
         }
     }
 
@@ -334,9 +337,8 @@ static void top_bar(Editor *e, Rect r) {
     box = ui_inset(box, 3);
     for (int i = 0; i < SCREEN_COUNT; i++) {
         Rect one = ui_cut_left(&box, tab_w);
-        bool ready = i != SCREEN_PAPER;
-        if (ui_tab_color(one, narrow ? NULL : ICONS[i], NAMES[i], (int)e->screen == i, ready ? 0 : UI_OFF)) ed_screen(e, (Screen)i);
-        ui_tip(ui_id(NAMES[i]), one, ready ? COMMANDS[DO_SCENE + i].keys : "Not ready yet");
+        if (ui_tab(one, narrow ? NULL : ICONS[i], NAMES[i], (int)e->screen == i)) ed_screen(e, (Screen)i);
+        ui_tip(ui_id(NAMES[i]), one, COMMANDS[DO_SCENE + i].keys);
     }
 
     Rect tools = {r.x, r.y + 7, r.w - GAP, 30};
@@ -398,6 +400,11 @@ static void status_bar(Editor *e, Rect r) {
     } else if (e->screen == SCREEN_GAME && e->play.started) {
         ed_text(text, sizeof text, "%d x %d   Tick %u", e->play.width, e->play.height, e->play.tick);
         ui_text_font(ui_cut_right(&r, 200), FONT_TEXT, 12, text, UI_DIM, UI_RIGHT);
+    } else if (e->screen == SCREEN_PAPER && e->paper.visible && ui_inside(e->paper.shown, e->ui.x, e->ui.y)) {
+        int32_t x, y;
+        ed_sheet_place(e, &x, &y);
+        ed_text(text, sizeof text, "%d, %d", x, y);
+        ui_text_font(ui_cut_right(&r, 120), FONT_TEXT, 12, text, UI_DIM, UI_RIGHT);
     }
     if (e->status_for > 0)
         ui_text_font(r, FONT_TEXT, 12, e->status, ui_fade(e->status_kind == SAY_BAD ? UI_RED : e->status_kind == SAY_GOOD ? UI_GREEN : UI_TEXT, fminf(e->status_for * 2, 1)), UI_LEFT);
@@ -672,7 +679,12 @@ static void unsaved_dialog(Editor *e) {
     for (int i = 0, shown = 0; i < e->tab_count && shown < 6; i++) {
         if (!asked_about(e, &e->tabs[i])) continue;
         Rect row = ui_cut_top(&r, 22);
-        ui_icon(ui_cut_left(&row, 24), e->tabs[i].scene ? ICON_CLAPPERBOARD : ICON_FILE_CODE, 14, e->tabs[i].scene ? UI_GREEN : UI_BLUE);
+        Entry file = {.folder = false};
+        const char *icon;
+        uint32_t color;
+        ed_copy(file.path, sizeof file.path, e->tabs[i].path);
+        ed_look_of(&file, &icon, &color);
+        ui_icon(ui_cut_left(&row, 24), icon, 14, color);
         ui_text(row, e->tabs[i].path, UI_TEXT, UI_LEFT);
         shown++;
     }
@@ -792,7 +804,8 @@ static void dialogs(Editor *e) {
         if (e->ask_path[0]) ed_text(text, sizeof text, "In the folder %s", e->ask_path);
         else ed_text(text, sizeof text, e->ask_kind ? "In the project's folder" : "Other scripts load it with require \"name\"");
         if (e->ask_kind == 2) ed_text(text, sizeof text, "An empty room, in the folder %s", e->ask_path);
-        name_dialog(e, e->ask_kind == 2 ? "New scene" : e->ask_kind ? "New folder" : "New script", text, "Create", ed_create);
+        if (e->ask_kind == 3) ed_text(text, sizeof text, "An empty paper, in the folder %s", e->ask_path);
+        name_dialog(e, e->ask_kind == 3 ? "New document" : e->ask_kind == 2 ? "New scene" : e->ask_kind ? "New folder" : "New script", text, "Create", ed_create);
         break;
     case ASK_RENAME:
         ed_text(text, sizeof text, "New name for %s", ed_file_name(e->ask_path));
@@ -802,11 +815,9 @@ static void dialogs(Editor *e) {
 }
 
 // ---- a frame ----
-static float soon(Rect r, const char *icon, const char *title, const char *text, float below) { return ed_empty(ed_panel(r, NULL), icon, title, text, below); }
-
 static void layout(Editor *e) {
     Rect all = {0, 0, e->ui.w, e->ui.h};
-    e->play.visible = e->scene.visible = false;
+    e->play.visible = e->scene.visible = e->paper.visible = false;
     if (!e->has_project) {
         ed_start_screen(e, all);
         return;
@@ -815,7 +826,7 @@ static void layout(Editor *e) {
     status_bar(e, ui_cut_bottom(&all, 26));
     all.x += GAP, all.w -= 2 * GAP;
     const bool wide = e->wide && e->screen == SCREEN_GAME, right = !wide && (e->screen == SCREEN_CODE || e->screen == SCREEN_GAME);
-    const bool values = e->screen == SCREEN_SCENE;
+    const bool values = e->screen == SCREEN_SCENE || e->screen == SCREEN_PAPER;
     const float most = fmaxf(all.w * 0.4f, 170);
     // What nobody has chosen follows the window: more room for the middle in a small one, whole signatures in a large one.
     float left_w = e->left_w > 0 ? e->left_w : e->ui.w < 1400 ? 184 : 220, right_w = e->right_w > 0 ? e->right_w : e->ui.w < 1000 ? 264 : e->ui.w < 1900 ? 290 : 320;
@@ -830,11 +841,12 @@ static void layout(Editor *e) {
         left_w = fminf(left_w, most);
         Rect dock = ui_cut_left(&all, left_w);
         if (ui_splitter(ui_cut_left(&all, GAP), "left", true, &left_w, 1, 150, most)) e->left_w = left_w;
-        if (e->screen == SCREEN_SCENE) {                    // the things of the room above the files: from there they are dragged in
+        if (values) {                                      // the things of the room above the files: from there they are dragged in
             float things_h = e->things_h > 0 ? e->things_h : dock.h * 0.6f;
             const float high = fmaxf(dock.h - 120, 100);
             things_h = fminf(things_h, high);
-            ed_things_dock(e, ui_cut_top(&dock, things_h));
+            if (e->screen == SCREEN_SCENE) ed_things_dock(e, ui_cut_top(&dock, things_h));
+            else ed_layers_dock(e, ui_cut_top(&dock, things_h));
             if (ui_splitter(ui_cut_top(&dock, GAP), "things", false, &things_h, 1, 100, high)) e->things_h = things_h;
         }
         ed_files_dock(e, dock);
@@ -859,13 +871,7 @@ static void layout(Editor *e) {
     }
     switch (e->screen) {
     case SCREEN_SCENE: ed_scene_screen(e, all); break;
-    case SCREEN_PAPER: {
-        bool docs = false;                                 // until then papers are written in a script
-        for (uint32_t i = 0; i < e->entry_count; i++) docs |= strcmp(e->entries[i].path, "docs.lua") == 0;
-        float y = soon(all, ICON_STAMP, "The Document screen is coming", "Here you will lay out papers with the mouse: texts, fields and places for stamps, with a look through the lens.", docs ? 48 : 0);
-        if (docs && ui_button_icon((Rect){roundf(all.x + all.w * 0.5f - 72), y + 16, 144, 32}, ICON_FILE_CODE, "Open docs.lua", false) && ed_open_file(e, "docs.lua", 0) >= 0) ed_screen(e, SCREEN_CODE);
-        break;
-    }
+    case SCREEN_PAPER: ed_paper_screen(e, all); break;
     case SCREEN_CODE: ed_code_screen(e, all); break;
     case SCREEN_GAME: ed_game_screen(e, all); break;
     case SCREEN_COUNT: break;
@@ -930,6 +936,7 @@ bool editor_frame(Editor *e, const EditorInput *in) {
     }
     palette(e);
     dialogs(e);
+    if (e->paper.visible && (!ed_paper(e) || !ed_paper_open(e)->placed)) e->paper.visible = false;                 // a key or a dialog has brought another file to the front since
     if (ui_refused()[0]) ed_status(e, SAY_BAD, ui_refused());
     ui_end();
     draw_list_finish(&e->list);
@@ -943,6 +950,7 @@ bool editor_frame(Editor *e, const EditorInput *in) {
     if (p->room) ed_room_size(e, p->width, p->height);
     const SceneView *s = &e->scene;
     if (s->visible) gpu_resize(e->view, (uint32_t)s->width, (uint32_t)s->height), ed_room_size(e, s->width, s->height);
+    if (e->paper.visible) gpu_resize(e->view, (uint32_t)e->paper.width, (uint32_t)e->paper.height);
     if (ui_busy()) e->awake = e->awake ? e->awake : 1;
     return !e->quit;
 }
@@ -972,6 +980,8 @@ void editor_draw(Editor *e, GpuTexture target, int width, int height) {
         session_draw(p->session, p->alpha, p->view, p->width, p->height, p->cursor_x, p->cursor_y, &e->desk, &e->lens);
         count = e->lens.inst_count ? 3 : 2;
     }
+    PaperView *sheet = &e->paper;                          // the third screen with a picture, and never together with the others
+    if (sheet->visible) ed_sheet_draw(e), count = e->lens.inst_count ? 3 : 2;
     if (p->room) {                                         // under what the game draws, as in desk/app.c
         session_draw_room(p->session, p->alpha, &e->room.list, e->room.art, (uint32_t)p->width, (uint32_t)p->height);
         const World *w = session_world(p->session);
@@ -992,11 +1002,17 @@ void editor_draw(Editor *e, GpuTexture target, int width, int height) {
         for (uint32_t i = 1; i < count; i++) draw2d_draw(i, (uint32_t)p->width, (uint32_t)p->height);
         gpu_pass_end();
     }
+    if (sheet->visible) {
+        gpu_pass_begin(&(GpuPass){.color = e->view, .clear = {0, 0, 0, 1}});
+        for (uint32_t i = 1; i < count; i++) draw2d_draw(i, (uint32_t)sheet->width, (uint32_t)sheet->height);
+        gpu_pass_end();
+    }
     // The picture first and the interface on top, with a hole where the picture is: so menus and tips can lie over it.
     static const uint32_t back = UI_BACK;
     gpu_pass_begin(&(GpuPass){.color = target, .clear = {(float)(back & 255) / 255, (float)(back >> 8 & 255) / 255, (float)(back >> 16 & 255) / 255, 1}});
     if (p->visible) draw2d_picture(e->view, p->pixels_x, p->pixels_y, (float)p->width, (float)p->height, 0, 0, 1, 1, (uint32_t)width, (uint32_t)height);
     if (s->visible) draw2d_picture(e->view, s->pixels_x, s->pixels_y, (float)s->width, (float)s->height, 0, 0, 1, 1, (uint32_t)width, (uint32_t)height);
+    if (sheet->visible) draw2d_picture(e->view, sheet->pixels_x, sheet->pixels_y, (float)sheet->width, (float)sheet->height, 0, 0, 1, 1, (uint32_t)width, (uint32_t)height);
     draw2d_draw(0, (uint32_t)width, (uint32_t)height);
     ed_small_draw(e, width, height);
     gpu_pass_end();
@@ -1138,10 +1154,11 @@ void editor_close(Editor *e) {
     if (!e) return;
     if (e->checker) ed_wait_for_draft(e);                  // the file thread reads from this memory
     if (e->has_project) ed_close_project(e);
-    for (int i = 0; i < e->tab_count; i++) ed_scene_forget(e, &e->tabs[i]);                // a scene has memory of its own, also when the project went another way
+    for (int i = 0; i < e->tab_count; i++) ed_scene_forget(e, &e->tabs[i]), ed_paper_forget(e, &e->tabs[i]);                // they have memory of their own, also when the project went another way
     if (e->checker) ed_save_settings(e);                   // only when everything was opened
     ed_play_close(e);
     ed_scene_close(e);
+    ed_paper_close(e);
     if (e->room.block) ed_room_close(e);
     gpu_shutdown();
     if (e->checker) script_destroy(e->checker);

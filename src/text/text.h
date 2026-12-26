@@ -38,6 +38,10 @@ enum { TEXT_LEFT, TEXT_MIDDLE, TEXT_RIGHT };
 const TextRun *text_layout_aligned(uint32_t font, const char *utf8, float size, float wrap_width, uint32_t align);
 // (x, y) is the top left corner. A NULL run draws nothing, so the result of text_layout can be passed on unchecked.
 void           text_draw(DrawList *l, const TextRun *run, float x, float y, uint32_t color, uint16_t xform, uint16_t clip, TextMode mode);
+// Where a caret stands in the same layout: before each character, by rising byte, and behind the last one of every \n and of the text. y is
+// line times the height of a line. Returns how many, 0 = more than `cap`, or a text that cannot be laid out. Not cached: for one text at a time.
+typedef struct { uint32_t byte, line; float x; } TextPlace;
+uint32_t       text_places(uint32_t font, const char *utf8, float size, float wrap_width, uint32_t align, TextPlace *out, uint32_t cap);
 void           text_forget(void);                                                     // empties the cache, between frames
 void           text_make_room(void);                                                  // before every frame: the same, once the cache is half full
 

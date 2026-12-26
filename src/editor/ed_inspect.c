@@ -1,5 +1,5 @@
-// The inspector: the values of the chosen things, or those of the room when nothing is chosen. Its lines are made from the two
-// property tables, so a new property needs nothing here. What somebody has set is bright; what comes from the kind, or is so by
+// The inspector: the values of the chosen things, or those of the room when nothing is chosen, and the same for a document. Its lines are
+// made from the property tables, so a new property needs nothing here. What somebody has set is bright; what comes from the kind, or is so by
 // itself, is dim. A value that is dragged changes the world at once and the text when the mouse lets go: that is one step of undo.
 #include "editor/ed.h"
 #include <math.h>
@@ -7,7 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { ROW = 28, TOP = 40, SIDE = 8, MOST_LINES = 400, OWN_ROOM = 120, MOST_PICKS = 1100, MOST_CHANGES = 4, OWN_GROUP = 15 };
+enum { ROW = 28, TOP = 40, SIDE = 8, MOST_LINES = 400, OWN_ROOM = 120, MOST_PICKS = 1100, MOST_CHANGES = 4, OWN_GROUP = 15, MOST_SHARED = 16 };
 
 typedef struct {
     Editor         *e;
@@ -16,10 +16,11 @@ typedef struct {
     const uint32_t *ids;                                   // of the chosen things, or one 0 for the room
     uint32_t        count, first;                          // first: whose values stand here when they differ, the one that was chosen last
     const Thing    *thing;                                 // the same one; NULL = the room
+    const PaperView *paper;                                // of a document: then `ids` are its blocks, and there is no world
 } Sheet;
 
 // What was changed in this frame. Applied at the end: the room is read again after every change, and the lines are being drawn.
-typedef struct { bool own, reset; char name[OWN_NAME], text[OWN_VALUE]; PropValue v; uint8_t parts; } Edit;
+typedef struct { bool own, reset; char name[OWN_NAME], text[TYPED_IN_FIELD]; PropValue v; uint8_t parts; } Edit;
 static Edit edits[MOST_CHANGES];
 static uint32_t edit_count;
 static bool holding;                                       // the mouse holds a value, so more changes may follow
@@ -39,24 +40,30 @@ static void set_text(const char *name, const char *text) {
 static void set_number(const char *name, double value) { add_edit(name)->v.n[0] = value; }
 
 // ---- the values ----
+static PropValue value_in(const Sheet *s, uint32_t id, uint32_t prop) { return s->paper ? prop_load(&s->table->props[prop], &s->paper->parts[id]) : world_get(s->w, id, prop); }
+static bool given_in(const Sheet *s, uint32_t id, uint32_t prop) {
+    if (!s->paper) return world_given(s->w, id, prop);
+    const char *name = s->table->props[prop].name;         // the table may be the one of another kind
+    return s->paper->given[id] >> prop_find(&DOC_BLOCK[s->paper->kinds[id]].table, name, (uint32_t)strlen(name)) & 1;
+}
 static bool equal(const Prop *p, const PropValue *a, const PropValue *b, int part) {
     if (p->kind == PROP_TEXT || p->kind == PROP_ASSET) return a->bytes == b->bytes && memcmp(a->text, b->text, a->bytes) == 0;
     return a->n[part] == b->n[part];
 }
 static UiShown shown_as(const Sheet *s, uint32_t prop, const PropValue *v, int part) {
     const Prop *p = &s->table->props[prop];
-    bool given = world_given(s->w, s->first, prop);
+    bool given = given_in(s, s->first, prop);
     for (uint32_t i = 0; i < s->count; i++) {
         if (s->ids[i] == s->first) continue;
-        const PropValue other = world_get(s->w, s->ids[i], prop);
+        const PropValue other = value_in(s, s->ids[i], prop);
         if (!equal(p, v, &other, part)) return UI_MIXED;
-        given |= world_given(s->w, s->ids[i], prop);
+        given |= given_in(s, s->ids[i], prop);
     }
     return given ? UI_GIVEN : UI_QUIET;
 }
 static bool any_given(const Sheet *s, uint32_t prop) {
     for (uint32_t i = 0; i < s->count; i++)
-        if (world_given(s->w, s->ids[i], prop)) return true;
+        if (given_in(s, s->ids[i], prop)) return true;
     return false;
 }
 static const PropValue *from_kind(const Sheet *s, uint32_t prop) {       // what its kind says about it, or NULL
@@ -131,7 +138,7 @@ static bool starts_open(const Sheet *s, const char *group) {
     return true;
 }
 
-typedef enum { LINE_GROUP, LINE_PROP, LINE_MORE, LINE_KIND, LINE_OWN, LINE_NEW } LineKind;
+typedef enum { LINE_GROUP, LINE_PROP, LINE_MORE, LINE_KIND, LINE_OWN, LINE_NEW, LINE_TITLE, LINE_ALIGN } LineKind;
 typedef struct { LineKind kind; uint16_t at, group; bool open; } Line;                   // at: the property, the field of the kind, or the own field
 static Line lines[MOST_LINES];
 
@@ -176,7 +183,28 @@ static uint32_t groups_of(const Sheet *s, Group out[MOST_GROUPS]) {        // in
     }
     return count;
 }
+// A document has so few properties that all of them are there. What it is about comes first: its name, its text.
+static uint32_t paper_lines(const Sheet *s) {
+    static const char *const ORDER[] = {"paper", "page", "field", "region", "picture", "text", "look", "place"};
+    uint32_t count = 0;
+    const DocBlockKind kind = s->paper->kinds[s->first];
+    if (kind < DOC_PAPER) lines[count++] = (Line){LINE_ALIGN, 0, 0, false};
+    for (size_t g = 0; g < sizeof ORDER / sizeof *ORDER; g++) {
+        const uint32_t before = count;
+        const int32_t words = strcmp(ORDER[g], "text") == 0 ? prop_find(s->table, "text", 4) : -1;                    // what a text says, before how large it is
+        if (words >= 0) lines[count++] = (Line){LINE_PROP, (uint16_t)words, 0, false};
+        for (uint32_t p = 0; p < s->table->count; p++) {
+            if ((int32_t)p == words) continue;
+            const Prop *prop = &s->table->props[p];
+            if (strcmp(prop->group, ORDER[g]) != 0) continue;
+            if (count == before && g > 4) lines[count++] = (Line){LINE_TITLE, (uint16_t)p, 0, false};
+            lines[count++] = (Line){LINE_PROP, (uint16_t)p, 0, false};
+        }
+    }
+    return count;
+}
 static uint32_t make_lines(const Sheet *s) {
+    if (s->paper) return paper_lines(s);
     const SceneView *v = &s->e->scene;
     Group groups[MOST_GROUPS];
     uint32_t count = 0;
@@ -277,6 +305,10 @@ static uint32_t make_picks(const Sheet *s, const Prop *p) {
     const Editor *e = s->e;
     const char *name;
     uint32_t n = add_pick(0, "none", NULL, ICON_X, UI_FAINT, 0);
+    if (s->paper) {                                        // sheets of small pictures too: those that lie on papers are another list than those of a room
+        for (uint32_t i = 0; (name = pictures_name(e->room.pictures, i, NULL, NULL)) != NULL; i++) n = add_pick(n, name, NULL, ICON_IMAGE, UI_GREEN, 0);
+        return n;
+    }
     if (strcmp(p->from, "models") == 0) {
         static const char *const SHAPES[] = {"box", "sphere", "cylinder", "cone", "capsule", "plane", "wedge"};
         for (size_t i = 0; i < sizeof SHAPES / sizeof *SHAPES; i++) n = add_pick(n, SHAPES[i], "shape", ICON_BOX, UI_DIM, 0);
@@ -335,17 +367,50 @@ static void asset(const Sheet *s, Rect r, const Prop *p, const PropValue *v) {
     for (uint32_t i = 1; i < count && now < 0; i++)
         if (parent ? pick_ids[i] == (uint32_t)v->n[0] : strcmp(picks[i].name, text) == 0) now = (int)i;
     const int taken = ui_pick_list(r, p->name, picks, count, now, pictures ? 40 : 0);
-    for (uint32_t i = 1; pictures && i < count; i++) ed_small_show(s->e, p->name, picks[i].name, picks[i].picture, picks[i].seen);
+    for (uint32_t i = 1; pictures && i < count && ed_scene_ready(s->e); i++) ed_small_show(s->e, s->paper ? "sprite" : p->name, picks[i].name, picks[i].picture, picks[i].seen);
     if (taken < 0) return;
     if (parent) set_number(p->name, pick_ids[taken]);
     else set_text(p->name, taken ? picks[taken].name : "");
+}
+
+// The text of a document in one line, as it stands in the file: \\n is a new line.
+static void in_one_line(const PropValue *v, char *out, size_t cap) {             // cut off when it does not fit
+    size_t n = 0;
+    for (uint32_t i = 0; i < v->bytes && n + 3 < cap; i++) {
+        const char c = v->text[i];
+        if (c == '\n' || c == '\\') out[n++] = '\\';
+        out[n++] = c;
+        if (c == '\n') out[n - 1] = 'n';
+    }
+    out[n] = 0;
+}
+static void out_of_one_line(char *text) {
+    char *to = text;
+    for (const char *from = text; *from; from++) {
+        if (*from == '\\' && (from[1] == 'n' || from[1] == '\\')) *to++ = *++from == 'n' ? '\n' : '\\';
+        else *to++ = *from;
+    }
+    *to = 0;
+}
+static void paper_text(const Sheet *s, Rect r, const Prop *p, const PropValue *v, bool mixed) {
+    char old[TYPED_IN_FIELD], text[TYPED_IN_FIELD];
+    const bool lines_too = strcmp(p->name, "text") == 0 || strcmp(p->name, "example") == 0;
+    if (lines_too) in_one_line(v, old, sizeof old);
+    else ed_text(old, sizeof old, "%.*s", (int)v->bytes, v->text);
+    if (lines_too && strlen(old) + 8 > sizeof old) {       // a field of the interface would cut it
+        if (ui_button(r, "Type it on the paper")) ed_type_in_place(s->e, s->first, false);
+        return;
+    }
+    if (text_field(s, r, p->name, mixed ? "" : old, sizeof text, mixed ? "mixed" : "", text) != UI_DONE || (mixed ? !text[0] : strcmp(text, old) == 0)) return;
+    if (lines_too) out_of_one_line(text);
+    set_text(p->name, text);
 }
 
 static void value_of(const Sheet *s, Rect r, uint32_t prop) {
     static const char *const AXES[2][3] = {{"x", "y", "z"}, {"r", "g", "b"}};
     static const uint32_t COLORS[3] = {UI_RED, UI_GREEN, UI_BLUE};
     const Prop *p = &s->table->props[prop];
-    const PropValue v = world_get(s->w, s->first, prop);
+    const PropValue v = value_in(s, s->first, prop);
     char text[OWN_VALUE], name[OWN_NAME + 8];
     bool steady = false;
     ui_show_as(shown_as(s, prop, &v, 0));
@@ -357,7 +422,23 @@ static void value_of(const Sheet *s, Rect r, uint32_t prop) {
         if (ui_number(r, p->name, NULL, 0, &n, p->step, p->low, p->high, &steady)) set_number(p->name, p->kind == PROP_WHOLE ? round((double)n) : (double)n);
         break;
     }
-    case PROP_PAIR: break;                                 // only documents have such a one
+    case PROP_PAIR:                                        // only documents have such a one
+        for (int i = 0; i < 2; i++) {
+            Rect part = ui_cut_left(&r, floorf(r.w / (float)(2 - i)));
+            if (!i) part.w -= 4;
+            float n = (float)v.n[i];
+            const bool size = strcmp(p->name, "size") == 0;
+            const char *axis = size ? i ? "h" : "w" : i ? "y" : "x";
+            ed_text(name, sizeof name, "%s %s", p->name, axis);
+            ui_show_as(shown_as(s, prop, &v, i));
+            const bool changed = ui_number(part, name, axis, UI_FAINT, &n, 1, p->low, p->high, &steady);
+            holding |= steady;
+            if (!changed) continue;
+            Edit *c = add_edit(p->name);
+            c->v.n[i] = round((double)n);
+            c->parts = (uint8_t)(1 << i);
+        }
+        break;
     case PROP_THREE: {
         const bool light = strcmp(p->group, "light") == 0;
         if (light) {
@@ -416,6 +497,7 @@ static void value_of(const Sheet *s, Rect r, uint32_t prop) {
     }
     case PROP_TEXT:
     case PROP_ASSET: {
+        if (s->paper) { paper_text(s, r, p, &v, shown_as(s, prop, &v, 0) == UI_MIXED); break; }
         char old[OWN_VALUE], hint[ASSET_NAME + 16] = "";
         ed_text(old, sizeof old, "%.*s", (int)v.bytes, v.text);
         if (strcmp(p->name, "name") == 0) ed_thing_name(s->w, world_index(s->w, s->first), hint, sizeof hint);                  // what the tree calls it without one
@@ -524,6 +606,13 @@ static void draw_line(const Sheet *s, Rect row, const Line *line) {
     SceneView *v = &s->e->scene;
     char label[64];
     switch (line->kind) {
+    case LINE_TITLE:
+        ed_copy(label, sizeof label, s->table->props[line->at].group);
+        label[0] = (char)(label[0] - 32);
+        ui_line(row.x, row.y + 0.5f, row.x + row.w, row.y + 0.5f, 1, ui_fade(UI_LINE, 0.7f));
+        ui_text_font(row, FONT_BOLD, 12, label, UI_DIM, UI_LEFT);
+        break;
+    case LINE_ALIGN: ed_align_bar(s->e, row); break;
     case LINE_GROUP: {
         const char *group = line->at == UINT16_MAX ? "your own values" : s->table->props[line->at].group;
         bool open = line->open;
@@ -616,6 +705,7 @@ static void value_menu(const Sheet *s) {
     const Prop *p = prop >= 0 ? &s->table->props[prop] : NULL;
     const PropValue *kind = p ? from_kind(s, (uint32_t)prop) : NULL;
     const char *says = v->menu_own ? kind_says(s, v->menu_prop) : NULL;
+    const bool needed = s->paper && prop >= 0 && (uint32_t)prop < DOC_BLOCK[s->paper->kinds[s->first]].needed;
     PropValue def = {0};
     char value[ASSET_NAME + 8] = "", from[ASSET_NAME + THING_NAME + 40] = "";
     if (says) ed_text(from, sizeof from, "Its kind %s says: %.60s", s->thing->kind, says);
@@ -625,7 +715,8 @@ static void value_menu(const Sheet *s) {
         if (p->kind == PROP_TEXT || p->kind == PROP_ASSET) ed_text(value, sizeof value, "%.*s", (int)def.bytes, def.bytes ? def.text : "");
         else prop_to_text(p, &def, value, sizeof value);
         if (!value[0] || strcmp(p->name, "parent") == 0) ed_copy(value, sizeof value, "none");
-        ed_text(from, sizeof from, kind ? "Its kind %s says: %s" : "Usually: %s", kind ? s->thing->kind : value, value);
+        if (needed) ed_copy(from, sizeof from, "It has to be there");
+        else ed_text(from, sizeof from, kind ? "Its kind %s says: %s" : "Usually: %s", kind ? s->thing->kind : value, value);
     }
     char own_help[OWN_NAME + 64];
     ed_text(own_help, sizeof own_help, s->thing ? "A field of its own: scripts read it as me.%s" : "A field of the room itself.", v->menu_prop);
@@ -640,12 +731,21 @@ static void value_menu(const Sheet *s) {
     ui_cut_top(&in, help_h + 4);
     if (from[0]) ui_text((Rect){in.x + 8, in.y, in.w - 16, 20}, from, UI_FAINT, UI_LEFT), ui_cut_top(&in, 24);
     ui_item_line(&in);
-    if (ui_item(&in, p || says ? ICON_UNDO_2 : ICON_TRASH_2, p || says ? "Back to that value" : "Take it away", p ? "Alt+Backspace" : "", p ? any_given(s, (uint32_t)prop) : any_own(s, v->menu_prop))) {
+    if (ui_item(&in, p || says ? ICON_UNDO_2 : ICON_TRASH_2, p || says ? "Back to that value" : "Take it away", p ? "Alt+Backspace" : "", needed ? false : p ? any_given(s, (uint32_t)prop) : any_own(s, v->menu_prop))) {
         Edit *c = add_edit(v->menu_prop);
         c->reset = true;
         c->own = !p;
     }
     ui_popup_end();
+}
+
+// ---- the panel ----
+static void head_of(Rect r, const char *icon, uint32_t color, const char *name, const char *note) {
+    ui_cut_left(&r, 12), ui_cut_right(&r, 12);
+    ui_icon(ui_cut_left(&r, 24), icon, 16, color);
+    ui_text_font(r, FONT_TEXT, 12, note, UI_FAINT, UI_RIGHT);
+    ui_cut_right(&r, ui_width(FONT_TEXT, 12, note) + 10);
+    ui_text_font(r, FONT_BOLD, 14, name, UI_TEXT, UI_LEFT);
 }
 
 // ---- changing ----
@@ -703,14 +803,113 @@ static void finish(Editor *e) {                            // one step of undo
 
 void ed_inspect_settle(Editor *e) { finish(e); }
 
+// ---- changing a document ----
+static void who_of(const PaperView *v, const PaperTab *t, char *out, size_t cap) {
+    if (t->chosen_count == 1) ed_paper_name(v, t->chosen[0], out, cap);
+    else if (t->chosen_count) ed_text(out, cap, "%u things", t->chosen_count);
+    else ed_copy(out, cap, "the paper");
+}
+void ed_paper_edited(Editor *e) {                          // what was dragged or typed here becomes a step
+    PaperView *v = &e->paper;
+    const PaperTab *t = ed_paper_open(e);
+    char who[64];
+    v->editing = false;
+    if (!t || !v->ahead) return;
+    who_of(v, t, who, sizeof who);
+    ed_paper_done(e, "changed %s of %s", v->edited, who);
+}
+static void apply_to_paper(Editor *e, const Edit *c) {
+    PaperView *v = ed_paper(e);
+    if (!v) return;
+    const PaperTab *t = ed_paper_open(e);
+    if (v->editing && strcmp(v->edited, c->name) != 0) ed_paper_edited(e);
+    ed_copy(v->edited, sizeof v->edited, c->name);
+    ed_paper_new(v);
+    for (uint32_t i = 0; i < (t->chosen_count ? t->chosen_count : 1); i++) {
+        const uint32_t block = t->chosen_count ? t->chosen[i] : 0;
+        const PropTable *table = &DOC_BLOCK[v->kinds[block]].table;
+        PropValue value = c->v;
+        if (value.text) value.text = c->text;
+        if (c->parts != 7) {                               // the other half stays what it is, in each of them
+            const PropValue now = prop_load(&table->props[prop_find(table, c->name, (uint32_t)strlen(c->name))], &v->parts[block]);
+            value.n[c->parts & 1] = now.n[c->parts & 1];
+        }
+        ed_paper_set(v, block, c->name, c->reset ? NULL : &value);
+    }
+    if (ed_paper_try(e)) { v->editing = true; return; }
+    if (!v->editing) ed_paper_back(e);
+    ed_paper_refuse(e);
+}
+
+static void paper_dock(Editor *e, Rect inside) {
+    static const uint32_t PAPER[1] = {0};
+    static Prop shared[MOST_SHARED];
+    static PropTable common;
+    PaperView *v = ed_paper(e);
+    if (!v) {
+        ed_empty(inside, ICON_SLIDERS_HORIZONTAL, "Nothing to set", "The document has a mistake.", 0);
+        return;
+    }
+    const PaperTab *t = ed_paper_open(e);
+    Sheet s = {.e = e, .paper = v, .ids = t->chosen_count ? t->chosen : PAPER, .count = t->chosen_count ? t->chosen_count : 1};
+    s.first = s.ids[s.count - 1];
+    s.table = &DOC_BLOCK[v->kinds[s.first]].table;
+    common = (PropTable){.props = shared};
+    for (uint32_t p = 0; p < s.table->count; p++) {        // of several kinds only what all of them have
+        const Prop *prop = &s.table->props[p];
+        bool all = true;
+        for (uint32_t i = 0; i < s.count && all; i++) {
+            const PropTable *other = &DOC_BLOCK[v->kinds[s.ids[i]]].table;
+            const int32_t n = prop_find(other, prop->name, (uint32_t)strlen(prop->name));
+            all = n >= 0 && other->props[n].kind == prop->kind && other->props[n].at == prop->at;
+            if (all && s.count > 1 && strcmp(prop->name, "name") == 0) all = v->kinds[s.ids[i]] == DOC_REGION;       // only regions may share one
+        }
+        if (all) shared[common.count++] = *prop;
+    }
+    if (s.count > 1) s.table = &common;
+    edit_count = 0;
+    holding = false;
+    ui_push("paper values", 12);
+    ui_push_number(s.first);
+    const DocBlockKind kind = v->kinds[s.first];
+    char name[SCRIPT_NAME_MAX + 40], note[40] = "";
+    const char *icon = ICON_LAYERS;
+    uint32_t color = UI_DIM;
+    who_of(v, t, name, sizeof name);
+    if (s.count == 1) ed_paper_look(v, s.first, &icon, &color), ed_copy(note, sizeof note, kind == DOC_PAPER ? "" : DOC_BLOCK[kind].head);
+    else ed_copy(note, sizeof note, "changed together");
+    if (kind == DOC_PAPER) ed_copy(name, sizeof name, v->docs->docs[0].name);
+    if (kind == DOC_PAGE || strcmp(note, name) == 0) note[0] = 0;
+    name[0] = (char)(kind == DOC_BOX || kind == DOC_LINE || kind == DOC_PAGE ? name[0] - 32 * (name[0] >= 'a' && name[0] <= 'z') : name[0]);
+    head_of(ui_cut_top(&inside, TOP), icon, color, name, note);
+
+    const uint32_t count = make_lines(&s);
+    Rect rows = ui_scroll(inside, "values", (float)count * ROW + 8);
+    const Rect seen = ui_visible();
+    rows.x += SIDE + 4, rows.w -= 2 * SIDE + 4;
+    if (v->first_field[0]) ui_focus(v->first_field);
+    v->first_field[0] = 0;
+    for (uint32_t i = 0; i < count; i++) {
+        const Rect row = {rows.x, rows.y + (float)i * ROW, rows.w, ROW};
+        if (row.y + ROW < seen.y - 200 || row.y > seen.y + seen.h + 200) continue;
+        draw_line(&s, row, &lines[i]);
+    }
+    ui_scroll_end();
+    value_menu(&s);
+    ui_pop();
+    ui_pop();
+    if (v->editing && ed_pressed(e, UK_ESCAPE)) ed_paper_back(e), v->editing = false, edit_count = 0;               // it was not meant
+    for (uint32_t i = 0; i < edit_count; i++) apply_to_paper(e, &edits[i]);
+    if (v->editing && !holding) ed_paper_edited(e);
+}
+
 bool ed_inspect_waits(Editor *e, Command command) {
-    if (e->screen != SCREEN_SCENE || !ui_wants_text()) return false;
+    if ((e->screen != SCREEN_SCENE && e->screen != SCREEN_PAPER) || (e->screen == SCREEN_PAPER && e->paper.typing) || !ui_wants_text()) return false;
     ui_unfocus();
     e->scene.later = command;
     return true;
 }
 
-// ---- the panel ----
 static void head(const Sheet *s, Rect r) {
     char name[ASSET_NAME + 16], note[32] = "";
     const char *icon = ICON_CLAPPERBOARD;
@@ -723,11 +922,7 @@ static void head(const Sheet *s, Rect r) {
         ed_thing_look(s->w, index, &icon, &color);
         ed_text(note, sizeof note, "id %u", s->first);
     }
-    ui_cut_left(&r, 12), ui_cut_right(&r, 12);
-    ui_icon(ui_cut_left(&r, 24), icon, 16, color);
-    ui_text_font(r, FONT_TEXT, 12, s->count > 1 ? "changed together" : note, UI_FAINT, UI_RIGHT);
-    ui_cut_right(&r, ui_width(FONT_TEXT, 12, s->count > 1 ? "changed together" : note) + 10);
-    ui_text_font(r, FONT_BOLD, 14, name, UI_TEXT, UI_LEFT);
+    head_of(r, icon, color, name, s->count > 1 ? "changed together" : note);
 }
 
 void ed_inspect_dock(Editor *e, Rect r) {
@@ -735,6 +930,10 @@ void ed_inspect_dock(Editor *e, Rect r) {
     SceneView *v = &e->scene;
     Rect inside = ed_panel(r, NULL);
     Tab *tab = ed_tab(e);
+    if (e->screen == SCREEN_PAPER && tab && ed_as_sheet(tab)) {
+        paper_dock(e, inside);
+        return;
+    }
     World *w = tab && ed_as_room(tab) ? ed_scene_world(e) : NULL;
     if (!w) {
         ed_empty(inside, ICON_SLIDERS_HORIZONTAL, "Nothing to set", tab && ed_as_room(tab) ? "The scene has a mistake." : "The values of what is chosen stand here.", 0);

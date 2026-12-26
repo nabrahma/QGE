@@ -38,7 +38,12 @@ typedef struct { char name[DRAFT_NAME], path[PATH_IN]; } Draft;                 
 enum { SCENE_JOURNAL = 37 << 20,                           // when it is full an eighth of it goes, so 32 MB always stay
         MAX_CHANGES = 1024, CHANGE_IDS = 64 * 1024, CHANGE_NAME = 48, MOST_KIND_FIELDS = 2048, KIND_TEXT = 256 << 10 };
 typedef struct { uint32_t group, at, before, after; char what[CHANGE_NAME]; } Change;     // a step of undo, and who was chosen before it and after it: so many ids, from `at` on
-enum { DRAG_THING = 1, DRAG_FILE };                         // what ui_drag carries
+typedef struct {                                           // rings, both of them
+    Change   changes[MAX_CHANGES];
+    uint32_t change_count, ids[CHANGE_IDS], id_count;      // how many there ever were
+} Steps;
+enum { DRAG_THING = 1, DRAG_FILE, DRAG_ITEM, DRAG_PAGE };  // what ui_drag carries
+enum { TYPED_IN_FIELD = 1024 };                            // as much as a field of the interface takes
 typedef enum { VIEW_FREE, VIEW_ABOVE, VIEW_GAME } ViewFrom;
 typedef struct {                                           // what an open scene has beside its text
     Camera3D camera, glide_from, glide_to;
@@ -47,17 +52,29 @@ typedef struct {                                           // what an open scene
     bool     placed;                                       // the camera has been put somewhere
     uint32_t chosen[MAX_THINGS], chosen_count;             // ids; the last one was chosen last
     uint32_t closed[MAX_THINGS], closed_count;             // things whose children the tree does not show
-    Change   changes[MAX_CHANGES];                         // rings, both of them
-    uint32_t change_count, ids[CHANGE_IDS], id_count;      // how many there ever were
+    Steps    steps;
 } SceneTab;
+
+// ---- a document ----
+// The same again: the text is the truth. A change is tried on a copy of it, and what the screen shows is read from that copy. When the
+// hand lets go, the copy becomes the text, as one step of undo.
+enum { PAPER_BLOCKS = DOC_ITEM_MAX + DOC_PAGES + 1 };
+typedef struct {                                           // what an open document has beside its text
+    bool     placed;                                       // somebody has looked at it
+    float    scale, x, y;                                  // units of the interface for one of the paper; where its corner is, from that of the picture
+    uint32_t page;
+    uint32_t chosen[PAPER_BLOCKS], chosen_count;           // numbers of blocks; the last one was chosen last. The heading of a page is chosen alone
+    Steps    steps;                                        // of the ids of a step the first one is the page
+} PaperTab;
 
 typedef struct {
     char     path[PATH_IN];
     TextDoc  doc;                                          // line breaks are '\n' in here, whatever the file has
     TextDoc  small;                                        // of a scene: the memory that `doc` has for every other file
     SceneTab *scene;                                       // NULL: no scene
+    PaperTab *paper;                                       // NULL: no document. In a block of its own
     void    *block;                                        // of a scene and its text
-    bool     as_text;                                      // a scene that is shown in Code
+    bool     as_text;                                      // a scene or a document that is shown in Code
     uint64_t disk;                                         // hash of the file as we last saw it
     Trouble  trouble;                                      // why it cannot simply be saved
     uint32_t looks;                                        // in a row that did not find it, or could not read it. The second one is believed
@@ -250,12 +267,70 @@ typedef struct {
     char        edited[OWN_NAME];                          // its name
     uint32_t    folds, folded, more;                       // a bit for each group: somebody opened or closed it; it is closed; it shows everything
     bool        typing;                                    // one of its fields has the keyboard, and `typed` is what stands in it
-    char        typed_name[OWN_NAME + 8], typed[OWN_VALUE + OWN_NAME];
+    char        typed_name[OWN_NAME + 8], typed[TYPED_IN_FIELD];
     uint32_t    typed_for;                                 // the thing it is about; 0 = the room
     char        menu_prop[OWN_NAME];                       // whose menu is open
     bool        menu_own, first_field;                     // it is an own field; the first field gets the keyboard in the next frame
     int         later;                                     // a command that waits until the field has said what was typed; -1 = none
 } SceneView;
+
+// ---- the Document screen: the one document that is on it ----
+typedef enum { PEN_CHOOSE, PEN_TEXT, PEN_FIELD, PEN_PICTURE, PEN_BOX, PEN_LINE, PEN_REGION, PEN_COUNT } Pen;
+typedef enum { SHEET_FREE, SHEET_PUSH, SHEET_PRESS, SHEET_BOX, SHEET_MOVE, SHEET_SIZE, SHEET_DRAW, SHEET_CARRY } SheetHand;       // PRESS: on something, and nothing has moved yet. DRAW: something new. CARRY: an image from the list
+enum { GUIDES = 2, TYPED_CAP = 2 * SCRIPT_LINE_MAX + 2 };
+typedef struct {
+    void        *block;                                    // NULL until the first document is opened
+    DocSet      *docs;                                     // this one alone, as the game reads it
+    DeskState   *desk;                                     // it lies there as paper 0, with the examples in its fields
+    char        *texts[3];                                 // what is shown; the other two are for writing the next one
+    size_t       bytes;                                    // of the first
+    char         path[PATH_IN];                            // whose text it is, "" = nobody's
+    uint32_t     version;                                  // of that text
+    bool         broken, ahead;                            // it has a mistake; something is tried, and the text does not have it yet
+    SceneError   error;                                    // of the text, or why a change was not possible
+    uint32_t     count;                                    // blocks: [paper] is 0
+    DocBlockKind *kinds;
+    DocPart     *parts, *edits;                            // the values of each; for the changes that are being put together
+    uint64_t    *given;
+    uint32_t    *lines;
+    uint8_t     *page_of;
+    uint32_t    *item_of;                                  // its number in docs->items
+    uint32_t     page_count, page_from[DOC_PAGES], page_to[DOC_PAGES], page_head[DOC_PAGES];       // the blocks on a page, without its [page]; that one, 0 = it has none
+    DocChange   *changes;
+    uint32_t     change_count;
+    uint32_t     was[PAPER_BLOCKS + 1], was_count, said;   // who was chosen when the change began, the page first; status_count then
+
+    bool         visible;                                  // it is drawn in this frame, at `shown`
+    Rect         shown;                                    // in units
+    float        pixels_x, pixels_y;                       // and its corner in pixels
+    int          width, height;                            // of the picture in pixels
+
+    SheetHand    hand;
+    Pen          pen;
+    bool         bare, lens;                               // as in the game, without helpers; the mouse is the lens
+    float        nearer;                                   // of the lens
+    bool         moved, adds;
+    float        press_x, press_y, last_x, last_y;         // in units of the interface
+    uint32_t     pressed, hot;                             // the block that was under the mouse then, and the one that is now; 0 = none
+    int          handle;                                   // which one is held: 0 to 7 from the upper left corner on, clockwise; a line has 0 and 4
+    int          hot_handle;                               // -1 = none
+    int32_t      grab_x, grab_y;                           // where the mouse took hold, on the paper
+    int32_t      shift_x, shift_y;                         // how far the things have been moved
+    struct { bool on, down; int32_t at, from, to; } guide[GUIDES];                    // lines that show what something snapped to, one for each direction
+    char         label[64];                                // beside the mouse
+    uint32_t     carried;                                  // what is on the paper for the image that is on its way
+
+    uint32_t     typing;                                   // the block whose text is being typed in place, 0 = none
+    TextDoc      typed;
+    bool         typed_new;                                // it was made for this typing
+
+    uint32_t     dragged, row_press, show_row;             // in the list
+    uint32_t     page_dragged;                             // + 1
+    bool         menu_wanted, page_menu;                   // a menu opens at the end of this frame
+    bool         editing;                                  // a value of the inspector is held
+    char         edited[OWN_NAME];                         // its name
+    char         first_field[OWN_NAME];                    // this field of the inspector gets the keyboard in the next frame
+} PaperView;
 
 extern const float ED_SPEEDS[];
 enum { SPEED_COUNT = 5, SPEED_NORMAL = 2 };
@@ -266,7 +341,7 @@ typedef struct { uint32_t path, value; float changed; } Seen;                   
 typedef enum {
     DO_FILES, DO_COMMANDS, DO_GO_TO_LINE, DO_SAVE, DO_SAVE_ALL, DO_CLOSE_TAB, DO_NEXT_TAB, DO_LAST_TAB, DO_FIND, DO_REPLACE, DO_COMMENT, DO_LARGER, DO_SMALLER,
     DO_USUAL_SIZE, DO_PLAY, DO_PAUSE, DO_STEP, DO_STOP, DO_RESTART, DO_SLOWER, DO_FASTER, DO_BIG_PICTURE, DO_SCENE, DO_PAPER, DO_CODE, DO_GAME,
-    DO_NEW_SCRIPT, DO_NEW_SCENE, DO_NEW_FOLDER, DO_RENAME, DO_DELETE, DO_HISTORY, DO_SHOW_FILE, DO_EXPORT, DO_BOTTOM, DO_NEW_PROJECT, DO_OPEN_PROJECT, DO_PROJECTS, DO_KEYS,
+    DO_NEW_SCRIPT, DO_NEW_SCENE, DO_NEW_PAPER, DO_NEW_FOLDER, DO_RENAME, DO_DELETE, DO_HISTORY, DO_SHOW_FILE, DO_EXPORT, DO_BOTTOM, DO_NEW_PROJECT, DO_OPEN_PROJECT, DO_PROJECTS, DO_KEYS,
     DO_QUIT, COMMAND_COUNT
 } Command;
 
@@ -357,6 +432,7 @@ struct Editor {
     enum { HEARS_NOTHING, HEARS_INSIDE, HEARS_SPEAKERS } hears;                       // inside: mixed, but no device is opened
     Small       small;
     SceneView   scene;
+    PaperView   paper;
     float       things_h;                                  // of the tree above the files, 0 = nobody has chosen
     bool        snap;                                      // things go in steps of so many metres and degrees
     float       snap_by, snap_turn;
@@ -468,6 +544,10 @@ bool  ed_trash(Editor *e, const char *path);
 // ---- ed_scene.c ----
 bool  ed_is_scene(const char *path);
 bool  ed_as_room(const Tab *t);                            // a scene that is not shown as text
+void  ed_steps_add(Steps *s, uint32_t group, const char *what, const uint32_t *before, uint32_t before_count, const uint32_t *after, uint32_t after_count);
+const Change *ed_steps_of(const Steps *s, uint32_t group); // NULL: too long ago, or a change of the text
+const char *ed_next_undo(Editor *e, bool redo);            // what undo, or redo, would do now, in a scene or a document; NULL = nothing
+void  ed_undo(Editor *e, bool redo);                       // there
 uint32_t ed_text_cap(const char *path);                    // how long the text of such a file may be here
 bool  ed_scene_ready(Editor *e);                           // has the memory for a room. Reads the scripts, so it uses e->buffer
 bool  ed_scene_tab(Editor *e, Tab *t);                     // gives a tab the memory for a scene. False: there is none
@@ -485,7 +565,6 @@ void  ed_choose(Editor *e, uint32_t id, bool add);         // 0 = nobody. add: t
 void  ed_scene_begin(Editor *e);                           // the world is about to be changed
 bool  ed_scene_done(Editor *e, const char *format, ...) __attribute__((format(printf, 2, 3)));   // one step of undo with this name. False: it does not fit, and nothing has changed
 void  ed_scene_cancel(Editor *e);                          // as it was at ed_scene_begin
-void  ed_scene_undo(Editor *e, bool redo);
 bool  ed_has_letters(const char *text, const char *part);  // without looking at capitals
 void  ed_thing_name(const World *w, uint32_t index, char *out, size_t cap);
 void  ed_thing_look(const World *w, uint32_t index, const char **icon, uint32_t *color);
@@ -494,7 +573,6 @@ void  ed_things_dock(Editor *e, Rect r);
 
 // ---- ed_view.c ----
 void  ed_view(Editor *e, Rect r);                          // the picture of the room, and what the mouse does in it
-const char *ed_scene_next_undo(Editor *e, bool redo);     // what undo, or redo, would do now; NULL = nothing
 bool  ed_add_recipe(Editor *e, const char *name);          // of the menu "Add"
 bool *ed_bottom(Editor *e);                                // are messages and problems open on this screen?
 void  ed_frame_thing(Editor *e, const World *w, uint32_t index, uint32_t color, bool dark);     // corners around it, in the picture that is being made. dark: with a dark line below, for light floors
@@ -508,6 +586,59 @@ void  ed_view_ray(const Editor *e, float x, float y, float from[3], float way[3]
 
 bool  ed_on_ground(const float from[3], const float way[3], float height, float out[3]);         // where a ray meets a level
 void  ed_view_middle(const Editor *e, float out[3]);       // the place on the ground that the picture looks at
+
+// ---- ed_paper.c ----
+bool  ed_is_paper(const char *path);
+bool  ed_as_sheet(const Tab *t);                           // a document that is not shown as text
+bool  ed_paper_tab(Editor *e, Tab *t);                     // as ed_scene_tab
+void  ed_paper_forget(Editor *e, Tab *t);
+void  ed_paper_close(Editor *e);
+PaperView *ed_paper(Editor *e);                            // of the document in front, as its text is now or as it is being tried. NULL: no document, or it has a mistake
+PaperTab *ed_paper_open(Editor *e);                        // the same for who is chosen and where one looks. NULL: no document in front
+DocChange *ed_paper_change(PaperView *v, DocChangeKind what);      // one more for ed_paper_try, with room for its values in `part`. After ed_paper_new
+void  ed_paper_new(PaperView *v);                          // forgets the changes that were put together
+void  ed_paper_set(PaperView *v, uint32_t block, const char *prop, const PropValue *value);        // one of them: DOC_SET of one property. value NULL = the usual one again
+bool  ed_paper_try(Editor *e);                             // all of them, one after the other, on the text as it was before. False: that is not possible, v->error says why, and the last one that was stays
+bool  ed_paper_done(Editor *e, const char *format, ...) __attribute__((format(printf, 2, 3)));      // what is tried becomes a step of undo with this name. The first letter is a small one
+void  ed_paper_back(Editor *e);                            // as it was before
+void  ed_paper_refuse(Editor *e);                          // says v->error in the last line
+void  ed_paper_settle(Editor *e);                          // before something takes the screen away
+bool  ed_paper_chosen(const PaperTab *t, uint32_t block);
+void  ed_paper_choose(Editor *e, uint32_t block, bool add);        // 0 = none
+void  ed_paper_page(Editor *e, uint32_t page);
+void  ed_paper_name(const PaperView *v, uint32_t block, char *out, size_t cap);
+void  ed_paper_look(const PaperView *v, uint32_t block, const char **icon, uint32_t *color);
+void  ed_paper_box(const PaperView *v, uint32_t block, bool ink, int32_t out[4]);        // left, top, right, bottom on the paper. ink: with the letters it has now; else what the rules count
+bool  ed_paper_fits(const PaperView *v, uint32_t block);   // the example of a field in its place
+uint32_t ed_paper_add(Editor *e, DocBlockKind kind, const DocPart *part, uint64_t given, const char *base);     // tries a new one on top of this page, and chooses it. base: of a field or picture, a name for it, which becomes "name2" when it is taken. 0: not possible
+uint64_t ed_doc_given(DocBlockKind kind, const char *words);       // the bits of these properties
+void  ed_paper_delete(Editor *e);
+void  ed_paper_copy(Editor *e, bool cut);
+void  ed_paper_paste(Editor *e, const char *text);         // NULL: what is in the clipboard
+void  ed_paper_double(Editor *e);
+void  ed_paper_push(Editor *e, int32_t x, int32_t y);      // the chosen ones, as far as the paper goes
+bool  ed_paper_shift(Editor *e, int32_t *x, int32_t *y);   // the same without a step: it is tried, and says how far they went
+void  ed_paper_order(Editor *e, uint32_t before);          // the chosen ones go in front of this block in the drawing order
+void  ed_paper_layer(Editor *e, int way);                  // -2 to the bottom, -1 one lower, 1 one higher, 2 to the top
+typedef enum { LINE_UP_LEFT, LINE_UP_MIDDLE, LINE_UP_RIGHT, LINE_UP_TOP, LINE_UP_CENTRE, LINE_UP_BOTTOM, SPREAD_ACROSS, SPREAD_DOWN, LINE_UP_COUNT } LineUp;
+void  ed_paper_line_up(Editor *e, LineUp how);             // one alone goes by the paper, several by the one that was chosen last
+void  ed_page_add(Editor *e);
+void  ed_page_copy(Editor *e, uint32_t page);
+void  ed_page_remove(Editor *e, uint32_t page);
+void  ed_page_move(Editor *e, uint32_t page, uint32_t before);
+bool  ed_image_name(const char *path, char name[PATH_IN]); // of a file in assets/images: hero@8x4.png is hero
+
+// ---- ed_sheet.c ----
+void  ed_paper_screen(Editor *e, Rect r);
+void  ed_type_in_place(Editor *e, uint32_t block, bool fresh);
+void  ed_sheet_draw(Editor *e);                            // fills e->desk and e->lens for the picture
+void  ed_sheet_place(Editor *e, int32_t *x, int32_t *y);   // of the mouse on the paper
+void  ed_sheet_show(Editor *e);                            // all of the paper is to be seen
+
+// ---- ed_layers.c ----
+void  ed_layers_dock(Editor *e, Rect r);                   // what is on the page, and the pages
+void  ed_layers_menu(Editor *e);
+void  ed_align_bar(Editor *e, Rect r);                     // eight buttons side by side
 
 // ---- ed_change.c ----
 void  ed_duplicate(Editor *e);                             // the chosen things, with all that hangs on them
@@ -528,6 +659,7 @@ void  ed_want_rename(Editor *e);                           // the last chosen on
 
 // ---- ed_inspect.c ----
 void  ed_inspect_dock(Editor *e, Rect r);                  // the values of the chosen things, or of the room. Drawn before the rest of the screen: a field that loses the keyboard still means who was chosen
+void  ed_paper_edited(Editor *e);                          // a value of a document that is held becomes a step
 bool  ed_inspect_waits(Editor *e, Command command);        // true: what is typed is taken first, and the command comes in the next frame
 
 // ---- ed_assets.c ----
@@ -569,8 +701,8 @@ void  ed_code_frame(Editor *e);                            // checks what was ty
 void  ed_help_dock(Editor *e, Rect r);
 int   ed_open_file(Editor *e, const char *path, uint32_t line);                        // line 0 = where it was; -1 on failure
 Tab  *ed_tab(Editor *e);                                   // the one on the screen, or NULL
-void  ed_show_tab(Editor *e);                              // on the screen that fits it: Scene or Code
-void  ed_front(Editor *e, bool scene);                     // brings the scene or the text to the front that was looked at last
+void  ed_show_tab(Editor *e);                              // on the screen that fits it: Scene, Document or Code
+void  ed_front(Editor *e, Screen screen);                  // brings the scene, the document or the text to the front that was looked at last
 void  ed_visit(Editor *e, const char *path);               // opens it and shows it, a scene as a room
 void  ed_tabs(Editor *e, Rect *r);                         // the row of open files at the top of the middle
 void  ed_banners(Editor *e, Rect *r);                      // and below it the questions about the one in front. An answer may close it

@@ -259,13 +259,18 @@ void ed_scene_cancel(Editor *e) {
     ed_scene_world(e);
 }
 
-static void remember_change(Editor *e, Tab *t, const char *what) {
-    SceneTab *s = t->scene;
+// ---- steps of undo, of a scene and of a document ----
+void ed_steps_add(Steps *s, uint32_t group, const char *what, const uint32_t *before, uint32_t before_count, const uint32_t *after, uint32_t after_count) {
     Change *c = &s->changes[s->change_count++ % MAX_CHANGES];
-    *c = (Change){.group = t->doc.steps[t->doc.step_now - 1].group, .at = s->id_count, .before = e->scene.was_count, .after = s->chosen_count};
+    *c = (Change){.group = group, .at = s->id_count, .before = before_count, .after = after_count};
     ed_copy(c->what, sizeof c->what, what);
-    for (uint32_t i = 0; i < c->before; i++) s->ids[s->id_count++ % CHANGE_IDS] = e->scene.was[i];
-    for (uint32_t i = 0; i < c->after; i++) s->ids[s->id_count++ % CHANGE_IDS] = s->chosen[i];
+    for (uint32_t i = 0; i < before_count; i++) s->ids[s->id_count++ % CHANGE_IDS] = before[i];
+    for (uint32_t i = 0; i < after_count; i++) s->ids[s->id_count++ % CHANGE_IDS] = after[i];
+}
+const Change *ed_steps_of(const Steps *s, uint32_t group) {
+    for (uint32_t i = s->change_count; i > 0 && i + MAX_CHANGES > s->change_count; i--)
+        if (s->changes[(i - 1) % MAX_CHANGES].group == group) return &s->changes[(i - 1) % MAX_CHANGES];
+    return NULL;
 }
 
 // scene_change has read the new text into `spare`. That is the room now: what is on the screen is what the file says, to the last digit.
@@ -304,7 +309,7 @@ bool ed_scene_done(Editor *e, const char *format, ...) {
         return false;
     }
     drop_gone(t->scene, s->world);
-    remember_change(e, t, what);
+    ed_steps_add(&t->scene->steps, t->doc.steps[t->doc.step_now - 1].group, what, s->was, s->was_count, t->scene->chosen, t->scene->chosen_count);
     new_room(e, t);
     if (e->scene.said == e->status_count) {
         what[0] = (char)(what[0] - 32);                    // "added wall 2" is how undo calls it
@@ -315,20 +320,20 @@ bool ed_scene_done(Editor *e, const char *format, ...) {
     return true;
 }
 
-static const Change *change_of(const SceneTab *s, uint32_t group) {
-    for (uint32_t i = s->change_count; i > 0 && i + MAX_CHANGES > s->change_count; i--)
-        if (s->changes[(i - 1) % MAX_CHANGES].group == group) return &s->changes[(i - 1) % MAX_CHANGES];
-    return NULL;
-}
-const char *ed_scene_next_undo(Editor *e, bool redo) {     // what it would take back, or NULL
+static Steps *steps_of(const Tab *t) { return !t ? NULL : t->scene ? &t->scene->steps : t->paper ? &t->paper->steps : NULL; }
+const char *ed_next_undo(Editor *e, bool redo) {           // what it would take back, or NULL
     const Tab *t = ed_tab(e);
-    if (!t || !t->scene || (redo ? t->doc.step_now == t->doc.step_count : t->doc.step_now == 0)) return NULL;
-    const Change *c = change_of(t->scene, t->doc.steps[redo ? t->doc.step_now : t->doc.step_now - 1].group);
+    const Steps *steps = steps_of(t);
+    if (!steps || (redo ? t->doc.step_now == t->doc.step_count : t->doc.step_now == 0)) return NULL;
+    const Change *c = ed_steps_of(steps, t->doc.steps[redo ? t->doc.step_now : t->doc.step_now - 1].group);
     return c ? c->what : "a change of the text";
 }
 
-void ed_scene_undo(Editor *e, bool redo) {
+void ed_undo(Editor *e, bool redo) {
     Tab *t = ed_tab(e);
+    const Steps *s = steps_of(t);
+    if (!s) return;
+    ed_paper_settle(e);
     TextDoc *d = &t->doc;
     if (redo ? d->step_now == d->step_count : d->step_now == 0) {
         ed_status(e, SAY_NOTE, redo ? "There is nothing to do again" : "There is nothing to undo");
@@ -337,15 +342,19 @@ void ed_scene_undo(Editor *e, bool redo) {
     const uint32_t group = d->steps[redo ? d->step_now : d->step_now - 1].group;
     if (redo) doc_redo(d);
     else doc_undo(d);
-    SceneTab *s = t->scene;
-    const Change *c = change_of(s, group);
+    const Change *c = ed_steps_of(s, group);
     if (c && s->id_count - c->at <= CHANGE_IDS) {          // who was chosen comes back with it
-        const uint32_t from = redo ? c->at + c->before : c->at;
-        s->chosen_count = redo ? c->after : c->before;
-        for (uint32_t i = 0; i < s->chosen_count; i++) s->chosen[i] = s->ids[(from + i) % CHANGE_IDS];
-        if (s->chosen_count) e->scene.show_row = s->chosen[s->chosen_count - 1];
+        uint32_t from = redo ? c->at + c->before : c->at, count = redo ? c->after : c->before;
+        if (t->paper && count) t->paper->page = s->ids[from++ % CHANGE_IDS], count--;
+        uint32_t *chosen = t->scene ? t->scene->chosen : t->paper->chosen;
+        for (uint32_t i = 0; i < count; i++) chosen[i] = s->ids[(from + i) % CHANGE_IDS];
+        if (t->scene) t->scene->chosen_count = count;
+        else t->paper->chosen_count = count;
+        if (count && t->scene) e->scene.show_row = chosen[count - 1];
+        if (count && t->paper) e->paper.show_row = chosen[count - 1];
     }
-    ed_scene_world(e);
+    if (t->scene) ed_scene_world(e);
+    else ed_paper(e);
     char text[CHANGE_NAME + 16];
     ed_text(text, sizeof text, redo ? "Again: %s" : "Undone: %s", c ? c->what : "a change of the text");
     ed_status(e, SAY_NOTE, text);
@@ -566,8 +575,8 @@ static void keys(Editor *e) {                              // whatever no field,
     SceneView *s = &e->scene;
     if (e->ask || e->palette || ui_wants_keys() || s->hand == HAND_LOOK) return;
     if (s->hand == HAND_HOLD && ui_key(UK_ESCAPE, 0)) ed_grab_back(e), s->hand = HAND_FREE;
-    if (ui_key('z', UI_CTRL)) ed_scene_undo(e, false);
-    if (ui_key('y', UI_CTRL) || ui_key('z', UI_CTRL | UI_SHIFT)) ed_scene_undo(e, true);
+    if (ui_key('z', UI_CTRL)) ed_undo(e, false);
+    if (ui_key('y', UI_CTRL) || ui_key('z', UI_CTRL | UI_SHIFT)) ed_undo(e, true);
     if (!ed_scene_world(e)) return;
     if (s->hand == HAND_HOLD || s->hand == HAND_CARRY) return;
     if (ui_key(UK_DELETE, 0) || ui_key(UK_BACKSPACE, 0)) ed_delete_things(e);

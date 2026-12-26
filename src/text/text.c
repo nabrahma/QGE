@@ -261,7 +261,8 @@ static bool breaks_after(const uint32_t *c, uint32_t count, uint32_t i) {
     return is_dash(c[i]) && i > 0 && c[i - 1] != ' ' && i + 1 < count && !is_dash(c[i + 1]);
 }
 
-typedef struct { TextGlyph *out; uint32_t count, room, line, font; double limit, scale; int64_t widest; double column, push; } Layout;  // push: 0 = left, 0.5 = middle, 1 = right
+typedef struct { TextGlyph *out; uint32_t count, room, line, font; double limit, scale; int64_t widest; double column, push;                                          // push: 0 = left, 0.5 = middle, 1 = right
+    TextPlace *places; const uint32_t *bytes; uint32_t place_count, place_cap; } Layout;                                      // places NULL: nobody asks for them. bytes: where each character begins
 
 // How far the ink side of a glyph reaches when it is the last one of a line: kerning with the next line does not count.
 static int64_t last_advance(const Face *face, const ShapedGlyph *g) { return g->advance ? face->glyphs[g->glyph].advance : 0; }
@@ -300,6 +301,18 @@ static bool layout_paragraph(Layout *l, const uint32_t *characters, uint32_t cou
             if (pen + last_advance(face, &g[i]) > wide) wide = pen + last_advance(face, &g[i]);
         }
         if (wide > l->widest) l->widest = wide;
+        if (l->places) {
+            const double shift = l->push > 0 ? (l->column - (double)wide * l->scale) * l->push : 0;
+            pen = 0;
+            for (uint32_t i = start; i <= end; i++) {
+                if (i < end || start == end || end == n) {               // behind the last character of a paragraph the caret can stand, too
+                    if (l->place_count == l->place_cap) return false;
+                    if (i == start || i == end || g[i].cluster != g[i - 1].cluster)
+                        l->places[l->place_count++] = (TextPlace){l->bytes[i < n ? g[i].cluster : count], l->line, (float)((double)pen * l->scale + shift)};
+                }
+                if (i < end) pen += g[i].advance;
+            }
+        }
         for (uint32_t i = first; l->push > 0 && i < l->count; i++) l->out[i].x += (float)((l->column - (double)wide * l->scale) * l->push);
         l->line++;
         start = end;
@@ -310,6 +323,32 @@ static bool layout_paragraph(Layout *l, const uint32_t *characters, uint32_t cou
 const TextRun *text_layout(const char *utf8, float size, float wrap_width) { return text_layout_font(FONT_TEXT, utf8, size, wrap_width); }
 
 const TextRun *text_layout_font(uint32_t font, const char *utf8, float size, float wrap_width) { return text_layout_aligned(font, utf8, size, wrap_width, TEXT_LEFT); }
+
+uint32_t text_places(uint32_t font, const char *utf8, float size, float wrap_width, uint32_t align, TextPlace *out, uint32_t cap) {
+    static uint32_t bytes[TEXT_MAX_BYTES + 2];
+    const char *end = utf8 + strlen(utf8);
+    if (font >= T.face_count || align > TEXT_RIGHT || end - utf8 > TEXT_MAX_BYTES || !(size > 0 && size <= 4096)) return 0;
+    if (!(wrap_width > 0)) wrap_width = 0;
+    const double scale = (double)size / T.faces[font].units_per_em;
+    const uint32_t missing = T.stats.missing;
+    // The glyphs go behind those of the cache, and nobody keeps them.
+    Layout l = {.font = font, .out = T.pool + T.stats.glyphs, .room = TEXT_MAX_GLYPHS - T.stats.glyphs, .scale = scale, .limit = wrap_width ? wrap_width / scale + 0.5 : INFINITY,
+                .column = wrap_width, .push = align * 0.5, .places = out, .bytes = bytes, .place_cap = cap};
+    uint32_t count = 0;
+    bool ok = true;
+    for (const char *at = utf8; ok;) {
+        const uint32_t from = (uint32_t)(at - utf8);
+        const uint32_t c = at < end ? decode(&at, end) : 0;
+        if (c == '\r') continue;
+        bytes[count] = from;
+        if (c && c != '\n') { T.characters[count++] = c == '\t' ? ' ' : c; continue; }
+        ok = layout_paragraph(&l, T.characters, count);
+        count = 0;
+        if (!c) break;
+    }
+    T.stats.missing = missing;
+    return ok ? l.place_count : 0;
+}
 
 const TextRun *text_layout_aligned(uint32_t font, const char *utf8, float size, float wrap_width, uint32_t align) {
     if (font >= T.face_count || !utf8 || align > TEXT_RIGHT) return NULL;

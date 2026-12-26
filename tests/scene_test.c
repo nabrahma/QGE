@@ -258,7 +258,7 @@ static uint64_t room_hash(void) { return hash_bytes(HASH_START, room(), sizeof(W
 static uint32_t chosen(void) { return ed_scene(r->e)->chosen_count == 1 ? ed_scene(r->e)->chosen[0] : 0; }       // the only one, or 0
 static uint32_t how_many(void) { return ed_scene(r->e)->chosen_count; }
 static const char *tab_text(void) { return ed_tab(r->e)->doc.text; }
-static uint32_t steps(void) { return ed_tab(r->e)->doc.step_now ? ed_tab(r->e)->scene->change_count : 0; }
+static uint32_t steps(void) { return ed_tab(r->e)->doc.step_now ? ed_tab(r->e)->scene->steps.change_count : 0; }
 
 static bool open_room(const char *name) {                  // tests/room, with the arena on the Scene screen
     if (!begin(name) || !make_room("room")) return false;
@@ -1361,7 +1361,7 @@ static void every_value(const PropTable *table, bool of_thing) {
         if (!said) printf("%s: the file does not say%s", prop->name, line);
         CHECK(said);
         count++;
-        while (strcmp(tab_text(), first) != 0 && ed_tab(r->e)->doc.step_now > 0) ed_scene_undo(r->e, false);
+        while (strcmp(tab_text(), first) != 0 && ed_tab(r->e)->doc.step_now > 0) ed_undo(r->e, false);
         CHECK(strcmp(tab_text(), first) == 0);
         robot_frames(r, 2);
     }
@@ -1627,7 +1627,7 @@ static uint32_t marked;
 static uint64_t text_hash(void) { return hash_bytes(HASH_START, ed_tab(r->e)->doc.text, ed_tab(r->e)->doc.length); }
 static void mark(void) {                                   // exactly one step more than the last time
     CHECK(marked + 1 < MOST_MARKS);
-    if (steps() != marked + 1) printf("step %u: the scene counts %u (%s)\n", marked + 1, steps(), steps() ? ed_scene(r->e)->changes[(steps() - 1) % MAX_CHANGES].what : "none");
+    if (steps() != marked + 1) printf("step %u: the scene counts %u (%s)\n", marked + 1, steps(), steps() ? ed_scene(r->e)->steps.changes[(steps() - 1) % MAX_CHANGES].what : "none");
     CHECK_EQ(steps(), marked + 1);
     marked++;
     marks[marked].text = text_hash(), marks[marked].world = room_hash();
@@ -2219,7 +2219,7 @@ TEST(scene_a_drag_does_what_the_hand_means) {              // U1, U3, U4
     let_go();
     robot_key(r, UK_F1, 0);
     robot_frames(r, 2);
-    CHECK(near3(world_thing(room(), 10)->at, 10, 0, 5) && strstr(tab_text(), "at = 10 0 5") && steps() == ed_scene(e)->change_count && !ed_unsaved(e));
+    CHECK(near3(world_thing(room(), 10)->at, 10, 0, 5) && strstr(tab_text(), "at = 10 0 5") && steps() == ed_scene(e)->steps.change_count && !ed_unsaved(e));
     end();
 }
 
@@ -2238,11 +2238,11 @@ TEST(scene_shows_the_way) {                                // what a stranger lo
     robot_frames(r, 2);
 
     // Undo and redo are buttons that say what they would do. A finished change says what it was; another file forgets it.
-    CHECK(!ed_scene_next_undo(e, false) && ui_find("Undo: nothing (Ctrl+Z)", &at) == false);
+    CHECK(!ed_next_undo(e, false) && ui_find("Undo: nothing (Ctrl+Z)", &at) == false);
     const float x = world_thing(room(), 8)->at[0];
     robot_key(r, UK_RIGHT, 0);
     robot_frames(r, 40);
-    const char *what = ed_scene_next_undo(e, false);
+    const char *what = ed_next_undo(e, false);
     char name[96], said[96];
     CHECK(what && world_thing(room(), 8)->at[0] != x);
     if (!what) return;
@@ -2253,8 +2253,8 @@ TEST(scene_shows_the_way) {                                // what a stranger lo
     CHECK(ui_find(name, &at));
     robot_press(r, name, 1);
     robot_frames(r, 2);
-    CHECK(world_thing(room(), 8)->at[0] == x && !ed_scene_next_undo(e, false) && ed_scene_next_undo(e, true));
-    ed_text(name, sizeof name, "Redo: %s (Ctrl+Y)", ed_scene_next_undo(e, true));
+    CHECK(world_thing(room(), 8)->at[0] == x && !ed_next_undo(e, false) && ed_next_undo(e, true));
+    ed_text(name, sizeof name, "Redo: %s (Ctrl+Y)", ed_next_undo(e, true));
     robot_press(r, name, 1);
     robot_frames(r, 2);
     CHECK(world_thing(room(), 8)->at[0] != x && e->status_for > 0);
@@ -2433,7 +2433,7 @@ TEST(scene_monkey) {                                       // --scene_monkey=200
         ed_copy(path, sizeof path, ed_tab(e) ? ed_tab(e)->path : "");
         const uint64_t text = was_room ? text_hash() : 0;
         if (was_room) memcpy(&world, room(), sizeof world);
-        const uint32_t count = was_room ? ed_scene(e)->change_count : 0, now = was_room ? ed_tab(e)->doc.step_now : 0;
+        const uint32_t count = was_room ? ed_scene(e)->steps.change_count : 0, now = was_room ? ed_tab(e)->doc.step_now : 0;
         memmove(last, last + 1, 3 * sizeof *last);
         const bool outside = any(&random, 100) == 0;
         if (outside) somebody_writes(&random, n), last[3] = "somebody else writes", others++;
@@ -2449,13 +2449,13 @@ TEST(scene_monkey) {                                       // --scene_monkey=200
         if (!wrong && was_room && is_room() && strcmp(path, ed_tab(e)->path) == 0 && !outside && v->hand == HAND_FREE) {
             const uint64_t new_text = text_hash();
             const SceneTab *t = ed_scene(e);
-            if (new_text != text && t->change_count == count && ed_tab(e)->doc.step_now == now) wrong = "the text has changed, and there is no step for it";
-            if (t->change_count == count + 1 && ed_tab(e)->doc.step_now == now + 1) {          // one, and not also what somebody else wrote
+            if (new_text != text && t->steps.change_count == count && ed_tab(e)->doc.step_now == now) wrong = "the text has changed, and there is no step for it";
+            if (t->steps.change_count == count + 1 && ed_tab(e)->doc.step_now == now + 1) {          // one, and not also what somebody else wrote
                 changes++;
                 memcpy(&new_world, room(), sizeof new_world);
-                ed_scene_undo(e, false);
+                ed_undo(e, false);
                 if (text_hash() != text || memcmp(room(), &world, sizeof world) != 0) wrong = "undone, it is not what it was";
-                ed_scene_undo(e, true);
+                ed_undo(e, true);
                 if (text_hash() != new_text || memcmp(room(), &new_world, sizeof world) != 0) wrong = "done again, it is not what it was";
             }
         }
@@ -2480,7 +2480,7 @@ TEST(scene_undo_goes_far) {                                // 500 steps at least
     CHECK_EQ(steps(), 600);
     CHECK(near3(world_thing(room(), 10)->at, 8, 0, 4));
     uint32_t back = 0;
-    for (; ed_tab(e)->doc.step_now > 0 && back < 1000; back++) ed_scene_undo(e, false);
+    for (; ed_tab(e)->doc.step_now > 0 && back < 1000; back++) ed_undo(e, false);
     CHECK_EQ(back, 600);
     CHECK(strcmp(tab_text(), first) == 0);
 
@@ -2494,7 +2494,7 @@ TEST(scene_undo_goes_far) {                                // 500 steps at least
     CHECK_EQ(steps(), MANY);
     uint32_t wrong = 0;
     for (back = 0; ed_tab(e)->doc.step_now > 0; back++) {
-        ed_scene_undo(e, false);
+        ed_undo(e, false);
         wrong += back + 1 > MANY || text_hash() != seen[MANY - back - 1];
     }
     printf("  a file of %u bytes that is changed at both ends: %u steps of %u are kept\n", ed_tab(e)->doc.length, back, (uint32_t)MANY);

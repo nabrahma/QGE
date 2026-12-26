@@ -101,7 +101,7 @@ void ed_room_frame(Editor *e) {
     if (r->full && !e->play.on) ed_room_open_art(e);       // a large new file: all of them anew, while no game runs
     if (!r->art) return;
     if (e->play.session) session_set_pictures(e->play.session, r->pictures);
-    if (pictures_update(r->pictures, e->play.on && session_wants_pictures(e->play.session), true)) e->awake = 3;
+    if (pictures_update(r->pictures, e->paper.visible || (e->play.on && session_wants_pictures(e->play.session)), true)) e->awake = 3;
     if (room_art_update(r->art)) {
         r->clips_in = CLIPS_AFTER;
         ed_small_forget(e);

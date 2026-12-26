@@ -1,6 +1,6 @@
 // Draws the main states of the editor without a window, for people to look at. A robot brings it there with mouse and keys.
 //   editor_shots <empty output folder> [state]
-// Run it in the main folder of the repository: the pictures of rooms, from 30 on, are made with tests/room. "3" draws only the running game, "4" only the Scene screen.
+// Run it in the main folder of the repository: the pictures of rooms, from 30 on, are made with tests/room. "3" draws only the running game, "4" only the Scene screen, "5" only the Document screen.
 #include <math.h>
 #include <stdlib.h>
 #define CHECK(ok) ((ok) ? (void)0 : (printf("editor_shots: failed: %s\n", #ok), exit(1)))
@@ -220,6 +220,102 @@ static void draw_scenes(const Size *s, const char *settings, const char *project
     close_editor(e, settings);
 }
 
+// ---- papers ----
+static void copy_border(const char *folder) {
+    static const char *const FILES[] = {"main.lua", "docs.lua", "visitors.lua", "documents/passport.doc", "documents/permit.doc", "assets/images/ada.png", "assets/images/arms@2x1.png", "assets/images/booth.png",
+                                        "assets/images/bruno.png", "assets/images/ivo.png", "assets/images/otto.png", "assets/images/refused.png"};
+    char from[ED_PATH], to[ED_PATH];
+    CHECK(ed_join(to, sizeof to, folder, "/documents", "") && plat_make_folder(to));
+    CHECK(ed_join(to, sizeof to, folder, "/assets/images", "") && plat_make_folder(to));
+    for (size_t i = 0; i < sizeof FILES / sizeof *FILES; i++)
+        CHECK(ed_join(from, sizeof from, "tests/border/", FILES[i], "") && ed_join(to, sizeof to, folder, "/", FILES[i]) && plat_copy_file(from, to));
+}
+static float on_x(const Editor *e, float x) { return e->paper.shown.x + ed_tab((Editor *)(uintptr_t)e)->paper->x + x * ed_tab((Editor *)(uintptr_t)e)->paper->scale; }
+static float on_y(const Editor *e, float y) { return e->paper.shown.y + ed_tab((Editor *)(uintptr_t)e)->paper->y + y * ed_tab((Editor *)(uintptr_t)e)->paper->scale; }
+
+static void draw_papers(const Size *s, const char *settings, const char *projects) {               // the Document screen
+    Robot robot, *r = &robot;
+    char folder[600];
+    Editor *e = open_editor(r, s, settings, projects);
+    snprintf(folder, sizeof folder, "%s/Border post", projects);
+    copy_border(folder);
+    if (ed_join(e->program, sizeof e->program, plat_exe_folder(), "qge", PROGRAM_END) && plat_file_size(e->program) < 0) e->program[0] = 0;                // the photos have to be cooked
+    CHECK(editor_project(e, folder));
+    robot_key(r, UK_F1 + 1, 0);
+    for (int i = 0; i < 6000 && e->program[0] && !pictures_name(e->room.pictures, 6, NULL, NULL); i++) robot_frame(r), plat_sleep_ns(1000000);
+    CHECK(e->paper.visible);
+    robot_wait(r, 5);                                      // the messages in the last line are gone
+    shot(r, s, "50-document");
+    robot_click_at(r, on_x(e, 100), on_y(e, 200), 1);
+    robot_move(r, on_x(e, 300), on_y(e, 128));
+    shot(r, s, "51-photo-chosen");
+    press(r, "picture");
+    robot_wait(r, 0.6f);
+    shot(r, s, "52-choosing-an-image");
+    robot_key(r, UK_ESCAPE, 0);
+    robot_move(r, on_x(e, 130), on_y(e, 200));
+    robot_button(r, 1, true, 1);
+    for (int i = 1; i < 5; i++) robot_move(r, on_x(e, 130 + 6 * (float)i), on_y(e, 200 + 3 * (float)i));
+    shot(r, s, "53-moving");
+    robot_key(r, UK_ESCAPE, 0);
+    robot_button(r, 1, false, 1);
+    robot_click_at(r, on_x(e, 140), on_y(e, 30), 1);
+    robot_key(r, UK_ENTER, 0);
+    robot_type(r, "PASS OF HOLM");
+    robot_key(r, UK_ENTER, 0);
+    robot_type(r, "and Rosen");
+    shot(r, s, "54-typing");
+    robot_key(r, UK_ESCAPE, 0);
+    robot_key(r, 'a', UI_CTRL);
+    robot_click_at(r, on_x(e, 100), on_y(e, 200), 2);
+    robot_frames(r, 2);
+    shot(r, s, "55-all-and-the-menu");
+    robot_key(r, UK_ESCAPE, 0);
+    robot_key(r, ' ', 0);
+    robot_move(r, on_x(e, 280), on_y(e, 200));
+    robot_frames(r, 2);
+    shot(r, s, "56-lens");
+    robot_key(r, UK_ESCAPE, 0);
+    robot_key(r, 'g', 0);
+    shot(r, s, "57-as-in-the-game");
+    robot_key(r, 'g', 0);
+    press(r, "Page 2");
+    robot_wait(r, 0.2f);
+    robot_click_at(r, on_x(e, 300), on_y(e, 200), 1);
+    robot_wait(r, 0.2f);
+    shot(r, s, "58-region-on-page-2");
+    robot_key(r, 't', 0);
+    robot_move(r, on_x(e, 80), on_y(e, 270));
+    robot_button(r, 1, true, 1);
+    for (int i = 1; i < 5; i++) robot_move(r, on_x(e, 80 + 60 * (float)i), on_y(e, 270 + 6 * (float)i));
+    shot(r, s, "59-drawing-a-text");
+    robot_key(r, UK_ESCAPE, 0);
+    robot_button(r, 1, false, 1);
+    robot_key(r, UK_ESCAPE, 0);
+    ed_visit(e, "documents/permit.doc");
+    robot_wait(r, 0.3f);
+    robot_move(r, on_x(e, 200), on_y(e, 200));
+    for (int i = 0; i < 12; i++) robot_event(r, EVENT_WHEEL)->y = 1, robot_frame(r);
+    shot(r, s, "5a-nearer");
+    static const char MISTAKE[] = "qge document 1\n[paper]\nsize = 600 400\n[text]\nat = 700 20\ntext = far away\n";
+    ed_join(folder, sizeof folder, e->folder, "documents/", "letter.doc");
+    plat_write_file(folder, MISTAKE, sizeof MISTAKE - 1);
+    ed_visit(e, "documents/letter.doc");
+    robot_wait(r, 5);
+    shot(r, s, "5b-mistake");
+    ed_do(e, DO_NEW_PAPER);
+    robot_frames(r, 2);
+    shot(r, s, "5c-new");
+    robot_type(r, "ticket");
+    robot_key(r, UK_ENTER, 0);
+    robot_wait(r, 5);
+    shot(r, s, "5d-empty-paper");
+    ed_close_tabs(e);
+    ed_screen(e, SCREEN_CODE);
+    e->tab = -1;
+    close_editor(e, settings);
+}
+
 static void draw_rooms(const Size *s, const char *settings, const char *projects) {
     Robot robot, *r = &robot;
     char folder[600];
@@ -400,6 +496,7 @@ int main(int argc, char **argv) {
         if (!only || only[0] < '3') draw_all(&SIZES[i], settings, projects);
         if (!only || only[0] == '3') draw_rooms(&SIZES[i], settings, projects);
         if (!only || only[0] == '4') draw_scenes(&SIZES[i], settings, projects);
+        if (!only || only[0] == '5') draw_papers(&SIZES[i], settings, projects);
     }
     free(pixels);
     plat_shutdown();

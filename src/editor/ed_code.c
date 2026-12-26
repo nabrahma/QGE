@@ -74,9 +74,9 @@ static int new_tab(Editor *e, const char *path, const char *text, size_t n) {   
     Tab *t = &e->tabs[e->tab_count];
     *t = (Tab){.doc = t->doc, .jump = 1};                  // its memory is used again
     ed_copy(t->path, sizeof t->path, path);
-    if (n > ed_text_cap(path) || (ed_is_scene(path) && !ed_scene_tab(e, t))) return -1;
+    if (n > ed_text_cap(path) || (ed_is_scene(path) && !ed_scene_tab(e, t)) || (ed_is_paper(path) && !ed_paper_tab(e, t))) return -1;
     if (!doc_set(&t->doc, text, (uint32_t)n)) {
-        ed_scene_forget(e, t);
+        ed_scene_forget(e, t), ed_paper_forget(e, t);
         return -1;
     }
     t->doc.scroll_x = 0;
@@ -113,10 +113,11 @@ int ed_open_file(Editor *e, const char *path, uint32_t line) {
 }
 
 // ---- which one is in front ----
-// Scenes and scripts share one row of tabs. Every tab knows the screen it belongs to, so a click on one also chooses the screen.
+// Scenes, documents and scripts share one row of tabs. Every tab knows the screen it belongs to, so a click on one also chooses the screen.
+static Screen screen_of(const Tab *t) { return ed_as_room(t) ? SCREEN_SCENE : ed_as_sheet(t) ? SCREEN_PAPER : SCREEN_CODE; }
 void ed_show_tab(Editor *e) {
     const Tab *t = ed_tab(e);
-    ed_screen(e, t && ed_as_room(t) ? SCREEN_SCENE : SCREEN_CODE);
+    ed_screen(e, t ? screen_of(t) : SCREEN_CODE);
 }
 
 void ed_visit(Editor *e, const char *path) {
@@ -126,30 +127,38 @@ void ed_visit(Editor *e, const char *path) {
     ed_show_tab(e);
 }
 
-static void last_used(Editor *e, bool scene) {
-    int best = -1;
-    for (int i = 0; i < e->tab_count; i++)
-        if ((scene ? e->tabs[i].scene != NULL : !ed_as_room(&e->tabs[i])) && (best < 0 || e->tabs[i].used > e->tabs[best].used)) best = i;
-    if (best >= 0) e->tab = best, e->tabs_moved = true;
+static bool fits_screen(const Tab *t, Screen screen) { return screen == SCREEN_SCENE ? t->scene != NULL : screen == SCREEN_PAPER ? t->paper != NULL : screen_of(t) == SCREEN_CODE; }
+static bool first_paper(const Editor *e, char path[PATH_IN]) {                   // the tree on the left may be closed there, so the folder itself is asked
+    char folder[ED_PATH], names[4096];
+    ed_full_path(e, "documents", folder);
+    if (!folder[0] || plat_list_folder(folder, names, sizeof names) < 0) return false;
+    for (char *at = names, *end; (end = strchr(at, '\n')) != NULL; at = end + 1) {
+        *end = 0;
+        if (ed_join(path, PATH_IN, "documents/", at, "") && ed_is_paper(path)) return true;
+    }
+    return false;
 }
 
-void ed_front(Editor *e, bool scene) {
+void ed_front(Editor *e, Screen screen) {
     Tab *t = ed_tab(e);
-    if (!scene) {
-        if (!t || ed_as_room(t)) last_used(e, false);      // when only rooms are open, the Code screen says so
-        return;
+    if (!t || !fits_screen(t, screen)) {
+        int best = -1;
+        for (int i = 0; i < e->tab_count; i++)
+            if (fits_screen(&e->tabs[i], screen) && (best < 0 || e->tabs[i].used > e->tabs[best].used)) best = i;
+        if (best >= 0) e->tab = best, e->tabs_moved = true;
     }
-    if (!t || !t->scene) last_used(e, true);
+    if (screen == SCREEN_CODE) return;                     // when only rooms are open, the Code screen says so
     t = ed_tab(e);
-    if (!t || !t->scene) {                                 // F1 in a project whose scenes were never looked at: the one it begins with
+    if (!t || !fits_screen(t, screen)) {                   // F1 in a project whose scenes were never looked at: the one it begins with
         char path[PATH_IN];
-        if (ed_scene_first(e, path)) ed_open_file(e, path, 0);
+        if (screen == SCREEN_SCENE ? ed_scene_first(e, path) : first_paper(e, path)) ed_open_file(e, path, 0);
         t = ed_tab(e);
     }
-    if (t && t->scene) t->as_text = false;
+    if (t && fits_screen(t, screen)) t->as_text = false;
 }
 
 bool ed_close_tab(Editor *e, int i) {
+    if (i == e->tab) ed_paper_settle(e);
     if (!ed_let_go(e, &e->tabs[i])) {
         ed_status(e, SAY_BAD, "This file stays open: its text could not be kept anywhere else");
         return false;
@@ -158,12 +167,13 @@ bool ed_close_tab(Editor *e, int i) {
     ed_drop_draft(e, &e->tabs[i]);
     if (e->tabs[i].scene) ed_no_problems(e, FROM_CHECK, e->tabs[i].path);         // nobody looks at it any more
     ed_scene_forget(e, &e->tabs[i]);
+    ed_paper_forget(e, &e->tabs[i]);
     Tab closed = e->tabs[i];
     memmove(&e->tabs[i], &e->tabs[i + 1], (size_t)(e->tab_count - i - 1) * sizeof *e->tabs);
     e->tabs[--e->tab_count] = closed;                      // for the memory of its text
     if (e->tab > i || e->tab == e->tab_count) e->tab--;
     e->focus_code = e->tabs_moved = true;
-    if (front && e->tab >= 0 && (e->screen == SCREEN_SCENE || e->screen == SCREEN_CODE)) ed_show_tab(e);
+    if (front && e->tab >= 0 && e->screen != SCREEN_GAME) ed_show_tab(e);
     return true;
 }
 
@@ -171,6 +181,7 @@ void ed_close_tabs(Editor *e) {                            // a text that can go
     for (int i = 0; i < e->tab_count; i++) {
         if (ed_let_go(e, &e->tabs[i])) ed_drop_draft(e, &e->tabs[i]);
         ed_scene_forget(e, &e->tabs[i]);
+        ed_paper_forget(e, &e->tabs[i]);
     }
     e->tab_count = 0;
     e->tab = -1;
@@ -235,6 +246,8 @@ void ed_file_moved(Editor *e, const char *from, const char *to) {
         else if (ed_join(path, sizeof path, to, t->path + n, "")) {
             ed_copy(t->path, sizeof t->path, path);
             if (ed_is_scene(path) && !t->scene) ed_scene_tab(e, t);               // it has another ending now
+            if (!ed_is_paper(path)) ed_paper_forget(e, t);
+            else if (!t->paper) ed_paper_tab(e, t);
             t->kept = t->keeping = 0;                      // its draft gets the new name now
             t->keep_in = 0.01f;
         }
@@ -272,6 +285,7 @@ static bool write_tab(Editor *e, Tab *t) {
 
 bool ed_save_tab(Editor *e, Tab *t) {
     char text[MESSAGE_BYTES], path[PATH_IN];
+    ed_paper_settle(e);
     if (!ed_tab_changed(t)) {
         ed_status(e, SAY_NOTE, "Nothing has changed since it was saved");
         return true;
@@ -285,6 +299,7 @@ bool ed_save_tab(Editor *e, Tab *t) {
 }
 
 bool ed_save_all(Editor *e) {
+    ed_paper_settle(e);
     bool ok = true;
     int saved = 0;
     for (int i = 0; i < e->tab_count; i++) {
@@ -690,12 +705,14 @@ void ed_tabs(Editor *e, Rect *all) {
     ui_cut_left(&r, 6), ui_cut_right(&r, 6);
     ui_push("tabs", 4);
     Tab *in_front = ed_tab(e);
-    if (in_front && in_front->scene) {                     // the other way to look at it
+    if (in_front && (in_front->scene || in_front->paper)) {                      // the other way to look at it
         const Rect other = ui_inset(ui_cut_right(&r, 32), 1);
-        if (ed_as_room(in_front) ? ed_tool(other, ICON_CODE, "Open as text", false, true) : ed_tool(other, ICON_CLAPPERBOARD, "Show the room", false, true)) {
-            const bool wrong = ed_as_room(in_front) && !ed_scene_world(e);
+        const bool as_text = screen_of(in_front) == SCREEN_CODE;
+        if (!as_text ? ed_tool(other, ICON_CODE, "Open as text", false, true) : in_front->scene ? ed_tool(other, ICON_CLAPPERBOARD, "Show the room", false, true) : ed_tool(other, ICON_STAMP, "Show the paper", false, true)) {
+            ed_paper_settle(e);
+            const bool wrong = !as_text && (in_front->scene ? !ed_scene_world(e) : !ed_paper(e));
             in_front->as_text = !in_front->as_text;
-            if (wrong) in_front->jump = e->scene.error.line;                      // whoever leaves a room with a mistake wants to repair it
+            if (wrong) in_front->jump = in_front->scene ? e->scene.error.line : e->paper.error.line;       // whoever leaves a room with a mistake wants to repair it
             ed_show_tab(e);
         }
         ui_cut_right(&r, 6);
@@ -703,7 +720,7 @@ void ed_tabs(Editor *e, Rect *all) {
     float wanted = 0, squeeze;
     int close = -1;
     ui_clip(r);                                            // the foot of the one in front would lie on the picture of a room
-    // When it is tight, the one in front keeps its whole name, and what everybody knows goes first: .scene and .lua.
+    // When it is tight, the one in front keeps its whole name, and what everybody knows goes first: .scene, .doc and .lua.
     char names[MAX_TABS][PATH_IN];
     float wide[MAX_TABS];
     for (int tight = 0; tight < 2; tight++) {
@@ -711,7 +728,7 @@ void ed_tabs(Editor *e, Rect *all) {
         for (int i = 0; i < e->tab_count; i++) {
             ed_copy(names[i], sizeof names[i], ed_file_name(e->tabs[i].path));
             char *ending = strrchr(names[i], '.');
-            if (tight && ending && (strcmp(ending, ".scene") == 0 || strcmp(ending, ".lua") == 0)) *ending = 0;
+            if (tight && ending && (strcmp(ending, ".scene") == 0 || strcmp(ending, ".doc") == 0 || strcmp(ending, ".lua") == 0)) *ending = 0;
             const bool cross = !tight || i == e->tab || ed_tab_changed(&e->tabs[i]);
             wanted += wide[i] = ui_width(FONT_TEXT, UI_SIZE, names[i]) + (cross ? 66 : 38);
         }
@@ -756,7 +773,7 @@ void ed_code_screen(Editor *e, Rect r) {
     ui_fill(r, UI_FIELD, ROUND);
     if (e->tab_count) ed_tabs(e, &r);
     Tab *t = ed_tab(e);                                    // a click may have chosen another one
-    if (!t || ed_as_room(t)) {
+    if (!t || screen_of(t) != SCREEN_CODE) {
         ed_empty(r, ICON_FILE_CODE, t ? "No script is open" : "No file is open", "Click one in Files, or press Ctrl+P and type a few letters of its name.", 0);
         return;
     }
@@ -764,7 +781,7 @@ void ed_code_screen(Editor *e, Rect r) {
     if (e->find_open) find_bar(e, &r);
     ed_banners(e, &r);
     t = ed_tab(e);
-    if (!t || ed_as_room(t)) {
+    if (!t || screen_of(t) != SCREEN_CODE) {
         ui_pop();
         return;
     }
