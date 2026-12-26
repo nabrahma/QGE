@@ -69,4 +69,6 @@ has checked their place, so `check_ranges` in `model.cpp` goes first. What comes
 - `tools/cook/cook_test.py`, run by `./check cook_twice`: small files against slow references, the reasons in the messages, 600 damaged files.
 - `tools/cook/check/make_test_model.py` makes a model that is awkward on purpose. `model_reference.py` places every corner straight from any `.glb`
   and from its blob, without any code of the cook tool: `python model_reference.py x.glb x.blob`. The tests also run it on ten changed copies: mirrored, stretched, tiny, hidden.
+- `tests/corpus/cook/blender.glb` came out of Blender 5.3 with nothing set, `blender.json` says where Blender itself shows its corners during a stroke. `tools/cook/check/make_blender_model.py` made both
+  (`python -m pip install bpy`); no check needs Blender.
 - `src/assets/model_test.c` breaks every number in a model once. `assets_model_fuzz` does the rest. Its seed is the payload of the cooked test model, see the README there.

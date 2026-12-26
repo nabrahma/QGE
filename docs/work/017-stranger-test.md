@@ -1,6 +1,6 @@
 # 017: A stranger makes a game (feature A02)
 
-**Owner:** the technical director runs it, `gameplay-programmer` is not used: whoever knows QGE proves nothing. **State:** rounds 1 to 3 passed, 2026-12-24 and 2026-12-26. Round 4 is with the repairs of round 3. **Needs:** 009 with its repairs, 014. **Best after:** 016.
+**Owner:** the technical director runs it, `gameplay-programmer` is not used: whoever knows QGE proves nothing. **State:** done. Rounds 1 to 4 passed, 2026-12-24 and 2026-12-26, the last two in a row with every call counted. **Needs:** 009 with its repairs, 014. **Best after:** 016.
 
 ## Goal
 We say that an agent gets from a wish to a small working game with nothing but the folder that `qge new` makes. This finds out whether that is true, and what stands in the way.
@@ -111,3 +111,29 @@ The wishes: the reader of a king who cannot read, powerful first and guilty late
 | Scratch files in `/tmp` | nothing: that is the habit of the agent, not of QGE |
 
 **Files of these repairs:** `src/agent/play.c`, `look.c`, `help.c`, `agent.c`, `inner.h`, `agent_test.c`; `src/script/qge_script.c`, `.h` and their tests; `src/desk/session.c`, `.h`, `view.c`, `session_test.c`; `api/qge.lua`, `api/examples.lua`; the three `templates/*/AGENTS.md`; `docs/modules/agent.md`. And a fault of our own that only showed when several test programs ran at once: `src/desk/pictures_test.c` wrote into one folder for all of them.
+
+### Round 4, 2026-12-26, engine at 21a33b7
+
+The wishes: the judge of a pet show in a village where everybody knows everybody, and somebody who carries a flame through the night and must not let it go out.
+
+| | Desk: "The Puddock Post" | Room: "Before the Sun" |
+|---|---|---|
+| Time, tool uses, tokens | 14.5 minutes, 48, 304,000 | 25 minutes, 41, 243,000 |
+| Lua | 851 lines and 172 of tests | 802 lines and 235 of tests |
+| `check` and `play` at the end | OK, 11 tests | OK, 9 tests |
+| Can be won and lost | yes, five endings | yes, won, and lost in two ways |
+| Calls of `qge` | 127 | 88 |
+| Failures | 15: 9 mistakes in the game or a test, 4 times a picture outside of the game's folder, a tick after the end, 1 more | 11: `help run` and `help edit`, `--sheet` with `--size`, twice a picture outside, a tick after the end, the rest mistakes in the game |
+| Same message three times in a row | never | never |
+| Looked outside its folder | no | no |
+
+**Seen by pictures:** both are the game that was wished for, clear in the first second, and pretty.
+
+The new commands were found and used without anybody pointing at them: `--changes` 5 times, `--seeds` 28, `--show` 19, `qge.text_size` in both games. Together 215 calls instead of 955 in round 3. Both changed the list of files in `AGENTS.md`.
+
+| What stood in the way | Decision |
+|---|---|
+| `qge help run` and `qge help edit`: "there is no help about" | done: a page for each, which says that these are for people, and what to use instead |
+| `--out /tmp/x.png` is refused | nothing: the message says where it may go, and the next call was right |
+
+**Passed, the second time in a row.** A02 is true.

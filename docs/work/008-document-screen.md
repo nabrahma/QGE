@@ -60,4 +60,6 @@ As in 007: a robot lays out a passport with every tool and undoes everything, by
 **Files** (new ones first)
 `src/editor/ed_paper.c`, `ed_sheet.c`, `ed_layers.c`, `tests/sheet_test.c`, `game/documents/slip.doc`; `src/editor/ed.h`, `editor.c`, `ed_code.c`, `ed_files.c`, `ed_inspect.c`, `ed_scene.c` (undo), `ed_change.c`, `ed_play.c`, `ed_room.c`, `editor_test.c`, `scene_bench.c`; `src/desk/desk.h`, `view.c` (`sheet_draw`), `session_test.c`; `src/script/doc_file.c`, `qge_script.h` (`example`, `doc_parts`); `src/ui/ui.h`, `code.c` (`ui_typing`, `ui_caret`); `src/text/text.h`, `text.c`, `text_test.c` (`text_places`); `api/papers.lua`; `game/docs.lua`; `templates/desk/AGENTS.md`; `tests/editor_shots.c`, `tests/scene_test.c`; `CMakeLists.txt`; `docs/modules/editor.md`, `ui.md`.
 
-**Not tested:** the real window. Nobody has held a real mouse here, and the pictures come from a renderer without a graphics card.
+**Reviewed:** [nine faults](008-review.md), all repaired.
+
+**The real window once,** on Linux with a real X server and a real mouse (moved by a program): the slip of the template opens, INCOMING CALL is dragged, a new text is set and typed, Ctrl+S, Play, and the game shows both. Then Export from the menu, and the finished file plays in a window of its own, with its pause screen. **Not tested:** the window of Windows, a real graphics card, and a person's hand.

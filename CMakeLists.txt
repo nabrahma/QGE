@@ -238,7 +238,7 @@ foreach(file ${packed_src} ${shaders})   # <name in the pack>=<file>, and only w
   if(file IN_LIST shaders)
     file(RELATIVE_PATH name ${CMAKE_BINARY_DIR} ${file})
   endif()
-  if(NOT name MATCHES "/(test_|\\.)[^/]*$")
+  if(NOT name MATCHES "/(test_[^/]*$|\\.|export/)")     # nor what playing and exporting left in these folders
     list(APPEND packed "${name}=${file}")
   endif()
 endforeach()

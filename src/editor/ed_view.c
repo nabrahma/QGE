@@ -696,8 +696,8 @@ void ed_frame_thing(Editor *e, const World *w, uint32_t index, uint32_t color, u
     float low[3], high[3], a[3], b[3], mid[3];
     box_of(e, w, index, &place, low, high);
     for (int k = 0; k < 4 && lines < 24; k++) {            // the ones on the ground go 0, 1, 5, 4
-        static const int ROUND[] = {0, 1, 5, 4};
-        corner_of(&place, low, high, ROUND[k], a), corner_of(&place, low, high, ROUND[(k + 1) & 3], b);
+        static const int GROUND[] = {0, 1, 5, 4};
+        corner_of(&place, low, high, GROUND[k], a), corner_of(&place, low, high, GROUND[(k + 1) & 3], b);
         add3d_line(&e->room.list, a, b, color, 2 * e->scale, false);
     }
     for (int from = 0; from < 8 && lines >= 24; from++) {

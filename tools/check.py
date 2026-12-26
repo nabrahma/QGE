@@ -646,13 +646,42 @@ def carried(program, folder, root=ROOT):
     """Unpacks the program into the folder. Its templates and its help must be those of the project, byte for byte, and no others."""
     run([root / "build" / ("cook" + EXE), "unpack", program, folder], "the program has no files inside")
     wanted = {f"{to}/{path.relative_to(root / name).as_posix()}": path for name, to in (("templates", "templates"), ("game", "templates/desk"), ("api", "api"))
-              for path in (root / name).rglob("*") if path.is_file() and not path.name.startswith((".", "test_"))}
+              for path in (root / name).rglob("*") if path.is_file() and not path.name.startswith("test_") and not any(part.startswith(".") or part == "export" for part in path.relative_to(root / name).parts)}
     inside = {path.relative_to(folder).as_posix(): path for name in ("templates", "api") for path in (folder / name).rglob("*") if path.is_file()}
     wrong = [f"{name} is missing" for name in wanted.keys() - inside.keys()] + [f"{name} has no source" for name in inside.keys() - wanted.keys()]
     wrong += [f"{name} is not the one of the project" for name in wanted.keys() & inside.keys() if wanted[name].read_bytes() != inside[name].read_bytes()]
     if wrong or not all(any(name.startswith(start) for name in inside) for start in ("api/qge.lua", "templates/empty/", "templates/desk/", "templates/room/")):
         raise Fail(f"in {Path(program).name}: {', '.join(sorted(wrong)) or 'a template or the help is missing'}")
     return sorted(inside)
+
+
+def editor_alone(program, project, alone, env):
+    """The editor in a window that nobody sees. What somebody drops into the project while it is open is imported by itself."""
+    editor = subprocess.Popen([program, "edit", project], cwd=alone, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    cooked, assets = project / ".qge/cooked", project / "assets"
+
+    def until(what, ok):
+        end = time.monotonic() + 60
+        while not ok():
+            if editor.poll() is not None or time.monotonic() > end:
+                editor.kill()
+                raise Fail(f"{what}, exit code {editor.poll()}\n{editor.communicate()[0].decode(errors='replace')}")
+            time.sleep(0.05)
+    try:
+        until("the editor does not open the project", lambda: (project / ".qge/program").is_file())
+        for made, name, to in (("images/waves.blob", "slope.jpg", "images/waves@3x2.jpg"), ("sounds/bell.blob", "tone.ogg", "sounds/bell.ogg"), ("models/figure.blob", "blender.glb", "models/figure.glb")):
+            shutil.copy(ROOT / "tests/corpus/cook" / name, assets / to)
+            until(f"{to} is not imported by itself", lambda: (cooked / made).is_file())
+        columns, rows = struct.unpack_from("<8x2I", (cooked / "images/waves.blob").read_bytes(), 40)
+        if (columns, rows) != (3, 2):
+            raise Fail(f"waves@3x2.jpg became {columns} by {rows} pictures")
+    finally:
+        editor.kill()
+        editor.communicate()
+    for made in ("images/waves@3x2.jpg", "sounds/bell.ogg", "models/figure.glb"):
+        (assets / made).unlink()
+    run([program, "cook", assets, cooked], "importing again failed", env=env, cwd=alone)
+    print("  its editor opens there, and a sheet, a sound and a figure from Blender that come into the project are imported by themselves")
 
 
 def portable():
@@ -697,6 +726,16 @@ def portable():
             raise Fail(f"alone: {packed}. In the build folder: {original}")
         print(f"  it plays the project, and its own template as in the build folder: {packed}")
         play(program, "pack:/templates/empty", alone)
+        friend = Path(folder) / "a friend"                     # somebody who gets nothing but the finished game
+        friend.mkdir()
+        run([program, "export", project, "--to", friend / f"game{EXE}"], "it exports nothing", TEST_TIMEOUT_S, env, alone)
+        exported, original = (run(line, f"{line[0]} does not play", TEST_TIMEOUT_S, env, where).strip().splitlines()[-1]
+                              for line, where in (([friend / f"game{EXE}", "--try", "run", "--ticks", 120], friend), ([program, "run", project, "--ticks", 120], alone)))
+        if exported != original:
+            raise Fail(f"exported: {exported}. In the project: {original}")
+        print(f"  it exports the project as one file of {(friend / f'game{EXE}').stat().st_size / 1e6:.1f} MB, and that is the same game")
+        if not WINDOWS:
+            editor_alone(program, project, alone, dict(env, SDL_VIDEO_DRIVER="offscreen", XDG_DATA_HOME=str(Path(folder) / "home"), XDG_CONFIG_HOME=str(Path(folder) / "home")))
         packed, original = play(program, "pack:/templates/room", alone), play(PROGRAM, ROOT / "templates/room", ROOT)
         if packed != original:
             raise Fail(f"the room alone: {packed}. In the build folder: {original}")

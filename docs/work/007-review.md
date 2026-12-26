@@ -85,3 +85,20 @@ Not judged by the designer: hover and dragging. None of the numbers was tried in
 ## Repaired (2026-12-26, on `duet`)
 
 All of it: C1 to C7, U1 to U7, design points 1 to 12, and the five faults that no test noticed (`scene_families_stay_together`, `scene_a_file_that_is_full`). The report is in [007-scene-screen.md](007-scene-screen.md), "The repair round".
+
+## A second look, 2026-12-26
+
+By somebody who did not build the repairs, at 21a33b7. Repaired in 71e2f5c.
+
+| # | Fault | Now | Test |
+|---|---|---|---|
+| 1 | What hangs on a leaning thing is drawn leaning, but its handles stood where the rules have it, and a drag ran away from the mouse | held, nudged, hung and taken off where one sees it (`room_space`, `ed_seen_at`, `ed_at_for`) | `scene_what_leans_is_held_where_it_is_seen` |
+| 2 | A lamp chosen together with its table could not be hung on something else that was chosen, too | what comes along ends at the new parent | `scene_second_look` |
+| 3 | Some hundred chosen lamps used up all lines, and frames were missing | with many each gets fewer lines, at last a square on the ground | the same |
+| 4 | "0.05 is the least here" when 0.05 was typed | compared as the number that is kept | the same |
+| 5 | Two equal lines that changed places were written as the end of the file anew, and undo jumped far away | the smallest change there is, and line breaks as in the line before | `editor_line_breaks_between_two_changes` |
+| 6 | A scene file that cannot be changed where it is was written anew as a whole, and nobody heard of it | the log says so | `world_scene_change_refuses` |
+
+And four changes to the code that no test noticed now have one: remarks that do not fit, a value that is being pulled when F5 is pressed, the order of the groups for a kind, the signs of lamps on leaning things.
+
+**The real window,** on Linux with a real X server and a real mouse (moved by a program): the room of the template opens, an imp is moved by its red arrow, two are chosen with Shift and doubled with Ctrl+D, Ctrl+Z, Ctrl+S, Play, and the hero walks. The file has the one changed line and no other.

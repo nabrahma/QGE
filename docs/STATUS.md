@@ -12,9 +12,12 @@ Work done in the cloud while the director's PC rests, from 2f8a333 on. The direc
 | [012 export](work/012-export.md) | done 2026-12-25, with the button in the editor. Open: start an exported game on a real Windows PC, and five decisions in its report |
 | Shift and Alt on Windows | repaired 2026-12-25. `windows.h` has its own `MOD_SHIFT` and `MOD_ALT`, so the editor heard Alt when Shift was held, and the other way round. It is wrong on `main`, too, until `duet` is merged |
 | [018 slow time](work/018-slow-time.md) | done: points 6 to 9 on 2026-12-25 (`--set`, `input.gamepad`, `--times`, long games), 3 and 10 on 2026-12-26 (what hangs on a leaning thing leans with it, angles without a limit). The director may find other versions of 3 and 10 on the PC: this one's files stand in the report |
-| [007 Scene screen](work/007-scene-screen.md) | done 2026-12-26: every fault and every design point of its review |
-| [013 papers](work/013-papers.md) | done 2026-12-26: steps 4 and 5 |
-| [008 Document screen](work/008-document-screen.md) | done 2026-12-26, with the slip of the desk game made in it. Open: a real mouse in the real window |
+| [007 Scene screen](work/007-scene-screen.md) | done 2026-12-26: every fault and every design point of its review, and the six of [a second look](work/007-review.md) |
+| [013 papers](work/013-papers.md) | done 2026-12-26: steps 4 and 5, [reviewed](work/013-review.md) and repaired |
+| [008 Document screen](work/008-document-screen.md) | done 2026-12-26, with the slip of the desk game made in it, [reviewed](work/008-review.md) and repaired |
+| [017 a stranger makes a game](work/017-stranger-test.md) | done 2026-12-26: rounds 2 to 4, six games. What they went round is there now: `state --changes`, `play --seeds --show`, `qge.text_size`, a width for `qge.draw_text` |
+| The four features that were open | done 2026-12-26: a figure exported by Blender itself (I01), assets that import themselves (I02), the stranger (A02), the program alone (X01). All of `features.json` is true |
+| The real window | tried 2026-12-26 on Linux with a real X server and a real mouse moved by a program: Document screen, Scene screen, Play, Export, the finished game with its pause screen. On Windows and by a person's hand: nobody yet |
 
 ## Being built
 
@@ -25,7 +28,7 @@ Work done in the cloud while the director's PC rests, from 2f8a333 on. The direc
 | [018 slow time](work/018-slow-time.md) | engine-programmer `af499e46c44544fcc` | worktree `agent-af499e46c44544fcc` | points 4 and 5 merged; point 1 (`qge.slow`) nearly green; then 2, 3, 10, 6 to 9 |
 | [007 Scene screen](work/007-scene-screen.md) | done: 491e612; repaired on `duet` | merged 2026-12-25, repair round on `duet` 2026-12-26 | C1 to C7, U1 to U7 and the designer's twelve points of [the review](work/007-review.md) are done, the report says which files |
 | [015 room template](work/015-room-template.md) | gameplay-programmer | merged | done: 313 lines of Lua, the bot wins in 2,294 ticks, who does nothing falls. Its wishes became [016](work/016-marks-and-fading.md), its two engine faults went to 009 and 007 |
-| [017 a stranger makes a game](work/017-stranger-test.md) | the technical director | `D:\For coding\QGE\stranger\desk` and `room` | **round 1 passed 2026-12-24:** two agents that knew nothing made two whole games in 6 and 14 minutes. What stood in their way is repaired or stands in 013 and 016. Round 2 with new agents and new wishes after those two |
+| [017 a stranger makes a game](work/017-stranger-test.md) | the technical director | `D:\For coding\QGE\stranger\desk` and `room` | **round 1 passed 2026-12-24:** two agents that knew nothing made two whole games in 6 and 14 minutes. What stood in their way is repaired or stands in 013 and 016. Rounds 2 to 4 on `duet`: done |
 | [013 papers of your own](work/013-papers.md) | steps 1 to 3: engine-programmer; 4 and 5: `duet` | steps 1 to 3 merged; 4 and 5 on `duet` | done 2026-12-26: pictures, pages, `qge.draw_image`, and a second desk game in `tests/border`. The report says which files |
 
 Worktrees are in `.claude/worktrees/`, the technical director's own is `agent-a79394d0990ed5ac5`. GitHub has only `main`; builders do not push, they send one line per green step and the technical director merges.

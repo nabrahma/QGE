@@ -57,6 +57,8 @@ The program one works in: projects, code, the running game and its past. `qge ed
 - **Files into the room.** A row in Files starts `ui_drag(DRAG_FILE, ...)`. `ed_carry` puts the thing into the world without a step and moves it along; letting go is the step, Esc and leaving the picture take it away. Therefore a `.lua` in Files opens on the Scene screen when the button comes up, not when it goes down.
 - **F5** plays the scene that is open, as it stands there, saved or not. When it runs already, F5 only goes to the game; when the room is another one than at the start, it starts anew. Ctrl+F5 begins again where the game began. On the other screens F5 is as before, with `game.scene`. A change in the Scene screen never touches the running game.
 - **`assets/`.** Every 1.5 s somebody asks for the file times, three folders and 32 files at once, never waiting. Two equal looks after a change start `qge cook`, one at a time. When another program cooks, it is tried again after 10 s.
+- **Seen and meant.** What hangs on a leaning thing leans along in the picture, and the rules keep it upright. Handles, frames, nudging and hanging go by what is seen (`room_space`, `ed_seen_at`, `ed_at_for`), the file keeps `at`.
+- **Lines** are 8,192 for the whole picture. `lines_of_frame` and `lamps` give each thing fewer when hundreds are chosen.
 - **Rest.** Clips that play, a camera on its way and small pictures that are still missing keep the window awake. A still room asks for no new picture.
 - **One program at a time.** The cook tool and the export share `plat_run`. Whoever wants it waits until the other has ended, and only the one that started it asks `plat_run_poll` for its end.
 
@@ -69,6 +71,7 @@ The program one works in: projects, code, the running game and its past. `qge ed
 - **Whole units.** The mouse becomes a place of the paper in `paper_x` and `paper_y` and nowhere else.
 - **Steps:** first the edges and middles of other things within 6 units of the interface, edges to edges and middles to middles, with a thin line; else the grid of 10. Ctrl held: none.
 - **A large thing**, or one that is only a frame, is hit where nothing else is, so a box can be drawn around things and they stay easy to take. A second click at the same place takes the one behind.
+- **`ed_settle` ends what a hand has begun**: typing, a value that is being pulled, a drag. Whoever leaves the tab, saves, plays, closes or reads its text calls it first. A name may be wrong while one types; Enter refuses it.
 - **Typing in place** uses `ui_typing` with `text_places` for the caret, and every letter is a try. A text keeps Enter as a new line, which is `\n` in the file; a backslash is `\\`. A new text that stays empty was not meant, an old one that becomes empty goes away.
 - **Copies** are blocks as they stand in a file. Other words in the clipboard become a text. Fields and pictures get a name of their own (`own_name`), regions may share one.
 - **Images** are loaded while the Document screen is to be seen (`ed_room_frame`). One that is dragged from Files is on the paper before the button comes up, as a try.

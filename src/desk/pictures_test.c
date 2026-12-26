@@ -45,10 +45,10 @@ static void remove_image(const char *name) {
 }
 static void remove_images(void) {                      // this program's own, in its folder below the build
     static char names[16 * 1024];
-    char folder[300], path[300];
+    char folder[300], name[64];
     snprintf(folder, sizeof folder, "%simages", cooked());
     if (plat_list_files(folder, ".blob", names, sizeof names) < 0) return;
-    for (char *at = names, *end; (end = strchr(at, '\n')) != NULL; at = end + 1) *end = 0, snprintf(path, sizeof path, "%s/%s", folder, at), plat_delete(path);
+    for (char *at = names, *end; (end = strchr(at, '\n')) != NULL; at = end + 1) snprintf(name, sizeof name, "%.*s", (int)(end - at) - 5, at), remove_image(name);
 }
 static void *block;
 static Pictures *open_empty(void) {

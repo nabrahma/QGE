@@ -109,4 +109,6 @@ Written by the technical director on 2026-12-24, because the first builder could
 **Files** (new ones first)
 `src/desk/pictures.c`, `src/desk/pictures_test.c`, `tests/border/`, `tests/make_border_images.py`; `src/desk/desk.h`, `desk.c`, `session.h`, `session.c`, `view.c`, `room.h`, `art.c`, `app.h`, `app.c` and their tests; `src/draw2d/draw2d.h`, `draw2d.c` (`draw2d_sheet`); `src/script/qge_script.h`, `qge_script.c`, `doc_file.c`, `script_docs.c` and their tests and fuzzer; `src/agent/check.c`, `scan.c`, `look.c`, `shot.c`, `help.c`, `inner.h` and tests; `src/editor/ed.h`, `ed_room.c`; `api/qge.lua`, `api/papers.lua`, `api/examples.lua`; `templates/desk/AGENTS.md`, `templates/empty/AGENTS.md`; `tools/agent_gate.py`, `tools/export_gate.py`, `tools/check.py`; `docs/modules/session.md`, `docs/modules/script.md`.
 
+**Reviewed:** [eleven faults](013-review.md), all repaired.
+
 **Not tested:** on a real graphics card, only with lavapipe. Nobody has moved these papers by hand in a window yet.

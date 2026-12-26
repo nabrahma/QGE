@@ -71,7 +71,7 @@ Next to the code: `api/examples.lua` has an example for every function (a test r
 ## When, and how often
 
 - `qge state --path state.phase --changes`: a line for every tick in which this one value became another. Of a table it says how many are in it. Before that, somebody asked for it 488 times, tick by tick.
-- `qge play --input win.lua --seeds 20 --show state.won,state.home`: twenty games with the seeds from `--seed` on, a line for each with what these are at its end. Only the first one is played again for saving and loading, so the others cost only themselves. Each leaves a recording, `win.lua.3.replay`, and `--seed 3` plays it alone. A name that the game has not is `nil` when others are there, and a mistake when none is.
+- `qge play --input win.lua --seeds 20 --show state.won,state.home`: twenty games with the seeds from `--seed` on, a line for each with what these are at its end. Only the first one is played again for saving and loading, so the others cost only themselves. Each leaves a recording, `win.lua.3.replay`, and `--seed 3` plays it alone. A name that a game has not is `nil`, and a mistake when no game has any of them. A recording is the same game every time, so `--seeds` refuses it.
 - What `--show` says is looked up before `survives_reload` plays the game again.
 - `qge api` for a name that nothing is near to names the functions with one of its words: `measure_text` finds `qge.text_size`.
 
