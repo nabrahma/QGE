@@ -145,7 +145,7 @@ void ed_do(Editor *e, Command command) {
     case DO_HISTORY: if (*file_in_hand(e)) ed_ask_history(e, file_in_hand(e)); break;
     case DO_SHOW_FILE: plat_show_in_folder(e->folder); break;
     case DO_EXPORT: ed_ask_export(e); break;
-    case DO_BOTTOM: e->bottom_open = !e->bottom_open; break;
+    case DO_BOTTOM: *ed_bottom(e) = !*ed_bottom(e); break;
     case DO_NEW_PROJECT: ed_ask_new_project(e); break;
     case DO_OPEN_PROJECT: e->folder_for = FOLDER_OPEN; plat_ask_folder(); break;
     case DO_PROJECTS: ed_leave(e, THEN_LIST, ""); break;
@@ -200,7 +200,11 @@ void ed_say_tip(Editor *e, const char *tip) {
     if (e->message_count) ed_copy(e->messages[(e->message_first + e->message_count - 1) % MAX_MESSAGES].tip, ED_PATH, tip);
 }
 
+bool *ed_bottom(Editor *e) { return e->screen == SCREEN_SCENE ? &e->room_bottom_open : &e->bottom_open; }
+
 void ed_status(Editor *e, Say kind, const char *text) {
+    e->status_count++;
+    e->status_tab[0] = 0;
     ed_copy(e->status, sizeof e->status, text);
     e->status_kind = kind;
     e->status_for = 4;
@@ -305,7 +309,8 @@ static void top_bar(Editor *e, Rect r) {
     const bool narrow = r.w < 1000;                        // then the words alone
     const float tab_w = narrow ? 76 : 108, tabs_w = tab_w * SCREEN_COUNT + 6;
 
-    float name_w = fminf(ui_width(FONT_BOLD, 14, e->name), fmaxf((r.w - tabs_w) * 0.5f - 110, 40));
+    const bool room_here = ed_tab(e) && ed_as_room(ed_tab(e)) && e->screen == SCREEN_SCENE;
+    float name_w = fminf(ui_width(FONT_BOLD, 14, e->name), fmaxf((r.w - tabs_w) * 0.5f - (room_here ? 174 : 110), 40));
     Rect home = {r.x + GAP, r.y + 7, name_w + 66, 30};
     UiMouse m = ui_mouse(ui_id("project"), home);
     if (m.pressed) ui_open("project menu", home.x, home.y + home.h + 4);
@@ -314,6 +319,15 @@ static void top_bar(Editor *e, Rect r) {
     ui_text_font((Rect){home.x + 36, home.y, name_w + 2, home.h}, FONT_BOLD, 14, e->name, UI_TEXT, UI_LEFT);
     ui_icon((Rect){home.x + 40 + name_w, home.y, 18, home.h}, ICON_CHEVRON_DOWN, 14, UI_DIM);
     project_menu(e);
+    if (room_here) {                                       // the way back is to be seen, and says where it goes
+        Rect back = {home.x + home.w + 8, r.y + 8, 56, 28};
+        for (int redo = 0; redo < 2; redo++) {
+            const char *what = ed_scene_next_undo(e, redo != 0);
+            char tip[CHANGE_NAME + 24];
+            ed_text(tip, sizeof tip, redo ? "Redo: %s (Ctrl+Y)" : "Undo: %s (Ctrl+Z)", what ? what : "nothing");
+            if (ed_tool(ui_cut_left(&back, 28), redo ? ICON_REDO_2 : ICON_UNDO_2, tip, false, what != NULL)) ed_scene_undo(e, redo != 0);
+        }
+    }
 
     Rect box = {roundf(r.x + (r.w - tabs_w) * 0.5f), r.y + 6, tabs_w, 32};
     ui_fill(box, UI_PANEL, ROUND);
@@ -363,7 +377,7 @@ static void status_bar(Editor *e, Rect r) {
     UiMouse m = ui_mouse(ui_id("problem count"), count);
     if (m.over) ui_fill(count, UI_RAISED, 4);
     if (m.clicked) {
-        e->bottom_open = !e->bottom_open || !e->show_problems;
+        *ed_bottom(e) = !*ed_bottom(e) || !e->show_problems;
         e->show_problems = true;
     }
     ui_icon(ui_cut_left(&count, 24), n ? ICON_CIRCLE_ALERT : ICON_CHECK, 13, n ? UI_RED : UI_FAINT);
@@ -457,7 +471,7 @@ static void bottom_dock(Editor *e, Rect r) {
     char problems[32];
     ui_cut_bottom(&inside, 6);
     ui_push("bottom", 6);
-    if (ed_tool(ui_inset(ui_cut_right(&head, HEAD), 3), ICON_CHEVRON_DOWN, "Hide (Ctrl+J)", false, true)) e->bottom_open = false;
+    if (ed_tool(ui_inset(ui_cut_right(&head, HEAD), 3), ICON_CHEVRON_DOWN, "Hide (Ctrl+J)", false, true)) *ed_bottom(e) = false;
     if (!e->show_problems && ed_tool(ui_inset(ui_cut_right(&head, HEAD), 3), ICON_TRASH_2, "Empty this list", false, e->message_count > 0)) e->message_count = 0;
     ui_cut_left(&head, 4);
     head.y += 4, head.h -= 6;
@@ -804,7 +818,7 @@ static void layout(Editor *e) {
     const bool values = e->screen == SCREEN_SCENE;
     const float most = fmaxf(all.w * 0.4f, 170);
     // What nobody has chosen follows the window: more room for the middle in a small one, whole signatures in a large one.
-    float left_w = e->left_w > 0 ? e->left_w : e->ui.w < 1400 ? 184 : 220, right_w = e->right_w > 0 ? e->right_w : e->ui.w < 1000 ? 248 : e->ui.w < 1900 ? 290 : 320;
+    float left_w = e->left_w > 0 ? e->left_w : e->ui.w < 1400 ? 184 : 220, right_w = e->right_w > 0 ? e->right_w : e->ui.w < 1000 ? 264 : e->ui.w < 1900 ? 290 : 320;
     float bottom_h = e->bottom_h > 0 ? e->bottom_h : e->ui.w < 1400 ? 104 : 150;
     if (values) {                                          // first of all: a field that loses the keyboard to a press elsewhere is about who was chosen until now
         right_w = fminf(right_w, most);
@@ -836,7 +850,7 @@ static void layout(Editor *e) {
             ed_help_dock(e, dock);
         } else ed_help_dock(e, dock);
     }
-    if (!wide && e->bottom_open) {
+    if (!wide && *ed_bottom(e)) {
         const float high = fmaxf(all.h * 0.6f, 80);
         bottom_h = fminf(bottom_h, high);
         Rect dock = ui_cut_bottom(&all, bottom_h);
@@ -896,6 +910,7 @@ static void outside(Editor *e, const EditorInput *in) {    // what comes from th
 bool editor_frame(Editor *e, const EditorInput *in) {
     take_input(e, in);
     if (e->status_for > 0) e->status_for -= e->seconds;
+    if (e->status_tab[0] && (!ed_tab(e) || strcmp(ed_tab(e)->path, e->status_tab) != 0)) e->status_for = 0;         // what was done in a scene is no news in another one
     draw_list_clear(&e->list);
     text_make_room();                                      // before the first text_layout of the frame, and session_draw comes after the last
     ui_begin(&e->list, &e->ui);
@@ -960,7 +975,7 @@ void editor_draw(Editor *e, GpuTexture target, int width, int height) {
     if (p->room) {                                         // under what the game draws, as in desk/app.c
         session_draw_room(p->session, p->alpha, &e->room.list, e->room.art, (uint32_t)p->width, (uint32_t)p->height);
         const World *w = session_world(p->session);
-        if (p->looked_at && (p->paused || p->broken) && world_index(w, p->looked_at) != NO_THING) ed_frame_thing(e, w, world_index(w, p->looked_at), UI_ACCENT);
+        if (p->looked_at && (p->paused || p->broken) && world_index(w, p->looked_at) != NO_THING) ed_frame_thing(e, w, world_index(w, p->looked_at), UI_ACCENT, true);
         draw3d_upload(&(View3D){.list = &e->room.list, .target = e->view, .w = (uint32_t)p->width, .h = (uint32_t)p->height, .scale = e->room.scale}, 1);
     }
     const SceneView *s = &e->scene;                        // never together with the game: they are two screens
@@ -1024,6 +1039,8 @@ static void load_settings(Editor *e) {
         for (size_t i = 0; i < sizeof NUMBERS / sizeof *NUMBERS; i++)
             if (is_number && text_is(l.key, l.key_bytes, NUMBERS[i].key)) *NUMBERS[i].value = fminf(fmaxf(number, NUMBERS[i].low), NUMBERS[i].high);
         if (text_is(l.key, l.key_bytes, "messages")) e->bottom_open = strcmp(value, "shown") == 0;
+        if (text_is(l.key, l.key_bytes, "messages_scene")) e->room_bottom_open = strcmp(value, "shown") == 0;
+        if (is_number && text_is(l.key, l.key_bytes, "looked")) e->looked = (uint8_t)fminf(fmaxf(number, 0), 7);
         if (text_is(l.key, l.key_bytes, "snapping")) e->snap = strcmp(value, "no") != 0;
         if (text_is(l.key, l.key_bytes, "maximised")) e->maximised = strcmp(value, "yes") == 0;
         if (text_is(l.key, l.key_bytes, "window")) {
@@ -1041,8 +1058,9 @@ void ed_save_settings(Editor *e) {
     char text[(MAX_RECENT + 2) * (ED_PATH + 16) + 512], path[ED_PATH];
     size_t n = (size_t)snprintf(text, sizeof text,
                                 "# What the QGE editor remembers. It may be deleted.\nzoom = %g\ncode = %g\nleft = %.0f\nright = %.0f\nbottom = %.0f\nthings = %.0f\nsnap = %g\nsnap_turn = %g\nsnapping = %s\n"
-                                "messages = %s\nmaximised = %s\nwindow = %d %d\nprojects = %s\n",
+                                "messages = %s\nmessages_scene = %s\nlooked = %u\nmaximised = %s\nwindow = %d %d\nprojects = %s\n",
                                 (double)e->zoom, (double)e->code_size, (double)e->left_w, (double)e->right_w, (double)e->bottom_h, (double)e->things_h, (double)e->snap_by, (double)e->snap_turn, e->snap ? "yes" : "no", e->bottom_open ? "shown" : "hidden",
+                                e->room_bottom_open ? "shown" : "hidden", e->looked,
                                 e->maximised ? "yes" : "no", e->window_w, e->window_h, e->projects_folder);
     for (uint32_t i = 0; i < e->recent_count; i++) n += (size_t)snprintf(text + n, sizeof text - n, "recent = %s\n", e->recent[i]);
     if (ed_join(path, sizeof path, e->settings_folder, "editor.txt", "") && !plat_write_file(path, text, n)) ed_say(e, SAY_BAD, "The settings could not be saved: %s", plat_error());

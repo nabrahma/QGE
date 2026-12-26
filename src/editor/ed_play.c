@@ -219,7 +219,7 @@ static void report(Editor *e, bool jump) {
     const Tab *t = ed_tab(e);
     bool writing = e->screen == SCREEN_CODE && t && ed_tab_changed(t);    // nobody wants to be moved in the middle of a line
     if (p->broken) e->status_for = 0;                      // the bar above says it, once is enough
-    if (p->broken && !writing) e->bottom_open = e->show_problems = true;
+    if (p->broken && !writing) *ed_bottom(e) = e->show_problems = true;
     if (jump && !writing && (p->broken || !p->started)) ed_go_to_error(e, p->error);
 }
 

@@ -1465,6 +1465,9 @@ TEST(scene_inspector_goes_in_steps) {
     // Bright or dim: 0.35 comes from the kind. Back to that by the menu on its name, or with Alt+Backspace.
     const uint32_t radius = (uint32_t)prop_find(&THING_TABLE, "radius", 6);
     CHECK(!world_given(room(), 1, radius) && world_thing(room(), 1)->radius == 0.35f);
+    CHECK(to_value("Body") && !ui_find("radius", &at));    // of a kind: folded, its own values are above it
+    robot_press(r, "Body", 1);
+    robot_frame(r);
     type_value("radius", "0.6");
     CHECK(world_given(room(), 1, radius) && world_thing(room(), 1)->radius == 0.6f);
     CHECK(to_value("radius?"));
@@ -2225,6 +2228,69 @@ static const char *own_of(uint32_t id, const char *name) {
     for (uint32_t n = 0; world_own(room(), id, n, &own); n++)
         if (strcmp(own.name, name) == 0) return own.value;
     return NULL;
+}
+
+TEST(scene_shows_the_way) {                                // what a stranger looks for: the way back, where one is, and how to begin
+    if (!open_room("shows the way")) return;
+    Editor *e = r->e;
+    Rect at;
+    ed_choose(e, 8, false);
+    robot_frames(r, 2);
+
+    // Undo and redo are buttons that say what they would do. A finished change says what it was; another file forgets it.
+    CHECK(!ed_scene_next_undo(e, false) && ui_find("Undo: nothing (Ctrl+Z)", &at) == false);
+    const float x = world_thing(room(), 8)->at[0];
+    robot_key(r, UK_RIGHT, 0);
+    robot_frames(r, 40);
+    const char *what = ed_scene_next_undo(e, false);
+    char name[96], said[96];
+    CHECK(what && world_thing(room(), 8)->at[0] != x);
+    if (!what) return;
+    ed_text(name, sizeof name, "Undo: %s (Ctrl+Z)", what);
+    ed_copy(said, sizeof said, what);
+    said[0] = (char)(said[0] - 32);
+    CHECK(strcmp(e->status, said) == 0 && e->status_for > 0);
+    CHECK(ui_find(name, &at));
+    robot_press(r, name, 1);
+    robot_frames(r, 2);
+    CHECK(world_thing(room(), 8)->at[0] == x && !ed_scene_next_undo(e, false) && ed_scene_next_undo(e, true));
+    ed_text(name, sizeof name, "Redo: %s (Ctrl+Y)", ed_scene_next_undo(e, true));
+    robot_press(r, name, 1);
+    robot_frames(r, 2);
+    CHECK(world_thing(room(), 8)->at[0] != x && e->status_for > 0);
+    ed_open_file(e, "main.lua", 0);
+    robot_frames(r, 2);
+    CHECK(e->status_for <= 0);
+    ed_open_file(e, "scenes/arena.scene", 0);
+    robot_frames(r, 2);
+
+    // Not free: a pill says from where one looks and leads back.
+    ed_view_from(e, VIEW_ABOVE);
+    robot_frames(r, 30);
+    CHECK(ui_find("Back to free view", &at));
+    robot_press(r, "Back to free view", 1);
+    robot_frames(r, 30);
+    CHECK(ed_tab(e)->scene->from == VIEW_FREE && !ui_find("Back to free view", &at));
+
+    // Messages are closed here until somebody opens them, and Code keeps its own.
+    CHECK(!*ed_bottom(e));
+    robot_key(r, 'j', UI_CTRL);
+    robot_frames(r, 2);
+    CHECK(*ed_bottom(e) && e->room_bottom_open);
+    e->room_bottom_open = false;
+    ed_screen(e, SCREEN_CODE);
+    CHECK(ed_bottom(e) == &e->bottom_open);
+    ed_screen(e, SCREEN_SCENE);
+
+    // An empty room offers a floor, and one press has it.
+    write_file("scenes/attic.scene", "qge scene 1\n");
+    ed_open_file(e, "scenes/attic.scene", 0);
+    robot_frames(r, 3);
+    CHECK(ui_find("Add a floor", &at) && room()->count == 0);
+    robot_press(r, "Add a floor", 1);
+    robot_frames(r, 3);
+    CHECK(room()->count == 1 && strcmp(world_thing(room(), 1)->name, "floor") == 0 && !ui_find("Add a floor", &at));
+    end();
 }
 
 TEST(scene_values_say_why) {                               // U2, U5, U7

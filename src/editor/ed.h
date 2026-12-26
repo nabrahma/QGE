@@ -237,6 +237,7 @@ typedef struct {
     uint32_t    show_row;                                  // the tree scrolls to this thing, 0 = it stays
     uint32_t    rename, rename_frames;                     // whose name is a field in the tree, 0 = nobody's; for how many frames
     uint32_t    dragged, row_press;                        // who is on the way to another parent; one of several that was pressed: a drag takes all, a click chooses only this one
+    uint32_t    said;                                      // status_count when the change began: what was said since then is more important than its name
     char        rename_text[THING_NAME];
     bool        add_wanted, menu_wanted;                   // a menu opens at the end of this frame
     float       add_x, add_y;
@@ -287,6 +288,8 @@ struct Editor {
     uint32_t    recent_count;
     int         recent_at;                                 // chosen with the arrow keys
     float       left_w, right_w, bottom_h;                 // 0 = nobody has chosen, so the size of the window decides
+    uint8_t     looked;                                    // which of the ways to look around in a room were used: 1 the right button, 2 the wheel, 4 F
+    bool        room_bottom_open;                          // the same as bottom_open for the Scene screen, where a room needs the place
     bool        bottom_open, wide;                         // wide: only the picture, not kept
     int         window_w, window_h;                        // 0 = never closed yet
     bool        maximised;
@@ -340,6 +343,8 @@ struct Editor {
     Problem    *problems;
     uint32_t    problem_count;
     char        status[MESSAGE_BYTES];
+    char        status_tab[PATH_IN];                       // it is about this file, and goes with it. Empty: about no one file
+    uint32_t    status_count;                              // how many there were
     Say         status_kind;
     float       status_for;
 
@@ -488,7 +493,10 @@ void  ed_things_dock(Editor *e, Rect r);
 
 // ---- ed_view.c ----
 void  ed_view(Editor *e, Rect r);                          // the picture of the room, and what the mouse does in it
-void  ed_frame_thing(Editor *e, const World *w, uint32_t index, uint32_t color);                // corners around it, in the picture that is being made
+const char *ed_scene_next_undo(Editor *e, bool redo);     // what undo, or redo, would do now; NULL = nothing
+bool  ed_add_recipe(Editor *e, const char *name);          // of the menu "Add"
+bool *ed_bottom(Editor *e);                                // are messages and problems open on this screen?
+void  ed_frame_thing(Editor *e, const World *w, uint32_t index, uint32_t color, bool dark);     // corners around it, in the picture that is being made. dark: with a dark line below, for light floors
 void  ed_view_frame(Editor *e);                            // after the interface: makes the list for the picture
 void  ed_view_show(Editor *e);                             // the chosen things fill the picture, or all of them
 void  ed_view_from(Editor *e, ViewFrom from);

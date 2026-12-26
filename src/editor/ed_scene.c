@@ -246,6 +246,7 @@ void ed_choose(Editor *e, uint32_t id, bool add) {
 void ed_scene_begin(Editor *e) {
     const SceneTab *t = ed_scene(e);
     ed_scene_world(e);
+    e->scene.said = e->status_count;
     e->scene.was_count = t->chosen_count;
     memcpy(e->scene.was, t->chosen, t->chosen_count * sizeof *t->chosen);
 }
@@ -305,8 +306,25 @@ bool ed_scene_done(Editor *e, const char *format, ...) {
     drop_gone(t->scene, s->world);
     remember_change(e, t, what);
     new_room(e, t);
+    if (e->scene.said == e->status_count) {
+        what[0] = (char)(what[0] - 32);                    // "added wall 2" is how undo calls it
+        ed_status(e, SAY_NOTE, what);
+        ed_copy(e->status_tab, sizeof e->status_tab, t->path);
+    }
     e->awake = 3;
     return true;
+}
+
+static const Change *change_of(const SceneTab *s, uint32_t group) {
+    for (uint32_t i = s->change_count; i > 0 && i + MAX_CHANGES > s->change_count; i--)
+        if (s->changes[(i - 1) % MAX_CHANGES].group == group) return &s->changes[(i - 1) % MAX_CHANGES];
+    return NULL;
+}
+const char *ed_scene_next_undo(Editor *e, bool redo) {     // what it would take back, or NULL
+    const Tab *t = ed_tab(e);
+    if (!t || !t->scene || (redo ? t->doc.step_now == t->doc.step_count : t->doc.step_now == 0)) return NULL;
+    const Change *c = change_of(t->scene, t->doc.steps[redo ? t->doc.step_now : t->doc.step_now - 1].group);
+    return c ? c->what : "a change of the text";
 }
 
 void ed_scene_undo(Editor *e, bool redo) {
@@ -320,9 +338,7 @@ void ed_scene_undo(Editor *e, bool redo) {
     if (redo) doc_redo(d);
     else doc_undo(d);
     SceneTab *s = t->scene;
-    const Change *c = NULL;
-    for (uint32_t i = s->change_count; !c && i > 0 && i + MAX_CHANGES > s->change_count; i--)
-        if (s->changes[(i - 1) % MAX_CHANGES].group == group) c = &s->changes[(i - 1) % MAX_CHANGES];
+    const Change *c = change_of(s, group);
     if (c && s->id_count - c->at <= CHANGE_IDS) {          // who was chosen comes back with it
         const uint32_t from = redo ? c->at + c->before : c->at;
         s->chosen_count = redo ? c->after : c->before;
@@ -333,6 +349,7 @@ void ed_scene_undo(Editor *e, bool redo) {
     char text[CHANGE_NAME + 16];
     ed_text(text, sizeof text, redo ? "Again: %s" : "Undone: %s", c ? c->what : "a change of the text");
     ed_status(e, SAY_NOTE, text);
+    if (ed_tab(e)) ed_copy(e->status_tab, sizeof e->status_tab, ed_tab(e)->path);                // another tab clears it
     e->awake = 3;
 }
 
@@ -347,9 +364,11 @@ void ed_thing_name(const World *w, uint32_t index, char *out, size_t cap) {
 void ed_thing_look(const World *w, uint32_t index, const char **icon, uint32_t *color) {
     const Thing *t = &w->things[index];
     const uint32_t flags = w->bodies[index].flags;
-    if (t->lamp_range > 0 && !t->model[0] && !t->sprite[0]) *icon = ICON_LIGHTBULB, *color = UI_ACCENT;
+    if (t->lamp_range > 0) *icon = ICON_LIGHTBULB, *color = UI_ACCENT;                          // also one of a kind, such as a torch
     else if (t->kind[0]) *icon = ICON_USER, *color = UI_BLUE;
     else if (t->sprite[0]) *icon = ICON_IMAGE, *color = UI_GREEN;
+    else if (strcmp(t->model, "plane") == 0) *icon = ICON_GRID_3X3, *color = flags & BODY_WALL ? UI_DIM : UI_FAINT;
+    else if (t->model[0] && strncmp(t->name, "wall", 4) == 0) *icon = ICON_FRAME, *color = UI_DIM;
     else if (t->model[0]) *icon = ICON_BOX, *color = flags & BODY_WALL ? UI_DIM : UI_FAINT;
     else if (t->mark != SIGN_NONE) *icon = ICON_CIRCLE, *color = UI_DIM;
     else *icon = ICON_SQUARE_DASHED, *color = flags & BODY_SHAPE && t->sensor ? UI_GREEN : UI_FAINT;
@@ -456,7 +475,7 @@ void ed_things_dock(Editor *e, Rect r) {
             if (w->things[tree.rows[i].index].id == s->show_row) ui_scroll_to("rows", (float)i * row_h, row_h);
         s->show_row = 0;
     }
-    if (!tree.count) ui_paragraph(ui_inset(inside, 12), w->count ? "No thing has these letters." : "This room is empty.", UI_FAINT);
+    if (!tree.count) ui_paragraph(ui_inset(inside, 12), w->count ? "No thing has these letters." : "Things you add are listed here.", UI_FAINT);
     const Thing *moving = s->dragged ? world_thing(w, s->dragged) : NULL;
     bool over_room = false;
     uint32_t hide = 0, renamed = 0, hang_on = NO_THING;                 // on whom somebody was dropped; 0 = on nobody

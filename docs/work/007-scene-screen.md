@@ -139,3 +139,44 @@ On Windows, on this PC.
 - Two things with one name in a scene that was written by hand: neither the editor nor the game says a word. The game could, once in the log when a room begins.
 - A thing that uses every part would open eight groups, the order says at most seven.
 - `docs/work/009-review.md` calls the lock of the cook `<output folder>.lock`, `agent.md` and `import.md` say `<to>/cook.lock`.
+
+## The repair round (2026-12-26, on `duet`, on Linux)
+
+What [007-review.md](007-review.md) found is repaired: seven faults in the code, seven in the use, twelve points of the designer. Three commits in this order, so that each can be compared alone.
+
+### What changed for a person
+
+- **A change touches only the lines it is about.** Remarks, order, indents, `1.0` and line ends of a scene that was written by hand stay as they are.
+- **A copy is whole or refused with the reason,** and remarks go with a thing that is cut and pasted.
+- **A drag does what the hand means.** Pulling at the middle of a chosen thing moves it, though an arrow begins there. Handles are smaller in a small picture.
+- **What is typed is taken or answered:** `1,5` is a number, "abc is no number", "1000 is the most here".
+- **A new wall goes on where the last one ends,** and is called "wall 2".
+- **F5 in a room without a hero** runs and says so, instead of stopping in a script.
+- **Undo and redo are buttons** that say what they would do, and the last line says what was done.
+- **An empty room offers a floor** with one press. A line at the bottom left tells how to look around until somebody has done it.
+- **Everything can be read on a light floor:** what is chosen, lamps, the camera, the grid and its numbers.
+- **The inspector begins with what matters.** A hero: name, place, "Values of hero", picture; what his script decides is folded and says "circle, solid".
+- **Lamps, floors and walls** have their own signs in the list.
+
+### Files
+
+| Part | Files |
+|---|---|
+| C | new `src/world/scene_change.c`; `src/world/` `scene.c`, `inner.h`, `world.h`, `world_fuzz.c`, `scene_test.c`; `src/editor/` `ed_scene.c`, `ed_change.c`, `ed_keep.c` |
+| U | `src/editor/` `ed_handles.c`, `ed_view.c`, `ed_inspect.c`, `ed_change.c`, `ed_play.c`; `src/ui/widgets.c`, `ui.h`; `templates/room/` `main.lua`, `imp.lua`, `door.lua` |
+| Design | `src/editor/` `ed_view.c`, `ed_inspect.c`, `ed_scene.c`, `ed_change.c`, `ed_code.c` (tabs), `editor.c` (top bar, messages, settings), `ed.h` |
+| Tests | `tests/scene_test.c`, `tests/editor_test.c` |
+
+### Decided on the way
+
+- **The proof of a change is a comparison of worlds.** `scene_change` reads its own text back; when it does not give the wanted world, `scene_write` writes the whole file as before. That happens for nothing that the fuzzer made in 60 s of random hand-written files.
+- **Only the up arrow gives way to the thing behind it,** and only near its middle. The other handles stay where they are seen: on a wide pillar one has to be able to pull them.
+- **A number beyond the limit becomes the limit and says so,** as before; it is not refused.
+- **The numbers of the grid keep away from the hint and the pill** at the lower edge. The review had them on top of each other.
+- **A thing of a kind has its lamp and its picture open,** also when a lot of it comes from the kind.
+
+### Tests
+
+`world_scene_change_*`, `scene_a_change_touches_only_its_lines`, `scene_copies_all_or_nothing`, `scene_families_stay_together`, `scene_a_file_that_is_full`, `editor_line_breaks_between_two_changes`, `scene_a_drag_does_what_the_hand_means`, `scene_values_say_why`, `scene_walls_go_on`, `scene_a_room_without_a_hero`, `scene_shows_the_way`. In two tests that existed the hand goes another way, because the review decided so: `scene_moves_turns_and_scales` pulls the up arrow by its head, `scene_inspector_goes_in_steps` opens "Body" of a hero first.
+
+Not tested: a real mouse in a real window.

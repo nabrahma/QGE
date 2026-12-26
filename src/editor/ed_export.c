@@ -273,7 +273,7 @@ static void failed(Editor *e, Rect r) {
     }
     if (ui_button_main(ui_cut_right(&buttons, 100), "Close") || ui_key(UK_ENTER, 0) || ui_key(UK_ESCAPE, 0)) {
         shut(e);
-        e->bottom_open = true;
+        *ed_bottom(e) = true;
     }
     ui_cut_right(&buttons, 8);
     if (ui_button(ui_cut_right(&buttons, 110), "Once more")) x->unseen = false, ed_ask_export(e);

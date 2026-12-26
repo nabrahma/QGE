@@ -122,7 +122,8 @@ static bool usual(const Sheet *s, const char *name) {
 }
 static bool starts_open(const Sheet *s, const char *group) {
     const Thing *t = s->thing;
-    if (!t) return !one_of(group, "film ");
+    if (!t) return !one_of(group, "film air ");
+    if (t->kind[0] && one_of(group, "body movement animation mark ")) return false;              // its kind says all of that, and a note says what
     if (one_of(group, "animation ")) return t->clip[0] || t->joint[0];
     if (one_of(group, "movement ")) return t->velocity[0] != 0 || t->velocity[1] != 0 || t->velocity[2] != 0 || t->drag != 0;
     if (one_of(group, "lamp ")) return t->lamp_range > 0;
@@ -152,28 +153,50 @@ static uint32_t own_lines(const Sheet *s, uint32_t count) {
     if (open) lines[count++] = (Line){LINE_NEW, 0, OWN_GROUP, false};
     return count;
 }
+enum { MOST_GROUPS = 16 };
+typedef struct { uint16_t first, end, number; } Group;     // of the table. number: which one it is there
+static uint32_t groups_of(const Sheet *s, Group out[MOST_GROUPS]) {        // in the order they stand here
+    uint32_t count = 0;
+    for (uint32_t p = 0; p < s->table->count; p++) {
+        if (!p || strcmp(s->table->props[p].group, s->table->props[p - 1].group) != 0) out[count] = (Group){(uint16_t)p, 0, (uint16_t)count}, count++;
+        out[count - 1].end = (uint16_t)(p + 1);
+    }
+    if (!s->thing || !s->thing->kind[0]) return count;
+    static const char *const FIRST[] = {"thing", "place", "lamp", "picture"};                    // of a kind the rest is a matter of the script
+    uint32_t to = 0;
+    for (size_t i = 0; i < sizeof FIRST / sizeof *FIRST; i++) {
+        if (i == 2 && !(s->thing->lamp_range > 0)) continue;
+        for (uint32_t k = to; k < count; k++) {
+            if (strcmp(s->table->props[out[k].first].group, FIRST[i]) != 0) continue;
+            const Group one = out[k];
+            memmove(&out[to + 1], &out[to], (k - to) * sizeof *out);
+            out[to++] = one;
+            break;
+        }
+    }
+    return count;
+}
 static uint32_t make_lines(const Sheet *s) {
     const SceneView *v = &s->e->scene;
-    uint32_t count = 0, group = 0, hidden = 0;
-    const char *name = "";
-    bool open = true;
+    Group groups[MOST_GROUPS];
+    uint32_t count = 0;
+    const uint32_t group_count = groups_of(s, groups);
     const bool of_kind = s->thing && s->thing->kind[0];    // then its own fields are what it is about: they come early
-    for (uint32_t p = 0; p <= s->table->count; p++) {
-        const Prop *prop = p < s->table->count ? &s->table->props[p] : NULL;
-        if (!prop || strcmp(prop->group, name) != 0) {
-            if (open && hidden) lines[count++] = (Line){LINE_MORE, 0, (uint16_t)group, (v->more & bit_of(s, group)) != 0};
-            if (of_kind && strcmp(name, "place") == 0) count = own_lines(s, count);
-            if (!prop) break;
-            hidden = 0;
-            group += name[0] != 0;
-            name = prop->group;
-            open = strcmp(name, "thing") == 0 || is_open(s, group, name);                // the first group has no title: it is what the thing is
-            if (strcmp(name, "thing") != 0) lines[count++] = (Line){LINE_GROUP, (uint16_t)p, (uint16_t)group, open};
+    for (uint32_t g = 0; g < group_count; g++) {
+        const uint16_t group = groups[g].number;
+        const char *name = s->table->props[groups[g].first].group;
+        const bool titled = strcmp(name, "thing") != 0, open = !titled || is_open(s, group, name);                    // the first group has no title: it is what the thing is
+        uint32_t hidden = 0;
+        if (titled) lines[count++] = (Line){LINE_GROUP, groups[g].first, group, open};
+        for (uint32_t p = groups[g].first; p < groups[g].end && open; p++) {
+            const char *is = s->table->props[p].name;
+            if (strcmp(is, "id") == 0 || (strcmp(is, "name") == 0 && s->count > 1)) continue;                         // two things of one name help nobody
+            const bool more = !usual(s, is) && !any_given(s, p);
+            hidden += more;
+            if (!more || v->more & bit_of(s, group)) lines[count++] = (Line){LINE_PROP, (uint16_t)p, group, false};
         }
-        if (!open || strcmp(prop->name, "id") == 0 || (strcmp(prop->name, "name") == 0 && s->count > 1)) continue;             // two things of one name help nobody
-        const bool more = !usual(s, prop->name) && !any_given(s, p);
-        hidden += more;
-        if (!more || v->more & bit_of(s, group)) lines[count++] = (Line){LINE_PROP, (uint16_t)p, (uint16_t)group, false};
+        if (hidden) lines[count++] = (Line){LINE_MORE, 0, group, (v->more & bit_of(s, group)) != 0};
+        if (of_kind && strcmp(name, "place") == 0) count = own_lines(s, count);
     }
     // "More" stands above what it opens, so that it does not run away from the mouse.
     for (uint32_t i = 0; i < count; i++) {
@@ -198,6 +221,8 @@ static uint32_t make_lines(const Sheet *s) {
 static void label_of(const Prop *p, char *out, size_t cap) {             // lamp_range in the group lamp is "range"
     const size_t n = strlen(p->group);
     if (strcmp(p->name, "lamp") == 0 || strcmp(p->name, "mark_color") == 0) ed_copy(out, cap, "colour");
+    else if (strcmp(p->name, "camera_low") == 0) ed_copy(out, cap, "stay above");
+    else if (strcmp(p->name, "camera_high") == 0) ed_copy(out, cap, "stay below");
     else ed_copy(out, cap, strncmp(p->name, p->group, n) == 0 && p->name[n] == '_' ? p->name + n + 1 : p->name);
     for (char *c = out; *c; c++)
         if (*c == '_') *c = ' ';
@@ -337,8 +362,9 @@ static void value_of(const Sheet *s, Rect r, uint32_t prop) {
         const bool light = strcmp(p->group, "light") == 0;
         if (light) {
             float rgb[3] = {(float)v.n[0], (float)v.n[1], (float)v.n[2]};
-            const Rect patch = ui_cut_left(&r, 28);
-            ui_cut_left(&r, 4);
+            const bool tight = (r.w - 32) / 3 < 44;        // with gaps of 4 a part would be narrower than 40
+            const Rect patch = ui_cut_left(&r, tight ? 20 : 28);
+            ui_cut_left(&r, tight ? 2 : 4);
             if (ui_colour(patch, p->name, rgb, &steady)) {
                 Edit *c = add_edit(p->name);
                 for (int i = 0; i < 3; i++) c->v.n[i] = (double)(roundf(rgb[i] * 1000) / 1000);          // the mixer has more digits than anybody wants to read
@@ -347,11 +373,12 @@ static void value_of(const Sheet *s, Rect r, uint32_t prop) {
         }
         for (int i = 0; i < 3; i++) {
             Rect part = ui_cut_left(&r, floorf(r.w / (float)(3 - i)));
-            if (i < 2) part.w -= 4;
+            const bool tight = light && r.w + part.w < (float)(3 - i) * 44;
+            if (i < 2) part.w -= light && tight ? 2 : 4;
             float n = (float)v.n[i];
             ed_text(name, sizeof name, "%s %s", p->name, AXES[light][i]);
             ui_show_as(shown_as(s, prop, &v, i));
-            const bool changed = ui_number(part, name, AXES[light][i], COLORS[i], &n, p->step, p->low, p->high, &steady);
+            const bool changed = ui_number(part, name, tight ? NULL : AXES[light][i], COLORS[i], &n, p->step, p->low, p->high, &steady);
             holding |= steady;
             if (!changed) continue;
             Edit *c = add_edit(p->name);
@@ -408,7 +435,7 @@ static void menu_of(Editor *e, const char *name, bool own, float x, float y) {
     menu_x = x, menu_y = y;
 }
 static Rect name_of(const Sheet *s, Rect *row, const char *label, const char *name, const char *help, bool given, bool own) {
-    const float wide = fminf(fmaxf(roundf(row->w * 0.33f), 78), 130);
+    const float wide = fminf(fmaxf(roundf(row->w * 0.33f), 84), 130);
     const Rect at = ui_cut_left(row, wide);
     ui_push(name, (uint32_t)strlen(name));
     const UiId id = ui_id("name");
@@ -481,20 +508,33 @@ static bool own_field_of(const char *typed, char name[OWN_NAME], char value[OWN_
     return *typed != 0;
 }
 
+// What a folded group of a kind is about, so that nobody has to open it to see that a hero is a solid circle.
+static bool in_short(const Thing *t, const char *group, char *out, size_t cap) {
+    static const char *const SHAPES[] = {"no shape", "circle", "box"}, *const SIGNS[] = {"none", "disc", "ring", "arc", "line", "spot"};
+    if (!t || !t->kind[0]) return false;
+    if (strcmp(group, "body") == 0) ed_text(out, cap, "%s%s%s", SHAPES[t->shape], t->shape == SHAPE_NONE ? "" : t->solid ? ", solid" : t->sensor ? ", sensor" : "", t->fixed && t->shape != SHAPE_NONE ? ", fixed" : "");
+    else if (strcmp(group, "movement") == 0) ed_text(out, cap, t->drag > 0 ? "drag %g" : "none", (double)t->drag);
+    else if (strcmp(group, "animation") == 0) ed_copy(out, cap, t->clip[0] ? t->clip : "none");
+    else if (strcmp(group, "mark") == 0) ed_copy(out, cap, SIGNS[t->mark]);
+    else return false;
+    return true;
+}
+
 static void draw_line(const Sheet *s, Rect row, const Line *line) {
     SceneView *v = &s->e->scene;
     char label[64];
     switch (line->kind) {
     case LINE_GROUP: {
-        const char *group = line->at == UINT16_MAX ? "own fields" : s->table->props[line->at].group;
+        const char *group = line->at == UINT16_MAX ? "your own values" : s->table->props[line->at].group;
         bool open = line->open;
         char note[32] = "";
         uint32_t given = 0;
         ed_copy(label, sizeof label, group);
         label[0] = (char)(label[0] - 32);
+        if (line->at == UINT16_MAX && s->thing && s->thing->kind[0]) ed_text(label, sizeof label, one_kind(s) ? "Values of %.40s" : "Their own values", s->thing->kind);
         if (line->at == UINT16_MAX) { for (OwnField own; world_own(s->w, s->first, given, &own); ) given++; }
         else for (uint32_t p = line->at; p < s->table->count && strcmp(s->table->props[p].group, group) == 0; p++) given += any_given(s, p);
-        if (!open && given) ed_text(note, sizeof note, "%u set", given);
+        if (!open && !(s->count == 1 && in_short(s->thing, group, note, sizeof note)) && given) ed_text(note, sizeof note, "%u set", given);
         ui_line(row.x, row.y + 0.5f, row.x + row.w, row.y + 0.5f, 1, ui_fade(UI_LINE, 0.7f));
         if (ui_fold(ui_inset((Rect){row.x - 4, row.y, row.w + 8, row.h}, 2), label, note, &open)) {
             const uint32_t bit = bit_of(s, line->group);

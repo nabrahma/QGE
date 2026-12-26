@@ -703,17 +703,31 @@ void ed_tabs(Editor *e, Rect *all) {
     float wanted = 0, squeeze;
     int close = -1;
     ui_clip(r);                                            // the foot of the one in front would lie on the picture of a room
-    for (int i = 0; i < e->tab_count; i++) wanted += ui_width(FONT_TEXT, UI_SIZE, ed_file_name(e->tabs[i].path)) + 66;
-    squeeze = wanted > r.w ? r.w / wanted : 1;
+    // When it is tight, the one in front keeps its whole name, and what everybody knows goes first: .scene and .lua.
+    char names[MAX_TABS][PATH_IN];
+    float wide[MAX_TABS];
+    for (int tight = 0; tight < 2; tight++) {
+        wanted = 0;
+        for (int i = 0; i < e->tab_count; i++) {
+            ed_copy(names[i], sizeof names[i], ed_file_name(e->tabs[i].path));
+            char *ending = strrchr(names[i], '.');
+            if (tight && ending && (strcmp(ending, ".scene") == 0 || strcmp(ending, ".lua") == 0)) *ending = 0;
+            const bool cross = !tight || i == e->tab || ed_tab_changed(&e->tabs[i]);
+            wanted += wide[i] = ui_width(FONT_TEXT, UI_SIZE, names[i]) + (cross ? 66 : 38);
+        }
+        if (wanted <= r.w) break;
+    }
+    const float first = e->tab >= 0 && e->tab < e->tab_count ? fminf(wide[e->tab], r.w) : 0;
+    squeeze = wanted > r.w ? (r.w - first) / fmaxf(wanted - first, 1) : 1;
     for (int i = 0; i < e->tab_count; i++) {
         const Tab *t = &e->tabs[i];
         const char *icon;
         uint32_t color;
-        Rect one = ui_cut_left(&r, (ui_width(FONT_TEXT, UI_SIZE, ed_file_name(t->path)) + 66) * squeeze);
+        Rect one = ui_cut_left(&r, i == e->tab ? first : wide[i] * squeeze);
         Rect cross = {one.x + one.w - 26, one.y + 11, 20, 20};
         ui_push(t->path, (uint32_t)strlen(t->path));
         UiMouse c = ui_mouse(ui_id("close"), cross), m = ui_mouse(ui_id("tab"), one);
-        ui_tip(ui_id("tab"), one, strchr(t->path, '/') ? t->path : "");
+        ui_tip(ui_id("tab"), one, strchr(t->path, '/') || strcmp(names[i], ed_file_name(t->path)) != 0 ? t->path : "");
         ui_pop();
         bool front = i == e->tab, over = m.over || c.over, changed = ed_tab_changed(t);
         if (front) ui_fill((Rect){one.x, one.y + 4, one.w - 2, one.h + 4}, UI_FIELD, 7);
@@ -721,9 +735,9 @@ void ed_tabs(Editor *e, Rect *all) {
         Entry file = {.folder = false};
         ed_copy(file.path, sizeof file.path, t->path);
         ed_look_of(&file, &icon, &color);
-        Rect inside = {one.x + 8, one.y + 3, one.w - 36, one.h - 2};
+        Rect inside = {one.x + 8, one.y + 3, one.w - (front || over || changed ? 36 : 14), one.h - 2};
         ui_icon((Rect){inside.x, inside.y, 16, inside.h}, icon, 14, front ? color : ui_fade(color, 0.7f)), ui_cut_left(&inside, 24);
-        ui_text(inside, ed_file_name(t->path), t->trouble ? UI_RED : front || over ? UI_TEXT : UI_DIM, UI_LEFT);
+        ui_text(inside, names[i], t->trouble ? UI_RED : front || over ? UI_TEXT : UI_DIM, UI_LEFT);
         if (c.over) ui_fill(cross, UI_HOVER, 4);
         if (changed && !c.over) ui_fill(ui_middle(cross, 8, 8), UI_ACCENT, 4);
         else if (front || over) ui_icon(cross, ICON_X, 13, c.over ? UI_TEXT : UI_FAINT);

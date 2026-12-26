@@ -315,16 +315,16 @@ void ed_rename_thing(Editor *e, uint32_t id, const char *name) {
 // What a new thing is, in the words of a scene file. Built-in shapes are a metre large and stand on the ground.
 typedef struct { const char *name, *icon, *what; uint32_t color; } Recipe;
 static const Recipe RECIPES[] = {
+    {"Floor", ICON_GRID_3X3, "name=floor\nmodel=plane\nscale=10 1 10\nshape=none\ntint=#8d8577\n", 0},
+    {"Wall", ICON_FRAME, "name=wall\nmodel=box\nscale=4 2.5 0.5\nshape=box\nsolid=yes\nfixed=yes\ntint=#6b6470\n", 0},
     {"Box", ICON_BOX, "model=box\nshape=box\nsolid=yes\nfixed=yes\ntint=#a89d8f\n", 0},
     {"Sphere", ICON_CIRCLE, "model=sphere\nsolid=yes\nfixed=yes\ntint=#a89d8f\n", 0},
     {"Cylinder", ICON_CYLINDER, "model=cylinder\nsolid=yes\nfixed=yes\ntint=#a89d8f\n", 0},
-    {"Floor", ICON_GRID_3X3, "name=floor\nmodel=plane\nscale=10 1 10\nshape=none\ntint=#8d8577\n", 0},
-    {"Wall", ICON_FRAME, "name=wall\nmodel=box\nscale=4 2.5 0.5\nshape=box\nsolid=yes\nfixed=yes\ntint=#6b6470\n", 0},
-    {"Sprite", ICON_IMAGE, "shape=none\n", UI_GREEN},
     {"Lamp", ICON_LIGHTBULB, "shape=none\nlamp_range=6\nlamp_power=2\nlamp_height=2\n", UI_ACCENT},
+    {"Sprite", ICON_IMAGE, "shape=none\n", UI_GREEN},
     {"Empty", ICON_SQUARE_DASHED, "shape=none\n", 0},
 };
-enum { RECIPE_COUNT = sizeof RECIPES / sizeof *RECIPES, SPRITE_RECIPE = 5 };
+enum { RECIPE_COUNT = sizeof RECIPES / sizeof *RECIPES, SPRITE_RECIPE = 6 };
 
 static void set_all(World *w, uint32_t id, const char *what) {
     for (const char *end; (end = strchr(what, '\n')) != NULL; what = end + 1) {
@@ -391,6 +391,12 @@ uint32_t ed_add_thing(Editor *e, const char *what, const char *kind, const float
     if (!ed_scene_done(e, "added %s", name)) return 0;
     e->scene.tool = TOOL_MOVE;
     return id;
+}
+
+bool ed_add_recipe(Editor *e, const char *name) {
+    for (int i = 0; i < RECIPE_COUNT; i++)
+        if (strcmp(RECIPES[i].name, name) == 0) return ed_add_thing(e, RECIPES[i].what, "", NULL) != 0;
+    return false;
 }
 
 // ---- a file from the list, carried into the room ----
@@ -553,7 +559,7 @@ void ed_add_menu(Editor *e) {
         ui_cut_left(&row, 8);
         ui_icon(ui_cut_left(&row, 24), list[i].icon, 15, off ? UI_LINE : list[i].color);
         ui_text(row, list[i].name, off ? UI_OFF : UI_TEXT, UI_LEFT);
-        if (list[i].recipe < 0) ui_cut_right(&row, 10), ui_text(row, "kind", UI_FAINT, UI_RIGHT);
+        if (list[i].recipe < 0 || off) ui_cut_right(&row, 10), ui_text(row, off ? "no images yet" : "kind", UI_FAINT, UI_RIGHT);
     }
     ui_scroll_end();
     if (wanted >= 0 && !(list[wanted].recipe == SPRITE_RECIPE && !images)) {

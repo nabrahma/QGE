@@ -81,3 +81,7 @@ By `qa-tester`, with the robot, in a copy of `tests/room`. Repeat with `bash run
 **Must stay:** the calm three parts with brass on Play and on the chosen row; bright and dim values with "Its kind hero says: 0.8 0.9 0.8" and the way back beside it (4f, 4k); the pickers with small pictures (4d, 4e); the page of a mistake with its one button (44).
 
 Not judged by the designer: hover and dragging. None of the numbers was tried in a build: look, and correct them.
+
+## Repaired (2026-12-26, on `duet`)
+
+All of it: C1 to C7, U1 to U7, design points 1 to 12, and the five faults that no test noticed (`scene_families_stay_together`, `scene_a_file_that_is_full`). The report is in [007-scene-screen.md](007-scene-screen.md), "The repair round".
