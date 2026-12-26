@@ -115,6 +115,7 @@ bool        plat_is_whole(void);                           // false: the end of 
 // Loading time only: blocks. Returns bytes read, or -1, also when the file is bigger than cap.
 int64_t     plat_read_file(const char *path, void *dst, size_t cap);
 int64_t     plat_file_size(const char *path);
+int64_t     plat_file_time(const char *path, uint64_t *mtime_ns);                     // its size and when it was written; -1 = it is not there
 bool        plat_write_file(const char *path, const void *src, size_t bytes);         // temporary file, then rename
 char      **plat_arguments(int argc, char **argv);         // the same in UTF-8: Windows gives main() only the letters of its old code page
 const char *plat_exe_folder(void);                         // ends with '/'

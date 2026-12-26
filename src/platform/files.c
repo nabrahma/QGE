@@ -443,6 +443,12 @@ int64_t plat_file_size(const char *path) {
     plat_fail("no such file", path);
     return -1;
 }
+int64_t plat_file_time(const char *path, uint64_t *mtime_ns) {
+    FileInfo info = {0};
+    const bool there = find_info(path, &info);
+    *mtime_ns = info.mtime_ns;
+    return there ? info.bytes : -1;
+}
 bool plat_write_file(const char *path, const void *src, size_t bytes) {
     return write_file(path, src, bytes) || plat_fail("cannot write", path);
 }

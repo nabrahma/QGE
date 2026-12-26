@@ -165,7 +165,7 @@ TEST(agent_knows_a_wrong_command) {
         CHECK_EQ(qge(CASES[i].words), 2);
         CHECK(says_only(CASES[i].text));
     }
-    static const char *const PAGES[] = {"new", "check", "play", "shot", "state", "api", "scene", "document", "export"};
+    static const char *const PAGES[] = {"new", "check", "play", "shot", "state", "api", "scene", "document", "export", "run", "edit"};
     for (size_t i = 0; i < sizeof PAGES / sizeof *PAGES; i++) {
         char words[32];
         snprintf(words, sizeof words, "help %s", PAGES[i]);
@@ -622,7 +622,7 @@ TEST(agent_says_when_and_how_often) {
     CHECK(says("--changes needs the name of one value"));
     CHECK_EQ(qge("state @ --at 9 --diff 5 --path state.x --changes"), 2);
 
-    char text[sizeof GAME + 100];                          // chance decides
+    char text[sizeof GAME + 400];                          // chance decides
     const char *second = strstr(GAME, "  if input.pressed");
     snprintf(text, sizeof text, "%.*s  if state.ticks == 1 then state.luck = qge.random(1000) end\n%s", (int)(second - GAME), GAME, second);
     write_file("main.lua", text);
@@ -651,6 +651,22 @@ TEST(agent_says_when_and_how_often) {
     CHECK_EQ(qge("play @ --input bot.lua --seeds 2"), 1);
     CHECK(says("seed 1: FAILED") || says("seed 2: FAILED"));
     CHECK(says(" games did not pass\n"));
+
+    // state.ending is only there in games that ended: one of them is enough. And a long text can change where nobody sees it.
+    snprintf(text, sizeof text, "%.*s  if state.ticks == 1 then state.luck = qge.random(4) state.long = string.rep('x', 200) end if state.ticks == 3 then state.long = state.long .. 'y' end\n%s", (int)(second - GAME), GAME, second);
+    write_file("main.lua", text);
+    write_file("tests/bot.lua", "return function(state, tick) if tick == 4 then return \"end\" end end\n");
+    write_file("tests/lucky.lua", "return function(state, tick) if state.luck == 4 then return \"click 5 5; end\" end if tick == 4 then return \"end\" end end\n");
+    CHECK_EQ(qge("play @ --input lucky.lua --seeds 20 --show state.x"), 0);
+    CHECK(says("state.x = nil\n") && says("state.x = 5\n") && says("OK @/tests/lucky.lua: 20 games\n"));
+    CHECK_EQ(qge("play @ --input bot.lua --seeds 2 --show state.x"), 1);
+    CHECK(says("seed 2: ") && says("ERROR --show state.x: the game has nothing of that name") && says("FAIL @/tests/bot.lua: nothing to show\n"));
+    CHECK_EQ(qge("play @ --input .qge/replays/bot.lua.2.replay --seeds 2"), 2);
+    CHECK(says("is a recording, and that is the same game every time: leave out --seeds"));
+    CHECK_EQ(qge("state @ --at 6 --path state.long --changes"), 0);
+    CHECK(says("OK 2 values of state.long up to tick 6\n") && says("tick 3: \"xxx"));
+    CHECK_EQ(qge("play @ --input bot.lua --seeds 1 --seed 4294967298"), 0);
+    CHECK(plat_file_size(path_join(home, "/.qge/replays/bot.lua.4294967298.replay", "").text) > 0);
 
     static const struct { const char *words, *text; int code; } WRONG[] = {
         {"play @ --seeds 3", "--seeds needs --input, --bot or --ticks", 2}, {"play @ --show state.x", "--show needs --input, --bot or --ticks", 2}, {"play @ --ticks 5 --seeds 0", "--seeds takes how many games to play, from 1 to 1000, not 0", 2},
@@ -803,6 +819,13 @@ TEST(agent_checks_documents) {
     CHECK_EQ(qge("check @"), 0);
     CHECK(says_only("OK 1 .lua file, 1 document, 0 tests written, 60 ticks without input\n"));
     CHECK_EQ(qge("shot @ --cpu"), 0);
+
+    CHECK(plat_make_folder(path_join(home, "/assets/images", "").text));                  // an image that the script names in quotes, wherever it stands
+    write_file("assets/images/zoe@2x1.png", "no picture");
+    write_file("later.lua", "return function(state) qge.set_picture(state.papers[1], \"photo\", \"zoe\") qge.set_picture(qge.add_paper(\"call\", 1, 2), \"photo\", \"zoo\") qge.set_picture(1, \"photo\", \"\") qge.set_picture(1, \"photo\", \"z\" .. state.n) qge.draw_image(\"zo\", 1, 1) end\n");
+    qge("check @");
+    CHECK(says("later.lua:1: there is no image \"zoo\". Did you mean \"zoe\"?") && says("there is no image \"zo\"") && !strstr(printed, "no image \"photo\"") && !strstr(printed, "no image \"z\"") && !strstr(printed, "no image \"\""));
+    CHECK(plat_remove(path_join(home, "/assets", "").text) && plat_delete(path_join(home, "/later.lua", "").text));
 
     write_file("documents/bill.doc", "qge document 1\n[paper]\nsize = 100 50\n[text]\nat = 10 10\nsize = 45\ntext = Bill\n");
     write_file("documents/call.doc", "qge document 1\n[paper]\nsize = 100 50\n[feld]\n");

@@ -294,7 +294,7 @@ bool look_expect(Look *l, Session *s, const Expect *e, char *got, size_t cap) {
     return holds(e->op, order ? order : (n > wanted_bytes) - (n < wanted_bytes));
 }
 
-bool look_value(Look *l, const World *w, const char *path, char *out, size_t cap) {
+bool look_value(Look *l, const World *w, const char *path, char *out, size_t cap, uint64_t *whole) {
     char plain[512], as_always[OWN_VALUE + 8];
     plain_path(path, (uint32_t)strlen(path), plain, sizeof plain);
     room_plain_path(w, plain, sizeof plain);
@@ -306,20 +306,24 @@ bool look_value(Look *l, const World *w, const char *path, char *out, size_t cap
     if (!line) snprintf(out, cap, "nil");
     else if (line->table) snprintf(out, cap, "a table of %u", line->children);
     else snprintf(out, cap, "%s", look_short(text_of + line->value).text);
+    if (!whole) return line != NULL;
+    const char *all = line && !line->table ? text_of + line->value : out;
+    *whole = hash_bytes(HASH_START, all, strlen(all));
     return line != NULL;
 }
 
 // ---- qge state ----
-static struct { char last[sizeof(Short)]; uint32_t count; bool there; } C;              // --changes: what it was in the tick before
+static struct { uint64_t last; uint32_t count; bool there; } C;              // --changes: what it was in the tick before
 bool state_visit(Walk *w) {
     if (w->o->changes) {
-        char now[sizeof C.last];
+        char now[sizeof(Short)];
+        uint64_t whole;                                    // of a long text only the start is printed, and its end may be what changed
         look_at(&w->look, w->app.session, w->scratch, SCRATCH_BYTES);
-        const bool there = look_value(&w->look, session_world(w->app.session), w->o->path, now, sizeof now);
+        const bool there = look_value(&w->look, session_world(w->app.session), w->o->path, now, sizeof now, &whole);
         C.there |= there;
-        if (w->tick && strcmp(now, C.last) == 0) return true;
+        if (w->tick && whole == C.last) return true;
         if (w->tick || there) say("tick %u: %s", w->tick, now), C.count++;
-        memcpy(C.last, now, sizeof now);
+        C.last = whole;
         return true;
     }
     if (w->tick == w->o->diff) look_at(&w->before, w->app.session, w->scratch, SCRATCH_BYTES);

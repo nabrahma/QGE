@@ -440,6 +440,12 @@ static const struct { const char *command, *text; } PAGES[] = {
          "For people, with a window: qge edit [folder], qge run <folder>.\n"
          "Every command ends with one line, OK or FAIL, and the exit code 0, 1 (a mistake in the game) or 2 (in the command).\n"
          "To start: qge new my-game, then read my-game/AGENTS.md"},
+    {"run", "qge run <folder>                        plays the game in a window. This one is for people: it ends when they close it\n"
+            "  --record <file>            keeps what they do. `qge play <folder> --input <file>` plays it again without a window\n"
+            "Without a window play it with `qge play`, and look at it with `qge shot`."},
+    {"edit", "qge edit [folder]                      opens the editor with this project, in a window. This one is for people\n"
+             "`qge` alone does the same without a project. Whoever has no window changes the files themselves: the editor reads and writes the same\n"
+             "ones, and shows at once what somebody else wrote. Then `qge check`."},
     {"new", "qge new <folder> [--template empty]\n"
             "Makes a folder with a small game that runs, a test for it, and AGENTS.md, which says how to go on.\n"
             "The folder may exist when it is empty. Nothing is ever written over.\n"

@@ -11,7 +11,7 @@ static const char ENDING[] = ".blob";
 typedef struct {
     char     name[ASSET_NAME];
     int64_t  bytes;                                                 // of its file; -1 = it cannot be used
-    uint64_t mtime_ns;                                              // 0 = nobody asked yet
+    uint64_t mtime_ns;                                              // just before it was read, so whatever is written later is seen
     uint32_t w, h, columns, rows;                                   // of one picture in full size
     uint32_t first, count;                                          // of its sizes, so many are in the texture. count 0 = none
     struct { uint16_t x, y, w, h; } size[SIZES];                    // where each begins, and how large one picture is there. Each is half the one before
@@ -30,6 +30,7 @@ struct Pictures {
     uint32_t said[SAID], said_count;
     // looking for changes, a few files at a time
     int32_t  list_request, asked[ASKED];                            // -1 = none
+    uint32_t asked_image[ASKED];                                    // about which image
     bool     changed;                                               // they are loaded anew once the last of these is answered
     uint32_t looked;                                                // so many images were asked about since the list came
     uint64_t looked_ns;
@@ -110,7 +111,8 @@ static void sizes_of(Image *i, const ImageBlob *blob) {
     for (i->count = 0; i->count < SIZES; w = half(w), h = half(h)) {
         i->size[i->count].w = (uint16_t)w, i->size[i->count].h = (uint16_t)h;
         i->count++;
-        if (w <= SMALLEST || h <= SMALLEST) break;
+        const bool fits = w * i->columns <= SIDE_MAX && h * i->rows <= SIDE_MAX;       // a long thin one gets even smaller until it does
+        if (fits && (w <= SMALLEST || h <= SMALLEST)) break;
     }
     while (i->first + 1 < i->count && ((uint32_t)i->size[i->first].w * i->columns > SIDE_MAX || (uint32_t)i->size[i->first].h * i->rows > SIDE_MAX)) i->first++;
 }
@@ -145,6 +147,10 @@ static bool lay_out(Pictures *p, const Piece *pieces, uint32_t count, uint32_t s
     }
     return true;
 }
+static void give_up(const Pictures *p, Image *i) {
+    say(p, "qge: images/", i->name, " cannot be drawn: it is so long or wide that papers and the screen have no room for it. A pink box is there");
+    i->count = 0;
+}
 static uint32_t find_places(Pictures *p, Piece *pieces) {           // returns the side
     bool softer = false;
     for (;;) {
@@ -163,9 +169,15 @@ static uint32_t find_places(Pictures *p, Piece *pieces) {           // returns t
             const uint64_t texels = it->first + 1 < it->count ? (uint64_t)it->size[it->first].w * it->size[it->first].h * it->columns * it->rows : 0;
             if (texels > most) most = texels, largest = it;
         }
-        if (!largest) {                                             // cannot be: 512 of the smallest size have room many times over
-            for (uint32_t i = 0; i < p->count; i++) p->images[i].count = 0;
-            return SIDE_MAX;
+        if (!largest) {                                             // only long thin ones and sheets of tiny pictures come here: the largest stays out, the others do not suffer
+            for (uint32_t i = 0; i < p->count; i++) {
+                Image *it = &p->images[i];
+                const uint64_t texels = it->count ? (uint64_t)it->size[it->first].w * it->size[it->first].h * it->columns * it->rows : 0;
+                if (texels > most) most = texels, largest = it;
+            }
+            if (!largest) return 64;
+            give_up(p, largest);
+            continue;
         }
         largest->first++;
         softer = true;
@@ -209,7 +221,7 @@ static void load(Pictures *p) {
     char path[PATH];
     take_names(p);
     for (uint32_t i = 0; i < p->count; i++) {
-        const int64_t bytes = path_of(p, &p->images[i], path) ? plat_file_size(path) : -1;
+        const int64_t bytes = path_of(p, &p->images[i], path) ? plat_file_time(path, &p->images[i].mtime_ns) : -1;
         p->images[i].bytes = bytes;
         if (bytes > (int64_t)largest) largest = (size_t)bytes;
     }
@@ -219,8 +231,11 @@ static void load(Pictures *p) {
     if (buffer && pieces) {
         for (uint32_t i = 0; i < p->count; i++) {
             const ImageBlob *blob = read_image(p, &p->images[i], buffer, largest);
-            if (blob) sizes_of(&p->images[i], blob);
-            else say(p, "qge: images/", p->images[i].name, " cannot be used: it is damaged, or cooked by another version of QGE");
+            if (blob) {
+                sizes_of(&p->images[i], blob);
+                const Image *it = &p->images[i];
+                if ((uint32_t)it->size[it->first].w * it->columns > SIDE_MAX || (uint32_t)it->size[it->first].h * it->rows > SIDE_MAX) give_up(p, &p->images[i]);
+            } else say(p, "qge: images/", p->images[i].name, " cannot be used: it is damaged, or cooked by another version of QGE");
         }
         p->side = find_places(p, pieces);
         spare = plat_allocate(2 * largest + 1024);
@@ -252,13 +267,12 @@ static bool look(Pictures *p) {                                     // true: som
     bool busy = false;
     for (int k = 0; k < ASKED; k++) {
         if (p->asked[k] < 0) continue;
-        const FileResult r = plat_file_poll(p->asked[k] >> 16);
+        const FileResult r = plat_file_poll(p->asked[k]);
         if (r.state == FILE_PENDING) { busy = true; continue; }
-        Image *i = &p->images[p->asked[k] & 0xFFFF];
+        Image *i = &p->images[p->asked_image[k]];
         p->asked[k] = -1;
         if (r.state != FILE_DONE) continue;                         // it goes away, or somebody writes it: the next look knows more
-        p->changed |= r.bytes != i->bytes || (i->mtime_ns && r.mtime_ns != i->mtime_ns);
-        i->mtime_ns = r.mtime_ns;
+        p->changed |= r.bytes != i->bytes || r.mtime_ns != i->mtime_ns;
     }
     if (p->list_request >= 0) {
         const FileState state = plat_file_poll(p->list_request).state;
@@ -273,7 +287,7 @@ static bool look(Pictures *p) {                                     // true: som
         char path[PATH];
         const int32_t request = path_of(p, &p->images[p->looked], path) ? plat_file_stat(path) : -1;
         if (request < 0) return false;                              // the queue is full
-        p->asked[k] = request << 16 | (int32_t)p->looked++;
+        p->asked[k] = request, p->asked_image[k] = p->looked++;
         busy = true;
     }
     if (!busy && now - p->looked_ns >= LOOK_EVERY_NS) p->list_request = plat_file_list(p->folder, ENDING, p->new_names, sizeof p->new_names), p->looked_ns = now;
@@ -329,13 +343,19 @@ static const Image *find(const Pictures *p, const char *name) {
     return NULL;
 }
 
-static void missing(Pictures *p, const char *name) {
+static bool first_time(Pictures *p, const char *name) {             // each is said once
     const uint32_t key = hash_name(name);
     for (uint32_t i = 0; i < p->said_count; i++)
-        if (p->said[i] == key) return;
-    if (p->said_count == SAID) return;
+        if (p->said[i] == key) return false;
+    if (p->said_count == SAID) return false;
     p->said[p->said_count++] = key;
-    say(p, "qge: there is no image '", name, "' in assets/images, or it was not cooked yet. A pink box with its name is there");
+    return true;
+}
+static void missing(Pictures *p, const char *name) {
+    if (first_time(p, name)) say(p, "qge: there is no image '", name, "' in assets/images, or it was not cooked yet. A pink box with its name is there");
+}
+static void too_fine(Pictures *p, const char *name) {
+    if (first_time(p, name)) say(p, "qge: the image '", name, "' has fewer pixels than the columns and rows it is to be cut into. A pink box with its name is there");
 }
 
 bool pictures_find(Pictures *p, const char *name, int32_t frame, int32_t columns, int32_t rows, float pixels, bool flip, PictureCut *out) {
@@ -347,9 +367,13 @@ bool pictures_find(Pictures *p, const char *name, int32_t frame, int32_t columns
     }
     // Other columns than the file says cut the whole image anew.
     const uint32_t across = columns ? (uint32_t)columns : i->columns, down = columns ? (uint32_t)rows : i->rows;
+    if (across > i->w * i->columns || down > i->h * i->rows) {
+        too_fine(p, name);
+        return false;
+    }
     const float full = (float)(i->w * i->columns) / (float)across;
     uint32_t k = 0;
-    while (k + 1 < i->count && pixels * (float)(2u << k) <= full) k++;                  // never fewer texels than pixels
+    while (k + 1 < i->count && pixels * (float)(2u << k) <= full && (uint32_t)i->size[k + 1].w * i->columns >= across && (uint32_t)i->size[k + 1].h * i->rows >= down) k++;       // never fewer texels than pixels
     if (k < i->first) k = i->first;
     const uint32_t whole_w = (uint32_t)i->size[k].w * i->columns, whole_h = (uint32_t)i->size[k].h * i->rows, n = (uint32_t)frame % (across * down);
     const uint32_t cx = n % across, cy = n / across;

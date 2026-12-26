@@ -6,7 +6,7 @@
 #include "desk/desk.h"
 
 enum { AGENT_PATH = 1024, AGENT_WORD = 64 };
-enum { SEEDS_MAX = 1000, SHOWN_MAX = 8 };                  // games of one `play --seeds`; names behind --show
+enum { SEEDS_MAX = 1000 };                                 // games of one `play --seeds`
 enum { TICKS_MAX = 1000000 };                              // more than four hours; a replay of so many still fits
 
 // ---- agent.c: the command line and one way to print ----
@@ -127,7 +127,7 @@ LookLine *look_add(Look *l, const char *path, const char *format, ...) PRINTS(3,
 char *look_at_fields(Look *l, char *text, size_t depth_of_top, const char *top, uint32_t top_line);    // lines of script_look
 const LookLine *look_find(const Look *l, const char *path);                            // NULL: it has no line
 bool is_name(const char *text);                                                        // as in Lua: state.score, but state["my key"]
-bool look_value(Look *l, const World *w, const char *path, char *out, size_t cap);     // "3", "\"hall\"", "a table of 5" or "nil" of one name as `expect` takes it. False: nobody has this name now, so nil
+bool look_value(Look *l, const World *w, const char *path, char *out, size_t cap, uint64_t *whole);     // whole: a hash of all of it, or NULL. "3", "\"hall\"", "a table of 5" or "nil" of one name as `expect` takes it. False: nobody has this name now, so nil
 bool path_below(const char *path, const char *top);                                    // the same, or something in it
 typedef struct { char text[176]; } Short;
 Short look_short(const char *value);                       // for a message: at most 150 bytes of a text, and then ...
@@ -178,6 +178,7 @@ typedef struct {
     uint32_t      set_count;
 
     uint32_t      tick, last;                              // ticks that are done, and how many there will be
+    bool          has_shown;                               // --show: the game that was just played has one of the names
     uint64_t      seed, part_seed;                         // part_seed: of the segment that a recording is in
     bool          must_reach;                              // a bot that ends before `last` is a mistake
     bool          enough;                                  // whoever looks has seen what it wanted

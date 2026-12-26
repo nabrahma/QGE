@@ -165,6 +165,29 @@ TEST(doc_mistakes_have_a_line) {
     CHECK(read_doc("it", PAPER "[region]\nvalue = -2147483648\nname = a\nat = 100 0\nsize = 1 1\n") == false && read_doc("it", PAPER) == false && strstr(error.message, "there is a document \"it\" already"));
 }
 
+// A paper keeps what the game wrote under 16 bits made of the name. Two names that have the same would overwrite each other.
+TEST(doc_names_that_look_the_same) {
+    static uint16_t first[65536];
+    static const char *const KIND[] = {"field", "picture"};
+    char text[300], a[16], b[16] = "";
+    for (int kind = 0; kind < 2; kind++) {
+        memset(first, 0, sizeof first);
+        for (uint32_t i = 1; i < 65535 && !b[0]; i++) {
+            snprintf(a, sizeof a, "n%u", i);
+            const uint16_t key = doc_key(kind ? DOC_PICTURE : DOC_FIELD, a);
+            if (first[key]) snprintf(b, sizeof b, "n%u", first[key]);
+            else first[key] = (uint16_t)i;
+        }
+        CHECK(b[0] && strcmp(a, b) != 0);
+        snprintf(text, sizeof text, PAPER "[%s]\nname = %s\nat = 1 1\nsize = %s\n[%s]\nname = %s\nat = 1 20\nsize = %s\n", KIND[kind], b, kind ? "9 9" : "9", KIND[kind], a, kind ? "9 9" : "9");
+        memset(&file_set, 0, sizeof file_set);
+        CHECK(!read_doc("it", text) && error.line == 8 && strstr(error.message, "QGE cannot tell the name") && strstr(error.message, a) && strstr(error.message, b));
+        b[0] = 0;
+    }
+    memset(&file_set, 0, sizeof file_set);                 // a field and a picture may have the same name, and a text says what it likes
+    CHECK(read_doc("it", PAPER "[field]\nname = zoe\nat = 1 1\nsize = 9\n[picture]\nname = zoe\nat = 1 20\nsize = 9 9\n[text]\ntext = zoe\nat = 1 40\nsize = 9\n[text]\ntext = zoe\nat = 1 60\nsize = 9\n"));
+}
+
 // Where the sets are full. A page is a small text, so a file of 64 KiB can hold thousands.
 TEST(doc_limits) {
     static char text[1 << 20];

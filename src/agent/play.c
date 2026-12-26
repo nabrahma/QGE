@@ -28,7 +28,7 @@ static Path replay_path(const Walk *w) {
     if (n > 7 && strcmp(name + n - 7, ".replay") == 0) name[n - 7] = 0;
     if (w->o->seeds) {                                     // one for each game of --seeds
         const size_t end = strlen(name);
-        snprintf(name + end, sizeof name - end, ".%u", (unsigned)w->seed);
+        snprintf(name + end, sizeof name - end, ".%llu", (unsigned long long)w->seed);
     }
     return path_join(path_join(w->o->folder, "/.qge/replays/", name).text, ".replay", "");
 }
@@ -48,7 +48,7 @@ static bool write_replay(Walk *w, char *shown, size_t cap) {
     return true;
 }
 
-// --show state.ending,state.home: what they are now, in one line. False: a name that is spelt wrong, and that was said.
+// --show state.ending,state.home: what they are now, in one line. False: this game has none of them.
 static char shown[1024];
 static bool look_at_shown(Walk *w) {
     char list[512], value[sizeof(Short)];
@@ -61,12 +61,17 @@ static bool look_at_shown(Walk *w) {
     for (char *at = list, *end; *at && used < sizeof shown; at = end) {
         end = at + strcspn(at, ",");
         if (*end) *end++ = 0;
-        any |= look_value(&w->look, world, at, value, sizeof value);
+        while (*at == ' ') at++;                           // "state.won, state.home" is meant the same
+        at[strcspn(at, " ")] = 0;
+        if (!*at) continue;
+        any |= look_value(&w->look, world, at, value, sizeof value, NULL);
         used += (size_t)snprintf(shown + used, sizeof shown - used, "%s%s = %s", used ? ", " : "", at, value);
     }
-    if (!any) shown[0] = 0;
-    if (!any) mistake("--show %s: the game has nothing of that name in tick %u. `qge state` prints the names", w->o->show, w->tick);
     return any;
+}
+static void nothing_to_show(const Walk *w) {
+    shown[0] = 0;
+    mistake("--show %s: the game has nothing of that name in tick %u. `qge state` prints the names", w->o->show, w->tick);
 }
 
 // One script, bot or replay. `line` says how it went.
@@ -92,7 +97,9 @@ static bool play_one(Walk *w, const char *test, char *line, size_t cap) {       
     const char *name = w->name[0] ? w->name : "nobody at the desk";
     bool ran = walk_run(w);
     uint64_t hash = sim_hash(&w->app.rules);
-    const bool named = look_at_shown(w);                   // now, for survives_reload plays it again
+    w->has_shown = look_at_shown(w);                       // now, for survives_reload plays it again
+    const bool named = w->has_shown || w->o->seeds;        // of many games only one has to have it, such as state.ending
+    if (!named) nothing_to_show(w);
     write_replay(w, replay, sizeof replay);
     if (!named) {
         snprintf(line, cap, "%s: nothing to show", name);
@@ -148,19 +155,24 @@ static int play_seeds(Walk *w) {
     const Options *o = w->o;
     const size_t mark = w->arena.pos;
     uint32_t failed = 0, i;
+    bool any = !o->show;
     for (i = 0; i < o->seeds; i++) {
         char line[2 * AGENT_PATH];
         if (i) begin_anew(w, mark);
         w->seed = o->seed + i;
         const bool ok = play_one(w, NULL, line, sizeof line);
-        if (!w->tick || (o->show && !shown[0])) { walk_close(w); return end_fail("%s", line); }                                     // it would be the same with every number
+        if (w->hands == HANDS_REPLAY) { walk_close(w); return wrong_use("%s is a recording, and that is the same game every time: leave out --seeds", w->name); }
+        if (!w->tick) { walk_close(w); return end_fail("%s", line); }                    // it would be the same with every number
+        any |= w->has_shown;
         if (ok) say("seed %llu: %u ticks%s%s", (unsigned long long)w->seed, w->tick, shown[0] ? ", " : "", shown);
         else say("seed %llu: FAILED %s%s%s", (unsigned long long)w->seed, line, shown[0] ? ", " : "", shown);
         failed += !ok;
     }
     char name[AGENT_PATH];
     snprintf(name, sizeof name, "%s", w->name[0] ? w->name : "nobody at the desk");
+    if (!any) nothing_to_show(w);
     walk_close(w);
+    if (!any) return end_fail("%s: nothing to show", name);
     if (failed) return end_fail("%s: %u of %u games did not pass", name, failed, i);
     return end_ok("%s: %u game%s", name, i, i == 1 ? "" : "s");
 }

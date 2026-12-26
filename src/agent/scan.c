@@ -136,6 +136,20 @@ static bool is_own(const Tokens *f, const char *word) {     // local math = requ
     return false;
 }
 
+// The nth argument, from 1, of the call whose "(" this is, when it is nothing but a text in quotes. Else NULL.
+static const Token *text_of_argument(const Token *at, int nth) {
+    int depth = 0;
+    for (; at->kind != TOKEN_END; at++) {
+        if (is(at, "(") || is(at, "{") || is(at, "[")) depth++;
+        else if (is(at, ")") || is(at, "}") || is(at, "]")) depth--;
+        else if (depth == 1 && is(at, ",")) nth--;
+        else continue;
+        if (depth == 0 || nth < 1) return NULL;
+        if (depth == 1 && nth == 1 && at[1].kind == TOKEN_TEXT && (is(at + 2, ")") || is(at + 2, ","))) return at + 1;
+    }
+    return NULL;
+}
+
 static void look_at_names(const Tokens *f, const Known *known) {
     static const struct { const char *name, *repair; } MATH[] = {
         {"random", "Use qge.random(n), which is saved and replayed with the game"}, {"randomseed", "Use qge.random(n). `--seed` chooses the numbers"},
@@ -172,6 +186,8 @@ static void look_at_names(const Tokens *f, const Known *known) {
         for (size_t k = 0; k < sizeof GUESSES / sizeof *GUESSES && is(t, "me") && is(t + 3, "="); k++)
             if (is(name, GUESSES[k].name)) warning("%s:%u: me.%s is only a field of your own. %s", f->file, t->line, GUESSES[k].name, GUESSES[k].right);
 
+        const Token *picture = is(t, "qge") && is(name, "set_picture") && is(t + 3, "(") ? text_of_argument(t + 3, 3) : NULL;
+        if (picture && picture->bytes) look_at_name(f, picture, known->images, "there is no image");             // qge.set_picture(id, "photo", "face"): "" is none
         const Token *text = is(t + 3, "(") ? t + 4 : t + 3;                             // qge.play("ring"), qge.play "ring"
         if (!is(t, "qge") || text->kind != TOKEN_TEXT || is(text + 1, "..")) continue;
         for (size_t k = 0; k < sizeof NAMES / sizeof *NAMES; k++)

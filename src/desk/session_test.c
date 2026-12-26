@@ -196,6 +196,7 @@ static bool drawn(Session *s, const char *want) {                  // did the sc
         ready = true;
     }
     session_draw(s, 1, plat_view(1920, 1080), 1920, 1080, 0, 0, &desk_list, &lens_list);
+    if (session_error(s)[0]) printf("  %s\n", session_error(s));
     CHECK_EQ(session_error(s)[0], 0);
     return session_drew_text(s, want);
 }
@@ -543,6 +544,12 @@ TEST(desk_session_breaks_long_lines) {
     a = text_layout(STORY, 32, 0);
     snprintf(want + at, sizeof want - (size_t)at, "%d %d", (int)ceilf(a->width), (int)ceilf(a->height));
     if (!drawn(s, want)) printf("  wanted %s\n", want), CHECK(!"the size of a text");
+    // However many others were measured in the same picture, and whatever is drawn after them.
+    snprintf(draw, sizeof draw, "for i = 1, 9000 do qge.text_size('number ' .. i, 24) end local w, h = qge.text_size('%s', 32) qge.draw_text(w .. ' by ' .. h, 5, 5, 24)", STORY);
+    CHECK(draws(s, draw));
+    a = text_layout(STORY, 32, 0);
+    snprintf(want, sizeof want, "%d by %d", (int)ceilf(a->width), (int)ceilf(a->height));
+    if (!drawn(s, want)) printf("  wanted %s\n", want), CHECK(!"the size of the last of many texts");
     // `expect drawn` knows that the broken text reaches down into the picture, and that it is not as wide as in one line.
     static const struct { const char *call; bool seen; } PLACES[] = {{"100, -60, 32, nil, 'left', 300", true}, {"100, -60, 32", false}, {"2100, 100, 32, nil, 'middle', 300", false}, {"2100, 100, 32, nil, 'middle'", true}};
     for (size_t i = 0; i < sizeof PLACES / sizeof *PLACES; i++) {

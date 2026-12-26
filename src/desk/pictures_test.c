@@ -43,13 +43,19 @@ static void remove_image(const char *name) {
     path_to(path, name);
     plat_delete(path);
 }
-static const char *const ALL[] = {"cross", "damaged", "face", "large", "larger", "largest", "new", "tiny"};
+static void remove_images(void) {                      // this program's own, in its folder below the build
+    static char names[16 * 1024];
+    char folder[300], path[300];
+    snprintf(folder, sizeof folder, "%simages", cooked());
+    if (plat_list_files(folder, ".blob", names, sizeof names) < 0) return;
+    for (char *at = names, *end; (end = strchr(at, '\n')) != NULL; at = end + 1) *end = 0, snprintf(path, sizeof path, "%s/%s", folder, at), plat_delete(path);
+}
 static void *block;
 static Pictures *open_empty(void) {
     char folder[300];
     snprintf(folder, sizeof folder, "%simages", cooked());
     CHECK(plat_make_folder(folder));
-    for (size_t i = 0; i < sizeof ALL / sizeof *ALL; i++) remove_image(ALL[i]);
+    remove_images();
     said[0] = 0;
     CHECK(plat_init(PLAT_NULL, "test", 64, 64, true) && gpu_init(GPU_NULL, NULL, "") && draw2d_init(16, 16, 16, &(DrawSources){0}));
     block = plat_allocate(pictures_bytes());
@@ -62,7 +68,7 @@ static void close_all(Pictures *p) {
     gpu_shutdown();
     plat_shutdown();
     plat_free(block);
-    for (size_t i = 0; i < sizeof ALL / sizeof *ALL; i++) remove_image(ALL[i]);
+    remove_images();
 }
 static const uint8_t *texel(const Pictures *p, uint32_t x, uint32_t y) {
     DrawSources s = {0};
@@ -167,5 +173,83 @@ TEST(desk_pictures_small_sizes_have_clean_edges) {
     CHECK(plat_write_file(path, file, (size_t)bytes) && pictures_update(p, true, false) && pictures_find(p, "cross", 0, 0, 0, 32, false, &c) && wide(&c) == 32);
     const uint8_t *t = texel(p, c.uv[0] + 5u, c.uv[1] + 5u);
     CHECK(t[0] == 40 && t[1] == 40 && t[2] == 7 && t[3] >= 127 && t[3] <= 128);
+    close_all(p);
+}
+
+// A request number is also the generation of its place, so after a while it needs more than 16 bits. Half an hour of a game that is being made.
+TEST(desk_pictures_are_seen_after_many_requests) {
+    Pictures *p = open_empty();
+    int32_t asked[FILE_REQUESTS], n = 0;
+    write_image("face", 64, 64, 1, 1, 7);
+    for (int round = 0; round < 513; round++) {
+        for (int i = 0; i < FILE_REQUESTS; i++) asked[i] = plat_file_stat("nothing");
+        for (int i = 0; i < FILE_REQUESTS; i++) while (plat_file_poll(asked[i]).state == FILE_PENDING) plat_sleep_ns(10000);
+    }
+    CHECK(pictures_update(p, true, true));
+    for (const uint64_t start = plat_now_ns(); plat_now_ns() - start < 1200000000u; plat_sleep_ns(2000000)) CHECK(!pictures_update(p, true, true));
+    while (n < FILE_REQUESTS && (asked[n] = plat_file_stat("nothing")) >= 0) n++;
+    CHECK(n >= FILE_REQUESTS - 1);                     // each one was given back
+    for (int i = 0; i < n; i++) while (plat_file_poll(asked[i]).state == FILE_PENDING) plat_sleep_ns(10000);
+    write_image("face", 64, 64, 1, 1, 50);
+    CHECK(wait_for_change(p));
+    close_all(p);
+}
+
+// `qge cook` writes one after another. The second comes just after everything was loaded because of the first, and is as large as before.
+TEST(desk_pictures_see_the_second_of_two) {
+    Pictures *p = open_empty();
+    PictureCut c;
+    write_image("face", 64, 64, 1, 1, 7), write_image("new", 64, 64, 1, 1, 7);
+    CHECK(pictures_update(p, true, true));
+    plat_sleep_ns(20000000);
+    write_image("face", 64, 64, 1, 1, 50);
+    CHECK(wait_for_change(p));
+    plat_sleep_ns(20000000);
+    write_image("new", 64, 64, 1, 1, 50);
+    CHECK(wait_for_change(p));
+    CHECK(pictures_find(p, "face", 0, 0, 0, 64, false, &c) && is_all(p, &c, 0, 0, 50) && pictures_find(p, "new", 0, 0, 0, 64, false, &c) && is_all(p, &c, 0, 0, 50));
+    close_all(p);
+}
+
+// One that has no room takes nobody else's away.
+TEST(desk_pictures_long_thin_ones) {
+    Pictures *p = open_empty();
+    PictureCut c;
+    char name[16];
+    said[0] = 0;
+    write_image("face", 64, 64, 1, 1, 7), write_image("ruler", 5000, 16, 1, 1, 7), write_image("tape", 16, 16384, 1, 1, 9);
+    CHECK(pictures_update(p, true, false) && !said[0]);
+    CHECK(pictures_find(p, "face", 0, 0, 0, 64, false, &c) && wide(&c) == 64 && is_all(p, &c, 0, 0, 7));
+    CHECK(pictures_find(p, "ruler", 0, 0, 0, 5000, false, &c) && wide(&c) == 2500 && c.w == 5000 && c.h == 16 && is_all(p, &c, 0, 0, 7));
+    CHECK(pictures_find(p, "tape", 0, 0, 0, 16, false, &c) && c.uv[3] - c.uv[1] == 4096 && is_all(p, &c, 0, 0, 9));
+
+    write_image("comb", 8192, 1, 8192, 1, 7);          // it can never get smaller
+    CHECK(pictures_update(p, true, true) || wait_for_change(p));
+    CHECK(times_said("images/comb cannot be drawn: it is so long") == 1 && !pictures_find(p, "comb", 0, 0, 0, 1, false, &c));
+    CHECK(pictures_find(p, "face", 0, 0, 0, 64, false, &c) && is_all(p, &c, 0, 0, 7) && pictures_find(p, "ruler", 0, 0, 0, 5000, false, &c));
+    close_all(p);
+
+    p = open_empty();
+    said[0] = 0;
+    write_image("face", 64, 64, 1, 1, 7);
+    for (int i = 0; i < 300; i++) snprintf(name, sizeof name, "strip%d", i), write_image(name, 4096, 16, 1, 1, 7);
+    CHECK(pictures_update(p, true, false));
+    const uint32_t gone = times_said("cannot be drawn");
+    uint32_t there = 0;
+    for (int i = 0; i < 300; i++) snprintf(name, sizeof name, "strip%d", i), there += pictures_find(p, name, 0, 0, 0, 4096, false, &c);
+    CHECK(gone > 0 && there < 300 && there > 200 && pictures_find(p, "face", 0, 0, 0, 64, false, &c) && is_all(p, &c, 0, 0, 7));
+    close_all(p);
+}
+
+// As a sheet of other columns: never one with nothing in it, however small it is drawn.
+TEST(desk_pictures_cut_anew_have_pixels) {
+    Pictures *p = open_empty();
+    PictureCut c;
+    said[0] = 0;
+    write_image("sheet", 128, 128, 1, 1, 7), write_image("dot", 32, 32, 1, 1, 7);
+    CHECK(pictures_update(p, true, false));
+    CHECK(pictures_find(p, "sheet", 63, 64, 64, 0.5f, false, &c) && wide(&c) >= 1 && c.uv[3] > c.uv[1] && !said[0]);
+    CHECK(!pictures_find(p, "dot", 0, 64, 1, 32, false, &c) && !pictures_find(p, "dot", 1, 1, 33, 32, false, &c) && times_said("'dot' has fewer pixels than the columns and rows") == 1);
+    CHECK(pictures_find(p, "dot", 31, 32, 1, 32, false, &c) && wide(&c) == 1);
     close_all(p);
 }

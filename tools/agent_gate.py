@@ -300,6 +300,32 @@ def play_border(qge, sample):
         text = qge(f"shot border {words} --size 1920x1080 --out look/border{number}.png")
         rows = pixels(qge.folder / f"look/border{number}.png")[2]
         expect("WARNING" not in text and pink(rows) == 0 and colours(rows) > 300, f"border {words}: {colours(rows)} colours, {pink(rows)} pink pixels\n{text}")
+
+    # The passport alone on the desk: its first side, the second one stamped, and the first again, without the stamp.
+    (border / "turn.play").write_text("100 drag 860 422 860 780 15\n130 mouse 1700 1000\n150 click 860 780\n165 click 860 780 right\n170 mouse 1700 1000\n180 click 860 780\n185 mouse 1700 1000\n200 end\n")
+    def part(at, x, y, w, h):
+        qge(f"shot border --input turn.play --at {at} --size 1920x1080 --out look/side.png")
+        return [row[x * 3:(x + w) * 3] for row in pixels(qge.folder / "look/side.png")[2][y:y + h]]
+    red = lambda rows: sum(row[x] > 80 and row[x + 1] < 70 and row[x + 2] < 70 for row in rows for x in range(0, len(row), 3))
+    green = lambda rows: sum(row[x + 1] > row[x] + 25 and row[x + 1] > row[x + 2] + 5 for row in rows for x in range(250 * 3, len(row), 3))       # beside the photo
+    first, second, again = (part(at, 560, 570, 600, 420) for at in (145, 175, 195))
+    expect(red(first) > 20000 and red(second) < 100, f"turned pages: {red(first)} and {red(second)} pixels of the red bar")
+    expect(green(second) > 1000 and green(first) < 100, f"a stamp on its page: {green(first)} and {green(second)} green pixels")
+    expect(again == first, "the first side is not the same after the second was stamped")
+    text = qge("state border --input turn.play --at 175 --path desk.papers[2]")
+    expect("desk.papers[2].page = 2\n" in text and 'desk.papers[2].stamps[1].art = "admitted"\n' in text, text)
+
+    passport = border / "documents/passport.doc"             # another picture of a sheet, and a photo that looks the other way
+    whole = passport.read_text(encoding="utf-8")
+    other = lambda a, b: sum(abs(p - q) for one, two in zip(a, b) for p, q in zip(one, two)) / sum(len(row) for row in a)
+    arms, photo = part(145, 578, 574, 56, 56), part(145, 598, 668, 184, 230)
+    passport.write_text(whole.replace("frame = 0", "frame = 1").replace("name = photo\n", "name = photo\nflip = yes\n"), encoding="utf-8", newline="\n")
+    plain = part(145, 598, 668, 184, 230)
+    turned = [b"".join(bytes(row[x:x + 3]) for x in range(len(row) - 3, -1, -3)) for row in plain]
+    expect(other(arms, part(145, 578, 574, 56, 56)) > 3, "every picture of a sheet looks the same")
+    expect(other(photo, turned) < 0.2 and other(photo, plain) > 0.5, f"flip = yes does not turn a photo around: {other(photo, turned):.2f} and {other(photo, plain):.2f}")
+    passport.write_text(whole, encoding="utf-8", newline="\n")
+
     (border / "assets/images/arms@2x1.png").unlink()        # both documents have it
     text = qge("check border")
     expect('WARNING documents/passport.doc:21: there is no image "arms" in assets/images' in text, text)

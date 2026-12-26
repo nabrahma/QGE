@@ -205,6 +205,7 @@ bool        doc_name(const char *file, char name[SCRIPT_NAME_MAX + 1]);   // doc
 // Adds what one file says. The set keeps what it held before, but after an error it is good for nothing. docs_sort when all are there.
 bool        doc_read(DocSet *docs, const char *name, const char *text, size_t bytes, SceneError *error);
 void        docs_sort(DocSet *docs);
+uint16_t    doc_key(DocBlockKind kind, const char *name);  // of a field or a picture: under this number a paper keeps what the game wrote there. No document has two that are equal
 
 // Changing a file. Its text is the truth: what nobody changed keeps every byte, remarks, blank lines and line ends, too. The blocks have
 // numbers from 0, which is [paper], in the order of the file, so the items of a document are its blocks without [paper] and the [page]s.

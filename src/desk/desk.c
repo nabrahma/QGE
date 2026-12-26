@@ -32,15 +32,8 @@ const StampDef *desk_in_hand(const DeskState *d, const DocSet *docs) {
     return stamp ? stamp : desk_first_stamp(docs);
 }
 
-uint16_t desk_field_key(const char *name) {
-    uint32_t h = hash_name(name);
-    return (uint16_t)(h ^ h >> 16);
-}
-
-uint16_t desk_picture_key(const char *name) {       // beside those of the fields
-    const uint32_t h = hash_name(name) * 0x9E3779B1u + 1;
-    return (uint16_t)(h ^ h >> 16);
-}
+uint16_t desk_field_key(const char *name) { return doc_key(DOC_FIELD, name); }
+uint16_t desk_picture_key(const char *name) { return doc_key(DOC_PICTURE, name); }
 
 uint32_t desk_page(const Paper *p, const DocDef *doc) {
     const uint32_t page = p->flags >> 4;

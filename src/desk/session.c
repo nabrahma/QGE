@@ -148,6 +148,10 @@ const TextRun *drawn_text(const DrawCommand *c, const char *text, float *x) {
 static void host_text_size(void *ctx, const ScriptText *t, int32_t out[2]) {
     (void)ctx;
     const TextRun *run = text_layout(t->text, (float)t->size, (float)t->width);
+    if (!run) {                                                    // a game that measures thousands of texts in one picture. Nobody holds a layout while on_draw runs
+        text_forget();
+        run = text_layout(t->text, (float)t->size, (float)t->width);
+    }
     if (run) out[0] = (int32_t)ceilf(run->width), out[1] = (int32_t)ceilf(run->height);
 }
 static void host_draw_image(void *ctx, const ScriptImage *i) {

@@ -262,6 +262,26 @@ def try_models(folder):
     assert moments == 11 and far < 0.001 and bent < 0.01, (moments, far, bent)
     print(f"  a model at rest and at 5 times of 2 animations: corners within {far * 1000:.2f} mm of the ones worked out from the .glb")
 
+    # What Blender itself wrote, with nothing set. And the figure stands where Blender showed it.
+    drawn = (CORPUS / "blender.glb").read_bytes()
+    (source / "models/blender.glb").write_bytes(drawn)
+    report = cook(source, output)
+    assert "WARNING" not in report and "ERROR" not in report, report
+    data_b = (output / "models/blender.blob").read_bytes()
+    figure = model_reference.Blob(data_b)
+    moments, far, _ = model_reference.check(drawn, data_b)
+    assert moments == 21 and far < 0.002, (moments, far)
+    assert [(c["name"], c["frames"]) for c in figure.clips] == [("Idle", 60), ("Strike", 21), ("Walk", 31), ("Swing", 48)], figure.clips
+    assert [(p["name"], p["image"]) for p in figure.parts] == [("cloth", 0), ("skin", -1), ("steel", -1), ("ember", -1)] and max(figure.parts[3]["glow"]) > 1, figure.parts
+    assert {"hips", "hand.R", "Lamp"} <= {j["name"] for j in figure.joints}, figure.joints
+    far = 0
+    for frame, corners in json.loads((CORPUS / "blender.json").read_text()).items():
+        shown = {tuple(round(v, 6) for v in place) for part in figure.corners(figure.clips[1], int(frame)).values() for places, _ in part for place in places}
+        far = max(far, max(min(model_reference.distance(corner, place) for place in shown) for corner in corners))
+    assert far < 0.002, far
+    (source / "models/blender.glb").unlink()
+    print(f"  a figure from Blender 5.3 with a skeleton, a sword in its hand, a swinging lamp and four animations: corners within {far * 1000:.2f} mm of Blender's own")
+
     blob = model_reference.Blob(data)
     assert [(p["name"], p["flags"], p["image"]) for p in blob.parts] == [("steel", 3, -1), ("skin", 0, 0), ("ember", 0, -1), ("light", 4, -1)], blob.parts
     assert blob.parts[2]["glow"] == (4, 2, 1) and all(abs(a - b) < 1e-6 for a, b in zip(blob.parts[1]["color"], (1, 0.8, 0.6, 1)))

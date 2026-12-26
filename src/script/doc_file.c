@@ -150,6 +150,11 @@ static bool sticks_out(char why[WORLD_WHY], const char *what, int32_t place, int
     return refuse_doc(why, what, down ? " at y = " : " at x = ", is, ", outside its paper, which is ", most, down ? " high" : " wide", NULL);
 }
 
+uint16_t doc_key(DocBlockKind kind, const char *name) {
+    const uint32_t name_of = hash_name(name), h = kind == DOC_PICTURE ? name_of * 0x9E3779B1u + 1 : name_of;       // saves hold these numbers
+    return (uint16_t)(h ^ h >> 16);
+}
+
 bool doc_item(DocSet *docs, DocBlockKind kind, const DocPart *p, char why[WORLD_WHY]) {
     DocDef *doc = &docs->docs[docs->doc_count - 1];
     const bool letters = kind == DOC_TEXT || kind == DOC_FIELD;
@@ -168,7 +173,10 @@ bool doc_item(DocSet *docs, DocBlockKind kind, const DocPart *p, char why[WORLD_
     if (kind == DOC_PICTURE && !p->picture[0] && !text[0]) return refuse_doc(why, "a picture needs picture = and the name of an image, or a name of its own for qge.set_picture", NULL);
     for (uint32_t i = 0; (kind == DOC_FIELD || (kind == DOC_PICTURE && text[0])) && i < doc->item_count; i++) {       // set_text and set_picture could not tell them apart
         const DocItem *other = &docs->items[doc->first_item + i];
+        if (other->kind != DOC_FIELD && (other->kind != DOC_PICTURE || !other->text[0])) continue;
         if (other->kind == kind && strcmp(other->text, text) == 0) return refuse_doc(why, kind == DOC_FIELD ? "this field is already on the document" : "there is a picture with this name on the document already", NULL);
+        // A paper keeps what the game wrote under a short number made of the name, and once in 65,536 two names have the same.
+        if (doc_key(other->kind, other->text) == doc_key(kind, text)) return refuse_doc(why, "by bad luck QGE cannot tell the name ", text, " from ", other->text, ", which is on this document, too. Another name helps", NULL);
     }
     if (kind == DOC_PICTURE && !keep_picture(docs, p, &it.picture)) return refuse_doc(why, DOC_STRINGS_FULL, NULL);
     it.text = docs_keep(docs, text, strlen(text));
