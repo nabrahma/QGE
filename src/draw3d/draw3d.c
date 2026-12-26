@@ -12,8 +12,9 @@ typedef struct {                                    // struct View in shaders/wo
     float   clip[4][4], sun_clip[3][4];
     float   eye[4], forward[4], right[4], up[4], sun_way[4], sun[4], sky[4], ground[4], fog[4], more[4], lens[4];
     GpuLamp lamps[LAMPS_3D];
+    uint32_t tiles[TILES_3D];                       // see lamp_tiles in seen.c
 } GpuView;
-_Static_assert(sizeof(GpuView) == 1312, "GpuView");
+_Static_assert(sizeof(GpuView) == 1312 + 4 * TILES_3D && sizeof(GpuView) % 16 == 0, "GpuView");
 typedef struct { uint32_t view, flags; float square[2], color[4], glow[4]; } PartConstants;
 typedef struct { uint32_t view, square; float size[2]; } SheetConstants;
 typedef struct { uint32_t view, pad; float size[2], used[2], pad2[2]; } LineConstants;
@@ -23,7 +24,9 @@ typedef struct { uint32_t view; float reach, amount, thick, size[2], one[2], hal
 
 typedef struct { uint32_t key, index; } Key;
 typedef enum { RUN_MODELS, RUN_FADED, RUN_STANDING, RUN_LYING, RUN_SPARKS } RunKind;
-typedef struct { RunKind kind; uint32_t slot, first, count, casting; } Run;       // one or a few draws; slot: of the model or image. casting: how many of them, from the first on, throw a shadow
+// One or a few draws. slot: of the model or image. The first `casting` throw a shadow, and the first `unseen` of those do nothing else,
+// because they stand beside the picture.
+typedef struct { RunKind kind; uint32_t slot, first, count, casting, unseen; } Run;
 typedef struct {
     uint32_t   w, h, target_w, target_h, first_mark, mark_count, first_line, line_count;
     uint32_t   first_run, solid_runs, run_count;    // solid runs, then lying sprites, then everything from far to near
@@ -31,6 +34,7 @@ typedef struct {
     bool       shadow, stairs;
     float      background[3], bloom, exposure, vignette, contact, ink, ink_room;
     GpuTexture target;
+    Seen3DCount seen;
 } ViewState;
 
 enum { MAX_RUNS = VIEWS_3D * (ITEMS_3D + SPARKS_3D) };
@@ -43,6 +47,7 @@ static struct {
     GpuSpark   *spark_room;
     Key        *keys, *keys_tmp;
     Run        *runs;
+    uint8_t     seen[ITEMS_3D];
     uint32_t    view_count;
     ViewState   view[VIEWS_3D];
 } d;
@@ -259,18 +264,27 @@ static Run *run_add(ViewState *v, RunKind kind, uint32_t slot, uint32_t first) {
 }
 
 // Solid models by kind, so that all copies of one are one draw, the ones that throw a shadow first. Then sprites on the ground from
-// low to high. Then everything one can see through, sparks too, from far to near.
-static void order(const List3D *l, uint32_t view, uint32_t first_run) {
+// low to high. Then everything one can see through, sparks too, from far to near. `frame` decides who is in there at all.
+static void order(const List3D *l, uint32_t view, uint32_t first_run, const Seen3D *frame) {
     ViewState *v = &d.view[view];
     v->first_run = first_run, v->run_count = 0;
     const uint32_t first_item = view * ITEMS_3D, first_spark = view * SPARKS_3D;
     const Axes3D a = camera_axes(&l->camera);
     uint32_t n = 0, out = 0;
+    uint8_t *seen = d.seen;                                 // SEEN_ITSELF and SEEN_SHADOW of each
     Run *r = NULL;
+    v->seen = (Seen3DCount){.items = l->item_count, .sparks = l->spark_count};
+    for (uint32_t i = 0; i < l->item_count; i++) {
+        const Item3D *t = &l->items[i];
+        const bool casts = !(t->gpu.flags & NO_SHADOW_3D) && t->gpu.tint[3] >= 0.5f;       // half gone: no shadow any more
+        seen[i] = (uint8_t)(seen_box(frame, &t->box) & (casts ? SEEN_ITSELF | SEEN_SHADOW : SEEN_ITSELF));
+        v->seen.seen += (seen[i] & SEEN_ITSELF) != 0, v->seen.shadows += (seen[i] & SEEN_SHADOW) != 0;
+    }
 
     for (uint32_t i = 0; i < l->item_count; i++) {
         const Item3D *t = &l->items[i];
-        if (!t->see_through) d.keys[n++] = (Key){model_slot(t->handle) << 1 | (t->gpu.flags & NO_SHADOW_3D ? 1 : 0), i};
+        const uint32_t group = seen[i] == SEEN_SHADOW ? 0 : seen[i] & SEEN_SHADOW ? 1 : 2;
+        if (!t->see_through && seen[i]) d.keys[n++] = (Key){model_slot(t->handle) << 2 | group, i};
     }
     sort_keys(n);
     for (uint32_t i = 0; i < n; i++) {
@@ -279,13 +293,14 @@ static void order(const List3D *l, uint32_t view, uint32_t first_run) {
         if (!m || m->version != t->version) continue;        // replaced since it was added: its joints may not fit any more
         if (!r || r->slot != model_slot(t->handle)) r = run_add(v, RUN_MODELS, model_slot(t->handle), first_item + out);
         r->count++;
-        r->casting += !(t->gpu.flags & NO_SHADOW_3D);
+        r->casting += (seen[d.keys[i].index] & SEEN_SHADOW) != 0;
+        r->unseen += seen[d.keys[i].index] == SEEN_SHADOW;
         item_out(view, t, out++);
     }
     v->solid_runs = v->run_count;
 
     n = 0, r = NULL;
-    for (uint32_t i = 0; i < l->item_count; i++) if (l->items[i].sprite && l->items[i].gpu.flags & LYING_3D) d.keys[n++] = (Key){rising(l->items[i].gpu.row[2][1]), i};
+    for (uint32_t i = 0; i < l->item_count; i++) if (l->items[i].sprite && l->items[i].gpu.flags & LYING_3D && seen[i] & SEEN_ITSELF) d.keys[n++] = (Key){rising(l->items[i].gpu.row[2][1]), i};
     sort_keys(n);
     for (uint32_t i = 0; i < n; i++) {
         const Item3D *t = &l->items[d.keys[i].index];
@@ -299,12 +314,12 @@ static void order(const List3D *l, uint32_t view, uint32_t first_run) {
     n = 0, r = NULL;
     for (uint32_t i = 0; i < l->item_count; i++) {
         const Item3D *t = &l->items[i];
-        if (!t->see_through || (t->sprite && t->gpu.flags & LYING_3D)) continue;
+        if (!t->see_through || !seen[i] || (t->sprite && t->gpu.flags & LYING_3D)) continue;
         const float at[3] = {t->sprite ? t->gpu.row[2][0] : t->gpu.row[0][3], t->sprite ? t->gpu.row[2][1] : t->gpu.row[1][3], t->sprite ? t->gpu.row[2][2] : t->gpu.row[2][3]};
         d.keys[n++] = (Key){~rising(dot3(at, a.forward)), i};
     }
     const GpuSpark *spark = l->sparks;
-    for (uint32_t i = 0; i < l->spark_count; i++) d.keys[n++] = (Key){~rising(dot3(spark[i].at, a.forward)), ITEMS_3D + i};
+    for (uint32_t i = 0; i < l->spark_count; i++) if (seen_spark(frame, &spark[i])) d.keys[n++] = (Key){~rising(dot3(spark[i].at, a.forward)), ITEMS_3D + i};
     sort_keys(n);
     uint32_t sparks = 0;
     for (uint32_t i = 0; i < n; i++) {
@@ -322,13 +337,15 @@ static void order(const List3D *l, uint32_t view, uint32_t first_run) {
         if (t->sprite ? !image_find(t->handle) : !m || m->version != t->version) continue;
         const RunKind kind = t->sprite ? RUN_STANDING : RUN_FADED;
         const uint32_t slot = t->sprite ? image_slot(t->handle) : model_slot(t->handle);
-        const bool casts = !(t->gpu.flags & NO_SHADOW_3D) && t->gpu.tint[3] >= 0.5f;       // half gone: no shadow any more
-        // A faded model is drawn alone. Sprites of one image stay one draw while all or none of them throw a shadow.
-        if (!r || kind == RUN_FADED || r->kind != kind || r->slot != slot || (r->casting > 0) != casts) r = run_add(v, kind, slot, first_item + out);
+        const bool casts = seen[d.keys[i].index] & SEEN_SHADOW, only_casts = seen[d.keys[i].index] == SEEN_SHADOW;
+        // A faded model is drawn alone. Sprites of one image stay one draw while all or none of them throw a shadow, and show.
+        if (!r || kind == RUN_FADED || r->kind != kind || r->slot != slot || (r->casting > 0) != casts || (r->unseen > 0) != only_casts) r = run_add(v, kind, slot, first_item + out);
         r->count++;
         r->casting += casts;
+        r->unseen += only_casts;
         item_out(view, t, out++);
     }
+    v->seen.sparks_seen = sparks;
     gpu_upload(d.items, first_item * sizeof(GpuItem), d.item_room, out * sizeof(GpuItem));
     gpu_upload(d.sparks, first_spark * sizeof(GpuSpark), d.spark_room, sparks * sizeof(GpuSpark));
 }
@@ -350,7 +367,14 @@ void draw3d_upload(const View3D *views, uint32_t count) {
         GpuView numbers = {0};
         camera_view(&l->camera, aspect, &numbers);
         look_view(l, aspect, &numbers, v);
-        order(l, i, runs);
+        Seen3D seen;
+        seen_make(&seen, &l->camera, view->whole ? 0 : aspect, &l->look);
+        seen.shadows = v->shadow;
+        order(l, i, runs, &seen);
+        lamp_tiles(l, aspect, view->whole, numbers.tiles);
+        uint32_t asked = 0;
+        for (uint32_t k = 0; k < TILES_3D; k++) asked += (uint32_t)__builtin_popcount(numbers.tiles[k]);
+        v->seen.lamps = (float)asked / TILES_3D;
         runs += v->run_count;
         v->first_mark = i * MARKS_3D, v->mark_count = l->mark_count;
         v->first_line = i * LINES_3D, v->line_count = l->line_count;
@@ -362,8 +386,10 @@ void draw3d_upload(const View3D *views, uint32_t count) {
     d.view_count = count;
 }
 
+Seen3DCount draw3d_seen(uint32_t view) { return view < VIEWS_3D ? d.view[view].seen : (Seen3DCount){0}; }
+
 // ---- passes ----
-static void draw_model(GpuPipeline solid, GpuPipeline open, uint32_t view, const Run *r, uint32_t count, bool shadow_map) {
+static void draw_model(GpuPipeline solid, GpuPipeline open, uint32_t view, const Run *r, uint32_t first, uint32_t count, bool shadow_map) {
     const Model *m = model_at(r->slot);
     for (uint32_t i = 0; i < m->part_count; i++) {
         const ModelPart *p = &m->parts[i];
@@ -373,7 +399,7 @@ static void draw_model(GpuPipeline solid, GpuPipeline open, uint32_t view, const
         gpu_draw(&(GpuDraw){.pipe = p->flags & MODEL_TWO_SIDED ? open : solid, .buffers = {d.views, d.items, d.joints, model_vertices()}, .indices = model_indices(),
                             .textures = {image_texture(p->image), shadow_map ? d.shadow : (GpuTexture){0}}, .samplers = {GPU_REPEAT, shadow_map ? GPU_SHADOW : 0},
                             .first_index = m->indices.first + p->first_index, .index_count = p->index_count, .first_vertex = (int32_t)m->vertices.first,
-                            .first_instance = r->first, .instance_count = count}, &c, sizeof c);
+                            .first_instance = r->first + first, .instance_count = count}, &c, sizeof c);
     }
 }
 
@@ -384,7 +410,7 @@ static void draw_sprites(GpuPipeline pipe, uint32_t view, const Run *r, bool sha
     image_texels(r->slot, c.size);
     gpu_draw(&(GpuDraw){.pipe = pipe, .buffers = {d.views, d.items}, .textures = {image, shadow_map ? d.shadow : (GpuTexture){0}},
                         .samplers = {square && !shadow_map ? GPU_NEAREST : GPU_SMOOTH, shadow_map ? GPU_SHADOW : 0},      // in light the shader keeps them square
-                        .vertex_count = 4, .first_instance = r->first, .instance_count = r->count}, &c, sizeof c);
+                        .vertex_count = 4, .first_instance = r->first + (shadow_map ? r->unseen : 0), .instance_count = r->count - (shadow_map ? r->unseen : 0)}, &c, sizeof c);
 }
 
 static void shadow_pass(uint32_t view) {
@@ -394,7 +420,7 @@ static void shadow_pass(uint32_t view) {
         const Run *r = &d.runs[v->first_run + i];
         if (r->casting == 0) continue;
         if (r->kind == RUN_STANDING) draw_sprites(d.sprite_shadow, view, r, false);
-        else draw_model(d.mesh_shadow, d.mesh_shadow, view, r, r->casting, false);
+        else draw_model(d.mesh_shadow, d.mesh_shadow, view, r, 0, r->casting, false);
     }
     gpu_pass_end();
 }
@@ -422,7 +448,7 @@ static void scene_pass(uint32_t view) {
     const bool around = v->contact > 0 || v->ink > 0 || v->ink_room > 0;
     GpuPass pass = {.color = d.light, .depth = d.depth, .extra = around ? d.about : (GpuTexture){0}, .clear = {v->background[0], v->background[1], v->background[2], 1}, .w = v->w, .h = v->h};
     gpu_pass_begin(&pass);
-    for (uint32_t i = 0; i < v->solid_runs; i++) draw_model(around ? d.told : d.mesh, around ? d.told_open : d.mesh_open, view, &runs[i], runs[i].count, true);
+    for (uint32_t i = 0; i < v->solid_runs; i++) if (runs[i].count > runs[i].unseen) draw_model(around ? d.told : d.mesh, around ? d.told_open : d.mesh_open, view, &runs[i], runs[i].unseen, runs[i].count - runs[i].unseen, true);
     if (around) {                                                  // what is flat on the ground has nothing to tell
         gpu_pass_end();
         pass.extra = (GpuTexture){0}, pass.keep = true;
@@ -438,10 +464,11 @@ static void scene_pass(uint32_t view) {
     }
     for (uint32_t i = ground; i < v->run_count; i++) {
         const Run *r = &runs[i];
+        if (r->count == r->unseen) continue;
         switch (r->kind) {
         case RUN_FADED:                                            // first only its depth, or one would see its own inside
-            draw_model(d.mesh_depth, d.mesh_depth, view, r, 1, false);
-            draw_model(d.mesh_fade, d.mesh_fade, view, r, 1, true);
+            draw_model(d.mesh_depth, d.mesh_depth, view, r, 0, 1, false);
+            draw_model(d.mesh_fade, d.mesh_fade, view, r, 0, 1, true);
             break;
         case RUN_STANDING: draw_sprites(d.standing, view, r, true); break;
         case RUN_SPARKS:

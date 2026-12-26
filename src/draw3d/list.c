@@ -80,6 +80,44 @@ Look3D look3d_default(void) {
                     .edge = 0.3f, .rim = 0.6f, .fog = {0.10f, 0.11f, 0.15f}, .fog_from = 25, .fog_to = 90, .bloom = 0.05f, .exposure = 1, .vignette = 0.25f};
 }
 
+// ---- how large things are ----
+// The most that a matrix makes anything longer, rounded up. Exact for turns with one scale.
+float stretch3(const Place3D *p) {
+    float worst = 0;
+    for (int a = 0; a < 3; a++) {
+        float sum = 0;
+        for (int b = 0; b < 3; b++) sum += fabsf(p->m[a] * p->m[b] + p->m[4 + a] * p->m[4 + b] + p->m[8 + a] * p->m[8 + b]);
+        worst = max3f(worst, sum);
+    }
+    return sqrtf(worst);
+}
+
+// In the space of the model. A little more than its corners need.
+static void posed_box(const Model *m, const Place3D *skin, float low[3], float high[3]) {
+    if (!skin) {
+        memcpy(low, m->low, sizeof m->low);
+        memcpy(high, m->high, sizeof m->high);
+    } else {
+        for (int i = 0; i < 3; i++) low[i] = 1e9f, high[i] = -1e9f;
+        for (uint32_t j = 0; j < m->joint_count; j++) {
+            if (m->reach[j] < 0) continue;                  // nothing hangs on it
+            float at[3];
+            place3d_point(&skin[j], m->middle[j], at);
+            const float r = m->reach[j] * stretch3(&skin[j]);
+            for (int i = 0; i < 3; i++) low[i] = min3f(low[i], at[i] - r), high[i] = max3f(high[i], at[i] + r);
+        }
+    }
+    for (int i = 0; i < 3; i++) low[i] -= 1e-3f, high[i] += 1e-3f;
+}
+
+static Box3D box_of(const Place3D *p, const float low[3], const float high[3]) {
+    const float middle[3] = {(low[0] + high[0]) * 0.5f, (low[1] + high[1]) * 0.5f, (low[2] + high[2]) * 0.5f};
+    Box3D b;
+    place3d_point(p, middle, b.at);
+    for (int side = 0; side < 3; side++) for (int i = 0; i < 3; i++) b.half[side][i] = p->m[i * 4 + side] * (high[side] - low[side]) * 0.5f;
+    return b;
+}
+
 // ---- lists ----
 bool list3d_init(List3D *l, Arena *a) {
     *l = (List3D){.look = look3d_default(), .camera = {.distance = 18, .tilt = 0.87f, .angle = 0.6f}};
@@ -120,6 +158,9 @@ bool add3d_model(List3D *l, const Model3D *m) {
         i->gpu.joints = l->joint_count + 1;
         l->joint_count += model->joint_count;
     }
+    float low[3], high[3];
+    posed_box(model, posed ? &l->joints[i->gpu.joints - 1] : NULL, low, high);
+    i->box = box_of(&m->place, low, high);
     l->item_count++;
     return true;
 }
@@ -159,6 +200,9 @@ bool add3d_sprite(List3D *l, const Sprite3D *s) {
     i->gpu.part[0] = part[mirror ? 2 : 0], i->gpu.part[1] = part[1], i->gpu.part[2] = part[mirror ? 0 : 2], i->gpu.part[3] = part[3];
     i->gpu.flags = s->flags | (s->flags & SHINE_3D ? UNLIT_3D | NO_SHADOW_3D : 0);
     i->gpu.glow = s->glow > 0 ? s->glow : 0;
+    // Its shadow is that of a copy which is turned to the sun, so a ball around the foot it is.
+    const float reach = sqrtf(s->width * s->width * 0.25f + s->height * s->height);
+    i->box = (Box3D){.at = {s->at[0], s->at[1], s->at[2]}, .half = {{reach, 0, 0}, {0, reach, 0}, {0, 0, reach}}};
     l->item_count += i->gpu.tint[3] > 0;
     return true;
 }
@@ -238,35 +282,6 @@ static void skinned(const ModelVertex *v, const Place3D *skin, float out[3]) {
         place3d_point(&skin[v->joints[k]], v->position, at);
         for (int i = 0; i < 3; i++) out[i] += at[i] * ((float)v->weights[k] / 255);
     }
-}
-
-// The most that a matrix makes anything longer, rounded up. Exact for turns with one scale.
-static float stretch(const Place3D *p) {
-    float worst = 0;
-    for (int a = 0; a < 3; a++) {
-        float sum = 0;
-        for (int b = 0; b < 3; b++) sum += fabsf(p->m[a] * p->m[b] + p->m[4 + a] * p->m[4 + b] + p->m[8 + a] * p->m[8 + b]);
-        worst = max3f(worst, sum);
-    }
-    return sqrtf(worst);
-}
-
-// In the space of the model. A little more than its corners need.
-static void posed_box(const Model *m, const Place3D *skin, float low[3], float high[3]) {
-    if (!skin) {
-        memcpy(low, m->low, sizeof m->low);
-        memcpy(high, m->high, sizeof m->high);
-    } else {
-        for (int i = 0; i < 3; i++) low[i] = 1e9f, high[i] = -1e9f;
-        for (uint32_t j = 0; j < m->joint_count; j++) {
-            if (m->reach[j] < 0) continue;                  // nothing hangs on it
-            float at[3];
-            place3d_point(&skin[j], m->middle[j], at);
-            const float r = m->reach[j] * stretch(&skin[j]);
-            for (int i = 0; i < 3; i++) low[i] = min3f(low[i], at[i] - r), high[i] = max3f(high[i], at[i] + r);
-        }
-    }
-    for (int i = 0; i < 3; i++) low[i] -= 1e-3f, high[i] += 1e-3f;
 }
 
 static bool invert(const Place3D *p, Place3D *out) {

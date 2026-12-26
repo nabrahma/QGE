@@ -16,6 +16,7 @@ struct View {                                       // GpuView in src/draw3d/dra
     float4 more;                                    // where fog begins, number of lamps, 1 / size of the shadow map, its size
     float4 lens;                                    // half of what is seen across and up, for a metre away or in metres when flat; two numbers that turn depth into metres
     Lamp   lamps[32];
+    uint   tiles[576];                              // 32 across, 18 down: one bit for each lamp that may reach what shows there, see seen.c
 };
 struct Item {                                       // GpuItem in src/draw3d/inside.h
     float4 row0, row1, row2;
@@ -113,13 +114,22 @@ float in_sun(uint view, float3 p, float3 n) {
 }
 #endif
 
+// Which lamps to ask. What is not in the picture, like the corner of a sprite, is in no tile and asks all of them.
+uint lamps_at(uint view, float3 p) {
+    float4 q = float4(p, 1);
+    float2 at = float2(dot(views[view].clip[0], q), dot(views[view].clip[1], q)) / dot(views[view].clip[3], q) * float2(0.5, -0.5) + 0.5;
+    if (!(all(at >= 0) && all(at < 1))) return views[view].more.y > 31 ? 0xFFFFFFFF : (1u << uint(views[view].more.y)) - 1;
+    uint2 tile = uint2(at * float2(32, 18));
+    return views[view].tiles[tile.y * 32 + tile.x];
+}
+
 // Everything that falls on a surface; multiply it with the surface's colour.
 float3 light_on(uint view, float3 p, float3 n, float sun) {
     float width = views[view].sun.w;
     float3 sum = lerp(views[view].ground.rgb, views[view].sky.rgb, 0.5 + 0.5 * n.y);
     sum += views[view].sun.rgb * warm(lit(dot(n, views[view].sun_way.xyz), 0, width) * sun);
-    uint count = uint(views[view].more.y);
-    for (uint i = 0; i < count; i++) {
+    for (uint left = lamps_at(view, p); left; left &= left - 1) {
+        uint i = firstbitlow(left);
         float3 d = views[view].lamps[i].at_reach.xyz - p;
         float far2 = dot(d, d), reach = views[view].lamps[i].at_reach.w, part = far2 / (reach * reach);
         if (part >= 1) continue;

@@ -306,7 +306,7 @@ Camera3D drawn_camera(const Session *s, float alpha, uint32_t width, uint32_t he
 void session_draw_room(Session *s, float alpha, List3D *list, RoomArt *art, uint32_t width, uint32_t height) {
     if (s->paused) alpha = 1;
     const Camera3D camera = drawn_camera(s, alpha, width, height);
-    room_picture(list, &s->world, alpha, art, &camera);
+    room_picture(list, &s->world, alpha, art, &camera, (float)width / (float)height);
     sparks_draw(list, &s->sparks, art, s->desk.tick, script_room(s->script), alpha);
 }
 

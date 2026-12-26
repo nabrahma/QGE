@@ -1702,3 +1702,166 @@ TEST(draw3d_gpu_shine_and_painted_sparks) {
     CHECK(!add3d_spark(&list, &(Spark3D){.size = 1, .image = 12345}) && list.refused == 1);
     close_all();
 }
+
+// ---- what is left out ----
+static Camera3D any_camera(Pcg32 *r) {
+    Camera3D c = {.at = {random_from(r, -8, 8), random_from(r, 0, 2), random_from(r, -8, 8)}, .distance = random_from(r, 0, 25), .turn = random_from(r, -7, 7),
+                  .tilt = random_from(r, -0.4f, 1.57f), .angle = random_from(r, 0.2f, 1.6f)};
+    if (pcg32_below(r, 3) == 0) c.angle = 0, c.height = random_from(r, 2, 20);
+    return c;
+}
+
+static Pose3D any_pose(Handle who, Pcg32 *r) {              // two clips mixed, over a part of the body too, and a turned head
+    Pose3D a, b;
+    pose3d_sample(who, (int32_t)pcg32_below(r, 3) - 1, random_from(r, 0, 3), true, &a);
+    pose3d_sample(who, (int32_t)pcg32_below(r, 3) - 1, random_from(r, 0, 3), true, &b);
+    if (pcg32_below(r, 2)) pose3d_blend(&a, &b, random_part(r));
+    else pose3d_over(who, &a, &b, (int32_t)pcg32_below(r, a.count), random_part(r));
+    pose3d_aim(who, &a, (int32_t)pcg32_below(r, a.count), random_from(r, -3, 3), random_from(r, -1, 1));
+    return a;
+}
+
+// The slow way: every corner of a model, one by one.
+static bool corner_shows(const Camera3D *c, const float at[3]) {
+    float x, y;
+    const Axes3D a = camera_axes(c);
+    const float d[3] = {at[0] - a.eye[0], at[1] - a.eye[1], at[2] - a.eye[2]};
+    if (dot3(d, a.forward) < (a.tan_half > 0 ? 0.1f : -200)) return false;
+    return camera3d_pixel(c, at, 160, 90, &x, &y) && x >= 0 && x <= 160 && y >= 0 && y <= 90;
+}
+
+TEST(draw3d_seen_keeps_what_shows) {
+    if (!open_with(GPU_NULL, &SMALL)) return;
+    const Handle who[2] = {figure_load(&HERO_OUTFIT), figure_load(&IMP_OUTFIT)};
+    Pcg32 r;
+    pcg32_seed(&r, 5, 5);
+    uint32_t shown = 0, kept = 0, shadows = 0, kept_shadows = 0, all = 0;
+    for (int round = 0; round < 300; round++) {
+        list3d_clear(&list);
+        list.look = look3d_default();
+        list.look.sun_way[0] = random_from(&r, -2, 2), list.look.sun_way[2] = random_from(&r, -2, 2);
+        list.camera = any_camera(&r);
+        list3d_frame(&list, 16.0f / 9);
+        const Handle h = who[round & 1];
+        const Pose3D pose = any_pose(h, &r);
+        const float at[3] = {random_from(&r, -25, 25), random_from(&r, 0, 3), random_from(&r, -25, 25)}, size = random_from(&r, 0.3f, 2);
+        const Place3D place = place3d(at, random_from(&r, -3, 3), (const float[3]){size, size, size});
+        CHECK(add3d_model(&list, &(Model3D){.model = h, .place = place, .pose = &pose}));
+        const uint32_t got = seen_box(&list.seen, &list.items[0].box);
+        const Model *m = model_find(h);
+        const ModelVertex *v = model_vertex_data(m);
+        float sun[3] = {list.look.sun_way[0], list.look.sun_way[1], list.look.sun_way[2]}, far = 0;
+        unit3(sun);
+        bool shows = false, throws = false;
+        for (uint32_t k = 0; k < m->vertices.count; k += 3) {
+            float in[3] = {0}, out[3];
+            for (int j = 0; j < 4; j++) {
+                float part[3];
+                if (!v[k].weights[j]) continue;
+                place3d_point(&list.joints[v[k].joints[j]], v[k].position, part);
+                for (int i = 0; i < 3; i++) in[i] += part[i] * (float)v[k].weights[j] / 255;
+            }
+            far = max3f(far, sqrtf(dot3(in, in)));
+            place3d_point(&place, in, out);
+            shows |= corner_shows(&list.camera, out);
+            for (float way = 0; way < 12 && !throws; way += 0.37f) throws = corner_shows(&list.camera, (const float[3]){out[0] + sun[0] * way, out[1] + sun[1] * way, out[2] + sun[2] * way});
+        }
+        CHECK(far <= draw3d_model_reach(h));
+        CHECK(!shows || got & SEEN_ITSELF);
+        CHECK(!throws || got & SEEN_SHADOW);
+        CHECK(!got || list3d_sees(&list, at, draw3d_model_reach(h) * size));       // the early question never says no to what is drawn
+        all++, shown += shows, kept += (got & SEEN_ITSELF) != 0, shadows += throws, kept_shadows += (got & SEEN_SHADOW) != 0;
+    }
+    printf("  of %u figures %u show and %u are kept; %u throw a shadow into the picture and %u are kept for that\n", all, shown, kept, shadows, kept_shadows);
+    printf("  the reach of the hero is %.2f m and of the imp %.2f m\n", (double)draw3d_model_reach(who[0]), (double)draw3d_model_reach(who[1]));
+    CHECK(shown > 20 && kept < shown * 2 && kept < all / 2);
+    close_all();
+}
+
+TEST(draw3d_lamp_tiles_forget_nobody) {
+    if (!open_with(GPU_NULL, &SMALL)) return;
+    static uint32_t tiles[TILES_3D];
+    Pcg32 r;
+    pcg32_seed(&r, 9, 1);
+    uint32_t reached = 0, asked = 0, points = 0;
+    for (int round = 0; round < 400; round++) {
+        list3d_clear(&list);
+        list.camera = any_camera(&r);
+        for (int i = 0; i < LAMPS_3D; i++) {
+            const Lamp3D lamp = {.at = {random_from(&r, -15, 15), random_from(&r, 0, 4), random_from(&r, -15, 15)}, .reach = random_from(&r, 0.2f, 7), .light = {1, 1, 1}};
+            CHECK(add3d_lamp(&list, &lamp));
+        }
+        lamp_tiles(&list, 16.0f / 9, false, tiles);
+        for (int k = 0; k < 200; k++) {
+            const float px = random_part(&r) * 159.99f, py = random_part(&r) * 89.99f, far = random_from(&r, 0.1f, 40);
+            float from[3], way[3];
+            camera3d_ray(&list.camera, px, py, 160, 90, from, way);
+            const float along = list.camera.angle > 0 ? far : 200 - 20 + far, p[3] = {from[0] + way[0] * along, from[1] + way[1] * along, from[2] + way[2] * along};
+            const uint32_t mask = tiles[(uint32_t)(py / 5) * TILES_ACROSS + (uint32_t)(px / 5)];
+            for (uint32_t i = 0; i < LAMPS_3D; i++) {
+                const float d[3] = {list.lamps[i].at[0] - p[0], list.lamps[i].at[1] - p[1], list.lamps[i].at[2] - p[2]};
+                const bool lit = dot3(d, d) < list.lamps[i].reach * list.lamps[i].reach;
+                CHECK(!lit || mask >> i & 1);
+                reached += lit, asked += mask >> i & 1;
+            }
+            points++;
+        }
+    }
+    printf("  of 32 lamps %.2f reach a point and %.2f are asked\n", (double)reached / points, (double)asked / points);
+    CHECK(asked < points * LAMPS_3D / 2);
+    close_all();
+}
+
+// The same pictures with and without leaving anything out, byte for byte: figures, sprites, half see-through things, sparks and lamps
+// all around the picture, a low sun, and cameras of every kind.
+TEST(draw3d_gpu_leaves_out_only_what_nobody_sees) {
+    if (!on_gpu()) return;
+    const Handle who[2] = {figure_load(&HERO_OUTFIT), figure_load(&IMP_OUTFIT)};
+    uint8_t dots[8 * 8 * 4];
+    for (int i = 0; i < 64; i++) memcpy(&dots[i * 4], (const uint8_t[4]){(uint8_t)(i * 4), 200, 90, (i + i / 8) % 3 ? 255 : 0}, 4);
+    const Handle image = draw3d_image(dots, 8, 8, 0);
+    uint8_t *whole = malloc(PIXELS);
+    Pcg32 r;
+    pcg32_seed(&r, 3, 8);
+    uint32_t items = 0, seen = 0, shadows = 0;
+    float lamps = 0;
+    enum { ROUNDS = 14 };
+    for (int round = 0; round < ROUNDS; round++) {
+        list3d_clear(&list);
+        list.look = look3d_default();
+        list.look.sun_way[0] = random_from(&r, -2, 2), list.look.sun_way[2] = random_from(&r, -2, 2);
+        list.look.contact = round & 1 ? 0.8f : 0, list.look.ink = round & 2 ? 1 : 0;
+        list.camera = any_camera(&r);
+        list.camera.tilt = random_from(&r, 0.3f, 1.4f), list.camera.distance = random_from(&r, 4, 20);
+        add3d_model(&list, &(Model3D){.model = MODEL_PLANE, .place = place3d((const float[3]){0, 0, 0}, 0, (const float[3]){80, 1, 80}), .tint = 0xFF8090A0});
+        for (int i = 0; i < 60; i++) {
+            const float at[3] = {random_from(&r, -22, 22), i % 9 ? 0 : 1.5f, random_from(&r, -22, 22)}, size[3] = {1, random_from(&r, 0.5f, 3), 1};
+            const Pose3D pose = any_pose(who[i & 1], &r);
+            const float fade = i % 5 == 0 ? random_part(&r) : 0;
+            if (i % 3 == 0) add3d_model(&list, &(Model3D){.model = MODEL_BOX + (uint32_t)i % 5, .place = place3d(at, (float)i, size), .fade = fade, .flags = i % 4 ? 0 : NO_SHADOW_3D});
+            else if (i % 3 == 1) add3d_model(&list, &(Model3D){.model = who[i & 1], .place = place3d(at, (float)i, NULL), .pose = &pose, .fade = fade, .flags = FIGURE_3D});
+            else add3d_sprite(&list, &(Sprite3D){.image = image, .at = {at[0], at[1], at[2]}, .width = 1.4f, .height = size[1], .turn = i % 4 ? 0 : 0.5f, .fade = fade, .flags = i % 7 ? 0 : LYING_3D});
+        }
+        for (int i = 0; i < 200; i++) add3d_spark(&list, &(Spark3D){.at = {random_from(&r, -20, 20), random_from(&r, 0, 3), random_from(&r, -20, 20)}, .size = random_from(&r, 0.05f, 1),
+            .tail = {random_from(&r, -2, 2), 0.3f, random_from(&r, -2, 2)}, .color = 0x90FFC060, .cover = i & 1 ? 1 : 0, .image = i % 3 ? 0 : image, .turn = (float)i});
+        for (int i = 0; i < LAMPS_3D; i++) add3d_lamp(&list, &(Lamp3D){.at = {random_from(&r, -18, 18), 1.4f, random_from(&r, -18, 18)}, .reach = random_from(&r, 1, 7), .light = {2, 1, 0.5f}});
+        CHECK_EQ(list.refused, 0);
+        for (int pass = 0; pass < 2; pass++) {
+            CHECK(gpu_begin(NULL, NULL));
+            draw3d_upload(&(View3D){.list = &list, .target = target, .w = W, .h = H, .whole = pass == 0}, 1);
+            draw3d_draw(0);
+            gpu_end();
+            CHECK(gpu_readback(target, pass ? pixels : whole, PIXELS));
+        }
+        const Seen3DCount n = draw3d_seen(0);
+        items += n.items, seen += n.seen, shadows += n.shadows, lamps += n.lamps;
+        uint32_t differ = 0;
+        for (int i = 0; i < PIXELS; i++) differ += whole[i] != pixels[i];
+        if (differ) printf("  picture %d: %u bytes differ\n", round, differ);
+        CHECK_EQ(differ, 0);
+    }
+    printf("  of %u things %u were drawn and %u into the shadow map; a pixel asked %.1f of 32 lamps\n", items, seen, shadows, (double)lamps / ROUNDS);
+    CHECK(seen < items / 2 && shadows < items);
+    free(whole);
+    close_all();
+}

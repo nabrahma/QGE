@@ -73,7 +73,7 @@ void ed_small_frame(Editor *e) {
     const float wide = to[0] - from[0], tall = to[1] - from[1], deep = to[2] - from[2];
     const float around = image && !lies ? fmaxf(wide, tall) * 0.5f : sqrtf(wide * wide + tall * tall + deep * deep) * 0.46f;
     c.distance = fmaxf(around, 0.001f) / tanf(c.angle * 0.5f) * 1.12f;
-    room_picture(&s->list, w, 1, e->room.art, &c);
+    room_picture(&s->list, w, 1, e->room.art, &c, 0);
 }
 
 bool ed_small_view(const Editor *e, View3D *view) {        // false: nothing is made in this frame

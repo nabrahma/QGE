@@ -238,6 +238,36 @@ static void bound_joints(Model *m) {
     }
 }
 
+// How far any pose can take a corner from the origin of the model: each joint as far from its parent as any clip puts it, all of them in
+// one line. Turning a joint changes nothing about that, and neither does mixing clips. Generous, a figure of 1.8 metres has about 2.5.
+static float farthest(const Model *m) {
+    float far[JOINTS_3D], size[JOINTS_3D], most = 0;
+    for (int i = 0; i < 3; i++) most += max3f(m->low[i] * m->low[i], m->high[i] * m->high[i]);
+    most = sqrtf(most);                                             // as it was modelled
+    const ModelJoint *joint = model_joint_data(m);
+    for (uint32_t j = 0; j < m->joint_count; j++) {
+        const float *rest = joint[j].position;
+        float off = dot3(rest, rest), scale = (joint[j].scale[0] + joint[j].scale[1] + joint[j].scale[2]) / 3;
+        for (uint32_t c = 0; c < m->clip_count; c++) {
+            const ModelClip *clip = model_clip(m, c);
+            const ModelPose *pose = model_clip_poses(clip) + j;
+            for (uint32_t f = 0; f < clip->frames; f++, pose += m->joint_count) off = max3f(off, dot3(pose->position, pose->position)), scale = max3f(scale, pose->scale);
+        }
+        const int32_t up = joint[j].parent;
+        far[j] = (up < 0 ? 0 : far[up]) + sqrtf(off) * (up < 0 ? 1 : size[up]), size[j] = scale * (up < 0 ? 1 : size[up]);
+        if (m->reach[j] < 0) continue;
+        const Place3D *bind = (const Place3D *)joint[j].inverse_bind;
+        float at[3];
+        place3d_point(bind, m->middle[j], at);
+        most = max3f(most, far[j] + size[j] * (sqrtf(dot3(at, at)) + m->reach[j] * stretch3(bind)));
+    }
+    return most * 1.001f;
+}
+float draw3d_model_reach(Handle model) {
+    const Model *m = model_find(model);
+    return m ? m->any_reach : 0;
+}
+
 // Takes a checked model apart. Everything that can fail is looked at before anything is changed.
 static bool model_place(uint32_t slot, const ModelBlob *b) {
     const uint8_t *at = (const uint8_t *)b;
@@ -302,6 +332,7 @@ static bool model_place(uint32_t slot, const ModelBlob *b) {
         to += clips[i].frames * b->joint_count * (uint32_t)sizeof(ModelPose);
     }
     if (b->joint_count) bound_joints(m);
+    m->any_reach = farthest(m);
     gpu_upload(p.gpu_vertices, vertex * sizeof(ModelVertex), p.vertices + vertex, b->vertex_count * sizeof(ModelVertex));
     gpu_upload(p.gpu_indices, index * sizeof(uint32_t), p.indices + index, b->index_count * sizeof(uint32_t));
     return true;
@@ -456,6 +487,7 @@ static bool shapes_init(void) {             // into the pools as if they had bee
             m->low[k] = min3f(m->low[k], s.v[i].position[k]);
             m->high[k] = max3f(m->high[k], s.v[i].position[k]);
         }
+        m->any_reach = farthest(m);
         memcpy(p.vertices + vertex, s.v, s.vn * sizeof *s.v);
         memcpy(p.indices + index, s.i, s.in * sizeof *s.i);
         vertex += s.vn, index += s.in;

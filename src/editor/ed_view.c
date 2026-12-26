@@ -265,7 +265,7 @@ static uint32_t under(Editor *e, const World *w, float x, float y, uint32_t out[
         }
     }
     ed_view_ray(e, x, y, from, way);
-    room_picture(&e->room.list, w, 1, e->room.art, &e->scene.seen);
+    room_picture(&e->room.list, w, 1, e->room.art, &e->scene.seen, 0);
     const uint32_t icons = count;
     float start[3], far[MAX_HITS], gone = 0;               // how far away each of them is
     memcpy(start, from, sizeof start);
@@ -348,7 +348,7 @@ static void zoom(Editor *e, const World *w, SceneTab *t, float steps) {   // the
     }
     look_around(e, t);
     ed_view_ray(e, e->ui.x, e->ui.y, from, way);
-    room_picture(&e->room.list, w, 1, e->room.art, &s->seen);
+    room_picture(&e->room.list, w, 1, e->room.art, &s->seen, 0);
     Hit3D hit;
     if (list3d_hit(&e->room.list, from, way, &hit)) memcpy(point, hit.at, sizeof point);
     else if (!ed_on_ground(from, way, 0, point)) along(point, from, way, t->camera.distance);
@@ -743,7 +743,7 @@ void ed_view_frame(Editor *e) {
         }
         w = s->spare;
     }
-    room_picture(&e->room.list, w, 1, e->room.art, &s->seen);
+    room_picture(&e->room.list, w, 1, e->room.art, &s->seen, 0);
     w = s->world;
     if (s->aids) grid(e), shapes(e, w, t), lamps(e, w, t);
     if (s->aids && t->from != VIEW_GAME && w->count) sun(e, w, t), camera(e, w, t);

@@ -189,8 +189,9 @@ size_t       room_art_clips(RoomArt *art, const char *old, size_t old_bytes, cha
 // Fills the list with every thing that is not hidden: camera, mood, models with their clips and joints, sprites, and the 32 lamps
 // that matter most to this camera. alpha 1 is the world as it is, less is on the way there from the last tick. What the world names
 // and nobody has is a pink box and one line in the log; art NULL = there are only the built-in shapes. Item.id is the id of the
-// thing, for list3d_hit. The camera is that of the game or any other: sprites turn towards it.
-void         room_picture(List3D *list, const World *w, float alpha, RoomArt *art, const Camera3D *camera);
+// thing, for list3d_hit. The camera is that of the game or any other: sprites turn towards it. `aspect` is the width of the picture
+// through its height: figures that are not in it are left out. 0 = everybody is wanted, also who is beside the picture.
+void         room_picture(List3D *list, const World *w, float alpha, RoomArt *art, const Camera3D *camera, float aspect);
 // Where the picture of a thing stands. What hangs on a joint or on a thing that leans (`pitch`, `roll`) goes with it, which the rules
 // do not know: for them everything is upright, as world_place says. art NULL: no joints.
 Place3D      room_place(const World *w, uint32_t index, RoomArt *art, float alpha);

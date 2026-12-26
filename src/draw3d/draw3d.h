@@ -110,6 +110,7 @@ typedef struct {
     uint32_t joints, clips, triangles, parts;
 } Model3DInfo;
 bool        draw3d_model_info(Handle model, Model3DInfo *out);
+float       draw3d_model_reach(Handle model);      // from its origin to the farthest that any of its clips, or a mix of them, takes a corner
 bool        draw3d_image_size(Handle image, uint32_t *w, uint32_t *h);
 const char *draw3d_clip_name(Handle model, uint32_t clip);          // NULL after the last one: this lists them
 const char *draw3d_joint_name(Handle model, uint32_t joint);
@@ -193,6 +194,7 @@ typedef struct {                    // on the ground, under everything that stan
 } Mark3D;
 
 typedef struct Item3D Item3D;       // private to src/draw3d, as everything below that is called private
+typedef struct { float plane[5][4], sun_way[3]; uint32_t planes; bool shadows; } Seen3D;      // private: the sides of what is seen; none = nothing is known
 typedef struct {
     Camera3D  camera;               // set both after list3d_clear
     Look3D    look;
@@ -202,10 +204,16 @@ typedef struct {
     Item3D   *items;                // private, from here on
     Place3D  *joints;
     void     *sparks, *marks, *lines;
+    Seen3D    seen;
 } List3D;
 
 bool list3d_init(List3D *l, Arena *a);                  // about 1.5 MB
 void list3d_clear(List3D *l);                           // empties it; camera and look stay
+// What neither shows nor throws a shadow into the picture is never drawn, whoever adds it. Asking first saves the work of finding out how
+// a figure stands. Call list3d_frame when camera and look are set, with the width of the picture through its height, and again
+// when they change. Without it, or with 0, everything counts as seen.
+void list3d_frame(List3D *l, float aspect);
+bool list3d_sees(const List3D *l, const float at[3], float reach);      // a ball, or its shadow
 // All of these return false when the thing was refused.
 bool add3d_model(List3D *l, const Model3D *m);
 bool add3d_sprite(List3D *l, const Sprite3D *s);
@@ -225,7 +233,10 @@ typedef struct {
     uint32_t      w, h;
     float         scale;            // pixels of the world per pixel of the target: 0.5 is fast and soft, 2 is slow and smooth. 0 counts as 1
     bool          stairs;           // leave edges as they are. For pixel art; everything else looks better smoothed
+    bool          whole;            // draw also what cannot be seen, and ask every lamp for every pixel: slower, and the same picture. For tests
 } View3D;
 void draw3d_upload(const View3D *views, uint32_t count);        // after gpu_begin, before the first pass
 void draw3d_draw(uint32_t view);                                // outside of a pass
+typedef struct { uint32_t items, seen, shadows, sparks, sparks_seen; float lamps; } Seen3DCount;       // lamps: how many a pixel asks, on average
+Seen3DCount draw3d_seen(uint32_t view);                         // of the last draw3d_upload: models and sprites, and how many of them are drawn
 #endif

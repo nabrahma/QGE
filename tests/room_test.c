@@ -113,7 +113,7 @@ static const Item3D *item(uint32_t id) {
 }
 static void show(RoomArt *art) {
     const Camera3D camera = room_camera(&world, 1, 1920, 1080);
-    room_picture(&list, &world, 1, art, &camera);
+    room_picture(&list, &world, 1, art, &camera, 0);
 }
 static bool near(float a, float b, float slack) { return fabsf(a - b) <= slack; }
 
@@ -344,7 +344,7 @@ TEST(room_picture_shows_the_world) {
     set(5, "columns", "2"), set(5, "rows", "2"), set(5, "directions", "4"), set(5, "frame", "0");
     show(art);
     memcpy(front, item(5)->gpu.part, sizeof front), memcpy(right, item(5)->gpu.row[0], sizeof right);
-    room_picture(&list, &world, 1, art, &back);
+    room_picture(&list, &world, 1, art, &back, 0);
     memcpy(turned, item(5)->gpu.row[0], sizeof turned);
     CHECK(near(turned[0], -right[0], 1e-4f) && near(turned[2], -right[2], 1e-4f) && memcmp(front, item(5)->gpu.part, sizeof front) != 0);
     show(art);
@@ -459,7 +459,7 @@ TEST(room_children_lean_with_their_parent) {
         set(1, "pitch", text);
         world_tick(&world, work);
         for (int k = 0; k <= 4; k++) {
-            room_picture(&list, &world, (float)k / 4, NULL, &camera);
+            room_picture(&list, &world, (float)k / 4, NULL, &camera, 0);
             const float now[3] = {item(2)->gpu.row[0][3], item(2)->gpu.row[1][3], item(2)->gpu.row[2][3]};
             const float dx = now[0] - last[0], dy = now[1] - last[1], dz = now[2] - last[2];
             CHECK(dx * dx + dy * dy + dz * dz < 0.03f * 0.03f);
@@ -532,7 +532,7 @@ TEST(room_fading_takes_all_of_a_thing) {
         ticks(1);
         const Camera3D camera = room_camera(&world, 1, 1920, 1080);
         const float left = 1 - (float)tick / 10, before = 1 - (float)(tick - 1) / 10;
-        room_picture(&list, &world, 0.5f, art, &camera);            // between two ticks it is between the two
+        room_picture(&list, &world, 0.5f, art, &camera, 0);            // between two ticks it is between the two
         if (tick <= 10) CHECK(item(4) && near(item(4)->gpu.tint[3], (left + before) / 2, 1e-4f));
         show(art);
         CHECK(list.refused == 0);
@@ -588,7 +588,7 @@ TEST(room_gpu_signs) {
         if (way == 2) set(2, "fade_ticks", "5"), ticks(2);
         const float s = eng_sinf(0.872664626f), c = eng_cosf(0.872664626f);
         const float x = way == 1 ? 0.4f + 2 * (0.3f * c - 0.2f * s) : 0.3f, z = way == 1 ? -0.3f + 2 * (-0.2f * c - 0.3f * s) : -0.2f, turn = (way == 1 ? -150 : -200) * 0.0174532925f;
-        room_picture(&list, &world, 1, NULL, &above);
+        room_picture(&list, &world, 1, NULL, &above, 0);
         CHECK(list.mark_count == 1 && gpu_begin(NULL, NULL));
         draw3d_upload(&(View3D){.list = &list, .target = target, .w = WIDE, .h = HIGH, .scale = 1, .stairs = true}, 1);
         draw3d_draw(0);

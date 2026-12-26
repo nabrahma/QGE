@@ -169,6 +169,20 @@ static uint32_t flash_of(const Thing *t) {
 // `left` in all of these: how much of a fading thing is still there, 1 = all of it.
 static float see_through(const Thing *t, float left) { return 1 - (float)(t->tint & 255) / 255 * left; }
 
+// Finding out how a figure stands is most of the work of a picture. Whoever is not in it can stand as he likes, so nobody asks. How
+// far a flinch on top of a clip can carry an arm is known to nobody beforehand, so those are always looked at.
+static bool can_show(const List3D *l, const World *w, const Thing *t, Handle model, const Place3D *place) {
+    const Figure *f = world_figure(w, t->id);
+    for (int k = 0; f && k < CLIP_LAYERS; k++) if (f->layers[k].clip[0] && f->layers[k].add) return true;
+    float most = 0;                                                // of how much the place makes it larger, rounded up
+    for (int a = 0; a < 3; a++) {
+        float sum = 0;
+        for (int b = 0; b < 3; b++) sum += fabsf(place->m[a] * place->m[b] + place->m[4 + a] * place->m[4 + b] + place->m[8 + a] * place->m[8 + b]);
+        most = fmaxf(most, sum);
+    }
+    return list3d_sees(l, (const float[3]){place->m[3], place->m[7], place->m[11]}, draw3d_model_reach(model) * sqrtf(most));
+}
+
 static void add_model(List3D *l, const World *w, RoomArt *art, const Thing *t, const Place *p, const Place3D *place, float alpha, uint32_t flags) {
     Pose3D pose;
     Model3D m = {.model = model_of(art, t), .place = *place, .tint = solid(t->tint), .fade = see_through(t, p->shown), .glow = t->glow,
@@ -176,6 +190,9 @@ static void add_model(List3D *l, const World *w, RoomArt *art, const Thing *t, c
     if (!m.model) {
         if (art) art_missing(art, "model", t->model, "");
         m.model = MODEL_BOX, m.tint = ART_MISSING_COLOR, m.flags |= UNLIT_3D, m.fade = 1 - p->shown, m.glow = 0;
+    } else if (m.model > MODEL_SHAPES && !can_show(l, w, t, m.model, place)) {
+        if (t->clip[0] && art && draw3d_clip(m.model, t->clip) < 0) art_missing(art, "clip", t->clip, t->model);        // that is worth knowing all the same
+        return;
     } else if (m.model > MODEL_SHAPES && pose_of(art, w, t, p->clip_time, alpha, m.model, &pose)) {
         m.pose = &pose;
     }
@@ -293,10 +310,11 @@ static Look3D look_of(const Scene *s) {
     return look;
 }
 
-void room_picture(List3D *l, const World *w, float alpha, RoomArt *art, const Camera3D *camera) {
+void room_picture(List3D *l, const World *w, float alpha, RoomArt *art, const Camera3D *camera, float aspect) {
     list3d_clear(l);
     l->camera = *camera;
     l->look = look_of(&w->scene);
+    list3d_frame(l, aspect);
     uint32_t signs = 0;
     for (uint32_t i = 0; i < w->count; i++) signs += w->things[i].mark && !(w->bodies[i].flags & BODY_HIDDEN);
     for (uint32_t i = 0; i < w->count; i++) {
