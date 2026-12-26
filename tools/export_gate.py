@@ -246,10 +246,10 @@ def traces():
 def check(program, cook, root, folder):
     script = folder / "input.play"
     script.write_text(INPUT)
-    projects = {"empty": root / "templates/empty", "room": root / "templates/room", "desk": root / "game", "large room": root / "tests/room"}
+    projects = {"empty": root / "templates/empty", "room": root / "templates/room", "desk": root / "game", "border": root / "tests/border", "large room": root / "tests/room"}
     for number, (name, source) in enumerate(projects.items()):
         project = folder / "made here by somebody" / name
-        make_project(source, project, number % 2 == 0)
+        make_project(source, project, name in ("empty", "desk"))
         if name == "large room":                           # pixel art, and it has to stay so
             (project / "assets/images").mkdir(parents=True, exist_ok=True)
             (project / "assets/images/dots.png").write_bytes(png(16))

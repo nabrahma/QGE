@@ -767,7 +767,7 @@ def agent():
     build(BUILD, need(CLANG_NAMES, 18))
     with tempfile.TemporaryDirectory(prefix="qge-agent-", ignore_cleanup_errors=True) as folder:
         try:
-            agent_gate.check(PROGRAM, Path(folder).resolve(), ROOT / "tests/room")
+            agent_gate.check(PROGRAM, Path(folder).resolve(), ROOT / "tests/room", ROOT / "tests/border")
         except agent_gate.Wrong as wrong:
             raise Fail(wrong)
 

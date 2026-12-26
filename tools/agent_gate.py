@@ -282,6 +282,31 @@ def play_room(qge, sample, commands):
     return seen
 
 
+def play_border(qge, sample):
+    """The second desk: a passport with a photo and two pages, papers that are small on a counter, a stamp that is an image. A bot judges three visitors."""
+    shutil.copytree(sample, qge.folder / "border", ignore=shutil.ignore_patterns(".qge"))
+    border = qge.folder / "border"
+    text = qge("check border")
+    same(text, "OK 3 .lua files, 2 documents, 2 tests written, 60 ticks without input\n", "tests/border is not right")
+    text = qge("play border")
+    expect("passed border/tests/shift.lua: " in text and "passed border/tests/mistake.play: " in text, text)
+    same(qge("state border --input tests/shift.lua --path state.right"), "played by border/tests/shift.lua\nstate.right = 3\nOK tick 871, 1 value\n", "how the shift ends")
+
+    # The visitor in the window, the small passport on the counter with its photo, and the lens over it.
+    pink = lambda rows: sum(row[x] > 200 and row[x + 1] < 90 and row[x + 2] > 180 for row in rows for x in range(0, len(row), 3))
+    (border / "lens.play").write_text("80 mouse 808 420\n81 key space down\n85 end\n")
+    for number, words in enumerate(("--at 80", "--input lens.play", "--input tests/shift.lua --at 463")):
+        text = qge(f"shot border {words} --size 1920x1080 --out look/border{number}.png")
+        rows = pixels(qge.folder / f"look/border{number}.png")[2]
+        expect("WARNING" not in text and pink(rows) == 0 and colours(rows) > 300, f"border {words}: {colours(rows)} colours, {pink(rows)} pink pixels\n{text}")
+    (border / "assets/images/arms@2x1.png").unlink()        # both documents have it
+    text = qge("check border")
+    expect('WARNING documents/passport.doc:21: there is no image "arms" in assets/images' in text, text)
+    qge("shot border --at 80 --size 1920x1080 --out look/border.png")
+    expect(pink(pixels(qge.folder / "look/border.png")[2]) > 300, "an image that nobody has is not to be seen")
+    return "a bot judges three visitors at the border, whose photos, pages and stamps are to be seen"
+
+
 def look_at_room(qge):
     """The picture of a room: the same at every size and in every part, with models and images of its own."""
     room = qge.folder / "room"
@@ -611,7 +636,7 @@ def fault_13(qge):
 FAULTS = [fault_1, fault_2, fault_3, fault_4, fault_5, fault_6, fault_7, fault_8, fault_9, fault_10, fault_11, fault_12, fault_13, fault_14]
 
 
-def check(program, folder, sample_room):
+def check(program, folder, sample_room, sample_border):
     qge = Shell(program, folder)
     named = set()
     for name, files, docs in (("empty", ["main.lua"], "card"), ("desk", ["docs.lua", "main.lua", "shift_data.lua"], "directory, slip")):
@@ -629,6 +654,7 @@ def check(program, folder, sample_room):
     expect(len(guides[0] ^ guides[1]) == 2, f"the guides differ in more than their own files: {guides[0] ^ guides[1]}")
     same(qge("new empty", 1).splitlines()[-1], "FAIL no game was made. Choose another name", "a folder that is full")
     print(f"  room: the bot wins in {play_fight(qge)}, whoever does nothing falls, and the recording ends in the same way")
+    print(f"  border: {play_border(qge, sample_border)}")
     seen = play_room(qge, sample_room, named)
     for fault in FAULTS:
         fault(qge)

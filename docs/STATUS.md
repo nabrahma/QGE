@@ -12,6 +12,8 @@ Work done in the cloud while the director's PC rests, from 2f8a333 on. The direc
 | [012 export](work/012-export.md) | done 2026-12-25, with the button in the editor. Open: start an exported game on a real Windows PC, and five decisions in its report |
 | Shift and Alt on Windows | repaired 2026-12-25. `windows.h` has its own `MOD_SHIFT` and `MOD_ALT`, so the editor heard Alt when Shift was held, and the other way round. It is wrong on `main`, too, until `duet` is merged |
 | [018 slow time](work/018-slow-time.md) | done: points 6 to 9 on 2026-12-25 (`--set`, `input.gamepad`, `--times`, long games), 3 and 10 on 2026-12-26 (what hangs on a leaning thing leans with it, angles without a limit). The director may find other versions of 3 and 10 on the PC: this one's files stand in the report |
+| [007 Scene screen](work/007-scene-screen.md) | done 2026-12-26: every fault and every design point of its review |
+| [013 papers](work/013-papers.md) | done 2026-12-26: steps 4 and 5 |
 
 ## Being built
 
@@ -20,10 +22,10 @@ Work done in the cloud while the director's PC rests, from 2f8a333 on. The direc
 | [016 marks and fading](work/016-marks-and-fading.md) | engine-programmer | merged | [reviewed](work/016-review.md) and repaired 2026-12-24. The template became 295 lines |
 | [010 Ember Hall](work/010-ember-hall.md) | gameplay-programmer `ab53afec9a4f7649e` | merged 2026-12-25, whole | [reviewed and tested](work/010-review.md): nine faults, the same builder repairs them (goes on since 2026-12-25, 09:10, after the usage limit). The director's copy in `D:\For coding\QGE\play` is still the first room: replace it after that |
 | [018 slow time](work/018-slow-time.md) | engine-programmer `af499e46c44544fcc` | worktree `agent-af499e46c44544fcc` | points 4 and 5 merged; point 1 (`qge.slow`) nearly green; then 2, 3, 10, 6 to 9 |
-| [007 Scene screen](work/007-scene-screen.md) | done: 491e612; repaired on `duet` | merged 2026-12-25, repair round on `duet` 2026-12-26 | C1 to C7, U1 to U7 and the designer's twelve points of [the review](work/007-review.md) are done, the report says which files. After it: [008 Document screen](work/008-document-screen.md) needs step 5 of 013 |
+| [007 Scene screen](work/007-scene-screen.md) | done: 491e612; repaired on `duet` | merged 2026-12-25, repair round on `duet` 2026-12-26 | C1 to C7, U1 to U7 and the designer's twelve points of [the review](work/007-review.md) are done, the report says which files. After it: [008 Document screen](work/008-document-screen.md) |
 | [015 room template](work/015-room-template.md) | gameplay-programmer | merged | done: 313 lines of Lua, the bot wins in 2,294 ticks, who does nothing falls. Its wishes became [016](work/016-marks-and-fading.md), its two engine faults went to 009 and 007 |
 | [017 a stranger makes a game](work/017-stranger-test.md) | the technical director | `D:\For coding\QGE\stranger\desk` and `room` | **round 1 passed 2026-12-24:** two agents that knew nothing made two whole games in 6 and 14 minutes. What stood in their way is repaired or stands in 013 and 016. Round 2 with new agents and new wishes after those two |
-| [013 papers of your own](work/013-papers.md) | engine-programmer `a340a20934a19a5d1` | worktree `agent-a340a20934a19a5d1`; the old one `agent-abd2d4501aaac34c7` is merged into it | steps 1 to 3 merged (own stamps, the hand, areas, `documents/*.doc` as files with boxes, lines and a typewriter font). Now step 4: pages and pictures |
+| [013 papers of your own](work/013-papers.md) | steps 1 to 3: engine-programmer; 4 and 5: `duet` | steps 1 to 3 merged; 4 and 5 on `duet` | done 2026-12-26: pictures, pages, `qge.draw_image`, and a second desk game in `tests/border`. The report says which files |
 
 Worktrees are in `.claude/worktrees/`, the technical director's own is `agent-a79394d0990ed5ac5`. GitHub has only `main`; builders do not push, they send one line per green step and the technical director merges.
 

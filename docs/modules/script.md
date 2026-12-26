@@ -23,7 +23,7 @@ Runs the game's Lua. What a game may write: `api/qge.lua`. What the engine may c
 
 ## Documents
 
-`DOC_BLOCK` in `doc_file.c` has one table for every part of a document: `[paper]`, `[page]`, `[text]`, `[field]`, `[region]`, `[box]`, `[line]`. Files, `game.docs`, `qge help document`, `api/papers.lua` and the inspector of the editor read those tables and nothing else. A new property is one line there, a member of `DocPart` and of `DocItem`, a line in `doc_item` and what `view.c` draws. Then `./build/engine_tests --filter=doc_api_is_the_table --write=1`.
+`DOC_BLOCK` in `doc_file.c` has one table for every part of a document: `[paper]`, `[page]`, `[text]`, `[field]`, `[region]`, `[box]`, `[line]`, `[picture]`. Files, `game.docs`, `qge help document`, `api/papers.lua` and the inspector of the editor read those tables and nothing else. A new property is one line there, a member of `DocPart` and of `DocItem`, a line in `doc_item` and what `view.c` draws. Then `./build/engine_tests --filter=doc_api_is_the_table --write=1`.
 
 - **One reader for each side, one meaning.** `doc_read` takes a file, `docs_read` a table of Lua; both end in `doc_begin`, `doc_page` and `doc_item`, where everything is checked that concerns more than one property. A test writes 1,500 random documents in both ways.
 - **The text is the truth.** `doc_write` changes one thing in the text of a file: properties of a block, a new block, blocks gone or moved. Every other byte stays: remarks, blank lines, line ends, spaces, small and capital letters. A value that is already there is not written again. Who edits a document calls it, then `doc_read` for the picture, as the Scene screen does. `doc_block` gives the values of one block and which of them the file names.

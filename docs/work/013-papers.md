@@ -87,8 +87,26 @@ Written by the technical director on 2026-12-24, because the first builder could
 | 1. Stamps of a game's own, `qge.hold`, `qge.clear_stamps`, `on_draw_under`, keys 3 to 9 | merged (ceb12ce), `ready` passed |
 | 2. What the hand does: `on_click`, `on_drop`, `qge.paper`, `qge.papers`, `qge.raise`, `qge.lock`, `game.desk` with areas and `small`, 64 papers and 256 fields | 7f536a2, `ready` passed |
 | 3. Documents as files, one table of properties for file, inspector and help, new properties for `game.docs` too, a fuzzer | built, `ready` passed |
-| 4. Pictures on papers, in fields and on the screen: `qge.set_picture`, `qge.draw_image`, `picture =` for papers, stamps and the desk. Pages and `qge.set_page` | to do |
-| 5. The second desk in `tests/border/` with its robot, pictures at three sizes and through the lens, guides, examples, report | to do |
+| 4. Pictures on papers, in fields and on the screen: `qge.set_picture`, `qge.draw_image`, `picture =` for papers, stamps and the desk. Pages and `qge.set_page` | done on `duet`, 2026-12-26 |
+| 5. The second desk in `tests/border/` with its robot, pictures at three sizes and through the lens, guides, examples, report | done on `duet`, 2026-12-26 |
 
-## Report
-Filled in by the owner.
+## Report: steps 4 and 5
+2026-12-26, on the branch `duet`, built from the state of `main` of 2026-12-25 (2f8a333). The director's PC may have another version of step 4: this list says what to compare.
+
+**What there is now**
+- `[picture]` in a document, with `picture`, `name`, `frame`, `flip`, `corner` and `color`; `picture =` for a whole paper, for one `[page]`, for a stamp and for `game.desk`. `qge.set_picture(id, name, image)` changes one on a single paper, `nil` brings back the one of the document, `""` leaves it empty.
+- `[page]` begins another side, at most 16. `qge.set_page` turns, `qge.paper(id).page`, `stamp.page` and `click.page` say which one lies on top. Prints stay on the page they were made on.
+- `qge.draw_image(name, x, y, w, h, { frame, columns, rows, flip, color, turn })` in `on_draw` and `on_draw_under`.
+- All images are in one texture, each in up to six sizes, so a desk is one draw as before and the lens a second one. Loaded only when a game wants one.
+- `qge check` knows every picture that a document, a stamp, the desk or a script names, and says which file and line names one that is missing. `qge api` and `qge help document` have all of it.
+- `tests/border/`: a border post in 130 lines of Lua and two files in `documents/`, with images made by `tests/make_border_images.py`. `tests/shift.lua` plays three visitors to the end, `tests/mistake.play` does what is wrong. `./check agent` plays both, looks at three pictures of it and takes one image away; `./check export` makes a file of it that looks the same alone.
+
+**Decided on the way**
+- `set_picture` takes the name of an image and no frame of a sheet. A photo for each person is a file for each person; add a frame when a game asks for it.
+- A page number is in bits that were always 0, so the desk game's saves, replays and hashes are byte for byte those from before.
+- The images of a finished game are read once, those of a project again when a file changes.
+
+**Files** (new ones first)
+`src/desk/pictures.c`, `src/desk/pictures_test.c`, `tests/border/`, `tests/make_border_images.py`; `src/desk/desk.h`, `desk.c`, `session.h`, `session.c`, `view.c`, `room.h`, `art.c`, `app.h`, `app.c` and their tests; `src/draw2d/draw2d.h`, `draw2d.c` (`draw2d_sheet`); `src/script/qge_script.h`, `qge_script.c`, `doc_file.c`, `script_docs.c` and their tests and fuzzer; `src/agent/check.c`, `scan.c`, `look.c`, `shot.c`, `help.c`, `inner.h` and tests; `src/editor/ed.h`, `ed_room.c`; `api/qge.lua`, `api/papers.lua`, `api/examples.lua`; `templates/desk/AGENTS.md`, `templates/empty/AGENTS.md`; `tools/agent_gate.py`, `tools/export_gate.py`, `tools/check.py`; `docs/modules/session.md`, `docs/modules/script.md`.
+
+**Not tested:** on a real graphics card, only with lavapipe. Nobody has moved these papers by hand in a window yet.

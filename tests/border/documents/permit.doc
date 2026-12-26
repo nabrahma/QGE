@@ -1,0 +1,57 @@
+qge document 1
+[paper]
+size = 560 400
+color = #c5d6d8
+[box]
+at = 12 12
+size = 536 376
+color = #00000000
+edge = 3
+edge_color = #24506b
+[picture]
+at = 440 24
+size = 92 92
+picture = arms
+frame = 1
+[text]
+at = 40 40
+size = 30
+text = ENTRY PERMIT
+color = #24506b
+[line]
+at = 40 86
+to = 420 86
+width = 2
+color = #24506b
+[text]
+at = 40 110
+size = 18
+text = BEARER
+color = #4c6b7c
+[field]
+name = name
+at = 40 132
+size = 32
+width = 480
+[text]
+at = 40 196
+size = 18
+text = GOOD UNTIL
+color = #4c6b7c
+[field]
+name = until
+at = 40 218
+size = 30
+font = typed
+underline = yes
+width = 240
+[text]
+at = 40 292
+size = 18
+text = REASON
+color = #4c6b7c
+[field]
+name = reason
+at = 40 314
+size = 26
+width = 480

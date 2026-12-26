@@ -1,0 +1,100 @@
+qge document 1
+# The first side has the person, the second the place for the stamp. A click turns it.
+[paper]
+size = 600 420
+color = #e4d9c3
+corner = 14
+
+[box]
+at = 0 0
+size = 600 64
+color = #6e2b2b
+corner = 14
+[text]
+at = 88 14
+size = 28
+text = PASSPORT OF HOLM
+color = #f0dcae
+[picture]
+at = 18 4
+size = 56 56
+picture = arms
+frame = 0
+
+[box]
+at = 30 92
+size = 200 250
+color = #cfc3a8
+edge = 2
+edge_color = #8d7f63
+# the photo, which qge.set_picture changes
+[picture]
+at = 38 98
+size = 184 230
+picture = ada
+name = photo
+color = #e8dcc8
+[text]
+at = 256 92
+size = 18
+text = NAME
+color = #7a6c55
+[field]
+name = name
+at = 256 114
+size = 32
+width = 320
+[text]
+at = 256 170
+size = 18
+text = BORN
+color = #7a6c55
+[field]
+name = born
+at = 256 192
+size = 28
+font = typed
+[text]
+at = 256 246
+size = 18
+text = NUMBER
+color = #7a6c55
+[field]
+name = number
+at = 256 268
+size = 28
+font = typed
+[text]
+at = 256 368
+size = 18
+text = click to turn the page
+color = #9a8c70
+
+[page]
+color = #ddd2bb
+[text]
+at = 0 30
+size = 26
+text = ENTRY
+width = 600
+align = middle
+color = #7a6c55
+[box]
+at = 60 90
+size = 480 240
+color = #00000000
+edge = 2
+edge_color = #8d7f63
+corner = 6
+[region]
+name = visa
+at = 60 90
+size = 480 240
+underline = no
+[text]
+at = 0 368
+size = 18
+text = stamp here, then lay both papers on the counter
+width = 600
+align = middle
+color = #9a8c70

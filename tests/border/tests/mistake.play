@@ -1,0 +1,18 @@
+# Without a stamp nobody goes, a stamp beside the visa counts for nothing, and a wrong one brings a notice.
+90 drag 860 422 860 780 15
+120 drag 860 780 860 420 15
+140 expect state.phase == "desk"
+150 drag 860 420 860 780 15
+170 click 860 780 right          # the first page has no place for it
+172 expect state.verdict == ""
+180 click 860 780
+185 key 2
+190 click 860 780 right
+191 expect state.verdict == "refused"
+200 drag 860 780 860 420 15
+220 expect state.phase == "goes"
+220 expect state.notices == 1
+300 expect drawn "All papers were in order."
+300 click 1560 860
+310 expect not drawn "All papers were in order."
+310 expect state.visitor == 2
