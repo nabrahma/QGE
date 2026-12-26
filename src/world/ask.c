@@ -45,7 +45,7 @@ uint32_t world_nearest(const World *w, float x, float z, float within, const Ask
     float best = within >= 0 ? within * within : -1;
     uint32_t found = 0;
     for (uint32_t i = 0; i < w->count; i++) {
-        const float dx = w->bodies[i].at[0] - x, dz = w->bodies[i].at[2] - z, square = dx * dx + dz * dz;
+        const float dx = w->bodies[i].mid[0] - x, dz = w->bodies[i].mid[1] - z, square = dx * dx + dz * dz;
         if (square > best || (square == best && found) || w->bodies[i].flags & BODY_FADES || !wanted(w, &q, i)) continue;   // the older one wins a tie
         best = square;
         found = w->ids[i];
@@ -54,7 +54,7 @@ uint32_t world_nearest(const World *w, float x, float z, float within, const Ask
 }
 
 static bool in_reach(const Body *b, float x, float z, float radius) {
-    const float dx = b->at[0] - x, dz = b->at[2] - z, reach = b->reach + radius;
+    const float dx = b->mid[0] - x, dz = b->mid[1] - z, reach = b->reach + radius;
     return b->flags & BODY_SHAPE && dx * dx + dz * dz <= reach * reach;
 }
 
@@ -96,7 +96,7 @@ static bool slice_meets(const Slice *s, const Body *b) {
     if (body_gap(b, s->x, s->z, &nx, &nz) <= 0) return true;                               // the tip is in the shape
     for (int side = 0; side < 2; side++)
         if (body_sweep(b, s->x, s->z, s->edge[side][0], s->edge[side][1], 0, &t, &nx, &nz)) return true;
-    const float mx = b->at[0] - s->x, mz = b->at[2] - s->z;
+    const float mx = b->mid[0] - s->x, mz = b->mid[1] - s->z;
     if (b->half_x == 0 && b->half_z == 0) {                                                // a circle: is its nearest point in it?
         const float away = sqrtf(mx * mx + mz * mz), less = away > 0 ? (away - b->radius) / away : 0;
         return in_slice(s, mx * less, mz * less);
@@ -145,6 +145,12 @@ bool world_ray(const World *w, float x, float z, float to_x, float to_z, float r
         if (!body_sweep(b, x, z, dx, dz, radius, &t, &nx, &nz) || t >= first) continue;
         first = t;
         *hit = (RayHit){w->ids[i], x + dx * t, z + dz * t, nx, nz, length * t};
+    }
+    float t, nx, nz;
+    const bool land = w->land.w && !q.ask->kind && !q.ask->not_team;
+    if (land && land_sweep(&w->land, x, z, dx, dz, radius, q.ask->only != ASK_SIGHT && q.ask->only != ASK_TALL, &t, &nx, &nz) && t < first) {
+        first = t;
+        *hit = (RayHit){0, x + dx * t, z + dz * t, nx, nz, length * t};
     }
     return first <= 1;
 }

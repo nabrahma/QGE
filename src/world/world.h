@@ -5,6 +5,9 @@
 // x is right, y is up, z is towards the camera. One unit is a metre, a turn is in degrees: 0 looks along +z, 90 along +x.
 // Everything on the ground happens in x and z; y is only a height for the picture.
 //
+// In a room with `side` one looks at a wall instead of at a floor: everything happens in x and y, things fall, and z is only how far
+// away a picture is. The functions below that take x and z take a place on that wall then, x and -y: 90 looks to the right, 180 up.
+//
 // Who changes what: read `things` and `bodies` directly, but change them only through the functions below. They keep the
 // bodies, the list of walls and the children right. World holds no pointer, so `*copy = *world` is a complete undo.
 //
@@ -23,6 +26,7 @@
 enum {
     MAX_THINGS = 1024, MAX_PAIRS = 2048, MAX_TOUCHES = 2 * MAX_PAIRS, MAX_WAYS = 8, MAX_DEPTH = 16,
     MAX_FIGURES = 256, CLIP_PASTS = 3, CLIP_LAYERS = 3, MAX_FLOORS = 64,
+    LAND_CELLS = 32768, LAND_SIDE = 512,
     MAX_OWN = 4096, OWN_TEXT = 96 * 1024, OWN_NAME = 32, OWN_VALUE = 256,
     THING_NAME = 32, ASSET_NAME = 64, WORLD_WHY = 160, WORLD_SAVE_BYTES = 1 << 20,
 };
@@ -39,6 +43,7 @@ static inline bool given_same(Given a, Given b) { return a.bits[0] == b.bits[0] 
 enum { SPRITE_STANDS, SPRITE_LIES };                  // Thing.sprite_way
 enum { SHAPE_NONE, SHAPE_CIRCLE, SHAPE_BOX };         // Thing.shape
 enum { FLOOR_NONE, FLOOR_FLAT, FLOOR_RAMP, FLOOR_STAIRS };       // Thing.floor
+enum { CONTACT_GROUND = 1, CONTACT_LEFT = 2, CONTACT_RIGHT = 4, CONTACT_ABOVE = 8, CONTACT_SLOPE = 16, CONTACT_CRUSHED = 32, CONTACT_ALL = 63 };  // Thing.contact: what it met in the last step
 enum { SIGN_NONE, SIGN_DISC, SIGN_RING, SIGN_ARC, SIGN_LINE, SIGN_SPOT };              // Thing.mark, in the order of MarkKind3D
 
 typedef struct {
@@ -56,7 +61,7 @@ typedef struct {
     char     clip[THING_NAME], joint[THING_NAME];
     float    clip_time, clip_speed, clip_length, clip_blend;
     // its body on the ground
-    float    radius, size[3], weight, velocity[3], drag, bounce;
+    float    radius, size[3], weight, velocity[3], drag, bounce, falls, climbs;
     int32_t  team;
     // its lamp
     uint32_t lamp;
@@ -70,12 +75,14 @@ typedef struct {
     float    mark_radius, mark_width, mark_open, mark_fill, mark_glow;
     int32_t  fade_ticks;
     // yes or no
-    bool     hidden, flip, shadow, clip_loop, solid, sensor, fixed, low, flies, ghost, shine, lamp_baked;
+    bool     hidden, flip, shadow, clip_loop, solid, sensor, fixed, low, flies, ghost, shine, lamp_baked, camera_zone;
     uint8_t  sprite_way, shape, mark, floor;
 
     // Kept by the world, not in the table
     int32_t  fade_from;                   // fade_ticks is what is left of this many steps; 0 = it does not fade. See world_faded
-    uint8_t  pad[4];                      // the gap before `given` has a name, so it is zero in every copy
+    uint32_t stands_on;                   // in a side room: the id of the thing under its feet; 0 = the land, or nothing
+    uint8_t  contact, drops;              // CONTACT_... there; and the steps for which nothing `low` holds it, see world_drop
+    uint8_t  pad[2];                      // the gap before `given` has a name, so it is zero in every copy
     Given    given;                       // bit n: property n was set for this thing, and does not come from its kind
 } Thing;
 
@@ -117,8 +124,13 @@ typedef struct {
     uint32_t dark_tint, bright_tint;
     float    echo, echo_seconds;
     float    camera_at[3], camera_distance, camera_pitch, camera_turn, camera_angle, camera_soft, camera_low[3], camera_high[3];
+    float    camera_ahead, camera_loose;
+    float    gravity, fall_most;
+    uint32_t land_color, land_deep;
+    float    land_round, land_rough, land_edge_size, land_fill_size, land_light;
+    char     land_image[ASSET_NAME], land_edge[ASSET_NAME];
     char     camera_follow[THING_NAME];
-    bool     camera_flat;
+    bool     camera_flat, camera_inside, side;
     uint8_t  pad[7];                       // all that is left before `given`, so it is zero in every copy
     Given    given;
 } Scene;
@@ -168,6 +180,7 @@ enum {
 typedef struct { float pitch, roll, scale[3], clip_time, mark_radius, mark_fill; } Glide;
 typedef struct {
     float    at[3], turn, scale[3], was[3], was_turn;    // was: at the start of this step
+    float    mid[2], mid_was[2];          // the middle of its shape where everything happens: x and z on the ground, x and -y in a side room
     float    sine, cosine, half_x, half_z, radius, reach;   // reach: of a circle around all of the shape
     float    shown, was_shown;            // 1 = whole, 0 = nothing is left of it. Only for the picture, with that of its parents
     uint32_t root, kind, flags;           // root: id of the topmost parent; kind: hash_name
@@ -190,6 +203,7 @@ typedef struct {
     int32_t  shake_left, shake_ticks, freeze, flash_left, flash_ticks;
     int32_t  slow, slow_left, slow_ticks; // slow: thousandths of the usual speed, see world_pace; 0 = nothing is slow
     uint32_t flash;
+    float    ahead, level;                // in a side room: how far before whom it follows it looks now, and the height it keeps while he jumps
     float    view_was[4];                 // the scene's distance, pitch, turn and angle at the start of this step, for the picture
     float    shake_turn;                  // when shake_along: the way of the blow, in degrees
     bool     placed;                      // false: it jumps to its place instead of gliding
@@ -197,14 +211,27 @@ typedef struct {
     uint8_t  pad[2];                      // named, see Thing
 } Camera;
 
+// ---- the land of a side room ----
+// Cells of one metre, in rows from the bottom up: cells[row * w + column]. x, y: the lower left corner of the first one. Outside of it
+// nothing is. A slope goes up to the right or down to the right, by one metre in one cell or, in two halves, in two.
+enum { LAND_NONE, LAND_SOLID, LAND_LOW, LAND_UP, LAND_DOWN, LAND_UP_1, LAND_UP_2, LAND_DOWN_1, LAND_DOWN_2, LAND_KINDS };     // LOW: one jumps onto it from below
+#define LAND_LETTERS ".#=/\\abcd"        // the same in a scene file, one letter for each
+typedef struct {
+    int32_t  x, y;
+    uint32_t w, h;                        // 0 = the room has no land
+    uint8_t  cells[LAND_CELLS];
+} Land;
+
 typedef struct {
     uint32_t tick, next_id, count;        // frozen steps do not count as ticks
     uint32_t refused;                     // things, touches and ways that did not fit, for a message
     uint32_t touch_count, pair_count, wall_count, child_count, own_count, own_bytes, figure_count;
     uint32_t floor_count;
     uint64_t walls_hash;                  // changes whenever a wall changes
+    uint64_t land_hash;                   // of the land, and part of walls_hash; 0 = there is none
     Scene    scene;
     Camera   camera;
+    Land     land;
     Thing    things[MAX_THINGS];          // by rising id
     Body     bodies[MAX_THINGS];          // of the thing with the same index
     uint32_t ids[MAX_THINGS];
@@ -306,6 +333,13 @@ bool world_begin(World *w);
 void world_tick(World *w, WorldWork *work);
 bool world_move(World *w, uint32_t id, float dx, float dz);      // now, sliding along walls. False when a wall changed the way, or the thing hangs on another
 
+// In a side room. Solid things that are not fixed fall, stand on the land and on walls, walk along slopes, and stop at walls and under
+// ceilings; they do not push each other. What is `low` holds only who comes from above. Whoever stands on something that moves goes with it.
+bool     world_drop(World *w, uint32_t id, int32_t steps);       // nothing low holds it for so long: down through a platform
+uint8_t  world_land(const World *w, float x, float y);           // LAND_... of the cell at this place of the room; y is up here
+bool     world_land_frame(World *w, int32_t x, int32_t y, uint32_t wide, uint32_t high);           // which cells there are; those that stay keep what they are. False: too many
+bool     world_land_put(World *w, int32_t x, int32_t y, uint32_t wide, uint32_t high, uint8_t kind);   // what lies outside of the land is left out; false: all of it did
+
 // ---- questions. Results are ids by rising id; at most `cap` of them ----
 enum { ASK_ALL, ASK_SOLID, ASK_TALL, ASK_WALLS, ASK_SIGHT };      // TALL: solid, but no low walls. SIGHT: walls that are not low
 typedef struct {
@@ -314,7 +348,7 @@ typedef struct {
     int32_t     not_team;                 // nobody of this team; 0 = any
     uint32_t    only;                     // ASK_...
 } Ask;                                    // NULL instead of an Ask = everything
-typedef struct { uint32_t id; float x, z, nx, nz, distance; } RayHit;   // (nx, nz) points away from what was hit
+typedef struct { uint32_t id; float x, z, nx, nz, distance; } RayHit;   // (nx, nz) points away from what was hit; id 0 = the land
 
 uint32_t world_all(const World *w, const Ask *ask, uint32_t *out, uint32_t cap);
 uint32_t world_nearest(const World *w, float x, float z, float within, const Ask *ask);      // by the middle of things; 0 = nobody

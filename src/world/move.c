@@ -177,6 +177,7 @@ bool world_move(World *w, uint32_t id, float dx, float dz) {
     uint32_t met = NO_THING;
     float when;
     bool clear = false;
+    if (w->scene.side) return side_move(w, i, dx, -dz);
     if (gives_way(&w->bodies[i])) met = slide(w, i, NO_THING, &x, &z, dx, dz, true, 0, NULL, &when, &clear);
     else x += dx, z += dz;
     put_at(w, i, x, z, clear);
@@ -232,15 +233,15 @@ uint32_t find_near(const World *w, WorldWork *k, float margin) {
         const Body *b = &w->bodies[i];
         k->bin_of[i] = NOT_HERE;
         if (!(b->flags & (BODY_SOLID | BODY_SENSOR))) continue;
-        k->bound_x[i] = b->at[0];
-        k->bound_z[i] = b->at[2];
+        k->bound_x[i] = b->mid[0];
+        k->bound_z[i] = b->mid[1];
         k->bound[i] = b->reach + k->travelled[i];
         k->bin_of[i] = LARGE;
         if (k->bound[i] + margin * 0.5f > BIN_SIZE * 0.5f) {
             k->large[large++] = (uint16_t)i;
             continue;
         }
-        k->bin_of[i] = (uint16_t)bin(bin_at(b->at[0]), bin_at(b->at[2]));
+        k->bin_of[i] = (uint16_t)bin(bin_at(b->mid[0]), bin_at(b->mid[1]));
         k->bin_first[k->bin_of[i] + 2]++;                          // two further on: see below
         k->small[small++] = (uint16_t)i;
     }
@@ -293,7 +294,7 @@ static bool push_apart(World *w, WorldWork *k) {
         const uint32_t i = k->near[n].a, j = k->near[n].b;
         const Body *a = &w->bodies[i], *b = &w->bodies[j];
         if (!(a->flags & b->flags & BODY_SOLID) || (a->flags | b->flags) & (BODY_GHOST | BODY_WALL)) continue;
-        const float dx = a->at[0] - b->at[0], dz = a->at[2] - b->at[2], reach = a->reach + b->reach + PUSH_MOST;
+        const float dx = a->mid[0] - b->mid[0], dz = a->mid[1] - b->mid[1], reach = a->reach + b->reach + PUSH_MOST;
         if (dx * dx + dz * dz > reach * reach) continue;
         const float wa = w->things[i].weight, wb = w->things[j].weight, share = !gives_way(a) ? 0 : !gives_way(b) ? 1 : wb / (wa + wb);
         const bool circles = w->things[i].shape == SHAPE_CIRCLE && w->things[j].shape == SHAPE_CIRCLE;
@@ -317,7 +318,7 @@ static bool push_apart(World *w, WorldWork *k) {
                 nz = away > 0 ? dz / away : 0;
             } else {
                 Body a = w->bodies[i], b = w->bodies[j];
-                a.at[0] = k->push_x[i], a.at[2] = k->push_z[i], b.at[0] = k->push_x[j], b.at[2] = k->push_z[j];
+                a.mid[0] = k->push_x[i], a.mid[1] = k->push_z[i], b.mid[0] = k->push_x[j], b.mid[1] = k->push_z[j];
                 if ((gap = pair_gap(&a, &b, &nx, &nz)) >= 0) continue;
             }
             if (square < 1e-10f) {                                 // at the same place: any direction, but not the same for all
@@ -364,8 +365,8 @@ static bool met(const Body *a, const Body *b, bool known, float margin, float ga
         a = b;
         b = c;
     }
-    const float dx = a->at[0] - a->was[0] - (b->at[0] - b->was[0]), dz = a->at[2] - a->was[2] - (b->at[2] - b->was[2]);
-    const float x = a->at[0] - dx, z = a->at[2] - dz, radius = moving_radius(a) + margin;
+    const float dx = a->mid[0] - a->mid_was[0] - (b->mid[0] - b->mid_was[0]), dz = a->mid[1] - a->mid_was[1] - (b->mid[1] - b->mid_was[1]);
+    const float x = a->mid[0] - dx, z = a->mid[1] - dz, radius = moving_radius(a) + margin;
     float mx, mz;
     if (gap > margin && dx * dx + dz * dz < (gap - margin) * (gap - margin) * 0.99f) return false;
     if (!known && body_gap(b, x, z, &mx, &mz) <= radius) *when = 0;
@@ -403,7 +404,7 @@ static void sort_touches(World *w, WorldWork *k) {
 static void find_pairs(World *w, WorldWork *k) {
     for (uint32_t i = 0; i < w->count; i++) {
         const Body *b = &w->bodies[i];
-        const float dx = b->at[0] - b->was[0], dz = b->at[2] - b->was[2], *v = w->things[i].velocity;
+        const float dx = b->mid[0] - b->mid_was[0], dz = b->mid[1] - b->mid_was[1], *v = w->things[i].velocity;
         k->travelled[i] = sqrtf(dx * dx + dz * dz);
         if (k->hit_wall[i] != UINT16_MAX) k->travelled[i] += sqrtf(v[0] * v[0] + v[2] * v[2]) * TICK;     // it may have come back from there
     }
@@ -521,7 +522,18 @@ void world_tick(World *w, WorldWork *k) {
             refresh(w, i);
         }
         if (t->fade_from) body_faded(w, i);
-        if (t->fixed) move_by_velocity(w, k, i);                   // fixed things first, so that everybody else meets walls that stand
+        if (t->fixed && !w->scene.side) move_by_velocity(w, k, i); // fixed things first, so that everybody else meets walls that stand
+    }
+    if (w->scene.side) {
+        side_tick(w, k);
+        find_pairs(w, k);
+        find_touches(w, k);
+        camera_tick(w);
+        if (k->forget) {
+            refresh_all(w);
+            k->walls_ready = false;
+        }
+        return;
     }
     refresh_children(w);
     for (uint32_t n = 0; n < w->wall_count; n++) {

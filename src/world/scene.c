@@ -10,10 +10,10 @@ typedef struct {
     uint32_t    line;
     int32_t     index;                    // of the thing whose block this is; IN_... otherwise
     Given       seen;                     // properties in this block
-    bool        scene_seen, has_id[MAX_THINGS];
+    bool        scene_seen, land_seen, land_at, has_id[MAX_THINGS];
     uint32_t    parent_line[MAX_THINGS];
 } Reading;
-enum { IN_NOTHING = -1, IN_SCENE = -2, IN_UNKNOWN = -3 };
+enum { IN_NOTHING = -1, IN_SCENE = -2, IN_UNKNOWN = -3, IN_LAND = -4 };
 
 static bool wrong(Reading *r, uint32_t line, const char *what) {
     if (r->error) {
@@ -24,7 +24,7 @@ static bool wrong(Reading *r, uint32_t line, const char *what) {
 }
 
 // While reading, own fields belong to the index of their thing plus 1, because ids may come later or not at all.
-static uint32_t owner_now(const Reading *r) { return r->index >= 0 ? (uint32_t)r->index + 1 : r->index == IN_SCENE ? 0 : NO_THING; }
+static uint32_t owner_now(const Reading *r) { return r->index >= 0 ? (uint32_t)r->index + 1 : r->index == IN_SCENE || r->index == IN_LAND ? 0 : NO_THING; }
 
 static bool keep(Reading *r, uint8_t what, const char *name, uint32_t name_bytes, const char *value, uint32_t value_bytes, uint32_t line) {
     if (value_bytes >= OWN_VALUE) return wrong(r, line, "this line is too long: at most 255 bytes after the name");
@@ -43,6 +43,12 @@ static bool read_header(Reading *r, const TextLine *line) {
         r->index = IN_SCENE;
         return true;
     }
+    if (text_is(line->key, line->key_bytes, "land")) {
+        if (r->land_seen) return wrong(r, line->number, "there is a second [land]");
+        r->land_seen = true;
+        r->index = IN_LAND;
+        return true;
+    }
     if (text_is(line->key, line->key_bytes, "thing")) {
         if (r->w->count == MAX_THINGS) return wrong(r, line->number, "too many things: at most 1024 in one scene");
         r->index = (int32_t)r->w->count++;
@@ -53,8 +59,46 @@ static bool read_header(Reading *r, const TextLine *line) {
     return name_ok(line->key, line->key_bytes) || wrong(r, line->number, "a block begins with [scene] or [thing]");
 }
 
+// Rows come from the top down, as one sees them. Until all of them are there the first one lies lowest.
+static bool read_land(Reading *r, const TextLine *line) {
+    Land *l = &r->w->land;
+    if (text_is(line->key, line->key_bytes, "at")) {
+        const char *at = line->value, *end = at + line->value_bytes;
+        float x, y;
+        if (r->land_at) return wrong(r, line->number, "this land has its `at` already");
+        if (!text_number(&at, end, &x) || !text_number(&at, end, &y) || at != end || absf(x) > WORLD_FAR || absf(y) > WORLD_FAR || x != (float)(int32_t)x || y != (float)(int32_t)y)
+            return wrong(r, line->number, "the `at` of a land is two whole numbers: its left side and its lower edge, such as at = 0 -4");
+        l->x = (int32_t)x, l->y = (int32_t)y;
+        return r->land_at = true;
+    }
+    if (!text_is(line->key, line->key_bytes, "row")) return wrong(r, line->number, "a [land] has only `at` and `row`");
+    if (l->h == 0) l->w = line->value_bytes;
+    if (line->value_bytes != l->w) return wrong(r, line->number, "every row of a land is as long as the first one");
+    if (l->w == 0 || l->w > LAND_SIDE || l->h == LAND_SIDE || (l->h + 1) * l->w > LAND_CELLS) return wrong(r, line->number, "a land has at most 512 cells to a side, and 32768 in all");
+    for (uint32_t c = 0; c < l->w; c++) {
+        const char *kind = line->value[c] ? strchr(LAND_LETTERS, line->value[c]) : NULL;
+        if (!kind) return wrong(r, line->number, "a row of land is made of . # = / \\ a b c d");
+        l->cells[l->h * l->w + c] = (uint8_t)(kind - LAND_LETTERS);
+    }
+    l->h++;
+    return true;
+}
+
+static bool finish_land(Reading *r) {
+    Land *l = &r->w->land;
+    if (l->h == 0) l->x = l->y = 0;
+    if (l->x + (int32_t)l->w > (int32_t)WORLD_FAR || l->y + (int32_t)l->h > (int32_t)WORLD_FAR) return wrong(r, r->line, "the land of this scene is too far away");
+    for (uint32_t low = 0; low < l->h / 2; low++)
+        for (uint32_t c = 0; c < l->w; c++) {
+            uint8_t *a = &l->cells[low * l->w + c], *b = &l->cells[(l->h - 1 - low) * l->w + c], one = *a;
+            *a = *b, *b = one;
+        }
+    return true;
+}
+
 static bool read_property(Reading *r, const TextLine *line) {
     if (r->index == IN_NOTHING) return wrong(r, line->number, "a property needs a [scene] or a [thing] above it");
+    if (r->index == IN_LAND) return read_land(r, line);
     if (!name_ok(line->key, line->key_bytes)) return wrong(r, line->number, "the name of a property has only letters, digits and _, at most 31");
     if (r->index == IN_UNKNOWN) return keep(r, OWN_FIELD, line->key, line->key_bytes, line->value, line->value_bytes, line->number);
 
@@ -212,7 +256,7 @@ bool scene_read(World *w, WorldWork *k, const char *text, size_t bytes, SceneErr
         if (header && r.index == IN_UNKNOWN && !keep(&r, OWN_SECTION, "", 0, line.key, line.key_bytes, line.number)) return false;
         if (more && !header && !read_property(&r, &line)) return false;
     }
-    if (!finish(&r)) return false;
+    if (!finish_land(&r) || !finish(&r)) return false;
     refresh_all(r.w);
     hand_over(r.w, w);
     return true;
@@ -265,10 +309,39 @@ void scene_block(Page *p, const World *w, uint32_t id, bool say_id) {
     else put_block(p, w, 0, &SCENE_TABLE, &w->scene, w->scene.given, false);
 }
 
+void land_row(const Land *l, uint32_t from_top, char out[LAND_SIDE + 1]) {
+    const uint8_t *cells = l->cells + (size_t)(l->h - 1 - from_top) * l->w;
+    for (uint32_t c = 0; c < l->w; c++) out[c] = LAND_LETTERS[cells[c]];
+    out[l->w] = 0;
+}
+
+void land_at_text(const Land *l, char out[32]) {
+    uint32_t at = 0;
+    const int32_t both[2] = {l->x, l->y};
+    for (int i = 0; i < 2; i++) {
+        char digits[12];
+        uint32_t n = 0, v = (uint32_t)(both[i] < 0 ? -both[i] : both[i]);
+        if (i) out[at++] = ' ';
+        if (both[i] < 0) out[at++] = '-';
+        do digits[n++] = (char)('0' + v % 10); while (v /= 10);
+        while (n) out[at++] = digits[--n];
+    }
+    out[at] = 0;
+}
+
+void land_block(Page *p, const World *w) {
+    char row[LAND_SIDE + 1];
+    land_at_text(&w->land, row);
+    put_line(p, "[land]", NULL);
+    put_line(p, "at", row);
+    for (uint32_t n = 0; n < w->land.h; n++) land_row(&w->land, n, row), put_line(p, "row", row);
+}
+
 size_t scene_write(const World *w, char *out, size_t cap) {
     Page p = {out, 0, cap};
     put_line(&p, "qge scene 1", NULL);
     if (w->scene.given.bits[0] || w->scene.given.bits[1] || (w->own_count && w->own[0].owner == 0)) put(&p, "\n", 1), scene_block(&p, w, 0, false);
+    if (w->land.h) put(&p, "\n", 1), land_block(&p, w);
     for (uint32_t i = 0; i < w->count; i++) put(&p, "\n", 1), scene_block(&p, w, w->ids[i], true);
     for (uint32_t i = own_first(w, NO_THING), blank_line = i; i < w->own_count; i++) {     // sections of a newer QGE, as they came
         const char *name = w->own_text + w->own[i].text, *value = name + strlen(name) + 1;

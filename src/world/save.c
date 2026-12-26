@@ -4,7 +4,7 @@
 #include <assert.h>
 #include <string.h>
 
-enum { MAGIC = 0x57454751, VERSION = 2 };                          // "QGEW"
+enum { MAGIC = 0x57454751, VERSION = 3 };                          // "QGEW"
 
 typedef struct { uint8_t *out; const uint8_t *in; size_t at, cap; uint64_t hash; bool ok; } Bytes;   // neither out nor in: hash
 
@@ -77,12 +77,21 @@ static void things_bytes(Bytes *b, World *w) {
         if (b->in) *t = *thing_default();
         table_bytes(b, &THING_TABLE, t, thing_default(), &t->given);
         expect(b, t->id > (i ? t[-1].id : 0) && t->id < w->next_id);
-        uint8_t kept = t->fade_from ? 1 : 0;                                                  // what is not in the table
+        uint8_t kept = (t->fade_from ? 1 : 0) | (t->contact || t->drops ? 2 : 0) | (t->stands_on ? 4 : 0);      // what is not in the table
         N(kept);
-        expect(b, kept <= 1 && (kept || t->fade_ticks == 0));
-        if (!kept) continue;
-        N(t->fade_from);
-        expect(b, t->fade_from > 0 && t->fade_from <= 3600 && t->fade_ticks <= t->fade_from);
+        expect(b, kept <= 7 && (kept & 1 || t->fade_ticks == 0));
+        if (kept & 1) {
+            N(t->fade_from);
+            expect(b, t->fade_from > 0 && t->fade_from <= 3600 && t->fade_ticks <= t->fade_from);
+        }
+        if (kept & 2) {
+            N(t->contact); N(t->drops);
+            expect(b, t->contact <= CONTACT_ALL && (t->contact || t->drops));
+        }
+        if (kept & 4) {
+            N(t->stands_on);
+            expect(b, t->stands_on > 0 && t->stands_on < w->next_id);
+        }
     }
 }
 
@@ -147,9 +156,9 @@ static void camera_bytes(Bytes *b, Camera *c) {
         expect(b, in_range(c->at[i], -8 * WORLD_FAR, 8 * WORLD_FAR) && in_range(c->speed[i], -1e6f, 1e6f));
     }
     N(c->follow); N(c->shake); N(c->shake_left); N(c->shake_ticks); N(c->freeze); N(c->flash); N(c->flash_left); N(c->flash_ticks);
-    uint8_t kept = (c->placed ? 1 : 0) | (c->slow_left > 0 ? 2 : 0) | (c->shake_along ? 4 : 0);        // what came later is only there when it says something
+    uint8_t kept = (c->placed ? 1 : 0) | (c->slow_left > 0 ? 2 : 0) | (c->shake_along ? 4 : 0) | (c->ahead != 0 || c->level != 0 ? 8 : 0);        // what came later is only there when it says something
     N(kept);
-    expect(b, kept <= 7);
+    expect(b, kept <= 15);
     c->placed = kept & 1;
     c->shake_along = kept & 4;
     if (kept & 2) {
@@ -160,8 +169,37 @@ static void camera_bytes(Bytes *b, Camera *c) {
         N(c->shake_turn);
         expect(b, c->shake_left > 0 && in_range(c->shake_turn, -1e6f, 1e6f));
     }
+    if (kept & 8) {
+        N(c->ahead); N(c->level);
+        expect(b, in_range(c->ahead, -20, 20) && in_range(c->level, -8 * WORLD_FAR, 8 * WORLD_FAR) && (c->ahead != 0 || c->level != 0));
+    }
     expect(b, in_range(c->shake, 0, 100) && c->shake_left >= 0 && c->shake_left <= c->shake_ticks && c->shake_ticks <= 3600);
     expect(b, c->flash_left >= 0 && c->flash_left <= c->flash_ticks && c->flash_ticks <= 3600 && c->freeze >= 0 && c->freeze <= 3600);
+}
+
+// The hash of a land is known already. Saved it is short: how many cells of a kind follow each other.
+static void land_bytes(Bytes *b, World *w) {
+    Land *l = &w->land;
+    if (!b->in && !b->out) {
+        if (l->w) N(w->land_hash);                                 // a room without land hashes as it always did
+        return;
+    }
+    uint16_t frame[2] = {(uint16_t)l->w, (uint16_t)l->h};
+    N(frame);
+    if (!b->ok || !(frame[0] | frame[1])) return;
+    N(l->x); N(l->y);
+    l->w = frame[0], l->h = frame[1];
+    const int32_t far = (int32_t)WORLD_FAR;
+    expect(b, l->w && l->h && l->w <= LAND_SIDE && l->h <= LAND_SIDE && l->w * l->h <= LAND_CELLS && l->x >= -far && l->y >= -far && l->x <= far - (int32_t)l->w && l->y <= far - (int32_t)l->h);
+    for (uint32_t at = 0, end = l->w * l->h; b->ok && at < end;) {
+        uint8_t run = 1, kind = l->cells[at];
+        while (b->out && at + run < end && run < 255 && l->cells[at + run] == kind) run++;
+        N(run); N(kind);
+        expect(b, run > 0 && at + run <= end && kind < LAND_KINDS && (at == 0 || l->cells[at - 1] != kind || (at >= 255 && l->cells[at - 255] == kind)));
+        if (!b->ok) return;
+        if (b->in) memset(l->cells + at, kind, run);
+        at += run;
+    }
 }
 
 static void own_bytes(Bytes *b, World *w) {
@@ -216,6 +254,7 @@ static void room_bytes(Bytes *b, World *w) {
     N(w->refused);
     table_bytes(b, &SCENE_TABLE, &w->scene, scene_default(), &w->scene.given);
     camera_bytes(b, &w->camera);
+    land_bytes(b, w);
     ways_bytes(b, w);
     N(w->pair_count);
     expect(b, w->pair_count <= MAX_PAIRS);

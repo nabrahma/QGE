@@ -7,7 +7,7 @@ static float between(Pcg32 *r, float low, float high) { return low + (float)(pcg
 
 static Body random_body(Pcg32 *r) {
     const float x = between(r, -3, 3), z = between(r, -3, 3);
-    Body b = {.at = {x, 0, z}};
+    Body b = {.mid = {x, z}};
     const uint32_t kind = pcg32_below(r, 4);
     world_direction(pcg32_below(r, 3) == 0 ? (float)pcg32_below(r, 8) * 45 : between(r, -400, 400), &b.sine, &b.cosine);
     if (kind != 0) b.half_x = pcg32_below(r, 6) ? between(r, 0, 2) : 0, b.half_z = pcg32_below(r, 6) ? between(r, 0, 2) : 0;
@@ -18,7 +18,7 @@ static Body random_body(Pcg32 *r) {
 
 // The nearest point of the border, out of n on each side of the box and on each corner.
 static double slow_gap(const Body *b, double x, double z) {
-    const double dx = x - b->at[0], dz = z - b->at[2], lx = dx * b->cosine - dz * b->sine, lz = dx * b->sine + dz * b->cosine;
+    const double dx = x - b->mid[0], dz = z - b->mid[1], lx = dx * b->cosine - dz * b->sine, lz = dx * b->sine + dz * b->cosine;
     double best = 1e9;
     enum { N = 400 };
     for (int side = 0; side < 4; side++)
@@ -104,8 +104,8 @@ TEST(world_shape_pairs_agree_both_ways) {
         // Moving a out by the gap frees it.
         if (one >= 0) continue;
         Body moved = a;
-        moved.at[0] -= nx * (one - 1e-4f);
-        moved.at[2] -= nz * (one - 1e-4f);
+        moved.mid[0] -= nx * (one - 1e-4f);
+        moved.mid[1] -= nz * (one - 1e-4f);
         CHECK(pair_gap(&moved, &b, &mx, &mz) > -1e-5f || (a.half_x + a.half_z == 0) != (b.half_x + b.half_z == 0));
     }
 }

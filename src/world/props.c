@@ -92,6 +92,10 @@ static const Prop THING_PROPS[] = {
     {"mark_glow", PROP_NUMBER, T(mark_glow), 0, 20, 0.1f, {0}, NULL, "mark", "Light of its own, on top of its colour. Above 1 it blooms."},
 
     {"ground", PROP_CHOICE, T(floor), 0, 3, 1, {FLOOR_NONE}, "none|flat|ramp|stairs", "ground", "Whoever walks over its box stands on it, as high as the box is: a platform, or a way up from its front, where z grows, to its back. It needs no `solid`."},
+
+    {"falls", PROP_NUMBER, T(falls), 0, 10, 0.1f, {1}, NULL, "side view", "In a room seen from the side: how much of its gravity pulls this thing, if it is solid and not fixed. 0.5 is half as much, as at the top of a jump."},
+    {"climbs", PROP_NUMBER, T(climbs), 0, 2, 0.05f, {0.1}, NULL, "side view", "In a room seen from the side: how high an edge may be that it goes up by itself, in metres."},
+    {"camera_zone", PROP_YES_NO, T(camera_zone), 0, 1, 1, {0}, NULL, "side view", "In a room seen from the side: while whom the camera follows is in its box, the picture shows nothing outside of it. For a small side room, or a fight."},
 };
 
 static const Prop SCENE_PROPS[] = {
@@ -134,6 +138,23 @@ static const Prop SCENE_PROPS[] = {
     {"bright_tint", PROP_COLOR, S(bright_tint), 0, 0, 0, {0xFFFFFFFFu}, NULL, "mood", "The same in front of the bright parts, such as #FFE0B0FF for candles."},
     {"echo", PROP_NUMBER, S(echo), 0, 1, 0.05f, {0}, NULL, "sound", "How much the room answers a sound that comes from a place in it. 0: not at all, as outside. 0.3 is a hall. Music and sounds without a place have none."},
     {"echo_seconds", PROP_NUMBER, S(echo_seconds), 0.3f, 10, 0.1f, {1.5}, NULL, "sound", "How long one hears that: 0.4 a small room, 1.5 a hall, 4 a church."},
+
+    {"side", PROP_YES_NO, S(side), 0, 1, 1, {0}, NULL, "side view", "The room is seen from the side: x is right, y is up, things fall, and z is only how far away a picture is. For games that run and jump."},
+    {"gravity", PROP_NUMBER, S(gravity), 0, 300, 1, {45}, NULL, "side view", "How fast solid things that are not fixed get faster downwards, in metres per second, each second."},
+    {"fall_most", PROP_NUMBER, S(fall_most), 0, 100, 1, {18}, NULL, "side view", "Nobody falls faster than so many metres per second."},
+    {"camera_inside", PROP_YES_NO, S(camera_inside), 0, 1, 1, {1}, NULL, "side view", "The picture never shows what lies outside of the land, or of a thing with camera_zone while whom it follows is in there."},
+    {"camera_ahead", PROP_NUMBER, S(camera_ahead), 0, 20, 0.5f, {1.5}, NULL, "side view", "Metres that the camera looks ahead of whom it follows, where he goes."},
+    {"camera_loose", PROP_NUMBER, S(camera_loose), 0, 20, 0.5f, {1.5}, NULL, "side view", "While whom it follows is in the air, the camera only goes up or down when he is further than so many metres from where he stood."},
+
+    {"land_color", PROP_COLOR, S(land_color), 0, 0, 0, {0x3C4654FFu}, NULL, "land", "The colour of the land along its edges. It multiplies land_edge and land_image."},
+    {"land_deep", PROP_COLOR, S(land_deep), 0, 0, 0, {0x07080CFFu}, NULL, "land", "The colour deep inside of the land. The last two digits say how much of it."},
+    {"land_light", PROP_NUMBER, S(land_light), 0, 4, 0.1f, {0.5}, NULL, "land", "How bright the line is where light from above meets the land. 0: none."},
+    {"land_round", PROP_NUMBER, S(land_round), 0, 1, 0.05f, {0.3}, NULL, "land", "How round its corners look, in metres. Only the picture changes."},
+    {"land_rough", PROP_NUMBER, S(land_rough), 0, 1, 0.05f, {0.12}, NULL, "land", "How rough its edges look, in metres. 0 is straight, as in a building. Only the picture changes."},
+    {"land_edge", PROP_ASSET, S(land_edge), 0, 0, 0, {0}, "images", "land", "An image that runs along the edges: grass, roots, stones. Its upper third is for floors, the middle for walls, the lower third for ceilings. Left and right must fit together."},
+    {"land_edge_size", PROP_NUMBER, S(land_edge_size), 0.1f, 20, 0.1f, {1}, NULL, "land", "How high one third of that image is, in metres. A quarter of it stands over the edge."},
+    {"land_image", PROP_ASSET, S(land_image), 0, 0, 0, {0}, "images", "land", "An image that fills the land. Its sides must fit together."},
+    {"land_fill_size", PROP_NUMBER, S(land_fill_size), 0.1f, 200, 1, {8}, NULL, "land", "How wide that image is, in metres."},
 };
 
 #define COUNT(table) (sizeof(table) / sizeof *(table))

@@ -450,9 +450,9 @@ TEST(world_touch_when_matches_small_steps) {
                 float first = 2, least = 1e9f, nx, nz;
                 for (int s = 0; s <= 400 && first > 1; s++) {
                     const float part = (float)s / 400;
-                    for (int k = 0; k < 3; k += 2) {
-                        p.at[k] = p.was[k] + (w.bodies[a].at[k] - p.was[k]) * part;
-                        q.at[k] = q.was[k] + (w.bodies[b].at[k] - q.was[k]) * part;
+                    for (int k = 0; k < 2; k++) {
+                        p.mid[k] = p.mid_was[k] + (w.bodies[a].mid[k] - p.mid_was[k]) * part;
+                        q.mid[k] = q.mid_was[k] + (w.bodies[b].mid[k] - q.mid_was[k]) * part;
                     }
                     const float gap = pair_gap(&p, &q, &nx, &nz);
                     least = fminf(least, gap);

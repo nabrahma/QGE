@@ -47,6 +47,21 @@ void     figures_sweep(World *w);                                  // away with 
 typedef struct { char *to; size_t at, cap; } Page;                 // counts on when it is full
 void     page_put(Page *p, const char *text, size_t bytes);
 void     scene_block(Page *p, const World *w, uint32_t id, bool say_id);        // [thing] or, with id 0, [scene], and all that was said about it
+void     land_block(Page *p, const World *w);                        // [land] and its rows
+void     land_row(const Land *l, uint32_t from_top, char out[LAND_SIDE + 1]);
+void     land_at_text(const Land *l, char out[32]);
+
+// ---- land.c: the cells as shapes on the plane, for everybody who asks about walls ----
+uint64_t land_hash(const Land *l);                                 // 0 = no land
+// How far the point is outside of what is solid there, or `most` when it is further. Negative inside.
+float    land_gap(const Land *l, float x, float z, float most);
+// A circle goes from (x, z) by (dx, dz), as in body_sweep. low: platforms count too.
+bool     land_sweep(const Land *l, float x, float z, float dx, float dz, float radius, bool low, float *t, float *nx, float *nz);
+void     land_sides(uint8_t kind, float *left, float *right);      // how high the ground of a cell is at its two sides, 0 to 1
+
+// ---- side.c: a step of a side room ----
+void     side_tick(World *w, WorldWork *k);
+bool     side_move(World *w, uint32_t i, float dx, float dy);      // false: something was in the way
 
 // ---- shape.c: exact answers for round-cornered boxes, circles among them ----
 // How far the point is outside the shape, negative inside. (nx, nz): the shortest way out.
@@ -91,7 +106,8 @@ struct WorldWork {
     Touch    touches[MAX_TOUCHES];                                 // for sorting
     // ways
     bool     walls_ready, tiles_full;
-    uint64_t walls_hash;
+    uint64_t walls_hash, land_hash;
+    Land     land;                                                 // as it was when the grids were made
     uint32_t wall_count, clock;
     uint32_t wall_id[MAX_THINGS];
     float    wall_x[MAX_THINGS], wall_z[MAX_THINGS], wall_reach[MAX_THINGS];

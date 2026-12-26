@@ -36,7 +36,7 @@ typedef struct {
     uint32_t count, highest, fresh;       // things in the text; the highest id that it says; things of the room that are not in the text
     uint32_t id[MAX_THINGS];
     bool     said[MAX_THINGS], known[MAX_THINGS];                  // is its id in the text? known: by the index in the room
-    bool     has_scene, nameless;                                  // nameless: somebody has no id in the text
+    bool     has_scene, has_land, nameless;                                  // nameless: somebody has no id in the text
 } Family;
 
 static bool meet(Family *f, const char *text, const char *end, const World *now) {
@@ -48,6 +48,7 @@ static bool meet(Family *f, const char *text, const char *end, const World *now)
         if (r.kind == ROW_SECTION) {
             in_thing = section_is(&r, "thing");
             f->has_scene |= section_is(&r, "scene");
+            f->has_land |= section_is(&r, "land");
             if (in_thing && f->count == MAX_THINGS) return false;
             f->count += in_thing;
         } else if (in_thing && pair_of(&r, &p) && text_is(p.key, (uint32_t)(p.key_end - p.key), "id")) {
@@ -89,9 +90,10 @@ typedef struct {
     const char *indent;                   // of the last line with a value
     uint32_t    indent_bytes;
     // the block that is open
-    enum { IN_HEAD, IN_ROOM, IN_THING, IN_GONE, IN_LATER } in;     // GONE: it is deleted. LATER: a section of a newer QGE
+    enum { IN_HEAD, IN_ROOM, IN_THING, IN_GONE, IN_LATER, IN_LAND } in;     // GONE: it is deleted. LATER: a section of a newer QGE
     uint32_t    id;
     Given       seen;                     // its properties that stand in the text
+    uint32_t    rows_seen;                // of the land
     uint32_t    own_seen;                 // and its own fields, which stand there in the order of the room
 } Writing;
 
@@ -133,6 +135,8 @@ static bool own_here(const Writing *w, uint32_t i) { return i < w->now->own_coun
 
 // All that was said anew stands behind the last line of the block.
 static void close_block(Writing *w) {
+    char row[LAND_SIDE + 1];
+    for (; w->in == IN_LAND && w->rows_seen < w->now->land.h; w->rows_seen++) land_row(&w->now->land, w->rows_seen, row), put_pair(w, "row", row);
     if (w->in != IN_ROOM && w->in != IN_THING) return;
     const PropTable *table = table_of(w);
     Given given;
@@ -171,6 +175,16 @@ static void look_like(Writing *w, const Row *r, const Pair *p) {   // what is ad
     w->tight = *p->key_end == '=';
 }
 
+// A drawing: what was the third row from the top is the third row now, and only rows that look different are written.
+static void take_land(Writing *w, const Row *r, const Pair *p) {
+    char text[LAND_SIDE + 1];
+    look_like(w, r, p);
+    if (text_is(p->key, (uint32_t)(p->key_end - p->key), "at")) land_at_text(&w->now->land, text);
+    else if (w->rows_seen < w->now->land.h) land_row(&w->now->land, w->rows_seen++, text);
+    else return;
+    change_row(w, r, p, text);
+}
+
 static void take_pair(Writing *w, const Row *r, const Pair *p) {
     const uint32_t bytes = (uint32_t)(p->key_end - p->key), value_bytes = (uint32_t)(r->to - p->value);
     look_like(w, r, p);
@@ -204,11 +218,13 @@ static void take_pair(Writing *w, const Row *r, const Pair *p) {
 }
 
 // A block as QGE writes it, with the line breaks of the file.
+enum { NEW_LAND = UINT32_MAX - 1 };
 static void put_new(Writing *w, uint32_t id, bool say_id) {
     fresh_line(w);
     if (!after_blank(w)) end_line(w);
     const size_t from = w->page.at;
-    scene_block(&w->page, w->now, id, say_id);
+    if (id == NEW_LAND) land_block(&w->page, w->now);
+    else scene_block(&w->page, w->now, id, say_id);
     if (!w->crlf || !fits(w)) return;
     size_t more = 0;
     for (size_t i = from; i < w->page.at; i++) more += w->page.to[i] == '\n';
@@ -254,14 +270,14 @@ static size_t rewrite(const char *text, size_t bytes, const World *now, char *ou
             }
         } else if (r.kind == ROW_SECTION) {
             close_block(&w);
-            const bool is_thing = section_is(&r, "thing"), gone = is_thing && world_index(now, f.id[thing]) == NO_THING;
+            const bool is_thing = section_is(&r, "thing"), is_land = section_is(&r, "land"), gone = is_land ? !now->land.h : is_thing && world_index(now, f.id[thing]) == NO_THING;
             const char *to = gone && above ? above : r.start;
             SKIP_BLANKS(gap, to)
             put(&w, gap, to);
             if (gap < to) fresh_line(&w);
             was_gone = gone;
             if (!gone) put_row(&w, &r);
-            open_block(&w, gone ? IN_GONE : is_thing ? IN_THING : section_is(&r, "scene") ? IN_ROOM : IN_LATER, is_thing ? f.id[thing] : section_is(&r, "scene") ? 0 : NO_THING);
+            open_block(&w, gone ? IN_GONE : is_land ? IN_LAND : is_thing ? IN_THING : section_is(&r, "scene") ? IN_ROOM : IN_LATER, is_thing ? f.id[thing] : section_is(&r, "scene") ? 0 : NO_THING);
             if (is_thing && !gone && say_all && !f.said[thing]) {
                 char id[16];
                 Row first;
@@ -278,6 +294,7 @@ static size_t rewrite(const char *text, size_t bytes, const World *now, char *ou
             put(&w, gap, r.start);
             if (w.in == IN_HEAD || !pair_of(&r, &p)) return 0;
             if (w.in == IN_LATER) put_row(&w, &r);
+            else if (w.in == IN_LAND) take_land(&w, &r, &p);
             else take_pair(&w, &r, &p);
         }
         gap = at, above = NULL;
@@ -293,6 +310,7 @@ static size_t rewrite(const char *text, size_t bytes, const World *now, char *ou
             if (!to) break;
             w.page.at = to;
         }
+    if (now->land.h && !f.has_land) put_new(&w, NEW_LAND, false);
     for (uint32_t i = 0; i < now->count; i++)
         if (!f.known[i]) put_new(&w, now->ids[i], !silent);
     return w.page.at;
@@ -312,6 +330,7 @@ static uint32_t remarks_in(const World *w) {
 // Everything that a scene file can say, and nothing that a kind gave. Remarks may stand with somebody else now, but none may be missing.
 static bool says_the_same(const World *a, const World *b) {
     if (a->count != b->count || !given_same(a->scene.given, b->scene.given) || !same_values(&SCENE_TABLE, &a->scene, &b->scene, a->scene.given) || remarks_in(a) < remarks_in(b)) return false;
+    if (memcmp(&a->land, &b->land, sizeof a->land) != 0) return false;
     for (uint32_t i = 0; i < a->count; i++)
         if (a->ids[i] != b->ids[i] || !given_same(a->things[i].given, b->things[i].given) || !same_values(&THING_TABLE, &a->things[i], &b->things[i], a->things[i].given)) return false;
     #define IS_REMARK(w, i) ((w)->own[i].what == OWN_REMARK || (w)->own[i].what == OWN_REMARK_ABOVE)

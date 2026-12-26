@@ -32,7 +32,7 @@ static bool cell_of(float x, float z, uint32_t *cell) {
 static void covered(const Body *b, float air, float unit, int32_t side, int32_t low[2], int32_t high[2]) {
     const float x = absf(b->cosine) * b->half_x + absf(b->sine) * b->half_z + b->radius + air;
     const float z = absf(b->sine) * b->half_x + absf(b->cosine) * b->half_z + b->radius + air;
-    const float from[2] = {b->at[0] - x, b->at[2] - z}, to[2] = {b->at[0] + x, b->at[2] + z};
+    const float from[2] = {b->mid[0] - x, b->mid[1] - z}, to[2] = {b->mid[0] + x, b->mid[1] + z};
     for (int i = 0; i < 2; i++) {
         low[i] = (int32_t)clampf(from[i] / unit + (float)side * 0.5f, 0, (float)side);
         high[i] = (int32_t)clampf(to[i] / unit + (float)side * 0.5f, -1, (float)side - 1);
@@ -90,11 +90,16 @@ static void walls_now(const World *w, WorldWork *k) {
     for (uint32_t n = 0; n < w->wall_count; n++) {
         k->walls[n] = w->bodies[w->walls[n]];
         k->wall_id[n] = w->ids[w->walls[n]];
-        k->wall_x[n] = k->walls[n].at[0];
-        k->wall_z[n] = k->walls[n].at[2];
+        k->wall_x[n] = k->walls[n].mid[0];
+        k->wall_z[n] = k->walls[n].mid[1];
         k->wall_reach[n] = k->walls[n].reach;
     }
     list_tiles(k);
+    if (k->land_hash != w->land_hash) {                            // the whole of it: it seldom changes
+        k->land = w->land;
+        k->land_hash = w->land_hash;
+        for (uint32_t g = 0; g < WAY_SIZES; g++) k->grids[g].on = false;
+    }
     k->walls_hash = w->walls_hash;
     k->walls_ready = true;
 }
@@ -134,6 +139,16 @@ static uint32_t standing(const WorldWork *k, WayGrid *g, uint32_t cell) {
             if (!(points >> i & 1)) continue;
             point_of(cell, i, &x, &z);
             if (body_gap(b, x, z, &nx, &nz) < needs) points &= ~(1u << i);
+        }
+    }
+    if (k->land.w && points) {
+        const float gap = land_gap(&k->land, cell_middle(cx), cell_middle(cz), needs + corner);
+        if (gap < needs - corner) points = 0;
+        for (int i = 0; i < POINTS && gap < needs + corner; i++) {
+            float x, z;
+            if (!(points >> i & 1)) continue;
+            point_of(cell, i, &x, &z);
+            if (land_gap(&k->land, x, z, needs) < needs) points &= ~(1u << i);
         }
     }
     while (points) {
@@ -208,6 +223,8 @@ static uint32_t links_of(const WorldWork *k, WayGrid *g, uint32_t cell) {
 
 static bool walls_between(const WorldWork *k, bool flies, float x, float z, float to_x, float to_z, float radius) {
     const float dx = to_x - x, dz = to_z - z, mx = x + dx * 0.5f, mz = z + dz * 0.5f, half = sqrtf(dx * dx + dz * dz) * 0.5f + radius;
+    float when, out_x, out_z;
+    if (k->land.w && land_sweep(&k->land, x, z, dx, dz, radius, false, &when, &out_x, &out_z)) return true;
     for (uint32_t i = 0; i < k->wall_count; i++) {
         const float bx = k->wall_x[i] - mx, bz = k->wall_z[i] - mz, reach = k->wall_reach[i] + half;
         if (bx * bx + bz * bz > reach * reach) continue;
@@ -320,7 +337,7 @@ static uint32_t goal_for(World *w, WorldWork *k, WayGrid *g, uint32_t to, const 
         w->ways[n].asked = w->tick;
         return n;
     }
-    const float x = goal->at[0], z = goal->at[2];
+    const float x = goal->mid[0], z = goal->mid[1];
     if (!known) n = free;
     if (n == UINT32_MAX) w->refused++;
     if (n == UINT32_MAX || !cell_of(x, z, &cell)) return UINT32_MAX;
@@ -343,7 +360,7 @@ Way world_way(World *w, WorldWork *k, uint32_t id, uint32_t to) {
     const Way none = {0};
     if (i == NO_THING || j == NO_THING) return none;
     const Body *me = &w->bodies[i], *goal = &w->bodies[j];
-    const float x = me->at[0], z = me->at[2], goal_x = goal->at[0], goal_z = goal->at[2], dx = goal_x - x, dz = goal_z - z, away = sqrtf(dx * dx + dz * dz);
+    const float x = me->mid[0], z = me->mid[1], goal_x = goal->mid[0], goal_z = goal->mid[1], dx = goal_x - x, dz = goal_z - z, away = sqrtf(dx * dx + dz * dz);
     const bool flies = me->flags & BODY_FLIES;
     const float radius = me->radius + (me->half_x < me->half_z ? me->half_x : me->half_z);
     walls_now(w, k);

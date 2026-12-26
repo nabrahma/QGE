@@ -106,16 +106,22 @@ static void place_of(const World *w, uint32_t index, Body *b) {
     b->flags |= BODY_STILL | (t->hidden ? BODY_HIDDEN : 0) | (t->fade_from ? BODY_FADES : 0);
 }
 
+// `at` is where a thing stands. On the ground that is the middle of its shape; in a side room the shape stands on it.
+static void put_mid(const World *w, Body *b) {
+    b->mid[0] = b->at[0];
+    b->mid[1] = w->scene.side ? -(b->at[1] + b->half_z + b->radius) : b->at[2];
+}
+
 static uint64_t wall_hash(uint32_t id, const Body *b) {
-    const float numbers[] = {b->at[0], b->at[2], b->sine, b->cosine, b->half_x, b->half_z, b->radius};
+    const float numbers[] = {b->mid[0], b->mid[1], b->sine, b->cosine, b->half_x, b->half_z, b->radius};
     const uint32_t more[] = {id, b->flags & BODY_LOW};
     return hash_bytes(hash_bytes(HASH_START, numbers, sizeof numbers), more, sizeof more) | 1;   // 0 means: no wall
 }
 
 static void put_spot(World *w, uint32_t n) {
     const Body *b = &w->bodies[w->walls[n]];
-    w->wall_spots[n].x = b->at[0];
-    w->wall_spots[n].z = b->at[2];
+    w->wall_spots[n].x = b->mid[0];
+    w->wall_spots[n].z = b->mid[1];
     w->wall_spots[n].reach = b->reach;
 }
 
@@ -156,6 +162,7 @@ void remember(World *w, uint32_t index) {                        // from here on
     const Thing *t = &w->things[index];
     Body *b = &w->bodies[index];
     memcpy(b->was, b->at, sizeof b->was);
+    memcpy(b->mid_was, b->mid, sizeof b->mid_was);
     b->was_turn = b->turn;
     b->was_shown = b->shown;
     b->from = (Glide){t->pitch, t->roll, {b->scale[0], b->scale[1], b->scale[2]}, t->clip_time, t->mark_radius, t->mark_fill};
@@ -175,10 +182,13 @@ static void refresh_one(World *w, uint32_t index) {
     if (t->ghost) b->flags |= BODY_GHOST;
     b->kind = hash_name(t->kind);
     b->team = t->team;
-    world_direction(b->turn, &b->sine, &b->cosine);
+    const int deep = w->scene.side ? 1 : 2;                        // which of its sizes goes into the second direction of the plane
+    if (w->scene.side) b->sine = 0, b->cosine = 1;                 // there every shape stands upright
+    else world_direction(b->turn, &b->sine, &b->cosine);
     b->half_x = t->shape == SHAPE_BOX ? t->size[0] * b->scale[0] * 0.5f : 0;
-    b->half_z = t->shape == SHAPE_BOX ? t->size[2] * b->scale[2] * 0.5f : 0;
-    b->radius = t->shape == SHAPE_CIRCLE ? t->radius * (b->scale[0] > b->scale[2] ? b->scale[0] : b->scale[2]) : 0;
+    b->half_z = t->shape == SHAPE_BOX ? t->size[deep] * b->scale[deep] * 0.5f : 0;
+    b->radius = t->shape == SHAPE_CIRCLE ? t->radius * (b->scale[0] > b->scale[deep] ? b->scale[0] : b->scale[deep]) : 0;
+    put_mid(w, b);
     b->reach = b->radius + absf(b->half_x) + absf(b->half_z);      // a little more than the corner is away, and no root
     b->clear_of = 0;
     if (b->flags & BODY_NEW) remember(w, index);                   // it came here without a way
@@ -204,7 +214,8 @@ void refresh(World *w, uint32_t index) {
 
 void refresh_all(World *w) {
     memset(w->bodies, 0, w->count * sizeof *w->bodies);
-    w->walls_hash = 0;
+    w->land_hash = land_hash(&w->land);
+    w->walls_hash = w->land_hash;
     w->child_count = w->floor_count = 0;
     for (uint32_t i = 0; i < w->count; i++) w->ids[i] = w->things[i].id, w->child_count += w->things[i].parent != 0;
     for (uint32_t i = 0; i < w->count; i++) {
@@ -218,6 +229,7 @@ void refresh_all(World *w) {
 
 void body_moved(World *w, uint32_t index) {
     memcpy(w->bodies[index].at, w->things[index].at, sizeof w->bodies[index].at);
+    put_mid(w, &w->bodies[index]);
     if (w->bodies[index].wall) wall_changed(w, index);
 }
 
@@ -254,7 +266,7 @@ bool world_remove(World *w, uint32_t id) {
     bool gone[MAX_THINGS];
     for (uint32_t i = 0; i < w->count; i++) gone[i] = hangs_on(w, i, index);
     uint32_t kept = 0;
-    w->walls_hash = 0;
+    w->walls_hash = w->land_hash;
     w->child_count = 0;
     for (uint32_t i = 0; i < w->count; i++) {
         if (gone[i]) {
@@ -320,8 +332,10 @@ static bool set(World *w, uint32_t id, uint32_t prop, const PropValue *value, bo
     PropValue v = *value;
     if (!prop_check(p, &v, why)) return false;
     if (id == 0) {
+        const bool side = w->scene.side;
         prop_store(p, owner, &v);
         if (!from_kind) given_put(given, prop, true);
+        if (side != w->scene.side) refresh_all(w);                 // every shape is another one now
         return true;
     }
     Thing *t = owner;
@@ -499,7 +513,6 @@ uint32_t world_followed(const World *w) {
     return who == NO_THING ? 0 : w->ids[who];
 }
 
-// Where the camera would be if it had no weight.
 // ---- floors ----
 static float mix(float a, float b, float alpha) { return alpha >= 1 ? b : a + (b - a) * alpha; }
 float world_floor(const World *w, float x, float z, bool steps, float slope[2]) {
@@ -537,7 +550,7 @@ float world_floor(const World *w, float x, float z, bool steps, float slope[2]) 
 // How much higher it is than its y says, because of the ground that it, or whatever it hangs on, stands on. What is fixed was put where
 // it is and does not follow the ground, and neither does scenery: what has no kind and no clip, and is neither solid nor a sensor.
 static float lift_of(const World *w, uint32_t index, float alpha) {
-    if (!w->floor_count || w->bodies[index].flags & BODY_ROOTED) return 0;
+    if (!w->floor_count || w->scene.side || w->bodies[index].flags & BODY_ROOTED) return 0;
     const uint32_t root = w->things[index].parent ? world_index(w, w->bodies[index].root) : index;
     if (root == NO_THING || is_floor(&w->things[root])) return 0;
     const Thing *t = &w->things[root];
@@ -546,11 +559,50 @@ static float lift_of(const World *w, uint32_t index, float alpha) {
     return world_floor(w, mix(b->was[0], b->at[0], alpha), mix(b->was[2], b->at[2], alpha), false, NULL);
 }
 
+// Half of what the picture shows across and up, where the camera looks. A picture is 16 by 9 there; a wider window shows more.
+static void half_seen(const World *w, float *across, float *up) {
+    const float half = w->scene.camera_angle * 0.5f * 0.01745329252f;
+    *up = w->scene.camera_distance * eng_sinf(half) / eng_cosf(half);
+    *across = *up * (16.0f / 9);
+}
+
+// So that nothing outside of this shows. What is smaller than the picture is in the middle of it.
+static float inside(float at, float low, float high, float half) {
+    return high - low <= 2 * half ? (low + high) * 0.5f : clampf(at, low + half, high - half);
+}
+
+// In a side room: ahead of whom it follows, at the height where he last stood, and never past the edge of the land or of a zone.
+static void side_goal(const World *w, uint32_t who, float goal[3]) {
+    const Scene *s = &w->scene;
+    const Camera *c = &w->camera;
+    if (who != NO_THING) {
+        goal[0] += c->ahead;
+        if (c->placed) goal[1] += c->level - w->bodies[who].at[1];
+    }
+    if (!s->camera_inside) return;
+    float low[2] = {(float)w->land.x, (float)w->land.y}, high[2] = {low[0] + (float)w->land.w, low[1] + (float)w->land.h}, across, up, least = 1e18f;
+    bool any = w->land.w > 0;
+    for (uint32_t i = 0; i < w->count && who != NO_THING; i++) {   // the smallest zone that he is in
+        const Body *b = &w->bodies[i], *me = &w->bodies[who];
+        if (!w->things[i].camera_zone || w->things[i].shape != SHAPE_BOX || absf(me->mid[0] - b->mid[0]) > b->half_x || absf(me->mid[1] - b->mid[1]) > b->half_z) continue;
+        if (b->half_x * b->half_z >= least) continue;
+        least = b->half_x * b->half_z;
+        any = true;
+        low[0] = b->mid[0] - b->half_x, high[0] = b->mid[0] + b->half_x, low[1] = -b->mid[1] - b->half_z, high[1] = -b->mid[1] + b->half_z;
+    }
+    if (!any) return;
+    half_seen(w, &across, &up);
+    goal[0] = inside(goal[0], low[0], high[0], across);
+    goal[1] = inside(goal[1], low[1], high[1], up);
+}
+
+// Where the camera would be if it had no weight.
 static void camera_goal(const World *w, float goal[3]) {
     const Scene *s = &w->scene;
     const uint32_t who = followed(w);
+    for (int i = 0; i < 3; i++) goal[i] = s->camera_at[i] + (who == NO_THING ? 0 : w->bodies[who].at[i] + (i == 1 ? lift_of(w, who, 1) : 0));
+    if (s->side) side_goal(w, who, goal);
     for (int i = 0; i < 3; i++) {
-        goal[i] = s->camera_at[i] + (who == NO_THING ? 0 : w->bodies[who].at[i] + (i == 1 ? lift_of(w, who, 1) : 0));
         goal[i] = goal[i] < s->camera_low[i] ? s->camera_low[i] : goal[i];
         goal[i] = goal[i] > s->camera_high[i] ? s->camera_high[i] : goal[i];
     }
@@ -558,7 +610,7 @@ static void camera_goal(const World *w, float goal[3]) {
 
 void camera_remember(World *w) {
     const Scene *s = &w->scene;
-    const float view[4] = {s->camera_distance, s->camera_pitch, s->camera_turn, s->camera_angle};
+    const float view[4] = {s->camera_distance, s->side ? 0 : s->camera_pitch, s->side ? 0 : s->camera_turn, s->camera_angle};
     memcpy(w->camera.was, w->camera.at, sizeof w->camera.was);
     memcpy(w->camera.view_was, view, sizeof view);
 }
@@ -577,6 +629,15 @@ void camera_tick(World *w) {
     Camera *c = &w->camera;
     const Scene *s = &w->scene;
     float to[3];
+    const uint32_t who = s->side ? followed(w) : NO_THING;
+    if (who != NO_THING) {                                         // before the goal, which asks for both
+        const Thing *t = &w->things[who];
+        const float vx = t->velocity[0], wish = absf(vx) < 0.5f ? c->ahead > 0 ? s->camera_ahead : c->ahead < 0 ? -s->camera_ahead : 0 : vx > 0 ? s->camera_ahead : -s->camera_ahead;
+        const float pace = 0.05f * (s->camera_ahead + 0.1f), y = w->bodies[who].at[1];
+        c->ahead = c->placed ? c->ahead + clampf(wish - c->ahead, -pace, pace) : wish;
+        if (!c->placed || t->contact & CONTACT_GROUND || t->flies) c->level = clampf(y, -8 * WORLD_FAR, 8 * WORLD_FAR);
+        else c->level = clampf(c->level, y - s->camera_loose, y + s->camera_loose);
+    }
     camera_goal(w, to);
     const float omega = s->camera_soft > TICK * 0.1f ? 2 / s->camera_soft : 0,   // shorter is glued: 2 / 1e-40 would be endless
                 x = omega * TICK, fade = 1 / (1 + x + 0.48f * x * x + 0.235f * x * x * x);
@@ -689,7 +750,7 @@ WorldView world_view(const World *w, float alpha) {
     const Camera *c = &w->camera;
     const Scene *s = &w->scene;
     const float *was = c->view_was, glide = c->placed ? alpha : 1;
-    WorldView v = {.distance = mix(was[0], s->camera_distance, glide), .pitch = mix(was[1], s->camera_pitch, glide), .turn = mix_turn(was[2], s->camera_turn, glide),
+    WorldView v = {.distance = mix(was[0], s->camera_distance, glide), .pitch = mix(was[1], s->side ? 0 : s->camera_pitch, glide), .turn = mix_turn(was[2], s->side ? 0 : s->camera_turn, glide),
                    .angle = mix(was[3], s->camera_angle, glide), .flat = s->camera_flat};
     if (!c->placed) camera_goal(w, v.at);                          // no step yet: where the first one will put it
     for (int i = 0; i < 3 && c->placed; i++) v.at[i] = mix(c->was[i], c->at[i], alpha);
@@ -698,6 +759,7 @@ WorldView world_view(const World *w, float alpha) {
         world_direction(c->shake_turn, &v.push[0], &v.push[1]);
         const float way = mix(begins ? 0 : shake_way(c, c->shake_left + 1), shake_way(c, c->shake_left), alpha);
         v.push[0] *= way, v.push[1] *= way;
+        if (s->side) v.right = v.push[0], v.up = -v.push[1], v.push[0] = v.push[1] = 0;      // on that wall: across and up
     } else {
         float right[2], up[2];
         shake_at(c, c->shake_left + 1, &right[0], &up[0]);

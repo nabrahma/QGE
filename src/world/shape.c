@@ -31,7 +31,7 @@ static float gap_inside(const Body *b, float x, float z, float *nx, float *nz) {
 
 float body_gap(const Body *b, float x, float z, float *nx, float *nz) {
     float lx, lz, mx, mz;
-    into_box(b, x - b->at[0], z - b->at[2], &lx, &lz);
+    into_box(b, x - b->mid[0], z - b->mid[1], &lx, &lz);
     float gap = gap_inside(b, lx, lz, &mx, &mz);
     out_of_box(b, mx, mz, nx, nz);
     return gap;
@@ -39,13 +39,13 @@ float body_gap(const Body *b, float x, float z, float *nx, float *nz) {
 
 bool body_near(const Body *b, float x, float z, float reach) {
     float lx, lz;
-    into_box(b, x - b->at[0], z - b->at[2], &lx, &lz);
+    into_box(b, x - b->mid[0], z - b->mid[1], &lx, &lz);
     return absf(lx) <= b->half_x + b->radius + reach && absf(lz) <= b->half_z + b->radius + reach;
 }
 
 bool body_sweep(const Body *b, float x, float z, float dx, float dz, float radius, float *t, float *nx, float *nz) {
     float px, pz, vx, vz, mx, mz, best = 2;
-    into_box(b, x - b->at[0], z - b->at[2], &px, &pz);
+    into_box(b, x - b->mid[0], z - b->mid[1], &px, &pz);
     into_box(b, dx, dz, &vx, &vz);
     const float round = b->radius + radius, square = vx * vx + vz * vz;
     if (!(square > 0)) return false;
@@ -90,7 +90,7 @@ bool body_sweep(const Body *b, float x, float z, float dx, float dz, float radiu
 // How far two boxes are apart along the axes of `b`: the largest gap, and the direction from b to a.
 static float boxes_along(const Body *a, const Body *b, float *nx, float *nz) {
     float x, z, ax, az, cx, cz;
-    into_box(b, a->at[0] - b->at[0], a->at[2] - b->at[2], &x, &z);
+    into_box(b, a->mid[0] - b->mid[0], a->mid[1] - b->mid[1], &x, &z);
     into_box(b, a->cosine, -a->sine, &ax, &az);                    // the axes of a, as b sees them
     into_box(b, a->sine, a->cosine, &cx, &cz);
     float gap_x = absf(x) - b->half_x - b->radius - a->radius - absf(ax) * a->half_x - absf(cx) * a->half_z;
@@ -103,10 +103,10 @@ static float boxes_along(const Body *a, const Body *b, float *nx, float *nz) {
 static bool is_circle(const Body *b) { return b->half_x == 0 && b->half_z == 0; }
 
 float pair_gap(const Body *a, const Body *b, float *nx, float *nz) {
-    if (is_circle(a)) return body_gap(b, a->at[0], a->at[2], nx, nz) - a->radius;
+    if (is_circle(a)) return body_gap(b, a->mid[0], a->mid[1], nx, nz) - a->radius;
     float mx, mz, gap;
     if (is_circle(b)) {
-        gap = body_gap(a, b->at[0], b->at[2], &mx, &mz) - b->radius;
+        gap = body_gap(a, b->mid[0], b->mid[1], &mx, &mz) - b->radius;
         *nx = -mx;
         *nz = -mz;
         return gap;

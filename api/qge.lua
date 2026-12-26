@@ -522,6 +522,9 @@ function me:hang_on(other, joint) end
 ---@field mark_color integer The colour of its mark. The last two digits say how strong it is.
 ---@field mark_glow number Light of its own, on top of its colour. Above 1 it blooms.
 ---@field ground "none"|"flat"|"ramp"|"stairs" Whoever walks over its box stands on it, as high as the box is: a platform, or a way up from its front, where z grows, to its back. It needs no `solid`.
+---@field falls number In a room seen from the side: how much of its gravity pulls this thing, if it is solid and not fixed. 0.5 is half as much, as at the top of a jump.
+---@field climbs number In a room seen from the side: how high an edge may be that it goes up by itself, in metres.
+---@field camera_zone boolean In a room seen from the side: while whom the camera follows is in its box, the picture shows nothing outside of it. For a small side room, or a fight.
 
 ---@class Room
 ---@field sun_r number The first number of sun. Red, green and blue of the sun's light. 0 0 0 is night.
@@ -570,6 +573,21 @@ function me:hang_on(other, joint) end
 ---@field bright_tint integer The same in front of the bright parts, such as #FFE0B0FF for candles.
 ---@field echo number How much the room answers a sound that comes from a place in it. 0: not at all, as outside. 0.3 is a hall. Music and sounds without a place have none.
 ---@field echo_seconds number How long one hears that: 0.4 a small room, 1.5 a hall, 4 a church.
+---@field side boolean The room is seen from the side: x is right, y is up, things fall, and z is only how far away a picture is. For games that run and jump.
+---@field gravity number How fast solid things that are not fixed get faster downwards, in metres per second, each second.
+---@field fall_most number Nobody falls faster than so many metres per second.
+---@field camera_inside boolean The picture never shows what lies outside of the land, or of a thing with camera_zone while whom it follows is in there.
+---@field camera_ahead number Metres that the camera looks ahead of whom it follows, where he goes.
+---@field camera_loose number While whom it follows is in the air, the camera only goes up or down when he is further than so many metres from where he stood.
+---@field land_color integer The colour of the land along its edges. It multiplies land_edge and land_image.
+---@field land_deep integer The colour deep inside of the land. The last two digits say how much of it.
+---@field land_light number How bright the line is where light from above meets the land. 0: none.
+---@field land_round number How round its corners look, in metres. Only the picture changes.
+---@field land_rough number How rough its edges look, in metres. 0 is straight, as in a building. Only the picture changes.
+---@field land_edge string An image that runs along the edges: grass, roots, stones. Its upper third is for floors, the middle for walls, the lower third for ceilings. Left and right must fit together.
+---@field land_edge_size number How high one third of that image is, in metres. A quarter of it stands over the edge.
+---@field land_image string An image that fills the land. Its sides must fit together.
+---@field land_fill_size number How wide that image is, in metres.
 -- end of the made part
 
 -- A kind is a file like imp.lua that returns such a table; main.lua lists it in game.kinds. Its properties are what every thing

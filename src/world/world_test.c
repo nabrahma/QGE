@@ -274,7 +274,7 @@ TEST(world_save_holds_everything) {
     }
     for (uint32_t n = 0; n < SCENE_TABLE.count; n++) {
         const Prop *p = &SCENE_TABLE.props[n];
-        const PropValue v = {.n = {p->low, p->low, p->low}, .text = p->kind == PROP_TEXT ? "x" : NULL, .bytes = 1};
+        const PropValue v = {.n = {p->low, p->low, p->low}, .text = p->kind == PROP_TEXT || p->kind == PROP_ASSET ? "x" : NULL, .bytes = 1};
         world_set(&w, 0, n, &v, NULL);
     }
     world_shake(&w, 0.5f, 30);
