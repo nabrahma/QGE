@@ -23,6 +23,7 @@
 
 enum {
     ITEMS_3D = 1024,                // models and sprites of one list together
+    LAMP_SHADOWS_3D = 48,           // sides of lamps with shadows: a lamp that shines all around has six, a spotlight one
     LAMPS_3D = 32, SPARKS_3D = 4096, MARKS_3D = 256, LINES_3D = 8192,
     JOINTS_3D = 64,                 // of one figure
     LIST_JOINTS_3D = 16384,         // of all figures of one list: 256 with 64 joints
@@ -76,6 +77,18 @@ typedef struct {
     float at[3];
     float reach;                    // metres: there it ends, smoothly
     float light[3];                 // right at the lamp; a metre away it is half of that
+    // Shadows. Eight lamps that shine all around have room for theirs, or 48 spotlights, or a mix: one of the first is worth six of the
+    // others. Lamps that come after those shine without.
+    float shadow;                   // 0 to 1: how dark they are; 0 = it throws none
+    float gap;                      // metres around the lamp where nothing throws one, so that a flame may stand in its bowl
+    uint32_t own;                   // nor does what has this id: the lantern itself. 0 = everything does
+    bool in_baked;                  // light that was baked in Blender has this lamp in it already: there it only throws shadows of what moves
+    // A spotlight
+    float angle;                    // how wide it opens, 0.02 to 2.6; 0 = no spotlight, it shines all around
+    float way[3];                   // where it shines, of any length; zeros = down
+    float soft;                     // 0 to 1: how much of it is a soft edge
+    Handle picture;                 // what it throws, as a slide does: a window, leaves, a sign. As wide as `angle`, dark outside. 0 = plain light. 8 different ones fit
+    float right[3];                 // the right side of the picture; zeros = level
 } Lamp3D;
 
 // ---- models and images ----
@@ -163,6 +176,7 @@ typedef struct {
     uint32_t      flash;            // covers it with this colour; A = how much of it. 0xFFFFFFFF is the white of a hit
     float         fade;             // 0 = solid, 1 = gone
     float         glow;             // light of its own, whatever the lamps do: colour x (light + glow). 0 = none; above 1 it blooms
+    float         baked_off;        // 0 to 1: how much of the light that was baked into it in Blender is switched off
     const Pose3D *pose;             // read by add3d_model, not kept; NULL = as it was modelled
     uint32_t      flags;
     uint32_t      id;               // yours, for list3d_hit
@@ -248,6 +262,11 @@ typedef struct {
 } View3D;
 void draw3d_upload(const View3D *views, uint32_t count);        // after gpu_begin, before the first pass
 void draw3d_draw(uint32_t view);                                // outside of a pass
-typedef struct { uint32_t items, seen, shadows, sparks, sparks_seen; float lamps; } Seen3DCount;       // lamps: how many a pixel asks, on average
+typedef struct {
+    uint32_t items, seen, shadows, sparks, sparks_seen;
+    float    lamps;                                             // how many a pixel asks, on average
+    uint32_t lamp_sides, lamp_sides_drawn;                      // squares of lamp shadows in use, and those that had to be drawn again
+    uint32_t left_out;                                          // lamps without the shadow or picture they should have, and things missing in one
+} Seen3DCount;
 Seen3DCount draw3d_seen(uint32_t view);                         // of the last draw3d_upload: models and sprites, and how many of them are drawn
 #endif

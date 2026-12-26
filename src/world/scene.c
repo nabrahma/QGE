@@ -9,7 +9,7 @@ typedef struct {
     SceneError *error;
     uint32_t    line;
     int32_t     index;                    // of the thing whose block this is; IN_... otherwise
-    uint64_t    seen;                     // properties in this block
+    Given       seen;                     // properties in this block
     bool        scene_seen, has_id[MAX_THINGS];
     uint32_t    parent_line[MAX_THINGS];
 } Reading;
@@ -36,7 +36,7 @@ static bool keep(Reading *r, uint8_t what, const char *name, uint32_t name_bytes
 }
 
 static bool read_header(Reading *r, const TextLine *line) {
-    r->seen = 0;
+    r->seen = (Given){0};
     if (text_is(line->key, line->key_bytes, "scene")) {
         if (r->scene_seen) return wrong(r, line->number, "there is a second [scene]");
         r->scene_seen = true;
@@ -67,15 +67,15 @@ static bool read_property(Reading *r, const TextLine *line) {
                 return wrong(r, line->number, "this property was already set in this block");
         return keep(r, OWN_FIELD, line->key, line->key_bytes, line->value, line->value_bytes, line->number);
     }
-    if (r->seen >> n & 1) return wrong(r, line->number, "this property was already set in this block");
-    r->seen |= 1ull << n;
+    if (given_has(r->seen, (uint32_t)n)) return wrong(r, line->number, "this property was already set in this block");
+    given_put(&r->seen, (uint32_t)n, true);
     const Prop *p = &table->props[n];
     PropValue v;
     char why[WORLD_WHY];
     if (!prop_from_text(p, line->value, line->value_bytes, &v, why)) return wrong(r, line->number, why);
     if (r->index == IN_SCENE) {
         prop_store(p, &r->w->scene, &v);
-        r->w->scene.given |= 1ull << n;
+        given_put(&r->w->scene.given, (uint32_t)n, true);
         return true;
     }
     Thing *t = &r->w->things[r->index];
@@ -90,7 +90,7 @@ static bool read_property(Reading *r, const TextLine *line) {
     if (p->at == offsetof(Thing, parent)) r->parent_line[r->index] = line->number;
     prop_store(p, t, &v);
     if (p->at == offsetof(Thing, fade_ticks)) t->fade_from = t->fade_ticks;
-    t->given |= 1ull << n;
+    given_put(&t->given, (uint32_t)n, true);
     return true;
 }
 
@@ -244,13 +244,13 @@ static void put_own(Page *p, const World *w, uint32_t owner, uint8_t what) {
     }
 }
 
-static void put_block(Page *p, const World *w, uint32_t id, const PropTable *table, const void *owner, uint64_t given, bool say_id) {
+static void put_block(Page *p, const World *w, uint32_t id, const PropTable *table, const void *owner, Given given, bool say_id) {
     put_own(p, w, id, OWN_REMARK_ABOVE);
     put_line(p, id ? "[thing]" : "[scene]", NULL);
     put_own(p, w, id, OWN_REMARK);
     for (uint32_t i = 0; i < table->count; i++) {
         const bool is_id = id && table->props[i].at == offsetof(Thing, id);
-        if (is_id ? !say_id : !(given >> i & 1)) continue;
+        if (is_id ? !say_id : !given_has(given, i)) continue;
         char text[ASSET_NAME];
         const PropValue v = prop_load(&table->props[i], owner);
         prop_to_text(&table->props[i], &v, text, sizeof text);
@@ -268,7 +268,7 @@ void scene_block(Page *p, const World *w, uint32_t id, bool say_id) {
 size_t scene_write(const World *w, char *out, size_t cap) {
     Page p = {out, 0, cap};
     put_line(&p, "qge scene 1", NULL);
-    if (w->scene.given || (w->own_count && w->own[0].owner == 0)) put(&p, "\n", 1), scene_block(&p, w, 0, false);
+    if (w->scene.given.bits[0] || w->scene.given.bits[1] || (w->own_count && w->own[0].owner == 0)) put(&p, "\n", 1), scene_block(&p, w, 0, false);
     for (uint32_t i = 0; i < w->count; i++) put(&p, "\n", 1), scene_block(&p, w, w->ids[i], true);
     for (uint32_t i = own_first(w, NO_THING), blank_line = i; i < w->own_count; i++) {     // sections of a newer QGE, as they came
         const char *name = w->own_text + w->own[i].text, *value = name + strlen(name) + 1;

@@ -49,7 +49,7 @@ bool model_valid(const void *model, size_t bytes) {
         const ModelPart *p = &parts[i];
         if (p->index_count == 0 || p->index_count % 3 != 0 || p->first_index % 3 != 0) return false;
         if (p->first_index > h.index_count || p->index_count > h.index_count - p->first_index) return false;
-        if (p->image < -1 || p->image >= (int32_t)h.image_count || p->flags > (MODEL_CUTOUT | MODEL_TWO_SIDED | MODEL_UNLIT) || !named(p->name)) return false;
+        if (p->image < -1 || p->image >= (int32_t)h.image_count || p->light < -1 || p->light >= (int32_t)h.image_count || p->flags > (MODEL_CUTOUT | MODEL_TWO_SIDED | MODEL_UNLIT) || !named(p->name)) return false;
         if (!sane(p->color, 4, 1e6f) || !sane(p->glow, 3, 1e6f)) return false;
         for (int k = 0; k < 7; k++) if ((k < 4 ? p->color[k] : p->glow[k - 4]) < 0) return false;
     }

@@ -221,7 +221,7 @@ static bool can_show(const List3D *l, const World *w, const Thing *t, Handle mod
 static void add_model(List3D *l, const World *w, RoomArt *art, const Thing *t, const Place *p, const Place3D *place, float alpha, uint32_t flags) {
     Pose3D pose;
     Model3D m = {.model = model_of(art, t), .place = *place, .tint = solid(t->tint), .fade = see_through(t, p->shown), .glow = t->glow,
-                 .flash = flash_of(t), .flags = flags, .id = t->id};
+                 .flash = flash_of(t), .baked_off = 1 - t->baked, .flags = flags, .id = t->id};
     if (!m.model) {
         if (art) art_missing(art, "model", t->model, "");
         m.model = MODEL_BOX, m.tint = ART_MISSING_COLOR, m.flags |= UNLIT_3D, m.fade = 1 - p->shown, m.glow = 0;
@@ -298,6 +298,13 @@ static void add_lamps(List3D *l, RoomArt *art, const World *w, float alpha) {
         best[at] = lamp;
     }
     const float edge = count > LAMPS_3D ? best[LAMPS_3D].far : 1e9f, time = ((float)(w->tick % 3600) + alpha) * (6.2831853f / 3600);     // once around in a minute
+    float shadow_edge = 1e9f;                                      // the same for shadows, of which there are fewer: where the first lamp stands that has none
+    uint32_t sides = 0;
+    for (uint32_t k = 0; k < count && k < LAMPS_3D && shadow_edge == 1e9f; k++) {
+        const Thing *t = &w->things[best[k].index];
+        if (t->lamp_shadow > 0) sides += t->lamp_angle > 0 ? 1 : 6;
+        if (sides > LAMP_SHADOWS_3D) shadow_edge = best[k].far;
+    }
     for (uint32_t k = 0; k < count && k < LAMPS_3D; k++) {
         const Thing *t = &w->things[best[k].index];
         const Place3D place = place_of(art, w, best[k].index, alpha, 0);
@@ -305,6 +312,15 @@ static void add_lamps(List3D *l, RoomArt *art, const World *w, float alpha) {
         const float wind = 0.5f + 0.25f * eng_sinf(time * 108 + own) + 0.15f * eng_sinf(time * 226 + own * 2) + 0.1f * eng_sinf(time * 49 + own * 3);     // 0 to 1
         Lamp3D lamp = {.at = {place.m[3], place.m[7] + t->lamp_height, place.m[11]}, .reach = t->lamp_range};
         light3d(solid(t->lamp), t->lamp_power * left * (dim < 1 ? dim : 1) * (1 - 0.6f * t->lamp_flicker * wind), lamp.light);
+        lamp.shadow = t->lamp_shadow * fmaxf(fminf((shadow_edge - best[k].far) * 0.5f, 1), 0), lamp.gap = t->lamp_gap, lamp.own = t->id, lamp.in_baked = t->lamp_baked;
+        if (t->lamp_angle > 0) {                                   // it turns with the thing, also in a hand
+            const float tilt = t->lamp_tilt * DEGREE, ahead = eng_cosf(tilt), down = eng_sinf(tilt);
+            for (int i = 0; i < 3; i++) lamp.way[i] = place.m[i * 4 + 2] * ahead - place.m[i * 4 + 1] * down, lamp.right[i] = -place.m[i * 4];
+            lamp.angle = t->lamp_angle * DEGREE, lamp.soft = t->lamp_soft;
+            const ArtFile *f = t->lamp_picture[0] && art ? art_find(art, t->lamp_picture, true) : NULL;
+            if (f && f->handle) lamp.picture = f->handle;
+            else if (t->lamp_picture[0] && art) art_missing(art, "image", t->lamp_picture, "");
+        }
         add3d_lamp(l, &lamp);
     }
 }
@@ -358,6 +374,7 @@ void room_picture(List3D *l, const World *w, float alpha, RoomArt *art, const Ca
     l->camera = *camera;
     l->look = look_of(&w->scene);
     list3d_frame(l, aspect);
+    add_lamps(l, art, w, alpha);                                   // first, for a thing beside the picture may stand in their light
     uint32_t signs = 0;
     for (uint32_t i = 0; i < w->count; i++) signs += w->things[i].mark && !(w->bodies[i].flags & BODY_HIDDEN);
     for (uint32_t i = 0; i < w->count; i++) {
@@ -389,7 +406,6 @@ void room_picture(List3D *l, const World *w, float alpha, RoomArt *art, const Ca
         const Place3D place = place_of(art, w, i, alpha, 0);
         add_sign(l, w, t, &p, &place, on_joint(w, i) ? eng_atan2f(place.m[2], place.m[10]) : p.turn * DEGREE, w->floor_count && !(w->bodies[i].flags & BODY_ROOTED));
     }
-    add_lamps(l, art, w, alpha);
 }
 
 // ---- sparks ----

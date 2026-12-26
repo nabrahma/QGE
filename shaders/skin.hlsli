@@ -1,16 +1,18 @@
-// A corner of a model, carried to its place in the world. mesh.hlsl and mesh_shadow.hlsl must do exactly the same here.
-struct Corner { float3 at, normal; float2 uv; float4 color; };
+// A corner of a model, carried to its place in the world. mesh.hlsl, mesh_shadow.hlsl and mesh_lamp.hlsl must do exactly the same here.
+struct Corner { float3 at, normal; float2 uv, light_uv; float4 color; };
 
 float4 bytes_of(uint v) { return float4(v & 255, (v >> 8) & 255, (v >> 16) & 255, v >> 24); }
 float3 normal_of(uint v) { return float3(int3(int(v << 24), int(v << 16), int(v << 8)) >> 24); }
 
 Corner corner_at(uint index, Item item) {
-    uint a = index * 36;
+    uint a = index * 40;
     float3 p = asfloat(corners.Load3(a));
     float3 n = normal_of(corners.Load(a + 12));
     Corner c;
     c.uv = asfloat(corners.Load2(a + 16));
     c.color = bytes_of(corners.Load(a + 32)) / 255.0;
+    uint light = corners.Load(a + 36);
+    c.light_uv = float2(light & 0xFFFF, light >> 16) / 65535.0;
     if (item.joints > 0) {
         uint which = corners.Load(a + 24);
         float4 weight = bytes_of(corners.Load(a + 28)) / 255.0;

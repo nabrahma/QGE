@@ -35,8 +35,9 @@ static const Prop THING_PROPS[] = {
     {"flash", PROP_COLOR, T(flash), 0, 0, 0, {WHITE}, NULL, "picture", "The colour it shows while flash_ticks run, as after a hit. The last two digits say how strongly."},
     {"flash_ticks", PROP_WHOLE, T(flash_ticks), 0, 3600, 1, {0}, NULL, "picture", "Ticks the flash still lasts. It counts down by itself."},
     {"glow", PROP_NUMBER, T(glow), 0, 20, 0.1f, {0}, NULL, "picture", "Light of its own, whatever the lamps do. Above 1 it blooms."},
+    {"baked", PROP_NUMBER, T(baked), 0, 1, 0.1f, {1}, NULL, "picture", "How much of the light that was baked into the model in Blender shines. 0 switches it off, as when somebody blows out the candles."},
     {"shine", PROP_YES_NO, T(shine), 0, 1, 1, {0}, NULL, "picture", "The sprite only adds light to what is behind it, as fire, lightning and the swing of a blade do. Black parts of it are not seen."},
-    {"shadow", PROP_YES_NO, T(shadow), 0, 1, 1, {1}, NULL, "picture", "Throws a shadow in the sun."},
+    {"shadow", PROP_YES_NO, T(shadow), 0, 1, 1, {1}, NULL, "picture", "Throws a shadow in the sun, and in the light of lamps that have shadows."},
     {"fade_ticks", PROP_WHOLE, T(fade_ticks), 0, 3600, 1, {0}, NULL, "picture", "Set to 8, it becomes see-through with all that hangs on it, and is removed 8 ticks later. Until then nothing hits or touches it, but its on_tick goes on. Back to 0: it is whole again. While it fades, any other number can only end it sooner, so a rule may say it in every tick."},
 
     {"clip", PROP_ASSET, T(clip), 0, 0, 0, {0}, "clips", "animation", "The animation of the model that plays. A new one starts at 0 and blends in."},
@@ -68,6 +69,13 @@ static const Prop THING_PROPS[] = {
     {"lamp_power", PROP_NUMBER, T(lamp_power), 0, 100, 0.1f, {1}, NULL, "lamp", "How bright it is."},
     {"lamp_height", PROP_NUMBER, T(lamp_height), -100, 100, 0.1f, {1}, NULL, "lamp", "Metres above the thing's own place."},
     {"lamp_flicker", PROP_NUMBER, T(lamp_flicker), 0, 1, 0.1f, {0}, NULL, "lamp", "0 is a calm light, 1 a torch in the wind. Only the picture changes."},
+    {"lamp_shadow", PROP_NUMBER, T(lamp_shadow), 0, 1, 0.1f, {0}, NULL, "lamp", "How dark the shadows are that things throw in its light. 0: none. 8 lamps that shine all around can have shadows at once, or 48 spotlights; the others shine without."},
+    {"lamp_gap", PROP_NUMBER, T(lamp_gap), 0.02f, 10, 0.05f, {0.1}, NULL, "lamp", "Metres around the light where nothing throws a shadow, so that a flame may stand in its bowl. What the thing itself looks like never throws one."},
+    {"lamp_baked", PROP_YES_NO, T(lamp_baked), 0, 1, 1, {0}, NULL, "lamp", "Light that was baked in Blender has this lamp in it already. Then it shines on whoever has no baked light, and on the rest only shadows show."},
+    {"lamp_angle", PROP_NUMBER, T(lamp_angle), 0, 145, 5, {0}, NULL, "lamp", "Makes it a spotlight that opens so many degrees wide. 0: it shines all around."},
+    {"lamp_tilt", PROP_NUMBER, T(lamp_tilt), -90, 90, 5, {90}, NULL, "lamp", "Where a spotlight shines: 90 is straight down, 0 is level, the way the thing looks, -90 is up."},
+    {"lamp_soft", PROP_NUMBER, T(lamp_soft), 0, 1, 0.1f, {0.3}, NULL, "lamp", "How much of a spotlight is a soft edge. 0 is a hard edge like that of a slide."},
+    {"lamp_picture", PROP_ASSET, T(lamp_picture), 0, 0, 0, {0}, "images", "lamp", "An image that a spotlight throws: the light of a window, leaves, bars, a sign. Black parts stay dark. 8 different ones at once."},
 
     {"mark", PROP_CHOICE, T(mark), 0, 5, 1, {SIGN_NONE}, "|disc|ring|arc|line|spot", "mark", "A sign that lies flat where the thing is and turns with it: a warning, the swing of a sword. A line goes forward from the thing, a spot is soft."},
     {"mark_radius", PROP_NUMBER, T(mark_radius), 0, 200, 0.1f, {1}, NULL, "mark", "How far it reaches in metres; of a line, how long it is. The scale of the thing does not change it."},
@@ -121,7 +129,7 @@ static const Prop SCENE_PROPS[] = {
 };
 
 #define COUNT(table) (sizeof(table) / sizeof *(table))
-_Static_assert(COUNT(THING_PROPS) <= 64 && COUNT(SCENE_PROPS) <= 64, "`given` has one bit for each");
+_Static_assert(COUNT(THING_PROPS) <= 128 && COUNT(SCENE_PROPS) <= 128, "`given` has one bit for each");
 const PropTable THING_TABLE = {THING_PROPS, COUNT(THING_PROPS)}, SCENE_TABLE = {SCENE_PROPS, COUNT(SCENE_PROPS)};
 
 // ---- messages ----

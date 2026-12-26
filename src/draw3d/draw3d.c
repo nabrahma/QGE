@@ -7,14 +7,13 @@
 enum { SHADOW_SIZE = 2048, GLOW_STEPS = 6, FLAT_BACK = 200, FLAT_AHEAD = 1000 };
 static const float NEAR_PLANE = 0.1f, FAR_PLANE = 1000;
 
-typedef struct { float at[3], reach, light[3], pad; } GpuLamp;
 typedef struct {                                    // struct View in shaders/world.hlsli
     float   clip[4][4], sun_clip[3][4];
     float   eye[4], forward[4], right[4], up[4], sun_way[4], sun[4], sky[4], ground[4], fog[4], more[4], lens[4];
     GpuLamp lamps[LAMPS_3D];
     uint32_t tiles[TILES_3D];                       // see lamp_tiles in seen.c
 } GpuView;
-_Static_assert(sizeof(GpuView) == 1312 + 4 * TILES_3D && sizeof(GpuView) % 16 == 0, "GpuView");
+_Static_assert(sizeof(GpuView) == 3360 + 4 * TILES_3D && sizeof(GpuView) % 16 == 0, "GpuView");
 typedef struct { uint32_t view, flags; float square[2], color[4], glow[4]; } PartConstants;
 typedef struct { uint32_t view, square; float size[2]; } SheetConstants;
 typedef struct { uint32_t view, pad; float size[2], used[2], pad2[2]; } LineConstants;
@@ -22,7 +21,8 @@ typedef struct { float to_source[2], texel[2], limit[2], a, b, c[4], d[4], e[4],
 
 typedef struct { uint32_t view; float reach, amount, thick, size[2], one[2], half_size[2], half_one[2], ink, ink_room, line_width, pad; } AroundConstants;       // struct Around in shaders/around.hlsli
 
-typedef struct { uint32_t key, index; } Key;
+typedef struct { PartConstants part; float clip[4][4]; } LampPartConstants;
+typedef struct { float clip[4][4], lamp[4]; uint32_t view, pad[3]; } LampSheetConstants;
 typedef enum { RUN_MODELS, RUN_FADED, RUN_STANDING, RUN_LYING, RUN_SPARKS } RunKind;
 // One or a few draws. slot: of the model or image. The first `casting` throw a shadow, and the first `unseen` of those do nothing else,
 // because they stand beside the picture.
@@ -40,14 +40,16 @@ typedef struct {
 enum { MAX_RUNS = VIEWS_3D * (ITEMS_3D + SPARKS_3D) };
 static struct {
     Sizes3D     sizes;
-    GpuPipeline mesh, mesh_open, mesh_fade, mesh_depth, mesh_shadow, standing, lying, sprite_shadow, spark, spark_image, mark, line, down, up, finish, told, told_open, contact_pipe, contact_soft, ink;
+    GpuPipeline mesh, mesh_open, mesh_fade, mesh_depth, mesh_shadow, standing, lying, sprite_shadow, spark, spark_image, mark, line, down, up, finish, told, told_open, contact_pipe, contact_soft, ink, mesh_lamp, sprite_lamp, lamp_clear, lamp_picture;
     GpuBuffer   views, items, joints, sparks, marks, lines;
-    GpuTexture  light, depth, shadow, glow[GLOW_STEPS], about, contact[2];           // about: see around.hlsli. contact: half the size, as found and smoothed
+    GpuTexture  light, depth, shadow, glow[GLOW_STEPS], about, contact[2], lamp_map, lamp_pictures;           // about: see around.hlsli. contact: half the size, as found and smoothed
     GpuItem    *item_room;                          // things of one list in the order they are drawn
     GpuSpark   *spark_room;
-    Key        *keys, *keys_tmp;
+    SortKey    *keys, *keys_tmp;
     Run        *runs;
-    uint8_t     seen[ITEMS_3D];
+    uint8_t     seen[ITEMS_3D], for_lamps[ITEMS_3D];
+    uint32_t    where[ITEMS_3D];                    // of each thing of a list among `items`, UINT32_MAX = it is not there
+    bool        lamp_map_used;
     uint32_t    view_count;
     ViewState   view[VIEWS_3D];
 } d;
@@ -59,12 +61,12 @@ Sizes3D sizes3d_default(void) {
 
 size_t sizes3d_arena(const Sizes3D *s) {
     return s->vertices * sizeof(ModelVertex) + s->indices * sizeof(uint32_t) + s->clip_bytes + (MODELS_3D + MODEL_SHAPES) * sizeof(Model) + ITEMS_3D * sizeof(GpuItem) +
-           SPARKS_3D * sizeof(GpuSpark) + 2 * (ITEMS_3D + SPARKS_3D) * sizeof(Key) + MAX_RUNS * sizeof(Run) + 1024;
+           SPARKS_3D * sizeof(GpuSpark) + 2 * (ITEMS_3D + SPARKS_3D) * sizeof(SortKey) + MAX_RUNS * sizeof(Run) + lamps_arena() + 1024;
 }
 
 size_t sizes3d_gpu(const Sizes3D *s) {
     const size_t pixels = (size_t)s->w * s->h;
-    return s->vertices * sizeof(ModelVertex) + s->indices * sizeof(uint32_t) + s->image_bytes + pixels * (8 + 4 + 4 + 2) + pixels * 8 / 3 + (size_t)SHADOW_SIZE * SHADOW_SIZE * 4 +
+    return s->vertices * sizeof(ModelVertex) + s->indices * sizeof(uint32_t) + s->image_bytes + pixels * (8 + 4 + 4 + 2) + pixels * 8 / 3 + (size_t)SHADOW_SIZE * SHADOW_SIZE * 4 + lamps_gpu() +
            VIEWS_3D * (sizeof(GpuView) + ITEMS_3D * sizeof(GpuItem) + LIST_JOINTS_3D * sizeof(Place3D) + SPARKS_3D * sizeof(GpuSpark) + MARKS_3D * sizeof(GpuMark) + LINES_3D * sizeof(GpuLine));
 }
 
@@ -73,11 +75,11 @@ static uint32_t half_of(uint32_t n) { return (n + 1) / 2; }
 bool draw3d_init(Arena *a, const Sizes3D *s) {
     memset(&d, 0, sizeof d);
     d.sizes = *s;
-    if (!models_init(a, s)) return false;
+    if (!models_init(a, s) || !lamps_init(a)) return false;
     d.item_room = arena_push(a, ITEMS_3D * sizeof(GpuItem), 16);
     d.spark_room = arena_push(a, SPARKS_3D * sizeof(GpuSpark), 16);
-    d.keys = arena_push(a, (ITEMS_3D + SPARKS_3D) * sizeof(Key), 16);
-    d.keys_tmp = arena_push(a, (ITEMS_3D + SPARKS_3D) * sizeof(Key), 16);
+    d.keys = arena_push(a, (ITEMS_3D + SPARKS_3D) * sizeof(SortKey), 16);
+    d.keys_tmp = arena_push(a, (ITEMS_3D + SPARKS_3D) * sizeof(SortKey), 16);
     d.runs = arena_push(a, MAX_RUNS * sizeof(Run), 16);
     if (!d.item_room || !d.spark_room || !d.keys || !d.keys_tmp || !d.runs) return false;
 
@@ -85,7 +87,8 @@ bool draw3d_init(Arena *a, const Sizes3D *s) {
         {&d.mesh, "mesh"}, {&d.mesh_open, "mesh_open"}, {&d.mesh_fade, "mesh_fade"}, {&d.mesh_depth, "mesh_depth"}, {&d.mesh_shadow, "mesh_shadow"},
         {&d.standing, "sprite"}, {&d.lying, "sprite_lying"}, {&d.sprite_shadow, "sprite_shadow"}, {&d.spark, "spark"}, {&d.spark_image, "spark_image"}, {&d.mark, "mark"}, {&d.line, "line"},
         {&d.down, "bloom_down"}, {&d.up, "bloom_up"}, {&d.finish, "finish"},
-        {&d.told, "mesh_told"}, {&d.told_open, "mesh_told_open"}, {&d.contact_pipe, "contact"}, {&d.contact_soft, "contact_soft"}, {&d.ink, "ink"}};
+        {&d.told, "mesh_told"}, {&d.told_open, "mesh_told_open"}, {&d.contact_pipe, "contact"}, {&d.contact_soft, "contact_soft"}, {&d.ink, "ink"},
+        {&d.mesh_lamp, "mesh_lamp"}, {&d.sprite_lamp, "sprite_lamp"}, {&d.lamp_clear, "lamp_clear"}, {&d.lamp_picture, "lamp_picture"}};
     for (size_t i = 0; i < sizeof pipes / sizeof *pipes; i++) if (!(*pipes[i].to = gpu_pipeline(pipes[i].name)).id) return false;
     const struct { GpuBuffer *to; size_t each; const char *name; } buffers[] = {
         {&d.views, sizeof(GpuView), "views"}, {&d.items, ITEMS_3D * sizeof(GpuItem), "items"}, {&d.joints, LIST_JOINTS_3D * sizeof(Place3D), "joints"},
@@ -94,9 +97,11 @@ bool draw3d_init(Arena *a, const Sizes3D *s) {
     d.light = gpu_texture(s->w, s->h, 1, GPU_RGBA16F, true, "light");
     d.depth = gpu_texture(s->w, s->h, 1, GPU_D32F, true, "depth");
     d.shadow = gpu_texture(SHADOW_SIZE, SHADOW_SIZE, 1, GPU_D32F, true, "shadow map");
+    d.lamp_map = gpu_texture(LAMP_ACROSS_3D * LAMP_SIDE_3D, LAMP_DOWN_3D * LAMP_SIDE_3D, 1, GPU_D32F, true, "lamp shadows");
+    d.lamp_pictures = gpu_texture(4 * LAMP_SIDE_3D, 2 * LAMP_SIDE_3D, 1, GPU_RGBA8, true, "lamp pictures");
     d.about = gpu_texture(s->w, s->h, 1, GPU_RGBA8, true, "about");
     for (int i = 0; i < 2; i++) d.contact[i] = gpu_texture(half_of(s->w), half_of(s->h), 1, GPU_RGBA8, true, "contact");
-    bool ok = d.light.id && d.depth.id && d.shadow.id && d.about.id && d.contact[0].id && d.contact[1].id;
+    bool ok = d.light.id && d.depth.id && d.shadow.id && d.about.id && d.contact[0].id && d.contact[1].id && d.lamp_map.id && d.lamp_pictures.id;
     for (uint32_t i = 0, w = s->w, h = s->h; i < GLOW_STEPS; i++) {
         w = half_of(w), h = half_of(h);
         ok &= (d.glow[i] = gpu_texture(w, h, 1, GPU_RGBA16F, true, "glow")).id != 0;
@@ -221,10 +226,6 @@ static void look_view(const List3D *l, float aspect, GpuView *v, ViewState *stat
     row(v->ground, look->ground, 1, 1 - look->fog_thin);
     row(v->fog, look->fog, 1, look->fog_to > 0 ? 1 / max3f(look->fog_to - look->fog_from, 1e-3f) : 0);
     v->more[0] = look->fog_from, v->more[1] = (float)l->lamp_count, v->more[2] = 1.0f / SHADOW_SIZE, v->more[3] = SHADOW_SIZE;
-    for (uint32_t i = 0; i < l->lamp_count; i++) {
-        const Lamp3D *lamp = &l->lamps[i];
-        v->lamps[i] = (GpuLamp){.at = {lamp->at[0], lamp->at[1], lamp->at[2]}, .reach = lamp->reach, .light = {lamp->light[0], lamp->light[1], lamp->light[2]}};
-    }
     state->contact = clamp3f(look->contact, 0, 1), state->ink = clamp3f(look->ink, 0, 1), state->ink_room = clamp3f(look->ink_room, 0, 1);
     state->bloom = clamp3f(look->bloom, 0, 1), state->exposure = look->exposure, state->vignette = clamp3f(look->vignette, 0, 1);
     state->saturation = 1 + clamp3f(look->more_color, -1, 1), state->contrast = 1 + clamp3f(look->more_contrast, -1, 1);
@@ -233,20 +234,22 @@ static void look_view(const List3D *l, float aspect, GpuView *v, ViewState *stat
 
 // ---- order ----
 // Least significant byte first, as in draw2d.c: equal keys keep their order.
-static void sort_keys(uint32_t n) {
+SortKey *sort3d(SortKey **keys, SortKey **tmp, uint32_t n) {
     uint32_t differ = 0;
-    for (uint32_t i = 1; i < n; i++) differ |= d.keys[i].key ^ d.keys[0].key;
+    for (uint32_t i = 1; i < n; i++) differ |= (*keys)[i].key ^ (*keys)[0].key;
     for (uint32_t shift = 0; shift < 32; shift += 8) {
         if (!(differ >> shift & 255)) continue;
         uint32_t start[257] = {0};
-        for (uint32_t i = 0; i < n; i++) start[(d.keys[i].key >> shift & 255) + 1]++;
+        for (uint32_t i = 0; i < n; i++) start[((*keys)[i].key >> shift & 255) + 1]++;
         for (uint32_t b = 0; b < 255; b++) start[b + 1] += start[b];
-        for (uint32_t i = 0; i < n; i++) d.keys_tmp[start[d.keys[i].key >> shift & 255]++] = d.keys[i];
-        Key *swap = d.keys;
-        d.keys = d.keys_tmp;
-        d.keys_tmp = swap;
+        for (uint32_t i = 0; i < n; i++) (*tmp)[start[(*keys)[i].key >> shift & 255]++] = (*keys)[i];
+        SortKey *swap = *keys;
+        *keys = *tmp;
+        *tmp = swap;
     }
+    return *keys;
 }
+static void sort_keys(uint32_t n) { sort3d(&d.keys, &d.keys_tmp, n); }
 
 static uint32_t rising(float v) {                   // a whole number that grows as the float does
     uint32_t bits;
@@ -254,7 +257,9 @@ static uint32_t rising(float v) {                   // a whole number that grows
     return bits >> 31 ? ~bits : bits | 0x80000000u;
 }
 
-static void item_out(uint32_t view, const Item3D *t, uint32_t to) {
+static void item_out(uint32_t view, const List3D *l, uint32_t index, uint32_t to) {
+    const Item3D *t = &l->items[index];
+    d.where[index] = view * ITEMS_3D + to;
     d.item_room[to] = t->gpu;
     if (t->gpu.joints) d.item_room[to].joints += view * LIST_JOINTS_3D;          // the lists share one buffer
 }
@@ -276,6 +281,8 @@ static void order(const List3D *l, uint32_t view, uint32_t first_run, const Seen
     uint8_t *seen = d.seen;                                 // SEEN_ITSELF and SEEN_SHADOW of each
     Run *r = NULL;
     v->seen = (Seen3DCount){.items = l->item_count, .sparks = l->spark_count};
+    lamps_want(l, d.for_lamps);
+    for (uint32_t i = 0; i < l->item_count; i++) d.where[i] = UINT32_MAX;
     for (uint32_t i = 0; i < l->item_count; i++) {
         const Item3D *t = &l->items[i];
         const bool casts = !(t->gpu.flags & NO_SHADOW_3D) && t->gpu.tint[3] >= 0.5f;       // half gone: no shadow any more
@@ -286,7 +293,7 @@ static void order(const List3D *l, uint32_t view, uint32_t first_run, const Seen
     for (uint32_t i = 0; i < l->item_count; i++) {
         const Item3D *t = &l->items[i];
         const uint32_t group = seen[i] == SEEN_SHADOW ? 0 : seen[i] & SEEN_SHADOW ? 1 : 2;
-        if (!t->see_through && seen[i]) d.keys[n++] = (Key){model_slot(t->handle) << 2 | group, i};
+        if (!t->see_through && seen[i]) d.keys[n++] = (SortKey){model_slot(t->handle) << 2 | group, i};
     }
     sort_keys(n);
     for (uint32_t i = 0; i < n; i++) {
@@ -297,19 +304,19 @@ static void order(const List3D *l, uint32_t view, uint32_t first_run, const Seen
         r->count++;
         r->casting += (seen[d.keys[i].index] & SEEN_SHADOW) != 0;
         r->unseen += seen[d.keys[i].index] == SEEN_SHADOW;
-        item_out(view, t, out++);
+        item_out(view, l, d.keys[i].index, out++);
     }
     v->solid_runs = v->run_count;
 
     n = 0, r = NULL;
-    for (uint32_t i = 0; i < l->item_count; i++) if (l->items[i].sprite && l->items[i].gpu.flags & LYING_3D && seen[i] & SEEN_ITSELF) d.keys[n++] = (Key){rising(l->items[i].gpu.row[2][1]), i};
+    for (uint32_t i = 0; i < l->item_count; i++) if (l->items[i].sprite && l->items[i].gpu.flags & LYING_3D && seen[i] & SEEN_ITSELF) d.keys[n++] = (SortKey){rising(l->items[i].gpu.row[2][1]), i};
     sort_keys(n);
     for (uint32_t i = 0; i < n; i++) {
         const Item3D *t = &l->items[d.keys[i].index];
         if (!image_find(t->handle)) continue;
         if (!r || r->slot != image_slot(t->handle)) r = run_add(v, RUN_LYING, image_slot(t->handle), first_item + out);
         r->count++;
-        item_out(view, t, out++);
+        item_out(view, l, d.keys[i].index, out++);
     }
     v->lying_runs = v->run_count - v->solid_runs;
 
@@ -318,10 +325,10 @@ static void order(const List3D *l, uint32_t view, uint32_t first_run, const Seen
         const Item3D *t = &l->items[i];
         if (!t->see_through || !seen[i] || (t->sprite && t->gpu.flags & LYING_3D)) continue;
         const float at[3] = {t->sprite ? t->gpu.row[2][0] : t->gpu.row[0][3], t->sprite ? t->gpu.row[2][1] : t->gpu.row[1][3], t->sprite ? t->gpu.row[2][2] : t->gpu.row[2][3]};
-        d.keys[n++] = (Key){~rising(dot3(at, a.forward)), i};
+        d.keys[n++] = (SortKey){~rising(dot3(at, a.forward)), i};
     }
     const GpuSpark *spark = l->sparks;
-    for (uint32_t i = 0; i < l->spark_count; i++) if (seen_spark(frame, &spark[i])) d.keys[n++] = (Key){~rising(dot3(spark[i].at, a.forward)), ITEMS_3D + i};
+    for (uint32_t i = 0; i < l->spark_count; i++) if (seen_spark(frame, &spark[i])) d.keys[n++] = (SortKey){~rising(dot3(spark[i].at, a.forward)), ITEMS_3D + i};
     sort_keys(n);
     uint32_t sparks = 0;
     for (uint32_t i = 0; i < n; i++) {
@@ -345,9 +352,14 @@ static void order(const List3D *l, uint32_t view, uint32_t first_run, const Seen
         r->count++;
         r->casting += casts;
         r->unseen += only_casts;
-        item_out(view, t, out++);
+        item_out(view, l, d.keys[i].index, out++);
     }
     v->seen.sparks_seen = sparks;
+    for (uint32_t i = 0; i < l->item_count; i++) {                 // what nobody sees, but its shadow in the light of a lamp
+        const Item3D *t = &l->items[i];
+        const Model *m = t->sprite ? NULL : model_find(t->handle);
+        if (d.for_lamps[i] && d.where[i] == UINT32_MAX && (t->sprite ? image_find(t->handle) != NULL : m && m->version == t->version)) item_out(view, l, i, out++);
+    }
     gpu_upload(d.items, first_item * sizeof(GpuItem), d.item_room, out * sizeof(GpuItem));
     gpu_upload(d.sparks, first_spark * sizeof(GpuSpark), d.spark_room, sparks * sizeof(GpuSpark));
 }
@@ -355,6 +367,7 @@ static void order(const List3D *l, uint32_t view, uint32_t first_run, const Seen
 void draw3d_upload(const View3D *views, uint32_t count) {
     assert(count <= VIEWS_3D && d.finish.id && "draw3d_init comes first");
     uint32_t runs = 0;
+    lamps_frame();
     for (uint32_t i = 0; i < count; i++) {
         const View3D *view = &views[i];
         const List3D *l = view->list;
@@ -373,6 +386,7 @@ void draw3d_upload(const View3D *views, uint32_t count) {
         seen_make(&seen, &l->camera, view->whole ? 0 : aspect, &l->look);
         seen.shadows = v->shadow;
         order(l, i, runs, &seen);
+        lamps_make(l, i, &seen, view->whole, d.where, numbers.lamps, &v->seen);
         lamp_tiles(l, aspect, view->whole, numbers.tiles);
         uint32_t asked = 0;
         for (uint32_t k = 0; k < TILES_3D; k++) asked += (uint32_t)__builtin_popcount(numbers.tiles[k]);
@@ -391,28 +405,89 @@ void draw3d_upload(const View3D *views, uint32_t count) {
 Seen3DCount draw3d_seen(uint32_t view) { return view < VIEWS_3D ? d.view[view].seen : (Seen3DCount){0}; }
 
 // ---- passes ----
-static void draw_model(GpuPipeline solid, GpuPipeline open, uint32_t view, const Run *r, uint32_t first, uint32_t count, bool shadow_map) {
+static PartConstants part_constants(const ModelPart *p, uint32_t view) {
+    PartConstants c = {.view = view, .flags = p->flags, .color = {p->color[0], p->color[1], p->color[2], p->color[3]}, .glow = {p->glow[0], p->glow[1], p->glow[2], p->light >= 0}};
+    if (image_nearest(p->image)) image_texels((uint32_t)p->image, c.square);
+    return c;
+}
+
+static void draw_model(GpuPipeline solid, GpuPipeline open, uint32_t view, const Run *r, uint32_t first, uint32_t count, bool lit) {
     const Model *m = model_at(r->slot);
     for (uint32_t i = 0; i < m->part_count; i++) {
         const ModelPart *p = &m->parts[i];
         if (p->index_count == 0) continue;
-        PartConstants c = {.view = view, .flags = p->flags, .color = {p->color[0], p->color[1], p->color[2], p->color[3]}, .glow = {p->glow[0], p->glow[1], p->glow[2]}};
-        if (image_nearest(p->image)) image_texels((uint32_t)p->image, c.square);
-        gpu_draw(&(GpuDraw){.pipe = p->flags & MODEL_TWO_SIDED ? open : solid, .buffers = {d.views, d.items, d.joints, model_vertices()}, .indices = model_indices(),
-                            .textures = {image_texture(p->image), shadow_map ? d.shadow : (GpuTexture){0}}, .samplers = {GPU_REPEAT, shadow_map ? GPU_SHADOW : 0},
-                            .first_index = m->indices.first + p->first_index, .index_count = p->index_count, .first_vertex = (int32_t)m->vertices.first,
-                            .first_instance = r->first + first, .instance_count = count}, &c, sizeof c);
+        const PartConstants c = part_constants(p, view);
+        GpuDraw draw = {.pipe = p->flags & MODEL_TWO_SIDED ? open : solid, .buffers = {d.views, d.items, d.joints, model_vertices()}, .indices = model_indices(),
+                        .textures = {image_texture(p->image)}, .samplers = {GPU_REPEAT},
+                        .first_index = m->indices.first + p->first_index, .index_count = p->index_count, .first_vertex = (int32_t)m->vertices.first,
+                        .first_instance = r->first + first, .instance_count = count};
+        if (lit) {
+            draw.textures[1] = d.shadow, draw.textures[2] = d.lamp_map, draw.textures[3] = d.lamp_pictures, draw.textures[4] = image_texture(p->light);
+            draw.samplers[1] = draw.samplers[2] = GPU_SHADOW, draw.samplers[3] = draw.samplers[4] = GPU_SMOOTH;
+        }
+        gpu_draw(&draw, &c, sizeof c);
     }
 }
 
-static void draw_sprites(GpuPipeline pipe, uint32_t view, const Run *r, bool shadow_map) {
+static void draw_sprites(GpuPipeline pipe, uint32_t view, const Run *r, bool lit) {
     const GpuTexture image = image_texture((int32_t)r->slot);
     const bool square = image_nearest((int32_t)r->slot);
     SheetConstants c = {.view = view, .square = square};
     image_texels(r->slot, c.size);
-    gpu_draw(&(GpuDraw){.pipe = pipe, .buffers = {d.views, d.items}, .textures = {image, shadow_map ? d.shadow : (GpuTexture){0}},
-                        .samplers = {square && !shadow_map ? GPU_NEAREST : GPU_SMOOTH, shadow_map ? GPU_SHADOW : 0},      // in light the shader keeps them square
-                        .vertex_count = 4, .first_instance = r->first + (shadow_map ? r->unseen : 0), .instance_count = r->count - (shadow_map ? r->unseen : 0)}, &c, sizeof c);
+    GpuDraw draw = {.pipe = pipe, .buffers = {d.views, d.items}, .textures = {image}, .samplers = {square && !lit ? GPU_NEAREST : GPU_SMOOTH},      // in light the shader keeps them square
+                    .vertex_count = 4, .first_instance = r->first + (lit ? r->unseen : 0), .instance_count = r->count - (lit ? r->unseen : 0)};
+    if (lit) {
+        draw.textures[1] = d.shadow, draw.textures[2] = d.lamp_map, draw.textures[3] = d.lamp_pictures;
+        draw.samplers[1] = draw.samplers[2] = GPU_SHADOW, draw.samplers[3] = GPU_SMOOTH;
+    }
+    gpu_draw(&draw, &c, sizeof c);
+}
+
+// The squares of the map of lamp shadows that are not as they were, and the pictures that spotlights throw.
+static void lamp_passes(uint32_t view) {
+    uint32_t count, pictures;
+    const LampSide *side = lamps_sides(view, &count);
+    const LampPicture *picture = lamps_pictures(view, &pictures);
+    const LampRun *runs = lamps_runs(view);
+    if (count > 0) {
+        gpu_pass_begin(&(GpuPass){.name = "lamp shadows", .depth = d.lamp_map, .depth_only = true, .keep = d.lamp_map_used});
+        d.lamp_map_used = true;
+    }
+    for (uint32_t i = 0; i < count; i++) {
+        gpu_region(side[i].place % LAMP_ACROSS_3D * LAMP_SIDE_3D, side[i].place / LAMP_ACROSS_3D * LAMP_SIDE_3D, LAMP_SIDE_3D, LAMP_SIDE_3D);
+        gpu_draw(&(GpuDraw){.pipe = d.lamp_clear, .vertex_count = 4, .instance_count = 1}, NULL, 0);
+        for (uint32_t k = 0; k < side[i].run_count; k++) {
+            const LampRun *r = &runs[side[i].first_run + k];
+            if (r->sprite) {
+                LampSheetConstants c = {.view = view};
+                memcpy(c.clip, side[i].clip, sizeof c.clip);
+                memcpy(c.lamp, side[i].lamp, sizeof c.lamp);
+                gpu_draw(&(GpuDraw){.pipe = d.sprite_lamp, .buffers = {d.views, d.items, lamps_which()}, .textures = {image_texture((int32_t)r->slot)},
+                                    .samplers = {image_nearest((int32_t)r->slot) ? GPU_NEAREST : GPU_SMOOTH}, .vertex_count = 4, .first_instance = r->first, .instance_count = r->count}, &c, sizeof c);
+                continue;
+            }
+            const Model *m = model_at(r->slot);
+            for (uint32_t j = 0; j < m->part_count; j++) {
+                const ModelPart *p = &m->parts[j];
+                if (p->index_count == 0) continue;
+                LampPartConstants c = {.part = part_constants(p, view)};
+                memcpy(c.clip, side[i].clip, sizeof c.clip);
+                gpu_draw(&(GpuDraw){.pipe = d.mesh_lamp, .buffers = {d.views, d.items, d.joints, model_vertices(), lamps_which()}, .indices = model_indices(), .textures = {image_texture(p->image)},
+                                    .samplers = {GPU_REPEAT}, .first_index = m->indices.first + p->first_index, .index_count = p->index_count, .first_vertex = (int32_t)m->vertices.first,
+                                    .first_instance = r->first, .instance_count = r->count}, &c, sizeof c);
+            }
+        }
+    }
+    if (count > 0) gpu_pass_end();
+    if (pictures > 0) {
+        gpu_pass_begin(&(GpuPass){.name = "lamp pictures", .color = d.lamp_pictures, .keep = true});
+        for (uint32_t i = 0; i < pictures; i++) {
+            gpu_region(picture[i].place % 4 * LAMP_SIDE_3D, picture[i].place / 4 * LAMP_SIDE_3D, LAMP_SIDE_3D, LAMP_SIDE_3D);
+            gpu_draw(&(GpuDraw){.pipe = d.lamp_picture, .textures = {image_texture((int32_t)picture[i].slot)}, .samplers = {GPU_SMOOTH}, .vertex_count = 4, .instance_count = 1}, NULL, 0);
+        }
+        gpu_pass_end();
+    }
+    lamps_drawn(view);
 }
 
 static void shadow_pass(uint32_t view) {
@@ -495,6 +570,7 @@ void draw3d_draw(uint32_t view) {
     assert(view < d.view_count && "draw3d_upload comes first");
     const ViewState *v = &d.view[view];
     if (v->shadow) shadow_pass(view);
+    lamp_passes(view);
     scene_pass(view);
 
     Part2D step[GLOW_STEPS + 1] = {{v->w, v->h, d.sizes.w, d.sizes.h}};

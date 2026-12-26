@@ -455,8 +455,9 @@ function me:hang_on(other, joint) end
 ---@field flash integer The colour it shows while flash_ticks run, as after a hit. The last two digits say how strongly.
 ---@field flash_ticks integer Ticks the flash still lasts. It counts down by itself.
 ---@field glow number Light of its own, whatever the lamps do. Above 1 it blooms.
+---@field baked number How much of the light that was baked into the model in Blender shines. 0 switches it off, as when somebody blows out the candles.
 ---@field shine boolean The sprite only adds light to what is behind it, as fire, lightning and the swing of a blade do. Black parts of it are not seen.
----@field shadow boolean Throws a shadow in the sun.
+---@field shadow boolean Throws a shadow in the sun, and in the light of lamps that have shadows.
 ---@field fade_ticks integer Set to 8, it becomes see-through with all that hangs on it, and is removed 8 ticks later. Until then nothing hits or touches it, but its on_tick goes on. Back to 0: it is whole again. While it fades, any other number can only end it sooner, so a rule may say it in every tick.
 ---@field clip string The animation of the model that plays. A new one starts at 0 and blends in.
 ---@field clip_time number Seconds since the animation began. Set it to 0 to start again.
@@ -488,6 +489,13 @@ function me:hang_on(other, joint) end
 ---@field lamp_power number How bright it is.
 ---@field lamp_height number Metres above the thing's own place.
 ---@field lamp_flicker number 0 is a calm light, 1 a torch in the wind. Only the picture changes.
+---@field lamp_shadow number How dark the shadows are that things throw in its light. 0: none. 8 lamps that shine all around can have shadows at once, or 48 spotlights; the others shine without.
+---@field lamp_gap number Metres around the light where nothing throws a shadow, so that a flame may stand in its bowl. What the thing itself looks like never throws one.
+---@field lamp_baked boolean Light that was baked in Blender has this lamp in it already. Then it shines on whoever has no baked light, and on the rest only shadows show.
+---@field lamp_angle number Makes it a spotlight that opens so many degrees wide. 0: it shines all around.
+---@field lamp_tilt number Where a spotlight shines: 90 is straight down, 0 is level, the way the thing looks, -90 is up.
+---@field lamp_soft number How much of a spotlight is a soft edge. 0 is a hard edge like that of a slide.
+---@field lamp_picture string An image that a spotlight throws: the light of a window, leaves, bars, a sign. Black parts stay dark. 8 different ones at once.
 ---@field mark ""|"disc"|"ring"|"arc"|"line"|"spot" A sign that lies flat where the thing is and turns with it: a warning, the swing of a sword. A line goes forward from the thing, a spot is soft.
 ---@field mark_radius number How far it reaches in metres; of a line, how long it is. The scale of the thing does not change it.
 ---@field mark_width number Metres that the bright edge of a disc, a ring or an arc is wide; of a line, how wide all of it is.

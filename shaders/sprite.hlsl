@@ -1,6 +1,7 @@
 // Images that stand in the room and face the camera, or lie on the ground.
-#define TEXTURES 2
+#define TEXTURES 4
 #define SHADOW_MAP 1
+#define LAMP_MAP 2
 #include "world.hlsli"
 [[vk::binding(0, 2)]] Texture2DArray image;
 [[vk::binding(0, 2)]] SamplerState   image_sampler;
@@ -76,7 +77,7 @@ float4 fs_main(Varying v) : SV_Target0 {
             before.y = max(before.y, v.foot.y + 0.02);       // the corner of a leaning one is below the ground, where it is dark
             sun = in_sun(sheet.view, before, views[sheet.view].sun_way.xyz);
         }
-        color.rgb *= light_on(sheet.view, at, n, sun);
+        color.rgb *= light_on(sheet.view, at, n, sun, float4(v.foot, (v.flags & LYING) ? 0 : 1));
         if (v.flags & FIGURE) color.rgb += rim_on(sheet.view, n, eye, sun) * color.a;
     }
     color.rgb += own;

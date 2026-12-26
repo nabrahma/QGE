@@ -323,11 +323,12 @@ static const Recipe RECIPES[] = {
     {"Box", ICON_BOX, "model=box\nshape=box\nsolid=yes\nfixed=yes\ntint=#a89d8f\n", 0},
     {"Sphere", ICON_CIRCLE, "model=sphere\nsolid=yes\nfixed=yes\ntint=#a89d8f\n", 0},
     {"Cylinder", ICON_CYLINDER, "model=cylinder\nsolid=yes\nfixed=yes\ntint=#a89d8f\n", 0},
-    {"Lamp", ICON_LIGHTBULB, "shape=none\nlamp_range=6\nlamp_power=2\nlamp_height=2\n", UI_ACCENT},
+    {"Lamp", ICON_LIGHTBULB, "shape=none\nlamp_range=6\nlamp_power=2\nlamp_height=2\nlamp_shadow=1\n", UI_ACCENT},
+    {"Spotlight", ICON_LIGHTBULB, "name=spotlight\nshape=none\nlamp_range=9\nlamp_power=8\nlamp_height=4\nlamp_shadow=1\nlamp_angle=50\n", UI_ACCENT},
     {"Sprite", ICON_IMAGE, "shape=none\n", UI_GREEN},
     {"Empty", ICON_SQUARE_DASHED, "shape=none\n", 0},
 };
-enum { RECIPE_COUNT = sizeof RECIPES / sizeof *RECIPES, SPRITE_RECIPE = 6 };
+enum { RECIPE_COUNT = sizeof RECIPES / sizeof *RECIPES, SPRITE_RECIPE = 7 };
 
 static void set_all(World *w, uint32_t id, const char *what) {
     for (const char *end; (end = strchr(what, '\n')) != NULL; what = end + 1) {

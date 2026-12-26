@@ -18,21 +18,25 @@ static const PipelineInfo known_pipelines[] = {
     {.name = "test_cube_hidden", .buffers = 1, .shader = "test_cube", .format = GPU_RGBA16F, .blend = BLEND_HIDDEN, .depth = DEPTH_WRITE, .triangles = true},
     {.name = "test_cube_add", .buffers = 1, .shader = "test_cube", .format = GPU_RGBA16F, .blend = BLEND_ADD, .depth = DEPTH_TEST, .triangles = true},
     {.name = "test_sample", .textures = 2, .blend = BLEND_OFF},
-    // draw3d. Buffers: views items joints corners. Textures: an image, the shadow map
-    {.name = "mesh", .buffers = 4, .textures = 2, .format = GPU_RGBA16F, .blend = BLEND_OFF, .depth = DEPTH_WRITE, .triangles = true, .cull = true},
-    {.name = "mesh_open", .shader = "mesh", .buffers = 4, .textures = 2, .format = GPU_RGBA16F, .blend = BLEND_OFF, .depth = DEPTH_WRITE, .triangles = true},
+    // draw3d. Buffers: views items joints corners. Textures: an image, the shadow maps of the sun and of the lamps, what lamps throw, light baked in Blender
+    {.name = "mesh", .buffers = 4, .textures = 5, .format = GPU_RGBA16F, .blend = BLEND_OFF, .depth = DEPTH_WRITE, .triangles = true, .cull = true},
+    {.name = "mesh_open", .shader = "mesh", .buffers = 4, .textures = 5, .format = GPU_RGBA16F, .blend = BLEND_OFF, .depth = DEPTH_WRITE, .triangles = true},
     {.name = "mesh_depth", .buffers = 4, .textures = 1, .format = GPU_RGBA16F, .blend = BLEND_HIDDEN, .depth = DEPTH_WRITE, .triangles = true},
-    {.name = "mesh_fade", .shader = "mesh", .buffers = 4, .textures = 2, .format = GPU_RGBA16F, .depth = DEPTH_TEST, .triangles = true},
+    {.name = "mesh_fade", .shader = "mesh", .buffers = 4, .textures = 5, .format = GPU_RGBA16F, .depth = DEPTH_TEST, .triangles = true},
     {.name = "mesh_shadow", .buffers = 4, .textures = 1, .format = GPU_D32F, .depth = DEPTH_WRITE, .triangles = true},
-    {.name = "sprite", .buffers = 2, .textures = 2, .format = GPU_RGBA16F, .depth = DEPTH_WRITE},
-    {.name = "sprite_lying", .shader = "sprite", .buffers = 2, .textures = 2, .format = GPU_RGBA16F, .depth = DEPTH_TEST},
+    {.name = "sprite", .buffers = 2, .textures = 4, .format = GPU_RGBA16F, .depth = DEPTH_WRITE},
+    {.name = "sprite_lying", .shader = "sprite", .buffers = 2, .textures = 4, .format = GPU_RGBA16F, .depth = DEPTH_TEST},
     {.name = "sprite_shadow", .buffers = 2, .textures = 1, .format = GPU_D32F, .depth = DEPTH_WRITE},
+    {.name = "mesh_lamp", .buffers = 5, .textures = 1, .format = GPU_D32F, .depth = DEPTH_WRITE, .triangles = true},          // one buffer more: which items
+    {.name = "sprite_lamp", .buffers = 3, .textures = 1, .format = GPU_D32F, .depth = DEPTH_WRITE},
+    {.name = "lamp_clear", .format = GPU_D32F, .depth = DEPTH_SET},
+    {.name = "lamp_picture", .textures = 1, .blend = BLEND_OFF},
     {.name = "spark", .buffers = 2, .format = GPU_RGBA16F, .depth = DEPTH_TEST},
     {.name = "spark_image", .buffers = 2, .textures = 1, .format = GPU_RGBA16F, .depth = DEPTH_TEST},
     {.name = "mark", .buffers = 2, .format = GPU_RGBA16F, .depth = DEPTH_TEST},
     {.name = "line", .buffers = 2, .textures = 1},                       // on the finished picture; the texture is the scene's depth
-    {.name = "mesh_told", .buffers = 4, .textures = 2, .format = GPU_RGBA16F, .blend = BLEND_OFF, .depth = DEPTH_WRITE, .triangles = true, .cull = true, .extra = true},
-    {.name = "mesh_told_open", .shader = "mesh_told", .buffers = 4, .textures = 2, .format = GPU_RGBA16F, .blend = BLEND_OFF, .depth = DEPTH_WRITE, .triangles = true, .extra = true},
+    {.name = "mesh_told", .buffers = 4, .textures = 5, .format = GPU_RGBA16F, .blend = BLEND_OFF, .depth = DEPTH_WRITE, .triangles = true, .cull = true, .extra = true},
+    {.name = "mesh_told_open", .shader = "mesh_told", .buffers = 4, .textures = 5, .format = GPU_RGBA16F, .blend = BLEND_OFF, .depth = DEPTH_WRITE, .triangles = true, .extra = true},
     {.name = "contact", .buffers = 1, .textures = 3, .blend = BLEND_OFF},             // around.hlsli: depth, what mesh_told says, contact so far
     {.name = "contact_soft", .buffers = 1, .textures = 3, .blend = BLEND_OFF},
     {.name = "ink", .buffers = 1, .textures = 3, .format = GPU_RGBA16F, .blend = BLEND_TIMES},
@@ -416,6 +420,14 @@ void gpu_draw(const GpuDraw *draw, const void *constants, size_t bytes) {
     for (uint32_t i = 0; i < info->textures; i++) record(" %s", g.textures[draw->textures[i].id].name);
     record("\n");
     if (g.backend != GPU_NULL) sdl_draw(draw, info, constants, bytes);
+}
+
+void gpu_region(uint32_t x, uint32_t y, uint32_t w, uint32_t h) {
+    assert(g.in_pass);
+    const uint32_t id = g.pass.depth_only ? g.pass.depth.id : g.pass.color.id, all_w = id ? g.textures[id].w : g.frame_w, all_h = id ? g.textures[id].h : g.frame_h;
+    assert(w > 0 && h > 0 && x <= all_w && w <= all_w - x && y <= all_h && h <= all_h - y);
+    record("region %ux%u at %u %u\n", w, h, x, y);
+    if (g.backend != GPU_NULL) sdl_region(x, y, w, h);
 }
 
 void gpu_pass_end(void) {

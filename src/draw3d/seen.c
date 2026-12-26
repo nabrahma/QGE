@@ -65,6 +65,11 @@ bool seen_spark(const Seen3D *s, const GpuSpark *k) {
 }
 
 bool list3d_sees(const List3D *l, const float at[3], float reach) {
+    for (uint32_t i = 0; i < l->lamp_count; i++) {                  // its shadow may come from the side
+        const Lamp3D *lamp = &l->lamps[i];
+        const float d[3] = {at[0] - lamp->at[0], at[1] - lamp->at[1], at[2] - lamp->at[2]}, far = lamp->reach + reach;
+        if (lamp->shadow > 0 && dot3(d, d) <= far * far) return true;
+    }
     return seen_box(&l->seen, &(Box3D){.at = {at[0], at[1], at[2]}, .half = {{reach, 0, 0}, {0, reach, 0}, {0, 0, reach}}}) != 0;
 }
 
@@ -79,8 +84,10 @@ void lamp_tiles(const List3D *l, float aspect, bool whole, uint32_t tiles[TILES_
     const bool flat = a.tan_half <= 0;
     const float half = flat ? max3f(l->camera.height, 1e-3f) * 0.5f : a.tan_half;
     for (uint32_t k = 0; k < l->lamp_count; k++) {
-        const Lamp3D *lamp = &l->lamps[k];
-        const float d[3] = {lamp->at[0] - a.eye[0], lamp->at[1] - a.eye[1], lamp->at[2] - a.eye[2]}, r = lamp->reach + SPARE;
+        float at[3], r;
+        lamp_ball(&l->lamps[k], at, &r);
+        const float d[3] = {at[0] - a.eye[0], at[1] - a.eye[1], at[2] - a.eye[2]};
+        r += SPARE;
         const float depth = dot3(d, a.forward), to[2] = {dot3(d, a.right), -dot3(d, a.up)}, size[2] = {half * aspect, half};
         int low[2] = {0, 0}, high[2] = {TILES_ACROSS - 1, TILES_DOWN - 1};
         if (!whole && !flat && depth + r <= 0) continue;               // all of it is behind the eye

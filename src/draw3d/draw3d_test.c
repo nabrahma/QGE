@@ -75,7 +75,7 @@ static void light_reference(const Look3D *k, const Lamp3D *lamps, uint32_t lamp_
         const float far = unit3(d), part = far / lamps[l].reach;
         if (part >= 1) continue;
         const float end = 1 - part * part * part * part, strength = end * end / (1 + far * far);
-        warm(smooth(-0.3f, width, dot3(n, d)), w);
+        warm(smooth(-0.3f * (1 - lamps[l].shadow), width, dot3(n, d)), w);
         for (int i = 0; i < 3; i++) out[i] += lamps[l].light[i] * w[i] * strength;
     }
 }
@@ -1912,6 +1912,7 @@ TEST(draw3d_gpu_leaves_out_only_what_nobody_sees) {
             Lamp3D lamp = {.light = {2, 1, 0.5f}};
             random_spot(&r, (const float[3]){-18, 1.4f, -18}, (const float[3]){18, 1.4f, 18}, lamp.at);
             lamp.reach = random_from(&r, 1, 7);
+            if (i < 14) lamp.shadow = 0.5f + 0.5f * (float)(i & 1), lamp.gap = 0.1f, lamp.angle = i < 10 ? 0.3f + 0.2f * (float)i : 0, lamp.way[0] = (float)(i % 3 - 1), lamp.way[1] = -1;
             add3d_lamp(&list, &lamp);
         }
         CHECK_EQ(list.refused, 0);
@@ -1984,5 +1985,288 @@ TEST(draw3d_legs_reach_the_ground) {
     for (int f = 0; f < 2; f++) CHECK(fabsf(now[f][0] - at[f][0] - 0.1f) < 1e-5f && fabsf(now[f][1] - at[f][1] + 0.2f) < 1e-5f && fabsf(now[f][2] - at[f][2] - 0.3f) < 1e-5f);
     float none[FEET_3D][3];
     CHECK_EQ(pose3d_feet(MODEL_BOX, &pose, none), 0);
+    close_all();
+}
+
+// ---- shadows of lamps, spotlights, baked light ----
+static bool lamp_sees(const Lamp3D *lamp, const float p[3]) {      // a ray from the lamp: does it get to p?
+    float way[3] = {p[0] - lamp->at[0], p[1] - lamp->at[1], p[2] - lamp->at[2]};
+    const float far = unit3(way);
+    Hit3D hit;
+    return !list3d_hit(&list, lamp->at, way, &hit) || hit.distance > far - 0.02f;
+}
+
+// The part of a spotlight that gets to p, without shadows.
+static float cone(const Lamp3D *lamp, const float p[3]) {
+    if (lamp->angle <= 0) return 1;
+    float way[3] = {p[0] - lamp->at[0], p[1] - lamp->at[1], p[2] - lamp->at[2]}, to[3] = {lamp->way[0], lamp->way[1], lamp->way[2]};
+    unit3(way), unit3(to);
+    const float half = lamp->angle * 0.5f, open = eng_cosf(half);
+    return smooth(open, open + max3f(eng_cosf(half * (1 - lamp->soft)) - open, 1e-3f), dot3(way, to));
+}
+
+// Boxes, a figure and a floor around lamps of both kinds. Each pixel that is not at the edge of a shadow has the light of the formula, and
+// a ray from the lamp says which.
+TEST(draw3d_gpu_lamp_shadows_are_where_rays_say) {
+    if (!on_gpu()) return;
+    Pcg32 r;
+    pcg32_seed(&r, 5, 12);
+    uint32_t lit = 0, dark = 0, wrong = 0;
+    float worst = 0;
+    for (int round = 0; round < 10; round++) {
+        plain_look(&list);
+        for (int i = 0; i < 3; i++) list.look.sky[i] = list.look.ground[i] = 0.05f;
+        list.look.edge = 0.5f;
+        list.camera = (Camera3D){.distance = 11, .turn = (float)round, .tilt = 0.9f, .angle = round % 3 ? 0.7f : 0, .height = 9};
+        add3d_model(&list, &(Model3D){.model = MODEL_PLANE, .place = place3d((const float[3]){0, 0, 0}, 0, (const float[3]){30, 1, 30})});
+        for (int i = 0; i < 9; i++) {
+            float at[3], size[3];
+            random_spot(&r, (const float[3]){-4, 0, -4}, (const float[3]){4, 0, 4}, at);
+            random_spot(&r, (const float[3]){0.3f, 0.3f, 0.3f}, (const float[3]){1, 2.4f, 1}, size);
+            if (at[0] * at[0] + at[2] * at[2] < 1.2f) at[0] += 2;
+            add3d_model(&list, &(Model3D){.model = i % 3 ? MODEL_BOX : MODEL_WEDGE, .place = place3d(at, (float)i, size)});
+        }
+        Lamp3D lamp = {.at = {0, 1.4f, 0}, .reach = 9, .light = {2, 2, 2}, .shadow = round % 5 == 4 ? 0.6f : 1, .gap = 0.05f};
+        if (round & 1) lamp.at[1] = 4, lamp.at[0] = -2, lamp.angle = 1.6f, lamp.soft = 0.2f, lamp.way[0] = 0.5f, lamp.way[1] = -1, lamp.way[2] = 0.2f;
+        CHECK(add3d_lamp(&list, &lamp));
+        shoot(&list, 1, true);
+        for (uint32_t y = 6; y < H; y += 5) for (uint32_t x = 6; x < W; x += 5) {
+            float from[3], way[3], a[3], b[3], light[3], want[3];
+            Hit3D hit;
+            camera3d_ray(&list.camera, (float)x + 0.5f, (float)y + 0.5f, (float)W, (float)H, from, way);
+            if (!list3d_hit(&list, from, way, &hit)) continue;
+            const float d[3] = {lamp.at[0] - hit.at[0], lamp.at[1] - hit.at[1], lamp.at[2] - hit.at[2]}, far = sqrtf(dot3(d, d));
+            if (dot3(d, hit.normal) / far < 0.12f) continue;                // nearly along the surface: hardly any light
+            const float texel = 2 * far / LAMP_SIDE_3D * 1.45f * (lamp.angle > 0 ? 1.1f : 1), reach = 4 * texel * far / dot3(d, hit.normal) + 0.03f;
+            cross3(hit.normal, fabsf(hit.normal[1]) < 0.9f ? (const float[3]){0, 1, 0} : (const float[3]){1, 0, 0}, a);
+            unit3(a);
+            cross3(hit.normal, a, b);
+            int seen = 0, tried = 0;
+            for (int k = 0; k < 49; k++) {                        // close enough together that no slit of light is missed
+                float p[3];
+                for (int i = 0; i < 3; i++) p[i] = hit.at[i] + hit.normal[i] * 0.004f + (a[i] * (float)(k % 7 - 3) + b[i] * (float)(k / 7 - 3)) * reach / 3;
+                seen += lamp_sees(&lamp, p), tried++;
+            }
+            if (seen != 0 && seen != tried) continue;                       // the edge of a shadow
+            const float through = cone(&lamp, hit.at) * (seen ? 1 : 1 - lamp.shadow);
+            Lamp3D left = lamp;
+            for (int i = 0; i < 3; i++) left.light[i] *= through;
+            light_reference(&list.look, &left, 1, hit.at, hit.normal, 1, light);
+            screen_reference(light, 1, want);
+            const float off = worst_channel(pixel(x, y), want);
+            worst = max3f(worst, off);
+            if (off > 6 && wrong++ < 6) printf("  round %d, %u %u: %d, not %.0f, seen %d of %d, normal %.2f %.2f %.2f, %.2f m away\n", round, x, y, pixel(x, y)[0], (double)want[0], seen, tried, (double)hit.normal[0], (double)hit.normal[1], (double)hit.normal[2], (double)far);
+            lit += seen > 0, dark += seen == 0;
+        }
+    }
+    printf("  %u lit points, %u in shadows, %u wrong, the largest difference is %.1f of 255\n", lit, dark, wrong, (double)worst);
+    CHECK(lit > 5000 && dark > 3000 && wrong == 0);
+    close_all();
+}
+
+// A room with nothing in it but its own floor and walls has no shadows, from any height.
+TEST(draw3d_gpu_lamps_do_not_shade_a_bare_floor) {
+    if (!on_gpu()) return;
+    for (int step = 0; step < 14; step++) {
+        plain_look(&list);
+        list.camera = (Camera3D){.at = {0.3f, 0, 0.2f}, .distance = 9, .tilt = 0.96f, .turn = 0.3f * (float)step, .angle = 0.7f};
+        add3d_model(&list, &(Model3D){.model = MODEL_PLANE, .place = place3d((const float[3]){0, 0, 0}, 0, (const float[3]){40, 1, 40})});
+        Lamp3D lamp = {.at = {0.4f, 0.15f + 0.3f * (float)(step / 2), -0.3f}, .reach = 8, .light = {1.5f, 1.5f, 1.5f}, .shadow = 1};
+        if (step & 1) lamp.angle = 2, lamp.way[0] = 1, lamp.way[1] = -0.8f, lamp.way[2] = 0.3f, lamp.soft = 1;
+        add3d_lamp(&list, &lamp);
+        shoot(&list, 1, true);
+        float worst = 0;
+        for (uint32_t y = 0; y < H; y += 3) for (uint32_t x = 0; x < W; x += 2) {
+            float from[3], way[3], light[3], want[3];
+            camera3d_ray(&list.camera, (float)x + 0.5f, (float)y + 0.5f, (float)W, (float)H, from, way);
+            const float far = -from[1] / way[1], p[3] = {from[0] + way[0] * far, 0, from[2] + way[2] * far}, d[3] = {lamp.at[0] - p[0], lamp.at[1], lamp.at[2] - p[2]};
+            if (lamp.at[1] / sqrtf(dot3(d, d)) < 0.06f) continue;           // the depth of a surface so nearly along the light is not followed any more
+            Lamp3D left = lamp;
+            for (int i = 0; i < 3; i++) left.light[i] *= cone(&lamp, p);
+            light_reference(&list.look, &left, 1, p, (const float[3]){0, 1, 0}, 1, light);
+            screen_reference(light, 1, want);
+            worst = max3f(worst, worst_channel(pixel(x, y), want));
+        }
+        if (worst > 1.8f) printf("  a lamp %.2f m above the floor: %.1f of 255\n", (double)lamp.at[1], (double)worst);
+        CHECK(worst <= 1.8f);
+    }
+    close_all();
+}
+
+// A square of the map stays while nothing in front of its lamp moves, and the picture is that of drawing everything anew.
+TEST(draw3d_gpu_lamp_shadows_are_kept) {
+    if (!on_gpu()) return;
+    const Handle hero = figure_load(&HERO_OUTFIT);
+    uint8_t *whole = malloc(PIXELS), dots[8 * 8 * 4];
+    for (int i = 0; i < 64; i++) memcpy(&dots[i * 4], (const uint8_t[4]){200, (uint8_t)(i * 4), 90, (i + i / 8) % 3 ? 255 : 0}, 4);
+    Handle leaf = draw3d_image(dots, 8, 8, IMAGE_NEAREST);
+    Pcg32 r;
+    pcg32_seed(&r, 21, 4);
+    const Pose3D pose = any_pose(hero, &r);
+    uint32_t again[9] = {0}, sides[9] = {0}, most = 0;
+    int far = 0;
+    for (int step = 0; step < 9; step++) {
+        plain_look(&list);
+        list.look = look3d_default();
+        list.camera = (Camera3D){.at = {0, 0, step == 2 ? 0.4f : 0}, .distance = 12, .tilt = 0.8f, .angle = 0.7f};       // 2: only the camera moves
+        add3d_model(&list, &(Model3D){.model = MODEL_PLANE, .place = place3d((const float[3]){0, 0, 0}, 0, (const float[3]){40, 1, 40})});
+        for (int i = 0; i < 12; i++) {
+            const float at[3] = {(float)(i % 4) * 2 - 3 + (i == 5 && step >= 3 ? 0.3f : 0), 0, (float)(i / 4) * 2 - 2};                   // 3: one box moves
+            if (i % 3 == 2) add3d_sprite(&list, &(Sprite3D){.image = leaf, .at = {at[0], at[1], at[2]}, .width = 0.8f, .height = 1.2f});
+            else add3d_model(&list, &(Model3D){.model = MODEL_BOX, .place = place3d(at, 0.3f, (const float[3]){0.6f, 1, 0.6f})});
+        }
+        if (step >= 7) add3d_model(&list, &(Model3D){.model = hero, .pose = &pose, .place = place3d((const float[3]){1, 0, 3}, 0, NULL)});       // a figure is never still
+        for (int i = 0; i < 3; i++) {
+            const int k = step == 4 ? 2 - i : i;                                                                                     // 4: the lamps come in another order
+            add3d_lamp(&list, &(Lamp3D){.at = {(float)k * 3 - 3, 1.6f, 1}, .reach = 6, .light = {2, 1.5f, 1}, .shadow = 1, .gap = 0.1f, .angle = k == 2 ? 1.5f : 0, .way = {0.2f, -1, 0}, .soft = 0.3f, .picture = k == 2 ? leaf : 0});
+        }
+        if (step == 6) {
+            for (int i = 0; i < 64; i++) dots[i * 4 + 3] = i & 1 ? 255 : 0;
+            CHECK(draw3d_image_replace(leaf, dots, 8, 8, IMAGE_NEAREST));                                                                  // 6: other holes in the leaves
+        }
+        CHECK_EQ(list.refused, 0);
+        shoot(&list, 1, false);
+        sides[step] = draw3d_seen(0).lamp_sides, again[step] = draw3d_seen(0).lamp_sides_drawn;
+        CHECK(gpu_begin(NULL, NULL));
+        draw3d_upload(&(View3D){.list = &list, .target = target, .w = W, .h = H, .whole = true}, 1);
+        draw3d_draw(0);
+        gpu_end();
+        CHECK(gpu_readback(target, whole, PIXELS));
+        uint32_t differ = 0;
+        for (int i = 0; i < PIXELS; i++) {                                 // another square of the map rounds the last bit another way, and a texel at an edge may flip
+            const int off = abs(whole[i] - pixels[i]);
+            far = off > far ? off : far;
+            differ += off > 0;
+        }
+        CHECK(differ < PIXELS / 2000);
+        CHECK_EQ(draw3d_seen(0).left_out, 0);
+        shoot(&list, 1, false);                                             // and back again, over what `whole` left there
+        memcpy(whole, pixels, PIXELS);
+        shoot(&list, 1, false);
+        if (step < 7) CHECK_EQ(memcmp(whole, pixels, PIXELS), 0);           // the figure is drawn again, and into another square
+        most = differ > most ? differ : most;
+    }
+    printf("  at most %u of %d bytes differ, by %d at most\n", most, PIXELS, far);
+    CHECK(far <= 32);
+    for (int i = 0; i < 9; i++) printf("  step %d: %u sides, %u drawn\n", i, sides[i], again[i]);
+    CHECK(again[0] == sides[0] && again[1] == 0 && again[2] <= 2 && again[3] > 0 && again[3] < sides[3] && again[4] == 0 && again[5] == 0 && again[6] == sides[6]);
+    free(whole);
+    close_all();
+}
+
+// The edge of a cone, and a picture: a window of four panes on the floor.
+TEST(draw3d_gpu_spotlights_throw_pictures) {
+    if (!on_gpu()) return;
+    uint8_t panes[64 * 64 * 4];
+    for (int y = 0; y < 64; y++) for (int x = 0; x < 64; x++) {
+        const bool frame = x < 4 || x > 59 || y < 4 || y > 59 || (x > 29 && x < 34) || (y > 29 && y < 34);
+        memcpy(&panes[(y * 64 + x) * 4], (const uint8_t[4]){frame ? 0 : 255, frame ? 0 : x < 32 ? 255 : 0, frame ? 0 : y < 32 ? 255 : 0, 255}, 4);
+    }
+    const Handle window = draw3d_image(panes, 64, 64, 0);
+    float worst = 0;
+    for (int kind = 0; kind < 3; kind++) {                                  // a cone, the picture straight down, the picture from the side
+        plain_look(&list);
+        ground(&list, 0xFFFFFFFF, 0);
+        Lamp3D lamp = {.at = {0, 2, 0}, .reach = 8, .light = {1.5f, 1.5f, 1.5f}, .angle = 0.9f, .soft = 0.4f, .way = {0, -1, 0}, .picture = kind ? window : 0};
+        if (kind == 2) lamp.at[0] = -1, lamp.way[0] = 0.5f, lamp.way[1] = -1;
+        add3d_lamp(&list, &lamp);
+        shoot(&list, 1, true);
+        CHECK_EQ(draw3d_seen(0).left_out, 0);
+        float to[3] = {lamp.way[0], lamp.way[1], lamp.way[2]}, right[3] = {1, 0, 0}, up[3];
+        unit3(to);
+        if (kind == 2) cross3(to, (const float[3]){0, 1, 0}, right), unit3(right);
+        cross3(right, to, up);
+        for (uint32_t y = 2; y < H; y += 7) for (uint32_t x = 2; x < W; x += 7) {
+            float from[3], way[3], light[3], want[3];
+            camera3d_ray(&list.camera, (float)x + 0.5f, (float)y + 0.5f, (float)W, (float)H, from, way);
+            const float far = -from[1] / way[1], p[3] = {from[0] + way[0] * far, 0, from[2] + way[2] * far}, d[3] = {p[0] - lamp.at[0], p[1] - lamp.at[1], p[2] - lamp.at[2]};
+            const float wide = eng_sinf(0.45f) / eng_cosf(0.45f) * dot3(d, to), u = dot3(d, right) / wide * 32 + 32, v = 32 - dot3(d, up) / wide * 32;
+            float through[3] = {cone(&lamp, p), 0, 0};
+            through[1] = through[2] = through[0];
+            if (kind) {
+                const float near_line = min3f(min3f(min3f(fabsf(u - 4), fabsf(u - 60)), min3f(fabsf(u - 30), fabsf(u - 34))), min3f(min3f(fabsf(v - 4), fabsf(v - 60)), min3f(fabsf(v - 30), fabsf(v - 34))));
+                if (near_line < 1.2f) continue;                             // where the picture itself is soft
+                const bool frame = u < 4 || u > 60 || v < 4 || v > 60 || (u > 30 && u < 34) || (v > 30 && v < 34);
+                through[0] = !frame, through[1] = !frame && u < 32, through[2] = !frame && v < 32;
+            }
+            Lamp3D left = lamp;
+            for (int i = 0; i < 3; i++) left.light[i] *= through[i];
+            light_reference(&list.look, &left, 1, p, (const float[3]){0, 1, 0}, 1, light);
+            screen_reference(light, 1, want);
+            const float off = worst_channel(pixel(x, y), want);
+            if (off > 4 && worst <= 4) printf("  kind %d at %.2f %.2f, u %.1f v %.1f: %d %d %d, not %.0f %.0f %.0f\n", kind, (double)p[0], (double)p[2], (double)u, (double)v, pixel(x, y)[0], pixel(x, y)[1], pixel(x, y)[2], (double)want[0], (double)want[1], (double)want[2]);
+            worst = max3f(worst, off);
+        }
+    }
+    printf("  the largest difference to the formula is %.2f of 255\n", (double)worst);
+    CHECK(worst <= 4);
+    close_all();
+}
+
+// Eight lamps that shine all around have shadows, the ninth shines without, a spotlight after it finds no room either, and nothing else changes.
+TEST(draw3d_lamps_without_room_shine_on) {
+    if (!open_with(GPU_NULL, &SMALL)) return;
+    for (int round = 0; round < 3; round++) {
+        plain_look(&list);
+        list.camera.distance = 30;
+        add3d_model(&list, &(Model3D){.model = MODEL_PLANE, .place = place3d((const float[3]){0, 0, 0}, 0, (const float[3]){40, 1, 40})});
+        const int count = round == 1 ? 32 : 10;
+        for (int i = 0; i < count; i++) CHECK(add3d_lamp(&list, &(Lamp3D){.at = {(float)(i % 8) - 4, 1, (float)(i / 8)}, .reach = 5, .light = {1, 1, 1}, .shadow = 1, .angle = round == 1 || (round == 0 && i == 9) ? 1 : 0}));
+        CHECK(gpu_begin(NULL, NULL));
+        draw3d_upload(&(View3D){.list = &list, .target = target, .w = W, .h = H}, 1);
+        draw3d_draw(0);
+        gpu_end();
+        const Seen3DCount n = draw3d_seen(0);
+        CHECK_EQ(n.left_out, round == 1 ? 0 : 2);
+        CHECK(n.lamp_sides >= (round == 1 ? 32u : 8u) && n.lamp_sides <= LAMP_PLACES_3D);
+    }
+    Lamp3D bad = {.reach = 1, .light = {1, 1, 1}};
+    const uint32_t before = list.refused;
+    bad.way[1] = NAN;
+    CHECK(!add3d_lamp(&list, &bad));
+    bad.way[1] = 0, bad.angle = INFINITY;
+    CHECK(!add3d_lamp(&list, &bad) && list.refused == before + 2);
+    close_all();
+}
+
+// Light that was baked in Blender: it is what it is, a lamp shines on top of it, what moves takes the sun out of it, and it can be switched off.
+TEST(draw3d_gpu_baked_light) {
+    if (!on_gpu()) return;
+    uint8_t half[2 * 2 * 4];
+    for (int i = 0; i < 4; i++) memcpy(&half[i * 4], (const uint8_t[4]){188, 137, 99, 255}, 4);
+    Maker *m = maker_new();
+    maker_part(m, "floor", -1, 0, 1.5f, 1.5f, 1.5f);
+    maker_face(m, (const float[3]){-10, 0, 10}, (const float[3]){10, 0, 10}, (const float[3]){10, 0, -10}, (const float[3]){-10, 0, -10});
+    m->parts[0].light = maker_image(m, half, 2, 2);
+    const Handle floor = maker_load(m);
+    float baked[3], light[3], want[3], worst = 0;
+    light3d(0xFF000000u | 188 | 137 << 8 | 99 << 16, 1.5f, baked);
+    for (int kind = 0; kind < 6; kind++) {                                  // 4 and 5: a lamp that is in the baked light, and somebody in front of it
+        plain_look(&list);
+        list.camera = (Camera3D){.at = {2, 0, 0}, .distance = 5, .tilt = 1.57079633f, .angle = 0.4f};
+        for (int i = 0; i < 3; i++) list.look.sun[i] = kind == 2 ? 0.4f : 0, list.look.sky[i] = 0.1f;
+        add3d_model(&list, &(Model3D){.model = floor, .place = place3d((const float[3]){0, 0, 0}, 0, NULL), .baked_off = kind == 3 ? 0.75f : 0});
+        if (kind == 1) add3d_lamp(&list, &(Lamp3D){.at = {2, 1.5f, 0}, .reach = 6, .light = {0.8f, 0.4f, 0.4f}});
+        if (kind == 2) add3d_model(&list, &(Model3D){.model = MODEL_BOX, .place = place3d((const float[3]){2, 6, 0}, 0, (const float[3]){8, 0.1f, 8})});       // above the camera, so that all is in its shadow
+        const Lamp3D candle = {.at = {2, 5.6f, 0}, .reach = 40, .light = {4, 4, 4}, .shadow = 1, .in_baked = true};
+        if (kind >= 4) add3d_lamp(&list, &candle);
+        if (kind == 5) add3d_model(&list, &(Model3D){.model = MODEL_BOX, .place = place3d((const float[3]){2, 5.2f, 0}, 0, (const float[3]){1, 0.1f, 1})});
+        shoot(&list, 1, true);
+        const Look3D none = {.exposure = 1};
+        float kept[3];
+        light_reference(&none, &candle, 1, (const float[3]){2, 0, 0}, (const float[3]){0, 1, 0}, 1, kept);
+        light_reference(&none, list.lamps, kind == 1,  (const float[3]){2, 0, 0}, (const float[3]){0, 1, 0}, 1, light);
+        for (int i = 0; i < 3; i++) {
+            float sun[3];
+            warm(1, sun);
+            light[i] += kind == 2 ? max3f(baked[i] - 0.4f * sun[i], 0.1f) : kind == 5 ? max3f(baked[i] - kept[i], 0.1f) : baked[i] * (kind == 3 ? 0.25f : 1);
+        }
+        screen_reference(light, 1, want);
+        const float off = worst_channel(pixel(W / 2, H / 2), want);
+        if (off > 2) printf("  kind %d: %d %d %d, not %.1f %.1f %.1f\n", kind, pixel(W / 2, H / 2)[0], pixel(W / 2, H / 2)[1], pixel(W / 2, H / 2)[2], (double)want[0], (double)want[1], (double)want[2]);
+        worst = max3f(worst, off);
+    }
+    printf("  the largest difference is %.2f of 255\n", (double)worst);
+    CHECK(worst <= 2);
     close_all();
 }

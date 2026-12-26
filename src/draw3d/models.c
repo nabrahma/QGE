@@ -21,7 +21,7 @@ static struct {
     GpuBuffer    gpu_vertices, gpu_indices;
     GpuTexture   gpu_images, white;                 // the first of the pool
     size_t       image_bytes;
-    uint32_t     refused;
+    uint32_t     refused, content;                  // content: see content3d
     bool         square;                            // draw3d_square
     uint8_t      strip[STRIP_BYTES];                // rows on their way to the GPU
     uint8_t      encode[4097];                      // linear light to an sRGB byte
@@ -39,6 +39,7 @@ __attribute__((format(printf, 1, 2))) static bool refuse(const char *format, ...
 }
 
 const char *draw3d_error(void) { return p.error; }
+uint32_t content3d(void) { return p.content; }
 
 // ---- checking ----
 static bool range_ok(size_t bytes, uint32_t offset, uint32_t count, size_t each) {
@@ -80,7 +81,7 @@ const char *model_check(const void *blob, size_t bytes) {
     const ModelPart *part = (const ModelPart *)(at + b->parts);
     for (uint32_t i = 0; i < b->part_count; i++) {
         if (part[i].index_count % 3 != 0 || part[i].first_index > b->index_count || part[i].index_count > b->index_count - part[i].first_index) return "a part lies outside of its triangles";
-        if (part[i].image < -1 || part[i].image >= (int32_t)b->image_count || part[i].flags > (MODEL_CUTOUT | MODEL_TWO_SIDED | MODEL_UNLIT)) return "a part uses an image that does not exist";
+        if (part[i].image < -1 || part[i].image >= (int32_t)b->image_count || part[i].light < -1 || part[i].light >= (int32_t)b->image_count || part[i].flags > (MODEL_CUTOUT | MODEL_TWO_SIDED | MODEL_UNLIT)) return "a part uses an image that does not exist";
         if (!sane3d(part[i].color, 4) || !sane3d(part[i].glow, 3) || !ended(part[i].name)) return "a part has a broken colour or name";
     }
     const ModelImage *image = (const ModelImage *)(at + b->images);
@@ -133,12 +134,13 @@ static size_t image_cost(uint32_t w, uint32_t h, bool packed) { return packed ? 
 static size_t image_costs(const Image *i) { return image_cost(i->w, i->h, i->flags & IMAGE_PACKED); }
 
 // The images of a model, each once although several parts may show it.
-static uint32_t images_of(const Model *m, uint32_t slots[MODEL_MAX_PARTS]) {
+static uint32_t images_of(const Model *m, uint32_t slots[MODEL_MAX_IMAGES]) {
     uint32_t n = 0;
-    for (uint32_t i = 0; i < m->part_count; i++) {
+    for (uint32_t i = 0; i < 2 * m->part_count; i++) {
+        const int32_t image = i & 1 ? m->parts[i / 2].light : m->parts[i / 2].image;
         uint32_t k = 0;
-        while (k < n && (int32_t)slots[k] != m->parts[i].image) k++;
-        if (m->parts[i].image >= 0 && k == n) slots[n++] = (uint32_t)m->parts[i].image;
+        while (k < n && (int32_t)slots[k] != image) k++;
+        if (image >= 0 && k == n) slots[n++] = (uint32_t)image;
     }
     return n;
 }
@@ -148,7 +150,7 @@ static uint32_t images_free(uint32_t replaced_model, size_t *bytes) {
     uint32_t n = IMAGES_3D;
     *bytes = p.sizes.image_bytes - p.image_bytes;
     for (uint32_t i = 0; i < IMAGE_SLOTS; i++) n -= p.images[i].used;
-    uint32_t slots[MODEL_MAX_PARTS];
+    uint32_t slots[MODEL_MAX_IMAGES];
     const uint32_t count = replaced_model < SLOTS && p.models[replaced_model].used ? images_of(&p.models[replaced_model], slots) : 0;
     for (uint32_t i = 0; i < count; i++) if (p.images[slots[i]].users == 1) n++, *bytes += image_costs(&p.images[slots[i]]);
     return n;
@@ -164,6 +166,7 @@ static int32_t image_shared(const ModelImage *m) {     // the slot that holds th
 
 static void image_drop(uint32_t slot) {
     Image *i = &p.images[slot];
+    p.content++;
     if (i->users > 1) { i->users--; return; }
     p.image_bytes -= image_costs(i);
     i->used = false;
@@ -180,6 +183,7 @@ static bool image_fill(uint32_t slot, const uint8_t *rgba, uint32_t w, uint32_t 
     if (!gpu_resize_as(t, w, h, packed ? GPU_BC7_SRGB : GPU_RGBA8_SRGB)) return refuse("the GPU has no memory for an image of %u x %u", w, h);
     if (i->used) p.image_bytes -= image_costs(i);
     p.image_bytes += image_cost(w, h, packed);
+    p.content++;
     *i = (Image){.used = true, .owned = owned, .generation = i->generation, .w = w, .h = h, .flags = flags, .users = 1};
     if (packed) {                                   // the cook tool did all that follows
         gpu_upload_packed(t, rgba);
@@ -211,10 +215,11 @@ static int32_t image_place(const uint8_t *rgba, uint32_t w, uint32_t h, uint32_t
 
 static void model_drop(uint32_t slot) {
     Model *m = &p.models[slot];
-    uint32_t slots[MODEL_MAX_PARTS];
+    uint32_t slots[MODEL_MAX_IMAGES];
     const uint32_t count = images_of(m, slots);
     for (uint32_t i = 0; i < count; i++) image_drop(slots[i]);
     m->used = false;
+    p.content++;
 }
 
 // Skinning keeps a corner inside the hull of where each of its joints would carry it, so a ball per joint bounds every pose.
@@ -331,7 +336,8 @@ static bool model_place(uint32_t slot, const ModelBlob *b) {
     bool wanted[MODEL_MAX_IMAGES] = {0}, cutout[MODEL_MAX_IMAGES] = {0};
     const ModelPart *part = (const ModelPart *)(at + b->parts);
     for (uint32_t i = 0; i < b->part_count; i++) if (part[i].image >= 0) wanted[part[i].image] = true, cutout[part[i].image] |= (part[i].flags & MODEL_CUTOUT) != 0;
-    uint32_t old[MODEL_MAX_PARTS];
+    for (uint32_t i = 0; i < b->part_count; i++) if (part[i].light >= 0) wanted[part[i].light] = true;
+    uint32_t old[MODEL_MAX_IMAGES];
     const uint32_t old_count = p.models[slot].used ? images_of(&p.models[slot], old) : 0;
     for (uint32_t i = 0; i < b->image_count; i++) {
         const int32_t there = wanted[i] ? image_shared(&image[i]) : -1;
@@ -358,12 +364,16 @@ static bool model_place(uint32_t slot, const ModelBlob *b) {
     }
     Model *m = &p.models[slot];
     if (m->used) model_drop(slot);
+    p.content++;
     *m = (Model){.used = true, .version = (uint16_t)(m->version + 1), .generation = m->generation, .vertices = {vertex, b->vertex_count}, .indices = {index, b->index_count},
                  .bytes = {byte, (uint32_t)bytes}, .part_count = b->part_count, .joint_count = b->joint_count, .clip_count = b->clip_count, .joints = byte, .clips = byte + clip_at};
     memcpy(m->low, b->low, sizeof m->low);
     memcpy(m->high, b->high, sizeof m->high);
     memcpy(m->parts, part, b->part_count * sizeof *part);
-    for (uint32_t i = 0; i < b->part_count; i++) if (part[i].image >= 0) m->parts[i].image = placed[part[i].image];
+    for (uint32_t i = 0; i < b->part_count; i++) {
+        if (part[i].image >= 0) m->parts[i].image = placed[part[i].image];
+        if (part[i].light >= 0) m->parts[i].light = placed[part[i].light];
+    }
     memcpy(p.vertices + vertex, at + b->vertices, b->vertex_count * sizeof(ModelVertex));
     memcpy(p.indices + index, at + b->indices, b->index_count * sizeof(uint32_t));
     memcpy(p.bytes + byte, at + b->joints, clip_at);
@@ -526,7 +536,7 @@ static bool shapes_init(void) {             // into the pools as if they had bee
         if (s.vn > p.sizes.vertices - vertex || s.in > p.sizes.indices - index) return refuse("the pools are smaller than the built-in shapes");
         Model *m = &p.models[kind - 1];
         *m = (Model){.used = true, .vertices = {vertex, s.vn}, .indices = {index, s.in}, .part_count = 1, .low = {1e6f, 1e6f, 1e6f}, .high = {-1e6f, -1e6f, -1e6f}};
-        m->parts[0] = (ModelPart){.index_count = s.in, .color = {1, 1, 1, 1}, .image = -1};
+        m->parts[0] = (ModelPart){.index_count = s.in, .color = {1, 1, 1, 1}, .image = -1, .light = -1};
         for (uint32_t i = 0; i < s.vn; i++) for (int k = 0; k < 3; k++) {
             m->low[k] = min3f(m->low[k], s.v[i].position[k]);
             m->high[k] = max3f(m->high[k], s.v[i].position[k]);

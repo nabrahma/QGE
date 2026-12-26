@@ -160,9 +160,9 @@ class Blob:
             return [struct.unpack_from("<" + form, m, where + i * struct.calcsize("<" + form)) for i in range(count)]
         def text(raw):
             return raw.split(b"\0")[0].decode()
-        self.vertices = [{"position": v[0:3], "normal": v[3:7], "uv": v[7:9], "joints": v[9:13], "weights": v[13:17], "color": v[17]} for v in items("3f4b2f4B4BI", self.at[0], vertices)]
+        self.vertices = [{"position": v[0:3], "normal": v[3:7], "uv": v[7:9], "joints": v[9:13], "weights": v[13:17], "color": v[17], "light_uv": (v[18] / 65535, v[19] / 65535)} for v in items("3f4b2f4B4BI2H", self.at[0], vertices)]
         self.indices = [v[0] for v in items("I", self.at[1], indices)]
-        self.parts = [{"first": p[0], "count": p[1], "color": p[2:6], "glow": p[6:9], "image": p[9], "flags": p[10], "name": text(p[11])} for p in items("II4f3fiI32s", self.at[2], parts)]
+        self.parts = [{"first": p[0], "count": p[1], "color": p[2:6], "glow": p[6:9], "image": p[9], "light": p[10], "flags": p[11], "name": text(p[12])} for p in items("II4f3f2iI32s", self.at[2], parts)]
         self.images = [(w, h, m[at:at + (packed_bytes(w, h) if packed else w * h * 4)], packed) for w, h, at, packed, _, _ in items("6I", self.at[3], images)]
         self.joints = [{"parent": j[0], "bind": j[1:13], "at": j[13:16], "turn": j[16:20], "scale": j[20:23], "name": text(j[23])} for j in items("i12f3f4f3f32s", self.at[4], joints)]
         self.clips = [{"name": text(c[0]), "frames": c[1], "poses": c[2]} for c in items("32sII", self.at[5], clips)]

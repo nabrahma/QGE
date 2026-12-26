@@ -55,18 +55,17 @@ static void prop_bytes(Bytes *b, const Prop *p, void *owner, const void *fallbac
     expect(b, before.bytes != length || memcmp(at, (const char *)fallback + p->at, p->bytes) != 0);
 }
 
-static void table_bytes(Bytes *b, const PropTable *table, void *owner, const void *fallback, uint64_t *given) {
-    const uint64_t all = table->count == 64 ? ~0ull : (1ull << table->count) - 1;
-    uint64_t differs = 0;
+static void table_bytes(Bytes *b, const PropTable *table, void *owner, const void *fallback, Given *given) {
+    Given differs = {0};
     for (uint32_t i = 0; i < table->count && !b->in; i++) {
         const Prop *p = &table->props[i];
-        if (memcmp((char *)owner + p->at, (const char *)fallback + p->at, p->bytes) != 0) differs |= 1ull << i;
+        if (memcmp((char *)owner + p->at, (const char *)fallback + p->at, p->bytes) != 0) given_put(&differs, i, true);
     }
-    N(differs);
-    N(*given);
-    expect(b, (differs | *given) <= all);
+    for (int k = 0; k < 2; k++) N(differs.bits[k]);
+    for (int k = 0; k < 2; k++) N(given->bits[k]);
+    for (uint32_t i = table->count; i < 128; i++) expect(b, !given_has(differs, i) && !given_has(*given, i));
     for (uint32_t i = 0; i < table->count && b->ok; i++)
-        if (differs >> i & 1) prop_bytes(b, &table->props[i], owner, fallback);
+        if (given_has(differs, i)) prop_bytes(b, &table->props[i], owner, fallback);
 }
 
 // ---- section 1: the things ----

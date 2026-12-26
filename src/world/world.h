@@ -29,6 +29,12 @@ enum {
 #define WORLD_FAR 1000.0f                 // metres from the middle; nothing gets further
 #define NO_THING UINT32_MAX               // as an index. As an id, 0 is nobody
 
+// Which properties were set, a bit for each in its table.
+typedef struct { uint64_t bits[2]; } Given;
+static inline bool given_has(Given g, uint32_t n) { return n < 128 && (g.bits[n >> 6] >> (n & 63) & 1); }
+static inline void given_put(Given *g, uint32_t n, bool on) { g->bits[n >> 6] = (g->bits[n >> 6] & ~(1ull << (n & 63))) | (uint64_t)on << (n & 63); }
+static inline bool given_same(Given a, Given b) { return a.bits[0] == b.bits[0] && a.bits[1] == b.bits[1]; }
+
 // ---- a thing ----
 enum { SPRITE_STANDS, SPRITE_LIES };                  // Thing.sprite_way
 enum { SHAPE_NONE, SHAPE_CIRCLE, SHAPE_BOX };         // Thing.shape
@@ -43,7 +49,7 @@ typedef struct {
     float    at[3], turn, pitch, roll, scale[3];
     // how it looks
     char     model[ASSET_NAME], sprite[ASSET_NAME];
-    float    sprite_height, frame_rate, glow;
+    float    sprite_height, frame_rate, glow, baked;
     int32_t  columns, rows, frame, frames, directions, flash_ticks;
     uint32_t tint, flash;                 // 0xRRGGBBAA
     // how it is animated
@@ -54,19 +60,19 @@ typedef struct {
     int32_t  team;
     // its lamp
     uint32_t lamp;
-    float    lamp_range, lamp_power, lamp_height, lamp_flicker;
+    float    lamp_range, lamp_power, lamp_height, lamp_flicker, lamp_shadow, lamp_gap, lamp_angle, lamp_tilt, lamp_soft;
+    char     lamp_picture[ASSET_NAME];
     // its mark on the ground, and its end
     uint32_t mark_color;
     float    mark_radius, mark_width, mark_open, mark_fill, mark_glow;
     int32_t  fade_ticks;
     // yes or no
-    bool     hidden, flip, shadow, clip_loop, solid, sensor, fixed, low, flies, ghost, shine;
+    bool     hidden, flip, shadow, clip_loop, solid, sensor, fixed, low, flies, ghost, shine, lamp_baked;
     uint8_t  sprite_way, shape, mark, floor;
 
     // Kept by the world, not in the table
-    uint8_t  pad;                         // named, so it is zero in every copy: worlds are compared as they lie in memory
     int32_t  fade_from;                   // fade_ticks is what is left of this many steps; 0 = it does not fade. See world_faded
-    uint64_t given;                       // bit n: property n was set for this thing, and does not come from its kind
+    Given    given;                       // bit n: property n was set for this thing, and does not come from its kind
 } Thing;
 
 // ---- a figure: what its animation has besides the one `clip` of the thing ----
@@ -109,7 +115,7 @@ typedef struct {
     char     camera_follow[THING_NAME];
     bool     camera_flat;
     uint8_t  pad[7];                       // all that is left before `given`, so it is zero in every copy
-    uint64_t given;
+    Given    given;
 } Scene;
 
 // ---- the tables ----

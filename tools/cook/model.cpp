@@ -463,11 +463,20 @@ struct Maker {
     }
 
     // ---- meshes ----
+    static int uv_set(const cgltf_texture_view *v) { return v->has_transform && v->transform.has_texcoord ? v->transform.texcoord : v->texcoord; }
+    int32_t image_number(const cgltf_texture_view &view, const std::string &what) {
+        const cgltf_image *image = view.texture->image;
+        if (!image) refuse(what + " is neither PNG nor JPEG");
+        const auto at = std::find(images.begin(), images.end(), image);
+        const int32_t n = static_cast<int32_t>(at - images.begin());
+        if (at == images.end()) images.push_back(image);
+        return n;
+    }
     size_t part_of(const cgltf_material *material) {
         for (size_t i = 0; i < materials.size(); i++)
             if (materials[i] == material) return i;
         ModelPart part = {};
-        part.image = -1;
+        part.image = part.light = -1;
         part.color[0] = part.color[1] = part.color[2] = part.color[3] = 1;
         put_name(part.name, material ? called(material->name, "material", static_cast<size_t>(material - file.materials)) : "none", "materials");
         if (material) {
@@ -481,9 +490,14 @@ struct Maker {
             }
             const double strength = material->has_emissive_strength ? material->emissive_strength.emissive_strength : 1;
             for (int i = 0; i < 3; i++) part.glow[i] = static_cast<float>(material->emissive_factor[i] * strength);
-            if (material->emissive_texture.texture && (part.glow[0] > 0 || part.glow[1] > 0 || part.glow[2] > 0)) {
-                part.glow[0] = part.glow[1] = part.glow[2] = 0;   // or all of it would glow
-                warn(std::string(part.name) + ": a picture of what glows is not used. Give the glowing faces a material of their own");
+            const cgltf_texture_view &shines = material->emissive_texture;
+            if (shines.texture && (part.glow[0] > 0 || part.glow[1] > 0 || part.glow[2] > 0)) {
+                if (!picture || !picture->texture || uv_set(&shines) != uv_set(picture)) {
+                    part.light = image_number(shines, std::string(part.name) + ": its baked light");
+                } else {
+                    part.glow[0] = part.glow[1] = part.glow[2] = 0;   // or all of it would glow
+                    warn(std::string(part.name) + ": a picture of what glows is not used. Give the glowing faces a material of their own. Light baked in Blender goes there with a UV map of its own");
+                }
             }
             for (float v : part.color) if (!(v >= 0 && v < 1e6f)) refuse("is damaged: a colour is not a colour");
             for (float v : part.glow) if (!(v >= 0 && v < 1e6f)) refuse("is damaged: a colour is not a colour");
@@ -494,13 +508,7 @@ struct Maker {
             }
             if (material->double_sided) part.flags |= MODEL_TWO_SIDED;
             if (material->unlit) part.flags |= MODEL_UNLIT;
-            if (picture && picture->texture) {
-                const cgltf_image *image = picture->texture->image;
-                if (!image) refuse(std::string(part.name) + ": its picture is neither PNG nor JPEG");
-                auto at = std::find(images.begin(), images.end(), image);
-                part.image = static_cast<int32_t>(at - images.begin());
-                if (at == images.end()) images.push_back(image);
-            }
+            if (picture && picture->texture) part.image = image_number(*picture, std::string(part.name) + ": its picture");
         }
         materials.push_back(material);
         parts.push_back(part);
@@ -590,9 +598,12 @@ struct Maker {
             const std::vector<float> positions = floats(at, 3);
             const cgltf_accessor *normals_at = cgltf_find_accessor(&primitive, cgltf_attribute_type_normal, 0);
             const cgltf_accessor *colors_at = cgltf_find_accessor(&primitive, cgltf_attribute_type_color, 0);
-            const int set = picture && picture->has_transform && picture->transform.has_texcoord ? picture->transform.texcoord : picture ? picture->texcoord : 0;
+            const int set = picture ? uv_set(picture) : 0;
             const cgltf_accessor *uvs_at = cgltf_find_accessor(&primitive, cgltf_attribute_type_texcoord, set);
-            std::vector<float> normals, uvs, colors;
+            const cgltf_accessor *lights_at = parts[part].light < 0 ? nullptr : cgltf_find_accessor(&primitive, cgltf_attribute_type_texcoord, uv_set(&material->emissive_texture));
+            std::vector<float> normals, uvs, colors, lights;
+            if (lights_at) lights = floats(lights_at, 2);
+            else if (parts[part].light >= 0) warn(name + ": has baked light, but not the UV map for it");
             if (normals_at) normals = floats(normals_at, 3);
             if (uvs_at) uvs = floats(uvs_at, 2);
             const size_t channels = colors_at ? cgltf_num_components(colors_at->type) : 0;
@@ -624,6 +635,11 @@ struct Maker {
                         w = -turn_y * su + turn_x * sw + t.offset[1];
                     }
                     v.uv[0] = static_cast<float>(u), v.uv[1] = static_cast<float>(w);
+                }
+                for (size_t k = 0; k < 2 && !lights.empty(); k++) {
+                    const float at_light = lights[i * 2 + k];
+                    if (!(at_light >= -0.001f && at_light <= 1.001f)) warn(name + ": the UV map of its baked light reaches beyond the picture");
+                    v.light_uv[k] = static_cast<uint16_t>(at_light > 0 ? std::min(at_light, 1.0f) * 65535 + 0.5f : 0);
                 }
                 v.color = 0xFFFFFFFF;
                 if (!colors.empty()) {

@@ -7,6 +7,7 @@
 Fill a `List3D`, hand it over with `draw3d_upload` before the first pass, and `draw3d_draw` makes the picture:
 
 1. **Shadow map**, 2048 x 2048, one sun. It covers the ground that the camera sees, and moves in whole texels.
+   **Lamp shadows**, 8 x 6 squares of 512: one for a spotlight, six for a lamp that shines all around. Only squares with something new in them are drawn.
 2. **Scene** into a texture of light: solid models by kind (all copies of a model are one draw per part), sprites on the ground, marks. Then, when `Look3D` asks for `contact`, `ink` or `ink_room`, the solid scene is looked at once more, see below. Then everything one can see through from far to near, sparks too.
 3. **Glow**: six steps down and up.
 4. **Finish** into the target at full size: glow, exposure, vignette, PBR Neutral, smoothed edges, sRGB. Then the lines, which hide behind things by reading the scene's depth.
@@ -18,6 +19,7 @@ Several views share the textures; a small picture uses their upper left corner. 
 | `models.c`, `shapes.c` | Checking a model, the pools, the built-in shapes |
 | `pose.c` | Clips, blending, parts of the body, adding, aiming, the place of a joint. `pose3d_over` fixes the side that a joint turns to by its rest pose, `pose3d_blend` takes the shorter way |
 | `list.c` | Places, the camera, `add3d_`, what a ray hits |
+| `lamps.c` | Shadows and pictures of lamps: which squares are needed, and which are as they were |
 | `seen.c` | What is left out, and which lamps reach which part of the picture |
 | `draw3d.c` | The numbers of a view, the order, the passes |
 | `shaders/world.hlsli` | Light, shadow, fog. `skin.hlsli`: a corner's way into the world |
@@ -30,7 +32,9 @@ All in linear light. `n` is the normal, `v` points to the eye, `smooth(a, b, x)`
 - `warm(t) = t + t (1 - t) (0.45, 0.05, -0.25)` for red, green, blue: the end of light is warm, and shade has the colour of the sky.
 - Sun: `sun * warm(smooth(0, width, n.sun) * shadow)`. Shadow is a 5x5 tent, weights 1 2 3 2 1.
 - Sky and ground: `lerp(ground, sky, 0.5 + 0.5 n.y)`
-- Lamp at distance `d`: `light * warm(smooth(-0.3, width, n.l)) * (1 - (d / reach)^4)^2 / (1 + d^2)`. No shadow.
+- Lamp at distance `d`: `light * warm(smooth(-0.3 (1 - shadow), width, n.l)) * (1 - (d / reach)^4)^2 / (1 + d^2)`, times what gets past, `lerp(1, tent, shadow)`.
+- Spotlight: times `smooth(0, 1, (cos - cos(angle / 2)) / (cos(angle / 2 (1 - soft)) - cos(angle / 2)))`, or times the picture that it throws.
+- Baked light: `colour * (lamps + min(baked, max(baked - less, shade)))`. `less` is what the sun, and lamps with `in_baked`, would give here without whoever stands in the way; `shade` is sky and ground.
 - Rim, figures only: `rim * smooth(0.35, 1, 1 - n.v) * (0.3 + 0.7 n.y) * (sky + sun * 0.5 * shadow)`, added and not multiplied with the colour.
 - Order: colour x light, rim, glow of the material, flash, fog.
 - Fog at distance `d`: `lerp(colour, fog, smooth(fog_from, fog_to, d) * (1 - fog_thin))`. Where nothing is: `lerp(fog, behind, fog_thin)`.
@@ -50,6 +54,19 @@ Both come from one look at what is solid. `mesh_told.hlsl` writes a second pictu
 
 Sources: contact is after Jimenez and others 2016 and the visibility bitmask of Therrien and others 2023, see `docs/research/v0.3-second-look.md`; the warped light is after Team Fortress 2, the glow after Jimenez, the tone curve is Khronos PBR Neutral, the smoothing after the idea of FXAA; see `docs/research/v0.2.md`. All written anew from the descriptions.
 
+## Lamps with shadows
+
+- **A lamp that shines all around has six squares, one along each axis.** The shader takes the longest part of the way from the lamp, then the two axes after it as right and up, so no table is needed. Each square sees three texels more than its quarter turn, so the soft edge never looks beside it.
+- **The comparison follows the surface.** Depth in a square is a straight line along anything flat, also in perspective, so `past` in `world.hlsli` knows the depth that a surface has at every tap. A bare floor shows no rings from any height, and there is no bias to tune.
+- **A square is found by what it shows**: a hash of the light, of everything in front of it, and of `content3d()`, which counts whatever is loaded. A figure is never still, so squares with one are drawn in every picture.
+- **Which lamps have shadows does not depend on the camera.** They are counted by what they may need, in the order of the list: 48 squares. `src/desk/room.c` puts the nearest first and lets the last ones fade.
+- `own` is the lantern itself: it never stands in its own light. `gap` is for whatever else is close, like the bowl around a flame.
+- A square lies elsewhere after it was drawn anew, and the last bit of a coordinate is rounded another way: some hundred bytes of a picture may differ. That is why the test of kept squares allows it, and why `whole` and usual are only the same bytes when the squares are.
+
+## Light from Blender
+
+An `emissiveTexture` with a UV map of its own is baked light (`tools/cook/check/make_baked_model.py` does by script what an artist does by hand). `ModelPart.light` is its picture and `glow` its strength. It replaces sun, sky and ground on that part; lamps shine on top.
+
 ## Decisions
 
 - **A standing sprite is drawn parallel to the screen but has the depth of something upright.** So it looks as painted from every camera, sorts with models, and does not sink into a wall. The plane that gives its depth leans back a little and more with a steeper camera. An earlier rule that switched per corner broke with steep cameras. For its shadow it is turned to the sun.
@@ -67,7 +84,7 @@ Sources: contact is after Jimenez and others 2016 and the visibility bitmask of 
 
 ## Memory
 
-With `sizes3d_default()`: 315 MB on the GPU (201 of them for images, 50 for models, 60 for the textures drawn into) and 69 MB in the arena. A list takes 1.5 MB. All pools refuse and count when full; `draw3d_use` says how full they are.
+With `sizes3d_default()`: 380 MB on the GPU (201 of them for images, 58 for models, 60 for the textures drawn into, 56 for lamp shadows and their pictures) and 69 MB in the arena. A list takes 1.5 MB. All pools refuse and count when full; `draw3d_use` says how full they are.
 
 ## Traps
 
@@ -77,6 +94,7 @@ With `sizes3d_default()`: 315 MB on the GPU (201 of them for images, 50 for mode
 - Model images: alpha counts only in parts with `MODEL_CUTOUT`.
 - The depth of a mark or a lying sprite is moved 1 to 2 cm towards the eye, so it wins against the ground it lies on.
 - The shadow map ends about `2 x distance + 8` metres from what the camera looks at. Farther away everything is in the sun; the change is gradual.
+- A `flat` or lying sprite throws no shadow in a lamp's light, only standing ones and models do.
 - `mesh.hlsl` and `mesh_depth.hlsl` must keep the same vertex stage (both are `mesh.hlsli`), or faded models flicker.
 - A pipeline that writes no `SV_Target1` must not run in a pass with an `extra` target: what it leaves there is anything. That is why carpets and marks have a pass of their own.
 

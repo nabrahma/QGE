@@ -143,14 +143,14 @@ bool add3d_model(List3D *l, const Model3D *m) {
     // A place of nothing but zeros was forgotten. One number that is none would be spread over the whole picture by the glow.
     bool placed = false;
     for (int k = 0; k < 12; k++) placed |= m->place.m[k] != 0;
-    if (!placed || !sane3d(m->place.m, 12) || !sane3d(&m->fade, 1) || !sane3d(&m->glow, 1) || (posed && !sane3d(m->pose->joints[0].position, m->pose->count * sizeof(Joint3D) / sizeof(float)))) return refuse(l);
+    if (!placed || !sane3d(m->place.m, 12) || !sane3d(&m->fade, 1) || !sane3d(&m->glow, 1) || !sane3d(&m->baked_off, 1) || (posed && !sane3d(m->pose->joints[0].position, m->pose->count * sizeof(Joint3D) / sizeof(float)))) return refuse(l);
     Item3D *i = &l->items[l->item_count];
     *i = (Item3D){.handle = m->model, .id = m->id, .version = model->version};
     memcpy(i->gpu.row, m->place.m, sizeof i->gpu.row);
     tint_of(m->tint, m->fade, i->gpu.tint);
     flash_of(m->flash, i->gpu.flash);
     i->gpu.flags = m->flags & (FIGURE_3D | UNLIT_3D | NO_SHADOW_3D);
-    i->gpu.glow = m->glow > 0 ? m->glow : 0;
+    i->gpu.glow = m->glow > 0 ? m->glow : 0, i->gpu.baked = 1 - clamp3f(m->baked_off, 0, 1);
     if (i->gpu.tint[3] <= 0) return true;           // gone
     i->see_through = i->gpu.tint[3] < 1;
     if (posed) {
@@ -233,7 +233,8 @@ bool add3d_mark(List3D *l, const Mark3D *m) {
 }
 
 bool add3d_lamp(List3D *l, const Lamp3D *lamp) {
-    if (l->lamp_count == LAMPS_3D || !sane3d(lamp->at, 3) || !sane3d(&lamp->reach, 1) || !sane3d(lamp->light, 3)) return refuse(l);
+    if (l->lamp_count == LAMPS_3D || !sane3d(lamp->at, 3) || !sane3d(&lamp->reach, 1) || !sane3d(lamp->light, 3) || !sane3d(lamp->way, 3) || !sane3d(lamp->right, 3) ||
+        !sane3d((const float[]){lamp->shadow, lamp->gap, lamp->angle, lamp->soft}, 4)) return refuse(l);
     if (lamp->reach > 0) l->lamps[l->lamp_count++] = *lamp;
     return true;
 }

@@ -77,6 +77,7 @@ void        gpu_shrink(GpuTexture t);                      // like an upload: th
 void        gpu_upload_packed(GpuTexture t, const void *blocks);               // all levels of a GPU_BC7_SRGB texture, packed_bytes of them (base/base.h)
 void        gpu_pass_begin(const GpuPass *pass);
 void        gpu_draw(const GpuDraw *draw, const void *constants, size_t bytes);       // the same constants for both stages
+void        gpu_region(uint32_t x, uint32_t y, uint32_t w, uint32_t h);              // inside a pass: the draws that follow fill only this part of its target
 void        gpu_pass_end(void);
 void        gpu_end(void);
 bool        gpu_readback(GpuTexture src, void *dst, size_t bytes);                    // waits; tests and screenshots only. id 0 = the last frame, as the player saw it

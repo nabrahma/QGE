@@ -4,7 +4,7 @@
 #define QGE_GPU_BACKEND_H
 #include "gpu/gpu.h"
 
-enum { GPU_BINDINGS = 6, MAX_BUFFERS = 32, MAX_TEXTURES = 32, MAX_PIPELINES = 40 };
+enum { GPU_BINDINGS = 6, MAX_BUFFERS = 32, MAX_TEXTURES = 32, MAX_PIPELINES = 48 };
 enum { MAX_POOL = 1056, ALL_TEXTURES = MAX_TEXTURES + MAX_POOL };     // ids of pool textures come after those of gpu_texture
 
 typedef enum {
@@ -14,7 +14,7 @@ typedef enum {
     BLEND_HIDDEN,                                    // leaves the picture alone and writes only depth
     BLEND_TIMES,                                     // what is there times this
 } Blend;
-typedef enum { DEPTH_NONE, DEPTH_TEST, DEPTH_WRITE } Depth;          // none: the pass has no depth texture. Write also tests
+typedef enum { DEPTH_NONE, DEPTH_TEST, DEPTH_WRITE, DEPTH_SET } Depth;       // none: the pass has no depth texture. Write also tests, set does not
 typedef struct {
     const char *name;
     uint32_t    buffers, textures;                   // what the shader binds
@@ -46,6 +46,7 @@ void     sdl_shrink(uint32_t id);
 void     sdl_upload_blocks(uint32_t id, uint32_t level, uint32_t w, uint32_t h, const void *blocks);       // w, h: of the level
 void     sdl_pass_begin(const GpuPass *pass);
 void     sdl_draw(const GpuDraw *draw, const PipelineInfo *info, const void *constants, size_t bytes);
+void     sdl_region(uint32_t x, uint32_t y, uint32_t w, uint32_t h);
 void     sdl_pass_end(void);
 void     sdl_end(void);
 void     sdl_wait(void);

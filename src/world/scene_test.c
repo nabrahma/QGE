@@ -131,7 +131,7 @@ TEST(world_scene_random_rooms) {
         CHECK(other.count == w.count);
         other.next_id = w.next_id;                                 // the file does not know who was there and has gone
         for (uint32_t i = 0; i < w.count; i++) {                   // what a kind or a clip set by itself is not in the file
-            CHECK(w.things[i].given == other.things[i].given);
+            CHECK(given_same(w.things[i].given, other.things[i].given));
             w.things[i].clip_time = other.things[i].clip_time;
         }
         CHECK(same_world(&w, &other));
@@ -273,7 +273,7 @@ static size_t untidy(Pcg32 *r, const World *a, char *out) {        // `a` in ano
                 const uint32_t p = (first + k) % table->count;
                 char text[ASSET_NAME];
                 if (id && p == 0) { if (!counted) ADD("%sid%s%u%s", indent, is, id, end); continue; }
-                if (!((id ? a->things[index].given : a->scene.given) >> p & 1)) continue;
+                if (!given_has(id ? a->things[index].given : a->scene.given, p)) continue;
                 SOMETHING();
                 const PropValue v = world_get(a, id, p);
                 prop_to_text(&table->props[p], &v, text, sizeof text);

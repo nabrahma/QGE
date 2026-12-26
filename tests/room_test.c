@@ -815,6 +815,33 @@ TEST(room_picture_keeps_the_lamps_that_matter) {
     close_art();
 }
 
+// What a scene says about a lamp is what the picture gets: a lantern on a turned arm, a spotlight, and who may have shadows when there are too many.
+TEST(room_lamps_reach_the_picture) {
+    open_art(NULL);
+    room("qge scene 1\n[thing]\nid = 1\nat = 0 0 0\n[thing]\nid = 2\nat = 1 0 0\nturn = 90\nlamp_range = 5\nlamp_shadow = 0.5\nlamp_gap = 0.3\nlamp_baked = yes\n"
+         "lamp_angle = 60\nlamp_tilt = 30\nlamp_soft = 0.7\n[thing]\nid = 3\nmodel = box\nbaked = 0.25\nat = 40 0 0\n");
+    show(NULL);
+    CHECK_EQ(list.lamp_count, 1);
+    const Lamp3D *l = &list.lamps[0];
+    CHECK(near(l->shadow, 0.5f, 1e-5f) && near(l->gap, 0.3f, 1e-5f) && l->own == 2 && l->in_baked && near(l->angle, 60 * 0.0174532925f, 1e-5f) && near(l->soft, 0.7f, 1e-5f));
+    CHECK(near(l->way[0], 0.8660254f, 1e-4f) && near(l->way[1], -0.5f, 1e-4f) && near(l->way[2], 0, 1e-4f));      // a quarter turn looks along +x
+    CHECK(near(l->right[0], 0, 1e-4f) && near(l->right[2], 1, 1e-4f));                                            // and has +z at its right hand
+    CHECK(list.item_count == 1 && near(list.items[0].gpu.baked, 0.25f, 1e-5f));                                   // private to draw3d, but nobody else says it
+
+    // Nine lanterns: eight have room for their shadows, and the last ones of those fade before one of them goes without.
+    char text[4096];
+    size_t n = (size_t)snprintf(text, sizeof text, "qge scene 1\n[scene]\ncamera_at = 0 0 0\n");
+    for (int i = 0; i < 9; i++) n += (size_t)snprintf(text + n, sizeof text - n, "[thing]\nid = %d\nat = %d 0 0\nlamp_range = 4\nlamp_shadow = 1\n", i + 1, i < 7 ? i : i == 7 ? 9 : 10);
+    room(text);
+    show(NULL);
+    float shadow[10] = {0};
+    CHECK_EQ(list.lamp_count, 9);
+    for (uint32_t k = 0; k < list.lamp_count; k++) shadow[list.lamps[k].own] = list.lamps[k].shadow;
+    for (int i = 1; i <= 7; i++) CHECK(near(shadow[i], 1, 1e-4f));
+    CHECK(near(shadow[8], 0.5f, 1e-3f) && shadow[9] == 0);
+    close_art();
+}
+
 // Whoever clicks on something hits what lies there in the picture, also in a window of another shape.
 TEST(room_camera_agrees_with_aiming) {
     static const int WINDOWS[][2] = {{1920, 1080}, {1280, 800}, {1024, 1024}, {3440, 1440}, {700, 900}};

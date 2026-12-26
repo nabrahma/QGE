@@ -39,7 +39,7 @@ static inline void maker_paint(Maker *m, uint32_t srgb) {   // a colour as a per
 
 static inline void maker_part(Maker *m, const char *name, int32_t image, uint32_t flags, float glow_r, float glow_g, float glow_b) {      // triangles from now on belong to it
     ModelPart *p = &m->parts[m->part_count++];
-    *p = (ModelPart){.first_index = m->in, .color = {1, 1, 1, 1}, .glow = {glow_r, glow_g, glow_b}, .image = image, .flags = flags};
+    *p = (ModelPart){.first_index = m->in, .color = {1, 1, 1, 1}, .glow = {glow_r, glow_g, glow_b}, .image = image, .light = -1, .flags = flags};
     snprintf(p->name, sizeof p->name, "%s", name);
 }
 

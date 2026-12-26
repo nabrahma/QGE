@@ -109,12 +109,14 @@ static bool one_of(const char *name, const char *list) {   // words with a space
 static bool usual(const Sheet *s, const char *name) {
     const Thing *t = s->thing;
     if (!t) return !one_of(name, "sun_shadow light_edge rim camera_at camera_flat camera_soft camera_low camera_high ");
-    if (one_of(name, "name kind parent at turn scale hidden shape velocity drag bounce lamp lamp_range lamp_power lamp_height lamp_flicker clip clip_speed clip_loop mark ")) return true;
+    if (one_of(name, "name kind parent at turn scale hidden shape velocity drag bounce lamp lamp_range lamp_power lamp_height lamp_flicker lamp_shadow lamp_angle clip clip_speed clip_loop mark ")) return true;
     if (one_of(name, "model ")) return !t->sprite[0] || t->model[0];
     if (one_of(name, "sprite ")) return !t->model[0];
     if (one_of(name, "tint glow shadow ")) return t->model[0] || t->sprite[0];
     if (one_of(name, "sprite_way sprite_height flip columns rows ")) return t->sprite[0] != 0;
     if (one_of(name, "frame frames frame_rate ")) return t->sprite[0] && (t->columns > 1 || t->rows > 1);
+    if (one_of(name, "lamp_gap ")) return t->lamp_shadow > 0;
+    if (one_of(name, "lamp_tilt lamp_soft lamp_picture ")) return t->lamp_angle > 0;
     if (one_of(name, "joint ")) return t->parent != 0;
     if (one_of(name, "radius ")) return t->shape == SHAPE_CIRCLE;
     if (one_of(name, "size ")) return t->shape == SHAPE_BOX;

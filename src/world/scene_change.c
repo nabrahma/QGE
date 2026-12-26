@@ -91,7 +91,7 @@ typedef struct {
     // the block that is open
     enum { IN_HEAD, IN_ROOM, IN_THING, IN_GONE, IN_LATER } in;     // GONE: it is deleted. LATER: a section of a newer QGE
     uint32_t    id;
-    uint64_t    seen;                     // its properties that stand in the text
+    Given       seen;                     // its properties that stand in the text
     uint32_t    own_seen;                 // and its own fields, which stand there in the order of the room
 } Writing;
 
@@ -121,7 +121,7 @@ static void put_pair(Writing *w, const char *name, const char *value) {
 }
 
 static const PropTable *table_of(const Writing *w) { return w->in == IN_ROOM ? &SCENE_TABLE : &THING_TABLE; }
-static const void *owner_of(const Writing *w, uint64_t *given) {
+static const void *owner_of(const Writing *w, Given *given) {
     if (w->in == IN_ROOM) { *given = w->now->scene.given; return &w->now->scene; }
     const Thing *t = world_thing(w->now, w->id);
     *given = t->given;
@@ -135,11 +135,11 @@ static bool own_here(const Writing *w, uint32_t i) { return i < w->now->own_coun
 static void close_block(Writing *w) {
     if (w->in != IN_ROOM && w->in != IN_THING) return;
     const PropTable *table = table_of(w);
-    uint64_t given;
+    Given given;
     const void *owner = owner_of(w, &given);
     char text[ASSET_NAME];
     for (uint32_t i = w->in == IN_THING; i < table->count; i++) {  // the id has its own rule
-        if (!(given >> i & 1) || w->seen >> i & 1) continue;
+        if (!given_has(given, i) || given_has(w->seen, i)) continue;
         const PropValue v = prop_load(&table->props[i], owner);
         prop_to_text(&table->props[i], &v, text, sizeof text);
         put_pair(w, table->props[i].name, text);
@@ -149,7 +149,7 @@ static void close_block(Writing *w) {
 }
 
 static void open_block(Writing *w, int in, uint32_t id) {
-    w->in = in, w->id = id, w->seen = 0;
+    w->in = in, w->id = id, w->seen = (Given){0};
     w->own_seen = own_first(w->now, id);
 }
 
@@ -187,11 +187,11 @@ static void take_pair(Writing *w, const Row *r, const Pair *p) {
         change_row(w, r, p, own_value(w->now, i));
         return;
     }
-    uint64_t given;
+    Given given;
     const void *owner = owner_of(w, &given);
     if (w->in == IN_THING && n == 0) { put_row(w, r); return; }
-    if (!(given >> n & 1)) return;
-    w->seen |= 1ull << n;
+    if (!given_has(given, (uint32_t)n)) return;
+    given_put(&w->seen, (uint32_t)n, true);
     const Prop *prop = &table->props[n];
     char is[ASSET_NAME], was[ASSET_NAME];
     PropValue v = prop_load(prop, owner), old;
@@ -227,7 +227,7 @@ static size_t rewrite(const char *text, size_t bytes, const World *now, char *ou
     const char *at = text, *end = text + bytes;
     if (!meet(&f, text, end, now)) return 0;
     const bool silent = f.nameless && f.fresh && ids_stay(&f, now, true), say_all = !silent && !ids_stay(&f, now, false);
-    const bool scene_new = !f.has_scene && (now->scene.given || (now->own_count && now->own[0].owner == 0));
+    const bool scene_new = !f.has_scene && (now->scene.given.bits[0] || now->scene.given.bits[1] || (now->own_count && now->own[0].owner == 0));
     Writing w = {.page = {out, 0, cap}, .now = now, .indent = ""};
     uint32_t thing = 0;
     bool head = false, was_gone = false;  // was_gone: the block before was deleted, and the blank lines behind it are too many
@@ -299,9 +299,9 @@ static size_t rewrite(const char *text, size_t bytes, const World *now, char *ou
 }
 
 // ---- the proof ----
-static bool same_values(const PropTable *table, const void *a, const void *b, uint64_t given) {
+static bool same_values(const PropTable *table, const void *a, const void *b, Given given) {
     for (uint32_t i = 0; i < table->count; i++)
-        if (given >> i & 1 && memcmp((const char *)a + table->props[i].at, (const char *)b + table->props[i].at, table->props[i].bytes) != 0) return false;
+        if (given_has(given, i) && memcmp((const char *)a + table->props[i].at, (const char *)b + table->props[i].at, table->props[i].bytes) != 0) return false;
     return true;
 }
 static uint32_t remarks_in(const World *w) {
@@ -311,9 +311,9 @@ static uint32_t remarks_in(const World *w) {
 }
 // Everything that a scene file can say, and nothing that a kind gave. Remarks may stand with somebody else now, but none may be missing.
 static bool says_the_same(const World *a, const World *b) {
-    if (a->count != b->count || a->scene.given != b->scene.given || !same_values(&SCENE_TABLE, &a->scene, &b->scene, a->scene.given) || remarks_in(a) < remarks_in(b)) return false;
+    if (a->count != b->count || !given_same(a->scene.given, b->scene.given) || !same_values(&SCENE_TABLE, &a->scene, &b->scene, a->scene.given) || remarks_in(a) < remarks_in(b)) return false;
     for (uint32_t i = 0; i < a->count; i++)
-        if (a->ids[i] != b->ids[i] || a->things[i].given != b->things[i].given || !same_values(&THING_TABLE, &a->things[i], &b->things[i], a->things[i].given)) return false;
+        if (a->ids[i] != b->ids[i] || !given_same(a->things[i].given, b->things[i].given) || !same_values(&THING_TABLE, &a->things[i], &b->things[i], a->things[i].given)) return false;
     #define IS_REMARK(w, i) ((w)->own[i].what == OWN_REMARK || (w)->own[i].what == OWN_REMARK_ABOVE)
     for (uint32_t i = 0, k = 0;; i++, k++) {
         while (i < a->own_count && IS_REMARK(a, i)) i++;

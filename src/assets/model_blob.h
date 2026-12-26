@@ -12,7 +12,7 @@
 #include <stdint.h>
 
 enum {
-    MODEL_VERSION = 2,
+    MODEL_VERSION = 3,
     MODEL_MAX_VERTICES = 262144, MODEL_MAX_INDICES = 1048576, MODEL_MAX_PARTS = 32, MODEL_MAX_IMAGES = 16, MODEL_MAX_IMAGE_SIZE = 2048,
     MODEL_MAX_JOINTS = 64, MODEL_MAX_CLIPS = 64, MODEL_MAX_FRAMES = 3600, MODEL_CLIP_HZ = 30,
     MODEL_NAME = 32,                      // bytes with the zero; longer names are cut by cook, with a warning
@@ -25,12 +25,14 @@ typedef struct {
     float    uv[2];
     uint8_t  joints[4], weights[4];       // the weights add up to 255; without a skeleton all are 0
     uint32_t color;                       // R in the low byte, multiplies the part's colour
+    uint16_t light_uv[2];                 // on the picture of baked light, 65535 = 1
 } ModelVertex;
 
 typedef struct {
     uint32_t first_index, index_count;
     float    color[4], glow[3];           // linear light; glow is added and may be brighter than 1
     int32_t  image;                       // -1 = none
+    int32_t  light;                       // the picture of the light that was baked in Blender, -1 = none. Then `glow` is its strength and nothing glows
     uint32_t flags;
     char     name[MODEL_NAME];            // of the material
 } ModelPart;
@@ -69,8 +71,8 @@ typedef struct {
 
 bool model_valid(const void *model, size_t bytes);   // `bytes` from the start of ModelBlob. Any bytes are safe input at an address that is a multiple of 4
 
-_Static_assert(sizeof(ModelVertex) == 36, "ModelVertex");
-_Static_assert(sizeof(ModelPart) == 76, "ModelPart");
+_Static_assert(sizeof(ModelVertex) == 40, "ModelVertex");
+_Static_assert(sizeof(ModelPart) == 80, "ModelPart");
 _Static_assert(sizeof(ModelJoint) == 124, "ModelJoint");
 _Static_assert(sizeof(ModelPose) == 24, "ModelPose");
 _Static_assert(sizeof(ModelClip) == 40, "ModelClip");

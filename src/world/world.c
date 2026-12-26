@@ -278,7 +278,7 @@ bool world_remove(World *w, uint32_t id) {
 }
 
 // ---- properties ----
-static uint64_t *owner_of(World *w, uint32_t id, const PropTable **table, void **owner, uint32_t *index) {
+static Given *owner_of(World *w, uint32_t id, const PropTable **table, void **owner, uint32_t *index) {
     if (id == 0) {
         *table = &SCENE_TABLE;
         *owner = &w->scene;
@@ -303,8 +303,8 @@ bool world_given(const World *w, uint32_t id, uint32_t prop) {
     const PropTable *table;
     void *owner;
     uint32_t index;
-    const uint64_t *given = owner_of((World *)w, id, &table, &owner, &index);
-    return given && prop < table->count && (*given >> prop & 1);
+    const Given *given = owner_of((World *)w, id, &table, &owner, &index);
+    return given && prop < table->count && given_has(*given, prop);
 }
 
 // The one place where a property changes, and what else that means.
@@ -312,16 +312,16 @@ static bool set(World *w, uint32_t id, uint32_t prop, const PropValue *value, bo
     const PropTable *table;
     void *owner;
     uint32_t index = 0;
-    uint64_t *given = owner_of(w, id, &table, &owner, &index);
+    Given *given = owner_of(w, id, &table, &owner, &index);
     if (!given) return refuse(why, "this thing is not in the room", NULL);
     if (prop >= table->count) return refuse(why, "there is no such property", NULL);
     const Prop *p = &table->props[prop];
-    if (from_kind && (*given >> prop & 1)) return true;
+    if (from_kind && given_has(*given, prop)) return true;
     PropValue v = *value;
     if (!prop_check(p, &v, why)) return false;
     if (id == 0) {
         prop_store(p, owner, &v);
-        *given |= (uint64_t)!from_kind << prop;
+        if (!from_kind) given_put(given, prop, true);
         return true;
     }
     Thing *t = owner;
@@ -354,7 +354,7 @@ static bool set(World *w, uint32_t id, uint32_t prop, const PropValue *value, bo
         }
     }
     prop_store(p, t, &v);
-    *given |= (uint64_t)!from_kind << prop;
+    if (!from_kind) given_put(given, prop, true);
 
     // Only what the body is made of. A tint or a clip changes often and touches nothing on the ground.
     static const uint16_t BODY_PROPS[] = {offsetof(Thing, kind), offsetof(Thing, parent), offsetof(Thing, at), offsetof(Thing, turn),
@@ -379,10 +379,10 @@ bool world_reset(World *w, uint32_t id, uint32_t prop) {
     const PropTable *table;
     void *owner;
     uint32_t index;
-    uint64_t *given = owner_of(w, id, &table, &owner, &index);
+    Given *given = owner_of(w, id, &table, &owner, &index);
     if (!given || prop >= table->count) return false;
     const PropValue v = prop_load(&table->props[prop], id ? (const void *)thing_default() : scene_default());
-    *given &= ~((uint64_t)1 << prop);
+    given_put(given, prop, false);
     return set(w, id, prop, &v, true, NULL);
 }
 

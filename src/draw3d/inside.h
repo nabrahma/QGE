@@ -81,8 +81,7 @@ typedef struct {                                    // struct Item in shaders/wo
     float    flash[4];
     float    part[4];                               // sprites
     uint32_t joints, flags;                         // joints: index of the first skin matrix + 1, 0 = none
-    float    glow;
-    uint32_t pad;
+    float    glow, baked;                           // baked: how much of the light baked into it shines
 } GpuItem;
 _Static_assert(sizeof(GpuItem) == 112, "GpuItem");
 struct Item3D {
@@ -106,6 +105,35 @@ enum { SEEN_ITSELF = 1, SEEN_SHADOW = 2 };           // seen.c
 void     seen_make(Seen3D *s, const Camera3D *c, float aspect, const Look3D *look);
 uint32_t seen_box(const Seen3D *s, const Box3D *b);
 enum { TILES_ACROSS = 32, TILES_DOWN = 18, TILES_3D = TILES_ACROSS * TILES_DOWN };      // as in shaders/world.hlsli
+typedef struct { uint32_t key, index; } SortKey;
+SortKey *sort3d(SortKey **keys, SortKey **tmp, uint32_t n);          // draw3d.c: equal keys keep their order. The two change places
+uint32_t content3d(void);                            // models.c: another number whenever a model or image has come, gone or changed
+
+// ---- lamps.c ----
+enum { LAMP_SIDE_3D = 512, LAMP_ACROSS_3D = 8, LAMP_DOWN_3D = 6, LAMP_PLACES_3D = LAMP_ACROSS_3D * LAMP_DOWN_3D, LAMP_PICTURES_3D = 8 };      // as in shaders/world.hlsli
+typedef struct {                                    // struct Lamp in shaders/world.hlsli
+    float    at[3], reach, light[3], dark, way[3], open, right[3], soft, up[3], tan;
+    uint8_t  place[8];
+    uint32_t picture;
+    float    near;
+} GpuLamp;
+_Static_assert((int)LAMP_PLACES_3D == (int)LAMP_SHADOWS_3D, "a place for each");
+_Static_assert(sizeof(GpuLamp) == 96, "GpuLamp");
+typedef struct { uint32_t place, first_run, run_count; bool draw; float clip[4][4], lamp[4]; } LampSide;      // a square of the map that has to be drawn
+typedef struct { uint32_t slot, first, count; bool sprite; } LampRun;
+typedef struct { uint32_t place, slot; } LampPicture;
+size_t lamps_arena(void);
+size_t lamps_gpu(void);
+bool   lamps_init(Arena *a);
+void   lamps_frame(void);
+void   lamps_want(const List3D *l, uint8_t wanted[ITEMS_3D]);
+void   lamps_make(const List3D *l, uint32_t view, const Seen3D *frame, bool whole, const uint32_t where[ITEMS_3D], GpuLamp out[LAMPS_3D], Seen3DCount *count);
+void   lamps_drawn(uint32_t view);
+void   lamp_ball(const Lamp3D *l, float at[3], float *radius);
+GpuBuffer          lamps_which(void);
+const LampSide    *lamps_sides(uint32_t view, uint32_t *count);
+const LampPicture *lamps_pictures(uint32_t view, uint32_t *count);
+const LampRun     *lamps_runs(uint32_t view);
 void     lamp_tiles(const List3D *l, float aspect, bool whole, uint32_t tiles[TILES_3D]);   // whole: every lamp everywhere
 float    stretch3(const Place3D *p);                 // list.c: the most that it makes anything longer, rounded up
 bool   model_hit(const List3D *l, const Item3D *item, const float from[3], const float way[3], bool use_box, float *distance, float normal[3]);   // use_box false: the slow reference

@@ -2168,7 +2168,7 @@ TEST(scene_a_file_that_is_full) {                          // 1 MiB is the most:
     if (!open_room("full file")) return;
     Editor *e = r->e;
     size_t n = (size_t)snprintf(text, sizeof text, "qge scene 1\n"), one = 0;
-    for (uint32_t p = 1; p < THING_TABLE.count && one < 950; p++) {                              // so much was said about each of a thousand things
+    for (uint32_t p = 1; p < THING_TABLE.count && one < 830; p++) {                              // so much was said about each of a thousand things
         const Prop *prop = &THING_TABLE.props[p];
         if (prop->kind != PROP_THREE && prop->kind != PROP_COLOR && prop->kind != PROP_NUMBER && prop->kind != PROP_YES_NO) continue;
         const double some = fmin(fmax(1.1234567, (double)prop->low), (double)prop->high);

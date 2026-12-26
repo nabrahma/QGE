@@ -344,7 +344,7 @@ TEST(world_load_refuses_impossible_numbers) {
         case 13: t->id = 1; break;
         case 14: t->id = 3; break;
         case 15: w.next_id = 3; break;
-        case 16: t->given = 1ull << 63; break;
+        case 16: t->given.bits[1] = 1ull << 63; break;
         case 17: w.figure_count = 1, w.figures[0].id = 9; break;
         case 18: w.camera.at[1] = NAN; break;
         case 19: w.camera.shake_left = 5; break;

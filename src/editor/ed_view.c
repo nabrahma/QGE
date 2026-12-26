@@ -624,6 +624,26 @@ static uint32_t lines_of_frame(const Editor *e, const SceneTab *t) {
     return left >= 72 && t->chosen_count < 60 ? 72 : left >= 48 ? 48 : left >= 24 ? 24 : 4;
 }
 
+// The cone of a spotlight, down to the ground if it gets there.
+static void cone(Editor *e, const Lamp3D *lamp, int parts) {
+    const float *at = lamp->at, half = lamp->angle * 0.5f, n = sqrtf(lamp->way[0] * lamp->way[0] + lamp->way[1] * lamp->way[1] + lamp->way[2] * lamp->way[2]);
+    if (n < 1e-6f) return;
+    const float way[3] = {lamp->way[0] / n, lamp->way[1] / n, lamp->way[2] / n}, side[3] = {fabsf(way[1]) < 0.9f ? 0 : 1, fabsf(way[1]) < 0.9f ? 1 : 0, 0};
+    float a[3] = {way[1] * side[2] - way[2] * side[1], way[2] * side[0] - way[0] * side[2], way[0] * side[1] - way[1] * side[0]}, was[3] = {0};
+    const float long_a = sqrtf(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
+    for (int i = 0; i < 3; i++) a[i] /= long_a;
+    const float b[3] = {way[1] * a[2] - way[2] * a[1], way[2] * a[0] - way[0] * a[2], way[0] * a[1] - way[1] * a[0]};
+    for (int k = 0; k <= parts; k++) {
+        const float turn = (float)k * 6.2831853f / (float)parts, c = cosf(turn) * sinf(half), s = sinf(turn) * sinf(half);
+        const float to[3] = {way[0] * cosf(half) + a[0] * c + b[0] * s, way[1] * cosf(half) + a[1] * c + b[1] * s, way[2] * cosf(half) + a[2] * c + b[2] * s};
+        const float down = to[1] < -1e-3f && at[1] > 0.03f ? (0.03f - at[1]) / to[1] : lamp->reach, far = down < lamp->reach ? down : lamp->reach;
+        const float now[3] = {at[0] + to[0] * far, at[1] + to[1] * far, at[2] + to[2] * far};
+        if (k > 0) line_on(e, was[0], was[1], was[2], now[0], now[1], now[2], alpha(LAMP_COLOR, 0.9f), 1.6f);
+        if (k < parts && k % (parts / 4) == 0) line_on(e, at[0], at[1], at[2], now[0], now[1], now[2], alpha(LAMP_COLOR, 0.6f), 1.2f);
+        memcpy(was, now, sizeof was);
+    }
+}
+
 static void lamps(Editor *e, const World *w, const SceneTab *t) {
     enum { SUN_AND_CAMERA = 300 };
     uint32_t shining = 0;
@@ -641,6 +661,12 @@ static void lamps(Editor *e, const World *w, const SceneTab *t) {
         float at[3];
         drawn_at(e, w, i, at);
         const float top = at[1] + one->lamp_height;
+        if (one->lamp_angle > 0) {
+            const Lamp3D *shines = NULL;                            // it knows where a spotlight in a hand points to
+            for (uint32_t k = 0; k < e->room.list.lamp_count && !shines; k++) if (e->room.list.lamps[k].own == one->id) shines = &e->room.list.lamps[k];
+            if (shines) cone(e, shines, dark ? parts / 4 * 4 > 40 ? 40 : parts / 4 * 4 : 4);
+            continue;
+        }
         (dark ? circle_on : circle)(e, (const float[3]){at[0], 0.03f, at[2]}, one->lamp_range, alpha(LAMP_COLOR, 0.9f), 1.6f, parts);
         (dark ? line_on : line)(e, at[0], 0.03f, at[2], at[0], top, at[2], alpha(LAMP_COLOR, 0.6f), 1.2f);
     }

@@ -208,7 +208,7 @@ static SDL_GPUGraphicsPipeline *make_pipeline(const ShaderFile *vertex, const Sh
             .primitive_type = info->triangles ? SDL_GPU_PRIMITIVETYPE_TRIANGLELIST : SDL_GPU_PRIMITIVETYPE_TRIANGLESTRIP,
             .rasterizer_state = {.cull_mode = info->cull ? SDL_GPU_CULLMODE_BACK : SDL_GPU_CULLMODE_NONE, .front_face = SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE,
                                  .enable_depth_clip = true},
-            .depth_stencil_state = {.compare_op = SDL_GPU_COMPAREOP_LESS_OR_EQUAL, .enable_depth_test = depth, .enable_depth_write = info->depth == DEPTH_WRITE},
+            .depth_stencil_state = {.compare_op = info->depth == DEPTH_SET ? SDL_GPU_COMPAREOP_ALWAYS : SDL_GPU_COMPAREOP_LESS_OR_EQUAL, .enable_depth_test = depth, .enable_depth_write = info->depth >= DEPTH_WRITE},
             .target_info = {.color_target_descriptions = targets, .num_color_targets = color ? 1 + info->extra : 0,
                             .depth_stencil_format = depth ? SDL_GPU_TEXTUREFORMAT_D32_FLOAT : SDL_GPU_TEXTUREFORMAT_INVALID, .has_depth_stencil_target = depth}});
         if (!pipe) failed(info->name);
@@ -379,10 +379,13 @@ void sdl_pass_begin(const GpuPass *pass) {
         failed("pass");
         return;
     }
-    if (pass->w) {
-        SDL_SetGPUViewport(s.pass, &(SDL_GPUViewport){.w = (float)pass->w, .h = (float)pass->h, .max_depth = 1});
-        SDL_SetGPUScissor(s.pass, &(SDL_Rect){.w = (int)pass->w, .h = (int)pass->h});
-    }
+    if (pass->w) sdl_region(0, 0, pass->w, pass->h);
+}
+
+void sdl_region(uint32_t x, uint32_t y, uint32_t w, uint32_t h) {
+    if (!s.pass) return;
+    SDL_SetGPUViewport(s.pass, &(SDL_GPUViewport){.x = (float)x, .y = (float)y, .w = (float)w, .h = (float)h, .max_depth = 1});
+    SDL_SetGPUScissor(s.pass, &(SDL_Rect){.x = (int)x, .y = (int)y, .w = (int)w, .h = (int)h});
 }
 
 void sdl_draw(const GpuDraw *draw, const PipelineInfo *info, const void *constants, size_t bytes) {

@@ -417,6 +417,21 @@ def try_models(folder):
     (source / "models/blender.glb").unlink()
     print(f"  a figure from Blender 5.3 with a skeleton, a sword in its hand, a swinging lamp and four animations: corners within {far * 1000:.2f} mm of Blender's own")
 
+    # Light that was baked in Blender: a picture of its own, on a UV map of its own, as strong as the material says.
+    drawn = (CORPUS / "baked.glb").read_bytes()
+    (source / "models/baked.glb").write_bytes(drawn)
+    report = cook(source, output)
+    assert "WARNING" not in report and "ERROR" not in report, report
+    room = model_reference.Blob((output / "models/baked.blob").read_bytes())
+    assert [(p["name"], p["image"] >= 0, p["light"] >= 0, p["glow"]) for p in room.parts] == [("stone", True, True, (2, 2, 2))] and room.parts[0]["image"] != room.parts[0]["light"], room.parts
+    assert [room.images[room.parts[0][k]][:2] for k in ("image", "light")] == [(4, 4), (64, 64)]
+    ends = [(min(v["light_uv"][k] for v in room.vertices), max(v["light_uv"][k] for v in room.vertices)) for k in (0, 1)]
+    assert all(abs(a - 0.02) < 1e-4 and abs(b - 0.98) < 1e-4 for a, b in ends) and max(v["uv"][0] for v in room.vertices) == 6, ends
+    (source / "models/baked.glb").write_bytes(changed(drawn, lambda j: j["materials"][0]["emissiveTexture"].update(texCoord=0)))
+    assert "a picture of what glows is not used" in cook(source, output)          # on the UV map of the colours it is no baked light
+    (source / "models/baked.glb").unlink()
+    print("  a room from Blender 5.3 with its baked light")
+
     blob = model_reference.Blob(data)
     assert [(p["name"], p["flags"], p["image"]) for p in blob.parts] == [("steel", 3, -1), ("skin", 0, 0), ("ember", 0, -1), ("light", 4, -1)], blob.parts
     assert blob.parts[2]["glow"] == (4, 2, 1) and all(abs(a - b) < 1e-6 for a, b in zip(blob.parts[1]["color"], (1, 0.8, 0.6, 1)))
