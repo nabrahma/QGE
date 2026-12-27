@@ -36,7 +36,7 @@ enum { AWARDS_BYTES = 16 * 1024, AWARDS_WAIT = 16 };
 typedef struct {
     const Achievement *list;
     uint32_t count;
-    bool     done[ACHIEVEMENTS], changed;
+    bool     done[ACHIEVEMENTS], changed, unread;          // unread: the file is there, and it could not be read
     char     path[1024], text[AWARDS_BYTES], going[AWARDS_BYTES];
     size_t   bytes;
     int32_t  request;                                      // -1 = none

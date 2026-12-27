@@ -1,4 +1,7 @@
 // A player who never saw a line of the game: pauses, turns the music down, gives a key away, quits, comes back, and meets mistakes.
+#ifdef __linux__
+#define _GNU_SOURCE                                        // symlink
+#endif
 #include "base/test.h"
 #include "ship/long_words.h"
 #include "ship/robot.h"
@@ -30,7 +33,7 @@ static bool take_away(const char *path) {                  // on Windows somebod
     return plat_file_size(path) < 0;
 }
 static void forget(void) {                                 // nobody played before
-    static const char *const FILES[] = {"save.qgs", "save.qgs.damaged", "settings.txt", "log.txt", "front", "save.qgs.damaged2", "achievements.txt", "save.qgs.before", "save.qgs.before.damaged", "save-2.qgs", "save-2.qgs.before",
+    static const char *const FILES[] = {"save.qgs", "save.qgs.damaged", "settings.txt", "log.txt", "front", "save.qgs.damaged2", "achievements.txt", "achievements.txt.damaged", "save.qgs.before", "save.qgs.before.damaged", "save-2.qgs", "save-2.qgs.before",
                                         "save-2.qgs.damaged", "save-3.qgs", "save-3.qgs.before"};
     for (size_t i = 0; i < sizeof FILES / sizeof *FILES; i++) {
         char path[300];
@@ -977,6 +980,37 @@ TEST(ship_keeps_achievements) {
     CHECK(there("Continue") && !there("Achievements"));
     leave(&r);
 }
+
+// They are there, and nobody can read them just now, as while somebody looks for viruses in them. What the player has is not written over.
+#ifdef __linux__
+#include <unistd.h>
+TEST(ship_writes_over_nothing_that_it_could_not_read) {
+    make_games("unread");
+    static const Achievement LIST[] = {{"ONE", "One", "", false}, {"TWO", "Two", "", false}};
+    static Awards a;
+    char to[64];
+    const char *path = in_home("saves/achievements.txt"), *settings = in_home("saves/settings.txt");
+    CHECK(symlink("/proc/self/mem", path) == 0);           // a file that is there, and every try to read it fails
+    awards_open(&a, path, LIST, 2);
+    CHECK(awards_count(&a) == 0 && awards_add(&a, 1));
+    awards_close(&a);
+    CHECK(readlink(path, to, sizeof to) == 14);            // still the same one
+    awards_open(&a, path, LIST, 2);
+    CHECK(awards_add(&a, 1));
+    unlink(path);
+    put("saves/achievements.txt", "OTHER\nONE");
+    awards_close(&a);                                      // and now it can be read
+    CHECK(strcmp(file("achievements.txt"), "OTHER\nONE\nTWO\n") == 0 && a.done[0]);
+
+    CHECK(symlink("/proc/self/mem", settings) == 0);
+    ShipRobot r = begin("desk");
+    robot_key(&r, PKEY_F1 + 10, 68);                       // the window: a setting that changes
+    settle_down(&r);
+    leave(&r);
+    CHECK(readlink(settings, to, sizeof to) == 14 && strstr(file("log.txt"), "settings.txt cannot be read"));
+    unlink(settings);
+}
+#endif
 
 TEST(ship_reads_any_achievements) {
     make_games("any achievements");

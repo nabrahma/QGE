@@ -185,6 +185,7 @@ static uint32_t number_of(const App *a) {                  // of all scripts: an
 
 static void keep_settings(Ship *s) {
     if (s->settings_request >= 0 && plat_file_poll(s->settings_request).state != FILE_PENDING) s->settings_request = -1;
+    if (!s->settings_path[0]) s->pause.changed = false;
     if (!s->pause.changed || s->settings_request >= 0) return;
     const size_t bytes = settings_write(&s->settings, s->settings_text, sizeof s->settings_text);
     s->settings_request = plat_file_write(s->settings_path, s->settings_text, bytes);
@@ -269,8 +270,12 @@ Ship *ship_open(const char *folder, const char *saves, GpuBackend backend, void 
     App *a = &s->app;
     if (!app_open(a, folder)) return fail(app_error());
     settings_usual(&s->settings);                          // the scripts are there now, and with them which keys are the usual ones: a game with a jump has others
-    const int64_t bytes = plat_file_size(s->settings_path) < 0 ? -1 : plat_read_file(s->settings_path, text, sizeof text);
+    const int64_t bytes = save_read(s->settings_path, text, sizeof text, 40);
     if (bytes > 0) settings_read(&s->settings, text, (size_t)bytes);
+    if (bytes == SAVE_BUSY) {                              // the game goes on with the usual ones, and the player's stay as they are for the next time
+        plat_log("settings.txt cannot be read just now. Another program may be holding it. Nothing is written into it this time");
+        s->settings_path[0] = 0;
+    }
     plat_fullscreen(s->settings.full);                     // the window is still hidden
     a->finished = true;
     session_for_player(a->session);
@@ -320,7 +325,7 @@ Ship *ship_open(const char *folder, const char *saves, GpuBackend backend, void 
 
 void ship_close(Ship *s) {
     plat_file_finish();
-    if (s->pause.changed) {
+    if (s->pause.changed && s->settings_path[0]) {
         const size_t bytes = settings_write(&s->settings, s->settings_text, sizeof s->settings_text);
         plat_write_file(s->settings_path, s->settings_text, bytes);
     }
