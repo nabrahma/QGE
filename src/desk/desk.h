@@ -48,7 +48,7 @@ typedef struct {
     uint32_t lens_shut;                 // desk_close_lens: it stays closed until its key is up
     uint32_t tool, stamps_refused;      // tool: StampDef.number of the stamp in the hand, 0 = none, see desk_hold. stamps_refused counts marks past MAX_STAMPS
     uint32_t buttons_before;            // of the last tick: a click is a change
-    Paper     papers[MAX_PAPERS];       // in the order they were added
+    Paper     papers[MAX_PAPERS];       // by rising id
     StampRec  stamps[MAX_STAMPS];
     FieldText fields[MAX_FIELDS];
     Press     press;
