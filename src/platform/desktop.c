@@ -132,6 +132,15 @@ void plat_set_title(const char *title) {
     if (plat_window()) SDL_SetWindowTitle(plat_window(), title);
 }
 
+void plat_fit_window(void) {
+    int w = 0, h = 0;
+    SDL_Rect room;
+    if (!plat_window() || !SDL_GetWindowSize(plat_window(), &w, &h) || !SDL_GetDisplayUsableBounds(SDL_GetDisplayForWindow(plat_window()), &room)) return;
+    if (w < 1 || h < 1 || room.w < 1 || room.h < 1 || (w <= room.w && h <= room.h)) return;
+    const float across = (float)room.w / (float)w, down = (float)room.h / (float)h, part = (across < down ? across : down) * 0.92f;          // the rest is for its title and borders
+    SDL_SetWindowSize(plat_window(), (int)((float)w * part), (int)((float)h * part));
+    SDL_SetWindowPosition(plat_window(), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
+}
 void plat_place_window(int width, int height, bool maximised) {
     SDL_Window *window = plat_window();
     if (!window) return;
@@ -300,9 +309,20 @@ void *plat_library_function(void *library, const char *name) {
 }
 void plat_library_close(void *library) { SDL_UnloadObject(library); }
 
+// "file:///home/Zoe/Game%20" and so on. '#', '?' and '%' mean something in such an address, and a game may be called "Lamp #9" or "100%". The other letters stay as they are.
+bool folder_url(const char *folder, char *out, size_t cap) {
+    size_t n = (size_t)snprintf(out, cap, "file:///");
+    for (const char *c = folder[0] == '/' ? folder + 1 : folder; *c; c++) {
+        if (n + 4 > cap) return false;
+        if (*c == '#' || *c == '%' || *c == '?') n += (size_t)snprintf(out + n, cap - n, "%%%02X", (unsigned)*c);
+        else out[n++] = *c, out[n] = 0;
+    }
+    return true;
+}
+
 void plat_show_in_folder(const char *path) {
     if (plat_is_null()) return;
-    char url[PATH_BYTES + 16], folder[PATH_BYTES];
+    char url[3 * PATH_BYTES + 16], folder[PATH_BYTES];
     snprintf(folder, sizeof folder, "%s", path);
     if (!plat_is_folder(path)) {                           // a file. To open it would start it, when it is a program
 #ifdef _WIN32
@@ -319,8 +339,7 @@ void plat_show_in_folder(const char *path) {
         if (slash) slash[1] = 0;
 #endif
     }
-    snprintf(url, sizeof url, "file:///%s", folder[0] == '/' ? folder + 1 : folder);
-    SDL_OpenURL(url);
+    if (folder_url(folder, url, sizeof url)) SDL_OpenURL(url);
 }
 
 // ---- the console ----

@@ -595,10 +595,11 @@ TEST(platform_gamepad) {
 #include <sys/wait.h>
 #include <unistd.h>
 static __attribute__((noinline)) int deeper(volatile int n) { volatile char much[4096]; much[0] = (char)n; return n ? deeper(n + 1) + much[0] : 0; }
+static int SDLCALL fall(void *unused) { (void)unused; return (int)raise(SIGSEGV); }      // the file thread, or that of the sound
 TEST(platform_says_where_it_crashed) {
     static const char LOG[] = "it was here\nand then here\n";
     static size_t gone = 12, bytes = sizeof LOG - 1;
-    static const struct { int how, signal; const char *says; } CASES[] = {{0, SIGSEGV, "memory that is not there"}, {1, SIGABRT, "it stopped itself"}, {2, SIGSEGV, "no more stack"}, {3, SIGTERM, NULL}};
+    static const struct { int how, signal; const char *says; } CASES[] = {{0, SIGSEGV, "memory that is not there"}, {1, SIGABRT, "it stopped itself"}, {2, SIGSEGV, "no more stack"}, {4, SIGSEGV, "memory that is not there"}, {3, SIGTERM, NULL}};
     const char *path = QGE_BUILD "/crash_test.txt";
     char text[8192], build[64];
     snprintf(build, sizeof build, "build %s\n    ", plat_build_id());
@@ -612,6 +613,7 @@ TEST(platform_says_where_it_crashed) {
             if (CASES[i].how == 1) abort();
             if (CASES[i].how == 2) deeper(1);
             if (CASES[i].how == 3) raise(SIGTERM);
+            if (CASES[i].how == 4) SDL_WaitThread(SDL_CreateThread(fall, "falls", NULL), NULL);
             _exit(0);
         }
         int status = 0;
@@ -655,6 +657,29 @@ TEST(platform_a_crash_stays_in_the_log) {
     CHECK_EQ(lost, 0);
 }
 #endif
+
+TEST(platform_shows_any_folder) {
+    char out[64], tiny[14];
+    CHECK(folder_url("/home/Zo\xC3\xAB/100% #9/", out, sizeof out) && strcmp(out, "file:///home/Zo\xC3\xAB/100%25 %239/") == 0);
+    CHECK(folder_url("C:/Games/", out, sizeof out) && strcmp(out, "file:///C:/Games/") == 0);
+    CHECK(!folder_url("/home/somebody", tiny, sizeof tiny));
+}
+
+TEST(platform_window_fits_the_screen) {
+    SDL_Rect room;
+    int w, h;
+    CHECK(start_sdl(3200, 1800));
+    CHECK(SDL_GetDisplayUsableBounds(SDL_GetPrimaryDisplay(), &room) && room.w < 3200);
+    plat_fit_window();
+    SDL_GetWindowSize(plat_window(), &w, &h);
+    CHECK(w <= room.w && h <= room.h && w > room.w / 2 && fabsf((float)w / (float)h - 16.0f / 9) < 0.02f);
+    plat_shutdown();
+    CHECK(start_sdl(640, 360));                            // and one that fits stays as it is
+    plat_fit_window();
+    SDL_GetWindowSize(plat_window(), &w, &h);
+    CHECK(w == 640 && h == 360);
+    plat_shutdown();
+}
 
 TEST(platform_breaks_the_lines_of_a_box) {
     char out[2048], tiny[8], path[200];

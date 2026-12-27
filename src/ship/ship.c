@@ -642,6 +642,7 @@ int ship_main(int argc, char **argv) {
         return 0;
     }
     if (!plat_init(PLAT_SDL3, about.title, about.window[0], about.window[1], true)) return stop(about.title, plat_error());
+    plat_fit_window();
     app_file_name(about.title, title, sizeof title);
     if (about.maker[0]) app_file_name(about.maker, maker, sizeof maker);
     plat_name_save_folder(maker, title);
