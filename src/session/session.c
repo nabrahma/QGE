@@ -464,6 +464,13 @@ static bool step(void *state, const InputFrame *in) {
 static void init(void *state, uint64_t seed) { session_start(state, seed); }
 
 // ---- saving: magic, length of the desk part, in a game with a room the length of the world and the actions, then desk, world and script ----
+// The script's part has the marks of all three, a hash of each: one bit that a disk has lost would be another number, or another name in `state`,
+// and no reader could see it. A save with a damaged desk or script is refused, so that whoever has an older one takes that. With a damaged world
+// it is only the room that begins anew. The first saves of order 019 and older ones have no marks.
+static uint32_t mark_of(const uint8_t *bytes, size_t count) {
+    const uint64_t h = hash_bytes(HASH_START, bytes, count);
+    return (uint32_t)(h ^ h >> 32);
+}
 static size_t save(void *state, void *dst, size_t cap) {
     Session *s = state;
     uint8_t *out = dst;
@@ -477,13 +484,13 @@ static size_t save(void *state, void *dst, size_t cap) {
     memcpy(&head[3], &s->actions, sizeof s->actions);
     memcpy(out, head, head_bytes);
     at += world;
-    size_t script = script_save_whole(s->script, out + at, cap - at);
+    const uint32_t marks[2] = {mark_of(out + head_bytes, desk), mark_of(out + head_bytes + desk, world)};
+    size_t script = script_save_whole(s->script, marks, out + at, cap - at);
     return script ? at + script : 0;
 }
 
-// The three parts of a save. False: these bytes are none.
-typedef struct { bool room; uint32_t desk, world, script; Actions actions; const uint8_t *at; } Saved;
-static bool saved_parts(const void *src, size_t len, Saved *out) {
+typedef struct { bool room, world_whole; uint32_t desk, world, script; Actions actions; const uint8_t *at; } Saved;
+static bool parts_of(const void *src, size_t len, Saved *out) {
     uint32_t head[4] = {0};
     if (!src || len < 8) return false;
     memcpy(head, src, 8);
@@ -497,6 +504,17 @@ static bool saved_parts(const void *src, size_t len, Saved *out) {
     out->at = (const uint8_t *)src + head_bytes;
     memcpy(&out->actions, &head[3], sizeof out->actions);
     return actions_ok(&out->actions);
+}
+// The three parts of a save. False: these bytes are none, or something other than the world is damaged.
+static bool saved_parts(const void *src, size_t len, Saved *out, ScriptSaved *said) {
+    if (!parts_of(src, len, out) || !script_saved(out->at + out->desk + out->world, out->script, said)) return false;
+    out->world_whole = !said->marked || said->before[1] == mark_of(out->at + out->desk, out->world);
+    return !said->marked || said->before[0] == mark_of(out->at, out->desk);
+}
+void session_save_seal(void *save, size_t len) {
+    Saved p;
+    if (!parts_of(save, len, &p)) return;
+    script_save_seal((uint8_t *)save + len - p.script, p.script, (const uint32_t[2]){mark_of(p.at, p.desk), mark_of(p.at + p.desk, p.world)});
 }
 
 // What a script can reach while it reads its part, as in a tick: game.on_load and on_spawn may use every function there is.
@@ -519,14 +537,15 @@ static void put_back(Session *s, const Before *heard) {
 static bool load(void *state, const void *src, size_t len) {
     Session *s = state;
     Saved save;
-    if (!saved_parts(src, len, &save) || save.room != s->has_room) return false;
+    ScriptSaved said;
+    if (!saved_parts(src, len, &save, &said) || save.room != s->has_room) return false;
     // The desk goes to the side first, so a damaged script part leaves the running game alone.
     if (!desk_load(&s->loading, save.at, save.desk)) return false;
     const Before heard = keep_all(s);
     const uint8_t *script = save.at + save.desk + save.world;
     // The script looks at the world while it reads its part. When nobody can read that world, `state` comes back all the same: into the room of then
     // as it is in its scene, or, when that does not work either, into the first one.
-    ScriptAnew how = s->has_room && !world_load(&s->world, s->work, save.at + save.desk, save.world) ? ROOM_ENTERED_AGAIN : ROOM_AS_SAVED;
+    ScriptAnew how = s->has_room && !(save.world_whole && world_load(&s->world, s->work, save.at + save.desk, save.world)) ? ROOM_ENTERED_AGAIN : ROOM_AS_SAVED;
     for (;;) {
         s->desk = s->loading;
         s->actions = save.actions;
@@ -561,7 +580,7 @@ bool session_save_info(const void *src, size_t len, SaveInfo *out) {
     ScriptSaved said;
     Saved save;
     memset(out, 0, sizeof *out);
-    if (!saved_parts(src, len, &save) || !desk_load(&desk, save.at, save.desk) || !script_saved(save.at + save.desk + save.world, save.script, &said)) return false;
+    if (!saved_parts(src, len, &save, &said) || !desk_load(&desk, save.at, save.desk)) return false;
     out->ticks = desk.tick;
     out->kept = said.kept;
     memcpy(out->room, said.scene, sizeof out->room);

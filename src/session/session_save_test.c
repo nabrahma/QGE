@@ -51,7 +51,7 @@ static Session *old_game(const char *name) {
     return s;
 }
 
-// `engine_tests --filter=session_save_files_are_written --write=2` made desk-2.qgs and room-2.qgs. The files that are there stay for ever.
+// `engine_tests --filter=session_save_files_are_written --write=2` made desk-2.qgs and room-2.qgs, and =3 those with marks. The files that are there stay for ever.
 TEST(session_save_files_are_written) {
     static const char *const GAMES[] = {"desk", "room"};
     const int number = (int)test_option("write", 0);
@@ -103,7 +103,7 @@ TEST(session_reads_the_files_of_every_version) {
         const char *const name = i ? "room" : "desk";
         Session *s = old_game(name);
         uint64_t first = 0;
-        for (int version = 1; version <= 2; version++) {
+        for (int version = 1; version <= 3; version++) {
             char path[100];
             SaveInfo info;
             snprintf(path, sizeof path, "tests/saves/%s-%d.qgs", name, version);
@@ -111,7 +111,7 @@ TEST(session_reads_the_files_of_every_version) {
             CHECK(bytes && load(s, file[0], bytes) && good(s) && !session_paused(s));
             CHECK(has_line(s, "1\tticks\t100\n") && has_line(s, "1\tdice\t354\n") && has_line(s, "0\tmusic\t\"rain\"\n"));
             CHECK(i ? has_line(s, "1\tcoins\t1\n") && has_line(s, "2\thall\ttrue\n") && has_line(s, "1\tlast\ta thing that is gone\n") : has_line(s, "3\tword\t\"bread\"\n") && has_line(s, "2\tsmith\tfalse\n") && !session_desk(s)->press.flags && session_desk(s)->paper_count == 1);
-            CHECK(session_save_info(file[0], bytes, &info) && info.ticks == 100 && !info.kept && strcmp(info.room, version == 2 && i ? "hall" : "") == 0);
+            CHECK(session_save_info(file[0], bytes, &info) && info.ticks == 100 && !info.kept && strcmp(info.room, version >= 2 && i ? "hall" : "") == 0);
             // Version 1 had no names of the properties. When there are new ones, its room is entered again, and what follows is only true until then.
             CHECK(version == 1 || !session_load_note(s)[0]);
             if (!session_load_note(s)[0]) {
@@ -430,4 +430,40 @@ TEST(session_save_info_takes_any_bytes) {
     }
     CHECK(differs == 0 && known > 0 && known < bytes);             // a number of it may be another number
     free_session(s);
+}
+
+// One bit is another one: a name in `state` would be another name, and a game that looks for the old one never runs again. So all of it is refused,
+// but for the room, which begins anew.
+TEST(session_one_wrong_bit_is_seen) {
+    static char want[64 * 1024], text[64 * 1024];
+    Session *room = in_the_cellar(), *desk = new_session(), *of[2];
+    CHECK(game(desk, FIELDS("", OLD_FIELDS, "if state.n == 2 then qge.add_paper('slip', 300, 300) end", "")) && session_start(desk, 1) && steps(desk, 5));
+    of[0] = room, of[1] = desk;
+    for (int i = 0; i < 2; i++) {
+        Session *s = of[i];
+        const size_t bytes = save_of(s);
+        uint32_t anew = 0, wrong = 0;
+        Pcg32 r;
+        pcg32_seed(&r, 9, 9);
+        CHECK(bytes && load(s, save, bytes));
+        memcpy(again, save, bytes);
+        const uint64_t before = hash_of(s);
+        for (size_t at = 0; at < bytes; at += at == 11 && !i ? 5 : 1) {              // the presses that wait, 12 to 15, have no mark: at most he strikes once
+            again[at] ^= (uint8_t)(1u << pcg32_below(&r, 8));
+            if (!load(s, again, bytes)) {
+                wrong += hash_of(s) != before;
+            } else {
+                session_describe(s, text, sizeof text);
+                if (!anew++) memcpy(want, text, sizeof want);
+                wrong += !session_load_note(s)[0] || strcmp(text, want) != 0 || !steps(s, 1) || !load(s, save, bytes);
+            }
+            again[at] = save[at];
+        }
+        CHECK_EQ(wrong, 0);
+        size_t part = 0;
+        if (!i) world_part(&part), CHECK(strstr(want, "1\tcoins\t20\n") != NULL);
+        CHECK(anew == (i ? 0 : part));
+    }
+    free_session(room);
+    free_session(desk);
 }

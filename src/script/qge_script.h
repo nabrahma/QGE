@@ -306,7 +306,10 @@ Mistake     script_mistake(Script *s);
 bool        script_overran(const Script *s);                      // the call that failed last had used up all of its time or memory, so each try takes long
 bool        script_draw(Script *s);                               // on_draw_under, then on_draw. They may not change state; if they do, the change is undone
 size_t      script_save(Script *s, void *dst, size_t cap);        // random generator and state; 0 on error. For another script: a bot
-size_t      script_save_whole(Script *s, void *dst, size_t cap);  // and what a later version of the game wants to know: the names of the fields, game.version, the name of the room
+// and what a later version of the game wants to know: the names of the fields, game.version, the name of the room. The save has a mark, a hash
+// of all of it, and is refused when a bit of it is another one. before: marks of what the caller writes in front of it, which script_saved gives back.
+size_t      script_save_whole(Script *s, const uint32_t before[2], void *dst, size_t cap);
+void        script_save_seal(void *save, size_t len, const uint32_t before[2]);       // for tests: makes the marks of a changed one right again
 // Any bytes are safe input. After a save of another version of the game the fields that only this new_state() has are in the state, and
 // then game.on_load was called. False: the save is malformed, or a function of the game failed. Then the script is as before. The room is
 // the caller's to put back, and when script_changed says so, script_rollback comes after that.
@@ -317,7 +320,7 @@ bool        script_restore_anew(Script *s, const void *src, size_t len, ScriptAn
 ScriptAnew  script_anew(const Script *s);                         // what became of the room in the last one. script_restore enters the first one, too, when a room of the save is gone from the game
 bool        script_changed(const Script *s);                      // the state may differ from the last commit
 // What a save of script_save_whole says of itself. False: it is none, or it is damaged. version 0: it is from before there was one, and nothing else is known.
-typedef struct { uint32_t version; bool kept; char scene[ASSET_NAME]; } ScriptSaved;
+typedef struct { uint32_t version; bool kept, marked; uint32_t before[2]; char scene[ASSET_NAME]; } ScriptSaved;     // marked: it has marks, and `before` is what script_save_whole got
 bool        script_saved(const void *src, size_t len, ScriptSaved *out);
 // After script_restore of a save without the names of the fields, when the caller knows that another version of the game wrote
 // it: the first level of what only this new_state() has. Of any other save script_restore has done it. False: script_error, and nothing has changed.
