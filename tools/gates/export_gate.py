@@ -331,6 +331,8 @@ def check(program, cook, root, folder):
             expect("could not open a window" in said and not (folder / "no window").exists(), f"a game that can open no window: {said}")
     refusals(program, folder, project)
     what_is_gone(program, root, folder)
+    if not WINDOWS:                                        # there the folder of this test counts, too
+        far_away(copy, folder)
     damage(program, cook, folder, copy)
     if not WINDOWS:
         dress_on_other_systems(program, cook, root, folder, project)
@@ -440,6 +442,16 @@ def refusals(program, folder, project):
         running.kill()
         running.wait()
     print("  a game with a mistake or a wrong icon is not exported, no other file is overwritten, and a game that runs can be exported again")
+
+
+def far_away(copy, folder):
+    """A path that Windows allows, 200 letters, has 600 bytes when they are Japanese."""
+    place = folder / ("\u65e5\u672c" * 30) / ("\u8a9e" * 70) / ("\u5834\u6240" * 35)
+    place.mkdir(parents=True)
+    far = place / copy.name
+    shutil.copy2(copy, far)
+    run([far, "--try", "run", "--ticks", "3"], place)
+    print(f"  it starts from a folder whose path has {len(os.fsencode(place))} bytes")
 
 
 def what_is_gone(program, root, folder):
