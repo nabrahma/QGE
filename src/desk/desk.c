@@ -219,7 +219,8 @@ bool desk_input(DeskState *d, const DocSet *docs, const InputFrame *in, ScriptSt
     d->buttons_before = held;
     d->lens_x = in->cursor_x;
     d->lens_y = in->cursor_y;
-    d->lens_on = (in->keys & KEY_LENS) != 0;
+    d->lens_shut = d->lens_shut && in->keys & KEY_LENS;
+    d->lens_on = in->keys & KEY_LENS && !d->lens_shut;
     for (int n = 9; n > 0 && d->tool; n--)                  // of several keys the lowest one counts
         for (uint32_t i = 0; i < docs->stamp_count && in->keys & key_of_digit(n); i++)
             if (docs->stamps[i].key == n) d->tool = docs->stamps[i].number;
@@ -332,6 +333,8 @@ bool desk_hold(DeskState *d, const DocSet *docs, const char *name, const char **
     d->tool = name ? docs->stamps[i].number : 0;
     return true;
 }
+
+void desk_close_lens(DeskState *d) { d->lens_on = 0, d->lens_shut = 1; }
 
 bool desk_clear_stamps(DeskState *d, int32_t id, const char **why) {
     if (find_paper(d, id) < 0) return refuse(why, "there is no paper with this id on the desk");
@@ -481,12 +484,13 @@ static void number(Bytes *b, void *value, size_t bytes) {
 #define N(field) number(b, &(field), sizeof(field))
 
 // The press is only there while there is one, and then lens_on has the bit PRESSED: a desk where nobody asks for it is saved as in v0.1.
+// The bit SHUT is that of a game which closes the lens.
 static void hand_bytes(Bytes *b, DeskState *d) {
-    enum { PRESSED = 2 };
-    uint32_t lens = d->lens_on | (d->press.flags ? PRESSED : 0);
+    enum { PRESSED = 2, SHUT = 4 };
+    uint32_t lens = d->lens_on | (d->press.flags ? PRESSED : 0) | (d->lens_shut ? SHUT : 0);
     N(d->tick); N(d->next_id); N(d->held); N(d->grab_x); N(d->grab_y); N(d->lens_x); N(d->lens_y);
     N(lens); N(d->lens_zoom_8_8); N(d->tool); N(d->stamps_refused); N(d->buttons_before);
-    if (b->in) d->lens_on = lens & ~(uint32_t)PRESSED;
+    if (b->in) d->lens_on = lens & ~(uint32_t)(PRESSED | SHUT), d->lens_shut = (lens & SHUT) != 0;
     if (!(lens & PRESSED)) return;
     Press *p = &d->press;
     N(p->x); N(p->y); N(p->at_x); N(p->at_y); N(p->paper); N(p->area); N(p->flags);
@@ -538,7 +542,7 @@ static bool sane(const DeskState *d) {
     const int32_t far = FAR * POS_ONE;
     if (d->held < -1 || d->held >= (int32_t)d->paper_count) return false;
     if (d->tool > UINT16_MAX) return false;
-    if (d->lens_on > 1 || d->lens_zoom_8_8 < LENS_ZOOM_MIN || d->lens_zoom_8_8 > LENS_ZOOM_MAX) return false;
+    if (d->lens_on > 1 || (d->lens_on && d->lens_shut) || d->lens_zoom_8_8 < LENS_ZOOM_MIN || d->lens_zoom_8_8 > LENS_ZOOM_MAX) return false;
     if (d->buttons_before > 255 || d->next_id < 1 || d->next_id > UINT16_MAX + 1u) return false;
     if (d->lens_x != (int16_t)d->lens_x || d->lens_y != (int16_t)d->lens_y) return false;
     if (d->grab_x < -far || d->grab_x > far || d->grab_y < -far || d->grab_y > far) return false;

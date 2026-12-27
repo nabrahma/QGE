@@ -132,8 +132,9 @@ return function(def)
   function all.tick(t, input, state)
     local line = line_now(t)
     if not line then return false end
+    qge.close_lens()                                       -- on a desk the space bar would open it
     local _, _, gamepad = input:steer()
-    local down = input:down("dash") or input:down("attack") or (not gamepad and input:down("use"))
+    local down = input:down("dash") or input:down [[jump]] or input:down("attack") or (not gamepad and input:down("use"))
     local pressed = down and not t.down
     t.down = down
     local whole = t.ticks >= length(line)
@@ -189,7 +190,8 @@ return function(def)
     if line.answers then
       ANSWERS.draw(t.answers, state)
     else
-      qge.draw_text(qge.key("dash"), STYLE.x + STYLE.width - 24, STYLE.bottom - 44, 26, STYLE.line, "right")
+      local key = qge.key [[jump]]                         -- in a game with a jump the space bar and A are that
+      qge.draw_text(key ~= "" and key or qge.key("dash"), STYLE.x + STYLE.width - 24, STYLE.bottom - 44, 26, STYLE.line, "right")
     end
   end
 

@@ -876,6 +876,40 @@ TEST(agent_checks_documents) {
     end();
 }
 
+// The game reads none of them then. What was said about each, that its first line is wrong, was not true.
+TEST(agent_counts_files) {
+    char name[64];
+    if (!begin("too_many")) return;
+    write_file("main.lua", GAME);
+    for (int i = 0; i <= DOC_MAX; i++) snprintf(name, sizeof name, "documents/paper_%d.doc", i), write_file(name, "qge document 1\n[paper]\nsize = 300 200\n");
+    CHECK_EQ(qge("check @"), 1);
+    CHECK(says("ERROR too many documents in the game folder: 128\n") && !says("begins with the line"));
+    for (int i = 0; i <= DOC_MAX; i++) snprintf(name, sizeof name, "/documents/paper_%d.doc", i), plat_delete(path_join(home, name, "").text);
+    for (int i = 0; i < SCRIPT_MAX_LUA; i++) snprintf(name, sizeof name, "more_%d.lua", i), write_file(name, "return {}\n");
+    CHECK_EQ(qge("check @"), 1);
+    CHECK(says("ERROR too many .lua files in the game folder: 128 is the most\n") && says("FAIL"));
+    for (int i = 0; i < SCRIPT_MAX_LUA; i++) snprintf(name, sizeof name, "/more_%d.lua", i), plat_delete(path_join(home, name, "").text);
+
+    // One that cannot be read says so, and the others are still looked at.
+    static char large[SCRIPT_BYTES + 100];
+    memset(large, '-', sizeof large - 1);
+    write_file("documents/a.doc", large);
+    write_file("documents/b.doc", "qge document 1\n[paper]\nsize = 300 200\n");
+    write_file("documents/c.doc", "qge document 1\n[paper]\nsize = 300\n");
+    CHECK_EQ(qge("check @"), 1);
+    CHECK(says("ERROR documents/a.doc:1: this file has ") && says("ERROR documents/c.doc:3: ") && says("FAIL 2 mistakes") && !says("b.doc"));
+    end();
+}
+
+// Large tables of a file are there twice for a moment when the files are loaded again. That it does not fit was found, and not said.
+TEST(agent_says_why_a_save_does_not_work) {
+    if (!begin("why_not")) return;
+    write_file("main.lua", "local keep = {}\nfor i = 1, 18 do\n  keep[i] = (\"x\"):rep(500000 + i)\nend\nlocal g = { kinds = {} }\nfunction g.new_state() return { n = #keep } end\nreturn g\n");
+    CHECK_EQ(qge("play @ --ticks 30"), 1);
+    CHECK(says("ERROR the game is not the same after saving and loading: its files do not load a second time while it runs: main.lua:3: loading the files ran out of memory\n"));
+    end();
+}
+
 TEST(agent_checks_a_room) {
     if (!begin("check_room")) return;
     write_room();
@@ -982,7 +1016,7 @@ TEST(agent_finds_names_that_do_not_exist) {
     CHECK(scan_says("qge.get_time()", "ERROR main.lua:1: qge.get_time does not exist. `qge api` lists what does\n"));
     CHECK(scan_says("local a = \"x\\\ny\" .. 'it\\'s' .. \"a\\z\n  b\" qge.x()", "ERROR main.lua:3: qge.x does not exist. `qge api` lists what does\n"));
     CHECK(scan_says("local x = math.random(5) + math.floor(1)", "ERROR main.lua:1: math.random is not there. Use qge.random(n), which is saved and replayed with the game\n"));
-    CHECK(scan_says("if input.clicked and input.x > 5 and my.input.any then end", "WARNING main.lua:1: input has no field clicked. It has x, y, pressed, move_x, move_z, move_y, aim_x, aim_z, aim_y, gamepad, down, released, steer\n"));
+    CHECK(scan_says("if input.clicked and input.x > 5 and my.input.any then end", "WARNING main.lua:1: input has no field clicked. It has x, y, pressed, move_x, move_z, move_y, aim_x, aim_z, aim_y, gamepad, down, released, steer, wheel\n"));
     CHECK(scan_says("qge.add_paper(\"card\", 1, 2) qge.add_paper(\"card\" .. n, 1, 2) qge.add_paper(kind, 1, 2) qge.add_paper(\"crad\", 1, 2)", "ERROR main.lua:1: game.docs has no \"crad\". Did you mean \"card\"? There is card\n"));
     CHECK(scan_says("if drop.doc == 'a' and drop.region then end if click.region and click.over then end", "WARNING main.lua:1: drop has no field region. It has paper, doc, x, y, over, area\n"
                     "WARNING main.lua:1: click has no field over. It has paper, doc, page, region, value, x, y\n"));
@@ -1028,6 +1062,20 @@ TEST(agent_finds_names_that_do_not_exist) {
         CHECK(scan_says(text, wanted));
     }
     CHECK(scan_says("local a, b, waves = 1, 2, 3\nfunction f() waves = 1 end", wanted));
+    // A function that is only called while the file loads builds what the file is made of. Any doubt, and it may run later.
+    static const char MAKES[] = "local foes = { kinds = {} }\n%s foe(name, fields)\n  foes.kinds[name] = fields\nend\nfoe(\"imp\", { hp = 3 })\nfor i = 1, 3 do foe(\"imp\" .. i, {}) end\n%s";
+    static const struct { const char *head, *more; bool later; } BUILT[] = {
+        {"local function", "return foes", false}, {"local foe = function", "return foes", false}, {"local function", "function game.on_tick(state) foe(\"imp\", {}) end", true},
+        {"local function", "return { foe = foe }", true}, {"function", "return foes", true}, {"local function", "foes.make = foe", true},
+    };
+    snprintf(wanted, sizeof wanted, "WARNING main.lua:3: `foes%s", LOST);
+    for (size_t i = 0; i < sizeof BUILT / sizeof *BUILT; i++) {
+        char text[512];
+        snprintf(text, sizeof text, MAKES, BUILT[i].head, BUILT[i].more);
+        if (strcmp(BUILT[i].head, "local foe = function") == 0) snprintf(text, sizeof text, "local foes = { kinds = {} }\nlocal foe = function(name, fields)\n  foes.kinds[name] = fields\nend\nfoe \"imp\" foe { 1 }\n%s", BUILT[i].more);
+        CHECK(scan_says(text, BUILT[i].later ? wanted : ""));
+    }
+    CHECK(scan_says("local foes = {}\nlocal function foe(name)\n  foes[name] = { on_tick = function(me)\n  foes.count = 1 end }\nend\nfoe(\"imp\")", "WARNING main.lua:4: `foes` is a local of the file (line 1) and changes during the game, so it is lost when the game is saved or a script is loaded again. Keep it in state or in the thing\n"));
     // Whoever sets a field, however it is written, has set it.
     static const char *const SETS[] = {"state.score = 1", "state.a, state.score = 1, 2", "state.score, me.a[1], b = 1, 2", "return { a = 1, score = 2 }", "s[\"score\"] = 1", "function me.score() end"};
     for (size_t i = 0; i < sizeof SETS / sizeof *SETS; i++) {
@@ -1104,7 +1152,7 @@ TEST(agent_api_examples_are_true) {
         "function game.new_state() return { score = 0, wait = 0 } end\nfunction game.on_start(state) examples.add_paper(state) state.passport = qge.add_paper(\"passport\", 1400, 800) end\n"
         "function game.on_stamp(state, stamp) examples.Stamp(state, stamp) end\nfunction game.on_draw(state) examples.draw_rect(state) examples.draw_text(state) examples.view() examples.text_size(state) examples.draw_image(state) end\n"
         "function game.on_tick(state, input)\n  examples.Input(state, input)\n  examples.play(state)\n  examples.music(state)\n  state.wait = state.wait + 1\n"
-        "  examples.hold(state)\n  examples.clear_stamps(state)\n  examples.set_page(state)\n  examples.set_picture(state)\n  if state.wait == 1 then examples.paper(state) examples.papers() end\n"
+        "  examples.hold(state)\n  examples.close_lens(state)\n  examples.clear_stamps(state)\n  examples.set_page(state)\n  examples.set_picture(state)\n  if state.wait == 1 then examples.paper(state) examples.papers() end\n"
         "  if state.wait < 90 then examples.raise(state) end\n  if state.wait == 31 or state.wait == 32 then examples.lock(state) end\n  if state.wait == 2 then examples.slide_paper(state) examples.set_text(state) end\n"
         "  if state.wait == 3 then examples.random(state) examples.log(state) end examples.achieve(state)\n"
         "  if state.wait == 90 then examples.remove_paper(state) end\nend\nreturn game\n";
@@ -1112,7 +1160,7 @@ TEST(agent_api_examples_are_true) {
         "local examples = require \"examples\"\n"
         "local hero = { model = \"capsule\", radius = 0.35, solid = true, team = 1, speed = 4 }\n"
         "local calls = { \"Thing\", \"Room\", \"spawn\", \"things\", \"nearest\", \"hit\", \"ray\", \"find\", \"room\", \"follow\", \"shake\", \"freeze\", \"slow\", \"flash\", \"sparks\", \"turn_to\",\n"
-        "  \"direction\", \"sqrt\", \"input_pressed\", \"input_down\", \"input_released\", \"input_steer\", \"me_move\", \"me_way_to\", \"me_look_at\", \"me_distance\", \"me_sees\", \"me_play\",\n"
+        "  \"direction\", \"sqrt\", \"input_pressed\", \"input_down\", \"input_released\", \"input_steer\", \"input_wheel\", \"me_move\", \"me_way_to\", \"me_look_at\", \"me_distance\", \"me_sees\", \"me_play\",\n"
         "  \"me_clip_done\", \"me_clip_at\", \"me_clip_stop\", \"me_clip_mix\", \"me_aim_joint\", \"me_hang_on\", \"sin\", \"cos\", \"scene\", \"land\", \"set_land\", \"me_drop\" }\n"
         "function hero.on_spawn(me) me.hp = 100 end\n"
         "function hero.on_tick(me, state, input)\n  state.wait = state.wait + 1\n"
@@ -1134,7 +1182,7 @@ TEST(agent_api_examples_are_true) {
         CHECK_EQ(qge(words), 0);                           // and all are about something that exists, and are shown
         CHECK(says("Example:\n"));
     }
-    CHECK_EQ(count, 79);
+    CHECK_EQ(count, 81);
     write_image("window", 1), write_image("face", 2), write_image("zoe", 1);                // what they show
     write_file("examples.lua", examples);
     write_file("main.lua", MAIN);

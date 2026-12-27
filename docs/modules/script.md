@@ -68,6 +68,8 @@ Only after `script_for_player`, and none of it in state, hash, save or replay. `
 - **Order.** `pairs` over a thing gives own fields sorted by name. Lists of things are sorted by id.
 - **`on_draw` and `on_draw_under` read only.** `me` refuses to be written there. `qge.to_screen`, `qge.view` and `qge.key` work only there, for where something is on the screen and which key a player likes are no part of the rules.
 - **`on_stamp` without `game.stamps`** is a remark, for nothing would ever call it. With stamps and without `on_stamp` it is an error.
+- **A desk knows no press.** Its saves are as in v0.1 and hold only what the left button did, so `input:pressed("use")` is never true there. The log says so once.
+- **32,768 tables** at most are in `state` and in all own fields together, for the list of those that were written is a table as well. The error names the one too many.
 - **Music is state:** `Script.music`, in the save under the tag `M` and only while a piece plays, so that saves without music did not change.
 - **How long a clip lasts** is asked from the host once, when the clip or the model of a thing changes, and then stands in the thing. It comes from `clips.txt`, see `session.md`, never from a model that happens to be loaded.
 - **Layers.** `me:play` with `from` or `add` is no change of `me.clip`: it goes to `world_play`. A layer does not loop unless it says so, fades out before its end and is gone then. So it is called once, when it begins, and not in every tick as a clip may be.

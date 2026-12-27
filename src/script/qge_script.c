@@ -12,6 +12,7 @@
 
 enum {
     STATE_DEPTH = 32,                 // tables inside tables in the state
+    STATE_TABLES = 32768,             // of the state and of the own fields: the list of those that were written is a table, too, and a larger one is larger than HEAP_BLOCK_MAX
     MAX_KEYS = 65536,                 // in all tables that are being sorted at one moment
     STEP_LIMIT = 2000000,             // Lua instructions per call from C
     STEP_CHUNK = 10000,
@@ -282,6 +283,12 @@ static int api_hold(lua_State *L) {
     return host->hold_stamp && host->hold_stamp(host->ctx, name) ? 0 : refused(L);
 }
 
+static int api_close_lens(lua_State *L) {
+    const ScriptHost *host = &self(L)->host;
+    if (host->close_lens) host->close_lens(host->ctx);
+    return 0;
+}
+
 static int api_achieve(lua_State *L) {
     const Script *s = self(L);
     const char *id = text_argument(L, 1, "id", ACHIEVEMENT_ID);
@@ -499,6 +506,7 @@ static const ApiFunction API[] = {   // kit/api/qge.lua is the contract; script_
     {"set_picture", api_set_picture, 2, 3, IN_RULES},
     {"set_page", api_set_page, 2, 2, IN_RULES},
     {"hold", api_hold, 0, 1, IN_RULES},
+    {"close_lens", api_close_lens, 0, 0, IN_RULES},
     {"clear_stamps", api_clear_stamps, 1, 1, IN_RULES},
     {"paper", api_paper, 1, 1, IN_RULES | IN_DRAW},
     {"papers", api_papers, 0, 1, IN_RULES | IN_DRAW},
@@ -635,6 +643,7 @@ typedef struct {
     bool        compare;
     const char *root;                // "state", "new_state()" or "imp 17"
     int         seen;                // stack index of a table with every table written so far
+    uint32_t    tables;              // so many are in it
     const Kinds *kinds;              // of the version this is written for: has it a room?
 } Out;
 
@@ -727,6 +736,10 @@ static void write_value(lua_State *L, Out *out, int value, const Path *at, int d
     lua_pushvalue(L, value);
     if (lua_rawget(L, out->seen) != LUA_TNIL) state_error(L, out, at, "is the same table as another one: a table can be stored twice only as a copy");
     lua_pop(L, 1);
+    if (out->tables++ == STATE_TABLES) {
+        _Static_assert(STATE_TABLES == 32768, "the message says so");
+        state_error(L, out, at, "is one table too many: the state and the own fields of all things may hold 32768 of them together");
+    }
     lua_pushvalue(L, value);
     lua_pushboolean(L, 1);
     lua_rawset(L, out->seen);
@@ -1135,6 +1148,7 @@ const char *script_music(const Script *s, float *volume, uint32_t *fade_ticks) {
 static int p_write(lua_State *L) {
     Script *s = self(L);
     if (s->state == LUA_NOREF) return luaL_error(L, "no game has been started");
+    s->callback = "keeping the state";
     lua_rawgeti(L, LUA_REGISTRYINDEX, s->state);
     lua_rawgeti(L, LUA_REGISTRYINDEX, s->own);
     write_all(L, lua_touserdata(L, 1), -2, -1);
@@ -1245,6 +1259,7 @@ static int p_restore(lua_State *L) {
     const uint32_t old_fade = s->music_fade;
     const Beside old = beside_now(s);
     Beside new;
+    s->callback = "reading the saved game";                        // there has to be room for two states, for the old one stays when this fails
     if (!read_all(L, in, &new) || !lua_istable(L, -2) || in->at != in->end) return luaL_error(L, "save data is damaged");
     // Keys twice or out of order, a number that no list has: only what script_save writes is accepted.
     beside_set(s, &new);
@@ -1253,10 +1268,12 @@ static int p_restore(lua_State *L) {
     lua_pushvalue(L, -3);
     lua_pushvalue(L, -3);
     lua_pushlightuserdata(L, &check);
-    const bool same = lua_pcall(L, 3, 0, 0) == LUA_OK && check.count == count && memcmp(start, s->work, count) == 0;
+    const int status = lua_pcall(L, 3, 0, 0);
+    const bool same = status == LUA_OK && check.count == count && memcmp(start, s->work, count) == 0;
     if (!same) {
         beside_set(s, &old);
         s->music_fade = old_fade;
+        if (status == LUA_ERRMEM) return lua_error(L);             // the save is good
         return luaL_error(L, "save data is damaged");
     }
     drop_ref(L, &s->state);
@@ -1797,6 +1814,7 @@ bool script_load(Script *s, const ScriptFile *files, uint32_t count, DocSet *doc
     drop_ref(s->L, &old.table);
     if (load.merged) work_is_commit(s, load.commit_bytes);
     mistakes_forget(s);
+    s->told_of_presses = false;
     s->sounds_missing_count = 0;                                   // whoever is correcting them wants to hear about the next one
     if (docs) docs_copy(docs, &s->docs);
     return true;

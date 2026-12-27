@@ -826,6 +826,14 @@ static uint8_t action(lua_State *L, int i, const char *function) {
     return (uint8_t)luaL_error(L, "input:%s: there is no action '%s'. There are attack, special, jump, dash, use, first, second and menu", function, name);
 }
 
+// A desk keeps nothing of the last tick but the left button, and its saves are as they were in v0.1.
+static void remark_desk(lua_State *L, const char *function) {
+    Script *s = self(L);
+    if (s->input.aims || s->told_of_presses) return;
+    s->told_of_presses = true;
+    remark(L, NULL, "input:%s is never true on a desk. Ask input:down in every tick and keep in `state` what it said in the last one", function);
+}
+
 static int input_down(lua_State *L) {
     if (!is_input(L, 1)) return luaL_error(L, "input.down: write it with a colon, as in input:down(\"attack\")");
     const uint8_t bit = action(L, 2, "down");
@@ -836,6 +844,7 @@ static int input_down(lua_State *L) {
 static int input_released(lua_State *L) {
     if (!is_input(L, 1)) return luaL_error(L, "input.released: write it with a colon, as in input:released(\"attack\")");
     const uint8_t bit = action(L, 2, "released");
+    remark_desk(L, "released");
     lua_pushboolean(L, self(L)->input.went_up & bit);
     return 1;
 }
@@ -849,11 +858,19 @@ static int input_steer(lua_State *L) {
     return 3;
 }
 
+static int input_wheel_of(lua_State *L) {
+    if (!is_input(L, 1)) return luaL_error(L, "input.wheel: write it with a colon, as in local by = input:wheel()");
+    if (!self(L)->has_input) return luaL_error(L, "input:wheel works only while on_tick runs");
+    lua_pushinteger(L, self(L)->input.wheel);
+    return 1;
+}
+
 // input.pressed is true or false since v0.1, and input:pressed("dash") asks for an action. So a yes or no can be called, but
 // only like this.
 static int yes_no_call(lua_State *L) {
     if (is_input(L, 2)) {
         const uint8_t bit = action(L, 3, "pressed");
+        remark_desk(L, "pressed");
         lua_pushboolean(L, self(L)->input.went_down & bit);
         return 1;
     }
@@ -871,6 +888,8 @@ void input_setup(lua_State *L) {
     lua_setfield(L, -2, "released");
     lua_pushcfunction(L, input_steer);
     lua_setfield(L, -2, "steer");
+    lua_pushcfunction(L, input_wheel_of);
+    lua_setfield(L, -2, "wheel");
     lua_setfield(L, -2, "__index");
     lua_rawsetp(L, LUA_REGISTRYINDEX, &INPUT_KEY);
 

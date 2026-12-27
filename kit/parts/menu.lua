@@ -16,8 +16,9 @@
 --   on_draw     TITLE.draw(state.menu, state)
 --
 -- More: bottom = 700 instead of y puts the last line there, columns = 3 lays the lines side by side, rows = 6 shows six at a time and rolls, hints = true writes the keys below.
--- `text` may be a function of state. Lines that are other ones each time: items = function(state) return { ... } end
--- One button alone is a menu with one line. On a desk, keep it away from papers, for a click takes those too.
+-- The wheel rolls them. `text` may be a function of state. Lines that are other ones each time: items = function(state) return { ... } end
+-- One button alone is a menu with one line. On a desk, keep it away from papers, for a click takes those too; the space bar belongs to
+-- the menu as long as its tick is called, and not to the lens.
 
 local STYLE = {
   size = 40, line = 68, gap = 6, title = 84,
@@ -79,6 +80,17 @@ return function(def)
     end
   end
 
+  -- The wheel moves the lines, and the chosen one stays in sight. -by: up is towards the first.
+  local function turn(m, list, state, by)
+    local every, high = (#list + columns - 1) // columns, rows(list)
+    m.first = math.max(0, math.min(every - high, m.first - by))
+    local row = (m.at - 1) // columns
+    local seen = math.max(m.first, math.min(m.first + high - 1, row))
+    if seen == row then return end
+    m.at = math.min(#list, m.at + (seen - row) * columns)
+    if is_off(list[m.at], state) then go(m, list, state, seen > row and columns or -columns) end
+  end
+
   local function change(m, item, by, round)
     local v, new = m.values[item.id], nil
     if item.choices then
@@ -123,6 +135,8 @@ return function(def)
       local item = list[m.at]
       if item.choices or item.yes_no or item.from then changed = change(m, item, x, false) elseif columns > 1 then go(m, list, state, x) end
     end
+    local by = input:wheel()
+    if by ~= 0 then turn(m, list, state, by) end
     roll(m, list)
 
     -- The mouse chooses by moving over a line. When it lies still, it leaves the choice to the keys.
@@ -131,14 +145,15 @@ return function(def)
       local lx, ly = place(m, list, i)
       if lx and input.x >= lx and input.x < lx + cell and input.y >= ly and input.y < ly + STYLE.line and not is_off(list[i], state) then over = i end
     end
-    local moved = m.mouse_x >= 0 and (input.x ~= m.mouse_x or input.y ~= m.mouse_y)           -- where it lay when the menu opened says nothing
+    local moved = by ~= 0 or m.mouse_x >= 0 and (input.x ~= m.mouse_x or input.y ~= m.mouse_y)       -- where it lay when the menu opened says nothing
     if over and over ~= m.at and (moved or input.pressed) then
       m.at = over
       said(STYLE.move_sound)
     end
     m.mouse_x, m.mouse_y = math.max(0, input.x), math.max(0, input.y)
 
-    local pick = input:down("dash") or (not gamepad and input:down("use"))
+    qge.close_lens()                                       -- on a desk the space bar would open it
+    local pick = input:down("dash") or input:down [[jump]] or (not gamepad and input:down("use"))       -- not in quotes, for QGE gives a key for it to every game that has it in quotes
     local back = input:down("menu") or input:down(gamepad and "use" or "special")
     local picked, left_it = pick and not m.pick, back and not m.back
     m.pick, m.back = pick, back
@@ -197,7 +212,8 @@ return function(def)
     end
     if def.hints then
       local y = top + high * (STYLE.line + STYLE.gap) + 44
-      qge.draw_text(qge.key("dash") .. ": choose", left + cell // 2, y, 28, STYLE.dim, "middle")
+      local key = qge.key [[jump]]                         -- in a game with a jump the space bar and A are that
+      qge.draw_text((key ~= "" and key or qge.key("dash")) .. ": choose", left + cell // 2, y, 28, STYLE.dim, "middle")
     end
   end
 

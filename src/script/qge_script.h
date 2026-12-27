@@ -116,6 +116,7 @@ typedef struct {
     bool        (*set_page)(void *ctx, int32_t id, int32_t page); // from 1
     void        (*draw_image)(void *ctx, const ScriptImage *image);
     bool        (*achieve)(void *ctx, const char *id);            // false: the game has no such achievement
+    void        (*close_lens)(void *ctx);                         // until its key goes down anew
     void        (*over_papers)(void *ctx);                        // during script_draw: what was drawn so far lies under the papers, what comes now over them
 } ScriptHost;
 
@@ -131,6 +132,7 @@ typedef struct {
     float    aim_x, aim_z;
     bool     side;                                                // the room is seen from the side: move_z and aim_z are -y there
     float    steer_x, steer_y;                                    // the stick or the keys as they are, right and down: for menus. Also on a desk
+    int32_t  wheel;                                               // notches, up is more than 0. Also on a desk
 } ScriptInput;
 // One of game.achievements, for the achievements of Steam and the list in the pause screen.
 enum { ACHIEVEMENTS = 100, ACHIEVEMENT_ID = 47 };                  // Steam takes no more of either from a new game

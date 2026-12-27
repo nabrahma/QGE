@@ -29,7 +29,7 @@ local STYLE = {
 
 local FIELDS = {
   facing = 1, doing_now = "stand", run_x = 0, was_down = false, was_vy = 0, since_ground = 99, since_jump = 99, since_wall = 99, wall_side = 0,
-  no_steer = 0, dashing = 0, dash_wait = 0, dashes = 1, doubles = 1, rising = false, dash_early = 99,
+  carried = 0, flung = false, no_steer = 0, dashing = 0, dash_wait = 0, dashes = 1, doubles = 1, rising = false, dash_early = 99,
 }
 
 return function(style)
@@ -41,7 +41,11 @@ return function(style)
   local function speed_for(height) return qge.sqrt(2 * qge.room().gravity * height) end
 
   local function fields(me)
-    if me.facing then return end
+    if me.carried then return end                          -- also one that a save of an older runner.lua made without it
+    if me.facing then
+      me.carried, me.flung = 0, false
+      return
+    end
     for name, value in pairs(FIELDS) do me[name] = value end
   end
 
@@ -51,7 +55,7 @@ return function(style)
 
   function all.push(me, vx, vy, ticks)
     fields(me)
-    me.vx, me.vy, me.no_steer, me.dashing, me.rising, me.falls = vx, vy, ticks or 10, 0, false, 1
+    me.vx, me.vy, me.no_steer, me.dashing, me.rising, me.falls, me.carried = vx, vy, ticks or 10, 0, false, 1, 0
   end
 
   function all.bounce(me, height)
@@ -77,6 +81,16 @@ return function(style)
     if ground then
       if not me.was_down then did.landed = -was_vy end
       me.dashes, me.doubles, me.rising = 1, 1, false
+    end
+
+    -- ---- off a lift that goes sideways he keeps its speed, until he lands, touches a wall or dashes ----
+    local under = me.stands_on
+    if ground then
+      me.carried, me.flung = under and under.vx or 0, false
+    elseif me.on_wall ~= 0 or me.dashing > 0 then
+      me.carried = 0
+    elseif me.was_down and not me.flung then               -- he walked off its edge
+      me.vx = me.vx + me.carried
     end
     me.was_down = ground
 
@@ -112,7 +126,7 @@ return function(style)
     -- ---- running ----
     if me.no_steer == 0 then
       local step = S.speed / (ground and (want == 0 and S.halt or S.start) or S.air)
-      local to = want * S.speed
+      local to = want * S.speed + (ground and 0 or me.carried)
       me.vx = me.vx < to and math.min(to, me.vx + step) or math.max(to, me.vx - step)
     end
 
@@ -122,11 +136,12 @@ return function(style)
         me:drop()
         me.since_jump, me.since_ground, did.dropped = 99, 99, true
       elseif me.since_ground <= S.coyote then
-        local under = me.stands_on
+        if ground then me.vx, me.flung = me.vx + me.carried, true end
         leap(me, S.jump)
         if under and under.vy > 0 then me.vy = me.vy + under.vy end      -- what moves up gives him more
         did.jumped = true
       elseif can.wall and me.since_wall <= S.hold then
+        me.carried = 0
         leap(me, S.kick_jump)
         me.facing = -me.wall_side
         me.vx, me.no_steer, me.since_wall, did.kicked = -me.wall_side * S.kick, S.kick_ticks, 99, true

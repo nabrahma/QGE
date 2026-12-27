@@ -4,6 +4,7 @@ return {
     run = { speed = 7.5, jump = 3.3, double = 3 },
     reach = 1.9, wide = 120, blow = 9, rest = 8,           -- a blow: how far, how many degrees, how long, and until the next one
     push = 4, bounce = 2.6,                                -- he is pushed back by what he hits, and thrown up by what he hits below him
+    thorns = 100, stands = 24,                             -- back from the thorns: they cost nothing again for so long, and so long he only stands there
     grace = 80, stop = 7,                                  -- after a wound: nothing hurts him so long; time stands still so long
   },
   beetle = { hp = 3, speed = 1.7, run = 5, sees = 6, stagger = 16 },

@@ -50,6 +50,10 @@ static bool host_hold_stamp(void *ctx, const char *name) {
     Session *s = ctx;
     return desk_hold(&s->desk, &s->docs, name, &s->why);
 }
+static void host_close_lens(void *ctx) {
+    Session *s = ctx;
+    if (!s->has_room) desk_close_lens(&s->desk);                   // a room has none
+}
 static bool host_clear_stamps(void *ctx, int32_t id) {
     Session *s = ctx;
     return desk_clear_stamps(&s->desk, id, &s->why);
@@ -294,7 +298,7 @@ Session *session_create(void *memory, size_t bytes, uint64_t seed, void (*log)(c
         .ctx = s, .add_paper = host_add_paper, .slide_paper = host_slide_paper, .remove_paper = host_remove_paper,
         .set_text = host_set_text, .play_with = host_play, .has_sound = host_has_sound, .log = host_log, .draw_text_with = host_draw_text, .text_size = host_text_size,
         .draw_rect = host_draw_rect, .why = host_why, .scene = host_scene, .sparks = host_sparks, .clip_seconds = host_clip_seconds, .to_screen = host_to_screen, .view = host_view, .key_name = host_key_name,
-        .hold_stamp = host_hold_stamp, .clear_stamps = host_clear_stamps, .over_papers = host_over_papers,
+        .hold_stamp = host_hold_stamp, .clear_stamps = host_clear_stamps, .over_papers = host_over_papers, .close_lens = host_close_lens,
         .paper = host_paper, .nth_paper = host_nth_paper, .raise_paper = host_raise_paper, .lock_paper = host_lock_paper,
         .set_picture = host_set_picture, .set_page = host_set_page, .draw_image = host_draw_image, .achieve = host_achieve,
     };
@@ -525,6 +529,7 @@ SimRules session_rules(Session *s) {
 }
 
 const char *session_error(const Session *s) { return s->error; }
+const char *session_refused(const Session *s) { return script_error(s->script); }
 void session_notice(Session *s, const char *text) { s->notice = text; }
 bool session_paused(const Session *s) { return s->paused; }
 bool session_add_fields(Session *s) { return !s->has_scripts || script_add_fields(s->script); }

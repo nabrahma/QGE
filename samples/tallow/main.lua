@@ -27,7 +27,7 @@ function game.new_state()
     says = "", says_left = 0, place = "", place_left = 0,  -- words at the lower edge; the name of the room he has come into
     fight = false,                                         -- the ringer is awake
     told = { walk = false, jump = false, attack = false, dash = false, rest = false },                                             -- which keys need no telling any more
-    safe_x = 0, safe_y = 0,                                -- where thorns send him back to
+    safe_x = 0, safe_y = 0, back_left = 0,                 -- where thorns send him back to, and for how long they cost nothing then
   }
 end
 
@@ -47,6 +47,7 @@ function game.on_tick(state, input)
   qge.music(state.fight and "toll" or "drips", { fade = state.fight and 20 or 90, volume = 0.8 })
   local hero = qge.find("Tallow")
   if WORLD.tick(state.world, hero) then return end
+  state.back_left = math.max(0, state.back_left - 1)
   state.ticks = state.ticks + 1
   if state.won then
     state.quiet = state.quiet + 1

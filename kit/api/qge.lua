@@ -48,6 +48,10 @@ function qge.set_page(id, page) end
 ---@param stamp? string a name from game.stamps
 function qge.hold(stamp) end
 
+---Closes the lens, and it stays closed until the space bar goes down anew. Called in every tick it never opens: for a menu or a talk on
+---a desk that takes the space bar for itself, as those of `qge add` do.
+function qge.close_lens() end
+
 ---Takes every print of a stamp off a paper.
 ---@param id integer
 function qge.clear_stamps(id) end
@@ -253,7 +257,7 @@ function qge.slow(factor, ticks) end
 function qge.flash(color, ticks) end
 
 ---A burst of sparks, dust or splinters. Only the picture shows it: the game never sees it again.
----@param options table at (a thing) or x, z; y (metres, 1); count (12), speed (4), up (3), turn and width (degrees, all around), size (0.08), seconds (0.4), gravity (10), glow (2), color (0xFFB050FF), cover (0 is light, 1 is something solid like dust), image (painted fire or smoke instead of round spots: each plays all pictures of the sheet once), trail (seconds of its way that each leaves behind as a thin band, 0 to 1)
+---@param options table at (a thing) or x, z; y (metres above 0 and not above the thing: y = me.y + 0.4. Without it one metre above `at`); count (12), speed (4), up (3), turn and width (degrees, all around), size (0.08), seconds (0.4), gravity (10), glow (2), color (0xFFB050FF), cover (0 is light, 1 is something solid like dust), image (painted fire or smoke instead of round spots: each plays all pictures of the sheet once), trail (seconds of its way that each leaves behind as a thin band, 0 to 1)
 ---into (what each one bursts into when it is over): a table of count (5), speed (2), up (1), size, seconds (0.3), gravity, glow, color, cover, image, and lands (true: only where it meets the ground)
 function qge.sparks(options) end
 
@@ -314,6 +318,7 @@ function qge.sqrt(n) end
 local input = {}
 
 ---True on the tick in which an action began. A press is never lost: not between two ticks, and not while the room is frozen.
+---Only in a room: on a desk it is never true, and the log says so once. Ask input:down there, and keep in `state` what it said in the last tick.
 ---@param name "attack"|"special"|"dash"|"use"|"first"|"second"|"menu"|"jump" left and right mouse button, space, E, 1, 2, escape; X, Y, A, B, the shoulder buttons and start on a gamepad. In a game that asks for "jump" anywhere, that one is space and A, dash is shift and the right trigger, and first is tab
 ---@return boolean
 function input:pressed(name) end
@@ -323,7 +328,7 @@ function input:pressed(name) end
 ---@return boolean
 function input:down(name) end
 
----True on the tick in which an action ended.
+---True on the tick in which an action ended. Only in a room, as input:pressed.
 ---@param name string see input:pressed
 ---@return boolean
 function input:released(name) end
@@ -333,6 +338,10 @@ function input:released(name) end
 ---@return number y -1 to 1, down
 ---@return boolean gamepad the player holds one now
 function input:steer() end
+
+---How far the wheel of the mouse was turned in this tick, for lists that roll. In a desk game, too, where it also turns the paper in the hand and sets the lens.
+---@return integer notches more than 0 is up, 0 nothing
+function input:wheel() end
 
 ---@class Stamp
 ---@field art string which stamp: a name from game.stamps

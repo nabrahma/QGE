@@ -22,6 +22,7 @@ local Tallow = {
 
 function Tallow.on_spawn(me, state)
   me.hp = state.hp
+  if state.back_left > 0 then me.safe = F.grace end        -- he comes from the thorns
   me.look = qge.spawn("", 0, -0.15, { parent = me, z = 0.05, sprite = "tallow", sprite_height = 2.4, shadow = false })
   me.fire = qge.spawn("", 0, 1.35, { parent = me, z = 0.08, sprite = "flame", sprite_height = 0.8, frames = 4, frame_rate = 9, shine = true, glow = 1.4, shadow = false })
   me.light = qge.spawn("", 0, 0, { parent = me, z = 0.12, sprite = "slash", sprite_height = 2.3, shine = true, glow = 1.5, hidden = true, shadow = false })
@@ -134,6 +135,10 @@ function Tallow.on_tick(me, state, input)
     return show(me, state)
   end
   if state.map or state.won then
+    RUN.stop(me)
+    return show(me, state)
+  end
+  if state.back_left > F.thorns - F.stands and me.time < F.stands then              -- back from the thorns, and out of breath
     RUN.stop(me)
     return show(me, state)
   end

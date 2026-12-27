@@ -30,6 +30,7 @@ const World *session_world(const Session *s);                               // i
 uint32_t     session_pace(const Session *s);                                // how fast its time runs until the next tick, for sim_clock_tick. Slow only by qge.slow
 SimRules     session_rules(Session *s);
 const char  *session_error(const Session *s);                               // "" = none
+const char  *session_refused(const Session *s);                             // why the last save or load of session_rules did not work, for whoever tests a game. "" = the scripts do not know
 void         session_set_error(Session *s, const char *text);               // from outside: why there are no new scripts. The next good reload clears it
 void         session_notice(Session *s, const char *text);                  // a short line at the bottom until the next call, like "Saved"; NULL = none. Not copied
 // Somebody plays who cannot repair a script. A tick that fails is undone as always, but the next one is tried, for with other input it may

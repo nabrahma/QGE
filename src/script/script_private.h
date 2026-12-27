@@ -93,6 +93,7 @@ struct Script {
     char        error[SCRIPT_LINE];
     Music       music;               // part of the state
     uint32_t    music_fade;          // ticks, and this is not
+    bool        told_of_presses;     // that a desk has none, once
     uint32_t    sounds_missing[32], sounds_missing_count;   // hashes: the log names each one once
 
     // the room

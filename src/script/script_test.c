@@ -77,6 +77,7 @@ static bool rec_clear_stamps(void *ctx, int32_t id) {
     record(ctx, call);
     return !((Recorder *)ctx)->refuse;
 }
+static void rec_close_lens(void *ctx) { record(ctx, "close_lens"); }
 static void rec_over_papers(void *ctx) { ((Recorder *)ctx)->layers++; }
 static bool rec_paper(void *ctx, int32_t id, ScriptPaper *out) {                 // paper 3 lies alone, every other one in the middle of things
     char call[256];
@@ -151,7 +152,7 @@ static ScriptHost recorder_host(Recorder *r) {
     return (ScriptHost){.ctx = r, .add_paper = rec_add_paper, .slide_paper = rec_slide_paper, .remove_paper = rec_remove_paper, .set_text = rec_set_text,
                         .set_picture = rec_set_picture, .set_page = rec_set_page, .draw_image = rec_draw_image,
                         .play = rec_play, .log = rec_log, .draw_text = rec_draw_text, .draw_text_with = rec_draw_text_with, .text_size = rec_text_size, .view = rec_view, .draw_rect = rec_draw_rect, .why = rec_why,
-                        .hold_stamp = rec_hold, .clear_stamps = rec_clear_stamps, .over_papers = rec_over_papers,
+                        .hold_stamp = rec_hold, .clear_stamps = rec_clear_stamps, .close_lens = rec_close_lens, .over_papers = rec_over_papers,
                         .paper = rec_paper, .nth_paper = rec_nth_paper, .raise_paper = rec_raise_paper, .lock_paper = rec_lock_paper};
 }
 
@@ -791,7 +792,7 @@ typedef struct { ApiEntry functions[32]; ApiField fields[64]; int function_count
 
 // Here: the functions of a desk, which take texts, whole numbers and options. script_room_api_matches_contract has the others.
 static bool of_the_desk(const char *name) {
-    static const char *const DESK[] = {"add_paper", "slide_paper", "remove_paper", "set_text", "hold", "clear_stamps", "paper", "papers", "raise", "lock", "random", "play", "music", "log", "draw_text", "text_size", "view", "draw_rect", "draw_image", "set_picture", "set_page"};
+    static const char *const DESK[] = {"add_paper", "slide_paper", "remove_paper", "set_text", "hold", "close_lens", "clear_stamps", "paper", "papers", "raise", "lock", "random", "play", "music", "log", "draw_text", "text_size", "view", "draw_rect", "draw_image", "set_picture", "set_page"};
     for (size_t i = 0; i < sizeof DESK / sizeof *DESK; i++)
         if (strcmp(name, DESK[i]) == 0) return true;
     return false;
@@ -863,7 +864,7 @@ TEST(script_api_matches_contract) {
     char *text = read_file("kit/api/qge.lua", &bytes);
     api_parse(&api, text);
     free(text);
-    CHECK_EQ(api.function_count, 21);
+    CHECK_EQ(api.function_count, 22);
 
     Host *h = host_new(1);
     char message[96];
@@ -955,6 +956,8 @@ TEST(script_api_limits) {
         {"qge.hold('ink')", "hold ink", NULL},
         {"qge.hold(nil)", "hold nothing", NULL},
         {"qge.hold()", "hold nothing", NULL},
+        {"qge.close_lens()", "close_lens", NULL},
+        {"qge.close_lens(true)", NULL, "qge.close_lens takes 0 arguments, got 1"},
         {"qge.clear_stamps(3)", "clear_stamps 3", NULL},
         {"local p = qge.paper(3) if p.x ~= 5 or p.y ~= -6 or not p.held or p.area then error('paper') end", "paper 3", NULL},
         {"local p = qge.papers('ink') if #p ~= 3 or p[1] ~= 40 or p[3] ~= 38 then error('papers') end", "papers ink 3", NULL},

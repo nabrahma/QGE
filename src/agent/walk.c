@@ -486,10 +486,18 @@ bool survives_reload(Walk *w, char why[WHY_BYTES]) {
         Started a = {w->app.rules, &w->parts[i], &w->app}, b = {session_rules(second), &w->parts[i], &w->app};
         const SimRules straight = started_rules(&a), reloaded = started_rules(&b);
         const HiddenStateTest test = {.straight = &straight, .reloaded = &reloaded, .reload = started_reload, .buffer = w->scratch, .buffer_bytes = SCRATCH_BYTES};
+        why[0] = 0;
         ok = started_reload(&b) && started_reload(&a) && script_hidden_state(&test, w->parts[i].seed, w->frames + first, end - first, end - first < 300 ? 10 : 60, why, WHY_BYTES);
         if (!ok && *session_error(second)) {               // the second game stopped. What stopped it says more than that it did
             if (w->tick == 0) snprintf(why, WHY_BYTES, "a second game does not start: %s", session_error(second));
             else snprintf(why, WHY_BYTES, "it stops with %.*s", (int)strcspn(session_error(second), "\n"), session_error(second));
+        }
+        else if (!ok && !why[0]) {                         // the first one could not take its own files again
+            const char *wrong = session_error(w->app.session);
+            snprintf(why, WHY_BYTES, "its files do not load a second time while it runs: %.*s", (int)strcspn(wrong, "\n"), wrong);
+        } else if (!ok && *session_refused(second)) {      // or it could not be saved or loaded, and then the scripts know why
+            const size_t bytes = strlen(why);
+            snprintf(why + bytes, WHY_BYTES - bytes, ": %.*s", (int)strcspn(session_refused(second), "\n"), session_refused(second));
         }
         const size_t used = strlen(why);
         if (!ok && first) snprintf(why + used, WHY_BYTES - used, ". These ticks count from tick %u of the recording", first);

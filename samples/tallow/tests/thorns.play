@@ -1,0 +1,13 @@
+# He runs into the thorns of the crypt and the key stays down. They cost one flame, he stands on firm ground for a moment, and the
+# second one is not gone before anybody could have let go.
+0 set state.world.to = "crypt"
+0 set state.world.to_x = 94.5
+0 set state.world.to_y = -9
+0 set state.world.place = true
+80 move 1 0
+160 expect state.hp == 4
+160 expect state.world.room == "crypt"
+260 expect state.hp == 4
+500 expect state.hp >= 2
+500 expect state.falls == 0
+500 end

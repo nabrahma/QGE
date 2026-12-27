@@ -23,9 +23,9 @@ function Crawler.hurt(me, amount, from, state)
   qge.play("stamp", { x = me.x, y = me.y })
   qge.freeze(4)
   qge.shake(0.08, 8)
-  qge.sparks { at = me, y = 0.4, count = 12, speed = 6 }
+  qge.sparks { at = me, y = me.y + 0.4, count = 12, speed = 6 }
   if me.hp <= 0 then
-    qge.sparks { at = me, y = 0.4, count = 30, speed = 5, size = 0.16, seconds = 0.7, color = 0xD9605AFF, cover = 1, glow = 0 }
+    qge.sparks { at = me, y = me.y + 0.4, count = 30, speed = 5, size = 0.16, seconds = 0.7, color = 0xD9605AFF, cover = 1, glow = 0 }
     me:remove()
   end
 end
