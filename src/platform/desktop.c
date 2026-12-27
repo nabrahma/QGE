@@ -354,10 +354,35 @@ void plat_leave_console(void) {
 #endif
 }
 
+// SDL's own box on X11 breaks no line, and what is wider than the screen nobody can read. A word that is longer than a line, such as a path, stays whole.
+void box_lines(const char *text, char *out, size_t cap) {
+    size_t n = 0, space = 0;                               // space: where this line can be broken, 0 = nowhere
+    int letters = 0;
+    for (const char *c = text; *c && n + 1 < cap; c++) {
+        out[n] = *c;
+        if (*c == '\n') letters = 0, space = 0;
+        else if (((uint8_t)*c & 0xC0) != 0x80) letters++;
+        if (*c == ' ') space = n;
+        n++;
+        if (letters <= BOX_LETTERS || !space) continue;
+        out[space] = '\n';
+        letters = 0;
+        for (size_t i = space + 1; i < n; i++) letters += ((uint8_t)out[i] & 0xC0) != 0x80;
+        space = 0;
+    }
+    out[n] = 0;
+}
+
 void plat_stop_message(const char *title, const char *text) {
     plat_log(title);
     plat_log(text);
-    if (wants_box()) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, title, text, plat_window());
+    if (!wants_box()) return;
+#ifndef _WIN32
+    static char lines[4096];
+    box_lines(text, lines, sizeof lines);
+    text = lines;
+#endif
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, title, text, plat_window());
 }
 
 // Not printf: Windows would write \r\n into pipes, and a console there reads the letters of an old code page.

@@ -557,7 +557,7 @@ bool ship_frame(Ship *s, const ShipInput *in) {
     if (input.quit) s->quits = true;
     if (s->quits) s->goes_to = 0;
     if (s->quits && !s->broken && s->kept_at != UINT32_MAX) {
-        if (!(s->unsaved && s->warned) && (!s->paused || s->unsaved)) keep_game(s);                 // else a page has kept it already, or it was tried and the player knows
+        if (!s->paused || s->unsaved) keep_game(s);        // else a page has kept it already. Also when the player was told and leaves all the same: there may be room now, and nobody is asked again
         s->kept_at = UINT32_MAX;
     }
     input.save = input.load = false;

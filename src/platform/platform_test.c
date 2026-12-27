@@ -656,6 +656,27 @@ TEST(platform_a_crash_stays_in_the_log) {
 }
 #endif
 
+TEST(platform_breaks_the_lines_of_a_box) {
+    char out[2048], tiny[8], path[200];
+    box_lines("short\n\nand short", out, sizeof out);
+    CHECK(strcmp(out, "short\n\nand short") == 0);
+    static const char LONG[] = "The game cannot start on this computer: no graphics card with a driver for Vulkan was found.\n\nInstall the driver for Vulkan, then start the game again. F\xC3\xBC" "r cards of AMD and Intel it is called mesa-vulkan-drivers.";
+    box_lines(LONG, out, sizeof out);
+    CHECK_EQ(strlen(out), sizeof LONG - 1);                // nothing is lost: spaces have become ends of lines
+    int letters = 0, most = 0;
+    for (size_t i = 0; out[i]; i++) {
+        CHECK(out[i] == LONG[i] || (out[i] == '\n' && LONG[i] == ' '));
+        letters = out[i] == '\n' ? 0 : letters + (((uint8_t)out[i] & 0xC0) != 0x80);
+        if (letters > most) most = letters;
+    }
+    CHECK(most <= BOX_LETTERS && most > BOX_LETTERS - 15);
+    memset(path, 'x', sizeof path), path[sizeof path - 1] = 0;
+    box_lines(path, out, sizeof out);
+    CHECK(strcmp(out, path) == 0);
+    box_lines(LONG, tiny, sizeof tiny);
+    CHECK(strcmp(tiny, "The gam") == 0);
+}
+
 TEST(platform_losing_focus_lets_go) {
     CHECK(start_sdl(1920, 1080));
     push_button(SDL_BUTTON_LEFT, true, 5, 5);

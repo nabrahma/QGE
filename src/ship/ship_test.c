@@ -734,7 +734,7 @@ TEST(ship_says_when_it_cannot_save) {
     settle_down(&r);
     CHECK(!r.left && ship_paused(r.s));                    // it was tried again, and now somebody has to decide
     robot_click(&r, "Quit", 0.1f);
-    for (int i = 0; i < 100 && !r.left; i++) robot_frame(&r);
+    for (int i = 0; i < 2000 && !r.left; i++) { robot_frame(&r); plat_sleep_ns(1000000); }      // it is tried once more, and nobody is asked again
     CHECK(r.left);
     ship_close(r.s);
 
@@ -747,6 +747,18 @@ TEST(ship_says_when_it_cannot_save) {
     plat_delete(in_home("saves/save.qgs/x")), plat_delete(in_home("saves/save.qgs"));                    // somebody makes room
     robot_click(&r, "Continue", 0.1f);
     robot_frames(&r, 30);
+    leave(&r);
+    CHECK(file("save.qgs") != NULL);
+
+    forget();                                              // room was made while the question stood there, and then it is quit at once
+    CHECK(plat_make_folder(in_home("saves/save.qgs.tmp")));
+    r = begin("desk");
+    robot_frames(&r, 30);
+    r.in.in.quit = true;
+    robot_frame(&r);
+    settle_down(&r);
+    CHECK(!r.left && ship_paused(r.s));
+    plat_delete(in_home("saves/save.qgs.tmp"));
     leave(&r);
     CHECK(file("save.qgs") != NULL);
 }

@@ -17,6 +17,8 @@ void desktop_stop(void);
 #define STICK_REST_RIGHT (8689 / 32767.0f)
 bool pad_stick(int x, int y, float rest, int8_t *out_x, int8_t *out_y);
 
+void box_lines(const char *text, char *out, size_t cap);                                  // desktop.c: the same text in lines of at most BOX_LETTERS, broken at spaces
+enum { BOX_LETTERS = 76 };
 bool files_start(void);                              // the file thread
 void files_stop(void);                               // finishes what was asked for first, so no save is lost
 bool files_on_disk(const char *path, char disk[1024]);   // where a path leads on the disk: pack:/name is next to the program
