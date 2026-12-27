@@ -35,6 +35,25 @@ static void expect(bool ok, const char *what) {
     __builtin_trap();
 }
 
+// The same bytes but for two things that belong to the version and not to the game. The script says the names of the fields beside the state: after
+// loading those are the ones of this version. And what a thing has that nobody gave it came from its kind, so it is what the kind of today says
+// (kind_of_today). That a room by itself saves back to the same bytes is the work of world_fuzz.
+static size_t aside_end(const uint8_t *save, size_t len, size_t *world, size_t *begin) {
+    uint32_t head[4], bytes = 0;
+    memcpy(head, save, sizeof head);
+    *world = sizeof head + head[1];
+    *begin = *world + head[2] + sizeof(uint64_t);
+    if (*begin + 5 > len || save[*begin] != 'F') return *begin;
+    memcpy(&bytes, save + *begin + 1, sizeof bytes);
+    return *begin + 9 + bytes;
+}
+static bool same_save(const uint8_t *a, const uint8_t *b, size_t len) {
+    size_t world[2], from[2];
+    const size_t end = aside_end(a, len, &world[0], &from[0]), other = aside_end(b, len, &world[1], &from[1]), random = from[0] - sizeof(uint64_t);
+    return world[0] == world[1] && from[0] == from[1] && end == other && end <= len && memcmp(a, b, world[0]) == 0 &&
+           memcmp(a + random, b + random, sizeof(uint64_t)) == 0 && memcmp(a + end, b + end, len - end) == 0;
+}
+
 // What is read is sorted, written so that it reads back the same, and always fits.
 static void read_clips(const char *text, size_t bytes) {
     static ClipTable first, second;
@@ -99,7 +118,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
         const size_t now = rules.save(s, again, sizeof again);
         const uint64_t hash = sim_hash(&rules);
         expect(now > 0, "a save that loads can be saved");
-        if (now == bytes && !session_load_note(s)[0]) expect(memcmp(again, file, bytes) == 0, "as the same bytes");
+        if (now == bytes && !session_load_note(s)[0]) expect(same_save(again, file, bytes), "as the same bytes");
         expect(rules.load(s, again, now) && !session_load_note(s)[0] && sim_hash(&rules) == hash && rules.save(s, third, sizeof third) == now && memcmp(again, third, now) == 0, "one of today is saved as the same bytes");
     }
     for (int i = 0; i < 3; i++, in = (InputFrame){.tick = 6}) {
