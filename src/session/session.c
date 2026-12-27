@@ -545,7 +545,12 @@ static bool load(void *state, const void *src, size_t len) {
     Session *s = state;
     Saved save;
     ScriptSaved said;
-    if (!saved_parts(src, len, &save, &said) || save.room != s->has_room) return false;
+    if (!saved_parts(src, len, &save, &said)) return false;
+    if (save.room != s->has_room) {
+        if (s->log) s->log(save.room ? "qge: the saved game cannot be used: main.lua had kinds or a scene when this game was saved, and has none now" :
+                                       "qge: the saved game cannot be used: main.lua had no kinds and no scene when this game was saved, and has them now");
+        return false;
+    }
     // The desk goes to the side first, so a damaged script part leaves the running game alone.
     if (!desk_load(&s->loading, save.at, save.desk)) return false;
     const Before heard = keep_all(s);

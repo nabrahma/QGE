@@ -442,6 +442,22 @@ TEST(session_on_load_begins_a_room_anew) {
     for (int i = 0; i < 3; i++) free_session(all[i]);
 }
 
+// Such a save is refused, and whoever makes the game has to hear why.
+TEST(session_says_that_a_game_got_its_first_room) {
+    static const char DESK[] = FIELDS("", "n = 0", "", ""), ROOM[] = "local g = { kinds = { hero = {} } } function g.new_state() return { n = 0 } end return g";
+    for (int i = 0; i < 2; i++) {
+        Session *s = new_session(), *other = new_session();
+        CHECK(game(s, i ? ROOM : DESK) && session_start(s, 1) && steps(s, 3) && game(other, i ? DESK : ROOM) && session_start(other, 1));
+        const size_t bytes = save_of(s);
+        const uint64_t before = hash_of(other);
+        said[0] = 0;
+        CHECK(bytes && !load(other, save, bytes) && hash_of(other) == before);
+        CHECK(strstr(said, i ? "main.lua had kinds or a scene when this game was saved" : "main.lua had no kinds and no scene when this game was saved") != NULL);
+        free_session(s);
+        free_session(other);
+    }
+}
+
 // ---- starting over ----
 TEST(session_start_over_keeps_what_was_kept) {
     static const char CODE[] = "local hero = {} local g = { scene = 'hall', kinds = { hero = hero } } function g.new_state() return { n = 0, kept = { best = 0, list = {} } } end "
