@@ -1435,6 +1435,20 @@ TEST(agent_hears_every_text) {
     remove(path);
 }
 
+// on_start opens another room than the first, so that one still waits when the bot is asked for the first time. It saw an empty one.
+TEST(agent_bot_sees_the_room_before_the_next) {
+    if (!begin("next room")) return;
+    write_file("main.lua", "local hero = {} local g = { scene = 'one', kinds = { hero = hero } } function g.new_state() return { room = 'one' } end\n"
+                           "function g.on_start(state) if state.room ~= 'one' then qge.load_scene(state.room) end end return g\n");
+    write_file("scenes/one.scene", "qge scene 1\n[thing]\nname = Zoe\nkind = hero\nat = 1 0 0\n");
+    write_file("scenes/two.scene", "qge scene 1\n[thing]\nname = Zoe\nkind = hero\nat = 2 0 0\n");
+    write_file("tests/bot.lua", "return function(state, tick) local x = qge.find('Zoe').x if tick == 3 then return 'expect room.Zoe.x == ' .. (state.room == 'two' and 2 or 1) .. '; end' end end\n");
+    CHECK_EQ(qge("play @ --bot bot.lua"), 0);
+    CHECK_EQ(qge("play @ --bot bot.lua --set room=two"), 0);
+    CHECK(says("1 expectation, "));
+    end();
+}
+
 TEST(agent_makes_a_new_game) {
     if (!begin("new")) return;
     CHECK_EQ(qge("new @/game"), 0);                        // ./check agent makes one from every template
