@@ -36,8 +36,14 @@ void echo_set(float amount, float seconds);
 void echo_mix(int32_t *sum, const int32_t *sent, uint32_t frames);
 
 // The device that calls audio_mix. silent: miniaudio's own null device, a real thread without a sound card.
+// false: there is none now. It is looked for again all the time, until speakers_close, and one that stops is, too.
 bool     speakers_open(bool silent);
-void     speakers_close(void);
+void     speakers_close(void);                       // waits for the audio thread
+typedef enum { SPEAKERS_NO_NEWS, SPEAKERS_LOST, SPEAKERS_THERE } SpeakersNews;
+SpeakersNews speakers_news(void);                    // LOST: nobody calls audio_mix any more. THERE: somebody will, after the answer
+void     speakers_answer(void);                      // main thread, to LOST and THERE: it has the mixer now, or has let go of it
+void     speakers_pull(bool out);                    // for tests: as if somebody pulled the plug, or put it back
+void     audio_look(void);                           // audio.c, once per frame: what became of the speakers
 uint32_t speakers_allocations(void);                 // heap calls miniaudio made so far
 bool     audio_init_silent(void);                    // for tests: audio_init with that null device
 #endif

@@ -415,6 +415,7 @@ static PlatInput poll_window(void) {
 
 PlatInput plat_poll(void) {
     assert(plat.on);
+    audio_look();
     if (!plat.null) return poll_window();
     PlatInput in = {.frame = plat.next};
     in.frame.tick = 0;

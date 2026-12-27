@@ -22,7 +22,7 @@ typedef struct { bool on, ending; Sound sound; uint32_t at; int32_t level, targe
 typedef struct { enum { START_VOICE, START_MUSIC, NEW_SAMPLES, NEW_ECHO } kind; Sound sound; uint64_t step; int32_t left, right, send_left, send_right; Piece piece; const void *old; float amount, seconds; } Command;
 
 static struct {
-    bool     on, device;
+    bool     on, device, wanted;                 // device: another thread calls audio_mix. wanted: one should, but there may be no speakers now
     Sound    sounds[MAX_SOUNDS];                 // main thread
     uint32_t sound_count;
     Pcg32    chance;                             // what `vary` draws from; the game has its own and never sees this one
@@ -52,18 +52,20 @@ static void start(void) {
 
 bool audio_init(bool with_device) {
     start();
+    audio.wanted = with_device;
     audio.device = with_device && speakers_open(false);   // without speakers the game goes on; plat_error says why
     return true;
 }
 
 bool audio_init_silent(void) {
     start();
+    audio.wanted = true;
     return audio.device = speakers_open(true);
 }
 
 void audio_shutdown(void) {
-    if (audio.device) speakers_close();          // waits for the audio thread
-    audio.on = audio.device = false;
+    if (audio.wanted) speakers_close();          // waits for the audio thread
+    audio.on = audio.device = audio.wanted = false;
 }
 
 static Sound *find(uint32_t name) {
@@ -94,6 +96,18 @@ uint32_t    audio_refused(void) { return atomic_load_explicit(&audio.refused, me
 
 static void take_commands(void);
 
+// Music and the echo go on where they were. Sounds that began before or meanwhile are over: nobody wants to hear them all at once later.
+void audio_look(void) {
+    if (!audio.on || !audio.wanted) return;
+    const SpeakersNews news = speakers_news();
+    if (news == SPEAKERS_NO_NEWS) return;
+    take_commands();                             // nobody else does, in both cases
+    audio.voice_count = 0;
+    audio.device = news == SPEAKERS_THERE;
+    speakers_answer();
+    plat_log(audio.device ? "qge: there are speakers again" : "qge: the speakers are gone. The game goes on in silence until there are some again");
+}
+
 // The number of the command, counted from 1; 0 = the queue is full.
 static uint32_t send(const Command *command) {
     uint32_t sent = atomic_load_explicit(&audio.sent, memory_order_relaxed);
@@ -116,7 +130,7 @@ void audio_levels(float sounds, float music) {
 
 void audio_play_with(const AudioPlay *play) {
     const Sound *sound = audio.on ? find(play->name) : NULL;
-    if (!sound) return;
+    if (!sound || (audio.wanted && !audio.device)) return;             // nobody hears it, and it would wait for the speakers
     float pitch = between(play->pitch, 0.25f, 4), volume = between(play->volume, 0, 1), side = between(play->side, -1, 1), vary = between(play->vary, 0, 1), send_to = between(play->echo, 0, 1);
     if (vary > 0) {
         float higher = by_chance() * 2 - 1;

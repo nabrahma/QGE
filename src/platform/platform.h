@@ -193,7 +193,7 @@ typedef struct {
     bool        packed;
 } AudioSamples;
 bool        audio_init(bool with_device);                  // false for with_device: only audio_mix works
-                                                           // no speakers found is not an error: true, and plat_error says why. The queue is then never full
+                                                           // no speakers found is not an error: true, and plat_error says why. The queue is then never full. plat_poll sees when there are some again
 void        audio_shutdown(void);
 bool        audio_add_samples(uint32_t name, const AudioSamples *samples);            // hash_name("ring")
 bool        audio_add_sound(uint32_t name, const int16_t *mono, uint32_t frames);     // the same for one channel
