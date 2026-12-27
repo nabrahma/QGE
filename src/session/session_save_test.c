@@ -239,6 +239,28 @@ TEST(session_says_which_kinds_are_gone) {
     free_session(other);
 }
 
+// What a kind gives belongs to the game and not to the save: a picture that has another name now, a body that another number fits better. As when the
+// script is loaded again while the game runs. What the scene, a script or the room itself has said stays.
+TEST(session_things_have_the_kinds_of_today) {
+#define LOOKS(kind) "local hero = { " kind " } function hero.on_spawn(me) if me.name == 'Second' then me.tint = 0x11223344 me.radius = 0.3 end end local g = { scene = 'cellar', kinds = { hero = hero } } " \
+    "function g.new_state() return { n = 0 } end function g.on_tick(state) state.n = state.n + 1 if state.n == 5 then qge.things('hero')[1].vx = 3 qge.things('hero')[1].flash_ticks = 100 end end return g"
+    Session *s = new_session(), *other = new_session();
+    CHECK(scene(s, "cellar", CELLAR) && scene(other, "cellar", CELLAR));
+    CHECK(game(s, LOOKS("model = 'hero', radius = 0.5, solid = true, tint = 0xFF0000FF, turn = 20, clip = 'stand', glow = 2")) && session_start(s, 1) && steps(s, 30));
+    const size_t bytes = save_of(s);
+    const uint64_t hash = hash_of(s);
+    CHECK(load(s, save, bytes) && hash_of(s) == hash);             // of the same game nothing is another
+    CHECK(game(other, LOOKS("model = 'hero_new', radius = 0.8, tint = 0x00FF00FF, turn = 70, clip = 'rest', weight = 5")) && load(other, save, bytes) && !session_load_note(other)[0]);
+    const World *w = session_world(other);
+    const Thing *one = &w->things[0], *two = &w->things[1];
+    CHECK(strcmp(one->model, "hero_new") == 0 && strcmp(two->model, "hero_new") == 0 && one->radius == 0.8f && w->bodies[0].radius == 0.8f && !one->solid && one->weight == 5 && one->glow == 0 && strcmp(one->clip, "rest") == 0);
+    CHECK(one->tint == 0x00FF00FF && two->tint == 0x11223344 && two->radius == 0.3f);
+    CHECK(one->turn == 20 && one->velocity[0] == 3 && one->flash_ticks == session_world(s)->things[0].flash_ticks && one->at[0] == session_world(s)->things[0].at[0]);
+    CHECK(steps(other, 60));
+    free_session(s);
+    free_session(other);
+}
+
 // ---- fields that are new, at every depth ----
 #define FIELDS(head, state, tick, more) "local g = { docs = { slip = { w = 100, h = 100, items = {} } }, achievements = { { id = 'late', name = 'Late' } } " head " } function g.new_state() return { " state " } end function g.on_start(state) end " \
     "function g.on_tick(state) state.n = state.n + 1 " tick " end function g.on_draw(state) end " more " return g"

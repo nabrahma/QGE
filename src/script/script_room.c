@@ -192,6 +192,28 @@ void kinds_changed(Script *s, const Kinds *old) {
     }
 }
 
+// The things of a saved room have what the kinds of then gave them, and nobody knows those kinds any more. But whatever is not `given` came from
+// a kind or is the usual value, unless the room itself changes it: so all of that is what the kinds of today say. With the same kinds nothing is another.
+void kinds_of_today(Script *s) {
+    static const char *const OF_THE_ROOM[] = {"id", "kind", "parent", "at", "turn", "velocity", "clip_time", "clip_length", "flash_ticks", "fade_ticks"};
+    World *w = s->room.world;
+    for (uint32_t id = 0; (id = world_next(w, id)) != 0;) {
+        const int32_t kind = kind_of(&s->kinds, w, id);
+        bool any = false;
+        for (uint32_t p = 0; kind >= 0 && p < THING_TABLE.count; p++) {
+            bool of_room = world_given(w, id, p);
+            for (size_t i = 0; !of_room && i < sizeof OF_THE_ROOM / sizeof *OF_THE_ROOM; i++) of_room = strcmp(THING_TABLE.props[p].name, OF_THE_ROOM[i]) == 0;
+            if (of_room) continue;
+            const PropValue has = world_get(w, id, p), gives = world_get(s->kinds.gives, (uint32_t)kind + 1, p);         // the usual value, where it gives none
+            if (same_value(&has, &gives)) continue;
+            if (world_given(s->kinds.gives, (uint32_t)kind + 1, p)) world_set_from_kind(w, id, p, &gives, NULL);
+            else world_reset(w, id, p);
+            any = true;
+        }
+        if (any) clip_length_now(s, id);
+    }
+}
+
 void say_gone_kinds(Script *s) {
     enum { CAP = sizeof s->kinds_missing / sizeof *s->kinds_missing };
     const World *w = s->room.world;

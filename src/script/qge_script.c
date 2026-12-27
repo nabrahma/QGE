@@ -2299,6 +2299,7 @@ static int p_restore(lua_State *L) {
     memcpy(s->aside.scene, r->aside.said.scene, sizeof s->aside.scene);
     s->aside.fields_unknown = !r->aside.names;
     r->taken = true;
+    if (s->kinds.has_room && !r->in.room_lost) kinds_of_today(s);
     bring_up_to_date(L, r);
     char room[ASSET_NAME];
     if (s->kinds.has_room && room_instead(s, &r->how, room)) {
