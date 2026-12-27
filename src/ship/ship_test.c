@@ -22,6 +22,13 @@ static void put(const char *name, const char *text) {
     snprintf(path, sizeof path, "%s%s", home, name);
     CHECK(plat_write_file(path, text, strlen(text)));
 }
+static const char *in_home(const char *name) {             // two at a time
+    static char path[2][300];
+    static int turn;
+    turn = !turn;
+    snprintf(path[turn], sizeof path[0], "%s%s", home, name);
+    return path[turn];
+}
 static bool take_away(const char *path) {                  // on Windows somebody who looks for viruses may hold a new file for a moment
     for (int i = 0; i < 300 && plat_file_size(path) >= 0; i++) {
         if (i) plat_sleep_ns(10000000);
@@ -32,6 +39,8 @@ static bool take_away(const char *path) {                  // on Windows somebod
 static void forget(void) {                                 // nobody played before
     static const char *const FILES[] = {"save.qgs", "save.qgs.damaged", "settings.txt", "log.txt", "front", "save.qgs.damaged2", "achievements.txt", "achievements.txt.damaged", "save.qgs.before", "save.qgs.before.damaged", "save-2.qgs", "save-2.qgs.before",
                                         "save-2.qgs.damaged", "save-3.qgs", "save-3.qgs.before", "save-3.qgs.damaged"};
+    static const char *const FOLDERS[] = {"saves/save.qgs.tmp", "saves/save.qgs.before.tmp", "saves/save-2.qgs.tmp"};         // there when a test was stopped in the middle
+    for (size_t i = 0; i < sizeof FOLDERS / sizeof *FOLDERS; i++) plat_delete(in_home(FOLDERS[i]));
     for (size_t i = 0; i < sizeof FILES / sizeof *FILES; i++) {
         char path[300];
         snprintf(path, sizeof path, "%ssaves/%s", home, FILES[i]);
@@ -45,13 +54,6 @@ static const char *file(const char *name) {
     const int64_t n = plat_read_file(path, text, sizeof text - 1);
     text[n > 0 ? n : 0] = 0;
     return n < 0 ? NULL : text;
-}
-static const char *in_home(const char *name) {             // two at a time
-    static char path[2][300];
-    static int turn;
-    turn = !turn;
-    snprintf(path[turn], sizeof path[0], "%s%s", home, name);
-    return path[turn];
 }
 static ShipRobot begin(const char *game) {
     char path[300];
