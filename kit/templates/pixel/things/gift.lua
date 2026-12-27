@@ -19,7 +19,7 @@ function Gift.on_touch(me, other, state)
   WORLD.take(state.world, me)
   state.says, state.says_left = me.says, 240
   qge.flash(0x60FFC830, 24)
-  qge.sparks { at = me, y = 0, count = 40, speed = 5, gravity = 0, seconds = 0.8, color = 0x60FFC8FF }
+  qge.sparks { at = me, y = me.y, count = 40, speed = 5, gravity = 0, seconds = 0.8, color = 0x60FFC8FF }
   me.fade_ticks = 10
 end
 

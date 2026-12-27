@@ -29,7 +29,7 @@ static struct {
 
     Command          queue[AUDIO_QUEUE];         // from the main thread to the audio thread, without a lock
     _Atomic uint32_t sent, taken;                // each written by one side only
-    _Atomic uint32_t refused;
+    _Atomic uint32_t refused, refused_name;      // refused_name: of the last one
 
     Voice    voices[MAX_VOICES];                 // audio thread
     uint32_t voice_count;
@@ -85,7 +85,11 @@ bool audio_add_samples(uint32_t name, const AudioSamples *samples) {
 }
 bool audio_add_sound(uint32_t name, const int16_t *mono, uint32_t frames) { return audio_add_samples(name, &(AudioSamples){mono, frames, 1, false}); }
 
-static void refuse(void) { atomic_fetch_add_explicit(&audio.refused, 1, memory_order_relaxed); }
+static void refuse(uint32_t name) {
+    atomic_store_explicit(&audio.refused_name, name, memory_order_relaxed);
+    atomic_fetch_add_explicit(&audio.refused, 1, memory_order_relaxed);
+}
+uint32_t    audio_refused_name(void) { return atomic_load_explicit(&audio.refused_name, memory_order_relaxed); }
 uint32_t    audio_refused(void) { return atomic_load_explicit(&audio.refused, memory_order_relaxed); }
 
 static void take_commands(void);
@@ -125,7 +129,7 @@ void audio_play_with(const AudioPlay *play) {
     c.right = volume_of(volume * (side < 0 ? 1 + side : 1));
     c.send_left = volume_of(send_to * (side > 0 ? 1 - side : 1));     // and where it comes from is heard in the echo too
     c.send_right = volume_of(send_to * (side < 0 ? 1 + side : 1));
-    if ((c.left || c.right) && !send(&c)) refuse();       // one that nobody hears takes no voice
+    if ((c.left || c.right) && !send(&c)) refuse(sound->name);       // one that nobody hears takes no voice
 }
 
 void audio_play(uint32_t name) { audio_play_with(&(AudioPlay){.name = name, .volume = 1, .pitch = 1}); }
@@ -221,7 +225,7 @@ static void take_commands(void) {
         switch (c->kind) {
         case START_VOICE:
             if (audio.voice_count < MAX_VOICES) audio.voices[audio.voice_count++] = (Voice){.sound = c->sound, .step = c->step, .left = c->left, .right = c->right, .send_left = c->send_left, .send_right = c->send_right};
-            else refuse();
+            else refuse(c->sound.name);
             break;
         case START_MUSIC: start_music(&c->piece); break;
         case NEW_SAMPLES: new_samples(c->old, &c->sound); break;

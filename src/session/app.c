@@ -94,17 +94,20 @@ static void watch_scripts(App *a) {                          // after reading th
 
 static bool load_scripts_now(App *a) {
     if (!app_list_game(a->folder, a->names, sizeof a->names)) return fail("cannot read the game folder, or it has too many files");
-    if (!take_names(a)) return false;
+    if (!take_names(a)) return a->script_count = 0, false;   // none of them was read, so nobody may look at their texts
+    bool all = true;
     for (uint32_t i = 0; i < a->script_count; i++) {
         char path[APP_PATH];
         if (!join(path, sizeof path, a->folder, a->scripts[i].name, "")) return fail("the path of a script is too long");
         int64_t n = plat_read_file(path, a->text[i], SCRIPT_BYTES);
         if (n < 0) {
             static char what[256];
-            return fail(join(what, sizeof what, a->scripts[i].name, ": cannot read this file, or it is larger than 64 KiB", "") ? what : "cannot read a script, or it is larger than 64 KiB");
+            if (all) fail(join(what, sizeof what, a->scripts[i].name, ": cannot read this file, or it is larger than 64 KiB", "") ? what : "cannot read a script, or it is larger than 64 KiB");
+            all = false;                                     // `qge check` looks at the others all the same
         }
-        a->scripts[i].len = (size_t)n;
+        a->scripts[i].len = n < 0 ? 0 : (size_t)n;
     }
+    if (!all) return false;
     watch_scripts(a);
     return session_load_scripts(a->session, a->scripts, a->script_count) || fail(session_error(a->session));
 }

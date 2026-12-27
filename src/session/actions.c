@@ -24,6 +24,7 @@ void steer_input(const InputFrame *in, ScriptInput *out) {
     out->down = held_actions(in);
     out->steer_x = (float)in->move_x / 127, out->steer_y = (float)in->move_y / 127;
     out->gamepad = (in->keys & KEY_PAD) != 0;
+    out->wheel = input_wheel(in);
 }
 
 // A stick, right and down, as a way on the ground of the room: up is always away from the camera.

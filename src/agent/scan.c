@@ -237,6 +237,29 @@ static const Token *begins(const Token *t) {
     return is(from, "function") ? from : NULL;
 }
 
+// Is it a function of this file alone, `local function name` or `local name = function`, that is only ever called while the file loads?
+// t: its word `function`. Such a one builds what the file is made of, and every load does it again.
+static bool runs_while_loading(const Tokens *f, const Token *t) {
+    const Token *name = is(t - 1, "local") ? t + 1 : is(t - 1, "=") && is(t - 3, "local") ? t - 2 : NULL;
+    bool called = false;
+    if (!name || name->kind != TOKEN_NAME) return false;
+    uint32_t depth = 0, function = 0;                      // function: how deep the outermost one begins, counted from 1
+    for (uint32_t i = 0; i < f->count; i++) {
+        const Token *at = &f->t[i];
+        if (is(at, "function") || is(at, "if") || is(at, "do") || is(at, "repeat") || is(at, "{")) {
+            depth++;
+            if (is(at, "function") && !function) function = depth;
+        } else if ((is(at, "end") || is(at, "until") || is(at, "}")) && depth) {
+            if (function == depth) function = 0;
+            depth--;
+        }
+        if (at == name || !same(at, name) || at->kind != TOKEN_NAME || is(at - 1, ".") || is(at - 1, ":")) continue;
+        if (function || !(is(at + 1, "(") || is(at + 1, "{") || at[1].kind == TOKEN_TEXT)) return false;
+        called = true;
+    }
+    return called;
+}
+
 // A variable of the file that a function changes lives outside `state`, so saving, loading and reloading lose it. Only what is certain is
 // said: a name that also means something else anywhere in a function is left alone.
 static void look_at_locals(const Tokens *f, bool room) {
@@ -246,10 +269,12 @@ static void look_at_locals(const Tokens *f, bool room) {
     struct { const Token *name; bool shadowed, said; } locals[LOCALS];
     for (int round = 0; round < 2; round++) {              // first who is there, then who is changed
         depth = functions = 0;
+        bool loads = false;                                // the function that is not inside of another one only runs while the file loads
         for (uint32_t i = 0; i < f->count; i++) {
             const Token *t = &f->t[i];
             if (is(t, "function") || is(t, "if") || is(t, "do") || is(t, "repeat") || is(t, "{")) {
                 if (depth < BLOCKS) inside[depth] = is(t, "function") ? FUNCTION : is(t, "{") ? TABLE : BLOCK;
+                if (is(t, "function") && !functions) loads = round == 1 && runs_while_loading(f, t);
                 functions += depth < BLOCKS && is(t, "function");
                 depth++;
             } else if ((is(t, "end") || is(t, "until") || is(t, "}")) && depth) {
@@ -282,7 +307,7 @@ static void look_at_locals(const Tokens *f, bool room) {
                     } while (open > 0 && after->kind != TOKEN_END);
                 }
                 bool list = is(t - 1, "(") && is(t - 3, ".") && is(t - 4, "table") && (is(t - 2, "insert") || is(t - 2, "remove") || is(t - 2, "sort"));
-                if (locals[k].shadowed || !(list || (is(after, "=") && !field))) continue;
+                if (locals[k].shadowed || (loads && functions == 1) || !(list || (is(after, "=") && !field))) continue;
                 locals[k].said = true;
                 warning("%s:%u: `%.*s` is a local of the file (line %u) and changes during the game, so it is lost when the game is saved or a script is loaded again. Keep it in state%s",
                         f->file, t->line, (int)t->bytes, t->at, locals[k].name->line, room ? " or in the thing" : "");

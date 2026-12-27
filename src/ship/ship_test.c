@@ -576,6 +576,32 @@ TEST(ship_lives_through_mistakes) {
     plat_shutdown();
 }
 
+static uint32_t times_in(const char *text, const char *part) {
+    uint32_t n = 0;
+    for (; (text = strstr(text, part)) != NULL; text++) n++;
+    return n;
+}
+// The mistakes of one thing and of a picture: the player goes on playing, and whoever made the game reads in the log what is wrong.
+TEST(ship_leaves_out_what_fails) {
+    make_games("leaves out");
+    put("room/main.lua", "local g = { kinds = { hero = { on_tick = function(me, state) state.n = state.n + 1 end }, imp = {} }, scene = 'hall' }\nfunction g.kinds.imp.on_tick(me)\n  me.word.x = 1 end\n"
+                         "function g.new_state() return { n = 0 } end function g.on_draw(state)\n  qge.draw_text('score', 10, 10, 24) if state.n > 20 then state.gone.far = 1 end end return g");
+    put("room/scenes/hall.scene", "qge scene 1\n[scene]\n[thing]\nkind = hero\nat = 0 0 0\n[thing]\nkind = imp\nat = 3 0 0\n[thing]\nkind = imp\nat = 6 0 0\n");
+    ShipRobot r = begin("room");
+    for (int i = 0; i < 200; i++) {
+        uint32_t w, h;
+        robot_frame(&r);
+        CHECK(gpu_begin(&w, &h));
+        ship_draw(r.s, (int)w, (int)h, (GpuTexture){0});
+        gpu_end();
+    }
+    CHECK(!ship_paused(r.s) && state_of(&r, "n") > 150);
+    leave(&r);
+    const char *text = file("log.txt");
+    CHECK(text && times_in(text, "main.lua:3: attempt to index a nil value (field 'word'): on_tick of imp ") == 2 && times_in(text, "is left out") == 2);
+    CHECK(times_in(text, "main.lua:5: attempt to index a nil value (field 'gone')") == 1);
+}
+
 // Earned once and for ever: shown one after the other, listed in the pause screen, kept beside the save, and there in a new game.
 TEST(ship_keeps_achievements) {
     make_games("achievements");

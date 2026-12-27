@@ -50,6 +50,10 @@ static bool host_hold_stamp(void *ctx, const char *name) {
     Session *s = ctx;
     return desk_hold(&s->desk, &s->docs, name, &s->why);
 }
+static void host_close_lens(void *ctx) {
+    Session *s = ctx;
+    if (!s->has_room) desk_close_lens(&s->desk);                   // a room has none
+}
 static bool host_clear_stamps(void *ctx, int32_t id) {
     Session *s = ctx;
     return desk_clear_stamps(&s->desk, id, &s->why);
@@ -294,7 +298,7 @@ Session *session_create(void *memory, size_t bytes, uint64_t seed, void (*log)(c
         .ctx = s, .add_paper = host_add_paper, .slide_paper = host_slide_paper, .remove_paper = host_remove_paper,
         .set_text = host_set_text, .play_with = host_play, .has_sound = host_has_sound, .log = host_log, .draw_text_with = host_draw_text, .text_size = host_text_size,
         .draw_rect = host_draw_rect, .why = host_why, .scene = host_scene, .sparks = host_sparks, .clip_seconds = host_clip_seconds, .to_screen = host_to_screen, .view = host_view, .key_name = host_key_name,
-        .hold_stamp = host_hold_stamp, .clear_stamps = host_clear_stamps, .over_papers = host_over_papers,
+        .hold_stamp = host_hold_stamp, .clear_stamps = host_clear_stamps, .over_papers = host_over_papers, .close_lens = host_close_lens,
         .paper = host_paper, .nth_paper = host_nth_paper, .raise_paper = host_raise_paper, .lock_paper = host_lock_paper,
         .set_picture = host_set_picture, .set_page = host_set_page, .draw_image = host_draw_image, .achieve = host_achieve,
     };
@@ -359,11 +363,13 @@ static bool start(Session *s, uint64_t seed, const char *scene, bool over) {
     s->sparks.next = 0;
     memset(s->earned, 0, sizeof s->earned), memset(s->told, 0, sizeof s->told);
     if (s->has_room) s->good_world = s->world;
+    slips_forget(s);
     bool ok = over ? script_start_over(s->script) : script_start_in(s->script, scene ? s->first : NULL);
     if (ok) {
         s->error[0] = 0;
     } else {                              // half a start is no game: nothing of it stays, so the fixed script can be loaded
         session_set_error(s, script_error(s->script));
+        if (s->for_player) slips_say(s, s->error);
         if (s->has_room) s->world = s->good_world;     // it belongs to what the rollback gives back
         script_rollback(s->script);
         desk_reset(&s->desk);
@@ -418,6 +424,7 @@ static bool step(void *state, const InputFrame *in) {
     ScriptStamp stamp;
     Press ended;
     bool stamped = desk_input(&s->desk, &s->docs, in, &stamp, &ended);
+    slips_hand(s, &stamped, &stamp, &ended);
     if (s->desk.held >= 0 && s->good.held < 0) play(s, "paper");
     if (stamped) play(s, "stamp");
     bool ok = (!stamped || script_stamp(s->script, &stamp)) && let_go(s, &ended);
@@ -442,10 +449,10 @@ static bool step(void *state, const InputFrame *in) {
         s->sound_count = sounds;
         s->sparks.next = sparks;
         s->paused = !s->for_player;
-        if (s->failures < UINT32_MAX - 1) s->failures++;
+        slips_failed(s);
         return false;
     }
-    s->failures = 0;
+    slips_good(s);
     if (s->for_player) s->error[0] = 0;
     if (memcmp(s->earned, s->good_earned, sizeof s->earned) != 0) say_earned(s);
     if (s->has_room) trails_note(&s->trails, &s->world, s->art, s->desk.tick, script_room(s->script));
@@ -539,6 +546,7 @@ static bool load(void *state, const void *src, size_t len) {
                                                "qge: the room of the saved game could not be read, so it begins anew, with all of `state`");
     }
     if (memcmp(s->earned, s->good_earned, sizeof s->earned) != 0) say_earned(s);
+    slips_forget(s);
     s->sparks.next = 0;
     s->sound_count = s->sounds_before = 0;
     s->paused = s->unstarted = false;
@@ -579,10 +587,11 @@ SimRules session_rules(Session *s) {
 }
 
 const char *session_error(const Session *s) { return s->error; }
+const char *session_refused(const Session *s) { return script_error(s->script); }
 void session_notice(Session *s, const char *text) { s->notice = text; }
 bool session_paused(const Session *s) { return s->paused; }
 bool session_add_fields(Session *s) { return !s->has_scripts || script_add_fields(s->script); }
-void session_for_player(Session *s) { s->for_player = true; }
+void session_for_player(Session *s) { s->for_player = true, script_for_player(s->script); }
 uint32_t session_failures(const Session *s) { return s->paused ? UINT32_MAX : s->failures; }
 bool session_own_pause(const Session *s) { return s->has_scripts && script_own_pause(s->script); }
 float session_rumble(const Session *s) {

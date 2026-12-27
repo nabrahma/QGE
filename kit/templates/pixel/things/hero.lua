@@ -63,7 +63,7 @@ function Hero.on_tick(me, state, input)
   local did = RUN.tick(me, input, { wall = state.claws })
   if did.jumped or did.kicked then qge.play("paper", { x = me.x, y = me.y, volume = 0.5, vary = 0.3 }) end
   if did.landed and did.landed > 8 then
-    qge.sparks { at = me, y = 0.05, count = 6, speed = 2, up = 1, size = 0.2, gravity = 4, color = 0x90A4C080, cover = 1, glow = 0 }
+    qge.sparks { at = me, y = me.y + 0.05, count = 6, speed = 2, up = 1, size = 0.2, gravity = 4, color = 0x90A4C080, cover = 1, glow = 0 }
   end
   if input:pressed("attack") and me.striking <= 0 then strike(me, state, input) end
   show(me)

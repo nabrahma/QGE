@@ -30,7 +30,6 @@ struct Ship {
     uint8_t   earned[AWARDS_WAIT];                         // they are shown one after the other
     uint32_t  earned_count;
     uint64_t  earned_ns;                                   // since when the first of them is there
-    char      said[512];                                   // the mistake that is in the log already
 };
 static Ship the_ship;
 static char error_text[1400];
@@ -123,7 +122,6 @@ static void new_game(Ship *s) {
     session_start(s->app.session, plat_random_seed());
     s->app.clock = (SimClock){0};
     s->app.input = (InputQueue){0};
-    s->said[0] = 0;
 }
 
 static uint32_t number_of(const App *a) {                  // of all scripts: another one means another version
@@ -276,7 +274,6 @@ static void obey(Ship *s, Wish wish) {
         s->pause.trouble = NULL;
         s->has_save = loaded == LOAD_DONE;
         if (!s->has_save) new_game(s);
-        s->said[0] = 0;
         go_on(s);
         break;
     }
@@ -393,11 +390,6 @@ bool ship_frame(Ship *s, const ShipInput *in) {
         const bool waits = s->room && !in->focus;          // a game with a pause of its own, and nobody looks
         s->alpha = app_tick(a, waits ? 0 : app_pace(a, passed), &input.frame);
         look_at_awards(s, in);
-        const char *wrong = session_error(a->session);
-        if (wrong[0] && strcmp(wrong, s->said) != 0) {
-            snprintf(s->said, sizeof s->said, "%s", wrong);
-            plat_log(wrong);
-        }
         if (session_failures(a->session) >= HOPELESS_TICKS) stop_here(s, PAGE_BROKEN);
         else if (a->ticks - s->kept_at >= KEEP_TICKS) keep_game(s);
     }

@@ -388,6 +388,7 @@ void session_draw(Session *s, float alpha, PlatView view, int width, int height,
     if (s->has_scripts && !s->paused && !script_draw(s->script)) {
         session_set_error(s, script_error(s->script));
         s->paused = !s->for_player;
+        if (s->for_player) slips_say(s, s->error);                 // here, for the next good tick forgets it
     }
     if (s->paused) alpha = 1;                                // no tick is coming, so nothing is on its way to one
 

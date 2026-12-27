@@ -12,6 +12,7 @@
 
 enum {
     STATE_DEPTH = 32,                 // tables inside tables in the state
+    STATE_TABLES = 32768,             // of the state and of the own fields: the list of those that were written is a table, too, and a larger one is larger than HEAP_BLOCK_MAX
     MAX_KEYS = 65536,                 // in all tables that are being sorted at one moment
     STEP_LIMIT = 2000000,             // Lua instructions per call from C
     STEP_CHUNK = 10000,
@@ -21,7 +22,23 @@ enum {
 #define LUA_SEED 0x51474531u          // fixed, so the layout of tables never depends on the clock
 #define RANDOM_STREAM 721347520444481703ull   // PCG32's usual one, which the reference kit uses too
 
-static void *lua_memory(void *user, void *p, size_t old, size_t bytes) { return heap_realloc(&((Script *)user)->heap, p, old, bytes); }
+static void on_steps(lua_State *L, lua_Debug *activation);
+
+// Filling and copying large blocks takes time as well: `text .. "x"` is one instruction, however long the text is. No error may
+// leave this function, so when the limit is reached the hook comes with the very next instruction.
+static void *lua_memory(void *user, void *p, size_t old, size_t bytes) {
+    Script *s = user;
+    if (bytes >= 1024 && (s->steps += (long)(bytes / 64)) > STEP_LIMIT && s->L && !s->hurried) {
+        s->hurried = true;
+        lua_sethook(s->L, on_steps, LUA_MASKCOUNT, 1);
+    }
+    return heap_realloc(&s->heap, p, old, bytes);
+}
+static void steps_begin(Script *s) {
+    s->steps = 0;
+    if (s->hurried) lua_sethook(s->L, on_steps, LUA_MASKCOUNT, STEP_CHUNK);
+    s->hurried = false;
+}
 
 // ---- texts ----
 bool utf8_valid(const char *text, size_t bytes) {
@@ -266,6 +283,12 @@ static int api_hold(lua_State *L) {
     return host->hold_stamp && host->hold_stamp(host->ctx, name) ? 0 : refused(L);
 }
 
+static int api_close_lens(lua_State *L) {
+    const ScriptHost *host = &self(L)->host;
+    if (host->close_lens) host->close_lens(host->ctx);
+    return 0;
+}
+
 static int api_achieve(lua_State *L) {
     const Script *s = self(L);
     const char *id = text_argument(L, 1, "id", ACHIEVEMENT_ID);
@@ -483,6 +506,7 @@ static const ApiFunction API[] = {   // kit/api/qge.lua is the contract; script_
     {"set_picture", api_set_picture, 2, 3, IN_RULES},
     {"set_page", api_set_page, 2, 2, IN_RULES},
     {"hold", api_hold, 0, 1, IN_RULES},
+    {"close_lens", api_close_lens, 0, 0, IN_RULES},
     {"clear_stamps", api_clear_stamps, 1, 1, IN_RULES},
     {"paper", api_paper, 1, 1, IN_RULES | IN_DRAW},
     {"papers", api_papers, 0, 1, IN_RULES | IN_DRAW},
@@ -550,6 +574,7 @@ static int safe_pcall(lua_State *L) {
     Script *s = self(L);
     const uint32_t keys = s->key_count, chain = s->chain_length, leaving = s->leaving_count, coming = s->coming_count;
     const char *callback = s->callback, *callback_kind = s->callback_kind;
+    const Blame blame = s->mistakes.blame;
     luaL_checkany(L, 1);
     int status = lua_pcall(L, lua_gettop(L) - 1, LUA_MULTRET, 0);
     if (status != LUA_OK) {
@@ -560,6 +585,7 @@ static int safe_pcall(lua_State *L) {
         if (status == LUA_ERRMEM || s->steps > STEP_LIMIT) return lua_error(L);
         s->callback = callback;
         s->callback_kind = callback_kind;
+        s->mistakes.blame = blame;
     }
     lua_pushboolean(L, status == LUA_OK);
     lua_insert(L, 1);
@@ -617,6 +643,7 @@ typedef struct {
     bool        compare;
     const char *root;                // "state", "new_state()" or "imp 17"
     int         seen;                // stack index of a table with every table written so far
+    uint32_t    tables;              // so many are in it
     const Kinds *kinds;              // of the version this is written for: has it a room?
 } Out;
 
@@ -709,6 +736,10 @@ static void write_value(lua_State *L, Out *out, int value, const Path *at, int d
     lua_pushvalue(L, value);
     if (lua_rawget(L, out->seen) != LUA_TNIL) state_error(L, out, at, "is the same table as another one: a table can be stored twice only as a copy");
     lua_pop(L, 1);
+    if (out->tables++ == STATE_TABLES) {
+        _Static_assert(STATE_TABLES == 32768, "the message says so");
+        state_error(L, out, at, "is one table too many: the state and the own fields of all things may hold 32768 of them together");
+    }
     lua_pushvalue(L, value);
     lua_pushboolean(L, 1);
     lua_rawset(L, out->seen);
@@ -1020,13 +1051,37 @@ bool script_saved(const void *src, size_t len, ScriptSaved *out) {
 }
 
 // ---- protected calls ----
+// "main.lua:12: ", the line that runs now, also when it called pcall and that string.find. "": no line of a script does.
+static void where_now(lua_State *L, char *out, size_t cap) {
+    lua_Debug at;
+    for (int level = 0; lua_getstack(L, level, &at); level++) {
+        lua_getinfo(L, "Sl", &at);
+        if (at.currentline <= 0) continue;
+        snprintf(out, cap, "%s:%d: ", at.short_src, at.currentline);
+        return;
+    }
+}
+static void ran_too_long(lua_State *L) {
+    char where[PLACE_BYTES] = "";
+    where_now(L, where, sizeof where);
+    lua_pushfstring(L, "%sscript ran too long: is there an endless loop?", where);
+    lua_error(L);
+}
 static void on_steps(lua_State *L, lua_Debug *activation) {
     (void)activation;
-    if ((self(L)->steps += STEP_CHUNK) <= STEP_LIMIT) return;
-    luaL_where(L, 0);
-    lua_pushliteral(L, "script ran too long: is there an endless loop?");
-    lua_concat(L, 2);
-    lua_error(L);
+    if ((self(L)->steps += STEP_CHUNK) > STEP_LIMIT) ran_too_long(L);
+}
+
+// These two are called by Lua's own source, see lua_config.h.
+int qge_lua_works(lua_State *L, unsigned long long steps) {
+    if ((self(L)->steps += (long)steps) > STEP_LIMIT) ran_too_long(L);
+    return 0;
+}
+void qge_lua_throws(lua_State *L, int status) {
+    void *user;
+    lua_getallocf(L, &user);
+    Script *s = user;
+    if (status == LUA_ERRMEM && s->L && !s->full_at[0]) where_now(L, s->full_at, sizeof s->full_at);         // a pcall throws it on: the first place is the right one
 }
 
 // Adds the lines that led here, the innermost first.
@@ -1050,11 +1105,13 @@ static int on_error(lua_State *L) {
 bool script_guarded(Script *s, lua_CFunction fn, void *argument) {
     lua_State *L = s->L;
     int top = lua_gettop(L);
-    s->steps = 0;
+    steps_begin(s);
+    s->full_at[0] = 0;
     s->key_count = 0;
     s->chain_length = 0;
     s->leaving_count = s->coming_count = 0;
-    s->has_input = false;
+    s->has_input = s->entering = false;
+    s->mistakes.blame.kind = -1;
     s->callback = s->callback_kind = NULL;
     lua_pushcfunction(L, on_error);
     lua_pushcfunction(L, fn);
@@ -1062,9 +1119,11 @@ bool script_guarded(Script *s, lua_CFunction fn, void *argument) {
     int status = lua_pcall(L, 1, 0, top + 1);
     s->where = 0;
     s->heap.limit = s->heap.bytes;
+    if (status != LUA_OK) mistakes_note(s, status == LUA_ERRMEM || s->steps > STEP_LIMIT);
     if (status == LUA_ERRMEM) {
-        char text[96];
-        snprintf(text, sizeof text, "%s: %s ran out of memory", s->callback_kind ? s->callback_kind : "main.lua", s->callback ? s->callback : "the game");
+        char text[sizeof s->full_at + 96];
+        const char *who = s->callback_kind ? s->callback_kind : s->full_at[0] ? "" : "main.lua";
+        snprintf(text, sizeof text, "%s%s%s%s ran out of memory", s->full_at, who, *who ? ": " : "", s->callback ? s->callback : "the game");
         set_error(s, text);
     } else if (status != LUA_OK) {
         const char *message = lua_tostring(L, -1);
@@ -1212,10 +1271,21 @@ const char *script_music(const Script *s, float *volume, uint32_t *fade_ticks) {
 static int p_write(lua_State *L) {
     Script *s = self(L);
     if (s->state == LUA_NOREF) return luaL_error(L, "no game has been started");
+    s->callback = "keeping the state";
     lua_rawgeti(L, LUA_REGISTRYINDEX, s->state);
     lua_rawgeti(L, LUA_REGISTRYINDEX, s->own);
     write_all(L, lua_touserdata(L, 1), -2, -1);
     return 0;
+}
+
+void write_check(lua_State *L) {
+    Script *s = self(L);
+    Out out = {.bytes = s->work, .cap = SCRIPT_SAVE_CAP, .kinds = &s->kinds};
+    s->heap.limit = s->heap.bytes;                                 // the next callback has its limit again
+    lua_rawgeti(L, LUA_REGISTRYINDEX, s->state);
+    lua_rawgeti(L, LUA_REGISTRYINDEX, s->own);
+    write_all(L, &out, -2, -1);
+    lua_pop(L, 2);
 }
 
 static bool write_live(Script *s, uint8_t *to, size_t cap, size_t *bytes) {
@@ -1236,8 +1306,9 @@ static void work_is_commit(Script *s, size_t bytes) {
 
 bool script_commit(Script *s) {
     size_t bytes;
-    if (!write_live(s, s->work, SCRIPT_COMMIT_CAP, &bytes)) return false;
+    if (!write_live(s, s->work, SCRIPT_COMMIT_CAP, &bytes)) return s->mistakes.at_commit = true, false;
     work_is_commit(s, bytes);
+    mistakes_good_tick(s);
     return true;
 }
 bool script_changed(const Script *s) { return s->dirty; }
@@ -1869,6 +1940,8 @@ bool script_load(Script *s, const ScriptFile *files, uint32_t count, DocSet *doc
     kinds_changed(s, &old);
     drop_ref(s->L, &old.table);
     if (load.merged) work_is_commit(s, load.commit_bytes);
+    mistakes_forget(s);
+    s->told_of_presses = false;
     s->sounds_missing_count = s->kinds_missing_count = 0;          // whoever is correcting them wants to hear about the next one
     if (docs) docs_copy(docs, &s->docs);
     return true;
@@ -1878,7 +1951,7 @@ bool script_load(Script *s, const ScriptFile *files, uint32_t count, DocSet *doc
 void begin_callback(Script *s, const char *name, const char *kind) {
     s->callback = name;
     s->callback_kind = kind;
-    s->steps = 0;                                                  // each one has its own limit
+    steps_begin(s);                                                // each one has its own limit
     s->where = IN_RULES;
     s->heap.limit = s->heap.bytes - HEAP_RESERVE;
 }
@@ -2013,7 +2086,7 @@ static void push_defaults(lua_State *L) {
     Script *s = self(L);
     s->callback = "new_state";
     s->where = IN_NEW_STATE;
-    s->steps = 0;
+    steps_begin(s);
     lua_rawgeti(L, LUA_REGISTRYINDEX, s->game);
     push_new_state(L, lua_gettop(L));
     lua_remove(L, -2);
@@ -2076,6 +2149,7 @@ static int p_start(lua_State *L) {
 static bool start(Script *s, const char *scene, bool over) {
     Start how = {.scene = scene, .over = over};
     s->dirty = true;
+    mistakes_forget(s);
     return script_guarded(s, p_start, &how) && script_commit(s);
 }
 bool script_start_in(Script *s, const char *scene) { return start(s, scene, false); }
@@ -2101,6 +2175,12 @@ static int p_write_state(lua_State *L) {
     return 0;
 }
 
+static bool written(lua_State *L, int arguments) {
+    const int status = lua_pcall(L, arguments, 0, 0);
+    if (status == LUA_ERRMEM) lua_error(L);                        // the save is good
+    return status == LUA_OK;
+}
+
 // Keys twice or out of order, a number that no list has: only what script_save writes is accepted. The state and the own fields are on the top.
 static bool as_written(lua_State *L, Restore *r, const uint8_t *begin) {
     Script *s = self(L);
@@ -2115,14 +2195,14 @@ static bool as_written(lua_State *L, Restore *r, const uint8_t *begin) {
         lua_pushcfunction(L, p_write_state);
         lua_pushvalue(L, state);
         lua_pushlightuserdata(L, &out);
-        return lua_pcall(L, 2, 0, 0) == LUA_OK && out.count == (size_t)(in->state_end - in->state) && memcmp(s->work, in->state, out.count) == 0;
+        return written(L, 2) && out.count == (size_t)(in->state_end - in->state) && memcmp(s->work, in->state, out.count) == 0;
     }
     lua_pushcfunction(L, p_write_these);
     lua_pushvalue(L, state);
     lua_pushvalue(L, state + 1);
     lua_pushlightuserdata(L, &out);
     r->count = first + rest;
-    return lua_pcall(L, 3, 0, 0) == LUA_OK && out.count == first + rest && memcmp(begin, s->work, first) == 0 && memcmp(from, s->work + first, rest) == 0;
+    return written(L, 3) && out.count == first + rest && memcmp(begin, s->work, first) == 0 && memcmp(from, s->work + first, rest) == 0;
 }
 
 // What this version of the game has beyond the one that saved.
@@ -2150,7 +2230,7 @@ static void bring_up_to_date(lua_State *L, Restore *r) {
     lua_settop(L, top);
     if (!other) return;
     r->changed = true;                                             // from here on it is a save of this version
-    s->steps = 0;
+    steps_begin(s);
     if (!push_callback(L, "on_load")) return;
     lua_pushinteger(L, (lua_Integer)then);
     lua_call(L, 2, 0);
@@ -2172,6 +2252,7 @@ static int p_restore(lua_State *L) {
     Restore *r = lua_touserdata(L, 1);
     const uint8_t *begin = r->in.at;
     Beside beside;
+    s->callback = "reading the saved game";                        // there has to be room for two states, for the old one stays when this fails
     if (!read_aside(begin, r->in.end, &r->aside)) return luaL_error(L, "save data is damaged");
     r->in.rest = r->aside.end;
     if (!read_all(L, &r->in, &beside) || !lua_istable(L, -2) || r->in.at != r->in.end || beside.room == UINT32_MAX) return luaL_error(L, "save data is damaged");
@@ -2187,7 +2268,7 @@ static int p_restore(lua_State *L) {
     char room[ASSET_NAME];
     if (s->kinds.has_room && room_instead(s, &r->how, room)) {
         r->changed = true;
-        s->steps = 0;
+        steps_begin(s);
         enter_room(L, room);
     }
     return 0;
@@ -2208,6 +2289,7 @@ bool script_restore_anew(Script *s, const void *src, size_t len, ScriptAnew how)
         luaL_unref(s->L, LUA_REGISTRYINDEX, state);
         luaL_unref(s->L, LUA_REGISTRYINDEX, own);
         work_is_commit(s, r.count);
+        mistakes_forget(s);
         s->anew = r.how;
         if (s->kinds.has_room && r.how == ROOM_AS_SAVED) script_guarded(s, p_say_gone, NULL);
         return true;
@@ -2293,9 +2375,11 @@ bool script_drop(Script *s, const ScriptPaper *paper) {
     return script_guarded(s, p_drop, &copy);
 }
 
+typedef struct { int first, end; } Layers;
 static int p_draw(lua_State *L) {
     static const char *const LAYERS[] = {"on_draw_under", "on_draw"};
-    for (int i = 0; i < 2; i++) {
+    const Layers *l = lua_touserdata(L, 1);
+    for (int i = l->first; i < l->end; i++) {
         const ScriptHost *host = &self(L)->host;
         if (i && host->over_papers) host->over_papers(host->ctx);
         if (!push_callback(L, LAYERS[i])) continue;
@@ -2304,6 +2388,22 @@ static int p_draw(lua_State *L) {
         lua_call(L, 1, 0);
     }
     return 0;
+}
+
+// For a player each function is a call of its own, so that one of them shows what it can. script_error is the first mistake.
+static bool draw_layers(Script *s) {
+    if (!s->mistakes.on) return script_guarded(s, p_draw, &(Layers){0, 2});
+    char wrong[sizeof s->error] = "";
+    for (int i = 0; i < 2; i++) {
+        if (draw_rests(s, i)) {
+            if (i && s->host.over_papers) s->host.over_papers(s->host.ctx);
+        } else if (!script_guarded(s, p_draw, &(Layers){i, i + 1})) {
+            draw_failed(s, i);
+            if (!wrong[0]) memcpy(wrong, s->error, sizeof wrong);
+        }
+    }
+    memcpy(s->error, wrong, sizeof wrong);
+    return !wrong[0];
 }
 
 bool script_draw(Script *s) {
@@ -2315,7 +2415,7 @@ bool script_draw(Script *s) {
     }
     Out same = {.bytes = (uint8_t *)before, .cap = bytes, .compare = true, .kinds = &s->kinds};
     s->draws = "on_draw";
-    if (script_guarded(s, p_draw, NULL) && script_guarded(s, p_write, &same)) {
+    if (draw_layers(s) && script_guarded(s, p_write, &same)) {
         if (same.count == bytes) return true;
         char message[96];
         snprintf(message, sizeof message, "state was changed by %s: change it in on_tick", s->draws);

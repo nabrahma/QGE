@@ -2,6 +2,7 @@
 //   qge_script.c    the host: loading, calling, saving, and the functions for papers
 //   script_things.c a thing as a Lua value: its properties, its own fields, its functions
 //   script_room.c   kinds, the room and its tick, and the functions that ask or change the room
+//   script_mistakes.c what is left out in a finished game after it failed again and again
 //   script_docs.c   game.docs
 #ifndef QGE_SCRIPT_PRIVATE_H
 #define QGE_SCRIPT_PRIVATE_H
@@ -9,7 +10,7 @@
 #include "script/qge_script.h"
 #include "lauxlib.h"
 
-enum { SCRIPT_LINE = 1024 };           // bytes of an error message
+enum { SCRIPT_LINE = 1024, PLACE_BYTES = 80 };             // bytes of an error message, and of "things/hero.lua:12: "
 enum { SCRIPT_COMMIT_CAP = SCRIPT_STATE_CAP + SCRIPT_FIELDS_CAP };      // what a commit holds, and what is hashed
 enum { SPAWN_DEPTH = 256 };            // qge.spawn in on_spawn in qge.spawn... Lua itself ends such a chain at 200
 
@@ -52,6 +53,25 @@ typedef struct {
     bool              own_pause;
 } Load;
 
+// ---- mistakes in a finished game, see script_mistakes.c. No part of the state ----
+typedef struct { int32_t kind; int32_t slot; uint32_t id; } Blame;                     // whose callback it is. kind -1: none of a thing. id 0: of all things of this kind
+typedef struct { Blame who; int32_t row, score; } Strike;
+typedef struct { uint32_t id[2], count; } LeftOut;                 // with the third thing it is the whole kind
+typedef struct {
+    bool     on;                                                   // script_for_player
+    uint32_t room;                                                 // all of it is about this one
+    uint8_t  kinds[SCRIPT_MAX_KINDS];                              // bit n: callback n is left out for every thing
+    LeftOut  things[SCRIPT_MAX_KINDS][KIND_CALLBACKS];
+    Strike   strikes[16];
+    uint32_t strike_count, haste;                                  // haste: so many were left out since the last good tick
+    Blame    blame, last, failed;                                  // who runs now, who ran last in this tick, and who ran when it failed
+    bool     overran, at_commit, found, looking;                   // how it failed: out of time or memory; the state cannot be saved, and that was seen after the tick, or right after the one to blame
+    int32_t  calls;                                                // callbacks of this tick that are over, main.lua counted as one
+    bool     looks;                                                // after callback look_at the state is written as a check. good, bad: it was fine after that one, and was not after this one
+    int32_t  look_at, good, bad, end;
+    uint32_t draw_rest[2];                                         // so many pictures without on_draw_under, and without on_draw
+} Mistakes;
+
 struct Script {
     lua_State  *L;
     ScriptHost  host;
@@ -65,7 +85,9 @@ struct Script {
     bool        keeps;               // new_state() makes a table `kept`
     Aside       aside, aside_commit;
     int         anew;                // ScriptAnew of the last script_restore
-    long        steps;
+    long        steps;               // instructions, and work that is worth as many
+    bool        hurried;             // the hook comes with every instruction, for the limit is reached
+    char        full_at[PLACE_BYTES];         // "main.lua:12: ", where the memory was full in this call; "" = it was not
     unsigned    where;               // IN_*
     const char *callback;            // "on_tick", for error messages
     const char *callback_kind;       // of which kind, or NULL
@@ -84,6 +106,7 @@ struct Script {
     char        error[SCRIPT_LINE];
     Music       music;               // part of the state
     uint32_t    music_fade;          // ticks, and this is not
+    bool        told_of_presses;     // that a desk has none, once
     uint32_t    sounds_missing[32], sounds_missing_count;   // hashes: the log names each one once
 
     // the room
@@ -99,6 +122,8 @@ struct Script {
     bool        has_input;           // on_tick is running, so `input` is the one of this tick
     uint32_t    leaving[MAX_THINGS], leaving_count;  // things in the middle of being removed
     bool        told[MAX_THINGS];                    // the on_remove of leaving[i] has begun
+    bool        entering;                            // the next room is being made: nobody is left out there, and nobody is blamed
+    Mistakes    mistakes;
     uint32_t    coming[SPAWN_DEPTH], coming_count;   // things in the middle of being made. When a pcall catches an error there, they go again
 };
 
@@ -109,6 +134,8 @@ static inline void drop_ref(lua_State *L, int *ref) {
 }
 
 // ---- qge_script.c ----
+int         qge_lua_works(lua_State *L, unsigned long long steps);     // these two for lua_config.h
+void        qge_lua_throws(lua_State *L, int status);
 // Collects the keys of the table at `index`, whole numbers first, then texts in byte order. They stay valid until
 // keys_drop(first), as long as the table keeps them. NULL, with a message pushed, when a key is something else.
 const Key  *sorted_keys(lua_State *L, int index, uint32_t *count);
@@ -144,6 +171,19 @@ void        remark(lua_State *L, const char *place, const char *format, ...);
 const char *place_of(lua_State *L, const char *file, const char *name);
 bool        read_by_anybody(const Load *load, const char *name);   // does a file ask for .name or call :name?
 
+void        write_check(lua_State *L);                             // an error when the state could not be saved as it is now
+
+// ---- script_mistakes.c ----
+Blame       blame_set(Script *s, Blame who);                       // who runs from now on. Returns who did, to put back afterwards
+bool        left_out(const Script *s, Blame who);
+void        callback_over(lua_State *L, Blame who);                // after every callback of a room's tick, first for main.lua with kind -1
+void        mistakes_begin(Script *s);                             // before them
+void        mistakes_note(Script *s, bool overran);                // a call has just failed
+void        mistakes_good_tick(Script *s);
+void        mistakes_forget(Script *s);
+bool        draw_rests(Script *s, int layer);                      // 0: on_draw_under, 1: on_draw
+void        draw_failed(Script *s, int layer);
+
 // ---- script_things.c ----
 void        push_thing(lua_State *L, uint32_t id);                 // of this room; 0 = nil
 void        push_reference(lua_State *L, uint32_t room, uint32_t id);
@@ -176,6 +216,7 @@ void        options_end(Options *o);
 // ---- script_room.c ----
 extern const ApiFunction ROOM_API[];
 uint32_t    room_api_count(void);
+const char *callback_name(int slot);
 int32_t     kind_of(const Kinds *kinds, const World *w, uint32_t id);                    // its place, or -1
 void        push_kind_slot(lua_State *L, int32_t kind, int slot);  // a callback, or KIND_TABLE
 void        kinds_read(lua_State *L, int game, Kinds *out);        // from the table that main.lua returned

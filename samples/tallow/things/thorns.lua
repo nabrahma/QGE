@@ -1,5 +1,7 @@
--- Thorns: they cost a flame, and he is back on the last firm ground. In the scene: wide = so many metres. Hanging ones have flip_over = yes.
+-- Thorns: they cost a flame, and he is back on the last firm ground. Whoever still holds the key and runs into them at once is only sent
+-- back once more, or all flames would be gone within three seconds. In the scene: wide = so many metres. Hanging ones have flip_over = yes.
 local WORLD = require "world"
+local feel = require "feel"
 
 local Thorns = { shape = "box", size = { 2, 0.7, 0.5 }, sensor = true, fixed = true, team = 2, hard = true, wide = 2, hp = 1 }
 
@@ -12,8 +14,10 @@ end
 
 function Thorns.on_touch(me, other, state)
   if other.kind ~= "tallow" or other.hp <= 0 then return end
-  other.safe = 0
-  other:hurt(1, me, state)
+  if state.back_left == 0 then
+    other.safe, state.back_left = 0, feel.hero.thorns
+    other:hurt(1, me, state)
+  end
   if other.hp > 0 then WORLD.go(state.world, state.world.room, state.safe_x, state.safe_y) end
 end
 

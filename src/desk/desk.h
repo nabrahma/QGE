@@ -45,6 +45,7 @@ typedef struct {
     int32_t  grab_x, grab_y;            // paper centre minus cursor, for a paper in full size
     int32_t  lens_x, lens_y;            // the cursor, with the lens or without
     uint32_t lens_on, lens_zoom_8_8;
+    uint32_t lens_shut;                 // desk_close_lens: it stays closed until its key is up
     uint32_t tool, stamps_refused;      // tool: StampDef.number of the stamp in the hand, 0 = none, see desk_hold. stamps_refused counts marks past MAX_STAMPS
     uint32_t buttons_before;            // of the last tick: a click is a change
     Paper     papers[MAX_PAPERS];       // in the order they were added
@@ -72,6 +73,7 @@ bool         desk_set_text(DeskState *d, const DocSet *docs, int32_t id, const c
 
 // The stamp in the player's hand; NULL = none. From then on the keys take none either, until the game puts one there again.
 bool         desk_hold(DeskState *d, const DocSet *docs, const char *stamp, const char **why);
+void         desk_close_lens(DeskState *d);              // until its key goes down anew. Every tick: it never opens
 bool         desk_clear_stamps(DeskState *d, int32_t id, const char **why);
 bool         desk_raise_paper(DeskState *d, int32_t id, const char **why);                 // the one in the hand stays above it
 bool         desk_lock_paper(DeskState *d, int32_t id, bool on, const char **why);         // it falls out of the hand

@@ -40,6 +40,19 @@ typedef struct {                        // one qge.play, or a sound of the desk
     float    volume, side, pitch, vary, echo;                     // volume and side as they are heard, see host_play
 } Heard;
 
+typedef struct {                        // in front of a player: see slips.c. No part of the state
+    uint32_t    said[64], said_count;   // hashes of the mistakes that the log has already
+    uint32_t    room, bad[32], bad_count;                         // what of the hand was dropped in this room: the next time once is enough
+    uint32_t    hand, tries;            // what the hand did in this tick, 0 = nothing; and how often a tick with something of the hand has failed in a row
+    const char *did;                    // "click"
+    bool        drops;                  // so often that it is dropped now
+} Slips;
+void slips_forget(Session *s);          // a new game, or a saved one
+void slips_say(Session *s, const char *text);                                              // into the log, each text once
+void slips_hand(Session *s, bool *stamped, const ScriptStamp *stamp, Press *ended);        // after desk_input
+void slips_failed(Session *s);          // after the tick was undone
+void slips_good(Session *s);
+
 struct Session {
     DeskState   desk;
     DeskState   good;                   // before the running tick, for undo
@@ -60,6 +73,7 @@ struct Session {
     bool        has_scripts, paused;
     bool        for_player;             // see session_for_player
     uint32_t    failures;
+    Slips       slips;
     Pictures   *pictures;               // see session_set_pictures
     bool        asked_pictures;         // a script used one of the functions, whatever its text looked like
     Words      *words;                  // see session_set_words

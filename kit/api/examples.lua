@@ -85,6 +85,10 @@ function examples.hold(state)
   if state.wait == 4 then qge.hold "approved" end
 end
 
+function examples.close_lens(state)
+  if state.wait < 4 then qge.close_lens() end             -- as long as the letter is on its way the space bar does nothing
+end
+
 function examples.clear_stamps(state)
   if state.wait == 60 then qge.clear_stamps(state.letter) end   -- clean again
 end
@@ -346,6 +350,10 @@ function examples.input_steer(me, state, input)
   local x, y, gamepad = input:steer()
   if y > 0.5 and not state.pushed then state.line = state.line + 1 end      -- one line further down, once for each push
   state.pushed = math.abs(y) > 0.5
+end
+
+function examples.input_wheel(me, state, input)
+  state.first = math.max(0, (state.first or 0) - input:wheel())               -- of a long list: up shows what came before
 end
 
 function examples.input_released(me, state, input)

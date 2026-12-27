@@ -550,7 +550,7 @@ TEST(script_room_functions) {
     for (int methods = 0; methods < 2; methods++) {
         const char *name;
         for (uint32_t i = 0; (name = methods ? script_method_name(i) : script_api_name(i)) != NULL; i++) {
-            static const char *const desk[] = {"achieve", "add_paper", "slide_paper", "remove_paper", "set_text", "hold", "clear_stamps", "paper", "papers", "raise", "lock", "random", "log", "draw_text", "text_size", "view", "draw_rect", "draw_image", "set_picture", "set_page"};
+            static const char *const desk[] = {"achieve", "add_paper", "slide_paper", "remove_paper", "set_text", "hold", "close_lens", "clear_stamps", "paper", "papers", "raise", "lock", "random", "log", "draw_text", "text_size", "view", "draw_rect", "draw_image", "set_picture", "set_page"};
             static const char *const LATER[] = {"to_screen", "key"};               // only in on_draw: below
             bool tested = false, refused = false;
             for (size_t k = 0; !methods && k < sizeof desk / sizeof *desk; k++) tested |= strcmp(name, desk[k]) == 0;
@@ -760,6 +760,29 @@ TEST(script_room_plays_and_music) {
     stage_free(st);
 }
 
+// Large tables of a file beside a large state: the game runs, but there is no room for a second state, which a load needs. The save is
+// not damaged, and whoever reads "damaged" looks for the wrong thing.
+TEST(script_room_load_says_that_memory_is_full) {
+    static uint8_t save[SCRIPT_SAVE_CAP];
+    Stage *st = stage_new(1);
+    CHECK(load_text(st, "local keep\n" ROOM("function imp.on_spawn(me) me.list = {} for i = 1, 35 do me.list[tostring(me.id * 100 + i)] = true end end",
+                                             "state.n = state.n + 1 if state.n > 1 then return end for i = 1, 1000 do qge.spawn('imp', i % 30, i // 30) end\n"
+                                             "state.more = {} for i = 1, 20000 do state.more['x' .. i] = true end\n"
+                                             "keep = {} for i = 1, 7 do keep[i] = ('x'):rep(500000 + i) end")) && start(st) && tick(st) && tick(st));
+    const size_t bytes = script_save(st->s, save, sizeof save);
+    const uint64_t before = all_hash(st);
+    CHECK(bytes > 500000 && !script_restore(st->s, save, bytes) && says(st, "main.lua: reading the saved game ran out of memory"));
+    CHECK(all_hash(st) == before && tick(st));
+
+    // So many tables do not fit into the list of those that were written, and that is said with the place.
+#define LISTS(n) ROOM("function imp.on_spawn(me) me.list = {} for i = 1, " #n " do me.list[i] = {} end end", "state.n = state.n + 1 if state.n == 1 then for i = 1, 1000 do qge.spawn('imp', i % 30, i // 30) end end")
+    CHECK(load_text(st, LISTS(35)) && start(st) && !step(st, &IDLE));
+    CHECK(says(st, "imp 8") && says(st, ".list[") && says(st, "] is one table too many: the state and the own fields of all things may hold 32768 of them together"));
+    CHECK(load_text(st, LISTS(30)) && start(st) && tick(st));
+#undef LISTS
+    stage_free(st);
+}
+
 // ---- input ----
 TEST(script_room_input) {
     Stage *st = stage_new(1);
@@ -770,6 +793,7 @@ TEST(script_room_input) {
     if (!step(st, &in)) { show(st); CHECK(!"the input arrives"); }
     static const char *const bad[][2] = {
         {"input:pressed('dahs')", "input:pressed: there is no action 'dahs'. Did you mean 'dash'?"},
+        {"input.wheel()", "input.wheel: write it with a colon, as in local by = input:wheel()"},
         {"input:down('jmup')", "input:down: there is no action 'jmup'. Did you mean 'jump'?"},
         {"input:released(5)", "input:released: name must be a text such as \"attack\", got a number"},
         {"input:pressed()", "input:pressed: name must be a text"},

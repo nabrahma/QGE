@@ -30,12 +30,15 @@ const World *session_world(const Session *s);                               // i
 uint32_t     session_pace(const Session *s);                                // how fast its time runs until the next tick, for sim_clock_tick. Slow only by qge.slow
 SimRules     session_rules(Session *s);
 const char  *session_error(const Session *s);                               // "" = none
+const char  *session_refused(const Session *s);                             // why the last save or load of session_rules did not work, for whoever tests a game. "" = the scripts do not know
 void         session_set_error(Session *s, const char *text);               // from outside: why there are no new scripts. The next good reload clears it
 void         session_notice(Session *s, const char *text);                  // a short line at the bottom until the next call, like "Saved"; NULL = none. Not copied
 // Somebody plays who cannot repair a script. A tick that fails is undone as always, but the next one is tried, for with other input it may
-// work; and the picture says nothing of it. session_error still does, until a tick works.
+// work; and the picture says nothing of it. session_error still does, until a tick works. The log hears of every mistake once. What fails
+// again and again is left out, so that the game goes on: callbacks of things and kinds as script_mistake says, and a click, a print or a
+// paper put down whose tick failed 10 times. All until the next room, start or load, and none of it is saved or hashed.
 void         session_for_player(Session *s);
-uint32_t     session_failures(const Session *s);                            // so many ticks failed one after the other, 0 = the last one worked. UINT32_MAX: on_start failed, so there is no game
+uint32_t     session_failures(const Session *s);                            // so many ticks failed one after the other and nothing new was left out, 0 = the last one worked. One that ran too long counts as 12. UINT32_MAX: on_start failed, so there is no game
 bool         session_own_pause(const Session *s);                           // main.lua says own_pause = true
 void         session_set_shake(Session *s, float part);                     // how much of qge.shake is drawn, 0 to 1. The rules never see it
 // The same as session_start, but the table state.kept stays, if new_state() makes one: what a player has for good. Things in it are gone, as after every change of the room.

@@ -36,7 +36,12 @@ return function(names)
 
   function all.start(t)
     local here = qge.room().place or names[1]               -- the editor begins in the room that is open there
-    if here ~= names[1] then t.room = here elseif t.room ~= names[1] then qge.load_scene(t.room) end
+    if here ~= names[1] then
+      t.room = here
+    elseif t.room ~= names[1] then                          -- the first tick still belongs to the first room, and he who stands there is not lost
+      t.begins = true
+      qge.load_scene(t.room)
+    end
   end
 
   local function key(t, me) return t.room .. ":" .. me.id end
@@ -63,6 +68,10 @@ return function(names)
   local function between(v, low, high) return math.max(low, math.min(high, v)) end
 
   function all.tick(t, hero)
+    if t.begins then
+      t.begins = nil
+      return true
+    end
     if t.soft >= 0 then                                     -- the camera was with him at once, and is soft again from here on
       qge.room().camera_soft, t.soft = t.soft, -1
     end

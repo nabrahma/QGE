@@ -17,6 +17,8 @@ Runs the game's Lua. What a game may write: `kit/api/qge.lua`. What the engine m
 | `script_things.c` | `me`: properties, own fields, methods |
 | `script_room.c` | kinds, the tick of a room, `qge.spawn` and all that ask or change the room, `input` |
 | `doc_file.c` | kinds of paper: the tables of their properties, `documents/<name>.doc` read and changed, and what fills a `DocSet` |
+| `script_mistakes.c` | what a finished game leaves out after it failed again and again |
+| `lua_config.h` | read before Lua's own source: what differs between computers, and where Lua tells QGE of long work and full memory |
 | `script_docs.c` | `game.docs`, read through the same tables, `game.stamps` and `game.desk` |
 | `heap.c` | the memory of Lua: one block, a limit, a clean error when it is full |
 | `hidden_state.c` | finds data that a script keeps outside of the state |
@@ -42,6 +44,22 @@ Runs the game's Lua. What a game may write: `kit/api/qge.lua`. What the engine m
 
 An error anywhere undoes all of it, world included: the caller puts the world back **first**, then calls `script_rollback`.
 
+## Time and memory
+
+- **The limit** is 2,000,000 steps for each callback. A step is an instruction of Lua, a step of the search for a pattern, a comparison in `table.sort`, 64 bytes that a plain `find` looks at, or 64 bytes of a block of memory of 1 kB or more. No clock: the same script ends in the same place everywhere.
+- **Full memory** names file and line as every other error does. Lua calls no message handler then, so `lua_config.h` puts one call in front of Lua's jump.
+
+## Mistakes in front of a player
+
+Only after `script_for_player`, and none of it in state, hash, save or replay. `script_mistake` is asked after a tick that failed and was undone.
+
+- **Whose it is.** Every callback of a thing sets `Mistakes.blame` while it runs, also `on_spawn` inside of `qge.spawn` and `on_remove` inside of `me:remove()`: the innermost one has the mistake. An error in a file that was required belongs to the callback that called it.
+- **When.** 10 failed ticks one after the other, then the callback of this thing is left out. With the third thing it is the whole kind, and with 30 failures of a kind in a row, too. An undone tick begins again in the same state, so most mistakes come in a row by themselves. One that comes and goes with the keys is out when it was the larger part of the ticks for some seconds.
+- **Long ones** (time or memory used up) count as 5, so two are enough. When three things were left out without one good tick in between, two failures are enough for the next: ten broken kinds cost 75 ticks and not 300.
+- **What cannot be saved** is found after the tick, when nobody knows who did it. Then the next ticks write the state in between as a check, after one callback each, and halve their way to the first one after which it was wrong.
+- **Forgotten** with the next room, a start, a load and new scripts.
+- **`on_draw`** and `on_draw_under` are two calls then, and what one of them drew before its mistake stays. After one that ran too long 240 pictures go by before the next try.
+
 ## Rules worth knowing
 
 - **Reload.** New files are compiled aside and swapped in together. Kinds are given to all things again; own fields stay, and what a kind newly brings is filled in. When a kind is gone its things stand still, and the log says how many. A save keeps what the kind gave when it was written.
@@ -53,6 +71,8 @@ An error anywhere undoes all of it, world included: the caller puts the world ba
 - **A save knows its game.** `script_save_whole` puts an aside behind the random generator, under the tag `F`, with a length and a mark: `game.version`, the name of the room, whether there is `state.kept`, and the names of the fields that `new_state()` had, as a tree. The rest are the bytes of a commit, which are hashed, and those did not change; `script_save` writes them alone, for a bot. Without the tag it is a save from before, of version 1.
 - **New fields.** `add_new_fields` puts in what `new_state()` has, the state has not, and the tree of then does not know. So what the game set to nil stays away. Tables that both have are gone through by name, at every depth. Whole numbers are places in a list and no names: lists are never touched, and neither is what lies in them. The same function serves a reload while the game runs. `new_state()` only runs when the trees say that there is something new, and the random numbers it takes are given back.
 - **Loading** (`script_restore`): read and compare with what would be written, take the new state, add the fields, `game.on_load(state, version)` if the number differs, enter a room if the old one is lost, commit. The old state lies beside it until all of that is well.
+- **A desk knows no press.** Its saves are as in v0.1 and hold only what the left button did, so `input:pressed("use")` is never true there. The log says so once.
+- **32,768 tables** at most are in `state` and in all own fields together, for the list of those that were written is a table as well. The error names the one too many.
 - **Music is state:** `Script.music`, in the save under the tag `M` and only while a piece plays, so that saves without music did not change.
 - **How long a clip lasts** is asked from the host once, when the clip or the model of a thing changes, and then stands in the thing. It comes from `clips.txt`, see `session.md`, never from a model that happens to be loaded.
 - **Layers.** `me:play` with `from` or `add` is no change of `me.clip`: it goes to `world_play`. A layer does not loop unless it says so, fades out before its end and is gone then. So it is called once, when it begins, and not in every tick as a clip may be.

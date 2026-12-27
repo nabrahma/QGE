@@ -791,7 +791,8 @@ void remove_thing(lua_State *L, uint32_t id) {
             if (at == s->leaving_count) break;
         }
         const int32_t kind = kind_of(&s->kinds, w, s->leaving[at]);
-        if (s->told[at] || kind < 0 || !(s->kinds.has[kind] & 1 << ON_REMOVE)) continue;
+        const Blame me = {.kind = kind, .slot = ON_REMOVE, .id = s->leaving[at]};
+        if (s->told[at] || kind < 0 || !(s->kinds.has[kind] & 1 << ON_REMOVE) || left_out(s, me)) continue;
         s->told[at] = true;
         const char *callback = s->callback, *callback_kind = s->callback_kind;         // me:remove() goes on with its own afterwards
         s->callback = "on_remove";
@@ -799,7 +800,9 @@ void remove_thing(lua_State *L, uint32_t id) {
         push_kind_slot(L, kind, ON_REMOVE);
         push_thing(L, s->leaving[at]);
         push_state(L);
+        const Blame caller = blame_set(s, me);
         lua_call(L, 2, 0);
+        blame_set(s, caller);
         s->callback = callback;
         s->callback_kind = callback_kind;
     }
