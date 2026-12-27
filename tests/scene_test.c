@@ -2307,6 +2307,25 @@ TEST(scene_shows_the_way) {                                // what a stranger lo
     end();
 }
 
+// The cross of the window came without a word when nothing but a value that is just being typed was new.
+TEST(scene_a_typed_value_and_the_cross_of_the_window) {
+    if (!open_room("cross")) return;
+    ed_choose(r->e, 12, false);
+    robot_frames(r, 2);
+    CHECK(to_value("at x"));
+    robot_press(r, "at x", 1);
+    robot_frame(r);
+    robot_key(r, 'a', UI_CTRL);
+    robot_type(r, "4.5");                                  // and no Enter
+    CHECK(!ed_unsaved(r->e));
+    r->in.in.quit = true;
+    robot_frames(r, 3);
+    CHECK(r->open && r->e->ask == ASK_UNSAVED && fabsf(world_thing(room(), 12)->at[0] - 4.5f) < 1e-6f && ed_unsaved(r->e));
+    robot_key(r, UK_ENTER, 0);
+    CHECK(!r->open && strstr(file_text("scenes/arena.scene"), "at = 4.5 "));
+    end();
+}
+
 TEST(scene_values_say_why) {                               // U2, U5, U7
     if (!open_room("say why")) return;
     Editor *e = r->e;

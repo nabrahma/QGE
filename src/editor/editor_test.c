@@ -488,6 +488,43 @@ TEST(editor_e07_loses_nothing) {
     end();
 }
 
+// While a question is open the keys are for it. They went into the text behind it, so nobody saw what Enter and D did there.
+TEST(editor_keys_of_a_question_are_for_the_question) {
+    if (!begin("question") || !make_project("keys")) return;
+    Editor *e = r->e;
+    char before[4096];
+    for (int way = 0; way < 4; way++) {
+        robot_key(r, UK_HOME, UI_CTRL);
+        robot_type(r, "-- typed\n");
+        ed_copy(before, sizeof before, ed_tab(e)->doc.text);
+        if (way == 1) robot_key(r, 'f', UI_CTRL);          // the keyboard is in the line for finding
+        if (way == 3) robot_key(r, UK_F12, 0);
+        else r->in.in.quit = true;
+        robot_frames(r, 2);
+        CHECK_EQ(e->ask, way == 3 ? ASK_KEYS : ASK_UNSAVED);
+        robot_type(r, "x\n");
+        CHECK(strcmp(ed_tab(e)->doc.text, before) == 0);
+        if (way == 3) {                                    // Enter closes it, and then one writes again
+            CHECK_EQ(e->ask, ASK_NOTHING);
+            robot_type(r, "y");
+            CHECK(strstr(ed_tab(e)->doc.text, "-- typed\ny") != NULL);
+            break;
+        }
+        CHECK(!r->open && e->ask == ASK_NOTHING && strcmp(file_text("main.lua"), before) == 0);                  // Enter is Save
+        e->quit = false, r->open = true;
+        robot_frames(r, 2);
+        if (way != 1) continue;
+        robot_type(r, "-- more\n");
+        r->in.in.quit = true;
+        robot_frames(r, 2);
+        robot_key(r, 'd', 0);                              // and D is Do not save
+        CHECK(!r->open && strcmp(file_text("main.lua"), before) == 0);
+        e->quit = false, r->open = true;
+        robot_frames(r, 2);
+    }
+    end();
+}
+
 // ---- E08 ----
 TEST(editor_e08_play_pause_step_stop) {
     if (!begin("e08") || !make_project("time")) return;
@@ -1025,22 +1062,33 @@ static void all_marks(Marks *m) {
         snprintf(where, sizeof where, "the tab of %s, trouble %d", r->e->tabs[i].path, r->e->tabs[i].trouble);
         marks_in(r->e->tabs[i].doc.text, r->e->tabs[i].doc.length, where, m);
     }
+    const PaperView *v = &r->e->paper;                     // what is being typed on a paper is not in the text of its tab yet
+    if (r->e && ed_tab(r->e) && ed_paper(r->e) && v->ahead) marks_in(v->texts[0], v->bytes, "the paper on the screen", m);
 }
 
 static char project_folder[ED_PATH];
-static const char *const POOL[] = {"main.lua", "a.lua", "b.txt", "deep/c.txt", "deep/d.lua", "new.lua", "hall.scene", "yard.scene", "deep/hall.scene"};
+static const char *const POOL[] = {"main.lua", "a.lua", "b.txt", "deep/c.txt", "deep/d.lua", "new.lua", "hall.scene", "yard.scene", "deep/hall.scene", "documents/slip.doc", "documents/card.doc"};
 enum { POOL_COUNT = sizeof POOL / sizeof *POOL };
 
 static void outside_path(const char *path, char out[ED_PATH]) { ed_join(out, ED_PATH, project_folder, "/", path); }
 static void outside_write(Pcg32 *random, const char *path) {
     char full[ED_PATH], *at = file_room;
     outside_path(path, full);
+    char folder[ED_PATH];
+    ed_copy(folder, sizeof folder, full);
+    *strrchr(folder, '/') = 0;
+    if (plat_is_folder(project_folder)) plat_make_folder(folder);
     static const size_t SIZES[] = {40, 40, 40, 40, 200000, 100000, 3 << 20};
     size_t want = SIZES[pcg32_below(random, 7)];
     const char *line = want == 100000 ? "\n" : pcg32_below(random, 2) ? "return {}\r\n" : "local x = 1\n";
     if (want == 200000) line = "-- a longer line of a longer file\n";
     if (ed_ends_with(path, ".scene") && want == 40 && pcg32_below(random, 4)) {          // a room; the others are scenes with a mistake
         at += sprintf(at, "qge scene 1\n\n[thing]\nid = 3\nname = T%05u\nmodel = box\n", next_mark++);
+        plat_write_file(full, file_room, (size_t)(at - file_room));
+        return;
+    }
+    if (ed_ends_with(path, ".doc") && want == 40 && pcg32_below(random, 4)) {
+        at += sprintf(at, "qge document 1\n[paper]\nsize = 600 400\n[text]\nat = 100 100\nsize = 30\ntext = T%05u\n", next_mark++);
         plat_write_file(full, file_room, (size_t)(at - file_room));
         return;
     }
@@ -1087,7 +1135,7 @@ static const char *editor_step(Pcg32 *random) {
     uint32_t what = pcg32_below(random, 30);
     if (e->ask) e->ask = ASK_NOTHING;
     if (what < 4) {
-        if (ed_ends_with(path, ".scene")) ed_visit(e, path);
+        if (ed_ends_with(path, ".scene") || ed_ends_with(path, ".doc")) ed_visit(e, path);
         else if (ed_open_file(e, path, 0) >= 0) ed_screen(e, SCREEN_CODE);
         robot_frame(r);
         return "open";
@@ -1104,6 +1152,19 @@ static const char *editor_step(Pcg32 *random) {
         robot_type(r, text);
         robot_key(r, UK_ENTER, 0);
         return "a new thing";
+    }
+    if (what < 12 && ed_tab(e) && ed_as_sheet(ed_tab(e)) && ed_paper(e)) {
+        ed_screen(e, SCREEN_PAPER);
+        robot_frames(r, 2);
+        const uint32_t block = ed_paper(e) ? e->paper.count - 1 : 0;
+        if (!block || e->paper.kinds[block] != DOC_TEXT) return "a paper without a text";
+        if (!e->paper.typing) ed_paper_choose(e, block, false), robot_key(r, UK_ENTER, 0);
+        robot_key(r, UK_END, UI_CTRL);
+        snprintf(text, sizeof text, " T%05u", next_mark);
+        if (e->paper.typing && e->paper.typed.length + 10 < TYPED_CAP) robot_type(r, text), next_mark++;
+        if (pcg32_below(random, 2)) return "typing on a paper";                          // whatever comes next comes in the middle of it
+        robot_key(r, UK_ENTER, UI_CTRL);
+        return "a text on a paper";
     }
     if (what < 12) {
         ed_screen(e, SCREEN_CODE);

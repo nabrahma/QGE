@@ -152,7 +152,7 @@ void ed_do(Editor *e, Command command) {
     case DO_NEW_PROJECT: ed_ask_new_project(e); break;
     case DO_OPEN_PROJECT: e->folder_for = FOLDER_OPEN; plat_ask_folder(); break;
     case DO_PROJECTS: ed_leave(e, THEN_LIST, ""); break;
-    case DO_KEYS: e->ask = ASK_KEYS; break;
+    case DO_KEYS: ui_unfocus(), e->ask = ASK_KEYS; break;
     case DO_QUIT: ed_leave(e, THEN_QUIT, ""); break;
     case COMMAND_COUNT: break;
     }
@@ -662,6 +662,7 @@ void ed_leave(Editor *e, int what, const char *path) {
     e->ask = unsaved ? ASK_UNSAVED : ASK_NOTHING;
     e->ask_error[0] = 0;
     if (!unsaved) then(e);
+    else ui_unfocus();                                     // Enter and D are answers now, and no letters for the text behind the question
 }
 
 static void end_dialog(Editor *e) {
@@ -919,7 +920,7 @@ static void outside(Editor *e, const EditorInput *in) {    // what comes from th
     }
     for (uint32_t i = 0; i < e->ui.count; i++)             // a folder was dropped on the window
         if (e->events[i].kind == UI_FILE && e->events[i].text && plat_is_folder(e->events[i].text) && !e->ask) ed_leave(e, THEN_OPEN, e->events[i].text);
-    if (in->in.quit && e->ask != ASK_UNSAVED) ed_leave(e, THEN_QUIT, "");
+    if (in->in.quit && e->ask != ASK_UNSAVED && !ed_inspect_waits(e, DO_QUIT)) ed_leave(e, THEN_QUIT, "");      // a value that is typed on the right is taken first
 }
 
 bool editor_frame(Editor *e, const EditorInput *in) {
