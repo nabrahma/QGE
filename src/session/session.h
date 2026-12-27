@@ -38,6 +38,17 @@ void         session_for_player(Session *s);
 uint32_t     session_failures(const Session *s);                            // so many ticks failed one after the other, 0 = the last one worked. UINT32_MAX: on_start failed, so there is no game
 bool         session_own_pause(const Session *s);                           // main.lua says own_pause = true
 void         session_set_shake(Session *s, float part);                     // how much of qge.shake is drawn, 0 to 1. The rules never see it
+// The same as session_start, but the table state.kept stays, if new_state() makes one: what a player has for good. Things in it are gone, as after every change of the room.
+bool         session_start_over(Session *s, uint64_t seed);
+bool         session_keeps(const Session *s);                               // it does
+// What the player should know of the last SimRules.load, "" = nothing. A save outlives the versions of QGE and of the game: `state` comes back whenever it can be
+// read. When only the room cannot be read, or is gone from the game, the game enters it again, or the first one, and this says so.
+const char  *session_load_note(const Session *s);
+#define SESSION_NOTE_AGAIN "The game has changed since it was saved, so this room begins anew"
+#define SESSION_NOTE_FIRST "The room of the saved game is not there any more. You are in the first one"
+// What one can say of a save without loading it. Any bytes are safe input. False: they are no saved game, or not all of it is there. The game can still refuse one that is.
+typedef struct { uint32_t ticks; char room[ASSET_NAME]; bool kept; } SaveInfo;               // how long it was played; the name of its room, "" = none, or not known; it holds state.kept
+bool         session_save_info(const void *src, size_t len, SaveInfo *out);
 bool         session_paused(const Session *s);                              // a tick or on_start failed; it runs again after a good reload
 const DeskState *session_desk(const Session *s);
 uint32_t     session_take_sounds(Session *s, uint32_t *names, uint32_t cap);   // since the last call
@@ -161,7 +172,7 @@ uint32_t     sounds_count(const SoundBank *bank);
 
 float        session_rumble(const Session *s);                             // 0 to 1: how hard a gamepad should shake now. It follows qge.shake, as far as session_set_shake lets it
 float        session_shake(const Session *s);                              // what session_set_shake was told last
-bool         session_add_fields(Session *s);                               // see script_add_fields
+bool         session_add_fields(Session *s);                               // after a save that another version of the game made: only one from before order 019 still needs it, see script_add_fields
 size_t       session_describe(Session *s, char *dst, size_t cap);           // the script's state as lines, see script_describe
 size_t       session_look(Session *s, char *dst, size_t cap, bool *cut);     // the same whole, see script_look
 const DocSet *session_docs(const Session *s);                                // of the scripts that run now

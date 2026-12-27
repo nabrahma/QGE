@@ -611,7 +611,7 @@ static void save_and_load(App *a, const PlatInput *in) {
             } else if (!a->rules.load(a->session, a->save_buffer, (size_t)r.bytes)) {
                 notice(a, "The saved game is damaged, or from another version");
             } else {
-                notice(a, "Loaded");
+                notice(a, session_load_note(a->session)[0] ? session_load_note(a->session) : "Loaded");
                 new_segment(a, 0);
             }
         }

@@ -191,6 +191,23 @@ void kinds_changed(Script *s, const Kinds *old) {
     }
 }
 
+void say_gone_kinds(Script *s) {
+    enum { CAP = sizeof s->kinds_missing / sizeof *s->kinds_missing };
+    const World *w = s->room.world;
+    for (uint32_t i = 0; i < w->count; i++) {
+        const char *kind = w->things[i].kind;
+        if (!kind[0] || kind_of(&s->kinds, w, w->ids[i]) >= 0) continue;
+        const uint32_t hash = hash_name(kind);
+        uint32_t known = 0, count = 0;
+        while (known < s->kinds_missing_count && s->kinds_missing[known] != hash) known++;
+        if (known < s->kinds_missing_count || known == CAP) continue;
+        s->kinds_missing[s->kinds_missing_count++] = hash;
+        for (uint32_t k = i; k < w->count; k++) count += strcmp(w->things[k].kind, kind) == 0;
+        if (count == 1) remark(s->L, "", "the saved room has a thing of the kind '%s', and main.lua has no such kind any more. It stands still", kind);
+        else remark(s->L, "", "the saved room has %d things of the kind '%s', and main.lua has no such kind any more. They stand still", (int)count, kind);
+    }
+}
+
 // ---- entering a room ----
 // The words of a scene file as values: a number, yes or no, or a text.
 static void push_word(lua_State *L, const char *word) {
@@ -227,6 +244,12 @@ static bool scene_text(Script *s, const char *name, const char **text, size_t *b
     return s->host.scene && s->host.scene(s->host.ctx, name, text, bytes);
 }
 
+bool scene_there(Script *s, const char *name) {
+    const char *text;
+    size_t bytes;
+    return !name[0] || scene_text(s, name, &text, &bytes);
+}
+
 void enter_room(lua_State *L, const char *name) {
     Script *s = self(L);
     World *w = s->room.world;
@@ -243,6 +266,7 @@ void enter_room(lua_State *L, const char *name) {
         world_init(w);
     }
     s->room_number++;
+    memcpy(s->aside.scene, scene, sizeof scene);
     lua_newtable(L);
     drop_ref(L, &s->own);
     s->own = luaL_ref(L, LUA_REGISTRYINDEX);

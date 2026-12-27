@@ -342,8 +342,10 @@ bool session_load_scripts(Session *s, const ScriptFile *files, uint32_t count) {
 
 void session_set_first(Session *s, const ScriptSet *sets, uint32_t count) { script_set_first(s->script, sets, count); }
 
-bool session_start_in(Session *s, uint64_t seed, const char *scene) {
+// over: state.kept stays.
+static bool start(Session *s, uint64_t seed, const char *scene, bool over) {
     assert(s->has_scripts);
+    s->load_note = "";
     desk_reset(&s->desk);
     const StampDef *stamp = desk_first_stamp(&s->docs);
     if (stamp) s->desk.tool = stamp->number;
@@ -357,7 +359,7 @@ bool session_start_in(Session *s, uint64_t seed, const char *scene) {
     s->sparks.next = 0;
     memset(s->earned, 0, sizeof s->earned), memset(s->told, 0, sizeof s->told);
     if (s->has_room) s->good_world = s->world;
-    bool ok = script_start_in(s->script, scene ? s->first : NULL);
+    bool ok = over ? script_start_over(s->script) : script_start_in(s->script, scene ? s->first : NULL);
     if (ok) {
         s->error[0] = 0;
     } else {                              // half a start is no game: nothing of it stays, so the fixed script can be loaded
@@ -371,7 +373,10 @@ bool session_start_in(Session *s, uint64_t seed, const char *scene) {
     settle(s);
     return ok;
 }
-bool session_start(Session *s, uint64_t seed) { return session_start_in(s, seed, NULL); }
+bool session_start_in(Session *s, uint64_t seed, const char *scene) { return start(s, seed, scene, false); }
+bool session_start(Session *s, uint64_t seed) { return start(s, seed, NULL, false); }
+bool session_start_over(Session *s, uint64_t seed) { return start(s, seed, NULL, true); }
+bool session_keeps(const Session *s) { return s->has_scripts && script_keeps(s->script); }
 
 // on_click or on_drop, when the left button was let go in this tick.
 static bool let_go(Session *s, const Press *ended) {
@@ -465,40 +470,93 @@ static size_t save(void *state, void *dst, size_t cap) {
     memcpy(&head[3], &s->actions, sizeof s->actions);
     memcpy(out, head, head_bytes);
     at += world;
-    size_t script = script_save(s->script, out + at, cap - at);
+    size_t script = script_save_whole(s->script, out + at, cap - at);
     return script ? at + script : 0;
+}
+
+// The three parts of a save. False: these bytes are none.
+typedef struct { bool room; uint32_t desk, world, script; Actions actions; const uint8_t *at; } Saved;
+static bool saved_parts(const void *src, size_t len, Saved *out) {
+    uint32_t head[4] = {0};
+    if (!src || len < 8) return false;
+    memcpy(head, src, 8);
+    out->room = head[0] == SAVE_ROOM;
+    const size_t head_bytes = out->room ? 16 : 8;
+    if ((!out->room && head[0] != SAVE_DESK) || len < head_bytes) return false;
+    memcpy(head, src, head_bytes);
+    len -= head_bytes;
+    if (head[1] > len || head[2] > len - head[1] || len - head[1] - head[2] > UINT32_MAX) return false;
+    out->desk = head[1], out->world = head[2], out->script = (uint32_t)(len - head[1] - head[2]);
+    out->at = (const uint8_t *)src + head_bytes;
+    memcpy(&out->actions, &head[3], sizeof out->actions);
+    return actions_ok(&out->actions);
+}
+
+// What a script can reach while it reads its part, as in a tick: game.on_load and on_spawn may use every function there is.
+typedef struct { uint32_t sound_count, sounds_before, sparks; } Before;
+static Before keep_all(Session *s) {
+    s->good = s->desk;
+    memcpy(s->good_earned, s->earned, sizeof s->earned);
+    if (s->has_room) s->good_world = s->world, s->good_actions = s->actions;
+    return (Before){s->sound_count, s->sounds_before, s->sparks.next};
+}
+static void put_back(Session *s, const Before *heard) {
+    s->desk = s->good;
+    memcpy(s->earned, s->good_earned, sizeof s->earned);
+    if (s->has_room) s->world = s->good_world, s->actions = s->good_actions;
+    s->sound_count = heard->sound_count, s->sounds_before = heard->sounds_before;
+    s->sparks.next = heard->sparks;
+    if (script_changed(s->script)) script_rollback(s->script);     // last: it looks at the world
 }
 
 static bool load(void *state, const void *src, size_t len) {
     Session *s = state;
-    const uint8_t *in = src;
-    uint32_t head[4] = {0};
-    Actions actions;
-    const size_t head_bytes = s->has_room ? 16 : 8;
-    if (len < head_bytes) return false;
-    memcpy(head, in, head_bytes);
-    len -= head_bytes;
-    in += head_bytes;
-    if (head[0] != (s->has_room ? SAVE_ROOM : SAVE_DESK) || head[1] > len || head[2] > len - head[1]) return false;
-    memcpy(&actions, &head[3], sizeof actions);
-    if (!actions_ok(&actions)) return false;
+    Saved save;
+    if (!saved_parts(src, len, &save) || save.room != s->has_room) return false;
     // The desk goes to the side first, so a damaged script part leaves the running game alone.
-    if (!desk_load(&s->loading, in, head[1])) return false;
-    if (s->has_room) {                                             // the script looks at the world while it reads its part
-        s->good_world = s->world;
-        if (!world_load(&s->world, s->work, in + head[1], head[2])) return false;
+    if (!desk_load(&s->loading, save.at, save.desk)) return false;
+    const Before heard = keep_all(s);
+    const uint8_t *script = save.at + save.desk + save.world;
+    // The script looks at the world while it reads its part. When nobody can read that world, `state` comes back all the same: into the room of then
+    // as it is in its scene, or, when that does not work either, into the first one.
+    ScriptAnew how = s->has_room && !world_load(&s->world, s->work, save.at + save.desk, save.world) ? ROOM_ENTERED_AGAIN : ROOM_AS_SAVED;
+    for (;;) {
+        s->desk = s->loading;
+        s->actions = save.actions;
+        s->sounds_before = s->sound_count;                         // what is there already stays as loud as it is
+        if (how != ROOM_AS_SAVED) world_init(&s->world);
+        if (script_restore_anew(s->script, script, save.script, how)) break;
+        put_back(s, &heard);
+        if (how != ROOM_ENTERED_AGAIN) return false;
+        how = ROOM_FIRST;
     }
-    if (!script_restore(s->script, in + head[1] + head[2], len - head[1] - head[2])) {
-        if (s->has_room) s->world = s->good_world;
-        return false;
+    s->load_note = "";
+    how = s->has_room ? script_anew(s->script) : ROOM_AS_SAVED;
+    if (how != ROOM_AS_SAVED) {
+        s->actions = (Actions){0};
+        s->load_note = how == ROOM_FIRST ? SESSION_NOTE_FIRST : SESSION_NOTE_AGAIN;
+        if (s->log) s->log(how == ROOM_FIRST ? "qge: the room of the saved game could not be opened, so it goes on in the first one, with all of `state`" :
+                                               "qge: the room of the saved game could not be read, so it begins anew, with all of `state`");
     }
-    s->desk = s->loading;
-    s->actions = actions;
+    if (memcmp(s->earned, s->good_earned, sizeof s->earned) != 0) say_earned(s);
     s->sparks.next = 0;
     s->sound_count = s->sounds_before = 0;
     s->paused = s->unstarted = false;
     s->error[0] = 0;
     settle(s);
+    return true;
+}
+const char *session_load_note(const Session *s) { return s->load_note ? s->load_note : ""; }
+
+bool session_save_info(const void *src, size_t len, SaveInfo *out) {
+    DeskState desk;
+    ScriptSaved said;
+    Saved save;
+    memset(out, 0, sizeof *out);
+    if (!saved_parts(src, len, &save) || !desk_load(&desk, save.at, save.desk) || !script_saved(save.at + save.desk + save.world, save.script, &said)) return false;
+    out->ticks = desk.tick;
+    out->kept = said.kept;
+    memcpy(out->room, said.scene, sizeof out->room);
     return true;
 }
 

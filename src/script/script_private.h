@@ -10,6 +10,7 @@
 #include "lauxlib.h"
 
 enum { SCRIPT_LINE = 1024 };           // bytes of an error message
+enum { SCRIPT_COMMIT_CAP = SCRIPT_STATE_CAP + SCRIPT_FIELDS_CAP };      // what a commit holds, and what is hashed
 enum { SPAWN_DEPTH = 256 };            // qge.spawn in on_spawn in qge.spawn... Lua itself ends such a chain at 200
 
 typedef struct { bool is_text; lua_Integer number; const char *text; size_t bytes; } Key;
@@ -33,10 +34,18 @@ typedef struct {
 enum { MUSIC_FULL = 1000, MUSIC_FADE = 30 };                   // volume 1; and the ticks of a fade when nobody says how long
 typedef struct { char name[SCRIPT_NAME_MAX + 1]; uint16_t volume; } Music;               // zeros behind the name; name "" = none, and then the volume is 0
 
+// Saved and undone with the state, but not part of it and of no hash.
+typedef struct {
+    char scene[ASSET_NAME];                        // of the room; "" = an empty one, or a save from before there was this name
+    bool fields_unknown;                           // an old save: nobody knows which fields the new_state() of then had
+} Aside;
+
 typedef struct {
     const ScriptFile *files;
     uint32_t          count;
     int               game, results, chunks, fields;   // registry references of the new version
+    uint32_t          version;
+    bool              keeps;
     Kinds             kinds;
     size_t            commit_bytes;                    // of the state with its new fields, in `work`
     bool              merged;
@@ -51,7 +60,11 @@ struct Script {
     uint64_t    first_random;        // where script_seed put it, for a rollback before the first commit
     bool        own_pause;                        // of the game: Escape and Start are its own
     int         game, results, fields, state;   // registry references: what main.lua returned, what every file returned,
-                                                // the names in new_state(), the live state
+                                                // the names in new_state() as a tree (see push_names), the live state
+    uint32_t    version;             // game.version
+    bool        keeps;               // new_state() makes a table `kept`
+    Aside       aside, aside_commit;
+    int         anew;                // ScriptAnew of the last script_restore
     long        steps;
     unsigned    where;               // IN_*
     const char *callback;            // "on_tick", for error messages
@@ -60,7 +73,7 @@ struct Script {
     const ScriptSet *sets;           // script_set_first
     uint32_t    set_count;
     bool        dirty;               // the live state or the random generator may differ from the commit
-    uint8_t    *commit, *work;       // SCRIPT_SAVE_CAP each
+    uint8_t    *commit, *work;       // SCRIPT_COMMIT_CAP each
     size_t      commit_bytes;        // 0 = no commit yet
     Key        *keys;
     uint32_t    key_count;
@@ -78,6 +91,7 @@ struct Script {
     Kinds       kinds;
     uint32_t    names_kept[2];       // own names that script_things.c has looked at, for things and for the room
     uint32_t    clips_missing[32], clips_missing_count;   // hashes: the log names each one once
+    uint32_t    kinds_missing[32], kinds_missing_count;   // the same for kinds that a saved room had
     uint32_t    room_number;         // part of the state, and of every reference to a thing: ids begin again in the next room
     int         own;                 // registry reference: [id] = the own fields of that thing, [0] = of the room. Part of the state
     char        next_scene[ASSET_NAME];              // qge.load_scene asked for it. Part of the state
@@ -166,6 +180,8 @@ int32_t     kind_of(const Kinds *kinds, const World *w, uint32_t id);           
 void        push_kind_slot(lua_State *L, int32_t kind, int slot);  // a callback, or KIND_TABLE
 void        kinds_read(lua_State *L, int game, Kinds *out);        // from the table that main.lua returned
 void        kinds_changed(Script *s, const Kinds *old);            // gives every thing what is new since `old`, and takes back what is gone
+bool        scene_there(Script *s, const char *name);      // "" is always there: it is the empty room
+void        say_gone_kinds(Script *s);                     // of things in this room, each kind once
 void        kind_given(Script *s, uint32_t id, const Kinds *old, int32_t was);           // the same for one thing. was: its kind in `old`, -1 = it had none
 void        kind_known(lua_State *L, const char *kind);            // or an error that names the closest one
 void        enter_room(lua_State *L, const char *scene);           // "" = an empty one
