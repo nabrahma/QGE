@@ -316,11 +316,31 @@ static void check_land(Walk *w, const World *room, const char *name, const char 
         art_said(w, "image", wanted[k]);
     }
 }
-// Kinds that stand in no scene: what a script makes later. Those in a scene were said with their line.
+// Does a script make kinds whose names nobody can read: qge.spawn(state.next, 1, 2), or "imp" .. n?
+static bool makes_any_kind(const Walk *w) {
+    static const char SPAWN[] = "qge.spawn";
+    for (uint32_t i = 0; i < w->app.script_count; i++) {
+        if (is_document(&w->app.scripts[i])) continue;
+        const char *at = w->app.scripts[i].text, *end = at + w->app.scripts[i].len;
+        for (; (size_t)(end - at) > sizeof SPAWN; at++) {
+            if (memcmp(at, SPAWN, sizeof SPAWN - 1) != 0) continue;
+            const char *c = at + sizeof SPAWN - 1;
+            while (c < end && (*c == ' ' || *c == '(')) c++;
+            if (c == end || (*c != '"' && *c != '\'')) return true;
+            const char quote = *c++;
+            while (c < end && *c != quote && *c != '\n') c++;
+            for (c += c < end; c < end && *c == ' ';) c++;
+            if (c < end && *c == '.') return true;
+        }
+    }
+    return false;
+}
+// Kinds that stand in no scene, but that a script makes later. Those in a scene were said with their line.
 static void check_kinds(Walk *w) {
     const World *kinds = session_kinds(w->app.session);
+    const bool any = makes_any_kind(w);
     for (uint32_t i = 0; kinds && i < kinds->count; i++)
-        for (int k = 0; k < 3; k++) {
+        for (int k = 0; k < 3 && (any || in_a_script(w, kinds->things[i].kind, true)); k++) {
             char what[THING_NAME + ASSET_NAME + 16];
             const char *wanted = art_of(&kinds->things[i], k);
             Nearest near;

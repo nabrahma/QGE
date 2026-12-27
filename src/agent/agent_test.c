@@ -1008,7 +1008,7 @@ TEST(agent_names_a_model_that_nobody_has) {
 // Every name that would be a pink box in a finished game, wherever it stands: 60 ticks without input show only a few of them.
 TEST(agent_names_all_art_that_nobody_has) {
     if (!begin("art")) return;
-    write_file("main.lua", "local game = { scene = \"cave\", kinds = { hero = { model = \"box\" }, crow = { sprite = \"crow\", lamp_picture = \"rays\" }, cat = { model = \"cat\" } } }\n"
+    write_file("main.lua", "local game = { scene = \"cave\", kinds = { hero = { model = \"box\" }, crow = { sprite = \"crow\", lamp_picture = \"rays\" }, cat = { model = \"puss\" } } }\n"
                            "function game.new_state() return { model = \"T\" } end\nfunction game.on_draw() end\n"
                            "function game.on_tick(state)\n"
                            "  if state.model == \"U\" then\n"
@@ -1018,7 +1018,7 @@ TEST(agent_names_all_art_that_nobody_has) {
                            "    it.model = \"box\"\n"
                            "    it.sprite = \"crow\" .. 2\n"
                            "    qge.sparks { at = it, image = \"fire\", into = { image = \"smoke\" } }\n"
-                           "    state.model = \"X\"\n"
+                           "    state.model = \"X\" qge.spawn(\"crow\", 1, 1)\n"
                            "  end\nend\nreturn game\n");
     write_file("scenes/cave.scene", "qge scene 1\n[scene]\nside = yes\nland_edge = gras\nland_image = earth\n[land]\nat = 0 0\nrow = ##\n[thing]\nkind = hero\nlamp = #ffffff\nlamp_picture = window\n");
     CHECK_EQ(qge("check @"), 0);
@@ -1026,10 +1026,13 @@ TEST(agent_names_all_art_that_nobody_has) {
                     "WARNING main.lua:11: there is no image \"fire\" in assets/images\nWARNING main.lua:11: there is no image \"smoke\" in assets/images\n"
                     "WARNING scenes/cave.scene:12: there is no image \"window\" in assets/images. The lamp shines without it\n"
                     "WARNING scenes/cave.scene:4: there is no image \"gras\" in assets/images. The land has no edge\nWARNING scenes/cave.scene:5: there is no image \"earth\" in assets/images. The land has no picture\n"
-                    "WARNING main.lua: kind \"cat\": model: there is no model \"cat\" in assets/models. A pink box stands there\n"
-                    "... 2 more, use --all\nOK 1 .lua file, 1 scene, 0 tests written, 60 ticks without input\n"));
+                    "WARNING main.lua: kind \"crow\": sprite: there is no image \"crow\" in assets/images. A pink box stands there\n"
+                    "... 1 more, use --all\nOK 1 .lua file, 1 scene, 0 tests written, 60 ticks without input\n"));
     CHECK_EQ(qge("check @ --all"), 0);
-    CHECK(says("kind \"crow\": sprite: there is no image \"crow\"") && says("kind \"crow\": lamp_picture: there is no image \"rays\" in assets/images. The lamp shines without it\n"));
+    CHECK(says("kind \"crow\": sprite: there is no image \"crow\"") && says("kind \"crow\": lamp_picture: there is no image \"rays\" in assets/images. The lamp shines without it\n") && !strstr(printed, "\"cat\""));       // no cat is ever made
+    write_file("cats.lua", "return function(n) return qge.spawn(\"c\" .. n, 1, 1) end\n");
+    CHECK_EQ(qge("check @ --all"), 0);
+    CHECK(says("WARNING main.lua: kind \"cat\": model: there is no model \"puss\" in assets/models. A pink box stands there\n"));
     end();
 }
 
