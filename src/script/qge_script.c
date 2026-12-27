@@ -21,7 +21,23 @@ enum {
 #define LUA_SEED 0x51474531u          // fixed, so the layout of tables never depends on the clock
 #define RANDOM_STREAM 721347520444481703ull   // PCG32's usual one, which the reference kit uses too
 
-static void *lua_memory(void *user, void *p, size_t old, size_t bytes) { return heap_realloc(&((Script *)user)->heap, p, old, bytes); }
+static void on_steps(lua_State *L, lua_Debug *activation);
+
+// Filling and copying large blocks takes time as well: `text .. "x"` is one instruction, however long the text is. No error may
+// leave this function, so when the limit is reached the hook comes with the very next instruction.
+static void *lua_memory(void *user, void *p, size_t old, size_t bytes) {
+    Script *s = user;
+    if (bytes >= 1024 && (s->steps += (long)(bytes / 64)) > STEP_LIMIT && s->L && !s->hurried) {
+        s->hurried = true;
+        lua_sethook(s->L, on_steps, LUA_MASKCOUNT, 1);
+    }
+    return heap_realloc(&s->heap, p, old, bytes);
+}
+static void steps_begin(Script *s) {
+    s->steps = 0;
+    if (s->hurried) lua_sethook(s->L, on_steps, LUA_MASKCOUNT, STEP_CHUNK);
+    s->hurried = false;
+}
 
 // ---- texts ----
 bool utf8_valid(const char *text, size_t bytes) {
@@ -898,13 +914,37 @@ static bool read_all(lua_State *L, In *in, Beside *b) {
 }
 
 // ---- protected calls ----
+// "main.lua:12: ", the line that runs now, also when it called pcall and that string.find. "": no line of a script does.
+static void where_now(lua_State *L, char *out, size_t cap) {
+    lua_Debug at;
+    for (int level = 0; lua_getstack(L, level, &at); level++) {
+        lua_getinfo(L, "Sl", &at);
+        if (at.currentline <= 0) continue;
+        snprintf(out, cap, "%s:%d: ", at.short_src, at.currentline);
+        return;
+    }
+}
+static void ran_too_long(lua_State *L) {
+    char where[PLACE_BYTES] = "";
+    where_now(L, where, sizeof where);
+    lua_pushfstring(L, "%sscript ran too long: is there an endless loop?", where);
+    lua_error(L);
+}
 static void on_steps(lua_State *L, lua_Debug *activation) {
     (void)activation;
-    if ((self(L)->steps += STEP_CHUNK) <= STEP_LIMIT) return;
-    luaL_where(L, 0);
-    lua_pushliteral(L, "script ran too long: is there an endless loop?");
-    lua_concat(L, 2);
-    lua_error(L);
+    if ((self(L)->steps += STEP_CHUNK) > STEP_LIMIT) ran_too_long(L);
+}
+
+// These two are called by Lua's own source, see lua_config.h.
+int qge_lua_works(lua_State *L, unsigned long long steps) {
+    if ((self(L)->steps += (long)steps) > STEP_LIMIT) ran_too_long(L);
+    return 0;
+}
+void qge_lua_throws(lua_State *L, int status) {
+    void *user;
+    lua_getallocf(L, &user);
+    Script *s = user;
+    if (status == LUA_ERRMEM && s->L && !s->full_at[0]) where_now(L, s->full_at, sizeof s->full_at);         // a pcall throws it on: the first place is the right one
 }
 
 // Adds the lines that led here, the innermost first.
@@ -928,7 +968,8 @@ static int on_error(lua_State *L) {
 bool script_guarded(Script *s, lua_CFunction fn, void *argument) {
     lua_State *L = s->L;
     int top = lua_gettop(L);
-    s->steps = 0;
+    steps_begin(s);
+    s->full_at[0] = 0;
     s->key_count = 0;
     s->chain_length = 0;
     s->leaving_count = s->coming_count = 0;
@@ -941,8 +982,9 @@ bool script_guarded(Script *s, lua_CFunction fn, void *argument) {
     s->where = 0;
     s->heap.limit = s->heap.bytes;
     if (status == LUA_ERRMEM) {
-        char text[96];
-        snprintf(text, sizeof text, "%s: %s ran out of memory", s->callback_kind ? s->callback_kind : "main.lua", s->callback ? s->callback : "the game");
+        char text[sizeof s->full_at + 96];
+        const char *who = s->callback_kind ? s->callback_kind : s->full_at[0] ? "" : "main.lua";
+        snprintf(text, sizeof text, "%s%s%s%s ran out of memory", s->full_at, who, *who ? ": " : "", s->callback ? s->callback : "the game");
         set_error(s, text);
     } else if (status != LUA_OK) {
         const char *message = lua_tostring(L, -1);
@@ -1747,7 +1789,7 @@ bool script_load(Script *s, const ScriptFile *files, uint32_t count, DocSet *doc
 void begin_callback(Script *s, const char *name, const char *kind) {
     s->callback = name;
     s->callback_kind = kind;
-    s->steps = 0;                                                  // each one has its own limit
+    steps_begin(s);                                                // each one has its own limit
     s->where = IN_RULES;
     s->heap.limit = s->heap.bytes - HEAP_RESERVE;
 }

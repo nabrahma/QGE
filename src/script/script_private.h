@@ -9,7 +9,7 @@
 #include "script/qge_script.h"
 #include "lauxlib.h"
 
-enum { SCRIPT_LINE = 1024 };           // bytes of an error message
+enum { SCRIPT_LINE = 1024, PLACE_BYTES = 80 };             // bytes of an error message, and of "things/hero.lua:12: "
 enum { SPAWN_DEPTH = 256 };            // qge.spawn in on_spawn in qge.spawn... Lua itself ends such a chain at 200
 
 typedef struct { bool is_text; lua_Integer number; const char *text; size_t bytes; } Key;
@@ -52,7 +52,9 @@ struct Script {
     bool        own_pause;                        // of the game: Escape and Start are its own
     int         game, results, fields, state;   // registry references: what main.lua returned, what every file returned,
                                                 // the names in new_state(), the live state
-    long        steps;
+    long        steps;               // instructions, and work that is worth as many
+    bool        hurried;             // the hook comes with every instruction, for the limit is reached
+    char        full_at[PLACE_BYTES];         // "main.lua:12: ", where the memory was full in this call; "" = it was not
     unsigned    where;               // IN_*
     const char *callback;            // "on_tick", for error messages
     const char *callback_kind;       // of which kind, or NULL
@@ -95,6 +97,8 @@ static inline void drop_ref(lua_State *L, int *ref) {
 }
 
 // ---- qge_script.c ----
+int         qge_lua_works(lua_State *L, unsigned long long steps);     // these two for lua_config.h
+void        qge_lua_throws(lua_State *L, int status);
 // Collects the keys of the table at `index`, whole numbers first, then texts in byte order. They stay valid until
 // keys_drop(first), as long as the table keeps them. NULL, with a message pushed, when a key is something else.
 const Key  *sorted_keys(lua_State *L, int index, uint32_t *count);

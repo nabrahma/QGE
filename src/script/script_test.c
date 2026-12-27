@@ -1308,6 +1308,56 @@ TEST(script_commit_and_rollback) {
     host_free(h);
 }
 
+// The guard counts instructions of Lua. What one instruction can keep a computer busy with for minutes counts, too.
+TEST(script_counts_work_inside_functions) {
+    static const char *const ENDLESS[] = {
+        "('a'):rep(30):find(('a-'):rep(8) .. 'b')",                // 50 million ways to fail, in one call
+        "for _ in ('a'):rep(30):gmatch(('a-'):rep(8) .. 'b') do end",
+        "local s = ('x'):rep(500000) for i = 1, 2000 do s:find('y', 1, true) end",
+        "local s = ('x'):rep(500000) for i = 1, 1000 do local t = s .. i end",
+        "local s = ('x'):rep(500000) for i = 1, 1000 do s:upper() end",
+        "local t = {} for i = 1, 100 do t[i] = ('x'):rep(3000) end for i = 1, 1000 do table.concat(t) end",
+        "local t = {} for i = 1, 20000 do t[i] = i end for i = 1, 40 do table.sort(t) end",
+        "while true do pcall(string.find, ('a'):rep(30), ('a-'):rep(8) .. 'b') end",
+    };
+    static const char *const FINE[] = {                            // far more than a game needs
+        "local s, n = ('word 12 '):rep(5000), 0 for w in s:gmatch('%a+ %d+') do n = n + 1 end assert(n == 5000)",
+        "local s = '' for i = 1, 500 do s = s .. i .. ',' end assert(#s:gsub('%d', '') == 500)",
+        "local t = {} for i = 1, 5000 do t[i] = -i end table.sort(t) assert(t[1] == -5000)",
+        "local s = ('x'):rep(100000) for i = 1, 20 do assert(not s:find('y', 1, true)) end",
+    };
+    Host *h = host_new(1);
+    CHECK(load(h->s, GAME("")) && script_start(h->s));
+    for (size_t i = 0; i < sizeof ENDLESS / sizeof *ENDLESS; i++) {
+        char code[1024];
+        snprintf(code, sizeof code, GAME("%s"), ENDLESS[i]);
+        CHECK(load(h->s, code));
+        if (!tick_fails(h->s, "main.lua:1: script ran too long: is there an endless loop?")) printf("  %s: %s\n", ENDLESS[i], script_error(h->s)), CHECK(false);
+        CHECK(load(h->s, GAME("local n = 0 for i = 1, 100000 do n = n + 1 end")) && tick(h->s));      // and the next one has all of its time again
+    }
+    for (size_t i = 0; i < sizeof FINE / sizeof *FINE; i++) {
+        char code[1024];
+        snprintf(code, sizeof code, GAME("%s"), FINE[i]);
+        CHECK(load(h->s, code) && tick(h->s));
+        CHECK(!*script_error(h->s) || !printf("  %s\n", script_error(h->s)));
+    }
+    host_free(h);
+}
+
+TEST(script_full_memory_has_a_line) {
+    static const struct { const char *code, *says; } CASES[] = {
+        {GAME("\nlocal t = {}\nfor i = 1, 1e9 do\nt[i] = { i, i, i, i }\nend"), "main.lua:4: on_tick ran out of memory"},
+        {GAME("\nlocal t = {} for i = 1, 100 do\nt[i] = ('x'):rep(500000 + i) end"), "main.lua:3: on_tick ran out of memory"},
+        {GAME("\nlocal function fill(t)\nwhile true do t = { t } end end\nlocal ok = pcall(fill)"), "main.lua:3: on_tick ran out of memory"},     // where it was full, not where the pcall is
+    };
+    Host *h = host_new(1);
+    for (size_t i = 0; i < sizeof CASES / sizeof *CASES; i++) {
+        CHECK(load(h->s, CASES[i].code) && script_start(h->s));
+        if (!tick_fails(h->s, CASES[i].says)) printf("  %s\n", script_error(h->s)), CHECK(false);
+    }
+    host_free(h);
+}
+
 // A script that fills the memory must not take the editor's next save with it.
 TEST(script_survives_full_memory) {
     Host *h = host_new(1);
