@@ -643,7 +643,7 @@ static int stop(const char *title, const char *why) {
 
 int ship_main(int argc, char **argv) {
     static const char FOLDER[] = "pack:/game";
-    static char maker[160], title[160];
+    static char maker[136], folder[136];
     static GameAbout about;
     app_about(FOLDER, &about);
     if (argc > 1 && strcmp(argv[1], "--version") == 0) {
@@ -654,9 +654,8 @@ int ship_main(int argc, char **argv) {
     }
     if (!plat_init(PLAT_SDL3, about.title, about.window[0], about.window[1], true)) return stop(about.title, plat_error());
     plat_fit_window();
-    app_file_name(about.title, title, sizeof title);
-    if (about.maker[0]) app_file_name(about.maker, maker, sizeof maker);
-    plat_name_save_folder(maker, title);
+    app_save_names(&about, maker, folder);
+    plat_name_save_folder(maker, folder);
     const char *saves = plat_save_folder();
 
     char path[PATH_BYTES], holder[128] = "";

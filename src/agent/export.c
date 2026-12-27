@@ -5,9 +5,9 @@
 #include <string.h>
 
 #ifdef _WIN32
-static const char ENDING[] = ".exe";
+static const char ENDING[] = ".exe", SAVES[] = "%APPDATA%\\", SLASH[] = "\\";                 // as SDL_GetPrefPath makes it
 #else
-static const char ENDING[] = "";
+static const char ENDING[] = "", SAVES[] = "~/.local/share/", SLASH[] = "/";
 #endif
 
 // Where the game goes, from the root. False: it is said why.
@@ -51,7 +51,10 @@ int export_command(const Options *o) {
     if (!find_target(o, &about, &target)) return 2;
     list = path_join(full.text, "/.qge/export.txt", "");
     plat_make_folder(path_join(full.text, "/.qge", "").text);
+    char maker[136], saves[136];
+    app_save_names(&about, maker, saves);
     say("exporting %s %s%s%s", about.title, about.version, about.maker[0] ? " by " : "", about.maker);
+    say("the saved games of a player will be in %s%s%s%s", SAVES, maker, maker[0] ? SLASH : "", saves);
     const char *const words[] = {plat_exe_path(), "cook", "export", plat_exe_path(), full.text, target.text, about.title, about.maker, about.version, about.icon, list.text, NULL};
     fflush(stdout);                                          // the editor shows how far it is
     if (!plat_run(words)) { mistake("the game cannot be put together: %s", plat_error()); return end_fail("nothing was exported"); }

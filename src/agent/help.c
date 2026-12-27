@@ -744,10 +744,13 @@ static const struct { const char *command, *text; } PAGES[] = {
                "  saved_games = 3\n"
                "  # what the game is written in, for a game with languages/. English otherwise\n"
                "  language = English\n"
+               "  # only for a game that gets another title after somebody has played it: the old one, so that the saved games are still found\n"
+               "  save_folder = Ember\n"
                "Whose work is in every game stands on its pause screen, under Licences: `qge help licences --all`.\n"
                "game.achievements (`qge api Achievement`) are listed there, too. For Steam, give each the same id on its pages, and put the library\n"
                "of its SDK next to the game: steam_api64.dll on Windows, libsteam_api.so on Linux. Without it everything else works the same.\n"
-               "Without a title it is `name`. Saved games lie in a folder named after maker and title, so do not change these two afterwards."},
+               "Without a title it is `name`. Saved games lie in a folder named after maker and title, and the export says which. So keep the maker, and with a new\n"
+               "title write the old one behind `save_folder`."},
 };
 
 const char *help_of(const char *command) {

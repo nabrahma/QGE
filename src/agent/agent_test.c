@@ -12,14 +12,14 @@ static bool clean(void) {
     static char names[16 * 1024];
     for (size_t i = 0; i < sizeof FOLDERS / sizeof *FOLDERS; i++) {
         const Path folder = path_join(home, FOLDERS[i], "");
-        if (plat_list_files(folder.text, "", names, sizeof names) < 0) continue;
+        if (!plat_is_folder(folder.text) || plat_list_folder(folder.text, names, sizeof names) < 0) continue;             // also what begins with a dot
         for (char *at = names, *stop; (stop = strchr(at, '\n')) != NULL; at = stop + 1) {
             *stop = 0;
-            plat_delete(path_join(folder.text, "/", at).text);
+            if (stop[-1] != '/') plat_delete(path_join(folder.text, "/", at).text);
         }
         plat_delete(folder.text);
     }
-    return plat_list_files(home, "", names, sizeof names) < 0;
+    return !plat_is_folder(home);
 }
 static bool begin(const char *name) {                      // an empty folder of this test
     snprintf(home, sizeof home, "%s/agent_test/%s", QGE_BUILD, name);
@@ -849,6 +849,16 @@ TEST(agent_checks_documents) {
     write_file("project.qge", "name = x\nwindow = 1280x720\nimages = pixels\nsaved_games = 4\n");
     CHECK_EQ(qge("check @"), 1);
     CHECK(says("ERROR project.qge:2: window is its width and height in pixels, such as window = 1280 720") && says("ERROR project.qge:3: images is square, for pixel art, or smooth") && says("ERROR project.qge:4: saved_games is how many"));
+    write_file("project.qge", "name = x\ntitle = New\nsave_folder = Old Name\n");
+    CHECK_EQ(qge("check @"), 0);
+    write_file("project.qge", "name = x\nsave_folder =\n");
+    CHECK_EQ(qge("check @"), 1);
+    CHECK(says("ERROR project.qge:2: save_folder is the title that the game had before"));
+    write_file(".x.lua", "this is what an editor left\n");         // no part of the game: `qge export` leaves it at home, too
+    write_file("documents/.call.doc", "nor is this\n");
+    write_file("project.qge", "name = x\n");
+    CHECK_EQ(qge("check @"), 0);
+    CHECK(says_only("OK 1 .lua file, 1 document, 0 tests written, 60 ticks without input\n"));
     char long_title[400];
     snprintf(long_title, sizeof long_title, "title = %0127d\nmaker = x\n", 1);
     write_file("project.qge", long_title);

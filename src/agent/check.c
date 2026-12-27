@@ -41,13 +41,15 @@ static void check_project(const Walk *w) {
     int window[2], saved;
     static const GameAbout ROOM;                           // for the names. What does not fit there is passed over, and the game would have another one
     static const struct { const char *key; size_t most; } NAMES[] = {{"name", sizeof ROOM.title - 1}, {"title", sizeof ROOM.title - 1}, {"maker", sizeof ROOM.maker - 1}, {"version", sizeof ROOM.version - 1},
-                                                                     {"icon", sizeof ROOM.icon - 1}, {"language", sizeof ROOM.language - 1}};
+                                                                     {"icon", sizeof ROOM.icon - 1}, {"language", sizeof ROOM.language - 1}, {"save_folder", sizeof ROOM.save_folder - 1}};
     for (TextLine l = {0}; size > 0 && text_line(&at, text + size, &l);) {
         if (!l.key) continue;
         for (size_t i = 0; i < sizeof NAMES / sizeof *NAMES; i++)
             if (text_is(l.key, l.key_bytes, NAMES[i].key) && l.value_bytes > NAMES[i].most) mistake("project.qge:%u: %s is too long: it has %u bytes, and %zu is the most", l.number, NAMES[i].key, l.value_bytes, NAMES[i].most);
         if (text_is(l.key, l.key_bytes, "window") && !app_window(l.value, l.value_bytes, window))
             mistake("project.qge:%u: window is its width and height in pixels, such as window = 1280 720, from 320 240 to 7680 4320", l.number);
+        if (text_is(l.key, l.key_bytes, "save_folder") && !l.value_bytes)
+            mistake("project.qge:%u: save_folder is the title that the game had before, so that its saved games are found. Without one leave the line out", l.number);
         if (text_is(l.key, l.key_bytes, "saved_games") && !app_saved_games(l.value, l.value_bytes, &saved))
             mistake("project.qge:%u: saved_games is how many games a player can keep beside each other: 1, 2 or 3", l.number);
         if (text_is(l.key, l.key_bytes, "images") && !text_is(l.value, l.value_bytes, "square") && !text_is(l.value, l.value_bytes, "smooth"))

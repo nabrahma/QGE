@@ -283,6 +283,23 @@ TEST(app_knows_what_a_game_says_about_itself) {
     CHECK(strcmp(g.maker, "Quietide Games") == 0 && strcmp(g.version, "0.3 beta") == 0 && strcmp(g.icon, "art/icon.png") == 0);
 }
 
+// Whoever gives a game another title may not take the players' saved games away.
+TEST(app_keeps_the_folder_of_the_saves) {
+    static const struct { const char *text, *maker, *folder; } CASES[] = {
+        {"title = Ember Hall: The End\nmaker = Quietide / Games\n", "Quietide Games", "Ember Hall The End"},
+        {"title = Ember Hall: The End\nmaker = Quietide Games\nsave_folder = Ember Hall\n", "Quietide Games", "Ember Hall"},
+        {"save_folder = \"Old: Name\"\ntitle = New\n", "", "Old Name"}, {"title = New\nsave_folder =\n", "", "New"}, {"save_folder = ../../etc\n", "", "....etc"}, {"save_folder = con\n", "", "_con"}};
+    CHECK(plat_make_folder(FOLDER "named"));
+    for (size_t i = 0; i < sizeof CASES / sizeof *CASES; i++) {
+        GameAbout g;
+        char maker[136], folder[136];
+        write_script("named/project.qge", CASES[i].text, strlen(CASES[i].text));
+        app_about(FOLDER "named", &g);
+        app_save_names(&g, maker, folder);
+        CHECK(strcmp(maker, CASES[i].maker) == 0 && strcmp(folder, CASES[i].folder) == 0);
+    }
+}
+
 TEST(app_makes_a_file_name_of_a_title) {
     static const struct { const char *title, *name; } CASES[] = {
         {"Ember Hall", "Ember Hall"}, {"Papers: Please?", "Papers Please"}, {"A / B", "A B"}, {"..", "Game"}, {"", "Game"}, {"<>", "Game"}, {"../../etc", "....etc"}, {"The End...", "The End"},

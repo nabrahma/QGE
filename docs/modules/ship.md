@@ -90,6 +90,7 @@ be no quicker (a large game has 100 kB of it) and is unsafe to load. The code fo
 
 ## What the player has
 
+- **Another title loses no save.** `save_folder = Old Name` in `project.qge` takes the place of the title in this path, cleaned in the same way (`app_save_names`), with or without quotes. `qge export` prints the folder. The maker has no such line: whoever changes that one leaves the saves behind.
 - `%APPDATA%\<maker>\<title>`, on Linux `~/.local/share/<maker>/<title>`: `save.qgs`, `save-2.qgs`, `save-3.qgs`, each with its `.before`, `settings.txt`, `achievements.txt`, `log.txt`. `running` is locked by the game that runs, `front` is what a second start
   writes to bring the first one to the front.
 - **The game saves itself**: once in a minute, when it is paused, and when it is left. It opens where it was, on the pause page. "Start over" is on that page. No game can say no to it yet.
