@@ -16,6 +16,7 @@ One place for each kind of file. Before you make a new one, look here; when noth
 | `tests/shots/` | Programs that draw pictures for people | |
 | `tests/support/` | What all tests are built with | Helpers for one module: they stand in `src/` |
 | `tests/corpus/`, `goldens/`, `replays/` | Inputs for the fuzzers, pictures a person has approved, recordings of people | What a check makes: that goes into `build/` |
+| `tests/saves/` | Saved games that older versions wrote, with the game that wrote them. Every version has to read them all | A file that is there is never made again |
 | `tools/check.py` | The one door to every check | |
 | `tools/gates/`, `tools/lints/` | What `check.py` calls: whole games played, and rules about the source | |
 | `tools/cook/` | The importer, the only C++. `check/` has slow references to compare it with, and what makes its test files | |
