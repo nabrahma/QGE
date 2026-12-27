@@ -6,6 +6,7 @@
 // A failed tick gives back the button as it was, so the same click comes again with the next one, and would for ever. LONG: a tick that used
 // up all of its time or memory counts as so many, for somebody waits for each of them.
 enum { TRIES = 10, LONG = 5, LONG_FAILURE = 12 };
+enum { LOST = 60 };                                                // so many ticks of a room are a second in which the game stood still
 
 void slips_forget(Session *s) {
     s->slips = (Slips){0};
@@ -21,6 +22,14 @@ void slips_say(Session *s, const char *text) {
     if (m->said_count == CAP || !s->log) return;                   // the first mistakes say more than the hundredth
     m->said[m->said_count++] = hash;
     s->log(text);
+}
+
+static void see_room(Session *s) {                                 // each room has a count of its own
+    Slips *m = &s->slips;
+    if (m->room == script_room(s->script)) return;
+    m->room = script_room(s->script);
+    m->bad_count = m->lost = 0;
+    m->hurt = false;
 }
 
 static bool known(const Slips *m, uint32_t what) {
@@ -41,7 +50,7 @@ void slips_hand(Session *s, bool *stamped, const ScriptStamp *stamp, Press *ende
     if (!s->for_player || (!*stamped && !ended->flags)) return;
     ScriptStamp click;
     ScriptPaper paper;
-    if (m->room != script_room(s->script)) m->room = script_room(s->script), m->bad_count = 0;
+    see_room(s);
     uint32_t what = *stamped ? part(1, stamp->art, 0, 0) : 0;
     if (*stamped) what = part(part(what, stamp->doc ? stamp->doc : "", 0, 0), stamp->region, stamp->x, stamp->y);
     switch (desk_let_go(&s->desk, &s->docs, ended, &click, &paper)) {
@@ -67,6 +76,8 @@ void slips_failed(Session *s) {
     const bool overran = script_overran(s->script);
     if (s->failures < UINT32_MAX - LONG_FAILURE - 1) s->failures += overran ? LONG_FAILURE : 1;
     if (!s->for_player) return;
+    see_room(s);
+    if (m->lost < LOST) m->lost += overran ? LONG_FAILURE : 1;
     slips_say(s, s->error);
     const Mistake mistake = script_mistake(s->script);
     if (mistake == MISTAKE_LEFT_OUT) s->failures = 0;
@@ -88,7 +99,12 @@ void slips_failed(Session *s) {
     if (s->log) s->log(text);
 }
 
+// Only a game that goes on is hurt. The other one ends on the page of its own.
 void slips_good(Session *s) {
+    if (s->for_player) {
+        see_room(s);
+        s->slips.hurt |= s->slips.lost >= LOST || script_hurt(s->script);
+    }
     s->failures = s->slips.tries = 0;
     s->slips.drops = false;
 }

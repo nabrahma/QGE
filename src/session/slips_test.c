@@ -62,7 +62,7 @@ TEST(slips_leave_out_one_thing) {
     CHECK(failed(&p, 9, 0) == 9 && session_failures(p.s) == 9 && lines_with("left out", "") == 0);
     CHECK(failed(&p, 1, 0) == 1 && session_failures(p.s) == 0);    // now the next try is another one
     CHECK(failed(&p, 50, 0) == 0 && number_in(&p, "n") == 50 && number_in(&p, "imps") == 150 && x_of(&p, HERO) == 50);
-    CHECK(lines_with("qge: main.lua:3: attempt to perform arithmetic on a nil value", "on_tick of imp 3 is left out until the next room") == 1);
+    CHECK(lines_with("qge: main.lua:3: attempt to perform arithmetic on a nil value", "on_tick of imp 3 is left out, and tried again from time to time") == 1);
     CHECK(lines_with("left out", "") == 1 && lines_with("main.lua:3: attempt", "") == 2);              // the mistake itself is there once
     end(&p);
 
@@ -74,7 +74,7 @@ TEST(slips_leave_out_one_thing) {
 
 TEST(slips_leave_out_a_kind) {
     Play p = play(GAME("function imp.on_tick(me, state) state.imps = state.imps + 1 me.word.x = 1 end function hero.on_tick(me) me.x = me.x + 1 end", ""), true);
-    CHECK(failed(&p, 100, 0) == 30 && number_in(&p, "imps") == 0 && x_of(&p, HERO) == 70);
+    CHECK(failed(&p, 100, 0) == 31 && number_in(&p, "imps") == 0 && x_of(&p, HERO) == 69);       // three things, and after the rest one tick to see that it is no better
     CHECK(lines_with("main.lua:2:", "on_tick of imp ") == 3 && lines_with("main.lua:2:", "on_tick of every imp is left out") == 1);
     end(&p);
 
@@ -91,8 +91,8 @@ TEST(slips_leave_out_a_kind) {
         const uint32_t bad = failed(&p, 400, 0);
         char every[64];
         snprintf(every, sizeof every, "%s of every arrow", NAMES[i]);
-        if (bad != 30 || !lines_with(every, "main.lua:2:")) printf("  %s: %u failed\n%s", NAMES[i], bad, heard), CHECK(false);
-        CHECK(number_in(&p, "n") == 370 && number_in(&p, "shots") == 18 && session_world(p.s)->count <= 6);          // and those who are left out go like the others
+        if (bad != 32 || !lines_with(every, "main.lua:2:")) printf("  %s: %u failed\n%s", NAMES[i], bad, heard), CHECK(false);
+        CHECK(number_in(&p, "n") == 368 && number_in(&p, "shots") == 18 && session_world(p.s)->count <= 6);          // and those who are left out go like the others
         end(&p);
     }
 }
@@ -113,7 +113,7 @@ TEST(slips_are_forgotten) {
     // Entering a room is all or nothing. What was left out in the old room still is.
     p = play(GAME("function imp.on_tick(me, state) if me.id == 3 then me.word.x = 1 end end function imp.on_spawn(me, state) if state.n > 30 then me.word.x = 1 end end",
                   "if input:down('use') then qge.load_scene('two') end"), true);
-    CHECK(failed(&p, 50, 0) == 10 && failed(&p, 40, KEY_USE) == 40 && session_failures(p.s) == 40 && failed(&p, 20, 0) == 0 && lines_with("left out", "") == 1);
+    CHECK(failed(&p, 50, 0) == 10 && failed(&p, 40, KEY_USE) == 40 && session_failures(p.s) == 40 && failed(&p, 20, 0) == 1 && lines_with("left out", "") == 1);
     end(&p);
 }
 
@@ -153,11 +153,12 @@ TEST(slips_that_come_and_go) {
     p = play(CODE, true);                                          // every second tick would be half the speed for ever
     bad = 0;
     for (int i = 0; i < 1000; i++) bad += failed(&p, 1, KEY_ATTACK) + failed(&p, 1, 0);
-    CHECK(bad > 60 && bad < 180 && lines_with("on_tick of hero 1", "left out") == 1);
+    printf("  %u of 2000 ticks were lost\n", bad);
+    CHECK(bad > 60 && bad < 300 && lines_with("on_tick of hero 1", "left out") == 1);
     end(&p);
 
     p = play(GAME("function hero.on_tick(me, state) if state.n % 2 == 1 then me.word.x = 1 end end", ""), true);                 // the state does it, and that stands still meanwhile
-    CHECK(failed(&p, 100, 0) == 10);
+    CHECK(failed(&p, 100, 0) == 11);
     end(&p);
 
     // Two that take turns: each has a count of its own.
@@ -165,6 +166,111 @@ TEST(slips_that_come_and_go) {
     bad = 0;
     for (int i = 0; i < 50; i++) bad += failed(&p, 1, KEY_ATTACK) + failed(&p, 1, 0);
     CHECK(bad >= 20 && bad < 40 && lines_with("left out", "") == 2);
+    end(&p);
+}
+
+// A hero whose on_tick fails while a key is held may not stand still for good.
+TEST(slips_come_back) {
+    static const char CODE[] = GAME("function hero.on_tick(me, state, input) me.x = me.x + 1 if input:down('attack') then me.word.x = 1 end end", "");
+    Play p = play(CODE, true);
+    CHECK(failed(&p, 20, KEY_ATTACK) == 10 && failed(&p, 50, 0) == 0 && x_of(&p, HERO) == 0);     // 60 ticks of rest
+    CHECK(failed(&p, 30, 0) == 0 && x_of(&p, HERO) == 30);         // and then he walks as before
+    for (int i = 0; i < 5; i++) {                                  // however often, and never longer
+        const float x = x_of(&p, HERO);
+        CHECK(failed(&p, 9, KEY_ATTACK) == 9 && failed(&p, 1, 0) == 0 && x_of(&p, HERO) == x + 1);                   // the count began anew
+        CHECK(failed(&p, 80, 0) == 0 && failed(&p, 10, KEY_ATTACK) == 10 && failed(&p, 60, 0) == 0 && x_of(&p, HERO) == x + 81);
+        CHECK(failed(&p, 80, 0) == 0 && x_of(&p, HERO) == x + 161);
+    }
+    CHECK(lines_with("", "left out") == 1);                           // the log is no diary
+    end(&p);
+
+    // Who is broken costs one tick after 60, 120, 240, 480, 480 ... of them.
+    p = play(CODE, true);
+    uint32_t when[16], count = 0;
+    failed(&p, 10, KEY_ATTACK);
+    for (uint32_t i = 1; i <= 2400; i++) if (failed(&p, 1, KEY_ATTACK) && count < 16) when[count++] = i;
+    CHECK(count == 7 && when[0] == 61 && when[1] == 182 && when[2] == 423 && when[3] == 904 && when[4] == 1385 && when[6] == 2347 && lines_with("", "left out") == 1);
+    CHECK(failed(&p, 600, 0) == 0 && x_of(&p, HERO) > 100);        // and even he comes back
+    end(&p);
+
+    // What takes all of its time rests as long as any at once.
+    p = play(GAME("function hero.on_tick(me, state, input) me.x = me.x + 1 if input:down('attack') then while true do end end end", ""), true);
+    CHECK(failed(&p, 482, KEY_ATTACK) == 2 && failed(&p, 1, KEY_ATTACK) == 1 && failed(&p, 480, KEY_ATTACK) == 0 && failed(&p, 1, 0) == 0 && x_of(&p, HERO) == 1);
+    end(&p);
+
+    // The same for what cannot be saved, which is seen when the tick is over.
+    p = play(GAME("function hero.on_tick(me, state, input) me.x = me.x + 1 state.f = input:down('attack') and function() end or nil end", ""), true);
+    failed(&p, 30, KEY_ATTACK);
+    CHECK(lines_with("on_tick of hero 1", "left out") == 1 && failed(&p, 60, KEY_ATTACK) == 1 && failed(&p, 120, 0) == 0 && failed(&p, 10, 0) == 0 && x_of(&p, HERO) > 5);
+    end(&p);
+
+    // Somebody else's mistake while he is tried: that one is counted as always, and he comes back.
+    p = play(GAME("function hero.on_tick(me, state, input) me.x = me.x + 1 if input:down('attack') then me.word.x = 1 end if state.n > 40 then qge.spawn('arrow', 1, 1) end end function arrow.on_spawn(me, state) state.shots = state.shots + 1 me.word.x = 1 end", ""), true);
+    CHECK(failed(&p, 10, KEY_ATTACK) == 10 && failed(&p, 60, 0) == 0);
+    const uint32_t bad = failed(&p, 60, 0);
+    if (bad > 32 || x_of(&p, HERO) < 28) printf("  %u failed, he is at %g\n%s", bad, (double)x_of(&p, HERO), heard), CHECK(false);
+    end(&p);
+}
+
+TEST(slips_a_kind_comes_back) {
+    // While a key is held all of them fail, and after that none.
+    Play p = play(GAME("function imp.on_tick(me, state, input) state.imps = state.imps + 1 if input:down('attack') then me.word.x = 1 end end", ""), true);
+    CHECK(failed(&p, 30, KEY_ATTACK) == 30 && failed(&p, 60, 0) == 0 && number_in(&p, "imps") == 0);
+    CHECK(failed(&p, 1, 0) == 0 && number_in(&p, "imps") == 1);    // tried with one
+    CHECK(failed(&p, 10, 0) == 0 && number_in(&p, "imps") == 41 && lines_with("", "left out") == 4);
+    end(&p);
+
+    // Three of four are broken: the kind is tried with the fourth, and that one is well from then on. The three rest, each by itself.
+    p = play(GAME("function imp.on_tick(me, state) if me.id < 5 then me.word.x = 1 end state.imps = state.imps + 1 end", ""), true);
+    CHECK(failed(&p, 90, 0) == 30 && failed(&p, 1, 0) == 0 && number_in(&p, "imps") == 1);
+    const uint32_t bad = failed(&p, 1000, 0);
+    if (bad > 15 || number_in(&p, "imps") != (int)(1001 - bad)) printf("  %u failed, %d\n%s", bad, number_in(&p, "imps"), heard), CHECK(false);
+    CHECK(lines_with("", "left out") == 4);
+    end(&p);
+
+    // All broken, for a minute: nearly nothing.
+    p = play(GAME("function imp.on_tick(me, state) me.word.x = 1 end", ""), true);
+    const uint32_t lost = failed(&p, 3600, 0);
+    CHECK(lost < 40 && lines_with("", "left out") == 4);
+    end(&p);
+
+    // One well and more broken than anybody counts: it may not begin anew each time that the well one is tried.
+    static char many[4096];
+    size_t n = (size_t)snprintf(many, sizeof many, "qge scene 1\n");
+    for (int i = 0; i < 40; i++) n += (size_t)snprintf(many + n, sizeof many - n, "[thing]\nkind = imp\nat = %d 0 0\n", i * 2);
+    p = play(GAME("function imp.on_tick(me, state) if me.id % 20 ~= 0 then me.word.x = 1 end state.imps = state.imps + 1 end", ""), true);
+    CHECK(session_set_scene(p.s, "one", many, n) && session_start(p.s, 1));
+    const uint32_t of_many = failed(&p, 3600, 0);
+    if (of_many > 200) printf("  %u of 3600 ticks were lost\n", of_many), CHECK(false);
+    end(&p);
+}
+
+// The player hears that something does not work any more, and whoever makes the game never does.
+TEST(slips_hurt) {
+    static const char CODE[] = GAME("function hero.on_tick(me, state, input) me.x = me.x + 1 if input:down('attack') then me.word.x = 1 end end", "if input:pressed('use') then qge.load_scene('two') end");
+    Play p = play(CODE, true);
+    CHECK(failed(&p, 609, KEY_ATTACK) == 13 && !session_hurt(p.s));
+    CHECK(failed(&p, 2, KEY_ATTACK) == 0 && session_hurt(p.s));    // ten seconds
+    CHECK(failed(&p, 1, KEY_USE) == 0 && !session_hurt(p.s));      // in the next room all is well
+    end(&p);
+
+    // Short ones that the page never sees.
+    p = play(GAME("", "if input:down('attack') then state.gone.far = 1 end"), true);
+    for (int i = 0; i < 5; i++) CHECK(failed(&p, 11, KEY_ATTACK) == 11 && failed(&p, 100, 0) == 0 && !session_hurt(p.s));
+    CHECK(failed(&p, 5, KEY_ATTACK) == 5 && !session_hurt(p.s) && failed(&p, 1, 0) == 0 && session_hurt(p.s));
+    static uint8_t save[SESSION_SAVE_BYTES];
+    const size_t bytes = p.rules.save(p.s, save, sizeof save);
+    CHECK(bytes && p.rules.load(p.s, save, bytes) && !session_hurt(p.s) && failed(&p, 1, 0) == 0 && !session_hurt(p.s));
+    CHECK(failed(&p, 70, KEY_ATTACK) == 70 && failed(&p, 1, 0) == 0 && session_hurt(p.s) && session_start(p.s, 1) && !session_hurt(p.s));
+    end(&p);
+
+    // An imp that is dead does not stop working.
+    p = play(GAME("function imp.on_tick(me, state) if me.id == 3 then me.word.x = 1 end end", "if state.n == 100 then qge.things('imp')[2]:remove() end"), true);
+    CHECK(failed(&p, 1500, 0) == 11 && !session_hurt(p.s));
+    end(&p);
+
+    p = play(CODE, false);
+    CHECK(failed(&p, 1000, KEY_ATTACK) == 1000 && !session_hurt(p.s));
     end(&p);
 }
 

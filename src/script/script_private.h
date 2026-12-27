@@ -57,12 +57,31 @@ typedef struct {
 // ---- mistakes in a finished game, see script_mistakes.c. No part of the state ----
 typedef struct { int32_t kind; int32_t slot; uint32_t id; } Blame;                     // whose callback it is. kind -1: none of a thing. id 0: of all things of this kind
 typedef struct { Blame who; int32_t row, score; } Strike;
-typedef struct { uint32_t id[2], count; } LeftOut;                 // with the third thing it is the whole kind
+typedef struct {
+    uint32_t id;                                                   // whose. Of the whole kind: the one that was tried last, for the next try takes another
+    uint32_t since, until, rest;                                   // ticks of Mistakes.tick: left out since, not tried before, and how long the last rest was
+} Rest;
+typedef struct {
+    Rest     one[3], all;                                          // with the third thing it is the whole kind
+    uint32_t count;                                                // of `one`
+    bool     whole_kind;                                           // and `all` counts
+    uint32_t tries;                                                // the one with which the kind is tried in this tick, 0 = none
+    struct { uint32_t id, tick, rest; } back[2];                   // the thing, and the kind, that came back last: when, and after what rest. tick 0 = none
+    uint8_t  *place;                                               // the one in Mistakes.places that leads here, NULL = this one is free
+} LeftOut;
 typedef struct {
     bool     on;                                                   // script_for_player
     uint32_t room;                                                 // all of it is about this one
-    uint8_t  kinds[SCRIPT_MAX_KINDS];                              // bit n: callback n is left out for every thing
-    LeftOut  things[SCRIPT_MAX_KINDS][KIND_CALLBACKS];
+    uint8_t  places[SCRIPT_MAX_KINDS][KIND_CALLBACKS];             // 1 + where it is in `out`, 0 = nothing of this kind was left out here. All of a Script lies in the memory of the game
+    LeftOut  out[128];
+    uint32_t tick;                                                 // ticks of this room that were begun, also those that were undone
+    Blame    tried[16];                                            // what is run again after its rest, until a tick is good or it fails. id 0: a kind
+    bool     ran[16];                                              // in this tick
+    uint32_t tried_count;
+    bool     stumbled;                                             // the last tick failed, and so nothing new is tried in this one
+    bool     often;                                                // what was left out last did not fail in a row, but in most of the ticks
+    bool     hurt;                                                 // something did not come back for so long that the player should know
+    uint32_t said[128], said_count;                                // hashes of what the log has heard in this room
     Strike   strikes[16];
     uint32_t strike_count, haste;                                  // haste: so many were left out since the last good tick
     Blame    blame, last, failed;                                  // who runs now, who ran last in this tick, and who ran when it failed
@@ -176,9 +195,10 @@ void        write_check(lua_State *L);                             // an error w
 
 // ---- script_mistakes.c ----
 Blame       blame_set(Script *s, Blame who);                       // who runs from now on. Returns who did, to put back afterwards
-bool        left_out(const Script *s, Blame who);
+bool        left_out(Script *s, Blame who);                        // asked right before it would be called. False can mean that it is tried again now
 void        callback_over(lua_State *L, Blame who);                // after every callback of a room's tick, first for main.lua with kind -1
 void        mistakes_begin(Script *s);                             // before them
+void        mistakes_tick(Script *s);                              // the room begins a tick, once in each
 void        mistakes_note(Script *s, bool overran);                // a call has just failed
 void        mistakes_good_tick(Script *s);
 void        mistakes_forget(Script *s);

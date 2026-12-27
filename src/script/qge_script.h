@@ -296,14 +296,16 @@ bool        script_tick(Script *s, const ScriptInput *in);        // on_tick
 bool        script_enter_first(Script *s);                        // before all else in a tick: the room that game.on_load asked for. Mostly there is none
 bool        script_room_tick(Script *s, const ScriptInput *in, uint32_t born, bool frozen);
 // Somebody plays who cannot repair a script. After a tick that failed and was rolled back, script_mistake counts it. A callback of a thing
-// that fails in 10 ticks in a row is left out from then on, for this thing; when that happened to three things of a kind, for the kind;
-// and the log says so. The next room, script_start_in, script_restore and script_load forget all of it. on_tick of main.lua, new_state,
+// that fails in 10 ticks in a row is left out, for this thing; when that happened to three things of a kind, for the kind; and the log
+// says so. After 60 ticks it is tried again, the kind with one of its things. When it works all is as before, and when it fails that tick is
+// lost and it rests twice as long, 480 ticks at most, and at once so long when it ran out of time or memory. The next room, script_start_in, script_restore and script_load forget all of it. on_tick of main.lua, new_state,
 // on_start and entering a room are never left out. It is no part of the state: neither saved nor hashed. script_draw goes on, too:
 // a mistake in on_draw_under does not take on_draw away, and what ran too long is not tried again for some seconds.
 // Without script_for_player nothing is counted, and nothing left out.
 typedef enum { MISTAKE_OF_MAIN, MISTAKE_OF_THING, MISTAKE_LEFT_OUT } Mistake;        // LEFT_OUT: something is left out since now, so the next try is another one
 void        script_for_player(Script *s);
 Mistake     script_mistake(Script *s);
+bool        script_hurt(const Script *s);                         // something in this room was left out and did not come back for 600 ticks, although it was tried again and the game still asks for it
 bool        script_overran(const Script *s);                      // the call that failed last had used up all of its time or memory, so each try takes long
 bool        script_draw(Script *s);                               // on_draw_under, then on_draw. They may not change state; if they do, the change is undone
 size_t      script_save(Script *s, void *dst, size_t cap);        // random generator and state; 0 on error. For another script: a bot
