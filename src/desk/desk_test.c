@@ -30,8 +30,10 @@ static const char *why;
 static ScriptStamp heard, clicked;
 static ScriptPaper dropped;
 static HandDid     hand;                 // what desk_let_go said about the last tick
-static void fresh(void) {
+static int         play_x, play_y;       // where the random player's mouse is
+static void fresh(void) {                // nothing is left of the test before: which one that was depends on how many processes run them
     make_docs();
+    play_x = 900, play_y = 500;
     desk_reset(&d);
     memset(&heard, 0, sizeof heard);
 }
@@ -458,7 +460,6 @@ TEST(desk_reload_without_a_document) {
 
 // A player who does random things, to reach states no single test thinks of.
 static void play(Pcg32 *r) {
-    static int x = 900, y = 500;
     uint32_t what = pcg32_below(r, 100), buttons = 0;
     if (what < 3) {
         const char *doc = pcg32_below(r, 2) ? "slip" : "page";
@@ -472,14 +473,13 @@ static void play(Pcg32 *r) {
         else if (what < 7) desk_slide_paper(&d, id, to_x, to_y, ticks, &why);
         else desk_set_text(&d, &docs, id, what == 7 ? "request" : "note", what == 7 ? "abc" : "", &why);
     }
-    x += (int)pcg32_below(r, 121) - 60;
-    y += (int)pcg32_below(r, 121) - 60;
-    x = x < 0 ? 0 : x > 1919 ? 1919 : x;
-    y = y < 0 ? 0 : y > 1079 ? 1079 : y;
+    const int x = play_x + (int)pcg32_below(r, 121) - 60, y = play_y + (int)pcg32_below(r, 121) - 60;
+    play_x = x < 0 ? 0 : x > 1919 ? 1919 : x;
+    play_y = y < 0 ? 0 : y > 1079 ? 1079 : y;
     if (pcg32_below(r, 10) < 7) buttons |= BUTTON_LEFT;
     if (pcg32_below(r, 10) < 2) buttons |= BUTTON_RIGHT;
     int wheel = (int)pcg32_below(r, 5) - 2;
-    act(x, y, buttons, wheel, (uint16_t)pcg32_below(r, 8));
+    act(play_x, play_y, buttons, wheel, (uint16_t)pcg32_below(r, 8));
 }
 
 static bool same_desk(const DeskState *a, const DeskState *b) {   // field by field through memory, not through desk_save
