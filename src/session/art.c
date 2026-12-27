@@ -162,11 +162,13 @@ static size_t largest_file(const char *folder, char names[ART_NAMES]) {
 
 // The watcher takes twice the size of the first file that is larger than its buffer, so there is room for the largest one
 // after a smaller one, and for paths. For a file that comes later and is larger than all this there is no room, and the log says so.
-static size_t watch_bytes(size_t largest) { return 4 * (largest > SMALLEST_BUFFER / 2 ? largest : SMALLEST_BUFFER / 2) + 1024 * 1024; }
+// Files in the program itself never change, and a finished game has no memory to spare for looking at them.
+static bool packed(const char *folder) { return strncmp(folder, "pack:", 5) == 0; }
+static size_t watch_bytes(const char *folder, size_t largest) { return (packed(folder) ? 0 : 4 * (largest > SMALLEST_BUFFER / 2 ? largest : SMALLEST_BUFFER / 2)) + 1024 * 1024; }
 size_t room_art_bytes(const char *cooked_folder) {
     static char names[ART_NAMES];
     const size_t largest = largest_file(cooked_folder, names);
-    return sizeof(RoomArt) + watch_bytes(largest) + largest + 1024;
+    return sizeof(RoomArt) + watch_bytes(cooked_folder, largest) + largest + 1024;
 }
 
 RoomArt *room_art_open(Arena *a, const char *cooked_folder, void (*log)(const char *text)) {
@@ -178,9 +180,9 @@ RoomArt *room_art_open(Arena *a, const char *cooked_folder, void (*log)(const ch
     memcpy(art->folder, cooked_folder, length);
     if (length && art->folder[length - 1] != '/') art->folder[length] = '/';
     const size_t largest = largest_file(art->folder, art->names);
-    void *watching = arena_push(a, watch_bytes(largest), 16);
+    void *watching = arena_push(a, watch_bytes(art->folder, largest), 16);
     if (!watching) return NULL;
-    art->watch_arena = arena_make(watching, watch_bytes(largest));
+    art->watch_arena = arena_make(watching, watch_bytes(art->folder, largest));
     art->watcher = watcher_create(&art->watch_arena, ART_FILES + 1);
     const size_t before = a->pos;
     char path[ART_PATH];

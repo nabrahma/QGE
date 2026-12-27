@@ -65,6 +65,7 @@ Joins desk, room and scripts into one game that can be stepped, undone, saved, r
 - **Trails** are kept from tick to tick, 32 at once and one second long. They are for the picture only: not saved, not hashed, and after a tick was taken back they show what is left of it. What swings, a blade or what hangs on a joint, is asked four times in a tick, the way pictures between two ticks show it, because a heavy blow goes round in three ticks. `session_shows_with` says before the first tick where joints are to be asked, so `qge shot` has the same bands as the window.
 - **Order of drawing:** the room, `qge.flash`, `on_draw_under`, papers if there are any, `on_draw`, messages. Above 2560 x 1440 pixels the room is drawn coarser, texts and papers are not.
 - **draw3d takes memory only for a game with a room**: 0.57 GB instead of 0.32 for the program on this PC. A game that gets its first room while it runs has to be started again to be seen; the log says so.
+- **A finished game keeps no memory for changes.** Its files lie in the program (`pack:/`), so `art.c` takes nothing for the watcher there. In the workshop that is four times the largest image.
 
 ## clips.txt
 
