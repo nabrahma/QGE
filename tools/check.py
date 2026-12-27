@@ -228,7 +228,7 @@ def baku_folder():
     name = f"baku-{BAKU}-{ending}"
     print(f"  downloading {name}, once", flush=True)
     DEPS.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="baku-", dir=DEPS) as temporary:
+    with tempfile.TemporaryDirectory(prefix="unpacking-", dir=DEPS) as temporary:
         packed, seen = Path(temporary) / name, hashlib.sha256()
         try:
             with urllib.request.urlopen(f"https://github.com/anomalyco/baku/releases/download/v{BAKU}/{name}", timeout=60) as source, open(packed, "wb") as target:
@@ -239,14 +239,14 @@ def baku_folder():
             raise Fail(f"{name} download failed: {error}")
         if seen.hexdigest() != wanted:
             raise Fail(f"{name} is not the file that was tested: its SHA-256 is {seen.hexdigest()}")
-        if WINDOWS:
+        inside = Path(temporary) / f"baku-{BAKU}-{ending.split('.')[0]}"
+        if packed.suffix == ".zip":                # this one has no folder around everything
             with zipfile.ZipFile(packed) as archive:
-                archive.extractall(temporary)
+                archive.extractall(inside)
         else:
             plain = packed.with_suffix("")
             run([need(["zstd"]), "-dq", packed, "-o", plain], "unpacking failed")
             run([need(["tar"]), "-xf", plain, "-C", temporary], "unpacking failed")
-        inside = Path(temporary) / f"baku-{BAKU}-{ending.split('.')[0]}"
         if folder.exists():
             shutil.rmtree(folder)              # one that was not finished
         inside.rename(folder)

@@ -36,14 +36,14 @@ static bool newest_in(const char *folder, const char *begins, const char *file, 
 static bool find_baku(Path *program) {
     const char *said_so = getenv("QGE_BAKU"), *local = getenv("LOCALAPPDATA"), *home = getenv("HOME");
     const bool named = said_so && *said_so;
-    const Path deps = path_join(plat_exe_folder(), "../.deps", "");                  // where `./check baku` puts it. On Windows it has no bin/
-    Path tries[6];
+    const Path deps = path_join(plat_exe_folder(), "../.deps", "");                  // where `./check baku` puts it
+    Path tries[5];
     size_t count = 0;
     if (named) tries[count++] = path_join(said_so, "", "");
     else {
-        if (newest_in(deps.text, "baku-", "ba.exe", &tries[count]) || newest_in(deps.text, "baku-", "bin/ba", &tries[count])) count++;
+        if (newest_in(deps.text, "baku-", "bin/ba.exe", &tries[count]) || newest_in(deps.text, "baku-", "bin/ba", &tries[count])) count++;
         tries[count++] = path_join("ba", "", "");
-        if (local) tries[count++] = path_join(local, "/baku/current/ba.exe", ""), tries[count++] = path_join(local, "/baku/current/bin/ba.exe", "");
+        if (local) tries[count++] = path_join(local, "/baku/current/bin/ba.exe", "");       // where its own installer puts it
         if (home) tries[count++] = path_join(home, "/.local/bin/ba", "");
     }
     for (size_t i = 0; i < count; i++) {
