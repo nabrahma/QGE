@@ -17,11 +17,17 @@ void desktop_stop(void);
 #define STICK_REST_RIGHT (8689 / 32767.0f)
 bool pad_stick(int x, int y, float rest, int8_t *out_x, int8_t *out_y);
 
+void box_lines(const char *text, char *out, size_t cap);                                  // desktop.c: the same text in lines of at most BOX_LETTERS, broken at spaces
+enum { BOX_LETTERS = 76 };
+bool folder_url(const char *folder, char *out, size_t cap);                              // desktop.c: as the program that shows folders wants it
 bool files_start(void);                              // the file thread
 void files_stop(void);                               // finishes what was asked for first, so no save is lost
 bool files_on_disk(const char *path, char disk[1024]);   // where a path leads on the disk: pack:/name is next to the program
 // What is packed into the program below this folder, one after the other: *at starts with 0. A folder may come many times.
 bool files_packed_child(const char *folder, uint32_t *at, char name[256], bool *is_folder);
+// crash.c: true: the file thread may put a new file in the place of `path`, and then says crash_moved. False: the program has just crashed, and this is its log.
+bool crash_may_move(const char *path);
+void crash_moved(void);
 bool files_use_pack(const void *bytes, size_t size); // for tests: instead of the files packed into this program; NULL = those again
 
 // echo.c, for the audio thread: the echo of a room, for two ears in whole numbers.

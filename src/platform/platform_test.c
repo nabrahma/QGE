@@ -595,10 +595,11 @@ TEST(platform_gamepad) {
 #include <sys/wait.h>
 #include <unistd.h>
 static __attribute__((noinline)) int deeper(volatile int n) { volatile char much[4096]; much[0] = (char)n; return n ? deeper(n + 1) + much[0] : 0; }
+static int SDLCALL fall(void *unused) { (void)unused; return (int)raise(SIGSEGV); }      // the file thread, or that of the sound
 TEST(platform_says_where_it_crashed) {
     static const char LOG[] = "it was here\nand then here\n";
     static size_t gone = 12, bytes = sizeof LOG - 1;
-    static const struct { int how, signal; const char *says; } CASES[] = {{0, SIGSEGV, "memory that is not there"}, {1, SIGABRT, "it stopped itself"}, {2, SIGSEGV, "no more stack"}, {3, SIGTERM, NULL}};
+    static const struct { int how, signal; const char *says; } CASES[] = {{0, SIGSEGV, "memory that is not there"}, {1, SIGABRT, "it stopped itself"}, {2, SIGSEGV, "no more stack"}, {4, SIGSEGV, "memory that is not there"}, {3, SIGTERM, NULL}};
     const char *path = QGE_BUILD "/crash_test.txt";
     char text[8192], build[64];
     snprintf(build, sizeof build, "build %s\n    ", plat_build_id());
@@ -612,6 +613,7 @@ TEST(platform_says_where_it_crashed) {
             if (CASES[i].how == 1) abort();
             if (CASES[i].how == 2) deeper(1);
             if (CASES[i].how == 3) raise(SIGTERM);
+            if (CASES[i].how == 4) SDL_WaitThread(SDL_CreateThread(fall, "falls", NULL), NULL);
             _exit(0);
         }
         int status = 0;
@@ -625,7 +627,80 @@ TEST(platform_says_where_it_crashed) {
     }
     remove(path);
 }
+// The file thread may be in the middle of writing the same log. What it puts in its place a moment later must not take away what ended the program.
+TEST(platform_a_crash_stays_in_the_log) {
+    enum { TIMES = 60, BYTES = 40000 };
+    static char log[BYTES], text[2 * BYTES];
+    static size_t gone = BYTES, bytes = BYTES;
+    const char *path = QGE_BUILD "/crash_race.txt";
+    int lost = 0;
+    memset(log, 'x', sizeof log), log[BYTES - 1] = '\n';
+    for (int i = 0; i < TIMES; i++) {
+        const pid_t child = fork();
+        if (child == 0) {
+            alarm(20);
+            if (!plat_init(PLAT_NULL, "test", 1280, 720, true)) _exit(1);
+            plat_watch_crashes(path, log, &gone, &bytes);
+            plat_file_write(path, log, BYTES);
+            plat_sleep_ns((uint64_t)i * 20000);            // every moment of it
+            raise(SIGSEGV);
+        }
+        int status = 0;
+        CHECK(child > 0 && waitpid(child, &status, 0) == child && WIFSIGNALED(status) && WTERMSIG(status) == SIGSEGV);
+        const int64_t n = plat_read_file(path, text, sizeof text - 1);
+        text[n > 0 ? n : 0] = 0;
+        lost += !strstr(text, "crashed: ");
+        remove(path);
+        remove(QGE_BUILD "/crash_race.txt.tmp");
+    }
+    if (lost) printf("  %d of %d are lost\n", lost, TIMES);
+    CHECK_EQ(lost, 0);
+}
 #endif
+
+TEST(platform_shows_any_folder) {
+    char out[64], tiny[14];
+    CHECK(folder_url("/home/Zo\xC3\xAB/100% #9/", out, sizeof out) && strcmp(out, "file:///home/Zo\xC3\xAB/100%25 %239/") == 0);
+    CHECK(folder_url("C:/Games/", out, sizeof out) && strcmp(out, "file:///C:/Games/") == 0);
+    CHECK(!folder_url("/home/somebody", tiny, sizeof tiny));
+}
+
+TEST(platform_window_fits_the_screen) {
+    SDL_Rect room;
+    int w, h;
+    CHECK(start_sdl(3200, 1800));
+    CHECK(SDL_GetDisplayUsableBounds(SDL_GetPrimaryDisplay(), &room) && room.w < 3200);
+    plat_fit_window();
+    SDL_GetWindowSize(plat_window(), &w, &h);
+    CHECK(w <= room.w && h <= room.h && w > room.w / 2 && fabsf((float)w / (float)h - 16.0f / 9) < 0.02f);
+    plat_shutdown();
+    CHECK(start_sdl(640, 360));                            // and one that fits stays as it is
+    plat_fit_window();
+    SDL_GetWindowSize(plat_window(), &w, &h);
+    CHECK(w == 640 && h == 360);
+    plat_shutdown();
+}
+
+TEST(platform_breaks_the_lines_of_a_box) {
+    char out[2048], tiny[8], path[200];
+    box_lines("short\n\nand short", out, sizeof out);
+    CHECK(strcmp(out, "short\n\nand short") == 0);
+    static const char LONG[] = "The game cannot start on this computer: no graphics card with a driver for Vulkan was found.\n\nInstall the driver for Vulkan, then start the game again. F\xC3\xBC" "r cards of AMD and Intel it is called mesa-vulkan-drivers.";
+    box_lines(LONG, out, sizeof out);
+    CHECK_EQ(strlen(out), sizeof LONG - 1);                // nothing is lost: spaces have become ends of lines
+    int letters = 0, most = 0;
+    for (size_t i = 0; out[i]; i++) {
+        CHECK(out[i] == LONG[i] || (out[i] == '\n' && LONG[i] == ' '));
+        letters = out[i] == '\n' ? 0 : letters + (((uint8_t)out[i] & 0xC0) != 0x80);
+        if (letters > most) most = letters;
+    }
+    CHECK(most <= BOX_LETTERS && most > BOX_LETTERS - 15);
+    memset(path, 'x', sizeof path), path[sizeof path - 1] = 0;
+    box_lines(path, out, sizeof out);
+    CHECK(strcmp(out, path) == 0);
+    box_lines(LONG, tiny, sizeof tiny);
+    CHECK(strcmp(tiny, "The gam") == 0);
+}
 
 TEST(platform_losing_focus_lets_go) {
     CHECK(start_sdl(1920, 1080));

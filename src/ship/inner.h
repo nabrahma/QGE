@@ -36,7 +36,7 @@ enum { AWARDS_BYTES = 16 * 1024, AWARDS_WAIT = 16 };
 typedef struct {
     const Achievement *list;
     uint32_t count;
-    bool     done[ACHIEVEMENTS], changed;
+    bool     done[ACHIEVEMENTS], changed, unread;          // unread: the file is there, and it could not be read
     char     path[1024], text[AWARDS_BYTES], going[AWARDS_BYTES];
     size_t   bytes;
     int32_t  request;                                      // -1 = none
@@ -94,6 +94,7 @@ typedef struct {
     uint16_t    both;                                      // the key that two controls would have
     PlatControl one, other;                                // one: wants it, other: has it
     float       mouse_x, mouse_y;                          // of the last frame
+    bool        opened;                                    // the page is new. Where the mouse lay before is no choice
     int         steered_x, steered_y;
     uint64_t    steer_ns, last_ns;
     UiEvent     events[PLAT_EVENTS];

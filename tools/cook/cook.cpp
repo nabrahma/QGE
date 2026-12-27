@@ -64,12 +64,17 @@ bool read_file(const std::string &path, Bytes &out) {
 
 bool write_file(const std::string &path, const void *data, size_t bytes) {
     const fs::path target = fs::u8path(path), temporary = fs::u8path(path + ".tmp");
+    bool whole = false;
     {
         std::ofstream file(temporary, std::ios::binary | std::ios::trunc);
         file.write(static_cast<const char *>(data), static_cast<std::streamsize>(bytes));
-        if (!file.flush()) return false;
+        whole = static_cast<bool>(file.flush());
     }
     std::error_code error;
+    if (!whole) {                                // the disk is full, and half a file would keep it so
+        fs::remove(temporary, error);
+        return false;
+    }
     for (int tries = 0; tries < 20; tries++) {   // a virus scanner may hold a new file for a moment
         fs::rename(temporary, target, error);
         if (!error) return true;

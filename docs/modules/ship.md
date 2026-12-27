@@ -98,8 +98,8 @@ be no quicker (a large game has 100 kB of it) and is unsafe to load. The code fo
   played in the second place before that goes on there.
 - **A second chance.** The first save after every start, and after every change of place, writes what it found as `save.qgs.before`, then the new one: two writes in one order, each through a temporary file and a rename, so at every moment at least one is whole.
   A save that is damaged or gone gives way to the one before, and the pause page says so. That one is never written over by itself: only a save that could be read becomes `.before`.
-- **No save is lost without a word.** One that cannot be read just now ends the start with a sentence, for a new game would be written over it. One that is damaged gets the name `save.qgs.damaged`, the next one `.damaged2`. When saving
-  fails the page says so, and whoever quits is asked once more. While ticks fail, the last save stays, if there is one.
+- **No save is lost without a word.** One that cannot be read just now ends the start with a sentence, for a new game would be written over it. The same goes for `achievements.txt` and `settings.txt`: the game starts without them, but writes nothing over them; what was earned is added at the end. One that is damaged gets the name `save.qgs.damaged`, the next one `.damaged2`. When saving
+  fails the page says so, and whoever quits is asked once more. Then it is tried a last time, for there may be room now. While ticks fail, the last save stays, if there is one.
 - **A new version of the game reads the saves of the old one.** A save knows its `game.version` and which fields `new_state()` had, so what is new is added at every depth and `game.on_load` can do the rest (`script.md`). A save
   from before that order has no such list: for it `settings.txt` has a number of the scripts, and only the first level is filled up. A thing whose kind is gone stays without rules, and the log says so.
 - **Settings are no part of the game.** `session_for_player`, `session_set_shake`, `audio_levels` and `plat_bind` stand between the state and what is seen, heard and pressed. A recording has what a key means, never the key.
@@ -113,13 +113,13 @@ be no quicker (a large game has 100 kB of it) and is unsafe to load. The code fo
   A game that draws its own hints asks `qge.key("use")`, and shows the key that the player has now.
   A game that asks for a jump has other usual keys (`plat_usual_jumps`), and only its scripts say that it does: so `ship_open` reads `settings.txt` after them. A file without the line `jump` is of a version that knew none. What stands
   in it as it was usual then has nobody chosen, so it moves to where it is in a game with a jump, and the jump gets the space bar, or what the player's own choices leave free (`make_room_for_jump`).
-- **The window** is as large as `window = 1280 720` in `project.qge` says, 1600 x 900 without it. The first start is in full screen, F11 and Alt+Enter change it.
+- **The window** is as large as `window = 1280 720` in `project.qge` says, 1600 x 900 without it. The first start is in full screen, F11 and Alt+Enter change it. On a screen that is smaller the window is smaller, too (`plat_fit_window`).
 
 ## When something breaks
 
 - **`log.txt`** begins each start with two lines: the game, the version and the build of QGE and the system; the graphics card and its driver. `qge --version` says the same build.
 - **A crash** goes to the end of the log (`src/platform/crash.c`): what it was, the build, and the way through the program as addresses. They count from the start of the program, so they are the same on every computer. Keep `build/bare/qge` (on Windows also
-  `qge.pdb`) of the QGE that a game was exported with: `addr2line -i -f -e build/bare/qge 0x1a2b3c`, or `llvm-symbolizer --obj=build/bare/qge.exe --relative-address 0x1a2b3c`. `./check export` ends a game with SIGSEGV and looks its addresses up. **The Windows half was never compiled or run by whoever wrote it.**
+  `qge.pdb`) of the QGE that a game was exported with: `addr2line -i -f -e build/bare/qge 0x1a2b3c`, or `llvm-symbolizer --obj=build/bare/qge.exe --relative-address 0x1a2b3c`. `./check export` ends a game with SIGSEGV and looks its addresses up. The file thread puts no new log in the place of this one after that (`crash_may_move`). **The Windows half was never compiled or run by whoever wrote it.**
 - **No Vulkan**: a sentence with the driver to install, in a box when nobody reads the console. On Linux that is when there is a screen and stderr is no terminal.
 - **The graphics card is lost** (`gpu_lost`, which is not the same as a window that is small): the game stands still and is saved. If the card does not answer for a second, the game is saved once more and ends with a sentence. Nothing brings a lost device back into a running program.
 - **The gamepad that is in use is pulled out, or Steam's overlay opens**: the pause page opens, also in a game with `own_pause`.

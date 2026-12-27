@@ -330,6 +330,10 @@ def check(program, cook, root, folder):
             said = subprocess.run([program, "export", project, "--to", folder / "no window"], env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=TIMEOUT_S).stdout
             expect("could not open a window" in said and not (folder / "no window").exists(), f"a game that can open no window: {said}")
     refusals(program, folder, project)
+    what_is_gone(program, root, folder)
+    if not WINDOWS:                                        # there the folder of this test counts, too
+        far_away(copy, folder)
+        full_disk(program, folder, project)
     damage(program, cook, folder, copy)
     if not WINDOWS:
         dress_on_other_systems(program, cook, root, folder, project)
@@ -439,6 +443,52 @@ def refusals(program, folder, project):
         running.kill()
         running.wait()
     print("  a game with a mistake or a wrong icon is not exported, no other file is overwritten, and a game that runs can be exported again")
+
+
+def full_disk(program, folder, project):
+    """There is no room for the game. It says so, the one before is still whole, and the half of the new one is gone again."""
+    import resource
+    target = folder / "full disk" / "game"
+    run([program, "export", project, "--to", target], folder)
+    before = target.read_bytes()
+
+    def small():
+        signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+        resource.setrlimit(resource.RLIMIT_FSIZE, (len(before) // 2, len(before) // 2))
+    done = subprocess.run([str(program), "export", str(project), "--to", str(target)], cwd=folder, preexec_fn=small, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=TIMEOUT_S)
+    expect(done.returncode == 1 and "cannot be written" in done.stdout, f"without room on the disk it says {done.stdout}")
+    left = [path.name for path in target.parent.iterdir()]
+    expect(target.read_bytes() == before and left == ["game"], f"without room on the disk there is {left}")
+    print("  without room on the disk the game before stays, and nothing else")
+
+
+def far_away(copy, folder):
+    """A path that Windows allows, 200 letters, has 600 bytes when they are Japanese."""
+    place = folder / ("\u65e5\u672c" * 30) / ("\u8a9e" * 70) / ("\u5834\u6240" * 35)
+    place.mkdir(parents=True)
+    far = place / copy.name
+    shutil.copy2(copy, far)
+    run([far, "--try", "run", "--ticks", "3"], place)
+    print(f"  it starts from a folder whose path has {len(os.fsencode(place))} bytes")
+
+
+def what_is_gone(program, root, folder):
+    """What the maker has thrown away is in no later file, also when it was the last picture and its folder went with it."""
+    project = folder / "gone"
+    shutil.copytree(root / "kit/templates/empty", project, ignore=shutil.ignore_patterns(".qge", "export", "__pycache__"))
+    images, listed = project / "assets/images", project / ".qge/export.txt"
+    images.mkdir(parents=True)
+    for name in ("first", "last"):
+        (images / f"{name}.png").write_bytes(png(16))
+    run([program, "export", project], folder)
+    expect("images/first.blob" in listed.read_text() and "images/last.blob" in listed.read_text(), "the pictures are not in the game")
+    (images / "first.png").unlink()
+    run([program, "export", project], folder)
+    expect("images/first.blob" not in listed.read_text() and "images/last.blob" in listed.read_text(), "a picture that was deleted is still in the game")
+    shutil.rmtree(project / "assets")
+    run([program, "export", project], folder)
+    expect("images/last.blob" not in listed.read_text(), "the last picture was deleted with its folder and is still in the game")
+    print("  what was deleted is in no later file")
 
 
 def damage(program, cook, folder, copy):

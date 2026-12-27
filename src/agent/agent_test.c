@@ -849,6 +849,14 @@ TEST(agent_checks_documents) {
     write_file("project.qge", "name = x\nwindow = 1280x720\nimages = pixels\nsaved_games = 4\n");
     CHECK_EQ(qge("check @"), 1);
     CHECK(says("ERROR project.qge:2: window is its width and height in pixels, such as window = 1280 720") && says("ERROR project.qge:3: images is square, for pixel art, or smooth") && says("ERROR project.qge:4: saved_games is how many"));
+    char long_title[400];
+    snprintf(long_title, sizeof long_title, "title = %0127d\nmaker = x\n", 1);
+    write_file("project.qge", long_title);
+    CHECK_EQ(qge("check @"), 0);
+    snprintf(long_title, sizeof long_title, "maker = %0128d\ntitle = %0128d\nversion = %032d\n", 1, 1, 1);          // nobody would know why the game has the name of its folder
+    write_file("project.qge", long_title);
+    CHECK_EQ(qge("check @"), 1);
+    CHECK(says("ERROR project.qge:1: maker is too long") && says("ERROR project.qge:2: title is too long: it has 128 bytes, and 127 is the most") && says("ERROR project.qge:3: version is too long: it has 32 bytes, and 31 is the most"));
     write_file("project.qge", "name = x\n");
 
     CHECK(plat_make_folder(path_join(home, "/assets/images", "").text));                  // an image that the script names in quotes, wherever it stands

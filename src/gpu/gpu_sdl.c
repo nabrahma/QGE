@@ -34,7 +34,7 @@ static struct {
     bool in_frame;
     SDL_GPUFence *fences[FRAMES_IN_FLIGHT];         // offscreen only: there is no swapchain to wait for
     uint32_t frame;
-    char folder[512], device_name[128], driver_name[256];
+    char folder[1024], device_name[128], driver_name[256];
 } s;
 
 static bool failed(const char *what) {
@@ -169,7 +169,7 @@ static bool spirv_complete(const uint32_t *words, size_t bytes, uint32_t stage, 
     return found;
 }
 
-typedef struct { void *code; size_t bytes; char path[600]; } ShaderFile;
+typedef struct { void *code; size_t bytes; char path[1100]; } ShaderFile;
 
 static bool load_shader(ShaderFile *file, const char *name, const char *extension, uint32_t stage, const char *entry) {
     SDL_snprintf(file->path, sizeof file->path, "%s/%s.%s.spv", s.folder, name, extension);

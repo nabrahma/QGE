@@ -20,6 +20,7 @@ void pause_open(Pause *p, Page page) {
     p->page = page;
     p->chosen = page == PAGE_AGAIN || page == PAGE_ERASE ? 1 : page == PAGE_SAVES ? p->place : 0;                // whoever hurries does not lose a game
     p->side = p->waits = 0;
+    p->opened = true;
     p->read_to = 0;
 }
 static void go_back(Pause *p) {
@@ -55,7 +56,8 @@ static Nav read_nav(Pause *p, const PauseInput *in) {
         n.side += in->steer_x, n.down += in->steer_y;
         p->steer_ns = in->now_ns + NEXT_NS;
     }
-    n.moved = in->mouse_x != p->mouse_x || in->mouse_y != p->mouse_y;
+    n.moved = !p->opened && (in->mouse_x != p->mouse_x || in->mouse_y != p->mouse_y);
+    p->opened = false;
     p->mouse_x = in->mouse_x, p->mouse_y = in->mouse_y;
     return n;
 }

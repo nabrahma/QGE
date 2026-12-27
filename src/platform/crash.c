@@ -10,6 +10,7 @@
 #endif
 #include "platform/internal.h"
 #include <signal.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <string.h>
 #ifdef _WIN32
@@ -22,6 +23,7 @@
 #include <link.h>
 #include <sys/stat.h>
 #include <sys/utsname.h>
+#include <time.h>
 #include <unistd.h>
 #endif
 
@@ -30,7 +32,8 @@ static struct {
     bool        watches;
     const char *text;                                      // of the log, and what of it is not in the file yet
     const size_t *gone, *bytes;
-    char        build[24];
+    char        build[24], log[PATH_CAP];
+    _Atomic bool over, moves;                              // it has crashed; the file thread is putting a new file in the place of the log
 #ifdef _WIN32
     wchar_t     path[PATH_CAP];
 #else
@@ -38,6 +41,28 @@ static struct {
     _Alignas(16) char stack[64 * 1024];                    // for the handler, when the crash is that there is no more stack
 #endif
 } crash;
+
+// The file thread may be writing the same log just now, and what it put in its place a moment later would take the last lines away. Each of the two says
+// first what it is about to do and then looks at the other one, so at least one of them knows.
+bool crash_may_move(const char *path) {
+    if (strcmp(path, crash.log) != 0) return true;
+    atomic_store(&crash.moves, true);
+    if (!atomic_load(&crash.over)) return true;
+    atomic_store(&crash.moves, false);
+    return false;
+}
+void crash_moved(void) { atomic_store(&crash.moves, false); }
+static void wait_a_moment(void) {
+#ifdef _WIN32
+    Sleep(1);
+#else
+    nanosleep(&(struct timespec){.tv_nsec = 1000000}, NULL);
+#endif
+}
+static void own_the_log(void) {                            // not for ever: it may be the file thread itself that fell over
+    atomic_store(&crash.over, true);
+    for (int i = 0; i < 1000 && atomic_load(&crash.moves); i++) wait_a_moment();
+}
 
 typedef struct { char text[4096]; size_t used; } Lines;
 static void add(Lines *l, const char *text) { while (*text && l->used < sizeof l->text) l->text[l->used++] = *text++; }
@@ -64,6 +89,7 @@ static uint64_t own_base(uint64_t *size, uint32_t *stamp) {
     return (uint64_t)(uintptr_t)base;
 }
 static void write_lines(const Lines *l) {
+    own_the_log();
     HANDLE f = CreateFileW(crash.path, FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
     if (f == INVALID_HANDLE_VALUE) return;
     DWORD done;
@@ -124,7 +150,8 @@ static void on_abort(int unused) {                         // an assert, or a li
     report("it stopped itself", SIGABRT, &context);
 }
 void plat_watch_crashes(const char *path, const char *text, const size_t *gone, const size_t *bytes) {
-    if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, crash.path, PATH_CAP) <= 0) return;
+    if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, crash.path, PATH_CAP) <= 0 || strlen(path) >= sizeof crash.log) return;
+    memcpy(crash.log, path, strlen(path) + 1);
     crash.text = text, crash.gone = gone, crash.bytes = bytes;
     plat_build_id();
     if (!crash.watches) {
@@ -200,6 +227,7 @@ static void on_signal(int which) {
             else add(&l, " ?");
         }
         add(&l, "\n");
+        own_the_log();
         const int f = open(crash.path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
         if (f >= 0) {
             const size_t gone = *crash.gone, bytes = *crash.bytes;
@@ -214,6 +242,7 @@ static void on_signal(int which) {
 void plat_watch_crashes(const char *path, const char *text, const size_t *gone, const size_t *bytes) {
     static const int SIGNALS[] = {SIGSEGV, SIGBUS, SIGFPE, SIGILL, SIGABRT};
     if ((size_t)snprintf(crash.path, sizeof crash.path, "%s", path) >= sizeof crash.path) return;
+    memcpy(crash.log, crash.path, sizeof crash.log);
     crash.text = text, crash.gone = gone, crash.bytes = bytes;
     plat_build_id();
     void *first[1];

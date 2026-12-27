@@ -270,6 +270,18 @@ TEST(base_parallel_for_covers_everything_once) {
 }
 
 // ---- text files of ours ----
+// Notepad and PowerShell put a mark before UTF-8. It is no part of the first word.
+TEST(base_text_begins_with_a_mark) {
+    const char text[] = "\xEF\xBB\xBFtitle = Zoe\n\xEF\xBB\xBFname = x\n", *at = text, *end = text + sizeof text - 1;
+    TextLine l = {0};
+    CHECK(text_line(&at, end, &l) && text_is(l.key, l.key_bytes, "title") && text_is(l.value, l.value_bytes, "Zoe") && l.number == 1);
+    CHECK(text_line(&at, end, &l) && !text_is(l.key, l.key_bytes, "name"));                  // only there
+    at = text, l = (TextLine){0};
+    CHECK(!text_line(&at, text + 3, &l) && at == text + 3);
+    at = text, l = (TextLine){0};
+    CHECK(text_line(&at, text + 2, &l) && !l.key);         // half a mark is a word like another
+}
+
 TEST(base_text_lines) {
     static const char TEXT[] = "# remark\n[thing]\r\n  name =  Zoe the brave \n\nat=0 -1.5 2e-3\nnonsense\nempty =\n[ ]\n= 3";
     const char *at = TEXT, *end = TEXT + sizeof TEXT - 1;

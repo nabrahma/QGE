@@ -78,6 +78,7 @@ void        plat_let_front(void);                          // another program th
 bool        plat_splash_open(int width, int height, int *w, int *h);
 void        plat_splash_show(const uint8_t *rgba);
 void        plat_splash_close(void);
+void        plat_fit_window(void);                          // after plat_init: a window that is larger than the screen has room for gets smaller, in the same shape. Else its title would lie above the edge
 void        plat_place_window(int width, int height, bool maximised);             // when it opens again as it was closed; shows a hidden one. 0 = as it is
 bool        plat_window_place(int *width, int *height);                           // true: it is maximised, and the size is the one it goes back to
 void        plat_smallest_window(int width, int height);

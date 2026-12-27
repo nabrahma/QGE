@@ -30,7 +30,7 @@ static bool take_away(const char *path) {                  // on Windows somebod
     return plat_file_size(path) < 0;
 }
 static void forget(void) {                                 // nobody played before
-    static const char *const FILES[] = {"save.qgs", "save.qgs.damaged", "settings.txt", "log.txt", "front", "save.qgs.damaged2", "achievements.txt", "save.qgs.before", "save.qgs.before.damaged", "save-2.qgs", "save-2.qgs.before",
+    static const char *const FILES[] = {"save.qgs", "save.qgs.damaged", "settings.txt", "log.txt", "front", "save.qgs.damaged2", "achievements.txt", "achievements.txt.damaged", "save.qgs.before", "save.qgs.before.damaged", "save-2.qgs", "save-2.qgs.before",
                                         "save-2.qgs.damaged", "save-3.qgs", "save-3.qgs.before"};
     for (size_t i = 0; i < sizeof FILES / sizeof *FILES; i++) {
         char path[300];
@@ -629,6 +629,29 @@ TEST(ship_stays_when_it_cannot_save) {
     leave(&r);
 }
 
+// The disk is full for longer than the file thread has places for what it is asked: when there is room again, the game is kept again.
+TEST(ship_saves_again_after_a_long_time) {
+    make_games("long");
+    ShipRobot r = begin("desk");
+    play_for(&r, 100);
+    leave(&r);
+    r = begin("desk");
+    CHECK(plat_make_folder(in_home("saves/save.qgs.tmp")) && plat_make_folder(in_home("saves/save.qgs.before.tmp")));
+    robot_key(&r, PKEY_ESCAPE, K_ESCAPE);
+    for (int i = 0; i < FILE_REQUESTS + 6; i++) {
+        play_for(&r, 3);
+        robot_key(&r, PKEY_ESCAPE, K_ESCAPE);              // the page saves
+        settle_down(&r);
+        CHECK(ship_pause(r.s)->trouble != NULL);
+        robot_key(&r, PKEY_ESCAPE, K_ESCAPE);
+    }
+    plat_delete(in_home("saves/save.qgs.tmp")), plat_delete(in_home("saves/save.qgs.before.tmp"));
+    robot_key(&r, PKEY_ESCAPE, K_ESCAPE);
+    settle_down(&r);
+    CHECK(!ship_pause(r.s)->trouble && file("save.qgs.before"));
+    leave(&r);
+}
+
 // A game that wants one saved game only has no such line, and one that had more before goes on where the player was.
 TEST(ship_can_have_one_game_only) {
     make_games("one");
@@ -711,7 +734,7 @@ TEST(ship_says_when_it_cannot_save) {
     settle_down(&r);
     CHECK(!r.left && ship_paused(r.s));                    // it was tried again, and now somebody has to decide
     robot_click(&r, "Quit", 0.1f);
-    for (int i = 0; i < 100 && !r.left; i++) robot_frame(&r);
+    for (int i = 0; i < 2000 && !r.left; i++) { robot_frame(&r); plat_sleep_ns(1000000); }      // it is tried once more, and nobody is asked again
     CHECK(r.left);
     ship_close(r.s);
 
@@ -724,6 +747,18 @@ TEST(ship_says_when_it_cannot_save) {
     plat_delete(in_home("saves/save.qgs/x")), plat_delete(in_home("saves/save.qgs"));                    // somebody makes room
     robot_click(&r, "Continue", 0.1f);
     robot_frames(&r, 30);
+    leave(&r);
+    CHECK(file("save.qgs") != NULL);
+
+    forget();                                              // room was made while the question stood there, and then it is quit at once
+    CHECK(plat_make_folder(in_home("saves/save.qgs.tmp")));
+    r = begin("desk");
+    robot_frames(&r, 30);
+    r.in.in.quit = true;
+    robot_frame(&r);
+    settle_down(&r);
+    CHECK(!r.left && ship_paused(r.s));
+    plat_delete(in_home("saves/save.qgs.tmp"));
     leave(&r);
     CHECK(file("save.qgs") != NULL);
 }
@@ -772,6 +807,27 @@ TEST(ship_works_with_keys_alone) {
         audio_levels(1, 1);
         #undef GO
     }
+}
+
+// The mouse lies where it always lay, and that is no choice: whoever plays with the keys finds "Continue" chosen, on the first page and on every later one.
+TEST(ship_mouse_that_lies_still_chooses_nothing) {
+    make_games("still");
+    ShipRobot r = begin("room");
+    r.in.mouse_x = 640, r.in.mouse_y = 330;                // in the middle of the lines
+    robot_frames(&r, 5);
+    for (int turn = 0; turn < 2; turn++) {
+        robot_key(&r, PKEY_ESCAPE, K_ESCAPE);
+        CHECK(ship_paused(r.s) && ship_pause(r.s)->chosen == 0);
+        robot_key(&r, PKEY_ENTER, 40);
+        CHECK(!ship_paused(r.s));
+        r.in.mouse_x += 40, r.in.mouse_y += 30;            // it was used in the game
+        robot_frames(&r, 5);
+    }
+    robot_key(&r, PKEY_ESCAPE, K_ESCAPE);
+    r.in.mouse_x++;
+    robot_frame(&r);
+    CHECK(ship_pause(r.s)->chosen > 0);                    // now it is one
+    leave(&r);
 }
 
 TEST(ship_waits_while_nobody_looks) {
@@ -921,6 +977,37 @@ TEST(ship_keeps_achievements) {
     CHECK(there("Continue") && !there("Achievements"));
     leave(&r);
 }
+
+// They are there, and nobody can read them just now, as while somebody looks for viruses in them. What the player has is not written over.
+#ifdef __linux__
+extern int symlink(const char *to, const char *from);      // of the system
+TEST(ship_writes_over_nothing_that_it_could_not_read) {
+    make_games("unread");
+    static const Achievement LIST[] = {{"ONE", "One", "", false}, {"TWO", "Two", "", false}};
+    static Awards a;
+    char byte[1];
+    const char *path = in_home("saves/achievements.txt"), *settings = in_home("saves/settings.txt");
+    CHECK(symlink("/proc/self/mem", path) == 0);           // a file that is there, and every try to read it fails
+    awards_open(&a, path, LIST, 2);
+    CHECK(awards_count(&a) == 0 && awards_add(&a, 1));
+    awards_close(&a);
+    CHECK(save_read(path, byte, 1, 1) == SAVE_BUSY);       // still the same one
+    awards_open(&a, path, LIST, 2);
+    CHECK(awards_add(&a, 1));
+    remove(path);
+    put("saves/achievements.txt", "OTHER\nONE");
+    awards_close(&a);                                      // and now it can be read
+    CHECK(strcmp(file("achievements.txt"), "OTHER\nONE\nTWO\n") == 0 && a.done[0]);
+
+    CHECK(symlink("/proc/self/mem", settings) == 0);
+    ShipRobot r = begin("desk");
+    robot_key(&r, PKEY_F1 + 10, 68);                       // the window: a setting that changes
+    settle_down(&r);
+    leave(&r);
+    CHECK(save_read(settings, byte, 1, 1) == SAVE_BUSY && strstr(file("log.txt"), "settings.txt cannot be read"));
+    remove(settings);
+}
+#endif
 
 TEST(ship_reads_any_achievements) {
     make_games("any achievements");

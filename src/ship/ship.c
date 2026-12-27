@@ -35,7 +35,7 @@ struct Ship {
     InputFrame frame;                                      // the last one
     char      settings_path[PATH_BYTES], front_path[PATH_BYTES], folder[PATH_BYTES];
     char      settings_text[SETTINGS_BYTES];               // on its way to the disk
-    int32_t   settings_request, front_request;             // -1 = none
+    int32_t   settings_request, front_request, before_request;             // -1 = none
     Awards    awards;
     uint8_t   earned[AWARDS_WAIT];                         // they are shown one after the other
     uint32_t  earned_count;
@@ -102,7 +102,7 @@ static bool cannot_keep(const Ship *s) {                   // where nothing but 
 static void keep_game(Ship *s) {
     if (app_saving(&s->app) || (session_failures(s->app.session) && s->has_save)) return;
     char path[SAVE_PATH];                                  // until the first one since the start has worked: what was there is kept beside it. The file thread does one after the other, so at no moment both are open
-    if (s->before_bytes && save_before(path, s->app.save_path)) plat_file_write(path, s->before, s->before_bytes);
+    if (s->before_bytes && s->before_request < 0 && save_before(path, s->app.save_path)) s->before_request = plat_file_write(path, s->before, s->before_bytes);
     s->app.wanted = WANT_SAVE;                             // app_update writes it, and look_at_saving hears how it went
     s->kept_at = s->app.ticks;
 }
@@ -127,7 +127,7 @@ static Loaded load_game(Ship *s) {                         // blocks: at the sta
     plat_file_finish();                                    // the save may still be on its way
     a->save_request = -1;
     a->wanted = WANT_NOTHING;
-    s->settings_request = s->front_request = s->awards.request = journal.request = -1;
+    s->settings_request = s->front_request = s->before_request = s->awards.request = journal.request = -1;
     enum { TRIES = 40 };
     char before[SAVE_PATH];
     const int64_t bytes = save_read(a->save_path, a->save_buffer, SESSION_SAVE_BYTES, TRIES);
@@ -185,6 +185,7 @@ static uint32_t number_of(const App *a) {                  // of all scripts: an
 
 static void keep_settings(Ship *s) {
     if (s->settings_request >= 0 && plat_file_poll(s->settings_request).state != FILE_PENDING) s->settings_request = -1;
+    if (!s->settings_path[0]) s->pause.changed = false;
     if (!s->pause.changed || s->settings_request >= 0) return;
     const size_t bytes = settings_write(&s->settings, s->settings_text, sizeof s->settings_text);
     s->settings_request = plat_file_write(s->settings_path, s->settings_text, bytes);
@@ -255,7 +256,7 @@ Ship *ship_open(const char *folder, const char *saves, GpuBackend backend, void 
     Ship *s = &the_ship;
     char path[PATH_BYTES], text[SETTINGS_BYTES];
     memset(s, 0, sizeof *s);
-    s->settings_request = s->front_request = -1;
+    s->settings_request = s->front_request = s->before_request = -1;
     if (!path_of(path, saves, "log.txt")) return fail("the path of the saved games is too long");
     journal_begin(path);
     app_about(folder, &s->about);
@@ -269,8 +270,12 @@ Ship *ship_open(const char *folder, const char *saves, GpuBackend backend, void 
     App *a = &s->app;
     if (!app_open(a, folder)) return fail(app_error());
     settings_usual(&s->settings);                          // the scripts are there now, and with them which keys are the usual ones: a game with a jump has others
-    const int64_t bytes = plat_file_size(s->settings_path) < 0 ? -1 : plat_read_file(s->settings_path, text, sizeof text);
+    const int64_t bytes = save_read(s->settings_path, text, sizeof text, 40);
     if (bytes > 0) settings_read(&s->settings, text, (size_t)bytes);
+    if (bytes == SAVE_BUSY) {                              // the game goes on with the usual ones, and the player's stay as they are for the next time
+        plat_log("settings.txt cannot be read just now. Another program may be holding it. Nothing is written into it this time");
+        s->settings_path[0] = 0;
+    }
     plat_fullscreen(s->settings.full);                     // the window is still hidden
     a->finished = true;
     session_for_player(a->session);
@@ -320,7 +325,7 @@ Ship *ship_open(const char *folder, const char *saves, GpuBackend backend, void 
 
 void ship_close(Ship *s) {
     plat_file_finish();
-    if (s->pause.changed) {
+    if (s->pause.changed && s->settings_path[0]) {
         const size_t bytes = settings_write(&s->settings, s->settings_text, sizeof s->settings_text);
         plat_write_file(s->settings_path, s->settings_text, bytes);
     }
@@ -470,6 +475,7 @@ static void look_for_second(Ship *s, uint64_t now) {
 // The save is on the disk, or it is not and the player hears of it. Whoever was about to leave is asked once more.
 static void look_at_saving(Ship *s) {
     const App *a = &s->app;
+    if (s->before_request >= 0 && plat_file_poll(s->before_request).state != FILE_PENDING) s->before_request = -1;       // its place is free again. How it went does not matter: it is tried until the game itself is kept
     if (a->saved != s->saved) {
         s->saved = a->saved;
         s->has_save = true;
@@ -556,7 +562,7 @@ bool ship_frame(Ship *s, const ShipInput *in) {
     if (input.quit) s->quits = true;
     if (s->quits) s->goes_to = 0;
     if (s->quits && !s->broken && s->kept_at != UINT32_MAX) {
-        if (!(s->unsaved && s->warned) && (!s->paused || s->unsaved)) keep_game(s);                 // else a page has kept it already, or it was tried and the player knows
+        if (!s->paused || s->unsaved) keep_game(s);        // else a page has kept it already. Also when the player was told and leaves all the same: there may be room now, and nobody is asked again
         s->kept_at = UINT32_MAX;
     }
     input.save = input.load = false;
@@ -641,6 +647,7 @@ int ship_main(int argc, char **argv) {
         return 0;
     }
     if (!plat_init(PLAT_SDL3, about.title, about.window[0], about.window[1], true)) return stop(about.title, plat_error());
+    plat_fit_window();
     app_file_name(about.title, title, sizeof title);
     if (about.maker[0]) app_file_name(about.maker, maker, sizeof maker);
     plat_name_save_folder(maker, title);
