@@ -90,6 +90,9 @@ void art_missing(RoomArt *art, const char *what, const char *name, const char *m
     if (model[0]) SAY(art, "qge: the model '", model, "' has no ", what, " '", name, "'");
     else SAY(art, "qge: there is no ", what, " '", name, "' in assets/", what, "s, or it was not cooked yet. A pink box stands there");
 }
+void art_full(RoomArt *art, const char *what) {
+    if (first_time(art, "full", what, "")) SAY(art, "qge: this room shows more than ", what, ", and the rest is missing");
+}
 
 // ---- loading ----
 static bool take(RoomArt *art, uint32_t index, const void *blob, size_t bytes) {

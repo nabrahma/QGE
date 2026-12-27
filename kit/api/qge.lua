@@ -52,7 +52,8 @@ function qge.hold(stamp) end
 ---a desk that takes the space bar for itself, as those of `qge add` do.
 function qge.close_lens() end
 
----Takes every print of a stamp off a paper.
+---Takes every print of a stamp off a paper. All papers together have room for 256 prints. One more leaves no ink, though on_stamp hears of it, so clear a
+---paper that lies there for the whole game and can be stamped again and again.
 ---@param id integer
 function qge.clear_stamps(id) end
 

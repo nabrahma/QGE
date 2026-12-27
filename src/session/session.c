@@ -336,7 +336,7 @@ bool session_load_scripts(Session *s, const ScriptFile *files, uint32_t count) {
     const bool new_room = s->has_scripts && !s->has_room && script_has_room(s->script);
     s->has_scripts = true;
     s->has_room = script_has_room(s->script);
-    s->said_too_much = false;
+    s->said_too_much = s->said_no_ink = false;
     plat_usual_jumps(can_jump(files, count));
     if (s->unstarted || new_room) return session_start_in(s, s->seed, s->first[0] ? s->first : NULL);       // a game that gets its first room has to enter it
     s->paused = false;
@@ -461,6 +461,10 @@ static bool step(void *state, const InputFrame *in) {
     }
     slips_good(s);
     if (s->for_player) s->error[0] = 0;
+    if (s->desk.stamps_refused > s->good.stamps_refused && !s->said_no_ink) {
+        s->said_no_ink = true;
+        if (s->log) s->log("qge: there are 256 prints of stamps on the papers, and that is the most: new ones leave no ink. Take some away with qge.clear_stamps or qge.remove_paper");
+    }
     if (memcmp(s->earned, s->good_earned, sizeof s->earned) != 0) say_earned(s);
     if (s->has_room) trails_note(&s->trails, &s->world, s->art, s->desk.tick, script_room(s->script));
     memcpy(s->before, s->good.papers, sizeof s->before);

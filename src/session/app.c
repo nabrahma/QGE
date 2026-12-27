@@ -576,6 +576,10 @@ void app_close(App *a) {
 void app_draw(App *a, float alpha, PlatView view, int width, int height, int16_t cursor_x, int16_t cursor_y, GpuTexture target) {
     const uint64_t start = plat_now_ns();
     session_draw(a->session, alpha, view, width, height, cursor_x, cursor_y, &a->desk, &a->lens);
+    if ((a->desk.refused || a->lens.refused) && !a->said_full) {
+        a->said_full = true;
+        plat_log("qge: the papers and texts are more than one picture has room for, and the last of them are missing");
+    }
     const DrawList *lists[3] = {&a->desk};
     uint32_t count = 1;
     if (a->lens.inst_count) lists[count++] = &a->lens;

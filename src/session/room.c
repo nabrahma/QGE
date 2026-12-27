@@ -441,6 +441,9 @@ void room_picture(List3D *l, const World *w, float alpha, RoomArt *art, const Ca
         const Place3D place = place_of(art, w, i, alpha, 0);
         add_sign(l, w, t, &p, &place, on_joint(w, i) ? eng_atan2f(place.m[2], place.m[10]) : p.turn * DEGREE, w->floor_count && !(w->bodies[i].flags & BODY_ROOTED));
     }
+    _Static_assert(MARKS_3D == 256 && ITEMS_3D == 1024, "the texts say so");
+    if (art && signs > MARKS_3D) art_full(art, "256 marks");
+    if (art && l->refused && l->item_count == ITEMS_3D) art_full(art, "1024 models and sprites");
 }
 
 // ---- sparks ----

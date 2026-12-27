@@ -660,3 +660,20 @@ TEST(session_recording_replays) {
     close_game(s);
     close_game(again);
 }
+
+static int ink_said;
+static void hear_ink(const char *line) { ink_said += strstr(line, "new ones leave no ink") != NULL; }
+TEST(session_says_that_there_is_no_ink) {                          // a bored player stamps the rule book
+    Session *s = session_create(aligned_block(session_bytes()), session_bytes(), 0, hear_ink);
+    CHECK(s && one_script(s, "local g = { docs = { p = { w = 600, h = 600, items = {} } }, stamps = { yes = { text = 'YES' } } }\n"
+                             "function g.new_state() return { n = 0 } end\nfunction g.on_tick() end\nfunction g.on_draw() end\nfunction g.on_start() qge.add_paper('p', 960, 540) end\n"
+                             "function g.on_stamp(state) state.n = state.n + 1 end\nreturn g") && session_start(s, 1));
+    const SimRules rules = session_rules(s);
+    ink_said = 0;
+    for (uint32_t i = 0; i < 2 * 256; i++) CHECK(rules.step(s, &(InputFrame){.tick = i, .cursor_x = 960 * 16, .cursor_y = 540 * 16, .buttons = i % 2 ? BUTTON_RIGHT : 0}));
+    CHECK(session_desk(s)->stamp_count == MAX_STAMPS && ink_said == 0);
+    for (uint32_t i = 0; i < 20; i++) CHECK(rules.step(s, &(InputFrame){.tick = i, .cursor_x = 960 * 16, .cursor_y = 540 * 16, .buttons = i % 2 ? BUTTON_RIGHT : 0}));
+    CHECK(session_desk(s)->stamps_refused == 10);
+    CHECK_EQ(ink_said, 1);
+    close_game(s);
+}
