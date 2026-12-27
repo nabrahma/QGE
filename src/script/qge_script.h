@@ -293,6 +293,7 @@ bool        script_tick(Script *s, const ScriptInput *in);        // on_tick
 // The rest of a tick in a game with a room, after world_begin and script_tick: on_tick of every thing, world_tick, on_touch and
 // on_leave, and the next room if qge.load_scene asked for one. Things with an id of `born` or more came in this tick and wait
 // for the next one: pass world->next_id from before the tick. frozen: world_begin said no, so only the next room is left to do.
+bool        script_enter_first(Script *s);                        // before all else in a tick: the room that game.on_load asked for. Mostly there is none
 bool        script_room_tick(Script *s, const ScriptInput *in, uint32_t born, bool frozen);
 // Somebody plays who cannot repair a script. After a tick that failed and was rolled back, script_mistake counts it. A callback of a thing
 // that fails in 10 ticks in a row is left out from then on, for this thing; when that happened to three things of a kind, for the kind;

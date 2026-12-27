@@ -39,6 +39,7 @@ typedef struct { char name[SCRIPT_NAME_MAX + 1]; uint16_t volume; } Music;      
 typedef struct {
     char scene[ASSET_NAME];                        // of the room; "" = an empty one, or a save from before there was this name
     bool fields_unknown;                           // an old save: nobody knows which fields the new_state() of then had
+    bool enters_first;                             // game.on_load asked for next_scene, so it is entered before anything of this room runs
 } Aside;
 
 typedef struct {

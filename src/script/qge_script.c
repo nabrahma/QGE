@@ -828,8 +828,8 @@ static void write_all(lua_State *L, Out *out, int value, int own) {
 // the fields. A save from before order 019 goes on with "R", "M" or the state there. The mark is a hash of what follows it: a damaged name
 // would look like a field that the game did not have. The three are those of everything else in the save, for a name in `state` with one wrong bit
 // is another name, and of what the caller has written before it. The first saves of order 019 have none of them.
-enum { ASIDE_KEPT = 1, ASIDE_NAMES = 2, ASIDE_MARKS = 4 };
-typedef struct { ScriptSaved said; const uint8_t *names, *end; } SavedAside;             // names NULL: not known; end: where the save goes on
+enum { ASIDE_KEPT = 1, ASIDE_NAMES = 2, ASIDE_MARKS = 4, ASIDE_ENTERS = 8, ASIDE_ALL = 15 };       // ENTERS: Aside.enters_first
+typedef struct { ScriptSaved said; bool enters; const uint8_t *names, *end; } SavedAside;             // names NULL: not known; end: where the save goes on
 
 static uint32_t mark_of(const uint8_t *bytes, size_t count) {
     const uint64_t h = hash_bytes(HASH_START, bytes, count);
@@ -859,10 +859,11 @@ static bool read_aside(const uint8_t *at, const uint8_t *end, SavedAside *a) {
     memcpy(&a->said.version, at, 4);
     const uint8_t what = at[4], length = at[5];
     at += 6;
-    if (!a->said.version || a->said.version > INT32_MAX || what > (ASIDE_KEPT | ASIDE_NAMES | ASIDE_MARKS) || length >= ASSET_NAME || length > end - at) return false;
+    if (!a->said.version || a->said.version > INT32_MAX || what > ASIDE_ALL || length >= ASSET_NAME || length > end - at) return false;
     memcpy(a->said.scene, at, length);
     if (strlen(a->said.scene) != length || !utf8_valid(a->said.scene, length)) return false;
     a->said.kept = what & ASIDE_KEPT;
+    a->enters = what & ASIDE_ENTERS;
     at += length;
     if (what & ASIDE_MARKS) {
         uint32_t marks[3];
@@ -904,7 +905,7 @@ static void write_aside(lua_State *L, Out *out) {
     uint32_t head[2] = {0};
     lua_rawgeti(L, LUA_REGISTRYINDEX, s->state);
     const bool kept = lua_istable(L, -1) && lua_getfield(L, -1, "kept") == LUA_TTABLE, names = !s->aside.fields_unknown && s->fields != LUA_NOREF;
-    const uint8_t what = (uint8_t)((kept ? ASIDE_KEPT : 0) | (names ? ASIDE_NAMES : 0) | ASIDE_MARKS), length = (uint8_t)strlen(s->aside.scene);
+    const uint8_t what = (uint8_t)((kept ? ASIDE_KEPT : 0) | (names ? ASIDE_NAMES : 0) | (s->aside.enters_first ? ASIDE_ENTERS : 0) | ASIDE_MARKS), length = (uint8_t)strlen(s->aside.scene);
     out->root = "the names in new_state()";
     out->limit = out->cap;
     put(L, out, &top, "F", 1);
@@ -2267,8 +2268,13 @@ static void bring_up_to_date(lua_State *L, Restore *r) {
     r->changed = true;                                             // from here on it is a save of this version
     steps_begin(s);
     if (!push_callback(L, "on_load")) return;
+    char before[ASSET_NAME];                                       // on_start may have asked for a room, and then the program was closed
+    memcpy(before, s->next_scene, sizeof before);
+    memset(s->next_scene, 0, sizeof s->next_scene);
     lua_pushinteger(L, (lua_Integer)then);
     lua_call(L, 2, 0);
+    if (s->next_scene[0]) s->aside.enters_first = true;
+    else memcpy(s->next_scene, before, sizeof before);
 }
 
 // The room that is entered in place of the saved one. False: that one is there, and so is the next one.
@@ -2298,6 +2304,7 @@ static int p_restore(lua_State *L) {
     s->state = luaL_ref(L, LUA_REGISTRYINDEX);
     memcpy(s->aside.scene, r->aside.said.scene, sizeof s->aside.scene);
     s->aside.fields_unknown = !r->aside.names;
+    s->aside.enters_first = r->aside.enters && s->next_scene[0];
     r->taken = true;
     if (s->kinds.has_room && !r->in.room_lost) kinds_of_today(s);
     bring_up_to_date(L, r);

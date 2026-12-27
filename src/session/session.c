@@ -422,7 +422,9 @@ static bool step(void *state, const InputFrame *in) {
     s->good = s->desk;
     memcpy(s->good_earned, s->earned, sizeof s->earned);
     if (s->has_room) s->good_world = s->world, s->good_actions = s->actions;
-    const uint32_t sounds = s->sounds_before = s->sound_count, born = s->world.next_id, sparks = s->sparks.next;
+    const uint32_t sounds = s->sounds_before = s->sound_count, sparks = s->sparks.next;
+    const bool entered = !s->has_room || script_enter_first(s->script);
+    const uint32_t born = s->world.next_id;
     const bool frozen = s->has_room && !world_begin(&s->world);
 
     s->desk.tick++;
@@ -432,7 +434,7 @@ static bool step(void *state, const InputFrame *in) {
     slips_hand(s, &stamped, &stamp, &ended);
     if (s->desk.held >= 0 && s->good.held < 0) play(s, "paper");
     if (stamped) play(s, "stamp");
-    bool ok = (!stamped || script_stamp(s->script, &stamp)) && let_go(s, &ended);
+    bool ok = entered && (!stamped || script_stamp(s->script, &stamp)) && let_go(s, &ended);
     if (ok) {
         desk_slides(&s->desk);
         ScriptInput input = {.x = in->cursor_x >> 4, .y = in->cursor_y >> 4, .pressed = (in->buttons & ~s->good.buttons_before & BUTTON_LEFT) != 0};

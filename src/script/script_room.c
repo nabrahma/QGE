@@ -282,6 +282,7 @@ void enter_room(lua_State *L, const char *name) {
     s->entering = true;
     snprintf(scene, sizeof scene, "%s", name);                     // it may be the text that is cleared here
     memset(s->next_scene, 0, sizeof s->next_scene);
+    s->aside.enters_first = false;
     if (scene[0]) {
         const char *text;
         size_t bytes;
@@ -371,6 +372,17 @@ static int p_room_tick(lua_State *L) {
     }
     if (s->next_scene[0]) enter_room(L, s->next_scene);
     return 0;
+}
+
+static int p_enter_first(lua_State *L) {
+    enter_room(L, self(L)->next_scene);
+    return 0;
+}
+bool script_enter_first(Script *s) {
+    if (!s->aside.enters_first) return true;
+    s->dirty = true;
+    mistakes_begin(s);
+    return script_guarded(s, p_enter_first, NULL);
 }
 
 bool script_room_tick(Script *s, const ScriptInput *in, uint32_t born, bool frozen) {

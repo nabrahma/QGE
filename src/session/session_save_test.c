@@ -414,6 +414,34 @@ TEST(session_on_load_comes_before_the_room) {
     free_session(s);
 }
 
+// The things of a saved room had the on_spawn of then, and what the one of today gives them they have not. So whoever changes a kind lets the room begin
+// anew, and then nobody of the old one may run a single time: that tick would fail, be undone and come again for ever.
+TEST(session_on_load_begins_a_room_anew) {
+#define CAPE(more) "local hero = {} function hero.on_spawn(me, state) state.spawned = state.spawned + 1 me.cape = { at = 1 } end function hero.on_tick(me, state) me.cape.at = me.cape.at + 1 end " \
+    "local g = { scene = 'cellar', kinds = { hero = hero }, version = 2 } function g.new_state() return { spawned = 0, n = 0 } end function g.on_tick(state) state.n = state.n + 1 state.cape = qge.things('hero')[1].cape.at end " more " return g"
+    static const char OLD[] = "local g = { scene = 'cellar', kinds = { hero = {} } } function g.new_state() return { spawned = 0, n = 0 } end function g.on_tick(state) state.n = state.n + 1 end return g";
+    Session *s = new_session(), *other = new_session(), *third = new_session();
+    Session *const all[] = {s, other, third};
+    for (int i = 0; i < 3; i++) CHECK(scene(all[i], "cellar", CELLAR) && scene(all[i], "hall", HALL));
+    CHECK(game(s, OLD) && session_start(s, 1) && steps(s, 10));
+    const size_t bytes = save_of(s);
+    memcpy(again, save, bytes);
+    static const char *const WAYS[] = {CAPE("function g.on_load() qge.load_scene('cellar') end"), CAPE("function g.on_load() qge.load_scene('hall') end")};
+    for (int i = 0; i < 2; i++) {
+        CHECK(game(other, WAYS[i]) && game(third, WAYS[i]) && load(other, again, bytes) && !session_load_note(other)[0] && session_world(other)->count == 2);
+        const size_t now = save_of(other);                         // the program is closed before the first tick
+        CHECK(now && load(third, save, now) && hash_of(third) == hash_of(other));
+        CHECK(steps(other, 1) && steps(third, 1) && hash_of(third) == hash_of(other) && session_world(other)->count == (i ? 1 : 2));
+        CHECK(has_line(other, i ? "1\tspawned\t1\n" : "1\tspawned\t2\n") && has_line(other, "1\tn\t11\n") && has_line(other, "1\tcape\t1\n") && steps(other, 50) && has_line(other, "1\tcape\t51\n"));
+    }
+    // One that has a mistake there is undone like any other tick.
+    CHECK(game(other, CAPE("function g.on_load() qge.load_scene('attic') end")) && scene(other, "attic", "qge scene 1\n[thing]\nkind = nobody\n") && load(other, again, bytes));
+    const uint64_t before = hash_of(other);
+    const SimRules rules = session_rules(other);
+    CHECK(!rules.step(other, &(InputFrame){0}) && strstr(session_error(other), "there is no kind 'nobody'") && hash_of(other) == before && session_world(other)->count == 2);
+    for (int i = 0; i < 3; i++) free_session(all[i]);
+}
+
 // ---- starting over ----
 TEST(session_start_over_keeps_what_was_kept) {
     static const char CODE[] = "local hero = {} local g = { scene = 'hall', kinds = { hero = hero } } function g.new_state() return { n = 0, kept = { best = 0, list = {} } } end "
