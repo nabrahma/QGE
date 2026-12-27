@@ -1356,6 +1356,41 @@ TEST(agent_takes_pictures) {
 }
 
 // ---- a new game ----
+// The tests of a game may take minutes. Whoever translates goes on writing meanwhile, and none of it may be lost.
+TEST(agent_hears_beside_a_translator) {
+    if (!begin("beside")) return;
+    char path[600];
+    static char text[64 * 1024], raw[4096];
+    snprintf(path, sizeof path, "%s/languages/de.txt", home);
+    remove(path);
+    write_file("main.lua", GAME);
+    write_file("tests/a.play", "10 click 5 5\n40 end\n");
+    for (int round = 0; round < 3; round++) {              // the file was there before, is new, or was spoiled meanwhile
+        if (round == 0) write_file("languages/de.txt", "qge language 1 Deutsch\nQuit = Ende\n");
+        else remove(path);
+        const Options o = {.folder = home, .words = "de", .ticks = NOT_GIVEN, .diff = NOT_GIVEN, .at = NOT_GIVEN};
+        agent_capture(raw, sizeof raw);
+        print_start(false);
+        Walk *w = walk_open(&o, FOR_PLAY);
+        const bool open = w && walk_graphics(w, false) && words_open(w);
+        CHECK(open);
+        write_file("languages/de.txt", round < 2 ? "qge language 1 Deutsch\nQuit = Ende\nSIGN HERE = HIER\n" : "half a file");
+        CHECK(open && words_close(w) == (round < 2));
+        if (w) walk_close(w);
+        agent_capture(NULL, 0);
+        const int64_t n = plat_read_file(path, text, sizeof text - 1);
+        text[n > 0 ? n : 0] = 0;
+        if (round == 2) { CHECK(strcmp(text, "half a file") == 0 && strstr(raw, "languages/de.txt:1: ")); break; }
+        CHECK(strstr(text, "\nSIGN HERE = HIER\n") && strstr(text, "\nQuit = Ende\n") && strstr(text, "\nconnect =\n"));
+        CHECK(!strstr(text, "\nSIGN HERE =\n") && !strstr(text, "\nQuit =\n"));
+        CHECK_EQ(qge("play @ --words de"), 0);             // and it can still be read
+    }
+    remove(path);
+    snprintf(path, sizeof path, "%s/languages", home);
+    plat_delete(path);
+    end();
+}
+
 // What a translator gets, and what `check` says about what they gave back.
 TEST(agent_hears_every_text) {
     if (!begin("languages")) return;

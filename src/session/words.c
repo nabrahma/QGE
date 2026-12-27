@@ -260,6 +260,9 @@ uint32_t words_heard(const Words *w, char *out, size_t cap, size_t *bytes) {
     for (const char *at = w->new_text; at < w->new_text + w->new_bytes; at += strlen(at) + 1) {
         char line[2 * 1024 + 8];
         size_t k = 0;
+        bool known;
+        exactly(w, at, strlen(at), &known);
+        if (known) continue;                                      // the file was read again since, and has it now
         for (const char *c = at; *c; c++) {
             if (*c == '\n' || *c == '\\') line[k++] = '\\', line[k++] = *c == '\n' ? 'n' : '\\';
             else if (*c == '=' && c > at && c[-1] == ' ' && (c[1] == ' ' || !c[1])) line[k++] = '\\', line[k++] = '=';

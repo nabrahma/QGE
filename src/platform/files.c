@@ -235,8 +235,7 @@ static bool write_new_file(const char *path, const uint8_t *src, size_t bytes, u
         ok = put > 0;
         if (ok) at += (size_t)put;
     }
-    const bool same_rights = !rights || fchmod(f, rights) == 0;            // on a stick with the file system of Windows there are none
-    (void)same_rights;
+    if (rights && fchmod(f, rights) != 0) errno = 0;                   // on a stick with the file system of Windows there are none
     ok = ok && fsync(f) == 0;                                          // or a power cut could leave an empty file
     return close(f) == 0 && ok;
 }

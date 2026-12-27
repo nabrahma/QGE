@@ -18,22 +18,27 @@ static Path file_of(const Options *o, const char *code) {
     return path_join(o->folder, "/languages/", name);
 }
 
+// What stands in it now. False: it is there, and cannot be used.
+static bool read_file(const Walk *w) {
+    const Path path = file_of(w->o, w->o->words);
+    file_bytes = 0;
+    if (plat_file_size(path.text) < 0) return true;
+    const int64_t bytes = plat_read_file(path.text, file, WORDS_BYTES);
+    const char *why;
+    if (bytes < 0) { mistake("languages/%s.txt: %s", w->o->words, plat_error()); return false; }
+    const uint32_t line = words_read(words, file, (size_t)bytes, &why);
+    if (line) { mistake("languages/%s.txt:%u: %s", w->o->words, line, why); return false; }
+    file_bytes = (size_t)bytes;
+    return true;
+}
+
 bool words_open(Walk *w) {
     void *memory = arena_push(&w->arena, words_bytes(), 16);
     file = arena_push(&w->arena, WORDS_BYTES + HEARD_BYTES, 16);
     heard = arena_push(&w->arena, HEARD_BYTES, 16);
     if (!memory || !file || !heard) { mistake("not enough memory for the words"); return false; }
     words = words_init(memory);
-    file_bytes = 0;
-    const Path path = file_of(w->o, w->o->words);
-    if (plat_file_size(path.text) >= 0) {
-        const int64_t bytes = plat_read_file(path.text, file, WORDS_BYTES);
-        const char *why;
-        if (bytes < 0) { mistake("languages/%s.txt: %s", w->o->words, plat_error()); return false; }
-        const uint32_t line = words_read(words, file, (size_t)bytes, &why);
-        if (line) { mistake("languages/%s.txt:%u: %s", w->o->words, line, why); return false; }
-        file_bytes = (size_t)bytes;
-    }
+    if (!read_file(w)) return false;
     words_hear(words, true);
     session_set_words(w->app.session, words);
     return true;
@@ -50,6 +55,7 @@ bool words_close(Walk *w) {
     if (docs->achievement_count) for (uint32_t i = 0; WORDS_OF_AWARDS[i]; i++) words_of(words, WORDS_OF_AWARDS[i]);
 
     size_t bytes;
+    if (!read_file(w)) return false;                       // playing took a while, and somebody may have translated meanwhile
     const uint32_t added = words_heard(words, heard, HEARD_BYTES, &bytes), before = words_count(words, &missing_before);
     char folder[AGENT_PATH];
     snprintf(folder, sizeof folder, "%s/languages", w->o->folder);
