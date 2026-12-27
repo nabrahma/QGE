@@ -21,6 +21,7 @@
 -- general one is always there, and a special one goes before it as soon as it fits. Among equals the one that was said least often comes, and
 -- then the first in the list. needs = { met = true, hp = { 0, 2 }, room = "hall" } looks at state: equal to this, or from 0 to 2.
 -- needs may be a function of state, too. after = "first": only when that one was said. once = true: never again. weight = 5 counts like five needs.
+-- An answer may have needs = function(state). When none of them fits, the line goes on like one without answers: to its go, or to the next one.
 -- A line may have run = function(state), label and go: the label of a line in this talk, the id of another talk, or "end".
 local menu = require "menu"
 
@@ -39,6 +40,8 @@ return function(def)
       if line.go and line.go ~= "end" then one.goes = true end
       if line.label then one[line.label] = n end
     end
+  -- When the `needs` of all answers say no, it is a line like any other. Else nobody could ever go on.
+  local function asks(t, line) return line.answers and t.answers.list and #t.answers.list > 0 end
     one.place = i
   end
   local people = def.people or {}
@@ -123,6 +126,7 @@ return function(def)
   -- id may be nil, as all.find gives it when nobody has anything to say. True: it began.
   function all.start(t, id, state)
     if not id then return false end
+    if not talks[id] then error("talk: there is no talk with the id " .. tostring(id), 2) end
     t.id, t.line, t.down = id, 1, true
     t.said[id] = (t.said[id] or 0) + 1
     enter(t, state)
@@ -154,8 +158,8 @@ return function(def)
       if who and who.voice and t.ticks % VOICE == 1 then qge.play(who.voice, { pitch = who.pitch or 1, vary = 0.3, volume = 0.6 }) end
       return true
     end
-    if line.answers then
-      t.answers.list = answers_of(line, state)             -- those of now, for the same reason
+    if line.answers then t.answers.list = answers_of(line, state) end                -- those of now, for the same reason
+    if asks(t, line) then
       local id = ANSWERS.tick(t.answers, input, state)
       if id and id ~= "back" then
         local answer = line.answers[tonumber(id)]
@@ -175,7 +179,7 @@ return function(def)
   function all.skip(t, state)
     for _ = 1, 1000 do
       local line = line_now(t)
-      if not line or line.answers then return end
+      if not line or asks(t, line) then return end
       all.go(t, line.go)
       enter(t, state)
     end
@@ -198,7 +202,7 @@ return function(def)
     local part = math.min(100, math.floor(t.ticks * 100 / length(line)))
     qge.draw_text(line[2], x, top + STYLE.edge + STYLE.name + 4, STYLE.size, STYLE.text, "left", inner, part)
     if part < 100 then return end
-    if line.answers then
+    if asks(t, line) then
       ANSWERS.draw(t.answers, state)
     else
       local key = qge.key [[jump]]                         -- in a game with a jump the space bar and A are that

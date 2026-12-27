@@ -185,6 +185,7 @@ bool ed_close_tab(Editor *e, int i) {
 void ed_close_tabs(Editor *e) {                            // a text that can go nowhere keeps its draft, and comes back with the next start
     for (int i = 0; i < e->tab_count; i++) {
         if (ed_let_go(e, &e->tabs[i])) ed_drop_draft(e, &e->tabs[i]);
+        ed_leave_draft(&e->tabs[i]);
         ed_scene_forget(e, &e->tabs[i]);
         ed_paper_forget(e, &e->tabs[i]);
     }

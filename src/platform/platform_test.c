@@ -1,10 +1,17 @@
 // No test here opens a real window, a real sound device or the user's own save folder.
+#ifndef _WIN32
+#define _GNU_SOURCE   // symlink, lstat
+#endif
 #include "platform/platform.h"
 #include "base/test.h"
 #include "platform/internal.h"
 #include <SDL3/SDL.h>
 #include <limits.h>
 #include <math.h>
+#ifndef _WIN32
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 #if defined(__SANITIZE_ADDRESS__)
 #define COUNT_MALLOC 1
@@ -778,6 +785,32 @@ static bool start_files(void) {
         for (char *at = left, *end; (end = strchr(at, '\n')) != NULL; at = end + 1) { *end = 0; SDL_RemovePath(in_folder(at)); }
     }
     return ok;
+}
+
+// The new file takes the place of the old one, and is still the file that somebody has set up: for reading only, for running, or as a link to one that two games share.
+TEST(platform_files_stay_what_they_are) {
+#ifndef _WIN32
+    CHECK(start_files());
+    char path[256], link[256], far[256], buffer[64], list[256];
+    struct stat s;
+    snprintf(path, sizeof path, "%s", in_folder("one"));
+    CHECK(plat_write_file(path, "first", 5) && chmod(path, 0444) == 0);
+    CHECK(!plat_write_file(path, "second", 6) && strstr(plat_error(), "one"));                 // Windows refuses this too
+    CHECK_EQ(plat_read_file(path, buffer, sizeof buffer), 5);
+    CHECK(chmod(path, 0755) == 0 && plat_write_file(path, "second", 6));
+    CHECK(stat(path, &s) == 0 && (s.st_mode & 0777) == 0755 && s.st_size == 6);
+
+    snprintf(link, sizeof link, "%s", in_folder("two")), snprintf(far, sizeof far, "%s", in_folder("three"));
+    CHECK(symlink("one", link) == 0 && symlink("two", far) == 0);
+    CHECK(plat_write_file(far, "third", 5));                    // through both links
+    CHECK(lstat(link, &s) == 0 && S_ISLNK(s.st_mode) && lstat(far, &s) == 0 && S_ISLNK(s.st_mode));
+    CHECK(plat_read_file(path, buffer, sizeof buffer) == 5 && memcmp(buffer, "third", 5) == 0);
+    CHECK(unlink(path) == 0 && plat_write_file(link, "fourth", 6) && plat_file_size(far) == 6);                       // a link to nothing: then the file is here
+    CHECK(plat_list_files(test_folder(), "", list, sizeof list) == 10 && strcmp(list, "three\ntwo\n") == 0);         // and no temporary file stays behind
+    unlink(link), unlink(far);
+    SDL_RemovePath(test_folder());
+    plat_shutdown();
+#endif
 }
 
 TEST(platform_files_are_read_and_replaced) {

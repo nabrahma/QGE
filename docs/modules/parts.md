@@ -21,6 +21,8 @@ Ready-made pieces of a game in Lua. `qge add <name>` copies one into a project, 
 - **`runner` keeps the speed of a lift** (`me.carried`) from the jump, or from the step over its edge, until he lands, touches a wall or dashes.
 - **The mouse chooses only when it moves.** It lies somewhere while somebody plays with a gamepad.
 - **Skipping does everything**: people stand where they would, every `run` is done, and only an answer stops it.
+- **A saved game may be older than the game.** A talk, a line, a step of a film or a room that is in `state` and in no table any more is over: the game goes on, in the first room when his is gone. `TALKS.start` with a name that nobody has is still a mistake.
+- **Nobody is asked what cannot be answered.** When the `needs` of all answers say no, the line goes on like one without answers.
 - **Words are drawn with `written`, never cut.** A cut text has no translation, and its lines would jump.
 
 ## Copies
@@ -29,4 +31,4 @@ Ready-made pieces of a game in Lua. `qge add <name>` copies one into a project, 
 
 ## Tests
 
-`tests/projects/parts` is a small game that uses all of them, `./check slice` adds the parts to it and plays it. `agent_adds_parts` is about the command, and a menu on a desk. `tests/parts_test.c` has saves from before the game was changed (`parts_..._outlive...`), the wheel, the jump, the lens, `WORLD.new("room")` and the lift.
+`tests/projects/parts` is a small game that uses all of them, `./check slice` adds the parts to it and plays it. `agent_adds_parts` is about the command, and a menu on a desk. `tests/parts_test.c` has saves from before the game was changed (`parts_..._outlive...`), the wheel, the jump, the lens, `WORLD.new("room")` the lift, and a talk without an answer.

@@ -2279,6 +2279,7 @@ static void bring_up_to_date(lua_State *L, Restore *r) {
 
 // The room that is entered in place of the saved one. False: that one is there, and so is the next one.
 static bool room_instead(Script *s, ScriptAnew *how, char room[ASSET_NAME]) {
+    if (*how == ROOM_AS_SAVED && !s->host.scene) return false;     // a bot of `qge play` sees the state and has no scenes: it cannot know that one is gone
     const bool next = s->next_scene[0] && scene_there(s, s->next_scene);
     const char *name = next ? s->next_scene : s->aside.scene;
     const bool gone = !scene_there(s, name) || (!next && s->next_scene[0]);
