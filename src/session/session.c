@@ -184,8 +184,8 @@ static void host_draw_rect(void *ctx, int32_t x, int32_t y, int32_t w, int32_t h
 }
 static void host_over_papers(void *ctx) { ((Session *)ctx)->under_count = ((Session *)ctx)->command_count; }
 // With the camera of the very picture that on_draw belongs to, and with things where that picture shows them: between two ticks.
+enum { FAR_OUT = 100000 };                                         // canvas units; a script may still add to it and draw there
 static bool host_to_screen(void *ctx, uint32_t id, const float at[3], int32_t place[2]) {
-    enum { FAR_OUT = 100000 };                                     // canvas units; a script may still add to it and draw there
     const Session *s = ctx;
     const float w = (float)s->picture.width, h = (float)s->picture.height;
     float where[3] = {at[0], at[1], at[2]}, px, py;
@@ -203,8 +203,8 @@ static bool host_to_screen(void *ctx, uint32_t id, const float at[3], int32_t pl
 static void host_view(void *ctx, int32_t out[4]) {
     const Session *s = ctx;
     const PlatView v = s->picture.view;
-    out[0] = (int32_t)floorf(-v.x / v.scale), out[1] = (int32_t)floorf(-v.y / v.scale);        // outwards, so that nothing of the edge stays free
-    out[2] = (int32_t)ceilf(((float)s->picture.width - v.x) / v.scale), out[3] = (int32_t)ceilf(((float)s->picture.height - v.y) / v.scale);
+    const float edge[4] = {floorf(-v.x / v.scale), floorf(-v.y / v.scale), ceilf(((float)s->picture.width - v.x) / v.scale), ceilf(((float)s->picture.height - v.y) / v.scale)};      // outwards, so that nothing of the edge stays free
+    for (int i = 0; i < 4; i++) out[i] = edge[i] < -FAR_OUT ? -FAR_OUT : edge[i] > FAR_OUT ? FAR_OUT : (int32_t)edge[i];               // a window can be a line
 }
 static void add_words(char *out, size_t cap, const char *more) {      // as much of it as there is room for
     const size_t used = strlen(out), n = strlen(more), room = cap - 1 - used;
