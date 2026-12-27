@@ -94,6 +94,7 @@ typedef struct {
     uint16_t    both;                                      // the key that two controls would have
     PlatControl one, other;                                // one: wants it, other: has it
     float       mouse_x, mouse_y;                          // of the last frame
+    bool        opened;                                    // the page is new. Where the mouse lay before is no choice
     int         steered_x, steered_y;
     uint64_t    steer_ns, last_ns;
     UiEvent     events[PLAT_EVENTS];

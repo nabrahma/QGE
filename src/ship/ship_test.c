@@ -797,6 +797,27 @@ TEST(ship_works_with_keys_alone) {
     }
 }
 
+// The mouse lies where it always lay, and that is no choice: whoever plays with the keys finds "Continue" chosen, on the first page and on every later one.
+TEST(ship_mouse_that_lies_still_chooses_nothing) {
+    make_games("still");
+    ShipRobot r = begin("room");
+    r.in.mouse_x = 640, r.in.mouse_y = 330;                // in the middle of the lines
+    robot_frames(&r, 5);
+    for (int turn = 0; turn < 2; turn++) {
+        robot_key(&r, PKEY_ESCAPE, K_ESCAPE);
+        CHECK(ship_paused(r.s) && ship_pause(r.s)->chosen == 0);
+        robot_key(&r, PKEY_ENTER, 40);
+        CHECK(!ship_paused(r.s));
+        r.in.mouse_x += 40, r.in.mouse_y += 30;            // it was used in the game
+        robot_frames(&r, 5);
+    }
+    robot_key(&r, PKEY_ESCAPE, K_ESCAPE);
+    r.in.mouse_x++;
+    robot_frame(&r);
+    CHECK(ship_pause(r.s)->chosen > 0);                    // now it is one
+    leave(&r);
+}
+
 TEST(ship_waits_while_nobody_looks) {
     make_games("waits");
     ShipRobot r = begin("room");
