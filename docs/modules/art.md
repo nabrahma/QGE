@@ -18,6 +18,7 @@
 | `script.c` | the Lua state, `p`, `art`, and what a picture's table may say |
 | `kit/art.lua` | the part of `art` that is written in Lua: `wave`, `ease`, `keys`, `sparks` |
 | `kit/blender/run.py`, `qge.py` | what `qge blender` starts inside of Blender, and `import qge` |
+| `kit/blender/run.js`, `qge.js` | the same for Baku. `qge.js` is `qge.py` in JavaScript: whoever changes one changes the other |
 | `src/agent/draw.c`, `view.c`, `style.c`, `blender.c` | the commands around it |
 
 `kit/` is in the program and never in an exported game; neither are `art/` and `style.txt` of a project.
@@ -29,3 +30,4 @@
 - 2 billion steps of Lua are the end of one picture, 256 MB the end of one state.
 - `qge blender` reads only lines that begin with `QGE `. Blender itself writes lines that begin with `ERROR` about things that nobody needs.
 - A Blender that is found by its name is asked for its version first. `QGE_BLENDER` may name a program, or a `python` that has the package `bpy`.
+- Baku gets `.js` scripts, and `.blend` files where no Blender is. A session of its own is started for each file and ended after it, so nothing stays running and nothing is left over from the last one. It answers in `.qge/blender/said.txt`, in the words of `run.py`.

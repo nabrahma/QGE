@@ -49,13 +49,14 @@ def main(file, target):
         builtins.print = real_print
         import qge
         qge.finish()
-    things = [o for o in bpy.context.scene.objects if o.type in {"MESH", "CURVE", "SURFACE", "META", "FONT"}]
+    things = [o for o in bpy.context.scene.objects if o.type in {"MESH", "CURVE", "SURFACE", "META", "FONT"} and not o.hide_render]
     if not things:
         real_print("\nQGE ERROR 0: there is nothing to see in it: no mesh, no curve", flush=True)
         return 1
     if bpy.context.object and bpy.context.object.mode != "OBJECT":
         bpy.ops.object.mode_set(mode="OBJECT")
-    bpy.ops.export_scene.gltf(filepath=target, export_format="GLB", export_apply=True)
+    bpy.ops.export_scene.gltf(filepath=target, export_format="GLB", export_apply=True,
+                              use_renderable=True)      # what a cut-out is made with is hidden, and is no part of it
     many = "" if len(things) == 1 else "s"
     real_print(f"\nQGE DONE blender {bpy.app.version_string}, {len(things)} object{many}", flush=True)
     return 0

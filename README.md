@@ -109,7 +109,7 @@ Everything in a project is a text file or an asset, and every step is also a com
 | `qge add <part>` | Puts a ready-made `menu`, `talk`, `film`, `runner`, `rooms` or `map` into the game, to change as one likes |
 | `qge art` | Draws the images that the scripts in `art/` describe |
 | `qge look` | Shows one image or model alone: every pose, its shape, its size, its colours |
-| `qge blender` | Makes a model from a `.blend` or from a Python script for Blender, if Blender is installed |
+| `qge blender` | Makes a model from a `.blend` or a Python script, if Blender is installed, or from a JavaScript for [Baku](https://github.com/anomalyco/baku), if that is |
 | `qge check` | Finds the mistakes in all files |
 | `qge play` | Plays the tests of the game, with written input or with a bot |
 | `qge shot` | Draws a picture of any moment |

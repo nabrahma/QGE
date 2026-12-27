@@ -1,5 +1,6 @@
-// `qge blender`: a .blend, or a Python script that builds one, becomes a .glb. Blender runs without a window, in a process of its own, and is
-// not a part of QGE: it is looked for, and without it everything else works the same.
+// `qge blender`: a .blend, or a script that builds one, becomes a .glb. Blender runs without a window, in a process of its own, and is not a part
+// of QGE: it is looked for, and without it everything else works the same. The same goes for Baku, which is another program with Blender inside: it
+// takes scripts in JavaScript, starts sooner, and does the .blend files where no Blender is.
 #include "agent/inner.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -32,6 +33,23 @@ static bool newest_in(const char *folder, const char *file, Path *out) {
     }
     return found;
 }
+static bool find_baku(Path *program) {
+    const char *said_so = getenv("QGE_BAKU"), *local = getenv("LOCALAPPDATA"), *home = getenv("HOME");
+    const Path tries[] = {path_join(said_so && *said_so ? said_so : "ba", "", ""),
+                          path_join(local ? local : "", "/baku/current/bin/ba.exe", ""), path_join(home ? home : "", "/.local/bin/ba", "")};
+    for (size_t i = 0; i < sizeof tries / sizeof *tries; i++) {
+        if (i > 0 && plat_file_size(tries[i].text) <= 0) continue;
+        const char *const version[] = {tries[i].text, "--version", NULL};
+        int code = 1;
+        if (run(version, &code) && code == 0 && strncmp(said, "ba ", 3) == 0) {
+            said[3 + strcspn(said + 3, " \r\n")] = 0;      // "ba 0.7.5 (9664773 2026-12-18)"
+            *program = tries[i];
+            return true;
+        }
+        if (said_so && *said_so) { mistake("QGE_BAKU is %s, and that is no Baku", said_so); return false; }
+    }
+    return false;
+}
 static bool find_blender(Path *program, bool *python) {
     static const char *const PLACES[] = {"/Applications/Blender.app/Contents/MacOS/Blender", "/snap/bin/blender", "/usr/bin/blender", "/usr/local/bin/blender"};
     static const char *const PYTHONS[] = {"python3", "python"};
@@ -51,8 +69,46 @@ static bool find_blender(Path *program, bool *python) {
     if (files && newest_in(path_join(files, "/Blender Foundation", "").text, "blender.exe", program)) return true;
     *python = true;
     for (size_t i = 0; i < sizeof PYTHONS / sizeof *PYTHONS; i++) if (answers(PYTHONS[i], true)) { *program = path_join(PYTHONS[i], "", ""); return true; }
-    mistake("there is no Blender here. Install it from blender.org, or `python -m pip install bpy`, which is Blender as a package of Python. If it is there already, let QGE_BLENDER say where");
     return false;
+}
+static void no_blender(void) {
+    mistake("there is no Blender here. Install it from blender.org, or `python -m pip install bpy`, which is Blender as a package of Python. If it is there already, let QGE_BLENDER say where");
+}
+
+// Baku writes what it has to say into kit/said.txt, and that comes back in `said`. Its session is ours alone and ends here, so nothing stays running.
+static bool run_baku(const char *program, const char *kit, const char *file, const char *made, bool blend, int *code) {
+    char job[5 * AGENT_PATH], name[48];
+    size_t n = 0;
+    const char *const values[] = {blend ? file : path_name(file), made};
+    static const char *const NAMES[] = {"file", "target"};
+    for (size_t i = 0; i < 2; i++) {
+        n += (size_t)snprintf(job + n, sizeof job - n, "export const %s = \"", NAMES[i]);
+        for (const char *at = values[i]; *at; at++) {
+            if (*at == '"' || *at == '\\') job[n++] = '\\';
+            job[n++] = *at;
+        }
+        n += (size_t)snprintf(job + n, sizeof job - n, "\";\n");
+    }
+    n += (size_t)snprintf(job + n, sizeof job - n, "export const blend = %s;\n", blend ? "true" : "false");
+    const Path words = path_join(kit, "/said.txt", ""), start = path_join(kit, "/run.js", "");
+    Path beside = path_join(file, "", "");
+    beside.text[path_name(beside.text) - beside.text - 1] = 0;                       // the script may import what lies beside it, and read it
+    plat_delete(words.text);
+    if (!plat_write_file(path_join(kit, "/job.js", "").text, job, n)) return false;
+    snprintf(name, sizeof name, "qge-%llx", (unsigned long long)plat_now_ns());
+    const char *const work[] = {program, "--session", name, "script", start.text, "--root", kit, "--module_paths", beside.text, NULL};
+    const char *const over[] = {program, "--session", name, "session.shutdown", NULL};
+    if (!run(work, code)) return false;
+    static char last[SAID];
+    memcpy(last, said, sizeof last);
+    int ignored;
+    run(over, &ignored);
+    memcpy(said, last, sizeof said);
+    size_t bytes = 0;
+    char *told = read_all(words.text, &bytes);
+    if (told) snprintf(said, sizeof said, "%.*s", (int)bytes, told);
+    free(told);
+    return true;
 }
 
 static bool ends_with(const char *text, const char *ending) {
@@ -66,8 +122,8 @@ int blender_command(const Options *given) {
     o.folder = o.given_count == 2 ? o.given[1] : ".";
     if (!folder_is_project(&o)) return 2;
     const char *file = o.given[0];
-    const bool blend = ends_with(file, ".blend");
-    if (!blend && !ends_with(file, ".py")) return wrong_use("%s: this is no .blend and no .py", file);
+    const bool blend = ends_with(file, ".blend"), js = ends_with(file, ".js");
+    if (!blend && !js && !ends_with(file, ".py")) return wrong_use("%s: this is no .blend, no .py and no .js", file);
     Path source = path_join(file, "", "");                 // from here, or from the folder of the game
     if (plat_file_size(source.text) < 0) source = path_join(o.folder, "/", file);
     if (plat_file_size(source.text) < 0) return wrong_use("%s: there is no such file", file);
@@ -94,24 +150,38 @@ int blender_command(const Options *given) {
     free(old);
     // The helpers lie beside each other in the project's own .qge, where Python finds them.
     static char text[64 * 1024];
-    static const char *const KIT[] = {"run.py", "qge.py"};
+    char engine[64] = "";
+    static const char *const KIT[] = {"run.py", "qge.py", "run.js", "qge.js"};
     const Path kit = path_join(o.folder, "/.qge/blender", "");
     bool ready = plat_make_folder(kit.text);
-    for (size_t i = 0; i < 2 && ready; i++) {
+    for (size_t i = 0; i < sizeof KIT / sizeof *KIT && ready; i++) {
         const int64_t bytes = plat_read_file(path_join("pack:/kit/blender/", KIT[i], "").text, text, sizeof text);
         ready = bytes > 0 && plat_write_file(path_join(kit.text, "/", KIT[i]).text, text, (size_t)bytes);
     }
     Path program, start, made;
-    bool python;
+    bool python = false, baku = false;
     if (!ready) { mistake("%s", plat_error()); return end_fail("nothing was exported"); }
-    if (!find_blender(&program, &python)) return end_fail("nothing was exported");
+    if (js || !find_blender(&program, &python)) {
+        if (!js && !blend && mistakes() == 0) no_blender();
+        baku = (js || blend) && mistakes() == 0 && find_baku(&program);
+        if (!baku && mistakes() == 0) {
+            if (js) mistake("%s: a script in JavaScript is for Baku, https://github.com/anomalyco/baku, and there is none here. If there is, let QGE_BAKU say where its `ba` is. A script in Python needs only Blender", file);
+            else no_blender();
+        }
+        if (!baku) return end_fail("nothing was exported");
+        snprintf(engine, sizeof engine, "baku %.40s", said + 3);
+    }
     plat_full_path(path_join(kit.text, "/run.py", "").text, start.text, sizeof start.text);
     plat_full_path(path_join(kit.text, "/new.glb", "").text, made.text, sizeof made.text);
     plat_delete(made.text);
     const char *const with_python[] = {program.text, start.text, full.text, made.text, NULL};
     const char *const with_blender[] = {program.text, "--background", "--factory-startup", "--disable-autoexec", "--python", start.text, "--", full.text, made.text, NULL};
     int code = 1;
-    if (!run(python ? with_python : with_blender, &code)) { mistake("Blender does not start: %s", plat_error()); return end_fail("nothing was exported"); }
+    if (baku) {
+        Path folder;
+        plat_full_path(kit.text, folder.text, sizeof folder.text);
+        if (!run_baku(program.text, folder.text, full.text, made.text, blend, &code)) { mistake("Baku does not start: %s", plat_error()); return end_fail("nothing was exported"); }
+    } else if (!run(python ? with_python : with_blender, &code)) { mistake("Blender does not start: %s", plat_error()); return end_fail("nothing was exported"); }
     bool done = false;
     for (char *at = said, *end; *at; at = end) {           // the rest is Blender talking to itself, unless the script printed it
         end = at + strcspn(at, "\r\n");
@@ -121,13 +191,13 @@ int blender_command(const Options *given) {
             const char *what = strchr(at + 10, ':');
             if (line > 0) mistake("%s:%ld%s", file, line, what ? what : "");
             else mistake("%s%s", file, what ? what : "");
-        } else if (strncmp(at, "QGE DONE ", 9) == 0) done = true, say("%s", at + 9);
+        } else if (strncmp(at, "QGE DONE ", 9) == 0) done = true, say("%s%s%s", engine, baku ? ", " : "", at + 9);
         else if (strncmp(at, "QGE SAY ", 8) == 0) say("%s", at + 8);
     }
     void *new = read_all(made.text, &new_bytes);
     if (mistakes() == 0 && (!done || !new)) {
         const size_t n = strlen(said);                     // of its last words, for there is nothing better
-        mistake("%s: Blender ended with code %d and exported nothing. The last it said: %s", file, code, n > 300 ? said + n - 300 : said);
+        mistake("%s: %s ended with code %d and exported nothing. The last it said: %s", file, baku ? "Baku" : "Blender", code, n > 300 ? said + n - 300 : said);
     }
     Path folder = wish;
     folder.text[path_name(folder.text) - folder.text] = 0;

@@ -349,6 +349,15 @@ def play_pixels(qge):
     text = qge("blender art/thing.py pixel", 1)
     del qge.env["QGE_BLENDER"]
     expect("QGE_BLENDER is /nowhere/blender, and that is no Blender" in text, text)
+    (folder / "art/thing.js").write_text("import { Figure } from 'qge';\n", encoding="utf-8")
+    qge.env["QGE_BAKU"] = "/nowhere/ba"
+    text = qge("blender art/thing.js pixel", 1)
+    del qge.env["QGE_BAKU"]
+    expect("QGE_BAKU is /nowhere/ba, and that is no Baku" in text, text)
+    kit = Path(__file__).resolve().parents[1] / "kit/blender"           # the checks have neither program, so at least the two helpers offer the same
+    python = re.findall(r"^    def ([a-z]\w*)\(", (kit / "qge.py").read_text(encoding="utf-8"), re.M)
+    script = [one for one in re.findall(r"^  ([a-z]\w*)\(.*\) \{", (kit / "qge.js").read_text(encoding="utf-8"), re.M) if one not in ("constructor", "animate", "for", "if")]
+    same(script, python, "qge.js and qge.py do not have the same functions")
     return int(count[1])
 
 
