@@ -51,6 +51,7 @@ static void fresh_project(void) {
     }
     log_text[0] = 0;
 }
+enum { TICK_FRAMES = AUDIO_HZ / 60 };
 static bool has_line(const char *names, const char *name) {
     char line[80];
     snprintf(line, sizeof line, "\n%s\n", name);
@@ -237,8 +238,39 @@ TEST(sounds_of_a_session) {
     plat_shutdown();
 }
 
+// Sixteen at once are heard. Whoever makes the game wants to know that there were more, once for each sound.
+TEST(sounds_without_a_voice_are_said) {
+    CHECK(plat_init(PLAT_NULL, "test", 1920, 1080, true));
+    fresh_project();
+    sound("rain", AUDIO_HZ, 100), sound("step", AUDIO_HZ, 100);
+    CHECK(audio_init(false));
+    const size_t bytes = sounds_bytes(project);
+    void *memory = malloc(bytes), *room = malloc(session_bytes());
+    Arena arena = arena_make(memory, bytes);
+    SoundBank *bank = sounds_open(&arena, project, log_line);
+    static const char GAME[] = "local g = { docs = {} } function g.new_state() return { n = 0 } end function g.on_start(state) end function g.on_draw(state) end function g.on_tick(state)\n"
+                               "state.n = state.n + 1 qge.play(state.n <= 25 and 'rain' or 'step') end return g";
+    Session *s = session_create(room, session_bytes(), 0, log_line);
+    CHECK(bank && s && session_load_scripts(s, &(ScriptFile){"main.lua", GAME, sizeof GAME - 1}, 1) && session_start(s, 1));
+    SimRules rules = session_rules(s);
+    static float mix[TICK_FRAMES * 2];
+    for (int t = 0; t < 30; t++) {
+        CHECK(rules.step(s, &(InputFrame){0}));
+        sounds_hear(bank, s);
+        audio_mix(mix, TICK_FRAMES);
+        if (t == 14) CHECK(audio_refused() == 0 && !strstr(log_text, "voice"));
+    }
+    CHECK(audio_refused() == 14 && said("qge: sixteen sounds were playing already, so 'rain' was not heard\n") && said("so 'step' was not heard\n"));
+    const char *first = strstr(log_text, "'rain'");
+    CHECK(first && !strstr(first + 1, "'rain'"));
+    session_destroy(s);
+    audio_shutdown();
+    free(memory), free(room);
+    plat_shutdown();
+}
+
 // ---- a minute of the test room, as it is heard ----
-enum { MINUTE = 60 * 60, TICK_FRAMES = AUDIO_HZ / 60, FILE_BYTES = 256 * 1024 };
+enum { MINUTE = 60 * 60, FILE_BYTES = 256 * 1024 };
 static char *read_file(const char *path, size_t *bytes) {
     char *text = malloc(FILE_BYTES);
     const int64_t n = plat_read_file(path, text, FILE_BYTES - 1);

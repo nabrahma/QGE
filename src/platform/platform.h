@@ -208,4 +208,5 @@ bool        audio_echo(float amount, float seconds);     // false: the queue is 
 void        audio_levels(float sounds, float music);       // 0 to 1 each, of everything that plays, as the player wants it: at any time, also before audio_init. Nothing clicks
 void        audio_mix(float *stereo, uint32_t frames);     // what the device callback runs; tests call it directly. Never reaches 1.0: a sum above 0.8 makes all of it softer for a moment
 uint32_t    audio_refused(void);                           // plays that found 16 sounds already playing, or a full queue
+uint32_t    audio_refused_name(void);                      // of the last one
 #endif

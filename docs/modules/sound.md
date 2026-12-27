@@ -43,7 +43,7 @@ From `qge.play("hit", { x = me.x, z = me.z })` to the speakers. Contracts: the a
 |---|---|
 | 1,024 sounds, names up to 63 letters | the rest is left out, and the log names each |
 | one sound 10 minutes, all together 256 MB: 110 minutes of music in two channels | left out, and the log names it |
-| 32 plays per frame, 16 at once | the later ones are not heard; `audio_refused` counts |
+| 32 plays per frame, 16 at once | the later ones are not heard; `audio_refused` counts, and the log names each such sound once |
 | a file that comes while the game runs: room for 12 MB, or twice the largest sound of the start | "there is no room for the new ...": after the next start it is there |
 
 Memory: everything is loaded. A second takes 96 KB for each channel, and 19.4 KB when it is packed: a minute of music in two channels is 2.3 MB. Next to them the bank keeps twice the largest sound free for changes, and as much for reading files, 12 MB each at least.

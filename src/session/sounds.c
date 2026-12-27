@@ -38,6 +38,7 @@ struct SoundBank {
     uint64_t    listed_ns;
     char        list[LIST_BYTES];
     uint32_t    said[SAID], said_count;
+    uint32_t    refused;                         // audio_refused, when it was looked at last
     bool        news;                            // there are names that the session does not know
     uint32_t    music;                           // what the mixer was told last
     float       music_volume, echo, echo_seconds;    // the same
@@ -349,6 +350,15 @@ uint32_t session_take_plays(Session *s, AudioPlay *plays, uint32_t cap) {
     return n;
 }
 
+// The mixer runs somewhere else and finds out later, so of several in one tick only the last one has a name here.
+static void say_refused(SoundBank *b) {
+    const uint32_t refused = audio_refused(), name = audio_refused_name();
+    if (refused == b->refused) return;
+    b->refused = refused;
+    for (uint32_t i = 0; i < b->count; i++)
+        if (b->entries[i].key == name && first_time(b, "voice", b->entries[i].name)) SAY(b->log, "sixteen sounds were playing already, so '", b->entries[i].name, "' was not heard");
+}
+
 void sounds_hear(SoundBank *b, Session *s) {
     enum { MUSIC_ENDS = 30 };                                    // ticks, when no game runs any more
     float volume = 0;
@@ -372,5 +382,6 @@ void sounds_hear(SoundBank *b, Session *s) {
         const char *name = session_music(s, &volume, &fade);
         music = name[0] ? hash_name(name) : 0;
     }
+    say_refused(b);
     if ((music != b->music || volume != b->music_volume) && audio_music(music, volume, fade)) b->music = music, b->music_volume = volume;
 }
