@@ -202,6 +202,11 @@ static std::vector<Found> look_into(const Kind &kind, const fs::path &folder, in
             continue;
         }
         if (kind.type == BLOB_IMAGE) take_sheet(found);
+        const size_t mark = found.name.rfind('@');
+        const bool cut = found.name != text_of(path.stem()), tried = mark != std::string::npos && mark > 0 && mark + 1 < found.name.size() && found.name[mark + 1] >= '0' && found.name[mark + 1] <= '9';
+        if (kind.type == BLOB_IMAGE && !cut && tried)      // hero@2x, or a large X
+            say("WARNING %s/%s: is called \"%s\" in the game, for \"%s\" is no grid. A sheet of 4 pictures beside each other in 2 rows is %s@4x2%s", kind.folder, found.file.c_str(), found.name.c_str(),
+                found.name.c_str() + mark, found.name.substr(0, mark).c_str(), found.ending.c_str());
         const auto same = std::find_if(all.begin(), all.end(), [&](const Found &other) { return without_case(other.name) == without_case(found.name); });
         if (same != all.end()) {
             say("ERROR %s/%s: has the same name as %s, only that one is used", kind.folder, found.file.c_str(), same->file.c_str());

@@ -864,6 +864,10 @@ TEST(agent_checks_documents) {
     write_file("later.lua", "return function(state) qge.set_picture(state.papers[1], \"photo\", \"zoe\") qge.set_picture(qge.add_paper(\"call\", 1, 2), \"photo\", \"zoo\") qge.set_picture(1, \"photo\", \"\") qge.set_picture(1, \"photo\", \"z\" .. state.n) qge.draw_image(\"zo\", 1, 1) end\n");
     qge("check @");
     CHECK(says("later.lua:1: there is no image \"zoo\". Did you mean \"zoe\"?") && says("there is no image \"zo\"") && !strstr(printed, "no image \"photo\"") && !strstr(printed, "no image \"z\"") && !strstr(printed, "no image \"\""));
+    write_file("assets/images/moth@2x.png", "no picture");     // no sheet: in the game it is called moth@2x, as cook has it, and nothing is called moth
+    write_file("later.lua", "return function(state) qge.draw_image(\"moth\", 1, 1) qge.draw_image(\"moth@2x\", 1, 1) end\n");
+    qge("check @");
+    CHECK(says("later.lua:1: there is no image \"moth\".") && !strstr(printed, "no image \"moth@2x\""));
     CHECK(plat_remove(path_join(home, "/assets", "").text) && plat_delete(path_join(home, "/later.lua", "").text));
 
     write_file("documents/bill.doc", "qge document 1\n[paper]\nsize = 100 50\n[text]\nat = 10 10\nsize = 45\ntext = Bill\n");

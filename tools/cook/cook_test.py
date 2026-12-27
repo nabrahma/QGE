@@ -212,6 +212,12 @@ def try_pictures(folder):
     (source / "images/slope.JPeG").write_bytes((CORPUS / "slope.jpg").read_bytes())
     for file, data in {"odd@5x1.png": png(24, 8, pixels, 4), "hero@9x9.jpg": b"any", "hero.psd": b"any", "notes.txt": b"any", ".hidden": b"any"}.items():
         (source / "images" / file).write_bytes(data)
+    (source / "images/big@4X2.png").write_bytes(png(24, 8, pixels, 4))
+    photo = (CORPUS / "slope.jpg").read_bytes()            # as a telephone writes it: the orientation is 6 of 1 to 8
+    for order, head in (("<", b"II"), (">", b"MM")):
+        for name, turn in (("upright", 6), ("fine", 1)):
+            exif = b"Exif\0\0" + head + struct.pack(order + "HI", 42, 8) + struct.pack(order + "HHHIHHHHIHHI", 2, 0x10F, 3, 1, 9, 0, 0x112, 3, 1, turn, 0, 0)
+            (source / f"images/{name}{ord(order)}.jpg").write_bytes(photo[:2] + b"\xff\xe1" + struct.pack(">H", len(exif) + 2) + exif + photo[2:])
     report = cook(source, output, code=1)
     for name, columns, rows in images.values():
         kind, cpu, gpu = parts((output / f"images/{name}.blob").read_bytes())
@@ -225,11 +231,14 @@ def try_pictures(folder):
     assert "ERROR images/hero@9x9.jpg: has the same name as hero@6x2.png, only that one is used" in lines, report
     assert any(line.startswith("WARNING images/hero.psd: is not used") for line in lines) and any(line.startswith("WARNING images/old/:") for line in lines), report
     assert "notes" not in report and "hidden" not in report, report
+    assert 'WARNING images/big@4X2.png: is called "big@4X2" in the game, for "@4X2" is no grid. A sheet of 4 pictures beside each other in 2 rows is big@4x2.png' in lines, report
+    assert "at@home" not in report.replace("cooked images/at@home", ""), report
+    assert [line for line in lines if "lies on its side" in line] == [f"WARNING images/upright{n}.jpg: lies on its side: the camera only noted how to turn it. Open it, turn it and save it" for n in (60, 62)], report
     # Another grid, the same file: the name alone changes what comes out.
     (source / "images/hero@6x2.png").rename(source / "images/hero@3x4.png")
     (source / "images/odd@5x1.png").unlink()
     (source / "images/hero@9x9.jpg").unlink()
-    assert "cooked 1, reused 4" in cook(source, output)
+    assert "cooked 1, reused 9" in cook(source, output)
     assert parts((output / "images/hero.blob").read_bytes())[1] == struct.pack("<5I", 24, 8, 3, 4, 0)
     print("  sheets, JPEG and strange names, into a project folder")
 
