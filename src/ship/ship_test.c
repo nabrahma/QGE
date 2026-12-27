@@ -629,6 +629,29 @@ TEST(ship_stays_when_it_cannot_save) {
     leave(&r);
 }
 
+// The disk is full for longer than the file thread has places for what it is asked: when there is room again, the game is kept again.
+TEST(ship_saves_again_after_a_long_time) {
+    make_games("long");
+    ShipRobot r = begin("desk");
+    play_for(&r, 100);
+    leave(&r);
+    r = begin("desk");
+    CHECK(plat_make_folder(in_home("saves/save.qgs.tmp")) && plat_make_folder(in_home("saves/save.qgs.before.tmp")));
+    robot_key(&r, PKEY_ESCAPE, K_ESCAPE);
+    for (int i = 0; i < FILE_REQUESTS + 6; i++) {
+        play_for(&r, 3);
+        robot_key(&r, PKEY_ESCAPE, K_ESCAPE);              // the page saves
+        settle_down(&r);
+        CHECK(ship_pause(r.s)->trouble != NULL);
+        robot_key(&r, PKEY_ESCAPE, K_ESCAPE);
+    }
+    plat_delete(in_home("saves/save.qgs.tmp")), plat_delete(in_home("saves/save.qgs.before.tmp"));
+    robot_key(&r, PKEY_ESCAPE, K_ESCAPE);
+    settle_down(&r);
+    CHECK(!ship_pause(r.s)->trouble && file("save.qgs.before"));
+    leave(&r);
+}
+
 // A game that wants one saved game only has no such line, and one that had more before goes on where the player was.
 TEST(ship_can_have_one_game_only) {
     make_games("one");

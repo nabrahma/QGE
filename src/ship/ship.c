@@ -35,7 +35,7 @@ struct Ship {
     InputFrame frame;                                      // the last one
     char      settings_path[PATH_BYTES], front_path[PATH_BYTES], folder[PATH_BYTES];
     char      settings_text[SETTINGS_BYTES];               // on its way to the disk
-    int32_t   settings_request, front_request;             // -1 = none
+    int32_t   settings_request, front_request, before_request;             // -1 = none
     Awards    awards;
     uint8_t   earned[AWARDS_WAIT];                         // they are shown one after the other
     uint32_t  earned_count;
@@ -102,7 +102,7 @@ static bool cannot_keep(const Ship *s) {                   // where nothing but 
 static void keep_game(Ship *s) {
     if (app_saving(&s->app) || (session_failures(s->app.session) && s->has_save)) return;
     char path[SAVE_PATH];                                  // until the first one since the start has worked: what was there is kept beside it. The file thread does one after the other, so at no moment both are open
-    if (s->before_bytes && save_before(path, s->app.save_path)) plat_file_write(path, s->before, s->before_bytes);
+    if (s->before_bytes && s->before_request < 0 && save_before(path, s->app.save_path)) s->before_request = plat_file_write(path, s->before, s->before_bytes);
     s->app.wanted = WANT_SAVE;                             // app_update writes it, and look_at_saving hears how it went
     s->kept_at = s->app.ticks;
 }
@@ -127,7 +127,7 @@ static Loaded load_game(Ship *s) {                         // blocks: at the sta
     plat_file_finish();                                    // the save may still be on its way
     a->save_request = -1;
     a->wanted = WANT_NOTHING;
-    s->settings_request = s->front_request = s->awards.request = journal.request = -1;
+    s->settings_request = s->front_request = s->before_request = s->awards.request = journal.request = -1;
     enum { TRIES = 40 };
     char before[SAVE_PATH];
     const int64_t bytes = save_read(a->save_path, a->save_buffer, SESSION_SAVE_BYTES, TRIES);
@@ -255,7 +255,7 @@ Ship *ship_open(const char *folder, const char *saves, GpuBackend backend, void 
     Ship *s = &the_ship;
     char path[PATH_BYTES], text[SETTINGS_BYTES];
     memset(s, 0, sizeof *s);
-    s->settings_request = s->front_request = -1;
+    s->settings_request = s->front_request = s->before_request = -1;
     if (!path_of(path, saves, "log.txt")) return fail("the path of the saved games is too long");
     journal_begin(path);
     app_about(folder, &s->about);
@@ -470,6 +470,7 @@ static void look_for_second(Ship *s, uint64_t now) {
 // The save is on the disk, or it is not and the player hears of it. Whoever was about to leave is asked once more.
 static void look_at_saving(Ship *s) {
     const App *a = &s->app;
+    if (s->before_request >= 0 && plat_file_poll(s->before_request).state != FILE_PENDING) s->before_request = -1;       // its place is free again. How it went does not matter: it is tried until the game itself is kept
     if (a->saved != s->saved) {
         s->saved = a->saved;
         s->has_save = true;
