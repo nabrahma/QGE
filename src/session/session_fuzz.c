@@ -1,4 +1,5 @@
 // Any bytes may arrive as a saved game with a room, as a scene that a game with rules enters, or as clips.txt. First byte: which one.
+// 'd' damages a good save: a place, three bytes, and what it gets there. Then its room may be lost, but nothing of `state`.
 // What a session takes must save back to the same bytes, the game must survive it, and a refusal must change nothing.
 #include "session/room.h"
 #include <string.h>
@@ -77,12 +78,27 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
         expect(session_set_scene(s, "given", (const char *)data + 1, size - 1), "there is room for the scene");
         in.buttons = BUTTON_LEFT;
     } else {
+        static uint8_t bad[SESSION_SAVE_BYTES], third[SESSION_SAVE_BYTES];
+        const uint8_t *file = data + 1;
+        size_t bytes = size - 1;
+        SaveInfo info;
+        if (data[0] == 'd') {
+            memcpy(bad, start, start_bytes);
+            for (; bytes >= 4; bytes -= 4, file += 4) bad[(file[0] | (size_t)file[1] << 8 | (size_t)file[2] << 16) % start_bytes] = file[3];
+            file = bad, bytes = start_bytes;
+        }
         const uint64_t before = sim_hash(&rules);
-        if (!rules.load(s, data + 1, size - 1)) {
+        const bool known = session_save_info(file, bytes, &info);
+        if (!rules.load(s, file, bytes)) {
             expect(sim_hash(&rules) == before, "a refused save changes nothing");
             return 0;
         }
-        expect(rules.save(s, again, sizeof again) == size - 1 && memcmp(again, data + 1, size - 1) == 0, "a save that loads is saved as the same bytes");
+        expect(known, "what loads can be shown in a list");
+        const size_t now = rules.save(s, again, sizeof again);
+        const uint64_t hash = sim_hash(&rules);
+        expect(now > 0, "a save that loads can be saved");
+        if (now == bytes && !session_load_note(s)[0]) expect(memcmp(again, file, bytes) == 0, "as the same bytes");
+        expect(rules.load(s, again, now) && !session_load_note(s)[0] && sim_hash(&rules) == hash && rules.save(s, third, sizeof third) == now && memcmp(again, third, now) == 0, "one of today is saved as the same bytes");
     }
     for (int i = 0; i < 3; i++, in = (InputFrame){.tick = 6}) {
         const uint64_t before = sim_hash(&rules);

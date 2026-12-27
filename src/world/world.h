@@ -136,7 +136,7 @@ typedef struct {
 } Scene;
 
 // ---- the tables ----
-typedef enum { PROP_NUMBER, PROP_THREE, PROP_WHOLE, PROP_YES_NO, PROP_TEXT, PROP_COLOR, PROP_CHOICE, PROP_ASSET, PROP_PAIR } PropKind;   // PAIR: two whole numbers. Things have none
+typedef enum { PROP_NUMBER, PROP_THREE, PROP_WHOLE, PROP_YES_NO, PROP_TEXT, PROP_COLOR, PROP_CHOICE, PROP_ASSET, PROP_PAIR } PropKind;   // PAIR: two whole numbers. Things have none. Their numbers are in saves: a new kind goes at the end
 typedef struct {
     const char *name;
     PropKind    kind;
@@ -412,6 +412,6 @@ int32_t   thing_frame(const Thing *t, float turn, float camera_turn);   // the p
 
 // ---- saving: for SimRules, between two steps ----
 size_t   world_save(const World *w, void *dst, size_t cap);      // 0 when it does not fit; WORLD_SAVE_BYTES always do
-bool     world_load(World *w, WorldWork *work, const void *src, size_t len);   // any bytes are safe input; false changes nothing
+bool     world_load(World *w, WorldWork *work, const void *src, size_t len);   // any bytes are safe input; false changes nothing. Saves of other versions, too: properties go by name
 uint32_t world_sections(const World *w, SimSection out[2]);
 #endif

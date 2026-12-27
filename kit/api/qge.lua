@@ -650,7 +650,7 @@ function me:hang_on(other, joint) end
 
 ---@class Game
 ---@field docs table<string, table> every kind of paper
----@field new_state fun(): table the starting state: numbers, texts, booleans, things and tables of them. No endless numbers
+---@field new_state fun(): table the starting state: numbers, texts, booleans, things and tables of them. No endless numbers. A table `kept` in it stays when the player starts over: records, what was unlocked. Things in it are gone then
 ---@field on_start fun(state: table)
 ---@field on_tick fun(state: table, input: Input) 60 times per second, before the things
 ---@field stamps? table<string, StampKind> what the right button prints on a paper. Without it there are no stamps
@@ -663,4 +663,6 @@ function me:hang_on(other, joint) end
 ---@field kinds? table<string, Kind> the kinds of things in the room, such as { hero = require "things/hero" }
 ---@field scene? string the first room, a file in scenes/. With kinds or a scene, everything above may be left out
 ---@field achievements? Achievement[] what a player can earn, in the order of the list in the pause screen. 100 at most
+---@field version? integer 1 when left out. A higher one when what lies in `state` has another meaning than before. Fields that are only new need none: they are added to every saved game, also inside of tables, but never to lists
+---@field on_load? fun(state: table, version: integer) once after a game was loaded that another version saved, which is the number it gets. The new fields are there already. Rename and move here what is no longer where it was: if version < 2 then state.gold, state.coins = state.coins, nil end. It has all functions of on_tick. A mistake here means that the saved game cannot be used
 ---@field own_pause? boolean true: the game makes something of Escape and Start itself. Without it a finished game (`qge export`) shows a pause screen with volumes and keys, and input:pressed("menu") never comes. With it, too, whoever holds Escape for a second gets that screen, so everybody can leave

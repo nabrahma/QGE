@@ -35,6 +35,10 @@ void     camera_remember(World *w);                                // where the 
 void     remember(World *w, uint32_t index);                       // the same for one thing
 void     camera_tick(World *w);
 
+// ---- save.c, for tests ----
+size_t   world_save_with(const World *w, void *dst, size_t cap, const PropTable *things, const PropTable *scene);    // as a version of QGE with other tables. Of `given` it writes the bits as they are
+void     world_save_seal(void *save, size_t len);                  // makes the mark of a changed head right again
+
 // ---- figure.c ----
 float    clip_on(float time, float speed, float length, bool loop);        // one step later. length 0: it only counts
 float    clip_between(float was, float now, float speed, float length, bool loop, float alpha);

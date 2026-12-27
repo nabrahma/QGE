@@ -996,7 +996,7 @@ TEST(agent_finds_names_that_do_not_exist) {
     CHECK(scan_says("me.position = { 1, 2 } if me.position then me.x = 1 end", "WARNING main.lua:1: me.position is only a field of your own. The place is me.x and me.z, and me:move(dx, dz) stops at walls\n"));
     CHECK(scan_says("qge.load_scene \"arena\"", "ERROR main.lua:1: scenes/ has no \"arena\". There is none\n"));
     CHECK(scan_says("function game.on_clicked(state) end\nfunction game.on_draw(state) end\nfunction game.on_mine(state) end\ngame.on_mine()",
-                    "WARNING main.lua:1: nothing calls on_clicked. A game has on_start, on_tick, on_stamp, on_click, on_drop, on_draw, on_draw_under\n"));
+                    "WARNING main.lua:1: nothing calls on_clicked. A game has on_start, on_tick, on_stamp, on_click, on_drop, on_draw, on_draw_under, on_load\n"));
     static const char LOST[] = "` is a local of the file (line 1) and changes during the game, so it is lost when the game is saved or a script is loaded again. Keep it in state or in the thing\n";
     char wanted[512];
     snprintf(wanted, sizeof wanted, "WARNING main.lua:3: `score%s", LOST);

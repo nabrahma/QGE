@@ -1,6 +1,7 @@
 // Any bytes must be safe as a scene file and as a saved world. Damaged input is refused with a line number and changes
-// nothing. A third mode damages a valid save, because random bytes almost never get past its first numbers, and a fourth
-// one changes a valid room through the public functions.
+// nothing. A third mode damages a valid save, because random bytes almost never get past its first numbers, a fourth one does
+// so and makes the mark of its head right again, as if another version of QGE had written it, and a fifth one changes a valid
+// room through the public functions.
 #include "world/brawl.h"
 #include "world/inner.h"
 #include <assert.h>
@@ -67,12 +68,17 @@ static void as_scene(const uint8_t *data, size_t size) {
 static void as_save(const uint8_t *data, size_t size) {
     const uint64_t before = hash_of(&w);
     if (!world_load(&w, work, data, size)) { assert(hash_of(&w) == before); return; }
-    assert(world_save(&w, again, sizeof again) == size && memcmp(again, data, size) == 0);   // one world, one save
+    const size_t bytes = world_save(&w, again, sizeof again);
+    uint32_t head;                                                 // how long the head is stands behind three other numbers
+    assert(bytes > 16 && size > 16);
+    memcpy(&head, again + 12, sizeof head);
+    // One world, one save. A save of another version, with other names, versions or parts, becomes one of today.
+    if (size >= head && memcmp(again, data, head) == 0) assert(bytes == size && memcmp(again, data, size) == 0);
     live(&w);
 }
 
 // Pairs of a place and a value. The first bytes say how to damage: change, cut, or change and cut.
-static void as_damaged_save(const uint8_t *data, size_t size) {
+static void as_damaged_save(const uint8_t *data, size_t size, bool seal) {
     static Brawl b;
     static uint8_t good[WORLD_SAVE_BYTES], bad[WORLD_SAVE_BYTES];
     static size_t bytes;
@@ -93,6 +99,7 @@ static void as_damaged_save(const uint8_t *data, size_t size) {
         const size_t at = (size_t)(data[0] | data[1] << 8 | (data[2] & 3) << 16) % bytes;
         bad[at] = data[3];
     }
+    if (seal) world_save_seal(bad, bytes);
     as_save(bad, size == 1 ? bytes * data[0] / 255 : bytes);
 }
 
@@ -126,7 +133,8 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     case 'q': as_scene(data, size); break;                         // "qge scene 1", so that a scene file is a seed as it is
     case 'S': as_save(data + 1, size - 1); break;
     case 'C': as_changes(data + 1, size - 1); break;
-    default: as_damaged_save(data + 1, size - 1); break;
+    case 'H': as_damaged_save(data + 1, size - 1, true); break;
+    default: as_damaged_save(data + 1, size - 1, false); break;
     }
     return 0;
 }

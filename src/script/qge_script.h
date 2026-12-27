@@ -8,7 +8,7 @@
 enum {
     SCRIPT_STATE_CAP = 256 * 1024,                                // the game's `state` as bytes
     SCRIPT_FIELDS_CAP = 512 * 1024,                               // the own fields of all things together
-    SCRIPT_SAVE_CAP = SCRIPT_STATE_CAP + SCRIPT_FIELDS_CAP,       // the most that script_save writes
+    SCRIPT_SAVE_CAP = SCRIPT_STATE_CAP + SCRIPT_FIELDS_CAP + SCRIPT_STATE_CAP + 256,        // the most that script_save_whole writes: these, the names of the fields, and the room
     SCRIPT_MEMORY = 16 * 1024 * 1024 + 2 * SCRIPT_FIELDS_CAP,     // so Lua itself has as much as in v0.1
     SCRIPT_MAX_LUA = 128, DOC_MAX = 128,                           // files with rules, and kinds of paper
     SCRIPT_MAX_FILES = SCRIPT_MAX_LUA + DOC_MAX, SCRIPT_MAX_KINDS = 256,
@@ -293,9 +293,23 @@ bool        script_tick(Script *s, const ScriptInput *in);        // on_tick
 // for the next one: pass world->next_id from before the tick. frozen: world_begin said no, so only the next room is left to do.
 bool        script_room_tick(Script *s, const ScriptInput *in, uint32_t born, bool frozen);
 bool        script_draw(Script *s);                               // on_draw_under, then on_draw. They may not change state; if they do, the change is undone
-size_t      script_save(Script *s, void *dst, size_t cap);        // random generator and state; 0 on error
-bool        script_add_fields(Script *s);                  // after script_restore of a save that an older version of the game wrote: what only the new_state() of this one has. False: script_error, and nothing has changed
-bool        script_restore(Script *s, const void *src, size_t len);   // false on malformed input, then nothing has changed
+size_t      script_save(Script *s, void *dst, size_t cap);        // random generator and state; 0 on error. For another script: a bot
+size_t      script_save_whole(Script *s, void *dst, size_t cap);  // and what a later version of the game wants to know: the names of the fields, game.version, the name of the room
+// Any bytes are safe input. After a save of another version of the game the fields that only this new_state() has are in the state, and
+// then game.on_load was called. False: the save is malformed, or a function of the game failed. Then the script is as before. The room is
+// the caller's to put back, and when script_changed says so, script_rollback comes after that.
+bool        script_restore(Script *s, const void *src, size_t len);
+// The same when the world of the save could not be read. The caller has made the world empty, and the script enters the room of the save again, or the first one.
+typedef enum { ROOM_AS_SAVED, ROOM_ENTERED_AGAIN, ROOM_FIRST } ScriptAnew;
+bool        script_restore_anew(Script *s, const void *src, size_t len, ScriptAnew how);
+ScriptAnew  script_anew(const Script *s);                         // what became of the room in the last one. script_restore enters the first one, too, when a room of the save is gone from the game
+bool        script_changed(const Script *s);                      // the state may differ from the last commit
+// What a save of script_save_whole says of itself. False: it is none, or it is damaged. version 0: it is from before there was one, and nothing else is known.
+typedef struct { uint32_t version; bool kept; char scene[ASSET_NAME]; } ScriptSaved;
+bool        script_saved(const void *src, size_t len, ScriptSaved *out);
+// After script_restore of a save without the names of the fields, when the caller knows that another version of the game wrote
+// it: the first level of what only this new_state() has. Of any other save script_restore has done it. False: script_error, and nothing has changed.
+bool        script_add_fields(Script *s);
 void        script_hash(Script *s, uint64_t *random, uint64_t *state);
 const char *script_error(const Script *s);                        // file, line and message; "" after a successful call
 
@@ -320,6 +334,8 @@ typedef struct { const char *path, *value; uint32_t path_bytes, value_bytes; } S
 enum { SCRIPT_SETS = 32 };
 void        script_set_first(Script *s, const ScriptSet *sets, uint32_t count);      // for every script_start from now on. They stay where they are, and the caller keeps them
 bool        script_start_in(Script *s, const char *scene);        // script_start with this room as the first one, whatever game.scene says. NULL = as script_start
+bool        script_start_over(Script *s);                         // script_start, but the table state.kept stays, if new_state() makes one
+bool        script_keeps(const Script *s);                        // it does
 
 // The music that should be heard now, with its volume from 0 to 1; "" = none. It is part of the state: saved, undone and hashed.
 // fade_ticks: how the last change should sound, and that is not. A caller plays what is new since it asked the last time.

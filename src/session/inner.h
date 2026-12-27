@@ -71,6 +71,7 @@ struct Session {
     // Which achievements were earned since the game was started, and which of them nobody has heard of yet: no part of the state, but undone with their tick.
     uint32_t    earned[(ACHIEVEMENTS + 31) / 32], good_earned[(ACHIEVEMENTS + 31) / 32], told[(ACHIEVEMENTS + 31) / 32];
     const char *notice;                 // NULL = none
+    const char *load_note;              // see session_load_note; NULL = nothing was loaded yet
     char        error[SESSION_ERROR_BYTES];
 
     // The room. All of it stands still in a game without one.
