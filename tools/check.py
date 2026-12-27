@@ -8,6 +8,7 @@ import sys
 if sys.version_info < (3, 10):
     sys.exit("check: FAIL: Python 3.10 or newer is needed, this is " + sys.version.split()[0])
 
+import hashlib
 import json
 import os
 import re
@@ -17,6 +18,8 @@ import struct
 import subprocess
 import tempfile
 import time
+import urllib.request
+import zipfile
 import zlib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -45,6 +48,15 @@ DEPENDENCIES = {
     "lua": ("https://github.com/lua/lua", "7579fc9d7ed90240487251dfb69168f8e64e9294"),  # v5.5.1
     "SDL": ("https://github.com/libsdl-org/SDL", "4efb4a0d95e8187a77f2574d197e6843e483c5bf"),  # release-3.4.22
     "msdfgen": ("https://github.com/Chlumsky/msdfgen", "32bd963d1377f107805ca7ab2b729ca54e0285fb"),
+}
+
+
+# Blender without a window, for `qge blender`. A program of its own under the GPL: it is fetched from where its makers publish it, never stored in
+# this repository and never packed into QGE or a game. The sums are from the SHA256SUMS of that release, whose signature was verified.
+BAKU = "0.7.5"
+BAKU_FILES = {
+    "win32": ("windows-x64.zip", "5ba52a8a5041d400f8104ee8016b9dfbb62ca7b00f9590cdb21ac80a3394b6b0"),
+    "linux": ("linux-x64.tar.zst", "6fb277ebde27c2454645a63e68ce93a7a7e7de82766e4c98cf35bc5a19a32ac5"),
 }
 
 
@@ -150,6 +162,8 @@ def setup():
         if not symbolizer(clang).is_file():
             print("  MISSING  llvm-symbolizer, so crash reports would have no line numbers")
             missing.append(("llvm-symbolizer", "LLVM.LLVM"))
+    there = (DEPS / f"baku-{BAKU}/done").is_file()         # only models need it, so nothing is missing without it
+    print(f"  {'ok' if there else 'not yet':<9}{'baku':<14}{BAKU:<12}{'' if there else 'for models from .blend files and scripts. ./check baku fetches it'}")
 
     if missing:
         print("\nTo install what is missing:")
@@ -200,6 +214,43 @@ def sdl(sanitize):
         run([cmake, "--build", folder / "build", "--target", "install"], "SDL build failed", 1800)
         shutil.rmtree(folder / "build")
         (folder / "done").touch()
+    return folder
+
+
+def baku_folder():
+    """Fetches the pinned Baku once, about 330 MB, and returns its folder. qge finds it there: src/agent/blender.c."""
+    folder = DEPS / f"baku-{BAKU}"
+    if (folder / "done").is_file():
+        return folder
+    if sys.platform not in BAKU_FILES:
+        raise Fail(f"there is no Baku for {sys.platform} here. If you have one, let QGE_BAKU say where its `ba` is")
+    ending, wanted = BAKU_FILES[sys.platform]
+    name = f"baku-{BAKU}-{ending}"
+    print(f"  downloading {name}, once", flush=True)
+    DEPS.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="baku-", dir=DEPS) as temporary:
+        packed, seen = Path(temporary) / name, hashlib.sha256()
+        try:
+            with urllib.request.urlopen(f"https://github.com/anomalyco/baku/releases/download/v{BAKU}/{name}", timeout=60) as source, open(packed, "wb") as target:
+                while block := source.read(1 << 20):
+                    seen.update(block)
+                    target.write(block)
+        except OSError as error:
+            raise Fail(f"{name} download failed: {error}")
+        if seen.hexdigest() != wanted:
+            raise Fail(f"{name} is not the file that was tested: its SHA-256 is {seen.hexdigest()}")
+        if WINDOWS:
+            with zipfile.ZipFile(packed) as archive:
+                archive.extractall(temporary)
+        else:
+            plain = packed.with_suffix("")
+            run([need(["zstd"]), "-dq", packed, "-o", plain], "unpacking failed")
+            run([need(["tar"]), "-xf", plain, "-C", temporary], "unpacking failed")
+        inside = Path(temporary) / f"baku-{BAKU}-{ending.split('.')[0]}"
+        if folder.exists():
+            shutil.rmtree(folder)              # one that was not finished
+        inside.rename(folder)
+    (folder / "done").touch()
     return folder
 
 
@@ -1226,10 +1277,22 @@ def ready():
         raise Fail(", ".join(failed) + ": do not push")
 
 
+def baku():
+    """Fetches Baku if it is not there, and has `qge blender` make models with it."""
+    folder = baku_folder()
+    print(f"  baku {BAKU} in {folder}")
+    build(BUILD, need(CLANG_NAMES, 18))
+    with tempfile.TemporaryDirectory(prefix="qge-baku-", ignore_cleanup_errors=True) as made:
+        try:
+            agent_gate.baku(PROGRAM, Path(made).resolve(), BAKU)
+        except agent_gate.Wrong as wrong:
+            raise Fail(wrong)
+
+
 COMMANDS = {
     "setup": setup, "fast": fast, "full": full, "selftest": selftest, "rules": rules, "script": script, "text": text,
     "cook": cook, "cook_twice": cook_twice, "portable": portable, "bless": bless, "bench": bench, "slice": slice,
-    "agent": agent, "export": export, "ready": ready,
+    "agent": agent, "export": export, "baku": baku, "ready": ready,
 }
 STEPS = {"_gcc": gcc, "_sanitizers": sanitizers, "_images": lambda: (build(BUILD, need(CLANG_NAMES, 18)), image_tests()), "_fuzz": gcc_fuzz if WINDOWS else lambda: (sanitizers(), fuzz_parsers())}  # single steps
 

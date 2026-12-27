@@ -39,7 +39,7 @@ When you add or remove some, change this list: whoever comes next reads it.
 - Change a number in `art/hero.lua`, then `qge art`, then `qge look hero_run`. Look at the picture it names, say what is wrong, and do it again, three times at least. `qge look` without a name shows all images beside each other: a new one has to look as if the same hand had made it. `qge help art` has every function.
 - 20 pixels are a metre, so the hero of 44 pixels has `sprite_height = 2.2`, and one pixel of an image is 5 of the screen, because `camera_distance = 16.62` shows 10.8 metres from top to bottom. `qge check` says when a sprite has pixels of another size, or an image a colour that is not in `style.txt`. A new material gets a new ramp there.
 - `hero.lua` in the folder of the game says when which picture is shown, `art/hero.lua` what is on it. The blow hurts when its second picture shows: keep it so. An image that somebody painted or changed by hand stays as it is: `qge art` says so and leaves it. `name@6x1.png` has six pictures side by side.
-- A figure that turns, or has very many moves, is easier as a model that becomes pixels: a script for Blender in `art/knight.py`, `qge blender <file>`, and `model = "knight"` in a script of `art/`. `qge help blender` shows one.
+- A figure that turns, or has very many moves, is easier as a model that becomes pixels: a script for Blender in `art/knight.js`, `qge blender <file>`, and `model = "knight"` in a script of `art/`. `qge help blender` shows one.
 
 ## Traps
 - Everything that the game must remember is in `state`, or in a thing of the room such as `me.hp`: numbers, texts and tables of them. A `local` that changes at the top of a file is forgotten when the game is loaded, and `qge check` says so.

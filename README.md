@@ -109,7 +109,7 @@ Everything in a project is a text file or an asset, and every step is also a com
 | `qge add <part>` | Puts a ready-made `menu`, `talk`, `film`, `runner`, `rooms` or `map` into the game, to change as one likes |
 | `qge art` | Draws the images that the scripts in `art/` describe |
 | `qge look` | Shows one image or model alone: every pose, its shape, its size, its colours |
-| `qge blender` | Makes a model from a `.blend` or a Python script, if Blender is installed, or from a JavaScript for [Baku](https://github.com/anomalyco/baku), if that is |
+| `qge blender` | Makes a model from a `.blend` or a script, with [Baku](https://github.com/anomalyco/baku), which is Blender without a window. `./check baku` fetches it once (`.\check.cmd baku` on Windows) |
 | `qge check` | Finds the mistakes in all files |
 | `qge play` | Plays the tests of the game, with written input or with a bot |
 | `qge shot` | Draws a picture of any moment |
@@ -146,6 +146,7 @@ Everything in a project is a text file or an asset, and every step is also a com
    |---|---|
    | `check rules` | You changed `game/` |
    | `check fast` | After every engine change |
+   | `check baku` | Once, to get Blender without a window for `qge blender`. About 330 MB |
    | `check slice` | You changed how a game plays or looks |
    | `check ready` | Before every push. It runs everything and says yes or no |
 

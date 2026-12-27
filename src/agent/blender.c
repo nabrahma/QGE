@@ -1,6 +1,6 @@
-// `qge blender`: a .blend, or a script that builds one, becomes a .glb. Blender runs without a window, in a process of its own, and is not a part
-// of QGE: it is looked for, and without it everything else works the same. The same goes for Baku, which is another program with Blender inside: it
-// takes scripts in JavaScript, starts sooner, and does the .blend files where no Blender is.
+// `qge blender`: a .blend, or a script that builds one, becomes a .glb. The work is done by Baku, which is Blender without a window, or by Blender
+// itself: a Python script always goes there, and a .blend does where no Baku is. Both are programs of their own. They are looked for and started,
+// they are no part of QGE and of no game, and without them everything else works the same. `./check baku` fetches the Baku that QGE is tested with.
 #include "agent/inner.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -20,8 +20,8 @@ static bool answers(const char *program, bool python) {
     return run(python ? module : blender, &code) && code == 0;
 }
 
-// The newest Blender of a folder with one folder for each: C:/Program Files/Blender Foundation/Blender 5.3/blender.exe
-static bool newest_in(const char *folder, const char *file, Path *out) {
+// The newest one of a folder with one folder for each: C:/Program Files/Blender Foundation/Blender 5.3/blender.exe
+static bool newest_in(const char *folder, const char *begins, const char *file, Path *out) {
     static char names[8192];
     if (plat_list_folder(folder, names, sizeof names) <= 0) return false;
     bool found = false;
@@ -29,16 +29,25 @@ static bool newest_in(const char *folder, const char *file, Path *out) {
         char name[256];
         snprintf(name, sizeof name, "%.*s%s", (int)(end - at), at, file);
         const Path path = path_join(folder, "/", name);
-        if (strncmp(at, "Blender", 7) == 0 && plat_file_size(path.text) > 0) *out = path, found = true;
+        if (strncmp(at, begins, strlen(begins)) == 0 && plat_file_size(path.text) > 0) *out = path, found = true;
     }
     return found;
 }
 static bool find_baku(Path *program) {
     const char *said_so = getenv("QGE_BAKU"), *local = getenv("LOCALAPPDATA"), *home = getenv("HOME");
-    const Path tries[] = {path_join(said_so && *said_so ? said_so : "ba", "", ""),
-                          path_join(local ? local : "", "/baku/current/bin/ba.exe", ""), path_join(home ? home : "", "/.local/bin/ba", "")};
-    for (size_t i = 0; i < sizeof tries / sizeof *tries; i++) {
-        if (i > 0 && plat_file_size(tries[i].text) <= 0) continue;
+    const bool named = said_so && *said_so;
+    const Path deps = path_join(plat_exe_folder(), "../.deps", "");                  // where `./check baku` puts it. On Windows it has no bin/
+    Path tries[6];
+    size_t count = 0;
+    if (named) tries[count++] = path_join(said_so, "", "");
+    else {
+        if (newest_in(deps.text, "baku-", "ba.exe", &tries[count]) || newest_in(deps.text, "baku-", "bin/ba", &tries[count])) count++;
+        tries[count++] = path_join("ba", "", "");
+        if (local) tries[count++] = path_join(local, "/baku/current/ba.exe", ""), tries[count++] = path_join(local, "/baku/current/bin/ba.exe", "");
+        if (home) tries[count++] = path_join(home, "/.local/bin/ba", "");
+    }
+    for (size_t i = 0; i < count; i++) {
+        if (!named && strcmp(tries[i].text, "ba") != 0 && plat_file_size(tries[i].text) <= 0) continue;
         const char *const version[] = {tries[i].text, "--version", NULL};
         int code = 1;
         if (run(version, &code) && code == 0 && strncmp(said, "ba ", 3) == 0) {
@@ -46,7 +55,7 @@ static bool find_baku(Path *program) {
             *program = tries[i];
             return true;
         }
-        if (said_so && *said_so) { mistake("QGE_BAKU is %s, and that is no Baku", said_so); return false; }
+        if (named) mistake("QGE_BAKU is %s, and that is no Baku", said_so);
     }
     return false;
 }
@@ -66,13 +75,14 @@ static bool find_blender(Path *program, bool *python) {
     if (answers("blender", false)) return true;
     for (size_t i = 0; i < sizeof PLACES / sizeof *PLACES; i++) if (plat_file_size(PLACES[i]) > 0) { *program = path_join(PLACES[i], "", ""); return true; }
     const char *files = getenv("ProgramFiles");
-    if (files && newest_in(path_join(files, "/Blender Foundation", "").text, "blender.exe", program)) return true;
+    if (files && newest_in(path_join(files, "/Blender Foundation", "").text, "Blender", "blender.exe", program)) return true;
     *python = true;
     for (size_t i = 0; i < sizeof PYTHONS / sizeof *PYTHONS; i++) if (answers(PYTHONS[i], true)) { *program = path_join(PYTHONS[i], "", ""); return true; }
     return false;
 }
-static void no_blender(void) {
-    mistake("there is no Blender here. Install it from blender.org, or `python -m pip install bpy`, which is Blender as a package of Python. If it is there already, let QGE_BLENDER say where");
+static void nothing_here(const char *file, bool python) {
+    if (python) mistake("%s: a script in Python needs Blender, and there is none here. Install it from blender.org, or let QGE_BLENDER say where it is. A script in JavaScript needs only Baku: `qge help blender`", file);
+    else mistake("there is no Baku here, which is Blender without a window. `./check baku` in the folder of QGE fetches it once (`.\\check.cmd baku` on Windows). If it is there already, let QGE_BAKU say where its `ba` is");
 }
 
 // Baku writes what it has to say into kit/said.txt, and that comes back in `said`. Its session is ours alone and ends here, so nothing stays running.
@@ -118,12 +128,12 @@ static bool ends_with(const char *text, const char *ending) {
 
 int blender_command(const Options *given) {
     Options o = *given;
-    if (!o.given_count) return wrong_use("qge blender needs a file, such as `qge blender art/knight.py` or `qge blender knight.blend`");
+    if (!o.given_count) return wrong_use("qge blender needs a file, such as `qge blender art/knight.js` or `qge blender knight.blend`");
     o.folder = o.given_count == 2 ? o.given[1] : ".";
     if (!folder_is_project(&o)) return 2;
     const char *file = o.given[0];
     const bool blend = ends_with(file, ".blend"), js = ends_with(file, ".js");
-    if (!blend && !js && !ends_with(file, ".py")) return wrong_use("%s: this is no .blend, no .py and no .js", file);
+    if (!blend && !js && !ends_with(file, ".py")) return wrong_use("%s: this is no .blend, no .js and no .py", file);
     Path source = path_join(file, "", "");                 // from here, or from the folder of the game
     if (plat_file_size(source.text) < 0) source = path_join(o.folder, "/", file);
     if (plat_file_size(source.text) < 0) return wrong_use("%s: there is no such file", file);
@@ -161,16 +171,10 @@ int blender_command(const Options *given) {
     Path program, start, made;
     bool python = false, baku = false;
     if (!ready) { mistake("%s", plat_error()); return end_fail("nothing was exported"); }
-    if (js || !find_blender(&program, &python)) {
-        if (!js && !blend && mistakes() == 0) no_blender();
-        baku = (js || blend) && mistakes() == 0 && find_baku(&program);
-        if (!baku && mistakes() == 0) {
-            if (js) mistake("%s: a script in JavaScript is for Baku, https://github.com/anomalyco/baku, and there is none here. If there is, let QGE_BAKU say where its `ba` is. A script in Python needs only Blender", file);
-            else no_blender();
-        }
-        if (!baku) return end_fail("nothing was exported");
-        snprintf(engine, sizeof engine, "baku %.40s", said + 3);
-    }
+    const bool wants_python = !blend && !js;
+    if (!wants_python && find_baku(&program)) baku = true, snprintf(engine, sizeof engine, "baku %.40s", said + 3);
+    else if (mistakes() == 0 && (js || !find_blender(&program, &python)) && mistakes() == 0) nothing_here(file, wants_python);
+    if (mistakes()) return end_fail("nothing was exported");
     plat_full_path(path_join(kit.text, "/run.py", "").text, start.text, sizeof start.text);
     plat_full_path(path_join(kit.text, "/new.glb", "").text, made.text, sizeof made.text);
     plat_delete(made.text);

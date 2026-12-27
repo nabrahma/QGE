@@ -1,4 +1,5 @@
 """./check agent: the commands for coding agents, called as an agent calls them. What they print is compared, letter by letter."""
+import json
 import os
 import re
 import shutil
@@ -359,6 +360,76 @@ def play_pixels(qge):
     script = [one for one in re.findall(r"^  ([a-z]\w*)\(.*\) \{", (kit / "qge.js").read_text(encoding="utf-8"), re.M) if one not in ("constructor", "animate", "for", "if")]
     same(script, python, "qge.js and qge.py do not have the same functions")
     return int(count[1])
+
+
+GUARD = """import { Figure } from 'qge';
+import bpy from 'bpy';
+
+const f = new Figure('guard', { steel: '#6d7a94', cloth: '#3f5aa6' });
+f.bone('hips', [0, 0, 0.9]);
+f.bone('chest', [0, 0, 1.1], 'hips');
+f.pair('arm', [0.25, 0, 1.4], 'chest');
+f.limb('chest', [0, 0, 1.0], [0, 0, 1.4], 0.16, 0.2, 'steel');
+f.pair_limb('arm', [0.25, 0, 1.4], [0.3, 0, 1.0], 0.06, 0.05, 'cloth');
+f.box('hips', [0, 0, 0.8], [0.3, 0.2, 0.3], 'cloth', { taper: 1.2 });
+f.clip('wave', 1.0, { 0: { 'arm.l': 0 }, 0.5: { 'arm.l': [160, 0, 20] }, 1: { 'arm.l': 0 } });
+f.clip('nod', 0.5, { 0: {}, 0.5: { chest: 10 }, 1: {} });
+console.log('arms', 2);
+"""
+NICHE = """import bpy from 'bpy';
+import { material } from 'qge';
+
+bpy.ops.mesh.primitive_cube_add({ size: 1 });
+const wall = bpy.context.object;
+wall.data.materials.append(material('stone', '#6d7a94'));
+bpy.ops.mesh.primitive_cube_add({ size: 0.5, location: [0, -0.5, 0] });
+const hole = bpy.context.object;
+hole.hide_render = true;
+const cut = wall.modifiers.new('cut', 'BOOLEAN');
+cut.object = hole;
+cut.operation = 'DIFFERENCE';
+await ba.session.save({ path: 'niche.blend' });
+"""
+
+
+def glb(path):
+    data = path.read_bytes()
+    return json.loads(data[20:20 + struct.unpack_from("<I", data, 12)[0]])
+
+
+def triangles(model):
+    return sum(model["accessors"][part["indices"]]["count"] // 3 for mesh in model["meshes"] for part in mesh["primitives"])
+
+
+def baku(program, folder, version):
+    """Models by `qge blender` with the Baku that `./check baku` fetched: a figure, a wall with a niche, the same wall as a .blend, and two mistakes."""
+    qge = Shell(program, folder)
+    for name in ("QGE_BAKU", "QGE_BLENDER"):
+        qge.env.pop(name, None)
+    qge("new game --template pixel")
+    game = folder / "game"
+    (game / "art/guard.js").write_text(GUARD, encoding="utf-8", newline="\n")
+    text = qge("blender art/guard.js game")
+    expect(text.startswith(f"arms 2\nbaku {version}, 1 object\nOK art/models/guard.glb, "), text)
+    model = glb(game / "art/models/guard.glb")
+    lengths = {one["name"]: round(max(model["accessors"][part["input"]]["max"][0] for part in one["samplers"]), 3) for one in model["animations"]}
+    same((triangles(model), len(model["skins"][0]["joints"]), lengths), (372, 4, {"wave": 1.0, "nod": 0.5}), "the figure: triangles, joints and animations")
+    expect("model guard: " in qge("look guard game --clip wave"), "qge cannot look at the figure")
+
+    (game / "niche.js").write_text(NICHE, encoding="utf-8", newline="\n")
+    qge("blender niche.js game")
+    model = glb(game / "assets/models/niche.glb")
+    same((len(model["meshes"]), triangles(model)), (1, 28), "a wall with a niche: what cuts it out is no part of it")
+    shutil.move(folder / "niche.blend", game / "again.blend")       # Baku saves from where it was started
+    expect(f"baku {version}, 1 object" in qge("blender again.blend game"), "a .blend does not go to Baku")
+    same(triangles(glb(game / "assets/models/again.glb")), 28, "the .blend has another shape than its script")
+
+    (game / "art/guard.js").write_text(GUARD.replace("'arm', [0.25, 0, 1.4], [0.3", "'leg', [0.25, 0, 1.4], [0.3"), encoding="utf-8", newline="\n")
+    text = qge("blender art/guard.js game", 1)
+    expect("ERROR art/guard.js:9: Error: there is no bone leg.l. There are hips, chest, arm.l, arm.r\n" in text, text)
+    (game / "niche.js").write_text("const a = ;\n", encoding="utf-8", newline="\n")
+    expect("ERROR niche.js:1: SyntaxError: " in qge("blender niche.js game", 1), "a mistake in the language has no line")
+    print(f"  a figure with bones and animations, a cut-out and a .blend became models, in {qge.count} calls")
 
 
 def play_border(qge, sample):

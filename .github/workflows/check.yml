@@ -21,6 +21,8 @@ jobs:
       - run: ./check setup
       - run: ./check ${{ matrix.check }}
       - run: ./check rules
+      - run: ./check baku       # fetches Blender without a window, and makes models with it
+        if: matrix.check == 'full'
 
   windows:
     runs-on: windows-2022   # Visual Studio 2022. The C++ library on the newer images refuses the clang 20 next to it
@@ -36,4 +38,5 @@ jobs:
       - run: .\check.cmd portable
       - run: .\check.cmd agent
       - run: .\check.cmd export
+      - run: .\check.cmd baku
       - run: .\check.cmd selftest   # with the sanitizer build, which has its own ways to fail on Windows
