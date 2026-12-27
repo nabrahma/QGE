@@ -23,6 +23,7 @@ typedef struct {
 } ArtFile;
 const ArtFile *art_find(const RoomArt *art, const char *name, bool image);
 void           art_missing(RoomArt *art, const char *what, const char *name, const char *model);     // once in the log for each name; model "" = it is no part of one
+void           art_full(RoomArt *art, const char *what);            // once in the log for each `what`: the picture has no room for more of them
 
 bool           art_project(const char *cooked_folder, char *path, size_t cap);     // the project.qge that belongs to <project>/.qge/cooked/, with the '/' at its end
 

@@ -61,7 +61,7 @@ typedef struct {
     List3D      *room;                                     // NULL = there is none
     RoomArt     *art;
     uint32_t     room_w, room_h;                           // the largest picture that draw3d was asked to have room for
-    bool         said_no_room;
+    bool         said_no_room, said_full;
     Pace         pace;
     uint64_t     busy_ns;                                  // how long the processor worked on the last frame: the rules and the picture, without waiting for the graphics card
 

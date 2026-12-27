@@ -501,6 +501,15 @@ TEST(session_room_hints_and_edges) {
         const DrawCommand *c = &s->commands[0];
         CHECK(!*session_error(s) && c->x == SCREENS[i].left && c->y == SCREENS[i].top && c->w == SCREENS[i].wide && c->h == SCREENS[i].high);
     }
+    // A window that somebody shrinks to a line sees millions of units up and down. A script gets numbers that it may draw with.
+    static const int LINES[][2] = {{1, 900}, {1600, 1}, {1, 16384}, {16384, 1}, {1, 1}};
+    for (int i = 0; i < 5; i++) {
+        session_draw(s, 1, plat_view(LINES[i][0], LINES[i][1]), LINES[i][0], LINES[i][1], 0, 0, &desk, &lens);
+        const DrawCommand *c = &s->commands[0];
+        CHECK(!*session_error(s) && c->x <= 0 && c->y <= 0 && c->x + c->w >= 1920 && c->y + c->h >= 1080 && c->w <= 200000 && c->h <= 200000);
+        if (*session_error(s)) printf("  %d x %d: %s\n", LINES[i][0], LINES[i][1], session_error(s)), s->error[0] = 0, s->paused = false;
+    }
+    session_draw(s, 1, plat_view(1280, 720), 1280, 720, 0, 0, &desk, &lens);
     CHECK(session_drew_text(s, "E, Left mouse, W A S D"));
     const PlatBinding usual = plat_usual_binding(CONTROL_USE);
     plat_bind(CONTROL_USE, (PlatBinding){.keys = {14}, .pad = PAD_NORTH});                    // 14: K

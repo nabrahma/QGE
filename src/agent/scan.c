@@ -150,6 +150,40 @@ static const Token *text_of_argument(const Token *at, int nth) {
     return NULL;
 }
 
+// me.sprite = "crow", and in the fields of qge.spawn and the options of qge.sparks: a model or an image. What a kind has is asked by check.c,
+// which knows the kinds themselves. t: the name of the field. Only a warning, for a table of the game's own may have such a field, too.
+static void look_at_art(const Tokens *f, const Token *t, const Known *known, bool sparks) {
+    static const char *const IMAGES[] = {"sprite", "lamp_picture", "land_edge", "land_image", "image"};
+    const char *list = is(t, "model") && !sparks ? known->models : NULL;
+    for (size_t k = sparks ? 4 : 0; k < (sparks ? 5 : 4); k++) if (is(t, IMAGES[k])) list = known->images;
+    const Token *text = t + 2;
+    char wanted[SCRIPT_NAME_MAX + 3];
+    if (!list || !is(t + 1, "=") || text->kind != TOKEN_TEXT || !text->bytes || is(text + 1, "..")) return;
+    if (text->bytes <= SCRIPT_NAME_MAX) {
+        snprintf(wanted, sizeof wanted, "\n%.*s\n", (int)text->bytes, text->at);
+        if (strstr(list, wanted)) return;
+    }
+    Nearest near;
+    nearest_start(&near, text->at, text->bytes);
+    for (const char *at = list + 1, *end; list[0] && (end = strchr(at, '\n')) != NULL; at = end + 1) nearest_try(&near, at, (size_t)(end - at));
+    const char *found = nearest_found(&near), *what = list == known->models ? "model" : "image";
+    warning("%s:%u: there is no %s \"%.*s\" in assets/%ss%s%s%s", f->file, text->line, what, (int)(text->bytes < 70 ? text->bytes : 70), text->at, what, found ? ". Did you mean \"" : "", found ? found : "", found ? "\"?" : "");
+}
+static void look_at_all_art(const Tokens *f, const Known *known) {
+    int depth = 0, call = 0;                               // call: how deep the call of qge.spawn or qge.sparks began, 0 = in none
+    bool sparks = false;
+    for (uint32_t i = 0; i < f->count; i++) {
+        const Token *t = &f->t[i];
+        if (is(t, "(") || is(t, "{") || is(t, "[")) {
+            depth++;
+            if (!call && is(t - 2, ".") && is(t - 3, "qge") && (is(t - 1, "spawn") || is(t - 1, "sparks"))) call = depth, sparks = is(t - 1, "sparks");
+        } else if (is(t, ")") || is(t, "}") || is(t, "]")) {
+            if (depth == call) call = 0;
+            depth -= depth > 0;
+        } else if (t->kind == TOKEN_NAME && (is(t - 1, ".") ? !is(t - 2, "state") : call > 0 && (is(t - 1, "{") || is(t - 1, ",")))) look_at_art(f, t, known, is(t - 1, ".") ? false : sparks);
+    }
+}
+
 static void look_at_names(const Tokens *f, const Known *known) {
     static const struct { const char *name, *repair; } MATH[] = {
         {"random", "Use qge.random(n), which is saved and replayed with the game"}, {"randomseed", "Use qge.random(n). `--seed` chooses the numbers"},
@@ -478,7 +512,7 @@ bool scan_files(const ScriptFile *every, uint32_t every_count, const Known *know
         if (!is_document(&every[i])) files[count++] = every[i];
     for (uint32_t i = 0; i < count && ok; i++) ok = read_tokens(&files[i], a, &all[i]);
     for (uint32_t i = 0; i < count && ok; i++) {
-        if (what == SCAN_ALL) look_at_names(&all[i], known);
+        if (what == SCAN_ALL) look_at_names(&all[i], known), look_at_all_art(&all[i], known);
         if (what == SCAN_ALL) look_at_colours(&all[i], all, count);
         if (what == SCAN_ALL && strcmp(files[i].name, "main.lua") == 0) look_at_callbacks(&all[i], all, count);
         look_at_locals(&all[i], known->kinds);

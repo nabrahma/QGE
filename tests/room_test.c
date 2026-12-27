@@ -515,6 +515,22 @@ TEST(room_signs_are_where_the_thing_is) {
     for (uint32_t i = 0; i < list.mark_count; i++) rings += sign(i)->kind == MARK_RING;
     CHECK(list.mark_count == MARKS_3D && rings == 200 && list.refused == 200 + 300 - MARKS_3D);
     close_art();
+
+    RoomArt *crowd = open_art(FOLDER "full/");                       // whoever makes the game hears of what is missing, once
+    show(crowd);
+    show(crowd);
+    CHECK_EQ(times("more than 256 marks, and the rest is missing"), 1);
+    CHECK_EQ(times("models and sprites"), 0);
+    room("qge scene 1\n[thing]\nname = floor\n");
+    for (int i = 0; i < 600; i++) {
+        const uint32_t id = world_add(&world);
+        set(id, "model", "box"), set(id, "sprite", "none");
+    }
+    show(crowd);
+    show(crowd);
+    CHECK_EQ(times("more than 1024 models and sprites, and the rest is missing"), 1);
+    CHECK_EQ(times("more than 256 marks"), 1);
+    close_art();
 }
 
 TEST(room_fading_takes_all_of_a_thing) {

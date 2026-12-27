@@ -82,6 +82,7 @@ struct Session {
     float       still;                  // how much of a shake is not drawn, 0 to 1
     bool        unstarted;              // on_start failed: the next good reload starts again, with the same seed
     bool        said_too_much;          // on_draw drew more than fits, and the log says so once per reload
+    bool        said_no_ink;            // the same for more prints of stamps than fit
     uint64_t    seed;
     char        first[ASSET_NAME];      // the room of session_start_in, "" = the one in main.lua. For the next good reload, too
     // Which achievements were earned since the game was started, and which of them nobody has heard of yet: no part of the state, but undone with their tick.

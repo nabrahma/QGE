@@ -187,6 +187,20 @@ static void check_camera(const Walk *w, const World *room, const char *name, con
             found ? ". Did you mean " : "", found ? found : "", found ? "?" : "");
 }
 
+// Where the name ends in the name of a file, from `at` to `end`: fire@4x2.png is the image fire, as tools/cook/cook.cpp has it. fire@2x.png
+// is no sheet, and its name is fire@2x.
+static const char *name_end(const char *at, const char *end, bool image) {
+    const char *stop = end, *mark = NULL;
+    while (stop > at && *stop != '.') stop--;
+    for (const char *c = at; image && c < stop; c++) if (*c == '@') mark = c;
+    char grid[12];
+    unsigned columns = 0, rows = 0;
+    int used = 0;
+    if (!mark || mark == at || (size_t)(stop - mark) >= sizeof grid) return stop;
+    snprintf(grid, sizeof grid, "%.*s", (int)(stop - mark), mark);
+    return sscanf(grid, "@%3ux%3u%n", &columns, &rows, &used) == 2 && !grid[used] && columns && rows ? mark : stop;
+}
+
 static const char *const SHAPES[MODEL_SHAPES] = {"box", "sphere", "cylinder", "cone", "capsule", "plane", "wedge"};       // as in src/session/room.c
 // Is there a file for this model or image? assets/images/fire@4x2.png is the image fire. Without assets/ there may still be what
 // was made of it. A file that is there but cannot be used is said by check_assets.
@@ -202,9 +216,7 @@ static bool has_art(const Walk *w, bool image, const char *wanted, Nearest *near
     }
     if (plat_list_files(folder.text, "", names, sizeof names) < 0) return plat_is_folder(folder.text);   // too many to know
     for (const char *at = names, *end; (end = strchr(at, '\n')) != NULL; at = end + 1) {
-        const char *stop = end, *mark = image ? memchr(at, '@', (size_t)(end - at)) : NULL;
-        while (stop > at && *stop != '.') stop--;
-        if (mark && mark < stop) stop = mark;
+        const char *stop = name_end(at, end, image);
         if ((size_t)(stop - at) == strlen(wanted) && memcmp(at, wanted, strlen(wanted)) == 0) return true;
         nearest_try(near, at, (size_t)(stop - at));
     }
@@ -255,18 +267,18 @@ static void check_pictures(Walk *w) {
 }
 
 // "\nzoe\ncounter\n" for scan.c. NULL: too many to know, or somebody deleted assets/ and there is only what was made of it.
-static const char *image_names(const Walk *w) {
-    static char names[64 * 1024], list[64 * 1024];
-    const Path assets = path_join(w->o->folder, "/assets", ""), folder = path_join(assets.text, "/images", "");
-    if (!plat_is_folder(assets.text)) return NULL;
+static const char *art_names(const Walk *w, bool image) {
+    static char names[64 * 1024], lists[2][64 * 1024 + 128];
+    char *list = lists[image];
+    const Path assets = path_join(w->o->folder, "/assets", ""), folder = path_join(assets.text, image ? "/images" : "/models", "");
+    if (!plat_is_folder(assets.text) && plat_is_folder(path_join(w->o->folder, "/.qge/cooked", image ? "/images" : "/models").text)) return NULL;
     list[0] = '\n', list[1] = 0;
-    if (!plat_is_folder(folder.text)) return list + 1;             // none
-    if (plat_list_files(folder.text, "", names, sizeof names) < 0) return NULL;
     size_t used = 1;
+    for (int i = 0; !image && i < MODEL_SHAPES; i++) used += (size_t)snprintf(list + used, 32, "%s\n", SHAPES[i]);
+    if (!plat_is_folder(folder.text)) names[0] = 0;                // none
+    else if (plat_list_files(folder.text, "", names, sizeof names) < 0) return NULL;
     for (const char *at = names, *end; (end = strchr(at, '\n')) != NULL; at = end + 1) {
-        const char *stop = end, *mark = memchr(at, '@', (size_t)(end - at));
-        while (stop > at && *stop != '.') stop--;
-        if (mark && mark < stop) stop = mark;
+        const char *stop = name_end(at, end, image);
         memcpy(list + used, at, (size_t)(stop - at));               // shorter than in the other list
         used += (size_t)(stop - at);
         list[used++] = '\n', list[used] = 0;
@@ -274,20 +286,73 @@ static const char *image_names(const Walk *w) {
     return used > 1 ? list : list + 1;
 }
 
+static const char *const ART_FIELDS[3] = {"model", "sprite", "lamp_picture"}, *const INSTEAD[3] = {"A pink box stands there", "A pink box stands there", "The lamp shines without it"};
+static const char *art_of(const Thing *t, int which) { return which == 0 ? t->model : which == 1 ? t->sprite : t->lamp_picture; }
 static void check_art(Walk *w, const Thing *t, const char *name, const char *text, const char *end, Said *before) {
     const World *kinds = session_kinds(w->app.session);
     const Thing *kind = NULL;
     for (uint32_t i = 0; kinds && i < kinds->count && t->kind[0]; i++)
         if (strcmp(kinds->things[i].kind, t->kind) == 0) kind = &kinds->things[i];
-    for (int image = 0; image < 2; image++) {
-        const char *own = image ? t->sprite : t->model, *wanted = own[0] || !kind ? own : image ? kind->sprite : kind->model, *what = image ? "image" : "model";
+    for (int k = 0; k < 3; k++) {
+        const bool image = k > 0;
+        const char *own = art_of(t, k), *wanted = own[0] || !kind ? own : art_of(kind, k), *what = image ? "image" : "model";
         Nearest near;
         if (!wanted[0] || said(before, what, wanted) || has_art(w, image, wanted, &near)) continue;
         const char *found = nearest_found(&near);
-        warning("scenes/%s:%u: there is no %s \"%s\" in assets/%ss. A pink box stands there%s%s%s", name, own[0] ? line_of(text, end, image ? "sprite" : "model", own) : line_of(text, end, "kind", t->kind), what, wanted, what,
+        warning("scenes/%s:%u: there is no %s \"%s\" in assets/%ss. %s%s%s%s", name, own[0] ? line_of(text, end, ART_FIELDS[k], own) : line_of(text, end, "kind", t->kind), what, wanted, what, INSTEAD[k],
                 found ? ". Did you mean \"" : image ? "" : ". Without a file there are box, sphere, cylinder, cone, capsule, plane and wedge", found ? found : "", found ? "\"?" : "");
         art_said(w, what, wanted);
     }
+}
+
+// The pictures that a room itself wears.
+static void check_land(Walk *w, const World *room, const char *name, const char *text, const char *end, Said *before) {
+    const char *const wanted[2] = {room->scene.land_edge, room->scene.land_image};
+    static const char *const KEYS[2] = {"land_edge", "land_image"};
+    for (int k = 0; k < 2; k++) {
+        Nearest near;
+        if (!wanted[k][0] || said(before, "image", wanted[k]) || has_art(w, true, wanted[k], &near)) continue;
+        const char *found = nearest_found(&near);
+        warning("scenes/%s:%u: there is no image \"%s\" in assets/images. The land has no %s%s%s%s", name, line_of(text, end, KEYS[k], wanted[k]), wanted[k], k ? "picture" : "edge",
+                found ? ". Did you mean \"" : "", found ? found : "", found ? "\"?" : "");
+        art_said(w, "image", wanted[k]);
+    }
+}
+// Does a script make kinds whose names nobody can read: qge.spawn(state.next, 1, 2), or "imp" .. n?
+static bool makes_any_kind(const Walk *w) {
+    static const char SPAWN[] = "qge.spawn";
+    for (uint32_t i = 0; i < w->app.script_count; i++) {
+        if (is_document(&w->app.scripts[i])) continue;
+        const char *at = w->app.scripts[i].text, *end = at + w->app.scripts[i].len;
+        for (; (size_t)(end - at) > sizeof SPAWN; at++) {
+            if (memcmp(at, SPAWN, sizeof SPAWN - 1) != 0) continue;
+            const char *c = at + sizeof SPAWN - 1;
+            while (c < end && (*c == ' ' || *c == '(')) c++;
+            if (c == end || (*c != '"' && *c != '\'')) return true;
+            const char quote = *c++;
+            while (c < end && *c != quote && *c != '\n') c++;
+            for (c += c < end; c < end && *c == ' ';) c++;
+            if (c < end && *c == '.') return true;
+        }
+    }
+    return false;
+}
+// Kinds that stand in no scene, but that a script makes later. Those in a scene were said with their line.
+static void check_kinds(Walk *w) {
+    const World *kinds = session_kinds(w->app.session);
+    const bool any = makes_any_kind(w);
+    for (uint32_t i = 0; kinds && i < kinds->count; i++)
+        for (int k = 0; k < 3 && (any || in_a_script(w, kinds->things[i].kind, true)); k++) {
+            char what[THING_NAME + ASSET_NAME + 16];
+            const char *wanted = art_of(&kinds->things[i], k);
+            Nearest near;
+            snprintf(what, sizeof what, "%s '%s'\n", k ? "image" : "model", wanted);
+            if (!wanted[0] || strstr(w->missing, what) || has_art(w, k > 0, wanted, &near)) continue;
+            const char *found = nearest_found(&near);
+            warning("main.lua: kind \"%s\": %s: there is no %s \"%s\" in assets/%ss. %s%s%s%s", kinds->things[i].kind, ART_FIELDS[k], k ? "image" : "model", wanted, k ? "image" : "model", INSTEAD[k],
+                    found ? ". Did you mean \"" : "", found ? found : "", found ? "\"?" : "");
+            art_said(w, k ? "image" : "model", wanted);
+        }
 }
 
 // Two things with one name are fine, as long as no script looks for them by it.
@@ -340,6 +405,7 @@ static uint32_t check_scenes(Walk *w, const char *kinds) {
         check_names(w, room, name, text, text + bytes);
         for (uint32_t k = 0; k <= room->count; k++) check_own_fields(w, room, k ? room->things[k - 1].id : 0, name, text, text + bytes, &before);
         for (uint32_t k = 0; k < room->count; k++) check_art(w, &room->things[k], name, text, text + bytes, &before);
+        check_land(w, room, name, text, text + bytes, &before);
         for (uint32_t k = 0; k < room->count && kinds; k++) {
             char wanted[THING_NAME + 3];
             const char *kind = room->things[k].kind;
@@ -405,11 +471,11 @@ bool check_game(const Options *o, char *said_last, size_t cap) {
         snprintf(name, sizeof name, "%.*s", (int)strcspn(a->scenes[i], "."), a->scenes[i]);
         name_add(&scenes, name);
     }
-    const Known known = {.docs = w->loaded ? docs.text : NULL, .kinds = w->loaded && session_has_room(a->session) ? kinds.text : NULL, .scenes = scenes.text, .sounds = cooked ? sounds : NULL, .stamps = w->loaded ? stamps.text : NULL, .images = image_names(w)};
+    const Known known = {.docs = w->loaded ? docs.text : NULL, .kinds = w->loaded && session_has_room(a->session) ? kinds.text : NULL, .scenes = scenes.text, .sounds = cooked ? sounds : NULL, .stamps = w->loaded ? stamps.text : NULL, .images = art_names(w, true), .models = art_names(w, false)};
     if (!api_load()) mistake("the help is missing from the program");
     else if (!scan_files(a->scripts, a->script_count, &known, SCAN_ALL, &w->arena)) mistake("not enough memory");
     const uint32_t scene_count = check_scenes(w, known.kinds);
-    if (w->loaded) check_pictures(w);
+    if (w->loaded) check_kinds(w), check_pictures(w);
     static Style style;
     if (style_read(o->folder, &style) && cooked) style_check(o->folder, &style);
     char others[64] = "";

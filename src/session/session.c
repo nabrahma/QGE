@@ -184,8 +184,8 @@ static void host_draw_rect(void *ctx, int32_t x, int32_t y, int32_t w, int32_t h
 }
 static void host_over_papers(void *ctx) { ((Session *)ctx)->under_count = ((Session *)ctx)->command_count; }
 // With the camera of the very picture that on_draw belongs to, and with things where that picture shows them: between two ticks.
+enum { FAR_OUT = 100000 };                                         // canvas units; a script may still add to it and draw there
 static bool host_to_screen(void *ctx, uint32_t id, const float at[3], int32_t place[2]) {
-    enum { FAR_OUT = 100000 };                                     // canvas units; a script may still add to it and draw there
     const Session *s = ctx;
     const float w = (float)s->picture.width, h = (float)s->picture.height;
     float where[3] = {at[0], at[1], at[2]}, px, py;
@@ -203,8 +203,8 @@ static bool host_to_screen(void *ctx, uint32_t id, const float at[3], int32_t pl
 static void host_view(void *ctx, int32_t out[4]) {
     const Session *s = ctx;
     const PlatView v = s->picture.view;
-    out[0] = (int32_t)floorf(-v.x / v.scale), out[1] = (int32_t)floorf(-v.y / v.scale);        // outwards, so that nothing of the edge stays free
-    out[2] = (int32_t)ceilf(((float)s->picture.width - v.x) / v.scale), out[3] = (int32_t)ceilf(((float)s->picture.height - v.y) / v.scale);
+    const float edge[4] = {floorf(-v.x / v.scale), floorf(-v.y / v.scale), ceilf(((float)s->picture.width - v.x) / v.scale), ceilf(((float)s->picture.height - v.y) / v.scale)};      // outwards, so that nothing of the edge stays free
+    for (int i = 0; i < 4; i++) out[i] = edge[i] < -FAR_OUT ? -FAR_OUT : edge[i] > FAR_OUT ? FAR_OUT : (int32_t)edge[i];               // a window can be a line
 }
 static void add_words(char *out, size_t cap, const char *more) {      // as much of it as there is room for
     const size_t used = strlen(out), n = strlen(more), room = cap - 1 - used;
@@ -336,7 +336,7 @@ bool session_load_scripts(Session *s, const ScriptFile *files, uint32_t count) {
     const bool new_room = s->has_scripts && !s->has_room && script_has_room(s->script);
     s->has_scripts = true;
     s->has_room = script_has_room(s->script);
-    s->said_too_much = false;
+    s->said_too_much = s->said_no_ink = false;
     plat_usual_jumps(can_jump(files, count));
     if (s->unstarted || new_room) return session_start_in(s, s->seed, s->first[0] ? s->first : NULL);       // a game that gets its first room has to enter it
     s->paused = false;
@@ -461,6 +461,10 @@ static bool step(void *state, const InputFrame *in) {
     }
     slips_good(s);
     if (s->for_player) s->error[0] = 0;
+    if (s->desk.stamps_refused > s->good.stamps_refused && !s->said_no_ink) {
+        s->said_no_ink = true;
+        if (s->log) s->log("qge: there are 256 prints of stamps on the papers, and that is the most: new ones leave no ink. Take some away with qge.clear_stamps or qge.remove_paper");
+    }
     if (memcmp(s->earned, s->good_earned, sizeof s->earned) != 0) say_earned(s);
     if (s->has_room) trails_note(&s->trails, &s->world, s->art, s->desk.tick, script_room(s->script));
     memcpy(s->before, s->good.papers, sizeof s->before);

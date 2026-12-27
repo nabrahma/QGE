@@ -29,6 +29,9 @@ static void sine(int16_t *samples, uint32_t frames, uint32_t periods, int32_t lo
     for (uint32_t i = 0; i < frames; i++) samples[i] = (int16_t)(sin_q15((uint16_t)((uint64_t)i * periods * 65536 / frames)) * loud / 32768);
 }
 
+static char last_line[256];
+static void keep_line(const char *text) { snprintf(last_line, sizeof last_line, "%s", text); }
+
 TEST(audio_volume_and_side) {
     static int16_t samples[8];
     fill(samples, 8, 20000);
@@ -430,6 +433,38 @@ TEST(audio_new_samples_while_the_thread_mixes) {
     CHECK(changed > 20);
     audio_shutdown();
     free(effect.now), free(effect.old), free(music.now), free(music.old);
+}
+
+// The headset is pulled out and put back in: the game goes on, and so does its music.
+static bool look_until(const char *what) {
+    for (int i = 0; i < 1000 && !strstr(last_line, what); i++, plat_sleep_ns(5000000)) audio_look();
+    return strstr(last_line, what) != NULL;
+}
+TEST(audio_speakers_come_back) {
+    static int16_t piece[SECOND], hit[SECOND];
+    fill(piece, SECOND, 100);
+    fill(hit, SECOND, 100);
+    last_line[0] = 0;
+    plat_log_into(keep_line);
+    CHECK(audio_init_silent() && audio_add_sound(1, piece, SECOND) && audio_add_sound(2, hit, SECOND) && audio_music(1, 1, 0));
+    for (int round = 0; round < 3; round++) {
+        audio_look();
+        speakers_pull(true);
+        CHECK(look_until("the speakers are gone"));
+        for (int i = 0; i < 200; i++) audio_play(2), CHECK(audio_music(1, 1, (uint32_t)i));
+        const uint32_t ticket = audio_change_sound(2, hit, SECOND - 1);
+        CHECK(ticket && audio_done(ticket));                    // live reload goes on, too
+        CHECK_EQ(audio_refused(), 0);                           // none of them is worth a line in the log
+        speakers_pull(false);
+        CHECK(look_until("there are speakers again"));
+        const uint32_t now = audio_change_sound(1, piece, SECOND);
+        bool taken = false;
+        for (int i = 0; i < 400 && !taken; i++, plat_sleep_ns(5000000)) taken = audio_done(now);
+        CHECK(now && taken);                                    // somebody mixes
+    }
+    speakers_pull(true);                                        // and the game may end at any moment of it
+    audio_shutdown();
+    plat_log_into(NULL);
 }
 
 // Two channels stay in their ears, with a side, with another pitch and as music.
