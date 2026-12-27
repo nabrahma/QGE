@@ -566,6 +566,7 @@ static int safe_pcall(lua_State *L) {
     Script *s = self(L);
     const uint32_t keys = s->key_count, chain = s->chain_length, leaving = s->leaving_count, coming = s->coming_count;
     const char *callback = s->callback, *callback_kind = s->callback_kind;
+    const Blame blame = s->mistakes.blame;
     luaL_checkany(L, 1);
     int status = lua_pcall(L, lua_gettop(L) - 1, LUA_MULTRET, 0);
     if (status != LUA_OK) {
@@ -576,6 +577,7 @@ static int safe_pcall(lua_State *L) {
         if (status == LUA_ERRMEM || s->steps > STEP_LIMIT) return lua_error(L);
         s->callback = callback;
         s->callback_kind = callback_kind;
+        s->mistakes.blame = blame;
     }
     lua_pushboolean(L, status == LUA_OK);
     lua_insert(L, 1);
@@ -973,7 +975,8 @@ bool script_guarded(Script *s, lua_CFunction fn, void *argument) {
     s->key_count = 0;
     s->chain_length = 0;
     s->leaving_count = s->coming_count = 0;
-    s->has_input = false;
+    s->has_input = s->entering = false;
+    s->mistakes.blame.kind = -1;
     s->callback = s->callback_kind = NULL;
     lua_pushcfunction(L, on_error);
     lua_pushcfunction(L, fn);
@@ -981,6 +984,7 @@ bool script_guarded(Script *s, lua_CFunction fn, void *argument) {
     int status = lua_pcall(L, 1, 0, top + 1);
     s->where = 0;
     s->heap.limit = s->heap.bytes;
+    if (status != LUA_OK) mistakes_note(s, status == LUA_ERRMEM || s->steps > STEP_LIMIT);
     if (status == LUA_ERRMEM) {
         char text[sizeof s->full_at + 96];
         const char *who = s->callback_kind ? s->callback_kind : s->full_at[0] ? "" : "main.lua";
@@ -1137,6 +1141,16 @@ static int p_write(lua_State *L) {
     return 0;
 }
 
+void write_check(lua_State *L) {
+    Script *s = self(L);
+    Out out = {.bytes = s->work, .cap = SCRIPT_SAVE_CAP, .kinds = &s->kinds};
+    s->heap.limit = s->heap.bytes;                                 // the next callback has its limit again
+    lua_rawgeti(L, LUA_REGISTRYINDEX, s->state);
+    lua_rawgeti(L, LUA_REGISTRYINDEX, s->own);
+    write_all(L, &out, -2, -1);
+    lua_pop(L, 2);
+}
+
 static bool write_live(Script *s, uint8_t *to, size_t cap, size_t *bytes) {
     Out out = {.bytes = to, .cap = cap, .kinds = &s->kinds};
     if (!script_guarded(s, p_write, &out)) return false;
@@ -1154,8 +1168,9 @@ static void work_is_commit(Script *s, size_t bytes) {
 
 bool script_commit(Script *s) {
     size_t bytes;
-    if (!write_live(s, s->work, SCRIPT_SAVE_CAP, &bytes)) return false;
+    if (!write_live(s, s->work, SCRIPT_SAVE_CAP, &bytes)) return s->mistakes.at_commit = true, false;
     work_is_commit(s, bytes);
+    mistakes_good_tick(s);
     return true;
 }
 
@@ -1255,6 +1270,7 @@ bool script_restore(Script *s, const void *src, size_t len) {
     In in = {.at = src, .end = (const uint8_t *)src + len};
     if (!script_guarded(s, p_restore, &in)) return false;
     work_is_commit(s, len);
+    mistakes_forget(s);
     return true;
 }
 
@@ -1780,6 +1796,7 @@ bool script_load(Script *s, const ScriptFile *files, uint32_t count, DocSet *doc
     kinds_changed(s, &old);
     drop_ref(s->L, &old.table);
     if (load.merged) work_is_commit(s, load.commit_bytes);
+    mistakes_forget(s);
     s->sounds_missing_count = 0;                                   // whoever is correcting them wants to hear about the next one
     if (docs) docs_copy(docs, &s->docs);
     return true;
@@ -1979,6 +1996,7 @@ bool script_start_in(Script *s, const char *scene) {
     char name[ASSET_NAME];
     snprintf(name, sizeof name, "%s", scene ? scene : "");         // Lua wants a pointer that it may change
     s->dirty = true;
+    mistakes_forget(s);
     return script_guarded(s, p_start, scene ? name : NULL) && script_commit(s);
 }
 bool script_start(Script *s) { return script_start_in(s, NULL); }
@@ -2047,9 +2065,11 @@ bool script_drop(Script *s, const ScriptPaper *paper) {
     return script_guarded(s, p_drop, &copy);
 }
 
+typedef struct { int first, end; } Layers;
 static int p_draw(lua_State *L) {
     static const char *const LAYERS[] = {"on_draw_under", "on_draw"};
-    for (int i = 0; i < 2; i++) {
+    const Layers *l = lua_touserdata(L, 1);
+    for (int i = l->first; i < l->end; i++) {
         const ScriptHost *host = &self(L)->host;
         if (i && host->over_papers) host->over_papers(host->ctx);
         if (!push_callback(L, LAYERS[i])) continue;
@@ -2058,6 +2078,22 @@ static int p_draw(lua_State *L) {
         lua_call(L, 1, 0);
     }
     return 0;
+}
+
+// For a player each function is a call of its own, so that one of them shows what it can. script_error is the first mistake.
+static bool draw_layers(Script *s) {
+    if (!s->mistakes.on) return script_guarded(s, p_draw, &(Layers){0, 2});
+    char wrong[sizeof s->error] = "";
+    for (int i = 0; i < 2; i++) {
+        if (draw_rests(s, i)) {
+            if (i && s->host.over_papers) s->host.over_papers(s->host.ctx);
+        } else if (!script_guarded(s, p_draw, &(Layers){i, i + 1})) {
+            draw_failed(s, i);
+            if (!wrong[0]) memcpy(wrong, s->error, sizeof wrong);
+        }
+    }
+    memcpy(s->error, wrong, sizeof wrong);
+    return !wrong[0];
 }
 
 bool script_draw(Script *s) {
@@ -2069,7 +2105,7 @@ bool script_draw(Script *s) {
     }
     Out same = {.bytes = (uint8_t *)before, .cap = bytes, .compare = true, .kinds = &s->kinds};
     s->draws = "on_draw";
-    if (script_guarded(s, p_draw, NULL) && script_guarded(s, p_write, &same)) {
+    if (draw_layers(s) && script_guarded(s, p_write, &same)) {
         if (same.count == bytes) return true;
         char message[96];
         snprintf(message, sizeof message, "state was changed by %s: change it in on_tick", s->draws);

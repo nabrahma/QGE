@@ -292,6 +292,16 @@ bool        script_tick(Script *s, const ScriptInput *in);        // on_tick
 // on_leave, and the next room if qge.load_scene asked for one. Things with an id of `born` or more came in this tick and wait
 // for the next one: pass world->next_id from before the tick. frozen: world_begin said no, so only the next room is left to do.
 bool        script_room_tick(Script *s, const ScriptInput *in, uint32_t born, bool frozen);
+// Somebody plays who cannot repair a script. After a tick that failed and was rolled back, script_mistake counts it. A callback of a thing
+// that fails in 10 ticks in a row is left out from then on, for this thing; when that happened to three things of a kind, for the kind;
+// and the log says so. The next room, script_start_in, script_restore and script_load forget all of it. on_tick of main.lua, new_state,
+// on_start and entering a room are never left out. It is no part of the state: neither saved nor hashed. script_draw goes on, too:
+// a mistake in on_draw_under does not take on_draw away, and what ran too long is not tried again for some seconds.
+// Without script_for_player nothing is counted, and nothing left out.
+typedef enum { MISTAKE_OF_MAIN, MISTAKE_OF_THING, MISTAKE_LEFT_OUT } Mistake;        // LEFT_OUT: something is left out since now, so the next try is another one
+void        script_for_player(Script *s);
+Mistake     script_mistake(Script *s);
+bool        script_overran(const Script *s);                      // the call that failed last had used up all of its time or memory, so each try takes long
 bool        script_draw(Script *s);                               // on_draw_under, then on_draw. They may not change state; if they do, the change is undone
 size_t      script_save(Script *s, void *dst, size_t cap);        // random generator and state; 0 on error
 bool        script_add_fields(Script *s);                  // after script_restore of a save that an older version of the game wrote: what only the new_state() of this one has. False: script_error, and nothing has changed

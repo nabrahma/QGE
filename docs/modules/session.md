@@ -14,6 +14,7 @@ Joins desk, room and scripts into one game that can be stepped, undone, saved, r
 | `trails.c` | what swung blades and fast shots leave in the air |
 | `room.c` | a World as a `List3D`: things, joints, clips, lamps, camera, mood, sparks |
 | `art.c` | the project's cooked models and images: loaded, found by name, loaded again |
+| `slips.c` | mistakes in a finished game: which click is dropped, and what the log hears |
 | `sounds.c` | the project's sounds, and what a session wants to be heard: see `sound.md` |
 | `clips.c` | `clips.txt` |
 | `words.c` | the game in another language |

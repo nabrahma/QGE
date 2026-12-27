@@ -251,7 +251,7 @@ Work on one module at a time. The next one starts only when the gate is green an
    - Unknown global names are load errors, and `_ENV` is refused.
    - `pairs` runs in sorted order. Clock, files, `math.random`, trigonometry and object addresses are out of reach.
    - Engine tables are read only.
-   - An endless loop stops after 2 million steps, even inside `pcall`. Running out of memory is an error, not a crash.
+   - An endless loop stops after 2 million steps, even inside `pcall`. Work inside of a function such as `string.find` counts as steps, too. Running out of memory is an error, not a crash.
 5. **Reload when a file is saved.** Until M8 adds the watcher, the file thread checks the game files' modified times every 100 ms. Keep `state`. Fields that are new in `new_state()` get their default. If the new code fails to load, the old code keeps running.
 6. **Transactional ticks.** Snapshot after each good tick. On failure, restore the desk and `state`, pause, and show the error on screen.
 7. **Hidden state test.** Run a replay of `samples/switchboard/` twice, once straight through and once with a save, script reload and load every 100 ticks. Different hashes mean the script keeps data outside `state`, for example a counter in a file-level `local`. Report it in those words.

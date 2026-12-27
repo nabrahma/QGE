@@ -6,6 +6,7 @@
 
 static const char *const CALLBACKS[] = {"on_spawn", "on_tick", "on_touch", "on_leave", "on_remove"};
 _Static_assert(sizeof CALLBACKS / sizeof *CALLBACKS == KIND_CALLBACKS, "the same order as ON_SPAWN and the others");
+const char *callback_name(int slot) { return CALLBACKS[slot]; }
 
 // ---- kinds ----
 int32_t kind_of(const Kinds *kinds, const World *w, uint32_t id) {
@@ -214,13 +215,15 @@ static void own_from_scene(lua_State *L, uint32_t id, const char *scene) {
 }
 
 static void call_spawn(lua_State *L, uint32_t id) {
-    const Script *s = self(L);
-    const int32_t kind = kind_of(&s->kinds, s->room.world, id);
-    if (kind < 0 || !(s->kinds.has[kind] & 1 << ON_SPAWN)) return;
-    push_kind_slot(L, kind, ON_SPAWN);
+    Script *s = self(L);
+    const Blame me = {.kind = kind_of(&s->kinds, s->room.world, id), .slot = ON_SPAWN, .id = id};
+    if (me.kind < 0 || !(s->kinds.has[me.kind] & 1 << ON_SPAWN) || left_out(s, me)) return;
+    push_kind_slot(L, me.kind, ON_SPAWN);
     push_thing(L, id);
     push_state(L);
+    const Blame outer = blame_set(s, me);
     lua_call(L, 2, 0);
+    blame_set(s, outer);
 }
 
 static bool scene_text(Script *s, const char *name, const char **text, size_t *bytes) {
@@ -231,6 +234,7 @@ void enter_room(lua_State *L, const char *name) {
     Script *s = self(L);
     World *w = s->room.world;
     char scene[ASSET_NAME];
+    s->entering = true;
     snprintf(scene, sizeof scene, "%s", name);                     // it may be the text that is cleared here
     memset(s->next_scene, 0, sizeof s->next_scene);
     if (scene[0]) {
@@ -260,6 +264,7 @@ void enter_room(lua_State *L, const char *name) {
     }
     begin_callback(s, "on_spawn", NULL);
     for (uint32_t id = 0; (id = world_next(w, id)) != 0 && id < end;) call_spawn(L, id);
+    s->entering = false;
 }
 
 // ---- a tick of the room ----
@@ -270,14 +275,17 @@ static void call_touch(lua_State *L, uint32_t me, uint32_t other, bool began) {
     const World *w = s->room.world;
     const int slot = began ? ON_TOUCH : ON_LEAVE;
     const int32_t kind = kind_of(&s->kinds, w, me);
-    if (kind < 0 || !(s->kinds.has[kind] & 1 << slot)) return;
+    const Blame who = {.kind = kind, .slot = slot, .id = me};
+    if (kind < 0 || !(s->kinds.has[kind] & 1 << slot) || left_out(s, who)) return;
     if (began && world_index(w, other) == NO_THING) return;        // the first arrow took it. Who leaves may be gone: then other.gone is true
     begin_callback(s, CALLBACKS[slot], s->kinds.names[kind]);
     push_kind_slot(L, kind, slot);
     push_thing(L, me);
     push_thing(L, other);
     push_state(L);
+    blame_set(s, who);
     lua_call(L, 3, 0);
+    callback_over(L, who);
 }
 
 static int p_room_tick(lua_State *L) {
@@ -287,16 +295,20 @@ static int p_room_tick(lua_State *L) {
     if (s->game == LUA_NOREF || s->state == LUA_NOREF || !s->kinds.has_room) return luaL_error(L, "no game with a room has been started");
     push_input(L, t->in);
     const int input = lua_gettop(L);
+    callback_over(L, (Blame){.kind = -1});                         // on_tick of main.lua, and what the hand did
     if (!t->frozen) {
         for (uint32_t id = 0; (id = world_next(w, id)) != 0 && id < t->born;) {
             const int32_t kind = kind_of(&s->kinds, w, id);
-            if (kind < 0 || !(s->kinds.has[kind] & 1 << ON_TICK)) continue;
+            const Blame me = {.kind = kind, .slot = ON_TICK, .id = id};
+            if (kind < 0 || !(s->kinds.has[kind] & 1 << ON_TICK) || left_out(s, me)) continue;
             begin_callback(s, "on_tick", s->kinds.names[kind]);
             push_kind_slot(L, kind, ON_TICK);
             push_thing(L, id);
             push_state(L);
             lua_pushvalue(L, input);
+            blame_set(s, me);
             lua_call(L, 3, 0);
+            callback_over(L, me);
         }
         world_tick(w, s->room.work);
         for (uint32_t i = 0; i < w->touch_count; i++) {
@@ -305,8 +317,10 @@ static int p_room_tick(lua_State *L) {
             call_touch(L, touch.b, touch.a, touch.began);
         }
         for (uint32_t id = 0; (id = world_faded(w, id)) != 0;) {   // last, so that rules can still make it whole
+            const Blame me = {.kind = kind_of(&s->kinds, w, id), .slot = ON_REMOVE, .id = id};
             begin_callback(s, "on_remove", NULL);                  // remove_thing says whose
             remove_thing(L, id);
+            callback_over(L, me);
         }
     }
     if (s->next_scene[0]) enter_room(L, s->next_scene);
@@ -317,6 +331,7 @@ bool script_room_tick(Script *s, const ScriptInput *in, uint32_t born, bool froz
     const ScriptInput copy = *in;
     RoomTick t = {.in = &copy, .born = born, .frozen = frozen};
     s->dirty = true;
+    mistakes_begin(s);
     return script_guarded(s, p_room_tick, &t);
 }
 

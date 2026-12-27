@@ -17,6 +17,8 @@ Runs the game's Lua. What a game may write: `kit/api/qge.lua`. What the engine m
 | `script_things.c` | `me`: properties, own fields, methods |
 | `script_room.c` | kinds, the tick of a room, `qge.spawn` and all that ask or change the room, `input` |
 | `doc_file.c` | kinds of paper: the tables of their properties, `documents/<name>.doc` read and changed, and what fills a `DocSet` |
+| `script_mistakes.c` | what a finished game leaves out after it failed again and again |
+| `lua_config.h` | read before Lua's own source: what differs between computers, and where Lua tells QGE of long work and full memory |
 | `script_docs.c` | `game.docs`, read through the same tables, `game.stamps` and `game.desk` |
 | `heap.c` | the memory of Lua: one block, a limit, a clean error when it is full |
 | `hidden_state.c` | finds data that a script keeps outside of the state |
@@ -41,6 +43,22 @@ Runs the game's Lua. What a game may write: `kit/api/qge.lua`. What the engine m
 6. The next room, if `qge.load_scene` asked for one. Things of the old room go without `on_remove`.
 
 An error anywhere undoes all of it, world included: the caller puts the world back **first**, then calls `script_rollback`.
+
+## Time and memory
+
+- **The limit** is 2,000,000 steps for each callback. A step is an instruction of Lua, a step of the search for a pattern, a comparison in `table.sort`, 64 bytes that a plain `find` looks at, or 64 bytes of a block of memory of 1 kB or more. No clock: the same script ends in the same place everywhere.
+- **Full memory** names file and line as every other error does. Lua calls no message handler then, so `lua_config.h` puts one call in front of Lua's jump.
+
+## Mistakes in front of a player
+
+Only after `script_for_player`, and none of it in state, hash, save or replay. `script_mistake` is asked after a tick that failed and was undone.
+
+- **Whose it is.** Every callback of a thing sets `Mistakes.blame` while it runs, also `on_spawn` inside of `qge.spawn` and `on_remove` inside of `me:remove()`: the innermost one has the mistake. An error in a file that was required belongs to the callback that called it.
+- **When.** 10 failed ticks one after the other, then the callback of this thing is left out. With the third thing it is the whole kind, and with 30 failures of a kind in a row, too. An undone tick begins again in the same state, so most mistakes come in a row by themselves. One that comes and goes with the keys is out when it was the larger part of the ticks for some seconds.
+- **Long ones** (time or memory used up) count as 5, so two are enough. When three things were left out without one good tick in between, two failures are enough for the next: ten broken kinds cost 75 ticks and not 300.
+- **What cannot be saved** is found after the tick, when nobody knows who did it. Then the next ticks write the state in between as a check, after one callback each, and halve their way to the first one after which it was wrong.
+- **Forgotten** with the next room, a start, a load and new scripts.
+- **`on_draw`** and `on_draw_under` are two calls then, and what one of them drew before its mistake stays. After one that ran too long 240 pictures go by before the next try.
 
 ## Rules worth knowing
 
