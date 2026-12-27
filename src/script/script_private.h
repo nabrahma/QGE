@@ -86,7 +86,7 @@ struct Script {
     bool        keeps;               // new_state() makes a table `kept`
     Aside       aside, aside_commit;
     int         anew;                // ScriptAnew of the last script_restore
-    long        steps;               // instructions, and work that is worth as many
+    int64_t     steps;               // instructions, and work that is worth as many. `long` has 32 bits on Windows, and one wish for too much memory would overflow it
     bool        hurried;             // the hook comes with every instruction, for the limit is reached
     char        full_at[PLACE_BYTES];         // "main.lua:12: ", where the memory was full in this call; "" = it was not
     unsigned    where;               // IN_*

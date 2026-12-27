@@ -169,7 +169,7 @@ def setup():
             print("  MISSING  llvm-symbolizer, so crash reports would have no line numbers")
             missing.append(("llvm-symbolizer", "LLVM.LLVM"))
     if not WINDOWS:                                        # nothing else needs them, so without them only that is not possible
-        windows = subprocess.run(["pkg-config", "--exists", *WINDOW_HEADERS]).returncode == 0
+        windows = has_window_headers()
         print(f"  {'ok' if windows else 'not yet':<9}{'windows':<14}{'':<12}{'' if windows else f'to play here and for `qge export`: {WINDOW_PACKAGES}'}")
     there = (DEPS / f"baku-{BAKU}/done").is_file()         # only models need it, so nothing is missing without it
     print(f"  {'ok' if there else 'not yet':<9}{'baku':<14}{BAKU:<12}{'' if there else 'for models from .blend files and scripts. ./check baku fetches it'}")
@@ -204,13 +204,19 @@ def dependency(name):
     return folder
 
 
+def has_window_headers():
+    """Without pkg-config nobody knows, and SDL would look for them with it, too."""
+    asks = shutil.which("pkg-config")
+    return bool(asks) and subprocess.run([asks, "--exists", *WINDOW_HEADERS]).returncode == 0
+
+
 def sdl(sanitize):
     """Builds SDL once and returns its install folder. Every compiler links the same one. On Windows there are two, because
     a program has one C runtime: the linked-in one, or the DLL that AddressSanitizer insists on. On Linux there are two as well: one for windows,
     and one without, for a computer that lacks the headers. Tests need no window, but a game does, so `qge export` refuses to make one with the second."""
     source = dependency("SDL")
     runtime = "MultiThreaded" + "DLL" * sanitize
-    windows = WINDOWS or subprocess.run(["pkg-config", "--exists", *WINDOW_HEADERS]).returncode == 0
+    windows = WINDOWS or has_window_headers()
     kind = "-static" * (not sanitize) if WINDOWS else "-window" * windows          # whoever installs the headers later gets the other one by the next command
     folder = DEPS / f"SDL-{DEPENDENCIES['SDL'][1][:12]}-{sys.platform}{kind}"
     if not windows:

@@ -28,7 +28,7 @@ static void on_steps(lua_State *L, lua_Debug *activation);
 // leave this function, so when the limit is reached the hook comes with the very next instruction.
 static void *lua_memory(void *user, void *p, size_t old, size_t bytes) {
     Script *s = user;
-    if (bytes >= 1024 && (s->steps += (long)(bytes / 64)) > STEP_LIMIT && s->L && !s->hurried) {
+    if (bytes >= 1024 && (s->steps += (int64_t)(bytes / 64)) > STEP_LIMIT && s->L && !s->hurried) {
         s->hurried = true;
         lua_sethook(s->L, on_steps, LUA_MASKCOUNT, 1);
     }
@@ -1108,7 +1108,7 @@ static void on_steps(lua_State *L, lua_Debug *activation) {
 
 // These two are called by Lua's own source, see lua_config.h.
 int qge_lua_works(lua_State *L, unsigned long long steps) {
-    if ((self(L)->steps += (long)steps) > STEP_LIMIT) ran_too_long(L);
+    if ((self(L)->steps += (int64_t)steps) > STEP_LIMIT) ran_too_long(L);
     return 0;
 }
 void qge_lua_throws(lua_State *L, int status) {

@@ -119,7 +119,7 @@ static void report(const char *what, uint64_t code, CONTEXT *context) {
     if (!crash.watches) return;
     crash.watches = false;                                 // once
     add(&l, "crashed: "), add(&l, what), add(&l, " ("), add_hex(&l, code), add(&l, "), build "), add(&l, crash.build), add(&l, "\n   ");
-    for (int i = 0; i < FRAMES && context->Rip; i++) {     // the way back, as the system finds it for exceptions
+    for (int i = 0; i < FRAMES && (context->Rip || !i); i++) {     // the way back, as the system finds it for exceptions. 0 at first: somebody called a function that is not there, and who that was lies on the stack
         DWORD64 base;
         add_address(&l, context->Rip);
         RUNTIME_FUNCTION *function = RtlLookupFunctionEntry(context->Rip, &base, NULL);
@@ -136,12 +136,13 @@ static void report(const char *what, uint64_t code, CONTEXT *context) {
     add(&l, "\n");
     write_lines(&l);
 }
+static LPTOP_LEVEL_EXCEPTION_FILTER next_filter;           // of whoever wanted to know it before us: engine_tests prints a report of its own
 static LONG WINAPI on_exception(EXCEPTION_POINTERS *e) {
     static CONTEXT context;
     const DWORD code = e->ExceptionRecord->ExceptionCode;
     context = *e->ContextRecord;
     report(code == EXCEPTION_ACCESS_VIOLATION ? "it touched memory that is not there" : code == EXCEPTION_STACK_OVERFLOW ? "there is no more stack" : code == EXCEPTION_INT_DIVIDE_BY_ZERO ? "a division by zero" : "an exception", code, &context);
-    return EXCEPTION_CONTINUE_SEARCH;                      // Windows ends it, as without us
+    return next_filter ? next_filter(e) : EXCEPTION_CONTINUE_SEARCH;      // Windows ends it, as without us
 }
 static void on_abort(int unused) {                         // an assert, or a library that gave up
     static CONTEXT context;
@@ -157,7 +158,8 @@ void plat_watch_crashes(const char *path, const char *text, const size_t *gone, 
     if (!crash.watches) {
         ULONG room = 64 * 1024;                            // left for the handler when the stack is full
         SetThreadStackGuarantee(&room);
-        SetUnhandledExceptionFilter(on_exception);
+        next_filter = SetUnhandledExceptionFilter(on_exception);
+        if (next_filter == on_exception) next_filter = NULL;
         signal(SIGABRT, on_abort);
     }
     crash.watches = true;
