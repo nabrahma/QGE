@@ -24,7 +24,7 @@ static struct {
     // Its news, taken one by one: the other way wants a class of C++. Libraries before version 1.48 have none of these, and then the overlay opens without a word.
     void   (STEAM_CALL *by_hand)(void), (STEAM_CALL *look)(int32_t pipe), (STEAM_CALL *let_go)(int32_t pipe);
     int32_t (STEAM_CALL *pipe_of)(void);
-    bool   (STEAM_CALL *next)(int32_t pipe, SteamNews *out);
+    bool   (STEAM_CALL *next)(int32_t pipe, void *news);               // a SteamNews
     int32_t pipe;                                          // 0 = the old way
     void  *(STEAM_CALL *stats_of)(void);
     bool   (STEAM_CALL *request)(void *stats);             // only libraries before version 1.61 have it, and want it
