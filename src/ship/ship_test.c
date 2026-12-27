@@ -229,6 +229,19 @@ TEST(ship_gives_keys_away) {
     leave(&r);
 }
 
+TEST(ship_names_keys_in_no_language) {
+    char text[96], one[48], two[48];
+    PlatBinding b = {.keys = {K_E, K_K}, .pad = PAD_SOUTH};
+    snprintf(one, sizeof one, "%s", plat_press_name(K_E)), snprintf(two, sizeof two, "%s", plat_press_name(K_K));
+    keys_text(&b, false, text);
+    CHECK(strlen(text) == strlen(one) + 3 + strlen(two) && strncmp(text, one, strlen(one)) == 0 && strncmp(text + strlen(one), " / ", 3) == 0);
+    keys_text(&b, true, text);
+    CHECK(strcmp(text, plat_press_name(PAD_SOUTH)) == 0);
+    b.keys[1] = 0;
+    keys_text(&b, false, text);
+    CHECK(strcmp(text, one) == 0);
+}
+
 // A game with a jump: its key is there from the first start, whatever an older version of the game or of QGE wrote down.
 static bool has(PlatControl c, uint16_t a, uint16_t b, uint16_t pad) {
     const PlatBinding now = plat_binding(c);

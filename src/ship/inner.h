@@ -107,5 +107,6 @@ bool      ship_writes(const Ship *s);                                         //
 
 void pause_open(Pause *p, Page page);
 void award_frame(Pause *p, const Achievement *a, float seconds, const PauseInput *in, DrawList *list);          // one that was just earned, over the game: so long it is there already
+void keys_text(const PlatBinding *b, bool pad, char out[96]);               // what the page of the keys says: "Space / K"
 Wish pause_frame(Pause *p, const PauseInput *in, DrawList *list);          // one frame of it, drawn into the list. After ui_start
 #endif
