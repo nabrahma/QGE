@@ -210,3 +210,88 @@ TEST(parts_runner_keeps_the_speed_of_a_lift) {
         close_game(&g);
     }
 }
+
+// Every answer has its `needs`, and none of them fits: the box stayed open for ever, and the game waited with it.
+TEST(parts_talk_without_an_answer_goes_on) {
+    static const char CODE[] = "local talk = require 'talk' local T = talk { { id = 'a', { 'mara', 'Well?', answers = { { 'Yes.', needs = function(state) return state.rich end }, { 'No.', needs = function(state) return state.rich end } } }, { 'mara', 'As you like.' } } } "
+                               "local g = { kinds = {} } function g.new_state() return { rich = %s, talk = T.new() } end function g.on_start(state) T.start(state.talk, 'a', state) end "
+                               "function g.on_tick(state, input) T.tick(state.talk, input, state) end function g.on_draw(state) T.draw(state.talk, state) end return g";
+    for (int rich = 0; rich < 2; rich++) {
+        char code[2048];
+        snprintf(code, sizeof code, CODE, rich ? "true" : "false");
+        Game g = open_game(code, (const char *const[]){"talk.lua", "menu.lua", NULL}, NULL);
+        ticks(&g, 20);
+        CHECK(number_in(&g, "line") == 1);
+        press(&g, KEY_USE);
+        CHECK(number_in(&g, "line") == 2);
+        ticks(&g, 30);
+        press(&g, KEY_USE);
+        CHECK(strcmp(text_in(&g, "id"), "\"\"") == 0);
+        close_game(&g);
+    }
+}
+
+// A game was saved in the middle of a talk, of a film, or in a room, and its next version has none of that any more. It goes on.
+static size_t kept_in(Game *g, uint8_t *save) {
+    const size_t bytes = g->rules.save(g->s, save, SESSION_SAVE_BYTES);
+    CHECK(bytes > 0);
+    close_game(g);
+    return bytes;
+}
+TEST(parts_outlive_an_update) {
+    static uint8_t save[SESSION_SAVE_BYTES];
+    static const char *const LINES[] = {
+        "{ id = 'a', { 'mara', 'One.' }, { 'mara', 'Well?', answers = { { 'Yes.', go = 'end' }, { 'No.', go = 'end' } } } }",
+        "{ id = 'b', { 'mara', 'Hello.' } }", "{ id = 'a', { 'mara', 'One.' } }", "{ id = 'a', { 'mara', 'One.' }, { 'mara', 'Well?', answers = { { 'Yes.', go = 'end' } } } }", "{ id = 'a', { 'mara', 'One.' }, { 'mara', 'No question.' } }"};
+    char code[2048];
+    #define TALK "local T = require 'talk' { %s } local g = { kinds = {} } function g.new_state() return { n = 0, talk = T.new() } end function g.on_start(state) T.start(state.talk, '%s', state) end " \
+                 "function g.on_tick(state, input) if T.tick(state.talk, input, state) then return end state.n = state.n + 1 end function g.on_draw(state) T.draw(state.talk, state) end return g"
+    for (int next = 1; next < 5; next++) {
+        snprintf(code, sizeof code, TALK, LINES[0], "a");
+        Game g = open_game(code, (const char *const[]){"talk.lua", "menu.lua", NULL}, NULL);
+        ticks(&g, 20), press(&g, KEY_USE), ticks(&g, 20);
+        g.in.move_y = 127, ticks(&g, 2), g.in.move_y = 0, ticks(&g, 2);                    // "No."
+        CHECK(number_in(&g, "line") == 2);
+        const size_t bytes = kept_in(&g, save);
+        snprintf(code, sizeof code, TALK, LINES[next], next == 1 ? "b" : "a");
+        g = open_game(code, (const char *const[]){"talk.lua", "menu.lua", NULL}, NULL);
+        CHECK(g.rules.load(g.s, save, bytes));
+        for (int i = 0; i < 4; i++) press(&g, KEY_USE), ticks(&g, 20);
+        CHECK(number_in(&g, "n") > 0);
+        close_game(&g);
+    }
+
+    #define FILM "local F = require 'film' { %s } local g = { kinds = {} } function g.new_state() return { n = 0, film = F.new() } end function g.on_start(state) F.start(state.film, state) end " \
+                 "function g.on_tick(state, input) if F.tick(state.film, input, state) then return end state.n = state.n + 1 end function g.on_draw(state) F.draw(state.film, state) end return g"
+    snprintf(code, sizeof code, FILM, "{ wait = 1 }, { wait = 1 }, { wait = 60, with = true }, { wait = 60 }");
+    Game g = open_game(code, (const char *const[]){"film.lua", NULL}, NULL);
+    ticks(&g, 20);
+    CHECK(number_in(&g, "n") == 0);
+    size_t bytes = kept_in(&g, save);
+    snprintf(code, sizeof code, FILM, "{ wait = 1 }, { fade = 0 }");
+    g = open_game(code, (const char *const[]){"film.lua", NULL}, NULL);
+    CHECK(g.rules.load(g.s, save, bytes));
+    ticks(&g, 100);
+    CHECK(number_in(&g, "n") > 0);
+    close_game(&g);
+
+    #define WORLD "local rooms, RUN = require 'rooms', require 'runner' {} local WORLD = rooms { %s } " HEROES \
+                  "local g = { scene = 'one', kinds = { hero = hero } } function g.new_state() return { n = 0, world = WORLD.new() } end function g.on_start(state) WORLD.start(state.world) end " \
+                  "function g.on_tick(state, input) if WORLD.tick(state.world, qge.find 'Hero') then return end state.n = state.n + 1 if input:down 'use' then WORLD.back(state.world) end %s end return g"
+    snprintf(code, sizeof code, WORLD, "'one', 'two'", "if state.n == 5 then WORLD.go(state.world, 'two', 30, 3) elseif state.n == 40 then WORLD.rest(state.world, 30, 3) end");
+    g = open_game(code, (const char *const[]){"rooms.lua", "runner.lua", NULL}, ROOMS);
+    ticks(&g, 100);
+    CHECK(strcmp(text_in(&g, "room"), "\"two\"") == 0);
+    bytes = kept_in(&g, save);
+    snprintf(code, sizeof code, WORLD, "'one'", "");
+    const char *one[2][2] = {{ROOMS[0][0], ROOMS[0][1]}, {NULL, NULL}};
+    g = open_game(code, (const char *const[]){"rooms.lua", "runner.lua", NULL}, (const char *const (*)[2])one);
+    CHECK(g.rules.load(g.s, save, bytes) && session_load_note(g.s)[0]);
+    const float n = number_in(&g, "n");
+    ticks(&g, 100);
+    CHECK(strcmp(text_in(&g, "room"), "\"one\"") == 0 && number_in(&g, "n") > n + 50);
+    hold(&g, KEY_USE, 5);                                          // he falls, and the place where he rested was in the room that is gone
+    hold(&g, 0, 60);
+    CHECK(strcmp(text_in(&g, "room"), "\"one\"") == 0 && number_in(&g, "dark") == 0);
+    close_game(&g);
+}

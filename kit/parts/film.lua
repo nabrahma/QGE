@@ -155,7 +155,7 @@ return function(def)
   local function go_on(f, state, input)                    -- begins what is next, unless something runs that it has to wait for
     while f.next <= #def do
       local last = f.active[#f.active]
-      if last and not def[last.step].with then return end
+      if last and def[last.step] and not def[last.step].with then return end
       local now = { step = f.next, ticks = 0 }
       f.active[#f.active + 1] = now
       f.next = f.next + 1
@@ -179,7 +179,8 @@ return function(def)
       local left = {}
       for _, now in ipairs(f.active) do
         now.ticks = now.ticks + 1
-        if not goes[VERBS[now.step]](f, now, def[now.step], state, input, f.skips) then left[#left + 1] = now end
+        local step = def[now.step]                         -- nil: the game was saved in a film that has become shorter since
+        if step and not goes[VERBS[now.step]](f, now, step, state, input, f.skips) then left[#left + 1] = now end
       end
       f.active = left
       if #left == 0 and f.next > #def then

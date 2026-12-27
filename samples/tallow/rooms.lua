@@ -22,7 +22,8 @@ local BLACK = 0x05060A00                                    -- the colour of the
 local INSIDE = 0.9                                          -- metres that he is put into the new room, so that he does not fall back
 
 return function(names)
-  local all, files = { names = names }, {}
+  local all, files, known = { names = names }, {}, {}
+  for _, name in ipairs(names) do known[name] = true end
 
   -- What the scene says, read once. `state` never holds it.
   function all.scene(name)
@@ -54,7 +55,8 @@ return function(names)
     t.to, t.place, t.to_x, t.to_y = room, x ~= nil, x or 0, y or 0
   end
   function all.back(t)
-    if t.rests then all.go(t, t.rest_room, t.rest_x, t.rest_y) else all.go(t, t.rest_room) end
+    local there = known[t.rest_room]                        -- a saved game may know a room that a later version of the game has not
+    if t.rests and there then all.go(t, t.rest_room, t.rest_x, t.rest_y) else all.go(t, there and t.rest_room or names[1]) end
   end
 
   -- The room at this place of the world, and not the one he is in.
@@ -71,6 +73,10 @@ return function(names)
     if t.begins then
       t.begins = nil
       return true
+    end
+    if not known[t.room] then                               -- of a saved game, and this version has it no more
+      t.room, t.to, t.arrives, t.keeps = names[1], "", false, false
+      all.go(t, names[1])
     end
     if t.soft >= 0 then                                     -- the camera was with him at once, and is soft again from here on
       qge.room().camera_soft, t.soft = t.soft, -1
