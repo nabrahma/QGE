@@ -103,6 +103,8 @@ be no quicker (a large game has 100 kB of it) and is unsafe to load. The code fo
 - **Keys**: a control has two keys or mouse buttons and one button of the gamepad. A key that somebody else has asks first: swap, both, or no. A control is never left without any. Esc and Start stay, and 3 to 9 belong to the choices of a game.
   In a room the left mouse button is the attack: when somebody gives the attack another key, `input.pressed` does not come from the mouse any more. A room asks `input:pressed("attack")`.
   A game that draws its own hints asks `qge.key("use")`, and shows the key that the player has now.
+  A game that asks for a jump has other usual keys (`plat_usual_jumps`), and only its scripts say that it does: so `ship_open` reads `settings.txt` after them. A file without the line `jump` is of a version that knew none. What stands
+  in it as it was usual then has nobody chosen, so it moves to where it is in a game with a jump, and the jump gets the space bar, or what the player's own choices leave free (`make_room_for_jump`).
 - **The window** is as large as `window = 1280 720` in `project.qge` says, 1600 x 900 without it. The first start is in full screen, F11 and Alt+Enter change it.
 
 ## Trust

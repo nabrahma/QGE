@@ -13,7 +13,7 @@ static const char *const ACTIONS[CONTROL_COUNT] = {"Left", "Right", "Up", "Down"
 
 // What was wanted in this frame, whichever way.
 typedef struct { int down, side; bool accept, back, start, moved; } Nav;
-typedef struct { Pause *p; Nav nav; Rect area; int line; float y; bool open; } Lines;    // open: nothing waits for a key
+typedef struct { Pause *p; Nav nav; Rect area; int line; float y, row; bool open; } Lines;    // row: how high a line is; open: nothing waits for a key
 
 void pause_open(Pause *p, Page page) {
     if (p->page == PAGE_PAUSE) p->came_from = p->chosen;    // the line that leads there
@@ -65,7 +65,7 @@ static const char *in_words(const Pause *p, const char *text) { return p->app &&
 typedef struct { Rect r; bool chosen, done; UiMouse mouse; } Line;         // done: it was clicked, or accepted
 static Line next_line(Lines *l, const char *label) {
     Pause *p = l->p;
-    Line out = {.r = {l->area.x, l->y, l->area.w, ROW}};
+    Line out = {.r = {l->area.x, l->y, l->area.w, l->row}};
     const int line = l->line++;
     out.mouse = ui_mouse(ui_id(label), out.r);
     if (l->open && out.mouse.over && (l->nav.moved || out.mouse.pressed)) p->chosen = line;
@@ -73,12 +73,12 @@ static Line next_line(Lines *l, const char *label) {
     out.done = l->open && (out.mouse.clicked || (out.chosen && l->nav.accept));
     ui_note(label, out.r);
     if (out.chosen) {
-        ui_fill((Rect){out.r.x, out.r.y + 3, out.r.w, ROW - 6}, CHOSEN, 6);
-        ui_fill((Rect){out.r.x, out.r.y + 12, 5, ROW - 24}, BRASS, 2);
+        ui_fill((Rect){out.r.x, out.r.y + 3, out.r.w, out.r.h - 6}, CHOSEN, 6);
+        ui_fill((Rect){out.r.x, out.r.y + 12, 5, out.r.h - 24}, BRASS, 2);
     }
     if (out.mouse.over && l->open) ui_set_cursor(UI_CURSOR_HAND);
-    ui_text_font((Rect){out.r.x + 32, out.r.y, 470, ROW}, FONT_TEXT, LETTERS, in_words(p, label), out.chosen ? PALE : DIM, UI_LEFT);
-    l->y += ROW;
+    ui_text_font((Rect){out.r.x + 32, out.r.y, 470, out.r.h}, FONT_TEXT, LETTERS, in_words(p, label), out.chosen ? PALE : DIM, UI_LEFT);
+    l->y += l->row;
     return out;
 }
 static bool button(Lines *l, const char *label) { return next_line(l, label).done; }
@@ -86,7 +86,7 @@ static bool button(Lines *l, const char *label) { return next_line(l, label).don
 static bool slider(Lines *l, const char *label, float *value) {            // true: it has another value now
     enum { STEPS = 20 };
     const Line line = next_line(l, label);
-    const Rect bar = {line.r.x + 520, line.r.y + ROW / 2 - 4, 400, 8};
+    const Rect bar = {line.r.x + 520, line.r.y + line.r.h / 2 - 4, 400, 8};
     float now = *value;
     if (l->open && line.chosen) now += (float)l->nav.side / STEPS;
     if (l->open && line.mouse.held && ui_mouse_x() >= bar.x - 40) now = (ui_mouse_x() - bar.x) / bar.w;
@@ -98,13 +98,13 @@ static bool slider(Lines *l, const char *label, float *value) {            // tr
     ui_fill(bar, GROOVE, 4);
     if (now > 0) ui_fill((Rect){bar.x, bar.y, bar.w * now, bar.h}, line.chosen ? BRASS : DIM, 4);
     ui_fill(ui_middle((Rect){bar.x + bar.w * now, bar.y + 4, 0, 0}, 24, 24), line.chosen ? PALE : DIM, 12);
-    ui_text_font((Rect){bar.x + bar.w + 40, line.r.y, 100, ROW}, FONT_TEXT, LETTERS, text, line.chosen ? PALE : DIM, UI_RIGHT);
+    ui_text_font((Rect){bar.x + bar.w + 40, line.r.y, 100, line.r.h}, FONT_TEXT, LETTERS, text, line.chosen ? PALE : DIM, UI_RIGHT);
     return changed;
 }
 
 static bool choice(Lines *l, const char *label, const char *value) {       // true: the other one
     const Line line = next_line(l, label);
-    ui_text_font((Rect){line.r.x + 520, line.r.y, 540, ROW}, FONT_TEXT, LETTERS, value, line.chosen ? PALE : DIM, UI_LEFT);
+    ui_text_font((Rect){line.r.x + 520, line.r.y, 540, line.r.h}, FONT_TEXT, LETTERS, value, line.chosen ? PALE : DIM, UI_LEFT);
     return line.done || (l->open && line.chosen && l->nav.side != 0);
 }
 
@@ -155,6 +155,10 @@ static void take_key(Pause *p, PlatControl c, uint16_t code) {
 
 static void key_name(uint16_t code, char *out, size_t cap) { snprintf(out, cap, "%s", plat_press_name(code)); }
 
+// In this order on the page. Pause is not among them: it stays as it is, so there is always a way back.
+static const uint8_t SHOWN[] = {CONTROL_LEFT, CONTROL_RIGHT, CONTROL_UP, CONTROL_DOWN, CONTROL_JUMP, CONTROL_ATTACK, CONTROL_SPECIAL, CONTROL_DASH, CONTROL_USE, CONTROL_FIRST, CONTROL_SECOND};
+enum { SHOWN_COUNT = sizeof SHOWN };
+_Static_assert((int)SHOWN_COUNT == (int)CONTROL_COUNT - 1, "an action that is not on the page has a key that nobody can change");
 static void keys_page(Lines *l) {
     Pause *p = l->p;
     Settings *s = p->settings;
@@ -162,14 +166,15 @@ static void keys_page(Lines *l) {
     if (l->open && l->nav.side) p->side = l->nav.side > 0;
     ui_text_font((Rect){first, l->y - 54, 340, 50}, FONT_TEXT, 26, in_words(p, "Keys and mouse"), DIM, UI_LEFT);
     ui_text_font((Rect){second, l->y - 54, 300, 50}, FONT_TEXT, 26, in_words(p, "Gamepad"), DIM, UI_LEFT);
-    for (int c = 0; c < CONTROL_MENU; c++) {
+    for (int i = 0; i < SHOWN_COUNT; i++) {
+        const int c = SHOWN[i];
         if (!p->used[c]) continue;
         const bool walks = c <= CONTROL_DOWN;
         const Line line = next_line(l, ACTIONS[c]);
         if (line.mouse.over && l->open && (l->nav.moved || line.mouse.pressed)) p->side = !walks && ui_mouse_x() >= second - 20;
         const int side = walks ? 0 : p->side;
         for (int k = 0; k < 2; k++) {
-            const Rect cell = {(k ? second : first) - 16, line.r.y + 8, k ? 300 : 350, ROW - 16};
+            const Rect cell = {(k ? second : first) - 16, line.r.y + 8, k ? 300 : 350, line.r.h - 16};
             const bool here = line.chosen && side == k, asks = p->waits == c + 1 && p->waits_pad == (k == 1);
             char text[96], more[48];
             key_name(k ? s->keys[c].pad : s->keys[c].keys[0], text, sizeof text - 50);
@@ -180,7 +185,7 @@ static void keys_page(Lines *l) {
             if (k && walks) snprintf(text, sizeof text, "%s", in_words(p, "Left stick"));
             if (asks) snprintf(text, sizeof text, "%s", in_words(p, k ? "Press a button" : "Press a key"));
             if (here) ui_frame(cell, asks ? BRASS : GROOVE, 6, 2);
-            ui_text_font((Rect){cell.x + 16, line.r.y, cell.w - 24, ROW}, FONT_TEXT, LETTERS - 4, text, asks ? BRASS : here ? PALE : DIM, UI_LEFT);
+            ui_text_font((Rect){cell.x + 16, line.r.y, cell.w - 24, line.r.h}, FONT_TEXT, LETTERS - 4, text, asks ? BRASS : here ? PALE : DIM, UI_LEFT);
         }
         if (line.done) p->waits = -(c + 1), p->waits_pad = side == 1;       // from the next frame on, or the key that chose this line would be the answer
     }
@@ -218,7 +223,7 @@ static void both_page(Lines *l) {
 static void licences_page(Lines *l) {
     enum { HIGH = 32, SMALL = 22 };
     Pause *p = l->p;
-    const Rect all = {l->area.x, l->area.y, l->area.w, l->area.h - ROW - 20};
+    const Rect all = {l->area.x, l->area.y, l->area.w, l->area.h - l->row - 20};
     const int fit = (int)(all.h / HIGH);
     int count = 0, line = 0;
     for (const char *at = p->licences; *at; at++) count += *at == '\n';
@@ -242,7 +247,7 @@ static void awards_page(Lines *l) {
     enum { HIGH = 84, NAME = 30, SAYS = 22 };
     Pause *p = l->p;
     const Awards *a = p->awards;
-    const Rect all = {l->area.x, l->area.y, l->area.w, l->area.h - ROW - 20};
+    const Rect all = {l->area.x, l->area.y, l->area.w, l->area.h - l->row - 20};
     const int fit = (int)(all.h / HIGH), count = (int)a->count;
     p->read_to = fminf(fmaxf(p->read_to + (float)l->nav.down - ui_wheel(all), 0), (float)(count > fit ? count - fit : 0));
     for (int i = (int)p->read_to; i < count && i < (int)p->read_to + fit; i++) {
@@ -277,14 +282,14 @@ static void wait_for_key(Pause *p, const PauseInput *in) {
 }
 
 // ---- a frame ----
-static float page_height(const Pause *p) {
+static int page_lines(const Pause *p) {
     int lines = 2;
     if (p->page == PAGE_PAUSE) lines = (p->room ? 8 : 6) + (p->licences != NULL) + (p->app && p->app->language_count > 0) + (p->awards != NULL);
-    if (p->page == PAGE_KEYS) for (int c = 0; c < CONTROL_MENU; c++) lines += p->used[c];
+    if (p->page == PAGE_KEYS) for (int i = 0; i < SHOWN_COUNT; i++) lines += p->used[SHOWN[i]];
     if (p->page == PAGE_BOTH) lines = 3;
     if (p->page == PAGE_BROKEN) lines = 3 + p->has_save;
     if (p->page == PAGE_LICENCES || p->page == PAGE_AWARDS) lines = 12;
-    return (float)lines * ROW;
+    return lines;
 }
 
 static float begin(Pause *p, const PauseInput *in, DrawList *list) {        // units for a pixel
@@ -329,7 +334,9 @@ Wish pause_frame(Pause *p, const PauseInput *in, DrawList *list) {
 
     const Page page = p->page;
     ui_fill((Rect){0, 0, w * unit, h * unit}, SHADE, 0);
-    const float high = page_height(p), above = page == PAGE_KEYS ? 190 : page == PAGE_BROKEN ? 330 : page == PAGE_BOTH ? 250 : 170;
+    const float above = page == PAGE_KEYS ? 190 : page == PAGE_BROKEN ? 330 : page == PAGE_BOTH ? 250 : 170, lines = (float)page_lines(p);
+    l.row = fminf(ROW, floorf((h * unit - above - 20 - 84) / lines));                        // 84: the line at the bottom. A game that asks for everything has 13 lines of keys
+    const float high = lines * l.row;
     const float top = fmaxf((h * unit - high - above - 60) / 2, 20);
     l.area = (Rect){(w * unit - WIDE) / 2, top + above, WIDE, high};
     l.y = l.area.y;

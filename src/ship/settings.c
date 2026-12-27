@@ -42,8 +42,31 @@ static void read_language(const TextLine *l, char out[16]) {  // letters and -, 
 }
 static bool is_key(uint32_t code) { return code < PRESS_PAD && plat_can_bind((uint16_t)code); }
 
+static bool taken(const Settings *s, int but, uint16_t code) {              // another action has it
+    for (int c = 0; code && c < CONTROL_COUNT; c++)
+        if (c != but && (s->keys[c].keys[0] == code || s->keys[c].keys[1] == code || s->keys[c].pad == code)) return true;
+    return false;
+}
+// The file is of a version that knew no jump, and wrote down the usual keys of a game without one: the space bar for the dash. What stands there
+// as it was then nobody has chosen, so it moves where it is in a game with a jump. The jump itself gets what the player's own choices leave free.
+static void make_room_for_jump(Settings *s) {
+    const PlatBinding want = plat_usual_binding(CONTROL_JUMP);
+    if (!want.keys[0]) return;                             // this game has none either
+    for (int c = 0; c < CONTROL_JUMP; c++) {
+        const PlatBinding old = plat_binding_without_jump((PlatControl)c), now = plat_usual_binding((PlatControl)c);
+        PlatBinding *b = &s->keys[c];
+        if (b->keys[0] == old.keys[0] && b->keys[1] == old.keys[1] && !taken(s, c, now.keys[0]) && !taken(s, c, now.keys[1])) b->keys[0] = now.keys[0], b->keys[1] = now.keys[1];
+        if (b->pad == old.pad && !taken(s, c, now.pad)) b->pad = now.pad;
+    }
+    s->keys[CONTROL_JUMP] = want;                          // when all of it is taken, a key does two things. The page of the keys shows that
+    const bool first = taken(s, CONTROL_JUMP, want.keys[0]), second = !want.keys[1] || taken(s, CONTROL_JUMP, want.keys[1]);
+    if (first && !second) s->keys[CONTROL_JUMP].keys[0] = want.keys[1];
+    if (first != second) s->keys[CONTROL_JUMP].keys[1] = 0;
+}
+
 void settings_read(Settings *s, const char *text, size_t bytes) {
     const char *at = text, *end = text + bytes;
+    bool jump = false, any = false;
     for (TextLine l = {0}; text_line(&at, end, &l);) {
         uint32_t n[3];
         if (!l.key || l.section) continue;
@@ -59,8 +82,10 @@ void settings_read(Settings *s, const char *text, size_t bytes) {
             const bool walks = c <= CONTROL_DOWN;          // with the stick, and that is no button
             if (!is_key(n[0]) || (n[1] && !is_key(n[1])) || (walks ? n[2] != 0 : n[2] < PRESS_PAD || n[2] >= PRESS_END)) continue;
             s->keys[c] = (PlatBinding){{(uint16_t)n[0], (uint16_t)n[1]}, (uint16_t)n[2]};
+            jump |= c == CONTROL_JUMP, any = true;
         }
     }
+    if (any && !jump) make_room_for_jump(s);
 }
 
 static int percent(float v) { return (int)(v * 100 + 0.5f); }

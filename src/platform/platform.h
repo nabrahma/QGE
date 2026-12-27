@@ -35,6 +35,7 @@ typedef struct { uint16_t keys[2], pad; } PlatBinding;                    // key
 PlatBinding plat_binding(PlatControl c);                                  // what it is now
 void        plat_usual_jumps(bool jumps);                                 // for a game that asks for a jump, which gets the space bar and A: a dash is on Shift and the right trigger then
 PlatBinding plat_usual_binding(PlatControl c);                            // and in a new program. In a desk game nobody changes it
+PlatBinding plat_binding_without_jump(PlatControl c);                     // the usual one of a game that asks for no jump
 void        plat_bind(PlatControl c, PlatBinding b);
 bool        plat_is_choice(uint16_t code);                 // a digit from 3 to 9: a game takes them for its choices, and no control has them
 bool        plat_can_bind(uint16_t press);                                // false: F1 to F12, Alt and the like, which belong to the window or the system

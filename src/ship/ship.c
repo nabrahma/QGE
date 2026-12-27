@@ -177,13 +177,13 @@ Ship *ship_open(const char *folder, const char *saves, GpuBackend backend, void 
     plat_log(path);
     snprintf(s->folder, sizeof s->folder, "%s", saves);
     if (!path_of(s->settings_path, saves, "settings.txt") || !path_of(s->front_path, saves, "front")) return fail("the path of the saved games is too long");
-    settings_usual(&s->settings);
-    const int64_t bytes = plat_file_size(s->settings_path) < 0 ? -1 : plat_read_file(s->settings_path, text, sizeof text);
-    if (bytes > 0) settings_read(&s->settings, text, (size_t)bytes);
-    plat_fullscreen(s->settings.full);                     // the window is still hidden
 
     App *a = &s->app;
     if (!app_open(a, folder)) return fail(app_error());
+    settings_usual(&s->settings);                          // the scripts are there now, and with them which keys are the usual ones: a game with a jump has others
+    const int64_t bytes = plat_file_size(s->settings_path) < 0 ? -1 : plat_read_file(s->settings_path, text, sizeof text);
+    if (bytes > 0) settings_read(&s->settings, text, (size_t)bytes);
+    plat_fullscreen(s->settings.full);                     // the window is still hidden
     a->finished = true;
     session_for_player(a->session);
     if (!app_open_graphics(a, backend, window)) return fail(app_error());

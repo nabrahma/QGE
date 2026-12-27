@@ -227,6 +227,59 @@ TEST(ship_gives_keys_away) {
     leave(&r);
 }
 
+// A game with a jump: its key is there from the first start, whatever an older version of the game or of QGE wrote down.
+static bool has(PlatControl c, uint16_t a, uint16_t b, uint16_t pad) {
+    const PlatBinding now = plat_binding(c);
+    return now.keys[0] == a && now.keys[1] == b && now.pad == pad;
+}
+TEST(ship_gives_a_jump_its_key) {
+    enum { K_Z = 29, K_C = 6, K_LSHIFT = 225, K_J = 13 };
+    make_games("jump");
+    put("room/main.lua", "local g = { kinds = { hero = { on_tick = function(me, state, input) if input:pressed('jump') then state.jumps = state.jumps + 1 end if input:pressed('dash') then state.dashes = state.dashes + 1 end end } }, "
+        "scene = 'hall' } function g.new_state() return { jumps = 0, dashes = 0 } end return g");
+    ShipRobot r = begin("room");
+    robot_frames(&r, 5);
+    CHECK(has(CONTROL_JUMP, K_SPACE, K_Z, PAD_SOUTH) && has(CONTROL_DASH, K_LSHIFT, K_C, PAD_RIGHT_TRIGGER));
+    robot_key(&r, PKEY_ESCAPE, K_ESCAPE);
+    CHECK(robot_click(&r, "Controls", 0.1f) && there("Jump") && there("Dash") && !there("Attack"));
+    CHECK(robot_click(&r, "Jump", 0.5f));
+    robot_key(&r, 'j', K_J);
+    CHECK(has(CONTROL_JUMP, K_J, K_Z, PAD_SOUTH));
+    for (int i = 0; i < 5; i++) robot_pad(&r, PAD_UP);     // with a gamepad alone: Jump stands behind the four ways to walk
+    while (ship_pause(r.s)->chosen != 4) robot_pad(&r, ship_pause(r.s)->chosen < 4 ? PAD_DOWN : PAD_UP);
+    robot_pad(&r, PAD_RIGHT);
+    robot_pad(&r, PAD_SOUTH);
+    robot_pad(&r, PAD_NORTH);
+    CHECK(has(CONTROL_JUMP, K_J, K_Z, PAD_NORTH));
+    CHECK(robot_click(&r, "Dash", 0.5f));                  // what the jump has is asked for like any other key
+    robot_key(&r, 'j', K_J);
+    CHECK(there("Swap the two") && robot_click(&r, "Swap the two", 0.1f));
+    CHECK(has(CONTROL_DASH, K_J, K_C, PAD_RIGHT_TRIGGER) && has(CONTROL_JUMP, K_LSHIFT, K_Z, PAD_NORTH));
+    leave(&r);
+    CHECK(strstr(file("settings.txt"), "\njump = 225 29 1027\n"));
+    r = begin("room");
+    robot_frame(&r);
+    CHECK(has(CONTROL_JUMP, K_LSHIFT, K_Z, PAD_NORTH));
+    CHECK(robot_click(&r, "Controls", 0.1f) && robot_click(&r, "Reset all", 0.1f));
+    CHECK(has(CONTROL_JUMP, K_SPACE, K_Z, PAD_SOUTH));
+    leave(&r);
+
+    // What the versions wrote that did not know the jump: the space bar for the dash, and nobody chose that.
+    static const char OLD[] = "sound = 50\nleft = 4 80 0\nright = 7 79 0\nup = 26 82 0\ndown = 22 81 0\nattack = 513 0 1026\nspecial = 515 0 1027\n%s\nuse = 8 0 1025\nfirst = 30 0 1033\nsecond = 31 0 1034\n";
+    char text[600];
+    snprintf(text, sizeof text, OLD, "dash = 44 0 1024");
+    put("saves/settings.txt", text);
+    r = begin("room");
+    CHECK(has(CONTROL_JUMP, K_SPACE, K_Z, PAD_SOUTH) && has(CONTROL_DASH, K_LSHIFT, K_C, PAD_RIGHT_TRIGGER) && ship_settings(r.s)->sound == 0.5f);
+    leave(&r);
+    snprintf(text, sizeof text, OLD, "dash = 14 44 1024");   // but this one somebody chose: the jump gets what is left
+    put("saves/settings.txt", text);
+    r = begin("room");
+    CHECK(has(CONTROL_DASH, 14, K_SPACE, PAD_RIGHT_TRIGGER) && has(CONTROL_JUMP, K_Z, 0, PAD_SOUTH));
+    leave(&r);
+    CHECK(strstr(file("settings.txt"), "\njump = 29 0 1024\n"));
+}
+
 // Their licences want the names of those whose work is in the game to come with every copy.
 TEST(ship_shows_the_licences) {
     make_games("licences");

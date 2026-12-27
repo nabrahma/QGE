@@ -280,7 +280,7 @@ const char *const WORDS_OF_PAUSE[] = {
     "Continue", "Sound", "Music", "Shake and rumble", "Display", "Full screen", "Window", "Language", "Controls", "Start over", "Licences", "Quit", "Back",
     "Escape goes back to the game. It is saved when you quit", "Start or B goes back to the game. It is saved when you quit",
     "Where you are now will be lost.", "Start over from the beginning", "Keep playing this one",
-    "Keys and mouse", "Gamepad", "Left", "Right", "Up", "Down", "Attack", "Special", "Dash", "Use", "First", "Second", "Left stick", "Reset all",
+    "Keys and mouse", "Gamepad", "Left", "Right", "Up", "Down", "Jump", "Attack", "Special", "Dash", "Use", "First", "Second", "Left stick", "Reset all",
     "Press a key", "Press a button", "Escape leaves it as it was", "Start leaves it as it was", "{} is there for \"{}\" already", "Swap the two", "Use it for both", "Leave it as it was",
     "Something went wrong", "The game cannot go on from here, and that is not your fault.\nWhat happened is written down for the people who made it, in\n{}",
     "Back to the last save", "Show me the folder", NULL};

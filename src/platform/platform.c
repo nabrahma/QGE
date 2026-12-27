@@ -165,6 +165,7 @@ void plat_usual_jumps(bool jumps) {
     usual = jumps ? JUMPS : USUAL;
 }
 PlatBinding plat_usual_binding(PlatControl c) { return usual[c]; }
+PlatBinding plat_binding_without_jump(PlatControl c) { return USUAL[c]; }
 PlatBinding plat_binding(PlatControl c) { return bindings.changed ? bindings.own[c] : usual[c]; }
 void plat_bind(PlatControl c, PlatBinding b) {
     if (!bindings.changed) memcpy(bindings.own, usual, sizeof USUAL);
