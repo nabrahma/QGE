@@ -326,6 +326,29 @@ static bool draft_file(const Editor *e, const char *name, char out[ED_PATH]) {
     return ed_join(folder, sizeof folder, e->settings_folder, "drafts/", "") && ed_join(out, ED_PATH, folder, name, ".txt");
 }
 
+// Two editors may have the same project open. Whoever writes a draft holds the lock beside it, <random>.lock, and the system takes it back
+// from a program that dies. So a draft that can be locked is from a run that ended. *free: nobody has it, also where locks do not work.
+static void *hold_draft(const Editor *e, const char *name, bool *free) {
+    char folder[ED_PATH], path[ED_PATH], who[64];
+    *free = true;
+    if (!ed_join(folder, sizeof folder, e->settings_folder, "drafts/", "") || !ed_join(path, sizeof path, folder, name, ".lock")) return NULL;
+    void *lock = plat_lock(path, "the editor of QGE", 0, who, sizeof who);
+    *free = lock || !who[0];
+    return lock;
+}
+static void forget_lock(const Editor *e, const char *name) {
+    char folder[ED_PATH], path[ED_PATH];
+    if (ed_join(folder, sizeof folder, e->settings_folder, "drafts/", "") && ed_join(path, sizeof path, folder, name, ".lock") && plat_file_size(path) >= 0) plat_delete(path);
+}
+static bool is_left_behind(const Editor *e, const char *name) {
+    bool free;
+    void *lock = hold_draft(e, name, &free);
+    plat_unlock(lock);
+    if (free) forget_lock(e, name);
+    return free;
+}
+void ed_leave_draft(Tab *t) { plat_unlock(t->draft_lock), t->draft_lock = NULL; }
+
 static void look_after_draft(Editor *e) {                  // is the one that is being written done?
     if (e->draft_request < 0) return;
     FileResult r = plat_file_poll(e->draft_request);
@@ -359,6 +382,7 @@ static void start_draft(Editor *e, Tab *t, const char *text, size_t bytes, uint3
         ed_text(t->draft, sizeof t->draft, "%08x%08x", (uint32_t)(random >> 32), (uint32_t)random);
         ed_join(path, sizeof path, e->settings_folder, "drafts", "");
         plat_make_folder(path);
+        t->draft_lock = hold_draft(e, t->draft, &(bool){false});
     }
     if (!draft_file(e, t->draft, path)) return;
     e->draft_request = plat_file_write(path, e->draft, draft_text(e, t->path, text, bytes));
@@ -372,6 +396,8 @@ void ed_drop_draft(Editor *e, Tab *t) {                    // its own one; its t
     if (!t->draft[0]) return;
     ed_wait_for_draft(e);                                  // or it would come back
     if (draft_file(e, t->draft, path) && plat_file_size(path) >= 0) plat_delete(path);
+    ed_leave_draft(t);
+    forget_lock(e, t->draft);
     t->draft[0] = 0;
     t->kept = t->keeping = 0;
     t->keep_in = 0;
@@ -453,7 +479,7 @@ void ed_find_drafts(Editor *e) {                           // all of this projec
         *end = 0;
         if (!ed_ends_with(at, ".txt") || end - at - 4 >= DRAFT_NAME) continue;
         end[-4] = 0;
-        if (read_draft(e, at, folder, path, &text) < 0 || !plat_same_path(folder, e->folder)) continue;
+        if (read_draft(e, at, folder, path, &text) < 0 || !plat_same_path(folder, e->folder) || !is_left_behind(e, at)) continue;
         Draft *d = &e->drafts[e->draft_count++];
         ed_copy(d->name, sizeof d->name, at);
         ed_copy(d->path, sizeof d->path, path);
@@ -466,11 +492,21 @@ bool ed_take_draft(Editor *e, Tab *t) {                    // yes: its text come
     char folder[ED_PATH], path[PATH_IN], *text;
     int64_t n = d ? read_draft(e, d->name, folder, path, &text) : -1;
     if (n < 0 || n > ed_text_cap(path)) return false;
+    bool free;
+    void *lock = hold_draft(e, d->name, &free);
+    if (!free) {                                           // another editor was quicker
+        draft_decided(e, d, false);
+        return false;
+    }
     memcpy(e->draft, text, (size_t)n);                     // ed_put_text uses the buffer
     ed_wait_for_draft(e);
-    if (!ed_put_text(e, t, e->draft, (uint32_t)n)) return false;
+    if (!ed_put_text(e, t, e->draft, (uint32_t)n)) {
+        plat_unlock(lock);
+        return false;
+    }
     ed_drop_draft(e, t);                                   // what was here is with the earlier versions
     ed_copy(t->draft, sizeof t->draft, d->name);           // and now that draft belongs to this tab
+    t->draft_lock = lock;
     t->kept = t->doc.version;
     draft_decided(e, d, false);
     return true;
@@ -481,7 +517,7 @@ bool ed_forget_draft(Editor *e, const char *path) {        // no: then it is an 
     char folder[ED_PATH], own[PATH_IN], *text;
     int64_t n = d ? read_draft(e, d->name, folder, own, &text) : -1;
     if (n < 0 || !ed_keep_version(e, path, text, (size_t)n)) return false;
-    draft_decided(e, d, true);
+    draft_decided(e, d, is_left_behind(e, d->name));       // or another editor has taken it since
     return true;
 }
 

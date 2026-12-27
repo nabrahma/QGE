@@ -84,6 +84,7 @@ typedef struct {
     uint32_t jump;                                         // go to this line when it is drawn, 0 = stay
     uint32_t used;                                         // when it was last looked at, for making room
     char     draft[DRAFT_NAME];                            // the one this tab writes, "" = none yet
+    void    *draft_lock;                                   // so that another editor knows that somebody still writes it
     uint32_t kept, keeping;                                // the version that is safe in it, and the one that is being written
     float    keep_in;                                      // seconds
 } Tab;
@@ -540,6 +541,7 @@ int64_t ed_read_version(Editor *e, const char *path, const char *version);
 void  ed_drafts_frame(Editor *e);
 void  ed_wait_for_draft(Editor *e);
 void  ed_drop_draft(Editor *e, Tab *t);
+void  ed_leave_draft(Tab *t);                              // it stays, for the next start
 Draft *ed_draft_of(Editor *e, const char *path);           // one that waits for a decision, or NULL
 void  ed_find_drafts(Editor *e);
 void  ed_check_drafts(Editor *e, const char *path);

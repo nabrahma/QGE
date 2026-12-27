@@ -1560,6 +1560,46 @@ TEST(editor_case_drafts_wait_for_an_answer) {
     end();
 }
 
+// The same project in two windows. What the other one has not saved yet is no text of a run that ended: "Forget it" and "Bring it back"
+// here took away what would have been left of it there.
+TEST(editor_case_a_draft_of_another_window) {
+    if (!begin("window") || !make_project("p")) return;
+    char folder[ED_PATH], path[ED_PATH], text[ED_PATH + 64], who[64];
+    ed_copy(folder, sizeof folder, r->e->folder);
+    editor_close(r->e);
+    ed_text(path, sizeof path, "%sdrafts", home);
+    CHECK(plat_make_folder(path));
+    ed_text(path, sizeof path, "%sdrafts/0123456789abcdef.txt", home);
+    ed_text(text, sizeof text, "%s\nmain.lua\n-- of the other window\n", folder);
+    CHECK(plat_write_file(path, text, strlen(text)));
+    ed_text(text, sizeof text, "%sdrafts/0123456789abcdef.lock", home);
+    void *other = plat_lock(text, "the other window", 0, who, sizeof who);
+    CHECK(other != NULL);
+    if (!open_editor()) return;
+    CHECK(editor_project(r->e, folder) && !r->e->draft_count);
+    robot_type(r, "-- mine\n");
+    robot_wait(r, 3), ed_wait_for_draft(r->e);
+    const Tab *t = ed_tab(r->e);
+    char mine[ED_PATH];
+    ed_text(mine, sizeof mine, "%sdrafts/%s.lock", home, t->draft);
+    CHECK(t->draft[0] && strcmp(t->draft, "0123456789abcdef") != 0 && !plat_lock(mine, "a third one", 0, who, sizeof who) && strncmp(who, "the editor of QGE, process ", 26) == 0);
+    robot_key(r, 's', UI_CTRL);
+    robot_frames(r, 2);
+    CHECK(plat_file_size(mine) < 0 && plat_file_size(path) > 0);
+    editor_close(r->e);
+
+    plat_unlock(other);                                    // the other one dies
+    if (!open_editor()) return;
+    CHECK(editor_project(r->e, folder) && r->e->draft_count == 1);
+    robot_frames(r, 2);
+    robot_press(r, "Bring it back", 1);
+    CHECK(strcmp(ed_tab(r->e)->doc.text, "-- of the other window\n") == 0 && !plat_lock(text, "a third one", 0, who, sizeof who) && who[0]);
+    robot_key(r, 's', UI_CTRL);
+    robot_frames(r, 2);
+    CHECK(plat_file_size(path) < 0 && plat_file_size(text) < 0);
+    end();
+}
+
 TEST(editor_case_names) {
     if (!begin("case8") || !make_project("p")) return;
     Editor *e = r->e;
