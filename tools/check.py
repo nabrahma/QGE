@@ -627,6 +627,9 @@ def slice():
     run([sys.executable, ferry / "make/paint.py", "--check"], "samples/night-ferry: its pictures are not those of make/paint.py", TEST_TIMEOUT_S)
     run([PROGRAM, "check", ferry], "samples/night-ferry has a mistake", TEST_TIMEOUT_S)
     print("  samples/night-ferry: " + run([PROGRAM, "play", ferry], "samples/night-ferry: a test did not pass", TEST_TIMEOUT_S).strip().splitlines()[-1])
+    cloud = ROOT / "samples/weather-permitting"           # both ways that it can end
+    run([PROGRAM, "check", cloud], "samples/weather-permitting has a mistake", TEST_TIMEOUT_S)
+    print("  samples/weather-permitting: " + run([PROGRAM, "play", cloud], "samples/weather-permitting: a test did not pass", TEST_TIMEOUT_S).strip().splitlines()[-1])
     tallow = ROOT / "samples/tallow"                      # it uses what `qge add` gives, and so does the template: each has a copy of its own, and they stay the same
     for copy in [one for folder in (tallow, ROOT / "kit/templates/side", ROOT / "kit/templates/pixel") for name in ("runner", "rooms", "map") if (one := folder / f"{name}.lua").read_bytes() != (ROOT / "kit/parts" / one.name).read_bytes()]:
         raise Fail(f"{copy.relative_to(ROOT).as_posix()} is not kit/parts/{copy.name}: copy it again")

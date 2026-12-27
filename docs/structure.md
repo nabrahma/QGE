@@ -10,7 +10,7 @@ One place for each kind of file. Before you make a new one, look here; when noth
 | `shaders/` | HLSL. `.hlsli` is included by others, `shaders/test/` is for tests and in no program | |
 | `assets/` | What the engine itself brings: fonts, letters, its picture, three sounds, `licences.txt` | Art of a game |
 | `kit/` | What a game is made with, and what `qge` carries inside: `api/` (every function, with examples), `templates/` (what `qge new` copies), `parts/` (what `qge add` copies), `art.lua` and `blender/` (drawing) | C code |
-| `samples/` | Games made with QGE: `switchboard`, `night-ferry`, `ember-hall`, `tallow`. `switchboard` is the template `desk`, too: the build puts it together with `kit/templates/desk/`, which has the guide and the tests | Projects that only test something |
+| `samples/` | Games made with QGE: `switchboard`, `night-ferry`, `ember-hall`, `tallow`, `weather-permitting`. `switchboard` is the template `desk`, too: the build puts it together with `kit/templates/desk/`, which has the guide and the tests | Projects that only test something |
 | `tests/*_test.c` | Tests of several modules together | Tests of one module: they stand in `src/` |
 | `tests/projects/` | Small games that only exist to be tested. `room` keeps its kinds beside `main.lua` on purpose, because that has to go on working | |
 | `tests/shots/` | Programs that draw pictures for people | |

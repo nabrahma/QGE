@@ -1,0 +1,12 @@
+# It is sent away: the valley stays dry for one more day. Then the scene begins again.
+262 click 1160 520
+270 click 1790 330
+280 expect state.pulled == false
+300 click 1790 330
+330 expect state.pulled == true
+330 expect state.falls == false
+700 expect state.over == true
+702 click 960 540
+710 expect state.pulled == false
+710 expect state.t < 20
+712 end

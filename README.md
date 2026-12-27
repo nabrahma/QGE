@@ -16,6 +16,8 @@ The engine is written in C17. Games are written in Lua, and change while they ru
 
 ![The Last Ferry, a sample desk game in pixel art](docs/images/night-ferry.png)
 
+![Weather Permitting, a scene of fifteen seconds: a small cloud asks a valley without rain to let it in](docs/images/weather-permitting.png)
+
 ![The pixel template: every image in it is drawn by a script](docs/images/pixel-game.png)
 
 ![The switchboard desk game, with the lens over the directory](docs/images/desk.png)
@@ -61,6 +63,7 @@ To play the games that come with it:
 .\build\qge.exe run samples\ember-hall       # the action game
 .\build\qge.exe run samples\tallow           # seen from the side: climb a drowned bell tower
 .\build\qge.exe run samples\night-ferry      # a desk game in pixel art: who may board the last ferry?
+.\build\qge.exe run samples\weather-permitting   # fifteen seconds at a border for weather: may the cloud come in?
 .\build\qge.exe run samples\switchboard      # the switchboard, a desk game with a lens
 ```
 
@@ -131,6 +134,7 @@ Everything in a project is a text file or an asset, and every step is also a com
 | `samples/ember-hall/` | The action game: five rooms, three kinds of enemy and one that is larger |
 | `samples/tallow/` | The game seen from the side: seven rooms, things to find that open the way, a map and a boss. Its pictures and sounds are made by two scripts |
 | `samples/night-ferry/` | A small desk game: six travellers, two papers each, two stamps. Its pictures are made by one script |
+| `samples/weather-permitting/` | A scene of fifteen seconds with a camera that moves: a passport, a stamping machine, and what comes of it. `make/film.py` makes a film of it |
 | `kit/` | What a game is made with: `templates/` for new projects, `parts/` such as menus and dialogue, `api/`, and what draws art |
 | `kit/api/qge.lua` | Every function a game can call. `kit/api/examples.lua` has an example of each |
 | `src/` | The engine and the editor, one folder per module |

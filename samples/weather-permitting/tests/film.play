@@ -1,0 +1,7 @@
+# The scene as it is in the film: it is let in, and it rains.
+253 click 1350 520
+271 click 1790 330
+330 expect state.pulled == true
+330 expect state.falls == true
+901 expect state.over == true
+901 end
