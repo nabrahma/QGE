@@ -261,6 +261,22 @@ TEST(session_things_have_the_kinds_of_today) {
     free_session(other);
 }
 
+// What flew before is no part of a save. Somebody who loads comes to the same tick a second time, in a room with the same number, and there the old
+// band would stand in the air.
+TEST(session_load_forgets_what_flew) {
+    static const char CODE[] = "local hero = { trail_seconds = 1 } function hero.on_tick(me, state) if state.n > 60 then me.x = me.x + 0.2 end end local g = { scene = 'hall', kinds = { hero = hero } } function g.new_state() return { n = 0 } end "
+                               "function g.on_tick(state) state.n = state.n + 1 if state.n > 100 then qge.things('hero')[1].trail_seconds = 0 end end return g";
+    for (int how = 0; how < 2; how++) {
+        Session *s = new_session();
+        CHECK(scene(s, "hall", HALL) && game(s, CODE) && session_start(s, 1) && steps(s, 40));
+        const size_t bytes = save_of(s);
+        CHECK(steps(s, 50) && s->trails.list[0].id == 1);
+        CHECK(how ? session_start(s, 1) : load(s, save, bytes));
+        for (int i = 0; i < TRAILS; i++) CHECK(s->trails.list[i].id == 0);
+        free_session(s);
+    }
+}
+
 // ---- fields that are new, at every depth ----
 #define FIELDS(head, state, tick, more) "local g = { docs = { slip = { w = 100, h = 100, items = {} } }, achievements = { { id = 'late', name = 'Late' } } " head " } function g.new_state() return { " state " } end function g.on_start(state) end " \
     "function g.on_tick(state) state.n = state.n + 1 " tick " end function g.on_draw(state) end " more " return g"

@@ -346,6 +346,11 @@ bool session_load_scripts(Session *s, const ScriptFile *files, uint32_t count) {
 
 void session_set_first(Session *s, const ScriptSet *sets, uint32_t count) { script_set_first(s->script, sets, count); }
 
+static void nothing_flies(Session *s) {                            // sparks and trails know their tick, and that one comes again
+    s->sparks.next = 0;
+    memset(&s->trails, 0, sizeof s->trails);
+}
+
 // over: state.kept stays.
 static bool start(Session *s, uint64_t seed, const char *scene, bool over) {
     assert(s->has_scripts);
@@ -360,7 +365,7 @@ static bool start(Session *s, uint64_t seed, const char *scene, bool over) {
     memcpy(s->first, first, sizeof first);
     script_seed(s->script, seed);
     s->actions = (Actions){0};
-    s->sparks.next = 0;
+    nothing_flies(s);
     memset(s->earned, 0, sizeof s->earned), memset(s->told, 0, sizeof s->told);
     if (s->has_room) s->good_world = s->world;
     slips_forget(s);
@@ -566,7 +571,7 @@ static bool load(void *state, const void *src, size_t len) {
     }
     if (memcmp(s->earned, s->good_earned, sizeof s->earned) != 0) say_earned(s);
     slips_forget(s);
-    s->sparks.next = 0;
+    nothing_flies(s);
     s->sound_count = s->sounds_before = 0;
     s->paused = s->unstarted = false;
     s->error[0] = 0;

@@ -6,7 +6,7 @@ Joins desk, room and scripts into one game that can be stepped, undone, saved, r
 
 | File | Holds |
 |---|---|
-| `src/desk/desk.c` | a module of its own below this one: papers, prints of stamps, what is in the hand, the lens, in whole numbers |
+| `src/desk/desk.c` | a module of its own below this one: papers, prints of stamps, what is in the hand, the lens, in whole numbers. The numbers of papers go up to 65,535 and then begin again with those that are free |
 | `session.c` | a tick, undo, saves, hashes, scenes, what the scripts' functions do |
 | `actions.c` | from mouse, keys and sticks to `attack`, `dash`, a way to go and a point to aim at |
 | `view.c` | desk, papers, `on_draw` and messages in 2D |

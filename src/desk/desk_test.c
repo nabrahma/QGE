@@ -280,6 +280,36 @@ TEST(desk_remove_takes_stamps_and_texts_along) {
     CHECK_EQ(add("slip", 0, 0, 0), 4);                       // ids are never reused
 }
 
+// A saved game goes on for weeks, and there are 65,535 numbers. A desk that has none left would end the game for good.
+TEST(desk_never_runs_out_of_papers) {
+    static uint8_t save[64 * 1024];
+    fresh();
+    const int32_t kept = desk_add_paper(&d, &docs, "page", 900, 500, 0, &why);
+    CHECK(desk_set_text(&d, &docs, desk_add_paper(&d, &docs, "slip", 100, 100, 0, &why), "note", "old", &why));
+    int32_t last = 0;
+    uint32_t same = 0, refused = 0;
+    for (uint32_t i = 0; i < 200000; i++) {
+        d.tick++;
+        const int32_t a = desk_add_paper(&d, &docs, "slip", 300, 300, 0, &why), b = desk_add_paper(&d, &docs, "slip", 1500, 300, 0, &why);
+        refused += !a || !b;
+        same += a == last || b == last || a == b || a == kept || b == kept;
+        last = b;
+        if (i == 150000) act(1500, 300, BUTTON_LEFT, 0, 0), CHECK(d.held >= 0 && d.papers[d.held].id == b), act(1400, 300, BUTTON_LEFT, 0, 0);
+        if (i == 150000) {                                         // what is in the hand stays there while others come
+            for (int k = 0; k < 20; k++) d.tick++, CHECK(desk_add_paper(&d, &docs, "slip", 300, 900, 0, &why) && d.held >= 0 && d.papers[d.held].id == b);
+            const size_t bytes = desk_save(&d, save, sizeof save);
+            DeskState back;
+            CHECK(bytes && desk_load(&back, save, bytes) && memcmp(&back, &d, sizeof d) == 0 && d.next_id > 65536);
+            act(1400, 300, 0, 0, 0);
+            for (uint32_t k = d.paper_count; k-- > 0;) if (d.papers[k].id != kept && d.papers[k].id != a && d.papers[k].id != b) desk_remove_paper(&d, d.papers[k].id, &why);
+        }
+        desk_remove_paper(&d, a, &why), desk_remove_paper(&d, b, &why);
+    }
+    CHECK_EQ(refused, 0);
+    CHECK_EQ(same, 0);
+    CHECK(d.paper_count == 1 && d.papers[0].id == kept && desk_add_paper(&d, &docs, "slip", 300, 300, 0, &why));
+}
+
 TEST(desk_refuses_what_scripts_may_not_do) {
     fresh();
     CHECK(!add("nothing", 0, 0, 0) && strstr(why, "no document"));
