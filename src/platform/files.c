@@ -35,9 +35,10 @@ static bool add_name(char *dst, size_t cap, size_t *used, const char *name) {
     return true;
 }
 
-static bool has_suffix(const char *name, const char *suffix) {
+// What begins with a dot belongs to a program that somebody works with, such as an editor: it is no part of a game, on the disk and in a pack.
+static bool is_listed(const char *name, const char *suffix) {
     size_t n = strlen(name), s = strlen(suffix);
-    return n >= s && memcmp(name + n - s, suffix, s) == 0;
+    return name[0] != '.' && n >= s && memcmp(name + n - s, suffix, s) == 0;
 }
 
 // ---- the system ----
@@ -162,7 +163,7 @@ static int64_t list_files(const char *folder, const char *suffix, char *dst, siz
         char utf8[4 * MAX_PATH];
         if (found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
         ok = WideCharToMultiByte(CP_UTF8, 0, found.cFileName, -1, utf8, sizeof utf8, NULL, NULL) > 0
-             && (!has_suffix(utf8, suffix) || add_name(dst, cap, &used, utf8));
+             && (!is_listed(utf8, suffix) || add_name(dst, cap, &used, utf8));
     } while (ok && FindNextFileW(search, &found));
     ok = ok && GetLastError() == ERROR_NO_MORE_FILES;
     FindClose(search);
@@ -280,7 +281,7 @@ static int64_t list_files(const char *folder, const char *suffix, char *dst, siz
             const FolderEntry *e = (const FolderEntry *)(entries + at);
             struct stat s;
             at += e->bytes;
-            if (!has_suffix(e->name, suffix) || fstatat(f, e->name, &s, 0) != 0 || !S_ISREG(s.st_mode)) continue;
+            if (!is_listed(e->name, suffix) || fstatat(f, e->name, &s, 0) != 0 || !S_ISREG(s.st_mode)) continue;
             ok = add_name(dst, cap, &used, e->name);
         }
     }
@@ -436,7 +437,7 @@ static int64_t find_and_list(const char *folder, const char *suffix, char *dst, 
     bool is_folder;
     uint32_t at = 0;
     while (files_packed_child(folder, &at, name, &is_folder))
-        if (!is_folder && has_suffix(name, suffix) && !add_name(dst, cap, &used, name)) return NO_ROOM;
+        if (!is_folder && is_listed(name, suffix) && !add_name(dst, cap, &used, name)) return NO_ROOM;
     if (bytes < 0 && at == 0) return NOT_THERE;
     dst[used] = 0;
     return (int64_t)used;

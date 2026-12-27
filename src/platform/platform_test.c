@@ -909,8 +909,8 @@ TEST(platform_work_of_others) {
 
 TEST(platform_lists_files) {
     CHECK(start_files());
-    const char *names[] = {"main.lua", "a b.lua", "\xC3\xA9t\xC3\xA9.lua", "B.lua", "docs.lua", "docs.lua.bak", "doc.lua", "lua", ".lua"};
-    const char want[] = ".lua\nB.lua\na b.lua\ndoc.lua\ndocs.lua\nmain.lua\n\xC3\xA9t\xC3\xA9.lua\n";
+    const char *names[] = {"main.lua", "a b.lua", "\xC3\xA9t\xC3\xA9.lua", "B.lua", "docs.lua", "docs.lua.bak", "doc.lua", "lua", ".lua", ".x.lua"};
+    const char want[] = "B.lua\na b.lua\ndoc.lua\ndocs.lua\nmain.lua\n\xC3\xA9t\xC3\xA9.lua\n";
     enum { WANT = sizeof want - 1 };
     char list[256];
     CHECK_EQ(plat_list_files(test_folder(), ".lua", list, sizeof list), 0);
@@ -919,7 +919,7 @@ TEST(platform_lists_files) {
     CHECK(SDL_CreateDirectory(in_folder("folder.lua")));        // not a file
     CHECK_EQ(plat_list_files(test_folder(), ".lua", list, sizeof list), WANT);
     CHECK(strcmp(list, want) == 0);
-    CHECK(plat_list_files(test_folder(), "", list, sizeof list) > WANT && strstr(list, "docs.lua\ndocs.lua.bak\nlua\nmain.lua"));   // shorter first
+    CHECK(plat_list_files(test_folder(), "", list, sizeof list) > WANT && strstr(list, "docs.lua\ndocs.lua.bak\nlua\nmain.lua") && !strstr(list, ".x"));   // shorter first
     char folder[1000];                                          // the same without the '/' at the end
     snprintf(folder, sizeof folder, "%s", test_folder());
     folder[strlen(folder) - 1] = 0;
