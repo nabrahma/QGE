@@ -333,7 +333,7 @@ TEST(session_old_saves_get_the_first_level) {
                                "function g.on_load(state, version) state.from, state.saw = version, state.gold end return g";
     const size_t bytes = read_file("tests/saves/desk-1.qgs", file, sizeof file);
     for (int version = 1; version <= 2; version++) {
-        char code[sizeof MORE];
+        char code[sizeof MORE + 16];
         const size_t at = (size_t)(strstr(MORE, "VERSION") - MORE);
         snprintf(code, sizeof code, "%.*s%d%s", (int)at, MORE, version, MORE + at + 7);
         Session *s = new_session();
