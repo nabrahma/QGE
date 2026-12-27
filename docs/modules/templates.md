@@ -1,13 +1,13 @@
 # templates: what a new project begins with
 
-`templates/empty`, `templates/room`, `templates/side`, and `game/`, which is the template `desk`. `qge new --template <name>`, the cards of the editor and the pack inside of `qge.exe` take them from there. How the room came to be: [`../work/015-room-template.md`](../work/015-room-template.md).
+`templates/empty`, `templates/room`, `templates/side`, `templates/pixel`, and `game/`, which is the template `desk`. `qge new --template <name>`, the cards of the editor and the pack inside of `qge.exe` take them from there. How the room came to be: [`../work/015-room-template.md`](../work/015-room-template.md).
 
 ## The idea
 
 - **A template is an example that gets copied**, by people and by agents. What stands in it is found again in every game. So it uses no trick, no framework and nothing that `api/qge.lua` does not say.
-- **Only built-in shapes and sounds.** It runs before anything is imported.
+- **Only built-in shapes and sounds**, but for `pixel`, whose images are drawn by its own scripts in `art/`. It runs before anybody made anything.
 - **The guide is `AGENTS.md`.** What two guides have in common is word for word the same; `./check agent` compares them and runs every command they name.
-- `project.qge` is not in a template: `qge new` and the editor write it with the name of the project.
+- `project.qge` is written by `qge new` and the editor, with the name of the project. What a template has in a `project.qge` of its own, such as `images = square`, comes after it.
 
 ## The room
 
@@ -25,6 +25,10 @@ What is only to be seen has no kind: the sword, the fan of light behind it, the 
 ## The side
 
 Three rooms seen from the side: a cave with a bench, a shaft with something to find that lets one climb, a hall with the goal. `world.lua` names them, `hero.lua` strikes and is hurt, `runner.lua`, `rooms.lua` and `map.lua` are the parts. `tests/win.lua` plays it to the end. A larger example of the same is `samples/tallow`.
+
+## The pixels
+
+The same three rooms in pixel art. `style.txt` has the colours, `art/hero.lua`, `foes.lua`, `things.lua` and `places.lua` draw all twelve images, `hero.lua` says which one is shown. `runner.lua`, `rooms.lua` and `map.lua` are those of the parts. One pixel of an image is 5 of a screen of 1080 lines: `camera_distance = 16.62`, 20 pixels a metre. `./check agent` draws the images again and compares them.
 
 ## Traps
 

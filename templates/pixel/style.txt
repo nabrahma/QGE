@@ -1,0 +1,27 @@
+# What every picture of this game keeps to: `qge art` draws with it, and `qge check` says where a file does not. `qge help style`
+[style]
+# so many pixels are a metre: on the screen all are the same size
+pixels = 20
+# where the light comes from: to the right and down
+light = -1 -1.6
+# a line around everything, in the darkest colour of what it goes around
+outline = own
+
+# One ramp for each material, from dark to bright. "cloth2" is the second colour, "cloth" alone lets the light choose
+[palette]
+ink = #120f1e #2a2140
+skin = #7a3b3f #c26e56 #f0b48a
+hair = #3a2430 #7c4a34 #b9804a
+cloth = #29305f #3f5aa6 #6f9bd8 #b8def0
+scarf = #6b1f3a #c03a48 #f0785a
+leather = #33222e #6b4034 #a1683f
+steel = #3b4358 #6d7a94 #aab7c9 #eef4f7
+fire = #7a1f2b #d1462f #f59a3c #ffe08a #fffbe0
+stone = #171c2e #27304a #3b4866 #5a6b8a
+moss = #1c3a38 #2f6650 #63a566 #b4d977
+slime = #4a1d3e #93324f #d9605a #ffb07a
+spirit = #17484f #2a9c8c #6ff0c0 #e6fff4
+
+[images]
+colors = palette
+edges = hard

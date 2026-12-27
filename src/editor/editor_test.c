@@ -113,6 +113,15 @@ TEST(editor_e01_makes_a_project) {
     CHECK(e->has_project && strncmp(e->name, "Gr", 2) == 0);
     CHECK(!editor_project(e, home));                       // no main.lua: refused, and the project that is open stays
     CHECK(e->has_project && strncmp(e->name, "Gr", 2) == 0);
+
+    ed_ask_new_project(e);                                 // a template with settings of its own: they stand below the name
+    robot_frame(r);
+    robot_key(r, UK_UP, 0), robot_key(r, UK_UP, 0);
+    CHECK_EQ(e->ask_kind, 4);
+    robot_key(r, 'a', UI_CTRL);
+    robot_type(r, "Pixels");
+    robot_press(r, "Create", 1);
+    CHECK(e->ask == ASK_NOTHING && strcmp(file_text("project.qge"), "# A QGE project. Open this folder with QGE.\nname = Pixels\nimages = square\n") == 0);
     end();
 }
 

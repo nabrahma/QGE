@@ -35,6 +35,7 @@ When you add or remove some, change this list: whoever comes next reads it.
 - What stands in the table of a kind is what each of its things begins with. A scene or `qge.spawn` can say something else for one of them.
 - What was taken or opened stays so with `WORLD.take(state.world, me)`, and `WORLD.taken` in `on_spawn` asks for it. All else in a room begins anew when one comes back.
 - A thing looks like a built-in shape, `model = "capsule"`, like an image of yours, `assets/images/moth@4x2.png` is `sprite = "moth"` with 4 by 2 pictures, or like a model from Blender.
+- Pictures can be made by scripts: `qge help art` is about pixel art that Lua draws, `qge help look` about seeing one image or model alone, `qge help blender` about models from Blender without a window, and `qge help style` about colours and sizes that all of them keep to.
 - Look at it from the first day on: `qge shot` shows the room, `qge state --path room` says where everybody is, in metres.
 - Menus, what people say, short films: `qge add menu`, `talk` or `film`. Do not write one from scratch.
 

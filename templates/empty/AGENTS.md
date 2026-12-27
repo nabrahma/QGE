@@ -34,6 +34,7 @@ When you add or remove some, change this list: whoever comes next reads it.
 - Instead of a desk a game can have a room, with things that walk, strike and find their way around walls. `qge api Game` shows `kinds` and `scene`, `qge api Kind` how one of them lives, `qge help scene` how the room is written.
 - Look at it from the first day on: `qge shot` shows the room with its light and shadows, `qge state --path room` says where everybody is, in metres. What stands between the camera and the hero hides the hero: make walls at the near side low.
 - A thing looks like one of the built-in shapes, `model = "capsule"`, or like a file of yours: `assets/models/tree.glb` is `model = "tree"`, `assets/images/ghost.png` is `sprite = "ghost"`. `qge check` makes them ready. A bright pink box in a picture is one that is missing.
+- Pictures can be made by scripts: `qge help art` is about pixel art that Lua draws, `qge help look` about seeing one image or model alone, `qge help blender` about models from Blender without a window, and `qge help style` about colours and sizes that all of them keep to.
 - Menus with keys, mouse and gamepad, what people say and what one answers, short films: `qge add menu`, `talk` or `film` puts a file for it into the game, which you may change. Do not write one from nothing.
 
 ## Traps

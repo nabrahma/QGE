@@ -71,14 +71,18 @@ int new_command(const Options *o) {
         return end_fail("the game is not complete");
     }
     int n = snprintf(text, sizeof text, "# A QGE project. Open this folder with QGE.\nname = %.200s\n", path_name(full.text));     // as the editor writes it
-    if (!plat_write_file(path_join(full.text, "/project.qge", "").text, text, (size_t)n) || !agent_note_program(full.text)) {
+    const Path project = path_join(full.text, "/project.qge", "");
+    const int64_t more = plat_read_file(project.text, text + n, sizeof text - (size_t)n);          // what a template wants to be set, such as images = square
+    if (more > 0) n += (int)more;
+    if (!plat_write_file(project.text, text, (size_t)n) || !agent_note_program(full.text)) {
         mistake("%s: %s", o->folder, plat_error());
         return end_fail("the game is not complete");
     }
     say("%s, from the template %s (there is %s):", o->folder, template, list);
-    for (uint32_t i = 0; i < T.count; i++) say("  %s%s", T.files[i], strcmp(T.files[i], "AGENTS.md") == 0 ? "    read this first" : "");
+    for (uint32_t i = 0; i < T.count; i++)
+        if (strcmp(T.files[i], "project.qge") != 0) say("  %s%s", T.files[i], strcmp(T.files[i], "AGENTS.md") == 0 ? "    read this first" : "");
     say("  project.qge");
-    return end_ok("%u files. It runs already: qge play %s", T.count + 1, o->folder);
+    return end_ok("%u files. It runs already: qge play %s", T.count + (more <= 0), o->folder);
 }
 
 // ---- parts: a menu, talks, films. Each is one file that belongs to the game from then on ----

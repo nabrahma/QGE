@@ -524,7 +524,7 @@ void  ed_project_moved(Editor *e, const char *folder);     // it is here now, or
 void  ed_ask_history(Editor *e, const char *path);
 void  ed_history_dialog(Editor *e);
 extern const char *const ED_TEMPLATES[][3];                // folder, title, what it is
-enum { TEMPLATE_COUNT = 4 };
+enum { TEMPLATE_COUNT = 5 };
 
 // ---- ed_keep.c ----
 size_t ed_plain(char *text, size_t n);                     // a file as the editor has it: only '\n' ends a line, no mark at the start. In place

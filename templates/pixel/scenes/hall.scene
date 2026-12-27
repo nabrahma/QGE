@@ -1,0 +1,98 @@
+qge scene 1
+
+# The last room.
+[scene]
+side = yes
+sun = 0.5 0.5 0.6
+sun_turn = -30
+sun_height = 60
+sky = 0.95 1 1.15
+ground = 0.2 0.2 0.3
+background = #241a2c
+fog = #33243e
+fog_start = 16
+fog_end = 60
+camera_follow = Hero
+# 216 pixels of 20 for a metre are 10.8 metres high, so at 1920 x 1080 each of them is 5 wide
+camera_distance = 16.62
+camera_angle = 36
+bloom = 0.4
+vignette = 0.4
+land_color = #ffffff
+land_deep = #0a0c18e0
+land_image = rock
+land_fill_size = 3.2
+land_edge = edge
+land_edge_size = 1.2
+land_round = 0
+land_rough = 0
+land_light = 0
+
+[land]
+at = 52 14
+row = ##################################
+row = ##################################
+row = ##################################
+row = #####..........................###
+row = #####..........................###
+row = #####..........................###
+row = #####..........................###
+row = #####..........................###
+row = ..............===..............###
+row = ...............................###
+row = ..................#####........###
+row = ..................#####........###
+row = ........####\.....#####........###
+row = ##################################
+row = ##################################
+row = ##################################
+
+# Where one starts in this room when it is opened in the editor.
+[thing]
+id = 1
+name = Hero
+kind = hero
+at = 54 17 0
+
+[thing]
+id = 2
+kind = crawler
+at = 61.5 18 0
+
+[thing]
+id = 3
+kind = crawler
+at = 72 20 0
+
+# Who reaches it has won.
+[thing]
+id = 4
+kind = goal
+at = 80 17 0
+
+[thing]
+id = 5
+sprite = pillar
+sprite_height = 11.85
+at = 58 16 -8
+tint = #8090b0
+shadow = no
+shape = none
+
+[thing]
+id = 6
+sprite = pillar
+sprite_height = 14.26
+at = 67 16 -13
+tint = #506088
+shadow = no
+shape = none
+
+[thing]
+id = 7
+sprite = pillar
+sprite_height = 11.85
+at = 77 16 -8
+tint = #8090b0
+shadow = no
+shape = none

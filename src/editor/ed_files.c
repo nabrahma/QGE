@@ -468,7 +468,10 @@ bool ed_new_project(Editor *e, const char *parent, const char *name, uint32_t ki
     if (!ed_join(from, sizeof from, plat_exe_folder(), "templates/", ED_TEMPLATES[kind][0]) || !copy_tree(e, from, folder, 0, 0)) return refuse(e, plat_error());
     // This folder was made a moment ago and nobody has written in it, so it needs no door.
     n = (size_t)snprintf(text, sizeof text, "# A QGE project. Open this folder with QGE.\nname = %s\n", name);
-    if (!ed_join(path, sizeof path, folder, "/project.qge", "") || !plat_write_file(path, text, n)) return refuse(e, plat_error());
+    if (!ed_join(path, sizeof path, folder, "/project.qge", "")) return refuse(e, "The path is too long");
+    const int64_t more = plat_read_file(path, text + n, sizeof text - n);      // what a template wants to be set, such as images = square
+    if (more > 0) n += (size_t)more;
+    if (!plat_write_file(path, text, n)) return refuse(e, plat_error());
     ed_copy(e->projects_folder, sizeof e->projects_folder, home);
     return ed_open_project(e, folder);
 }

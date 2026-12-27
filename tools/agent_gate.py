@@ -27,11 +27,11 @@ class Shell:
     """Runs the program in one folder. Every answer has to keep the promises that all commands make."""
 
     def __init__(self, program, folder):
-        self.program, self.folder, self.count = program, folder, 0
+        self.program, self.folder, self.count, self.env = program, folder, 0, dict(os.environ)
 
     def __call__(self, words, code=0, folder=None):
         arguments = words if isinstance(words, list) else words.split()
-        done = subprocess.run([self.program, *arguments], cwd=folder or self.folder, stdin=subprocess.DEVNULL, capture_output=True, timeout=TIMEOUT_S)
+        done = subprocess.run([self.program, *arguments], cwd=folder or self.folder, stdin=subprocess.DEVNULL, capture_output=True, timeout=TIMEOUT_S, env=self.env)
         text = done.stdout.decode("utf-8")
         self.count += 1
         name = "qge " + " ".join(map(str, arguments))
@@ -302,6 +302,54 @@ def play_climb(qge):
     expect("FAIL" in qge(f"play {name} --bot {name}/tests/win.lua", 1), "a hero who cannot jump is not noticed")
     runner.write_text(whole, encoding="utf-8", newline="\n")
     return played["win.lua"]
+
+
+def play_pixels(qge):
+    """The template in pixel art: its scripts draw exactly the images that lie in it, by hand and by script do not disturb each other, and style.txt is kept."""
+    name = "pixel"
+    qge(f"new {name} --template pixel")
+    folder = qge.folder / name
+    expect("images = square\n" in (folder / "project.qge").read_text(encoding="utf-8"), "its pixels are not square")
+    try_guide(qge, name)
+    expect(qge(f"play {name}").endswith("OK 3 tests\n"), "its tests")
+    expect("WARNING" not in qge(f"check {name}"), "it does not keep to its own style.txt")
+    text = qge(f"art {name} --check")
+    count = re.fullmatch(r"OK all (\d+) images are what art/ draws\n", text)
+    expect(count and int(count[1]) == len(list((folder / "assets/images").glob("*.png"))), text)
+
+    qge(f"look {name} --out look/all.png")
+    qge(f"look hero_strike {name} --out look/hero.png")
+    for image in ("all", "hero"):
+        expect(colours(pixels(qge.folder / f"look/{image}.png")[2]) > 60, f"look/{image}.png shows nothing")
+
+    image, whole = folder / "assets/images/crawler@6x1.png", (folder / "assets/images/crawler@6x1.png").read_bytes()
+    image.write_bytes((folder / "assets/images/gift@8x1.png").read_bytes())        # somebody has painted another one
+    expect("crawler@6x1.png" in qge(f"art {name} --check", 1), "a changed image is not noticed")
+    text = qge(f"art {name}")
+    expect("--again" in text and image.read_bytes() != whole, "what somebody painted is gone: " + text)
+    qge(f"art {name} --again")
+    expect(image.read_bytes() == whole, "--again does not draw it again")
+
+    script = folder / "art/foes.lua"
+    lua = script.read_text(encoding="utf-8")
+    script.write_text(lua.replace('"slime2"', '"slime9"'), encoding="utf-8", newline="\n")
+    text = qge(f"art {name}", 1)
+    expect(re.search(r"ERROR art/foes\.lua:\d+: there is no colour slime9: slime goes from slime1, the darkest, to slime4\n", text) and image.read_bytes() == whole, text)
+    script.write_text(lua, encoding="utf-8", newline="\n")
+
+    style = folder / "style.txt"
+    rules = style.read_text(encoding="utf-8")
+    style.write_text(rules.replace("slime = #4a1d3e", "slime = #4a1d3f") + "size = 32x26\n", encoding="utf-8", newline="\n")
+    text = qge(f"check {name}", 1)
+    expect(re.search(r"ERROR assets/images/crawler: \d+ pixels have a colour that is not in the palette, .* The nearest is slime1\n", text) and "ERROR assets/images/hero_run: a picture is 52 x 44, and style.txt wants 32 x 26\n" in text, text)
+    style.write_text(rules, encoding="utf-8", newline="\n")
+
+    (folder / "art/thing.py").write_text("import qge\n", encoding="utf-8")
+    qge.env["QGE_BLENDER"] = "/nowhere/blender"
+    text = qge("blender art/thing.py pixel", 1)
+    del qge.env["QGE_BLENDER"]
+    expect("QGE_BLENDER is /nowhere/blender, and that is no Blender" in text, text)
+    return int(count[1])
 
 
 def play_border(qge, sample):
@@ -730,6 +778,7 @@ def check(program, folder, sample_room, sample_border):
     same(qge("new empty", 1).splitlines()[-1], "FAIL no game was made. Choose another name", "a folder that is full")
     print(f"  room: the bot wins in {play_fight(qge)}, whoever does nothing falls, and the recording ends in the same way")
     print(f"  side: the bot gets through its three rooms in {play_climb(qge)}, and nobody would without a jump")
+    print(f"  pixel: scripts draw its {play_pixels(qge)} images again to the last byte, style.txt is kept, and what a hand has painted stays")
     print(f"  border: {play_border(qge, sample_border)}")
     seen = play_room(qge, sample_room, named)
     for fault in FAULTS:
