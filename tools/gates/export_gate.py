@@ -333,6 +333,7 @@ def check(program, cook, root, folder):
     what_is_gone(program, root, folder)
     if not WINDOWS:                                        # there the folder of this test counts, too
         far_away(copy, folder)
+        full_disk(program, folder, project)
     damage(program, cook, folder, copy)
     if not WINDOWS:
         dress_on_other_systems(program, cook, root, folder, project)
@@ -442,6 +443,23 @@ def refusals(program, folder, project):
         running.kill()
         running.wait()
     print("  a game with a mistake or a wrong icon is not exported, no other file is overwritten, and a game that runs can be exported again")
+
+
+def full_disk(program, folder, project):
+    """There is no room for the game. It says so, the one before is still whole, and the half of the new one is gone again."""
+    import resource
+    target = folder / "full disk" / "game"
+    run([program, "export", project, "--to", target], folder)
+    before = target.read_bytes()
+
+    def small():
+        signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+        resource.setrlimit(resource.RLIMIT_FSIZE, (len(before) // 2, len(before) // 2))
+    done = subprocess.run([str(program), "export", str(project), "--to", str(target)], cwd=folder, preexec_fn=small, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=TIMEOUT_S)
+    expect(done.returncode == 1 and "cannot be written" in done.stdout, f"without room on the disk it says {done.stdout}")
+    left = [path.name for path in target.parent.iterdir()]
+    expect(target.read_bytes() == before and left == ["game"], f"without room on the disk there is {left}")
+    print("  without room on the disk the game before stays, and nothing else")
 
 
 def far_away(copy, folder):
