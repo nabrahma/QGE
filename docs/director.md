@@ -49,3 +49,5 @@ One branch on GitHub. Unfinished work stays in worktrees on this PC until it is 
 - Look at the real thing before calling it done: run it, look at the picture. Improve what looks weak.
 - Say in a sentence or two what is planned before a long task.
 - Plain words. The director writes fast and informally; read for what is meant.
+- **Where art comes from** (2026-12-27): "no ai fingerprint I will declare all that myself". So QGE and the agents record nothing about who or what made a file, put no such text into images, and do not bring it up.
+- **Most games will be pixel art** (2026-12-27).

@@ -16,6 +16,8 @@ The engine is written in C17. Games are written in Lua, and change while they ru
 
 ![The Last Ferry, a sample desk game in pixel art](docs/images/night-ferry.png)
 
+![The pixel template: every image in it is drawn by a script](docs/images/pixel-game.png)
+
 ![The switchboard desk game, with the lens over the directory](docs/images/desk.png)
 
 ## What it can do
@@ -33,6 +35,7 @@ The engine is written in C17. Games are written in Lua, and change while they ru
 - **Mouse, keys and gamepad**, with rumble, and players can change the keys.
 - **Several languages:** `qge play --words de` collects every text of a game into one file to translate. Latin, Cyrillic, Chinese and Japanese letters. A game carries only the Chinese and Japanese ones that it uses, about 4 MB for all of Japanese.
 - **Exact replays:** the same input always gives the same game. So a game can be saved, dragged back in time and tested by a program.
+- **Pixel art by scripts:** `qge art` draws figures, fire, walls and effects from short Lua files, or makes them out of a Blender model. `style.txt` holds the colours and sizes, and the check says which image breaks them.
 - **Import:** drop a `.glb` from Blender, a `.png`, `.jpg`, `.wav` or `.ogg` into `assets/`, and it is in the game. No settings.
 - **Ready-made parts:** menus, dialogue that fits what happened, short films, running and jumping, a world of rooms with benches, and a map, as Lua files that you change as you like.
 - **Achievements:** kept with the player, and handed to Steam when its library lies next to the game.
@@ -79,7 +82,7 @@ In Tallow you walk with `A` and `D` or the left stick, jump with `Space` (`A` on
 
 ## The editor
 
-Start it with `edit.cmd`, or with `qge` alone. **New project** offers four beginnings: a desk game, a room game, a side game, or almost nothing.
+Start it with `edit.cmd`, or with `qge` alone. **New project** offers five beginnings: a desk game, a room game, a side game, the same in pixel art, or almost nothing.
 
 | Screen | What you do there |
 |---|---|
@@ -102,8 +105,11 @@ Everything in a project is a text file or an asset, and every step is also a com
 
 | Command | Does |
 |---|---|
-| `qge new <folder>` | Makes a small game that already runs, with an `AGENTS.md` that says how to go on. `--template room`, `side` or `desk` for the others |
+| `qge new <folder>` | Makes a small game that already runs, with an `AGENTS.md` that says how to go on. `--template room`, `side`, `pixel` or `desk` for the others |
 | `qge add <part>` | Puts a ready-made `menu`, `talk`, `film`, `runner`, `rooms` or `map` into the game, to change as one likes |
+| `qge art` | Draws the images that the scripts in `art/` describe |
+| `qge look` | Shows one image or model alone: every pose, its shape, its size, its colours |
+| `qge blender` | Makes a model from a `.blend` or from a Python script for Blender, if Blender is installed |
 | `qge check` | Finds the mistakes in all files |
 | `qge play` | Plays the tests of the game, with written input or with a bot |
 | `qge shot` | Draws a picture of any moment |
@@ -112,6 +118,8 @@ Everything in a project is a text file or an asset, and every step is also a com
 | `qge export` | Makes the finished game, for the system it runs on |
 
 `qge help <command>` says the rest.
+
+![qge look: the blow of the hero, picture by picture, with its shape, its real size and its colours](docs/images/quick-look.png)
 
 ## Where things are
 
