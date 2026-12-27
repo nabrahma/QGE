@@ -22,6 +22,9 @@ void files_stop(void);                               // finishes what was asked 
 bool files_on_disk(const char *path, char disk[1024]);   // where a path leads on the disk: pack:/name is next to the program
 // What is packed into the program below this folder, one after the other: *at starts with 0. A folder may come many times.
 bool files_packed_child(const char *folder, uint32_t *at, char name[256], bool *is_folder);
+// crash.c: true: the file thread may put a new file in the place of `path`, and then says crash_moved. False: the program has just crashed, and this is its log.
+bool crash_may_move(const char *path);
+void crash_moved(void);
 bool files_use_pack(const void *bytes, size_t size); // for tests: instead of the files packed into this program; NULL = those again
 
 // echo.c, for the audio thread: the echo of a room, for two ears in whole numbers.

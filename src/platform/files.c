@@ -425,9 +425,13 @@ static bool write_file(const char *path, const void *src, size_t bytes) {
     char temporary[PATH_CAP];
     int n = snprintf(temporary, sizeof temporary, "%s.tmp", path);
     if (n < 0 || n >= PATH_CAP) return false;
-    if (write_new_file(temporary, src, bytes) && replace_file(temporary, path)) return true;
-    delete_file(temporary);
-    return false;
+    bool ok = write_new_file(temporary, src, bytes);
+    if (ok && crash_may_move(path)) {
+        ok = replace_file(temporary, path);
+        crash_moved();
+    } else ok = false;
+    if (!ok) delete_file(temporary);
+    return ok;
 }
 
 // ---- loading time ----

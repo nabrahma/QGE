@@ -625,6 +625,35 @@ TEST(platform_says_where_it_crashed) {
     }
     remove(path);
 }
+// The file thread may be in the middle of writing the same log. What it puts in its place a moment later must not take away what ended the program.
+TEST(platform_a_crash_stays_in_the_log) {
+    enum { TIMES = 60, BYTES = 40000 };
+    static char log[BYTES], text[2 * BYTES];
+    static size_t gone = BYTES, bytes = BYTES;
+    const char *path = QGE_BUILD "/crash_race.txt";
+    int lost = 0;
+    memset(log, 'x', sizeof log), log[BYTES - 1] = '\n';
+    for (int i = 0; i < TIMES; i++) {
+        const pid_t child = fork();
+        if (child == 0) {
+            alarm(20);
+            if (!plat_init(PLAT_NULL, "test", 1280, 720, true)) _exit(1);
+            plat_watch_crashes(path, log, &gone, &bytes);
+            plat_file_write(path, log, BYTES);
+            plat_sleep_ns((uint64_t)i * 20000);            // every moment of it
+            raise(SIGSEGV);
+        }
+        int status = 0;
+        CHECK(child > 0 && waitpid(child, &status, 0) == child && WIFSIGNALED(status) && WTERMSIG(status) == SIGSEGV);
+        const int64_t n = plat_read_file(path, text, sizeof text - 1);
+        text[n > 0 ? n : 0] = 0;
+        lost += !strstr(text, "crashed: ");
+        remove(path);
+        remove(QGE_BUILD "/crash_race.txt.tmp");
+    }
+    if (lost) printf("  %d of %d are lost\n", lost, TIMES);
+    CHECK_EQ(lost, 0);
+}
 #endif
 
 TEST(platform_losing_focus_lets_go) {
