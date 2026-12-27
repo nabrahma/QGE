@@ -181,7 +181,7 @@ bool text_line(const char **at, const char *end, TextLine *line) {
         const char *from = *at, *to = memchr(from, '\n', (size_t)(end - from));
         *at = to ? to + 1 : end;
         if (!to) to = end;
-        line->number++;
+        if (line->number++ == 0 && to - from >= 3 && memcmp(from, "\xEF\xBB\xBF", 3) == 0) from += 3;             // the mark that Notepad and PowerShell put before UTF-8
         while (from < to && blank(*from)) from++;
         while (to > from && blank(to[-1])) to--;
         if (from == to || *from == '#') continue;

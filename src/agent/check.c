@@ -39,8 +39,13 @@ static void check_project(const Walk *w) {
     const int64_t size = plat_read_file(path_join(w->o->folder, "/project.qge", "").text, text, sizeof text);
     const char *at = text;
     int window[2], saved;
+    static const GameAbout ROOM;                           // for the names. What does not fit there is passed over, and the game would have another one
+    static const struct { const char *key; size_t most; } NAMES[] = {{"name", sizeof ROOM.title - 1}, {"title", sizeof ROOM.title - 1}, {"maker", sizeof ROOM.maker - 1}, {"version", sizeof ROOM.version - 1},
+                                                                     {"icon", sizeof ROOM.icon - 1}, {"language", sizeof ROOM.language - 1}};
     for (TextLine l = {0}; size > 0 && text_line(&at, text + size, &l);) {
         if (!l.key) continue;
+        for (size_t i = 0; i < sizeof NAMES / sizeof *NAMES; i++)
+            if (text_is(l.key, l.key_bytes, NAMES[i].key) && l.value_bytes > NAMES[i].most) mistake("project.qge:%u: %s is too long: it has %u bytes, and %zu is the most", l.number, NAMES[i].key, l.value_bytes, NAMES[i].most);
         if (text_is(l.key, l.key_bytes, "window") && !app_window(l.value, l.value_bytes, window))
             mistake("project.qge:%u: window is its width and height in pixels, such as window = 1280 720, from 320 240 to 7680 4320", l.number);
         if (text_is(l.key, l.key_bytes, "saved_games") && !app_saved_games(l.value, l.value_bytes, &saved))
@@ -54,7 +59,7 @@ static void check_project(const Walk *w) {
 // them writes the same files. The lock is kept until clips.txt is written, too. False: not everything is ready, and it is said why.
 static bool check_assets(Walk *w, void **lock) {
     Path from = path_join(w->o->folder, "/assets", ""), to = path_join(w->o->folder, "/.qge/cooked", "");
-    if (!plat_is_folder(from.text) && !letters_wanted(w->o->folder, NULL)) return true;
+    if (!plat_is_folder(from.text) && !letters_wanted(w->o->folder, NULL) && plat_file_size(path_join(to.text, "/cooked.txt", "").text) < 0) return true;       // cooked.txt: something was there once, and its pictures would still go into a finished game
     char holder[128] = "";
     if (plat_make_folder(to.text)) *lock = plat_lock(path_join(w->o->folder, "/.qge/check.lock", "").text, "qge check", 30000, holder, sizeof holder);
     if (!*lock && holder[0]) { mistake("for 30 seconds somebody else has been checking this game: %s. Wait for it or stop it, then try again", holder); return false; }

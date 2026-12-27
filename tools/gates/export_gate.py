@@ -330,6 +330,7 @@ def check(program, cook, root, folder):
             said = subprocess.run([program, "export", project, "--to", folder / "no window"], env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=TIMEOUT_S).stdout
             expect("could not open a window" in said and not (folder / "no window").exists(), f"a game that can open no window: {said}")
     refusals(program, folder, project)
+    what_is_gone(program, root, folder)
     damage(program, cook, folder, copy)
     if not WINDOWS:
         dress_on_other_systems(program, cook, root, folder, project)
@@ -439,6 +440,25 @@ def refusals(program, folder, project):
         running.kill()
         running.wait()
     print("  a game with a mistake or a wrong icon is not exported, no other file is overwritten, and a game that runs can be exported again")
+
+
+def what_is_gone(program, root, folder):
+    """What the maker has thrown away is in no later file, also when it was the last picture and its folder went with it."""
+    project = folder / "gone"
+    shutil.copytree(root / "kit/templates/empty", project, ignore=shutil.ignore_patterns(".qge", "export", "__pycache__"))
+    images, listed = project / "assets/images", project / ".qge/export.txt"
+    images.mkdir(parents=True)
+    for name in ("first", "last"):
+        (images / f"{name}.png").write_bytes(png(16))
+    run([program, "export", project], folder)
+    expect("images/first.blob" in listed.read_text() and "images/last.blob" in listed.read_text(), "the pictures are not in the game")
+    (images / "first.png").unlink()
+    run([program, "export", project], folder)
+    expect("images/first.blob" not in listed.read_text() and "images/last.blob" in listed.read_text(), "a picture that was deleted is still in the game")
+    shutil.rmtree(project / "assets")
+    run([program, "export", project], folder)
+    expect("images/last.blob" not in listed.read_text(), "the last picture was deleted with its folder and is still in the game")
+    print("  what was deleted is in no later file")
 
 
 def damage(program, cook, folder, copy):
