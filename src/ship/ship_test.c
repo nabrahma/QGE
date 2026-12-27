@@ -943,6 +943,39 @@ TEST(ship_leaves_out_what_fails) {
     CHECK(times_in(text, "main.lua:5: attempt to index a nil value (field 'gone')") == 1);
 }
 
+// The game goes on without a part of it: the player hears that once, and on the pause page for as long as one is in this room.
+TEST(ship_says_that_something_stopped) {
+    static const char SAYS[] = "Something in this room has stopped working. If you cannot go on, open a saved game or start over";
+    make_games("hurt");
+    put("room/main.lua", "local g = { kinds = { hero = { on_tick = function(me, state, input) state.n = state.n + 1 if input:down('attack') then me.word.x = 1 end end }, imp = {} }, scene = 'hall' }\n"
+                         "function g.new_state() return { n = 0 } end function g.on_tick(state, input) if input:pressed('use') then qge.load_scene('hall') end end return g");
+    put("room/scenes/hall.scene", "qge scene 1\n[scene]\n[thing]\nkind = hero\nat = 0 0 0\n");
+    ShipRobot r = begin("room");
+    r.in.in.frame.keys = KEY_ATTACK;
+    robot_frames(&r, 580);
+    CHECK(!ship_tells(r.s)[0]);
+    robot_frames(&r, 60);
+    CHECK(!ship_paused(r.s) && strcmp(ship_tells(r.s), SAYS) == 0);
+    robot_frames(&r, 400);
+    CHECK(!ship_tells(r.s)[0]);                         // six seconds, and not again
+    r.in.in.frame.keys = 0;
+    robot_frames(&r, 100);
+    for (int i = 0; i < 2; i++) {
+        robot_key(&r, PKEY_ESCAPE, K_ESCAPE);
+        CHECK(ship_paused(r.s) && ship_pause(r.s)->note && strcmp(ship_pause(r.s)->note, SAYS) == 0);
+        robot_key(&r, PKEY_ESCAPE, K_ESCAPE);
+        CHECK(!ship_paused(r.s));
+        robot_frames(&r, 10);
+    }
+    r.in.in.frame.keys = KEY_USE;
+    robot_frames(&r, 5);
+    r.in.in.frame.keys = 0;
+    robot_frames(&r, 5);
+    robot_key(&r, PKEY_ESCAPE, K_ESCAPE);
+    CHECK(ship_paused(r.s) && !ship_pause(r.s)->note);     // another room
+    leave(&r);
+}
+
 // Earned once and for ever: shown one after the other, listed in the pause screen, kept beside the save, and there in a new game.
 TEST(ship_keeps_achievements) {
     make_games("achievements");
@@ -1177,7 +1210,7 @@ TEST(ship_has_room_for_long_languages) {
         settle_down(&r);
         has_room(&r, "Quit");
         for (const char *const *all = WORDS_OF_PAUSE; *all; all++)                           // whatever may stand at the bottom
-            if (strstr(*all, "could not be") || strstr(*all, "just now")) p->trouble = *all, has_room(&r, "Quit");
+            if (strstr(*all, "stopped working") || strstr(*all, "could not be") || strstr(*all, "just now")) p->trouble = *all, has_room(&r, "Quit");
         p->trouble = NULL;
         CHECK(robot_click(&r, "Controls", 0.1f)), has_room(&r, "Back");
         CHECK(robot_click(&r, "Jump", 0.5f)), has_room(&r, "Back");

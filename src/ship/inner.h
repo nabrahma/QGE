@@ -102,6 +102,7 @@ typedef struct {
 Session  *ship_session(Ship *s);                                             // ship.c, for tests
 Settings *ship_settings(Ship *s);
 const Pause *ship_pause(const Ship *s);
+const char *ship_tells(const Ship *s);                                        // what lies over the game for some seconds, "" = nothing
 bool      ship_writes(const Ship *s);                                         // the game, the settings or the log is on its way to the disk
 
 void pause_open(Pause *p, Page page);
