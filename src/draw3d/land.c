@@ -156,8 +156,12 @@ void land3d_draw(const Land3D *land, uint32_t view, GpuBuffer views, const GpuTe
     light3d(land->color, 1, c.color), light3d(land->deep, 1, c.deep);
     c.deep[3] = (float)(land->deep >> 24) / 255;
     if (edge) image_texels(image_slot(land->edge), c.edge), c.squares[0] = image_nearest((int32_t)image_slot(land->edge));
-    c.squares[1] = fill ? image_nearest((int32_t)image_slot(land->fill)) : 0;
+    if (fill && image_nearest((int32_t)image_slot(land->fill))) {
+        float texels[2];
+        image_texels(image_slot(land->fill), texels);
+        c.squares[1] = texels[0] / land->fill_size;
+    }
     gpu_draw(&(GpuDraw){.pipe = f.pipe, .buffers = {views}, .vertex_count = 4, .instance_count = 1,
                         .textures = {f.field, maps[0], maps[1], maps[2], image_texture(edge ? (int32_t)image_slot(land->edge) : -1), image_texture(fill ? (int32_t)image_slot(land->fill) : -1)},
-                        .samplers = {GPU_SMOOTH, GPU_SHADOW, GPU_SHADOW, GPU_SMOOTH, c.squares[0] > 0 ? GPU_NEAREST : GPU_REPEAT, GPU_REPEAT}}, &c, sizeof c);
+                        .samplers = {GPU_SMOOTH, GPU_SHADOW, GPU_SHADOW, GPU_SMOOTH, GPU_REPEAT, GPU_REPEAT}}, &c, sizeof c);
 }

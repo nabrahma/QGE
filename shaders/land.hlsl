@@ -9,7 +9,7 @@
 [[vk::binding(4, 2)]] SamplerState   edge_sampler;
 [[vk::binding(5, 2)]] Texture2DArray fill_image;
 [[vk::binding(5, 2)]] SamplerState   fill_sampler;
-struct Land { float3 at; uint view; float2 size; float per, light; float4 color, deep; float round, rough, edge_size, fill_size; float2 edge, squares; };
+struct Land { float3 at; uint view; float2 size; float per, light; float4 color, deep; float round, rough, edge_size, fill_size; float2 edge, squares; };      // squares: 1 = those of the edge stay so. How many of the land are a metre, or 0
 [[vk::binding(0, 1)]] cbuffer VertexLand { Land v_land; };
 [[vk::binding(0, 3)]] cbuffer FragmentLand { Land land; };
 static const float FAR = 3, FINE = 0.5, FIELD = 2048, BEYOND = 64;       // BEYOND: metres that the border goes on outside of the frame
@@ -63,12 +63,14 @@ float4 band(float along, float deep, float row, float2 dx, float2 dy) {
     if (deep <= 0 || deep >= 1) return 0;
     float third = land.edge.y / 3, inset = 0.5 / third;
     float2 uv = float2(along * third / land.edge.x, (row + clamp(deep, inset, 1 - inset)) / 3);
+    if (land.squares.x > 0) uv = squared(uv, land.edge);
     float scale = 1 / land.edge_size;
     return edge_image.SampleGrad(edge_sampler, float3(uv, 0), float2(length(dx) * third / land.edge.x, 0) * scale, float2(0, length(dy) / 3) * scale);
 }
 
 float4 fs_main(Varying v) : SV_Target0 {
     float2 p = v.at.xy - land.at.xy, dx = ddx(p), dy = ddy(p);
+    if (land.squares.y > 0) p = squared(p / land.size, land.size * land.squares.y) * land.size;      // pixel art: its slopes and corners are made of the same squares as its images
     float2 about = away(p);
     float quick = min(about.x, about.y), reach = min(land.round + land.rough * 2 + land.edge_size + 0.3, FAR - 0.1);
     if (quick > reach) discard;                                          // most of a picture is far from the border, and this is all it costs there
