@@ -257,6 +257,13 @@ TEST(session_things_have_the_kinds_of_today) {
     CHECK(one->tint == 0x00FF00FF && two->tint == 0x11223344 && two->radius == 0.3f);
     CHECK(one->turn == 20 && one->velocity[0] == 3 && one->flash_ticks == session_world(s)->things[0].flash_ticks && one->at[0] == session_world(s)->things[0].at[0]);
     CHECK(steps(other, 60));
+
+    // The kind is gone and the game makes something else of the thing: nothing of the gone kind stays, or the next load would take it away.
+    static const char LATER[] = "local g = { scene = 'cellar', kinds = { imp = { radius = 0.7 } } } function g.new_state() return { n = 0 } end function g.on_tick(state) state.n = state.n + 1 if state.n == 35 then for _, t in ipairs(qge.things()) do t.kind = 'imp' end end end return g";
+    CHECK(game(other, LATER) && load(other, save, bytes) && strcmp(one->model, "hero") == 0 && steps(other, 10) && one->model[0] == 0 && !one->solid && one->radius == 0.7f && two->tint == 0x11223344);
+    const uint64_t now = hash_of(other);
+    const size_t second = save_of(other);
+    CHECK(second && load(other, save, second) && hash_of(other) == now);
     free_session(s);
     free_session(other);
 }

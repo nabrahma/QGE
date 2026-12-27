@@ -370,6 +370,7 @@ void set_field(lua_State *L, uint32_t id, const char *who, int key, int value) {
         set_meant(L, s->room.world, id, who, m, value);
         if (was < 0 && !world_given(s->room.world, id, thing_prop("shape"))) world_reset(s->room.world, id, thing_prop("shape"));      // qge.spawn("") took it away
         kind_given(s, id, &s->kinds, was);
+        if (was < 0) kind_of_today(s, id);                         // it may have had one that is gone since
         return;
     }
     set_meant(L, s->room.world, id, who, m, value);

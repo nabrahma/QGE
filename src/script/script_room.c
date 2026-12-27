@@ -175,6 +175,27 @@ void kind_given(Script *s, uint32_t id, const Kinds *old, int32_t was) {
     if (animation) clip_length_now(s, id);
 }
 
+// A thing has what a kind of then gave it, and nobody knows that kind any more: the room was saved by another version of the game, or the kind is gone.
+// But whatever is not `given` came from a kind or is the usual value, unless the room itself changes it: so all of that is what the kind of
+// today says. When it is still the same kind nothing is another.
+void kind_of_today(Script *s, uint32_t id) {
+    static const char *const OF_THE_ROOM[] = {"id", "kind", "parent", "at", "turn", "velocity", "clip_time", "clip_length", "flash_ticks", "fade_ticks"};
+    World *w = s->room.world;
+    const int32_t kind = kind_of(&s->kinds, w, id);
+    bool any = false;
+    for (uint32_t p = 0; kind >= 0 && p < THING_TABLE.count; p++) {
+        bool of_room = world_given(w, id, p);
+        for (size_t i = 0; !of_room && i < sizeof OF_THE_ROOM / sizeof *OF_THE_ROOM; i++) of_room = strcmp(THING_TABLE.props[p].name, OF_THE_ROOM[i]) == 0;
+        if (of_room) continue;
+        const PropValue has = world_get(w, id, p), gives = world_get(s->kinds.gives, (uint32_t)kind + 1, p);         // the usual value, where it gives none
+        if (same_value(&has, &gives)) continue;
+        if (world_given(s->kinds.gives, (uint32_t)kind + 1, p)) world_set_from_kind(w, id, p, &gives, NULL);
+        else world_reset(w, id, p);
+        any = true;
+    }
+    if (any) clip_length_now(s, id);
+}
+
 void kinds_changed(Script *s, const Kinds *old) {
     World *w = s->room.world;
     if (old->has_room && !s->kinds.has_room && s->room_number)
@@ -189,28 +210,7 @@ void kinds_changed(Script *s, const Kinds *old) {
     for (uint32_t id = 0; (id = world_next(w, id)) != 0;) {
         const int32_t was = kind_of(old, w, id);
         kind_given(s, id, old, was);
-    }
-}
-
-// The things of a saved room have what the kinds of then gave them, and nobody knows those kinds any more. But whatever is not `given` came from
-// a kind or is the usual value, unless the room itself changes it: so all of that is what the kinds of today say. With the same kinds nothing is another.
-void kinds_of_today(Script *s) {
-    static const char *const OF_THE_ROOM[] = {"id", "kind", "parent", "at", "turn", "velocity", "clip_time", "clip_length", "flash_ticks", "fade_ticks"};
-    World *w = s->room.world;
-    for (uint32_t id = 0; (id = world_next(w, id)) != 0;) {
-        const int32_t kind = kind_of(&s->kinds, w, id);
-        bool any = false;
-        for (uint32_t p = 0; kind >= 0 && p < THING_TABLE.count; p++) {
-            bool of_room = world_given(w, id, p);
-            for (size_t i = 0; !of_room && i < sizeof OF_THE_ROOM / sizeof *OF_THE_ROOM; i++) of_room = strcmp(THING_TABLE.props[p].name, OF_THE_ROOM[i]) == 0;
-            if (of_room) continue;
-            const PropValue has = world_get(w, id, p), gives = world_get(s->kinds.gives, (uint32_t)kind + 1, p);         // the usual value, where it gives none
-            if (same_value(&has, &gives)) continue;
-            if (world_given(s->kinds.gives, (uint32_t)kind + 1, p)) world_set_from_kind(w, id, p, &gives, NULL);
-            else world_reset(w, id, p);
-            any = true;
-        }
-        if (any) clip_length_now(s, id);
+        if (was < 0) kind_of_today(s, id);
     }
 }
 

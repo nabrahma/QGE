@@ -225,7 +225,7 @@ void        kinds_changed(Script *s, const Kinds *old);            // gives ever
 bool        scene_there(Script *s, const char *name);      // "" is always there: it is the empty room
 void        say_gone_kinds(Script *s);                     // of things in this room, each kind once
 void        kind_given(Script *s, uint32_t id, const Kinds *old, int32_t was);           // the same for one thing. was: its kind in `old`, -1 = it had none
-void        kinds_of_today(Script *s);                             // the same for all things of a room that was loaded
+void        kind_of_today(Script *s, uint32_t id);                 // the same when nobody knows its kind of before: what is not `given` is as this one says
 void        kind_known(lua_State *L, const char *kind);            // or an error that names the closest one
 void        enter_room(lua_State *L, const char *scene);           // "" = an empty one
 void        push_input(lua_State *L, const ScriptInput *in);

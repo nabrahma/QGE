@@ -2306,7 +2306,7 @@ static int p_restore(lua_State *L) {
     s->aside.fields_unknown = !r->aside.names;
     s->aside.enters_first = r->aside.enters && s->next_scene[0];
     r->taken = true;
-    if (s->kinds.has_room && !r->in.room_lost) kinds_of_today(s);
+    for (uint32_t id = 0; s->kinds.has_room && !r->in.room_lost && (id = world_next(s->room.world, id)) != 0;) kind_of_today(s, id);
     bring_up_to_date(L, r);
     char room[ASSET_NAME];
     if (s->kinds.has_room && room_instead(s, &r->how, room)) {
