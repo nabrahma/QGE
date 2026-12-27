@@ -90,7 +90,8 @@ static int64_t read_file(const char *path, uint8_t *dst, size_t cap) {
     return (int64_t)at;
 }
 
-static bool write_new_file(const char *path, const uint8_t *src, size_t bytes) {
+static bool write_new_file(const char *path, const uint8_t *src, size_t bytes, uint32_t rights) {
+    (void)rights;
     wchar_t name[PATH_CAP];
     if (!wide_path(path, name)) return false;
     HANDLE f = CreateFileW(name, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
@@ -135,6 +136,11 @@ static bool replace_file(const char *from, const char *to) {
         Sleep(10);
     }
     return false;
+}
+
+static bool file_behind(const char *path, char out[PATH_CAP], uint32_t *rights) {       // MoveFileExW refuses a file that may only be read
+    *rights = 0;
+    return (size_t)snprintf(out, PATH_CAP, "%s", path) < PATH_CAP;
 }
 
 static void delete_file(const char *path) {
@@ -183,6 +189,8 @@ static const void *map_program(size_t *bytes) {
 #else
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
+#include <stdlib.h>
 #include <sys/file.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
@@ -217,7 +225,7 @@ static int64_t read_file(const char *path, uint8_t *dst, size_t cap) {
     return (int64_t)at;
 }
 
-static bool write_new_file(const char *path, const uint8_t *src, size_t bytes) {
+static bool write_new_file(const char *path, const uint8_t *src, size_t bytes, uint32_t rights) {
     int f = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
     if (f < 0) return false;
     bool ok = true;
@@ -227,6 +235,8 @@ static bool write_new_file(const char *path, const uint8_t *src, size_t bytes) {
         ok = put > 0;
         if (ok) at += (size_t)put;
     }
+    const bool same_rights = !rights || fchmod(f, rights) == 0;            // on a stick with the file system of Windows there are none
+    (void)same_rights;
     ok = ok && fsync(f) == 0;                                          // or a power cut could leave an empty file
     return close(f) == 0 && ok;
 }
@@ -245,6 +255,19 @@ static uint32_t process_number(void) { return (uint32_t)getpid(); }
 
 static bool replace_file(const char *from, const char *to) { return rename(from, to) == 0; }
 static void delete_file(const char *path) { unlink(path); }
+
+// rename() asks nobody whether the file that goes may be written, and puts a new one where a link was. So: the file that is meant, and
+// what may be done with it. False: it is for reading only.
+static bool file_behind(const char *path, char out[PATH_CAP], uint32_t *rights) {
+    struct stat s;
+    char real[PATH_MAX];
+    *rights = 0;
+    const bool link = lstat(path, &s) == 0 && S_ISLNK(s.st_mode) && realpath(path, real) != NULL;                    // to nothing: then the file comes in its place
+    if ((size_t)snprintf(out, PATH_CAP, "%s", link ? real : path) >= PATH_CAP) return false;
+    if (stat(out, &s) != 0) return true;
+    *rights = s.st_mode & 07777;
+    return (s.st_mode & 0222) != 0 && faccessat(AT_FDCWD, out, W_OK, AT_EACCESS) == 0;
+}
 
 static int64_t list_files(const char *folder, const char *suffix, char *dst, size_t cap) {
     int f = cap ? open(folder, O_RDONLY | O_DIRECTORY | O_CLOEXEC) : -1;
@@ -422,10 +445,12 @@ static int64_t find_and_list(const char *folder, const char *suffix, char *dst, 
 
 // The old file stays whole until the new one is complete on the disk.
 static bool write_file(const char *path, const void *src, size_t bytes) {
-    char temporary[PATH_CAP];
-    int n = snprintf(temporary, sizeof temporary, "%s.tmp", path);
+    char temporary[PATH_CAP], file[PATH_CAP];
+    uint32_t rights;
+    if (!file_behind(path, file, &rights)) return false;
+    int n = snprintf(temporary, sizeof temporary, "%s.tmp", file);
     if (n < 0 || n >= PATH_CAP) return false;
-    if (write_new_file(temporary, src, bytes) && replace_file(temporary, path)) return true;
+    if (write_new_file(temporary, src, bytes, rights) && replace_file(temporary, file)) return true;
     delete_file(temporary);
     return false;
 }
