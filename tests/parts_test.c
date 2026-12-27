@@ -248,11 +248,12 @@ TEST(parts_rooms_outlive_a_room) {
     }
 }
 
-#define TALK_OF(lines) "local talk = require 'talk' local T = talk { " lines " } local g = { kinds = {} } function g.new_state() return { talk = T.new(), n = 0, ran = 0 } end " \
-    "function g.on_start(state) T.start(state.talk, 'a', state) end function g.on_tick(state, input) if T.tick(state.talk, input, state) then return end state.n = state.n + 1 end return g"
+#define TALK_OF(lines) TALK_FROM("a", lines)
+#define TALK_FROM(first, lines) "local talk = require 'talk' local T = talk { " lines " } local g = { kinds = {} } function g.new_state() return { talk = T.new(), n = 0, ran = 0 } end " \
+    "function g.on_start(state) T.start(state.talk, '" first "', state) end function g.on_tick(state, input) if T.tick(state.talk, input, state) then return end state.n = state.n + 1 end return g"
 TEST(parts_talk_outlives_its_lines) {
     static const char *const LATER[] = {
-        TALK_OF("{ id = 'b', { 'mara', 'You.' } }"),               // the talk has another name
+        TALK_FROM("b", "{ id = 'b', { 'mara', 'You.' } }"),               // the talk has another name
         TALK_OF("{ id = 'a', { 'mara', 'You.' } }"),               // it is shorter
         TALK_OF("{ id = 'a', { 'mara', 'You.' }, { 'mara', 'Is it?', answers = { { 'Yes.', go = 'end', run = function(state) state.ran = 1 end } } } }"),       // now one has to answer there
         TALK_OF("{ id = 'a', { 'mara', 'You.' }, { 'mara', run = function(state) state.ran = 1 end } }"),                                          // nothing is said there

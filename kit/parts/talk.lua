@@ -40,8 +40,6 @@ return function(def)
       if line.go and line.go ~= "end" then one.goes = true end
       if line.label then one[line.label] = n end
     end
-  -- When the `needs` of all answers say no, it is a line like any other. Else nobody could ever go on.
-  local function asks(t, line) return line.answers and t.answers.list and #t.answers.list > 0 end
     one.place = i
   end
   local people = def.people or {}
@@ -90,6 +88,8 @@ return function(def)
     end
     return list
   end
+  -- When the `needs` of all answers say no, it is a line like any other. Else nobody could ever go on.
+  local function asks(t, line) return line.answers and t.answers.list and #t.answers.list > 0 end
   local ANSWERS = menu { x = STYLE.x + STYLE.width - 330, bottom = STYLE.bottom - STYLE.tall - 10, width = 640, items = function(_, m) return m.list or {} end }
 
   local function enter(t, state)                           -- lines without words only do something

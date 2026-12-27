@@ -1113,6 +1113,7 @@ TEST(ship_stops_when_steam_opens_over_it) {
 }
 
 TEST(ship_reads_any_settings) {
+    plat_usual_jumps(false);
     Settings s, usual;
     settings_usual(&usual);
     s = usual;
