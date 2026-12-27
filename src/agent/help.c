@@ -241,6 +241,7 @@ static void say_short(const ApiEntry *e) {                 // one line about a f
 static bool say_joined(uint32_t *entry) {
     static const struct { const char *first, *last, *about; } JOINED[] = {
         {"qge.shake", "qge.flash", "a blow that is felt: the camera shakes, everything stops for a moment or runs slowly, the picture lights up"},
+        {"qge.hold", "qge.clear_stamps", "puts one of game.stamps into the player's hand; closes the lens until the space bar goes down anew; takes the prints off a paper"},
         {"qge.achieve", "qge.log", "an achievement for the player; a line for whoever makes the game"},
         {"qge.text_size", "qge.view", "how large a text is, and how far the picture goes"},
         {"qge.land", "qge.scene", "what the ground of a side room is at this place; change it; what another scene says, without going there"},

@@ -1,6 +1,6 @@
 # Status
 
-**2026-12-26. Everything that the PRD asks for in v0.1 and v0.2 is built, on the branch `duet`. What is left can only be done by a person: play, look, listen, measure on a Steam Deck.**
+**2026-12-27. Everything that the PRD asks for in v0.1 and v0.2 is built, on the branch `duet`. What is left can only be done by a person: play, look, listen, measure on a Steam Deck.**
 
 ## On the branch `duet`
 
@@ -25,6 +25,7 @@ Work done in the cloud while the director's PC rests, from 2f8a333 on. The direc
 | The four features that were open | done 2026-12-26: a figure exported by Blender itself (I01), assets that import themselves (I02), the stranger (A02), the program alone (X01). All of `features.json` is true |
 | The real window | tried 2026-12-26 on Linux with a real X server and a real mouse moved by a program: Document screen, Scene screen, Play, Export, the finished game with its pause screen. On Windows and by a person's hand: nobody yet |
 | [Every file in its place](structure.md) | done 2026-12-27, asked for by the director. Nine folders at the top instead of fifteen, `src/session` beside `src/desk`, `things/` in every game. Decisions 36 and 37. The page has the table of what was moved, and what to look at when merging |
+| [A finished game keeps what the player has](work/019-ready-to-sell.md) | done 2026-12-27, asked for by the director: saves outlive an update, three saved games with a second chance, `state.kept`, a jump key for exported games, a mistake in a script does not end a finished game; then two hunts for faults of the same kind. Its report has what is left and what nobody could try |
 
 ## Every goal of the PRD, checked one by one on 2026-12-26
 

@@ -289,6 +289,8 @@ const char *const WORDS_OF_PAUSE[] = {
     "Something in this room has stopped working. If you cannot go on, open a saved game or start over",
     "The gamepad is gone. Plug it in again, or go on with the keys", "This saved game cannot be read just now. Try again in a moment", "This saved game cannot be erased just now. Try again in a moment",
     "The saved game cannot be read just now. Try again in a moment", "The saved game could not be read. This is a new one", "The last saved game could not be read. This is the one before it",
+    "This version of the game cannot open that saved game. It stays as it is, and an update may open it",
+    "This version of the game cannot open your last saved game. It is still there, under Saved games, and this is a new one",
     SESSION_NOTE_AGAIN, SESSION_NOTE_FIRST,
     "Keys and mouse", "Gamepad", "Left", "Right", "Up", "Down", "Jump", "Attack", "Special", "Dash", "Use", "First", "Second", "Left stick", "Reset all",
     "Press a key", "Press a button", "Escape leaves it as it was", "Start leaves it as it was", "{} is there for \"{}\" already", "Swap the two", "Use it for both", "Leave it as it was",

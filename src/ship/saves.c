@@ -10,13 +10,14 @@ bool save_path(char out[SAVE_PATH], const char *folder, int place) {
 }
 bool save_before(char out[SAVE_PATH], const char *path) { return (size_t)snprintf(out, SAVE_PATH, "%s.before", path) < SAVE_PATH; }
 
+uint64_t save_pause_ns = 50000000;
 // A program that looks for viruses, or copies files elsewhere, may hold it for a moment.
 int64_t save_read(const char *path, void *dst, size_t cap, int tries) {
     const int64_t size = plat_file_size(path);
     if (size < 0) return SAVE_NONE;
     if (size > (int64_t)cap) return SAVE_DAMAGED;          // no version ever wrote one like this
     for (int i = 0; i < tries; i++) {
-        if (i) plat_sleep_ns(50000000);
+        if (i) plat_sleep_ns(save_pause_ns);
         const int64_t bytes = plat_read_file(path, dst, cap);
         if (bytes >= 0) return bytes;
     }
@@ -51,9 +52,18 @@ void save_look(SavedGame *out, const char *folder, int place, void *buffer, size
     }
 }
 
+int save_newest(const char *folder) {
+    uint64_t best = 0, when;
+    int place = 0;
+    char path[SAVE_PATH];
+    for (int i = 0; i < SAVE_PLACES; i++)
+        if (save_path(path, folder, i) && plat_file_time(path, &when) >= 0 && when > best) best = when, place = i;
+    return place;
+}
+
 static bool gone(const char *path) {
     for (int i = 0; i < 10 && plat_file_size(path) >= 0; i++) {
-        if (i) plat_sleep_ns(50000000);
+        if (i) plat_sleep_ns(save_pause_ns);
         plat_delete(path);
     }
     return plat_file_size(path) < 0;

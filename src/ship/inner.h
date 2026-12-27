@@ -14,6 +14,8 @@ bool    save_before(char out[SAVE_PATH], const char *path);                // wh
 int64_t save_read(const char *path, void *dst, size_t cap, int tries);
 bool    save_put_aside(const char *path);
 void    save_look(SavedGame *out, const char *folder, int place, void *buffer, size_t cap);
+int     save_newest(const char *folder);                    // the place that was written last, 0 when there is none
+extern uint64_t save_pause_ns;                            // between two tries to read a file that somebody holds. A test does not want to wait for so long
 bool    save_erase(const char *folder, int place);         // for good, with the one before. False: something of it is still there
 
 // ---- settings.c: what the player likes. No part of the game's state, of a save or of a replay ----
@@ -23,6 +25,7 @@ typedef struct {
     bool        full;                                      // the whole screen
     char        language[16];                              // "de" for languages/de.txt, "-" = as the game was written, "" = that of the computer
     int         place;                                     // which saved game is in use, 0 to SAVE_PLACES - 1
+    int         left;                                      // the last one that this version could not open, 1 to SAVE_PLACES, 0 = none. As long as it is there, the page of the saved games is, too
     uint32_t    game[SAVE_PLACES];                         // a number for the scripts that wrote each of them, 0 = nobody knows
     PlatBinding keys[CONTROL_COUNT];                       // that of CONTROL_MENU stays as it is, so there is always a way back
 } Settings;

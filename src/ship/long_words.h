@@ -29,6 +29,8 @@ static const char *const LONG_WORDS[][3] = {
     {"You are here", "Wird gerade gespielt", "Текущее прохождение"},
     {"The game has changed since it was saved, so this room begins anew", "Das Spiel hat sich seit dem Speichern verändert, deshalb beginnt dieser Raum von vorn", "Игра изменилась после сохранения, поэтому эта комната начинается заново"},
     {"The room of the saved game is not there any more. You are in the first one", "Den Raum des Spielstands gibt es nicht mehr. Du bist jetzt im ersten Raum", "Комнаты из сохранения больше нет. Вы находитесь в первой комнате"},
+    {"This version of the game cannot open that saved game. It stays as it is, and an update may open it", "Diese Version des Spiels kann den Spielstand nicht öffnen. Er bleibt, wie er ist, und nach einem Update geht es vielleicht wieder", "Эта версия игры не может открыть это сохранение. Оно останется без изменений, и обновление, возможно, его откроет"},
+    {"This version of the game cannot open your last saved game. It is still there, under Saved games, and this is a new one", "Diese Version des Spiels kann den letzten Spielstand nicht öffnen. Er ist noch da, unter Gespeicherte Spielstände, und dies ist ein neuer", "Эта версия игры не может открыть последнее сохранение. Оно осталось в разделе «Сохранённые игры», а это новая игра"},
     {"Cannot be read", "Kann nicht gelesen werden", "Не удаётся прочитать"},
     {"Erase", "Unwiderruflich löschen", "Удалить сохранение"},
     {"Nobody can bring it back.", "Niemand kann ihn danach wiederherstellen.", "Восстановить его будет невозможно."},

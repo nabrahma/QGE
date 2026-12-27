@@ -1,6 +1,6 @@
 # 019: A finished game keeps what the player has
 
-**Owners:** three builders, one part each. **State:** ordered 2026-12-27. **Needs:** 012, 018.
+**Owners:** three builders, one part each. **State:** done on 2026-12-27. **Needs:** 012, 018.
 
 ## Goal
 A game that somebody bought survives its own updates, its own mistakes and the player's second thoughts. The vetting of 2026-12-27 found four faults that sit in
@@ -68,3 +68,29 @@ Saves in a cloud, screenshots in the list of saves, more than three places, send
 
 ## Gate
 Every point has a test that fails before it. `./check fast`, `_sanitizers`, `_gcc`, `_fuzz`, `portable`, `export`, `slice`, `compilers`. No digest, golden picture or replay changes.
+
+## Report (2026-12-27)
+Three builders, then three hunters who had not written it, then one who read every changed line, one who hunted in art, drawing, sound and input, and one who repaired what was left. 718 tests, 89 of them new, 49 digests unchanged.
+
+**The four faults** are gone, each with tests: see A1 to A5, B1 to B4 and C1. Decisions 38 to 41.
+
+**What the hunts found and what was repaired**, the worst first:
+- One wrong bit in a save was accepted, and the game failed in every tick afterwards. Now each part has a mark.
+- After 64 failed saves (a full disk) nothing was ever saved again, even with room.
+- A room that gives a thing one more field in `on_spawn` failed for ever after loading an older save. So did talks, films, menus and rooms that a later version does not have.
+- An update with a mistake in `on_load` pushed good saves aside as damaged. Now they wait for the next update.
+- No sound for the rest of the game when the headset was pulled out. A desk game stopped for good after 65,535 papers.
+- A finished game kept a copy of every picture it had read: up to 7.5 GB.
+- The editor lost a value typed without Enter, took keys behind its question, and offered the draft of another window. `qge play --words` threw away translations. Saving replaced read-only files on Linux.
+- `qge check` said OK to missing pictures of the ground, lamps, sprites set by a script and `name@2x`.
+- `C1` left a callback out for good, so a hero could stand still. Now it is tried again after a second, and the player is told when it does not come back.
+
+**Changed on the way:** `save_folder` in `project.qge` keeps the saves when a game gets another title.
+
+**Left**
+- A new `maker` still moves the folder of the saves.
+- After 256 prints a stamp leaves no ink until papers go (PRD R4). The log says so.
+- In a room, a picture larger than 4096 pixels is a pink box; `qge check` warns.
+- The names of keys on the page "Controls" are English.
+
+**Never tried:** the crash report, the message boxes and the locks on a real Windows screen, a card that is really lost, a real gamepad, Steam, a real power cut.

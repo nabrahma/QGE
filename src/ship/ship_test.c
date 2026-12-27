@@ -31,7 +31,7 @@ static bool take_away(const char *path) {                  // on Windows somebod
 }
 static void forget(void) {                                 // nobody played before
     static const char *const FILES[] = {"save.qgs", "save.qgs.damaged", "settings.txt", "log.txt", "front", "save.qgs.damaged2", "achievements.txt", "achievements.txt.damaged", "save.qgs.before", "save.qgs.before.damaged", "save-2.qgs", "save-2.qgs.before",
-                                        "save-2.qgs.damaged", "save-3.qgs", "save-3.qgs.before"};
+                                        "save-2.qgs.damaged", "save-3.qgs", "save-3.qgs.before", "save-3.qgs.damaged"};
     for (size_t i = 0; i < sizeof FILES / sizeof *FILES; i++) {
         char path[300];
         snprintf(path, sizeof path, "%ssaves/%s", home, FILES[i]);
@@ -469,7 +469,7 @@ static void wait_until_there(ShipRobot *r) {               // the present game g
 static void choose_game(ShipRobot *r, const char *label) {
     robot_frames(r, 2);                                    // after a start nothing is drawn yet
     if (!ship_paused(r->s)) robot_key(r, PKEY_ESCAPE, K_ESCAPE);
-    CHECK(robot_click(r, "Saved games", 0.1f) && there("Game 1") && there("Game 2") && there("Game 3"));
+    CHECK(robot_click(r, "Saved games", 0.1f) && there("Game 1") && there("Game 2") && there("Game 3") == (ship_pause(r->s)->places == 3));
     CHECK(robot_click(r, label, 0.1f));
     wait_until_there(r);
 }
@@ -511,6 +511,65 @@ TEST(ship_keeps_three_games) {
     r = begin("desk");                                     // which touched no other one
     choose_game(&r, "Game 1");
     CHECK(state_of(&r, "n") > 95 && state_of(&r, "n") < 200);
+    leave(&r);
+}
+
+// An update with a mistake in game.on_load cannot use a save that is whole. It must not be called damaged, nor be written over: the next update opens it.
+TEST(ship_leaves_what_the_next_version_may_open) {
+    #define VERSION_WITH(more) "local g = { docs = {}, version = 2 } function g.new_state() return { n = 0 } end function g.on_start(state) end " more \
+        " function g.on_tick(state) state.n = state.n + 1 end function g.on_draw(state) end return g"
+    static const char WRONG[] = VERSION_WITH("function g.on_load(state) state.n = state.gold.much end"), RIGHT[] = VERSION_WITH("function g.on_load(state) state.n = state.n + 1000 end");
+    static char kept[4096];
+    for (int only_one = 0; only_one < 2; only_one++) {
+        make_games("later");
+        if (only_one) put("desk/project.qge", "title = The Desk\nversion = 2\nsaved_games = 1\n");
+        ShipRobot r = begin("desk");
+        play_for(&r, 100);
+        leave(&r);
+        r = begin("desk");                                 // so that there is one before, too
+        robot_key(&r, PKEY_ESCAPE, K_ESCAPE);
+        play_for(&r, 100);
+        leave(&r);
+        const int64_t bytes = plat_read_file(in_home("saves/save.qgs"), kept, sizeof kept);
+        CHECK(bytes > 0 && file("save.qgs.before"));
+
+        put("desk/main.lua", WRONG);
+        for (int start = 0; start < 2; start++) {
+            r = begin("desk");
+            CHECK(ship_pause(r.s)->place == 1 && ship_pause(r.s)->places == (only_one ? 2 : 3) && ship_settings(r.s)->left == 1);
+            CHECK(start ? ship_paused(r.s) : !ship_paused(r.s) && strstr(ship_tells(r.s), "It is still there") != NULL);
+            if (ship_paused(r.s)) robot_key(&r, PKEY_ESCAPE, K_ESCAPE);
+            play_for(&r, 30);
+            const int now = state_of(&r, "n");
+            choose_game(&r, "Game 1");                     // no: and the game goes on that was played
+            CHECK(ship_paused(r.s) && ship_pause(r.s)->place == 1 && ship_pause(r.s)->trouble && strstr(ship_pause(r.s)->trouble, "It stays as it is") && state_of(&r, "n") >= now);
+            leave(&r);
+            static char again[4096];
+            CHECK(plat_read_file(in_home("saves/save.qgs"), again, sizeof again) == bytes && memcmp(kept, again, (size_t)bytes) == 0);
+            CHECK(file("save.qgs.before") && file("save-2.qgs") && !file("save.qgs.damaged"));
+        }
+        put("desk/main.lua", RIGHT);
+        r = begin("desk");
+        CHECK(ship_pause(r.s)->place == 1);
+        choose_game(&r, "Game 1");
+        CHECK(ship_pause(r.s)->place == 0 && state_of(&r, "n") > 1190 && state_of(&r, "n") < 1230 && ship_settings(r.s)->left == 0 && ship_pause(r.s)->places == (only_one ? 1 : 3));
+        leave(&r);
+    }
+}
+
+// Every place is taken: then it is put aside, for the player has to be able to play.
+TEST(ship_puts_aside_when_no_place_is_free) {
+    make_games("no place");
+    ShipRobot r = begin("desk");
+    play_for(&r, 50);
+    choose_game(&r, "Game 2");
+    play_for(&r, 50);
+    choose_game(&r, "Game 3");
+    play_for(&r, 50);
+    leave(&r);
+    put("desk/main.lua", VERSION_WITH("function g.on_load(state) error 'no' end"));
+    r = begin("desk");
+    CHECK(ship_pause(r.s)->place == 2 && !ship_paused(r.s) && state_of(&r, "n") < 5 && file("save.qgs") && file("save-2.qgs") && file("save-3.qgs.damaged"));
     leave(&r);
 }
 
@@ -1028,6 +1087,7 @@ TEST(ship_keeps_achievements) {
 #ifdef __linux__
 extern int symlink(const char *to, const char *from);      // of the system
 TEST(ship_writes_over_nothing_that_it_could_not_read) {
+    save_pause_ns = 1000000;
     make_games("unread");
     static const Achievement LIST[] = {{"ONE", "One", "", false}, {"TWO", "Two", "", false}};
     static Awards a;
@@ -1052,6 +1112,7 @@ TEST(ship_writes_over_nothing_that_it_could_not_read) {
     leave(&r);
     CHECK(save_read(settings, byte, 1, 1) == SAVE_BUSY && strstr(file("log.txt"), "settings.txt cannot be read"));
     remove(settings);
+    save_pause_ns = 50000000;
 }
 #endif
 

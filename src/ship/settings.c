@@ -79,6 +79,7 @@ void settings_read(Settings *s, const char *text, size_t bytes) {
         uint32_t game;
         for (int i = 0; i < SAVE_PLACES; i++) if (text_is(l.key, l.key_bytes, GAMES[i]) && read_game(&l, &game)) s->game[i] = game;
         if (text_is(l.key, l.key_bytes, "saved_game") && read_numbers(&l, n, 1) && n[0] >= 1 && n[0] <= SAVE_PLACES) s->place = (int)n[0] - 1;
+        if (text_is(l.key, l.key_bytes, "left_game") && read_numbers(&l, n, 1) && n[0] >= 1 && n[0] <= SAVE_PLACES) s->left = (int)n[0];
         if (text_is(l.key, l.key_bytes, "full_screen")) s->full = !text_is(l.value, l.value_bytes, "no");
         for (int c = 0; c < CONTROL_COUNT; c++) {
             if (c == CONTROL_MENU || !text_is(l.key, l.key_bytes, NAMES[c]) || !read_numbers(&l, n, 3)) continue;
@@ -98,6 +99,10 @@ size_t settings_write(const Settings *s, char *out, size_t cap) {
     for (int i = 0; i < SAVE_PLACES && n >= 0 && (size_t)n < cap; i++) {
         if (i && !s->game[i]) continue;
         const int more = snprintf(out + n, cap - (size_t)n, "%s = %08x\n", GAMES[i], s->game[i]);
+        n = more < 0 ? -1 : n + more;
+    }
+    if (s->left && n >= 0 && (size_t)n < cap) {
+        const int more = snprintf(out + n, cap - (size_t)n, "left_game = %d\n", s->left);
         n = more < 0 ? -1 : n + more;
     }
     for (int c = 0; c < CONTROL_COUNT && n >= 0 && (size_t)n < cap; c++) {
