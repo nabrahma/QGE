@@ -400,6 +400,9 @@ struct Editor {
     int32_t     draft_request;                             // -1 = none
     uint32_t    draft_version;
     bool        said_no_draft;
+    bool        blind, ends_blind;                         // the graphics card does not answer; and it has not for a second, so the drafts stay for the next start
+    uint64_t    blind_ns;                                  // since when
+    int         homeless;                                  // so many texts could not be kept then
     Draft      *drafts;                                    // from earlier runs
     uint32_t    draft_count;
     uint32_t    history_files;                             // how many earlier versions of one file, and bytes of all
@@ -541,6 +544,7 @@ int64_t ed_read_version(Editor *e, const char *path, const char *version);
 void  ed_drafts_frame(Editor *e);
 void  ed_wait_for_draft(Editor *e);
 void  ed_drop_draft(Editor *e, Tab *t);
+int   ed_keep_all(Editor *e);                              // every text that is not saved, now, and waits for the disk. So many could not be kept
 void  ed_leave_draft(Tab *t);                              // it stays, for the next start
 Draft *ed_draft_of(Editor *e, const char *path);           // one that waits for a decision, or NULL
 void  ed_find_drafts(Editor *e);

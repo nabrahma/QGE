@@ -46,6 +46,8 @@ typedef struct {                        // in front of a player: see slips.c. No
     uint32_t    hand, tries;            // what the hand did in this tick, 0 = nothing; and how often a tick with something of the hand has failed in a row
     const char *did;                    // "click"
     bool        drops;                  // so often that it is dropped now
+    uint32_t    lost;                   // ticks that failed in this room, as session_failures counts them
+    bool        hurt;                   // see session_hurt
 } Slips;
 void slips_forget(Session *s);          // a new game, or a saved one
 void slips_say(Session *s, const char *text);                                              // into the log, each text once

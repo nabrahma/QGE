@@ -323,8 +323,9 @@ static void call_touch(lua_State *L, uint32_t me, uint32_t other, bool began) {
     const int slot = began ? ON_TOUCH : ON_LEAVE;
     const int32_t kind = kind_of(&s->kinds, w, me);
     const Blame who = {.kind = kind, .slot = slot, .id = me};
-    if (kind < 0 || !(s->kinds.has[kind] & 1 << slot) || left_out(s, who)) return;
+    if (kind < 0 || !(s->kinds.has[kind] & 1 << slot)) return;
     if (began && world_index(w, other) == NO_THING) return;        // the first arrow took it. Who leaves may be gone: then other.gone is true
+    if (left_out(s, who)) return;
     begin_callback(s, CALLBACKS[slot], s->kinds.names[kind]);
     push_kind_slot(L, kind, slot);
     push_thing(L, me);
@@ -389,7 +390,7 @@ bool script_room_tick(Script *s, const ScriptInput *in, uint32_t born, bool froz
     const ScriptInput copy = *in;
     RoomTick t = {.in = &copy, .born = born, .frozen = frozen};
     s->dirty = true;
-    mistakes_begin(s);
+    mistakes_tick(s);
     return script_guarded(s, p_room_tick, &t);
 }
 

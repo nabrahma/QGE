@@ -187,6 +187,14 @@ static void take_key(Pause *p, PlatControl c, uint16_t code) {
 
 static void key_name(uint16_t code, char *out, size_t cap) { snprintf(out, cap, "%s", plat_press_name(code)); }
 
+void keys_text(const PlatBinding *b, bool pad, char out[96]) {              // without a word between the two, for the page speaks many languages
+    char more[48];
+    key_name(pad ? b->pad : b->keys[0], out, 96 - 50);
+    if (pad || !b->keys[1]) return;
+    key_name(b->keys[1], more, sizeof more);
+    snprintf(out + strlen(out), 96 - strlen(out), " / %s", more);
+}
+
 // In this order on the page. Pause is not among them: it stays as it is, so there is always a way back.
 static const uint8_t SHOWN[] = {CONTROL_LEFT, CONTROL_RIGHT, CONTROL_UP, CONTROL_DOWN, CONTROL_JUMP, CONTROL_ATTACK, CONTROL_SPECIAL, CONTROL_DASH, CONTROL_USE, CONTROL_FIRST, CONTROL_SECOND};
 enum { SHOWN_COUNT = sizeof SHOWN };
@@ -208,12 +216,8 @@ static void keys_page(Lines *l) {
         for (int k = 0; k < 2; k++) {
             const Rect cell = {(k ? second : first) - 16, line.r.y + 8, k ? 300 : 350, line.r.h - 16};
             const bool here = line.chosen && side == k, asks = p->waits == c + 1 && p->waits_pad == (k == 1);
-            char text[96], more[48];
-            key_name(k ? s->keys[c].pad : s->keys[c].keys[0], text, sizeof text - 50);
-            if (!k && s->keys[c].keys[1]) {
-                key_name(s->keys[c].keys[1], more, sizeof more);
-                snprintf(text + strlen(text), sizeof text - strlen(text), " or %s", more);
-            }
+            char text[96];
+            keys_text(&s->keys[c], k == 1, text);
             if (k && walks) snprintf(text, sizeof text, "%s", in_words(p, "Left stick"));
             if (asks) snprintf(text, sizeof text, "%s", in_words(p, k ? "Press a button" : "Press a key"));
             if (here) ui_frame(cell, asks ? BRASS : GROOVE, 6, 2);

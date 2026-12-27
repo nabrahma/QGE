@@ -965,9 +965,39 @@ bool editor_frame(Editor *e, const EditorInput *in) {
     return !e->quit;
 }
 
+// As ship_card: once is nothing, after a second the driver was restarted or the card is gone, and with it every picture of this program.
+bool editor_card(Editor *e, bool lost, uint64_t now_ns) {
+    static const uint64_t GONE_NS = 1000000000;
+    if (!lost) {
+        if (e->blind) ed_say(e, SAY_NOTE, "The graphics card answers again");
+        e->blind = false;
+        return true;
+    }
+    if (!e->blind) {
+        e->blind = true;
+        e->blind_ns = now_ns;
+        ed_text(e->status, sizeof e->status, "the graphics card does not answer: %s", gpu_error());
+        plat_log(e->status);
+        ed_keep_all(e);                                    // now, for whoever sees nothing may switch the computer off
+    }
+    if (now_ns - e->blind_ns < GONE_NS) return true;
+    e->ends_blind = true;
+    e->homeless = ed_keep_all(e);                          // and what was typed since
+    return false;
+}
+
+void editor_farewell(const Editor *e, char *out, size_t cap) {
+    char work[ED_PATH + 200];
+    if (e->homeless) ed_text(work, sizeof work, "%d of your files had changes that could not be kept, because nothing can be written into %s.", e->homeless, e->settings_folder);
+    else if (ed_unsaved(e)) ed_text(work, sizeof work, "Your work is safe: what you had not saved was kept. Open the project again, and QGE asks whether you want it back.");
+    else ed_text(work, sizeof work, "Your work is safe: all of it was saved.");
+    ed_text(out, cap, "The graphics card stopped answering, so QGE has to end. %s\n\nThis happens when the driver of the card is updated or restarted, or when the card is too hot. Start QGE again. "
+                      "If it happens often, install the newest driver of your graphics card.", work);
+}
+
 float editor_rest(const Editor *e) {
     const Play *p = &e->play;
-    if (e->awake || ed_view_moves(e) || p->goal != p->tick || (p->started && !p->paused && !p->broken)) return 0;
+    if (e->blind || e->awake || ed_view_moves(e) || p->goal != p->tick || (p->started && !p->paused && !p->broken)) return 0;
     float rest = ui_rest();
     if (e->has_project) rest = fminf(rest, e->look_in);
     if (e->status_for > 0) rest = fminf(rest, e->status_for < 0.6f ? 0 : e->status_for - 0.5f);
@@ -1198,7 +1228,8 @@ int editor_main(const char *folder) {
     plat_place_window(e->window_w, e->window_h, e->maximised);
     if (folder && !editor_project(e, folder)) ed_status(e, SAY_BAD, e->ask_error);
     float scale = 0;
-    for (;;) {
+    bool card = true;
+    while (card) {
         gpu_await();
         EditorInput in = {.in = plat_poll(), .now_ns = plat_now_ns(), .scale = plat_ui_scale()};
         in.event_count = plat_events(&in.events);
@@ -1213,14 +1244,18 @@ int editor_main(const char *folder) {
             editor_draw(e, (GpuTexture){0}, (int)w, (int)h);
             gpu_end();
             app_splash_end();
-        } else plat_sleep_ns(10000000);                    // minimised
+        } else plat_sleep_ns(10000000);                    // minimised, or the card does not answer
+        card = editor_card(e, gpu_lost(), in.now_ns);
         plat_cursor((PlatCursor)ui_cursor());
         plat_text_input(ui_wants_text());
         float rest = editor_rest(e);
         if (rest > 0) plat_wait((uint32_t)(fminf(rest, 10) * 1000) + 1);
     }
     e->maximised = plat_window_place(&e->window_w, &e->window_h);
-    editor_close(e);
+    char text[ED_PATH + 700];
+    if (!card) editor_farewell(e, text, sizeof text);
+    editor_close(e);                                       // first: a second QGE that is started while the message stands there finds the drafts
+    if (!card) plat_stop_message("QGE", text);
     plat_shutdown();
-    return 0;
+    return card ? 0 : 1;
 }

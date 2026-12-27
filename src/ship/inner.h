@@ -102,9 +102,11 @@ typedef struct {
 Session  *ship_session(Ship *s);                                             // ship.c, for tests
 Settings *ship_settings(Ship *s);
 const Pause *ship_pause(const Ship *s);
+const char *ship_tells(const Ship *s);                                        // what lies over the game for some seconds, "" = nothing
 bool      ship_writes(const Ship *s);                                         // the game, the settings or the log is on its way to the disk
 
 void pause_open(Pause *p, Page page);
 void award_frame(Pause *p, const Achievement *a, float seconds, const PauseInput *in, DrawList *list);          // one that was just earned, over the game: so long it is there already
+void keys_text(const PlatBinding *b, bool pad, char out[96]);               // what the page of the keys says: "Space / K"
 Wish pause_frame(Pause *p, const PauseInput *in, DrawList *list);          // one frame of it, drawn into the list. After ui_start
 #endif

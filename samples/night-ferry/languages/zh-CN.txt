@@ -118,4 +118,5 @@ This saved game cannot be erased just now. Try again in a moment = 暂时无法�
 The saved game cannot be read just now. Try again in a moment = 暂时无法读取存档。请稍后再试
 The saved game could not be read. This is a new one = 无法读取存档。已开始新游戏
 The last saved game could not be read. This is the one before it = 无法读取最近的存档。这是之前的一个
+Something in this room has stopped working. If you cannot go on, open a saved game or start over = 这个房间里有东西停止了运作。如果无法继续，请打开存档或重新开始
 The gamepad is gone. Plug it in again, or go on with the keys = 手柄已断开。请重新连接，或使用键盘继续

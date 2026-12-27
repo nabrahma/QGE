@@ -1562,6 +1562,52 @@ TEST(editor_case_drafts_wait_for_an_answer) {
 
 // The same project in two windows. What the other one has not saved yet is no text of a run that ended: "Forget it" and "Bring it back"
 // here took away what would have been left of it there.
+// The card is gone: what was typed a moment ago is on the disk before anything else, and the next start offers it.
+TEST(editor_case_a_lost_card_loses_no_work) {
+    if (!begin("case lost") || !make_project("p")) return;
+    char folder[ED_PATH], text[2048];
+    write_file("a.lua", "return 1\n");
+    write_file("b.lua", "return 2\n");
+    open_in_code("b.lua");
+    robot_type(r, "-- other ");
+    open_in_code("a.lua");
+    robot_type(r, "-- lost ");
+    CHECK(!ed_tab(r->e)->draft[0]);                        // two seconds are not over yet
+    CHECK(editor_card(r->e, gpu_lost(), r->in.now_ns));
+    gpu_lose(true);
+    robot_frame(r);
+    CHECK(gpu_lost() && editor_card(r->e, gpu_lost(), r->in.now_ns) && editor_rest(r->e) == 0);
+    CHECK(ed_tab(r->e)->draft[0] && ed_tab(r->e)->kept == ed_tab(r->e)->doc.version);
+    robot_type(r, "-- blind ");
+    robot_wait(r, 0.5f);
+    CHECK(editor_card(r->e, true, r->in.now_ns));
+    gpu_lose(false);                                       // the driver was in the middle of something
+    robot_frame(r);
+    CHECK(!gpu_lost() && editor_card(r->e, false, r->in.now_ns));
+    gpu_lose(true);
+    robot_frame(r);
+    CHECK(editor_card(r->e, true, r->in.now_ns));
+    robot_type(r, "-- more ");
+    robot_wait(r, 1);
+    CHECK(!editor_card(r->e, true, r->in.now_ns));
+    editor_farewell(r->e, text, sizeof text);
+    CHECK(strstr(text, "The graphics card stopped answering") && strstr(text, "what you had not saved was kept"));
+    ed_copy(folder, sizeof folder, r->e->folder);
+    editor_close(r->e);
+    gpu_lose(false);
+    if (!open_editor()) return;
+    CHECK(editor_project(r->e, folder) && r->e->draft_count == 2);
+    CHECK(strcmp(file_text("a.lua"), "return 1\n") == 0);  // nobody was asked
+    open_in_code("a.lua");
+    CHECK(offers_draft());
+    press_if_there("Bring it back");
+    press_if_there("Bring back what I wrote");
+    CHECK(in_a_tab("-- lost -- blind -- more return 1"));
+    open_in_code("b.lua");
+    CHECK(offers_draft());
+    end();
+}
+
 TEST(editor_case_a_draft_of_another_window) {
     if (!begin("window") || !make_project("p")) return;
     char folder[ED_PATH], path[ED_PATH], text[ED_PATH + 64], who[64];

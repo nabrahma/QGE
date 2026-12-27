@@ -624,6 +624,7 @@ bool session_paused(const Session *s) { return s->paused; }
 bool session_add_fields(Session *s) { return !s->has_scripts || script_add_fields(s->script); }
 void session_for_player(Session *s) { s->for_player = true, script_for_player(s->script); }
 uint32_t session_failures(const Session *s) { return s->paused ? UINT32_MAX : s->failures; }
+bool session_hurt(const Session *s) { return s->slips.hurt; }
 bool session_own_pause(const Session *s) { return s->has_scripts && script_own_pause(s->script); }
 float session_rumble(const Session *s) {
     if (!s->has_room || s->paused || s->still >= 1) return 0;

@@ -118,4 +118,5 @@ This saved game cannot be erased just now. Try again in a moment = このデー�
 The saved game cannot be read just now. Try again in a moment = セーブデータを今読み込めません。少し待ってからもう一度お試しください
 The saved game could not be read. This is a new one = セーブデータを読み込めませんでした。新しいゲームを始めます
 The last saved game could not be read. This is the one before it = 最後のセーブデータを読み込めませんでした。その前のデータです
+Something in this room has stopped working. If you cannot go on, open a saved game or start over = この部屋の何かが動かなくなりました。先へ進めないときは、セーブデータを開くか、最初から始めてください
 The gamepad is gone. Plug it in again, or go on with the keys = ゲームパッドが外れました。つなぎ直すか、キーボードで続けてください

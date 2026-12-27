@@ -830,6 +830,7 @@ void app_about(const char *folder, GameAbout *out) {
         keep_value(&l, "version", out->version, sizeof out->version);
         keep_value(&l, "icon", out->icon, sizeof out->icon);
         keep_value(&l, "language", out->language, sizeof out->language);
+        keep_value(&l, "save_folder", out->save_folder, sizeof out->save_folder);
         if (text_is(l.key, l.key_bytes, "window")) app_window(l.value, l.value_bytes, out->window);
         if (text_is(l.key, l.key_bytes, "saved_games")) app_saved_games(l.value, l.value_bytes, &out->saved_games);
     }
@@ -854,6 +855,12 @@ void app_file_name(const char *title, char *out, size_t cap) {
     taken |= stem == 4 && (memcmp(low, "com", 3) == 0 || memcmp(low, "lpt", 3) == 0) && low[3] >= '0' && low[3] <= '9';
     if (n == 0) memcpy(out, "Game", 5);
     else if (taken) memmove(out + 1, out, n + 1), out[0] = '_';
+}
+
+void app_save_names(const GameAbout *about, char maker[136], char folder[136]) {
+    maker[0] = 0;
+    if (about->maker[0]) app_file_name(about->maker, maker, 136);
+    app_file_name(about->save_folder[0] ? about->save_folder : about->title, folder, 136);
 }
 
 static int run_game(const char *folder, const char *record, const char *language) {

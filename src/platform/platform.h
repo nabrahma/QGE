@@ -146,7 +146,7 @@ const char *plat_documents_folder(void);                   // where people keep 
 const char *plat_save_folder(void);
 void        plat_name_save_folder(const char *maker, const char *title);              // before that: a game has one of its own. Both are names of folders; maker "" = none. They must stay
 // The names in a folder that end in suffix, not recursive, without the folder, sorted by byte value: each followed
-// by '\n', then a zero. Returns the bytes without the zero, or -1 when the folder cannot be read or they do not fit.
+// by '\n', then a zero. Never one that begins with a dot: that is no part of a game, for `qge check`, for `qge run` and for `qge export` alike. Returns the bytes without the zero, or -1 when the folder cannot be read or they do not fit.
 int64_t     plat_list_files(const char *folder, const char *suffix, char *dst, size_t cap);
 
 // For the editor, when the person asks for it. Paths may use '/' everywhere. False: plat_error says why.

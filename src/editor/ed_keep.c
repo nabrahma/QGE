@@ -375,20 +375,37 @@ static size_t draft_text(Editor *e, const char *path, const char *text, size_t n
     return (size_t)head + n;
 }
 
-static void start_draft(Editor *e, Tab *t, const char *text, size_t bytes, uint32_t version) {
-    char path[ED_PATH];
+static bool name_draft(Editor *e, Tab *t, char path[ED_PATH]) {
     if (!t->draft[0]) {
         uint64_t random = plat_random_seed();              // two editors never choose the same name
         ed_text(t->draft, sizeof t->draft, "%08x%08x", (uint32_t)(random >> 32), (uint32_t)random);
-        ed_join(path, sizeof path, e->settings_folder, "drafts", "");
+        ed_join(path, ED_PATH, e->settings_folder, "drafts", "");
         plat_make_folder(path);
         t->draft_lock = hold_draft(e, t->draft, &(bool){false});
     }
-    if (!draft_file(e, t->draft, path)) return;
+    return draft_file(e, t->draft, path);
+}
+static void start_draft(Editor *e, Tab *t, const char *text, size_t bytes, uint32_t version) {
+    char path[ED_PATH];
+    if (!name_draft(e, t, path)) return;
     e->draft_request = plat_file_write(path, e->draft, draft_text(e, t->path, text, bytes));
     if (e->draft_request < 0) return;
     ed_copy(e->draft_name, sizeof e->draft_name, t->draft);
     e->draft_version = t->keeping = version;
+}
+
+int ed_keep_all(Editor *e) {
+    char path[ED_PATH];
+    int homeless = 0;
+    ed_settle(e);                                          // what is being typed on a paper or moved in a scene
+    ed_wait_for_draft(e);
+    for (int i = 0; i < e->tab_count; i++) {
+        Tab *t = &e->tabs[i];
+        if (!ed_tab_changed(t) || (t->draft[0] && t->kept == t->doc.version)) continue;
+        if (name_draft(e, t, path) && plat_write_file(path, e->draft, draft_text(e, t->path, t->doc.text, t->doc.length))) t->kept = t->doc.version;
+        else homeless++;
+    }
+    return homeless;
 }
 
 void ed_drop_draft(Editor *e, Tab *t) {                    // its own one; its text is somewhere else now

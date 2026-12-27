@@ -90,6 +90,7 @@ be no quicker (a large game has 100 kB of it) and is unsafe to load. The code fo
 
 ## What the player has
 
+- **Another title loses no save.** `save_folder = Old Name` in `project.qge` takes the place of the title in this path, cleaned in the same way (`app_save_names`), with or without quotes. `qge export` prints the folder. The maker has no such line: whoever changes that one leaves the saves behind.
 - `%APPDATA%\<maker>\<title>`, on Linux `~/.local/share/<maker>/<title>`: `save.qgs`, `save-2.qgs`, `save-3.qgs`, each with its `.before`, `settings.txt`, `achievements.txt`, `log.txt`. `running` is locked by the game that runs, `front` is what a second start
   writes to bring the first one to the front.
 - **The game saves itself**: once in a minute, when it is paused, and when it is left. It opens where it was, on the pause page. "Start over" is on that page. No game can say no to it yet.
@@ -106,6 +107,8 @@ be no quicker (a large game has 100 kB of it) and is unsafe to load. The code fo
 - **Pause** stops the clock, not the session. `game.own_pause = true` keeps Esc and Start for the game. Whoever holds them for a second gets the engine's page all the same: scripts have no way to change the volume or to leave.
 - **A tick that fails** is undone and tried again with the next input. A callback of a thing that fails 10 times in a row is left out, and so is a click, a print or a paper put down (`script.md`, "Mistakes in front of a player"; `src/session/slips.c`). After 120 in a row without anything new to leave out the
   page "Something went wrong" comes: that is `on_tick` of `main.lua`, `new_state`, `on_start` or a room that cannot be entered. An endless loop counts as 12. The log has the Lua, each mistake once and what was left out, the page has none. `log.txt` keeps the last 16 kB of earlier starts.
+- **What was left out comes back**: it is tried again after 1, 2, 4 and then every 8 seconds. When something stays away for ten seconds, or 60 ticks of a room failed in all (`session_hurt`), the game goes on and the player reads once "Something in this room has stopped working. If you cannot go on, open a saved
+  game or start over", for six seconds and on the pause page until the next room. Whoever makes the game never sees it: there the first mistake stops the game.
 - **Texts have room.** A line that is too long gets smaller letters, down to 0.6 of its size (`line_of`), and what stands under a title pushes the lines down (`Says`). `long_words.h` has every text in German and Russian; a new text has to come in there, too, and
   `ship_has_room_for_long_languages` opens every page with them in four shapes of window.
 - **Keys**: a control has two keys or mouse buttons and one button of the gamepad. A key that somebody else has asks first: swap, both, or no. A control is never left without any. Esc and Start stay, and 3 to 9 belong to the choices of a game.

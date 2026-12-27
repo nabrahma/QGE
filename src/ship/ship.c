@@ -19,6 +19,7 @@ struct Ship {
     uint64_t  blind_ns;                                    // since when
     bool      has_save;                                    // there is one on the disk that this version can read
     bool      unsaved, warned;                             // the last try failed; and the player knows it and leaves all the same
+    bool      hurt;                                        // the player knows that something in this room does not work any more
     bool      other_version;                               // the save on the disk was made by other scripts than these
     int       goes_to;                                     // 1 + the place of another saved game, as soon as this one is on the disk. 0 = nowhere
     bool      goes_kept, goes_anyway;                      // this one was handed over to be kept; that failed, and the player knows it
@@ -106,13 +107,14 @@ static void keep_game(Ship *s) {
     s->app.wanted = WANT_SAVE;                             // app_update writes it, and look_at_saving hears how it went
     s->kept_at = s->app.ticks;
 }
+static const char HURT[] = "Something in this room has stopped working. If you cannot go on, open a saved game or start over";
 static const char NOT_SAVED[] = "The game could not be saved. Is the disk full?", LEAVE[] = "The game could not be saved. Is the disk full? Quit once more to leave all the same";
 // For the player: on the page that is open, or over the game for some seconds.
 static void tell(Ship *s, const char *text) {
     snprintf(s->told, sizeof s->told, "%s", !s->paused && s->app.language[0] ? words_of(s->app.words, text) : text);         // the page translates by itself
     if (s->paused) { s->pause.note = s->told; return; }
     session_notice(s->app.session, s->told);
-    s->notice_ns = plat_now_ns() + NOTICE_NS;
+    s->notice_ns = (s->last_ns ? s->last_ns : plat_now_ns()) + NOTICE_NS;                     // the time of the frame, for a robot has one of its own
 }
 typedef enum { LOAD_NONE, LOAD_DONE, LOAD_BEFORE, LOAD_BAD, LOAD_BUSY } Loaded;       // before: the last one was damaged or gone, this is the one before it. BUSY: it is there, and nobody can read it now. Then nothing may be written over it
 static bool take(Ship *s, int64_t bytes) {                 // what lies in save_buffer. False: it changed nothing
@@ -340,6 +342,7 @@ void ship_close(Ship *s) {
 bool ship_paused(const Ship *s) { return s->paused; }
 Session *ship_session(Ship *s) { return s->app.session; }
 const Pause *ship_pause(const Ship *s) { return &s->pause; }
+const char *ship_tells(const Ship *s) { return s->notice_ns ? s->told : ""; }
 bool ship_writes(const Ship *s) { return app_saving(&s->app) || s->settings_request >= 0 || s->pause.changed || s->awards.request >= 0 || s->awards.changed || journal.request >= 0 || journal.gone != journal.bytes; }
 Settings *ship_settings(Ship *s) { return &s->settings; }
 uint64_t ship_hash(Ship *s) { return sim_hash(&s->app.rules); }
@@ -543,6 +546,7 @@ bool ship_frame(Ship *s, const ShipInput *in) {
         s->pause.keeps = session_keeps(a->session);
         const PauseInput page = {.events = in->events, .event_count = in->event_count, .mouse_x = in->mouse_x, .mouse_y = in->mouse_y, .width = in->width, .height = in->height, .pressed = in->pressed,
                                  .steer_x = in->steer_x, .steer_y = in->steer_y, .gamepad = (input.frame.keys & KEY_PAD) != 0, .now_ns = in->now_ns};
+        if (!s->pause.note && session_hurt(a->session)) s->pause.note = HURT;
         const Wish wish = pause_frame(&s->pause, &page, &a->over);
         settings_apply(&s->settings, a->session);          // one hears it while one drags
         obey(s, wish);
@@ -558,6 +562,8 @@ bool ship_frame(Ship *s, const ShipInput *in) {
         look_at_awards(s, in);
         if (session_failures(a->session) >= HOPELESS_TICKS) stop_here(s, PAGE_BROKEN);
         else if (a->ticks - s->kept_at >= KEEP_TICKS) keep_game(s);
+        if (session_hurt(a->session) && !s->hurt) tell(s, HURT);
+        s->hurt = session_hurt(a->session);                // once in each room
     }
     if (input.quit) s->quits = true;
     if (s->quits) s->goes_to = 0;
@@ -637,7 +643,7 @@ static int stop(const char *title, const char *why) {
 
 int ship_main(int argc, char **argv) {
     static const char FOLDER[] = "pack:/game";
-    static char maker[160], title[160];
+    static char maker[136], folder[136];
     static GameAbout about;
     app_about(FOLDER, &about);
     if (argc > 1 && strcmp(argv[1], "--version") == 0) {
@@ -648,9 +654,8 @@ int ship_main(int argc, char **argv) {
     }
     if (!plat_init(PLAT_SDL3, about.title, about.window[0], about.window[1], true)) return stop(about.title, plat_error());
     plat_fit_window();
-    app_file_name(about.title, title, sizeof title);
-    if (about.maker[0]) app_file_name(about.maker, maker, sizeof maker);
-    plat_name_save_folder(maker, title);
+    app_save_names(&about, maker, folder);
+    plat_name_save_folder(maker, folder);
     const char *saves = plat_save_folder();
 
     char path[PATH_BYTES], holder[128] = "";

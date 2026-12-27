@@ -102,7 +102,7 @@ const char *app_error(void);
 // like. False: the folder cannot be read, or the names do not fit; SCRIPT_NAMES_BYTES is what the game itself has.
 bool app_list_game(const char *folder, char *names, size_t cap);
 // What project.qge says about the game. title: else its `name`, else the folder, else QGE. version: else 1.0. language, in which it was written: else English. The others: "" = nothing.
-typedef struct { char title[128], maker[128], version[32], icon[256], language[64]; int window[2], saved_games; } GameAbout;           // window: how large it is when it is not the whole screen, in pixels; saved_games: 1 to 3, else 3
+typedef struct { char title[128], maker[128], version[32], icon[256], language[64], save_folder[128]; int window[2], saved_games; } GameAbout;           // window: how large it is when it is not the whole screen, in pixels; saved_games: 1 to 3, else 3; save_folder: takes the place of the title in the path of the saved games, for a game that got another title
 void app_about(const char *folder, GameAbout *out);
 bool app_window(const char *text, size_t bytes, int window[2]);                // "1280 720" of project.qge. False: it is not that, and window stays
 bool app_saved_games(const char *text, size_t bytes, int *count);              // "1" to "3" of project.qge, the same way
@@ -112,6 +112,7 @@ void app_splash(const char *title, const char *below);
 bool app_draw_splash(const char *title, const char *below, uint8_t *rgba, int w, int h);          // the same into memory, 460 x 170 or larger. False: this program carries no picture
 void app_splash_end(void);                                 // once there is something else to see
 void app_file_name(const char *title, char *out, size_t cap);                   // the title as the name of a file or folder, on every system. cap: 8 more than its length
+void app_save_names(const GameAbout *about, char maker[136], char folder[136]); // for plat_name_save_folder: below the folder that a player has for such things. maker "" = none
 bool app_open(App *a, const char *folder);                 // memory, session, scripts, the names of the sounds; nothing is started yet
 bool app_open_graphics(App *a, GpuBackend backend, void *window);               // the caller ends loading with gpu_seal
 void app_close(App *a);                                    // also the platform, whose file thread may still be writing into this memory
