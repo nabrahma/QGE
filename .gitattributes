@@ -3,3 +3,4 @@
 tests/goldens/** -text
 tests/replays/** -text
 tests/corpus/** -text
+*.qgs -text

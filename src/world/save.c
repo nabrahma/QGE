@@ -1,12 +1,32 @@
 // Saving, loading and hashing. One function writes, reads and hashes each part, so the three cannot disagree. A thing is
 // saved as what differs from the default, by the property table: a new property needs no change here.
+//
+// A save outlives the version of QGE that wrote it. Its head says which parts follow, each with a version and a length, and names the
+// properties of then with their kinds and their usual values:
+//   MAGIC, VERSION, mark, bytes of the head        mark: a hash of the rest of the head, so that a damaged name is not taken for one we do not know
+//   parts: how many, then name, version and bytes of each
+//   THING_TABLE, SCENE_TABLE: how many properties, then name, kind, bytes and usual value of each
+//   the parts, in that order
+// Version 3 had no names, only a mark of both tables, and its parts followed each other without a length.
 #include "world/inner.h"
 #include <assert.h>
 #include <string.h>
 
-enum { MAGIC = 0x57454751, VERSION = 3 };                          // "QGEW"
+enum { MAGIC = 0x57454751, VERSION = 4, VERSION_MARKED = 3 };      // "QGEW"
 
-typedef struct { uint8_t *out; const uint8_t *in; size_t at, cap; uint64_t hash; bool ok; } Bytes;   // neither out nor in: hash
+// What the properties in a file are here. Its bits and values follow the order of the file.
+enum { FILE_PROPS = 512, FILE_TEXT = 128 };                        // more in one table, or a kind with this bit: its length, one byte, goes before its characters
+typedef struct {
+    uint32_t count, words;                                         // words: of 64 bits, for a bit for each property
+    struct { int16_t here; uint16_t bytes; bool text; } list[FILE_PROPS];      // here: its number in our table, or -1
+} FileTable;
+typedef struct { FileTable things, scene; Thing thing; Scene room; } FileTables;                 // thing, room: the usual values of then
+
+typedef struct {
+    uint8_t *out; const uint8_t *in; size_t at, cap; uint64_t hash; bool ok;               // neither out nor in: hash
+    const PropTable  *things, *scene;                              // ours
+    const FileTables *file;                                        // when reading
+} Bytes;
 
 static void bytes(Bytes *b, void *value, size_t count) {
     if (!b->out && !b->in) {
@@ -37,35 +57,63 @@ static void text_bytes(Bytes *b, char *text, size_t cap) {
     expect(b, text_ok(text, length));
 }
 
-// A property that is saved must differ from the default, or one world would have two saves.
-static void prop_bytes(Bytes *b, const Prop *p, void *owner, const void *fallback) {
-    char *at = (char *)owner + p->at;
-    const PropValue before = prop_load(p, fallback);
-    if (p->kind == PROP_TEXT || p->kind == PROP_ASSET) text_bytes(b, at, p->bytes);
-    else bytes(b, at, p->bytes);
-    if (!b->in || !b->ok) return;
-    if ((p->kind == PROP_YES_NO || p->kind == PROP_CHOICE) && *(uint8_t *)at > p->high) {   // first: a choice without a name cannot be loaded
-        b->ok = false;
-        return;
-    }
+static bool is_text(PropKind kind) { return kind == PROP_TEXT || kind == PROP_ASSET; }
+
+static bool value_right(const Prop *p, const void *owner) {
+    if ((p->kind == PROP_YES_NO || p->kind == PROP_CHOICE) && *((const uint8_t *)owner + p->at) > p->high) return false;       // first: a choice without a name cannot be loaded
     PropValue v = prop_load(p, owner);
     const uint32_t length = v.bytes;
     if (p->kind == PROP_CHOICE) v.text = NULL;
-    expect(b, prop_check(p, &v, NULL) && v.bytes == length);
-    expect(b, before.bytes != length || memcmp(at, (const char *)fallback + p->at, p->bytes) != 0);
+    return prop_check(p, &v, NULL) && v.bytes == length;
+}
+
+static void prop_bytes(Bytes *b, const Prop *p, void *owner) {
+    char *at = (char *)owner + p->at;
+    if (is_text(p->kind)) text_bytes(b, at, p->bytes);
+    else bytes(b, at, p->bytes);
+}
+
+static void pass_over(Bytes *b, size_t count) {
+    if (!b->ok || b->cap - b->at < count) b->ok = false;
+    else b->at += count;
+}
+static void pass_over_prop(Bytes *b, const FileTable *f, uint32_t i) {
+    uint8_t length = 0;
+    if (f->list[i].text) N(length);
+    expect(b, !f->list[i].text || length < f->list[i].bytes);
+    pass_over(b, f->list[i].text ? length : f->list[i].bytes);
+}
+
+static bool bit(const uint64_t *bits, uint32_t n) { return bits[n >> 6] >> (n & 63) & 1; }
+
+// The owner has the usual values of the file already. What is saved must differ from them, or one world would have two saves.
+static void table_read(Bytes *b, const PropTable *table, const FileTable *f, void *owner, const void *usual, Given *given) {
+    uint64_t differs[FILE_PROPS / 64], was_given[FILE_PROPS / 64];
+    bytes(b, differs, f->words * sizeof *differs);
+    bytes(b, was_given, f->words * sizeof *was_given);
+    for (uint32_t i = f->count; b->ok && i < f->words * 64; i++) expect(b, !bit(differs, i) && !bit(was_given, i));
+    for (uint32_t i = 0; b->ok && i < f->count; i++) {
+        const int32_t here = f->list[i].here;
+        if (here >= 0 && bit(was_given, i)) given_put(given, (uint32_t)here, true);
+        if (!bit(differs, i)) continue;
+        if (here < 0) { pass_over_prop(b, f, i); continue; }
+        const Prop *p = &table->props[here];
+        prop_bytes(b, p, owner);
+        if (b->ok) expect(b, value_right(p, owner) && memcmp((const char *)owner + p->at, (const char *)usual + p->at, p->bytes) != 0);
+    }
 }
 
 static void table_bytes(Bytes *b, const PropTable *table, void *owner, const void *fallback, Given *given) {
     Given differs = {0};
-    for (uint32_t i = 0; i < table->count && !b->in; i++) {
+    const uint32_t words = b->out ? (table->count + 63) / 64 : 2;  // the hash has always had two
+    for (uint32_t i = 0; i < table->count; i++) {
         const Prop *p = &table->props[i];
         if (memcmp((char *)owner + p->at, (const char *)fallback + p->at, p->bytes) != 0) given_put(&differs, i, true);
     }
-    for (int k = 0; k < 2; k++) N(differs.bits[k]);
-    for (int k = 0; k < 2; k++) N(given->bits[k]);
-    for (uint32_t i = table->count; i < 128; i++) expect(b, !given_has(differs, i) && !given_has(*given, i));
+    for (uint32_t k = 0; k < words; k++) N(differs.bits[k]);
+    for (uint32_t k = 0; k < words; k++) N(given->bits[k]);
     for (uint32_t i = 0; i < table->count && b->ok; i++)
-        if (given_has(differs, i)) prop_bytes(b, &table->props[i], owner, fallback);
+        if (given_has(differs, i)) prop_bytes(b, &table->props[i], owner);
 }
 
 // ---- section 1: the things ----
@@ -74,8 +122,8 @@ static void things_bytes(Bytes *b, World *w) {
     expect(b, w->count <= MAX_THINGS);
     for (uint32_t i = 0; b->ok && i < w->count; i++) {
         Thing *t = &w->things[i];
-        if (b->in) *t = *thing_default();
-        table_bytes(b, &THING_TABLE, t, thing_default(), &t->given);
+        if (b->in) *t = b->file->thing, table_read(b, b->things, &b->file->things, t, &b->file->thing, &t->given);
+        else table_bytes(b, b->things, t, thing_default(), &t->given);
         expect(b, t->id > (i ? t[-1].id : 0) && t->id < w->next_id);
         uint8_t kept = (t->fade_from ? 1 : 0) | (t->contact || t->drops ? 2 : 0) | (t->stands_on ? 4 : 0);      // what is not in the table
         N(kept);
@@ -149,7 +197,8 @@ static void figures_bytes(Bytes *b, World *w) {
 }
 
 // ---- section 2: the room ----
-static void camera_bytes(Bytes *b, Camera *c) {
+static void camera_bytes(Bytes *b, World *w) {
+    Camera *c = &w->camera;
     for (int i = 0; i < 3; i++) {
         N(c->at[i]);
         N(c->speed[i]);
@@ -249,13 +298,7 @@ static void ways_bytes(Bytes *b, World *w) {
     }
 }
 
-static void room_bytes(Bytes *b, World *w) {
-    N(w->tick);
-    N(w->refused);
-    table_bytes(b, &SCENE_TABLE, &w->scene, scene_default(), &w->scene.given);
-    camera_bytes(b, &w->camera);
-    land_bytes(b, w);
-    ways_bytes(b, w);
+static void pairs_bytes(Bytes *b, World *w) {
     N(w->pair_count);
     expect(b, w->pair_count <= MAX_PAIRS);
     for (uint32_t i = 0; b->ok && i < w->pair_count; i++) {
@@ -265,49 +308,203 @@ static void room_bytes(Bytes *b, World *w) {
         const uint32_t c = w->pairs[i].a, d = w->pairs[i].b;
         expect(b, c < d && d < w->next_id && (a < c || (a == c && second < d)));
     }
-    own_bytes(b, w);
 }
 
-// ---- together ----
-static uint32_t table_mark(uint32_t mark, const PropTable *table) {   // another table is another format
+static void scene_bytes(Bytes *b, World *w) {
+    N(w->tick);
+    N(w->refused);
+    if (b->in) w->scene = b->file->room, table_read(b, b->scene, &b->file->scene, &w->scene, &b->file->room, &w->scene.given);
+    else table_bytes(b, b->scene, &w->scene, scene_default(), &w->scene.given);
+}
+
+// ---- the parts ----
+typedef enum { PART_THINGS, PART_FIGURES, PART_SCENE, PART_CAMERA, PART_LAND, PART_WAYS, PART_PAIRS, PART_OWN, PARTS } Part;       // the order of the hash and of the file
+// When a part gets other bytes, it gets another version here. What this program does not know of a file it passes over, and then that part is as
+// in a room that was entered just now. A room without those that are `needed` is none: then nothing is loaded.
+static const struct { char name[5]; uint32_t version; bool needed; } PART[PARTS] = {
+    {"thin", 1, true}, {"figu", 1, false}, {"room", 1, true}, {"came", 1, false}, {"land", 1, true}, {"ways", 1, false}, {"pair", 1, false}, {"own ", 1, true},
+};
+enum { FILE_PARTS = 64, HEAD_FIRST = 16 };                         // more parts than that no file has; the bytes before the hashed ones
+
+static void part_bytes(Bytes *b, Part part, World *w) {
+    switch (part) {
+    case PART_THINGS:
+        N(w->next_id);
+        expect(b, w->next_id >= 1 && w->next_id <= (uint32_t)THING_TABLE.props[0].high + 1);
+        things_bytes(b, w);
+        break;
+    case PART_FIGURES: figures_bytes(b, w); break;
+    case PART_SCENE: scene_bytes(b, w); break;
+    case PART_CAMERA: camera_bytes(b, w); break;
+    case PART_LAND: land_bytes(b, w); break;
+    case PART_WAYS: ways_bytes(b, w); break;
+    case PART_PAIRS: pairs_bytes(b, w); break;
+    case PART_OWN: own_bytes(b, w); break;
+    case PARTS: break;
+    }
+}
+// What the parts after the things ask for. False: somebody hangs on nobody.
+static bool family_right(World *w) {
+    for (uint32_t i = 0; i < w->count; i++) w->ids[i] = w->things[i].id;
+    for (uint32_t i = 0; i < w->count; i++)
+        if (parents_wrong(w, i)) return false;
+    return true;
+}
+
+// ---- the head ----
+static void names_write(Bytes *b, const PropTable *table, const void *usual) {
+    uint32_t count = table->count;
+    N(count);
+    for (uint32_t i = 0; b->ok && i < count; i++) {
+        const Prop *p = &table->props[i];
+        char name[THING_NAME] = {0};
+        uint8_t kind = (uint8_t)(p->kind | (is_text(p->kind) ? FILE_TEXT : 0));
+        uint16_t wide = p->bytes;
+        assert(strlen(p->name) < sizeof name);
+        memcpy(name, p->name, strlen(p->name));
+        text_bytes(b, name, sizeof name);
+        N(kind); N(wide);
+        prop_bytes(b, p, (void *)(uintptr_t)usual);                // only read, as all that is written
+    }
+}
+static void names_read(Bytes *b, const PropTable *table, FileTable *f, void *usual) {
+    N(f->count);
+    expect(b, f->count <= FILE_PROPS);
+    f->words = (f->count + 63) / 64;
+    uint64_t taken[FILE_PROPS / 64] = {0};
+    for (uint32_t i = 0; b->ok && i < f->count; i++) {
+        char name[THING_NAME];
+        uint8_t kind = 0;
+        uint16_t wide = 0;
+        text_bytes(b, name, sizeof name);
+        N(kind); N(wide);
+        expect(b, name[0] && wide > 0);
+        if (!b->ok) return;
+        const uint32_t length = (uint32_t)strlen(name);
+        const bool text = kind & FILE_TEXT, usual_place = i < table->count && strcmp(table->props[i].name, name) == 0;
+        const int32_t here = usual_place ? (int32_t)i : prop_find(table, name, length);
+        const Prop *p = here >= 0 ? &table->props[here] : NULL;
+        f->list[i].text = text;
+        f->list[i].bytes = wide;
+        f->list[i].here = -1;
+        if (p) expect(b, !bit(taken, (uint32_t)here)), taken[here >> 6] |= 1ull << (here & 63);          // nobody has a name twice
+        // A text may be longer today. Everything else is only the same when it has the same bytes.
+        if (!p || kind != (p->kind | (is_text(p->kind) ? FILE_TEXT : 0)) || (text ? wide > p->bytes : wide != p->bytes)) { pass_over_prop(b, f, i); continue; }
+        char *at = (char *)usual + p->at, ours[ASSET_NAME];
+        assert(p->bytes <= sizeof ours);
+        memcpy(ours, at, p->bytes);
+        prop_bytes(b, p, usual);
+        if (b->ok && (memcmp(at, ours, p->bytes) == 0 || value_right(p, usual))) f->list[i].here = (int16_t)here;       // our own may be one that nobody can set, such as the id 0
+        else memcpy(at, ours, p->bytes);
+    }
+}
+
+static uint32_t mark_of(const uint8_t *save, size_t head) {
+    const uint64_t h = hash_bytes(HASH_START, save + HEAD_FIRST, head - HEAD_FIRST);
+    return (uint32_t)(h ^ h >> 32);
+}
+void world_save_seal(void *save, size_t len) {
+    uint32_t head[4];
+    if (len < sizeof head) return;
+    memcpy(head, save, sizeof head);
+    if (head[0] != MAGIC || head[1] != VERSION || head[3] < HEAD_FIRST || head[3] > len) return;
+    head[2] = mark_of(save, head[3]);
+    memcpy(save, head, sizeof head);
+}
+
+size_t world_save_with(const World *w, void *dst, size_t cap, const PropTable *things, const PropTable *scene) {
+    Bytes to = {.out = dst, .cap = cap, .ok = true, .things = things, .scene = scene}, *b = &to;
+    uint32_t head[4] = {MAGIC, VERSION}, count = PARTS;
+    struct { char name[4]; uint32_t version, bytes; } list[PARTS] = {0};
+    N(head);
+    N(count);
+    const size_t list_at = b->at;
+    N(list);
+    names_write(b, things, thing_default());
+    names_write(b, scene, scene_default());
+    head[3] = (uint32_t)b->at;
+    for (uint32_t i = 0; i < PARTS; i++) {
+        const size_t from = b->at;
+        part_bytes(b, (Part)i, (World *)w);                        // writing out changes nothing
+        memcpy(list[i].name, PART[i].name, 4);
+        list[i].version = PART[i].version;
+        list[i].bytes = (uint32_t)(b->at - from);
+    }
+    if (!b->ok) return 0;
+    memcpy(b->out + list_at, list, sizeof list);
+    memcpy(b->out, head, sizeof head);
+    world_save_seal(dst, b->at);
+    return b->at;
+}
+size_t world_save(const World *w, void *dst, size_t cap) { return world_save_with(w, dst, cap, &THING_TABLE, &SCENE_TABLE); }
+
+// ---- reading ----
+static uint32_t table_mark(uint32_t mark, const PropTable *table) {
     for (uint32_t i = 0; i < table->count; i++) mark = mark * 31 + hash_name(table->props[i].name) + (uint32_t)table->props[i].kind * 7 + table->props[i].bytes;
     return mark;
 }
-
-static void head_bytes(Bytes *b, World *w) {
-    const uint32_t right[3] = {MAGIC, VERSION, table_mark(table_mark(1, &THING_TABLE), &SCENE_TABLE)};
-    uint32_t head[3];
-    memcpy(head, right, sizeof head);
-    N(head);
-    expect(b, memcmp(head, right, sizeof head) == 0);
-    N(w->next_id);
-    expect(b, w->next_id >= 1 && w->next_id <= (uint32_t)THING_TABLE.props[0].high + 1);
+static void names_ours(const PropTable *table, FileTable *f) {
+    f->count = table->count;
+    f->words = 2;
+    for (uint32_t i = 0; i < table->count; i++) f->list[i].here = (int16_t)i, f->list[i].bytes = table->props[i].bytes, f->list[i].text = is_text(table->props[i].kind);
+}
+static bool read_marked(Bytes *b, uint32_t mark, FileTables *file, World *w) {       // version 3: only when the tables are still the same
+    if (mark != table_mark(table_mark(1, b->things), b->scene)) return false;
+    names_ours(b->things, &file->things);
+    names_ours(b->scene, &file->scene);
+    for (uint32_t i = 0; b->ok && i < PARTS; i++) {
+        part_bytes(b, (Part)i, w);
+        if (i == PART_THINGS && b->ok && !family_right(w)) return false;
+    }
+    return b->ok && b->at == b->cap;
 }
 
-size_t world_save(const World *w, void *dst, size_t cap) {
-    Bytes b = {.out = dst, .cap = cap, .ok = true};
-    World *readable = (World *)w;                                  // writing out changes nothing
-    head_bytes(&b, readable);
-    things_bytes(&b, readable);
-    figures_bytes(&b, readable);
-    room_bytes(&b, readable);
-    return b.ok ? b.at : 0;
+static bool read_parts(Bytes *b, uint32_t mark, FileTables *file, World *w) {
+    const size_t len = b->cap;
+    uint32_t head = 0, count = 0;
+    struct { char name[4]; uint32_t version, bytes; } list[FILE_PARTS];
+    N(head);
+    if (!b->ok || head < HEAD_FIRST || head > len || mark_of(b->in, head) != mark) return false;
+    b->cap = head;
+    N(count);
+    expect(b, count <= FILE_PARTS);
+    if (!b->ok) return false;
+    bytes(b, list, count * sizeof *list);
+    names_read(b, b->things, &file->things, &file->thing);
+    names_read(b, b->scene, &file->scene, &file->room);
+    if (!b->ok || b->at != head) return false;
+    uint64_t end = head;
+    for (uint32_t i = 0; i < count; i++) end += list[i].bytes;
+    if (end != len) return false;
+    for (uint32_t i = 0; i < PARTS; i++) {
+        uint32_t found = count;
+        size_t from = head, at = head;
+        for (uint32_t k = 0; k < count; at += list[k].bytes, k++) {
+            if (memcmp(list[k].name, PART[i].name, 4) != 0) continue;
+            if (found < count) return false;                       // twice
+            found = k, from = at;
+        }
+        if (found == count || list[found].version != PART[i].version) {
+            if (PART[i].needed) return false;
+            continue;
+        }
+        b->at = from, b->cap = from + list[found].bytes;
+        part_bytes(b, (Part)i, w);
+        if (!b->ok || b->at != b->cap || (i == PART_THINGS && !family_right(w))) return false;
+    }
+    return true;
 }
 
 bool world_load(World *w, WorldWork *k, const void *src, size_t len) {
     if (!src) return false;
     World *fresh = &k->spare;
+    FileTables file = {.thing = *thing_default(), .room = *scene_default()};
+    Bytes from = {.in = src, .cap = len, .ok = true, .things = &THING_TABLE, .scene = &SCENE_TABLE, .file = &file}, *b = &from;
+    uint32_t head[3];                                              // magic, version, mark
     world_init(fresh);
-    Bytes b = {.in = src, .cap = len, .ok = true};
-    head_bytes(&b, fresh);
-    things_bytes(&b, fresh);
-    if (!b.ok) return false;
-    for (uint32_t i = 0; i < fresh->count; i++) fresh->ids[i] = fresh->things[i].id;
-    for (uint32_t i = 0; i < fresh->count; i++)
-        if (parents_wrong(fresh, i)) return false;
-    figures_bytes(&b, fresh);
-    room_bytes(&b, fresh);
-    if (!b.ok || b.at != len) return false;
+    N(head);
+    if (!b->ok || head[0] != MAGIC) return false;
+    if (!(head[1] == VERSION_MARKED ? read_marked(b, head[2], &file, fresh) : head[1] == VERSION && read_parts(b, head[2], &file, fresh))) return false;
     refresh_all(fresh);
     camera_remember(fresh);
     *w = *fresh;
@@ -315,11 +512,11 @@ bool world_load(World *w, WorldWork *k, const void *src, size_t len) {
 }
 
 uint32_t world_sections(const World *w, SimSection out[2]) {
-    Bytes things = {.hash = HASH_START, .ok = true}, room = things;
+    Bytes things = {.hash = HASH_START, .ok = true, .things = &THING_TABLE, .scene = &SCENE_TABLE}, room = things;
     things_bytes(&things, (World *)w);
     figures_bytes(&things, (World *)w);
     bytes(&room, (void *)&w->next_id, sizeof w->next_id);
-    room_bytes(&room, (World *)w);
+    for (uint32_t i = PART_SCENE; i < PARTS; i++) part_bytes(&room, (Part)i, (World *)w);
     out[0] = (SimSection){"world things", things.hash};
     out[1] = (SimSection){"world room", room.hash};
     return 2;
