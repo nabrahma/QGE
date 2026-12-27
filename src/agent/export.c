@@ -1,6 +1,7 @@
 // `qge export`: a finished game as one program. tools/cook/export.cpp puts it together, in a process of its own as `check` cooks.
 #include "agent/inner.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #ifdef _WIN32
@@ -37,6 +38,12 @@ int export_command(const Options *o) {
     GameAbout about;
     Path target, full, list;
     int code = 1;
+    const char *test = getenv("QGE_EXPORT_WITHOUT_WINDOW");                  // only for ./check export on a computer where nobody could see the window anyway
+    if (!plat_opens_windows() && !(test && *test)) {
+        mistake("this qge was built on a computer without the headers of X11 and Wayland, so a game made with it could not open a window. Install them and build QGE again with ./check fast:\n"
+                "  sudo apt install libx11-dev libxext-dev libxcursor-dev libxi-dev libxrandr-dev libxss-dev libxfixes-dev libxtst-dev libwayland-dev libegl-dev libxkbcommon-dev");
+        return end_fail("nothing was exported");
+    }
     if (!check_game(o, last, sizeof last)) return end_fail("nothing was exported: %s", last);
     say("the game has no mistakes: %s", last);
     if (!plat_full_path(o->folder, full.text, sizeof full.text)) return wrong_use("%s: %s", o->folder, plat_error());

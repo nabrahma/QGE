@@ -17,7 +17,7 @@ jobs:
         with:
           path: .deps
           key: ${{ runner.os }}-${{ hashFiles('tools/check.py') }}
-      - run: sudo apt-get update && sudo apt-get install -y clang-18 libclang-rt-18-dev llvm-18 gcc g++ cmake ninja-build glslc spirv-tools mesa-vulkan-drivers vulkan-validationlayers
+      - run: sudo apt-get update && sudo apt-get install -y clang-18 libclang-rt-18-dev llvm-18 gcc g++ cmake ninja-build glslc spirv-tools mesa-vulkan-drivers vulkan-validationlayers libx11-dev libxext-dev libxcursor-dev libxi-dev libxrandr-dev libxss-dev libxfixes-dev libxtst-dev libwayland-dev libegl-dev libxkbcommon-dev
       - run: ./check setup
       - run: ./check ${{ matrix.check }}
       - run: ./check rules

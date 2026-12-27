@@ -55,6 +55,8 @@ DEPENDENCIES = {
 }
 
 
+WINDOW_HEADERS = ("x11", "xext", "wayland-client", "wayland-egl", "wayland-cursor", "egl", "xkbcommon")       # what SDL wants on Linux to open a window
+WINDOW_PACKAGES = "sudo apt install libx11-dev libxext-dev libxcursor-dev libxi-dev libxrandr-dev libxss-dev libxfixes-dev libxtst-dev libwayland-dev libegl-dev libxkbcommon-dev"        # src/agent/export.c says the same
 # Blender without a window, for `qge blender`. A program of its own under the GPL: it is fetched from where its makers publish it, never stored in
 # this repository and never packed into QGE or a game. The sums are from the SHA256SUMS of that release, whose signature was verified.
 BAKU = "0.7.5"
@@ -166,6 +168,9 @@ def setup():
         if not symbolizer(clang).is_file():
             print("  MISSING  llvm-symbolizer, so crash reports would have no line numbers")
             missing.append(("llvm-symbolizer", "LLVM.LLVM"))
+    if not WINDOWS:                                        # nothing else needs them, so without them only that is not possible
+        windows = subprocess.run(["pkg-config", "--exists", *WINDOW_HEADERS]).returncode == 0
+        print(f"  {'ok' if windows else 'not yet':<9}{'windows':<14}{'':<12}{'' if windows else f'to play here and for `qge export`: {WINDOW_PACKAGES}'}")
     there = (DEPS / f"baku-{BAKU}/done").is_file()         # only models need it, so nothing is missing without it
     print(f"  {'ok' if there else 'not yet':<9}{'baku':<14}{BAKU:<12}{'' if there else 'for models from .blend files and scripts. ./check baku fetches it'}")
 
@@ -201,15 +206,20 @@ def dependency(name):
 
 def sdl(sanitize):
     """Builds SDL once and returns its install folder. Every compiler links the same one. On Windows there are two, because
-    a program has one C runtime: the linked-in one, or the DLL that AddressSanitizer insists on."""
+    a program has one C runtime: the linked-in one, or the DLL that AddressSanitizer insists on. On Linux there are two as well: one for windows,
+    and one without, for a computer that lacks the headers. Tests need no window, but a game does, so `qge export` refuses to make one with the second."""
     source = dependency("SDL")
     runtime = "MultiThreaded" + "DLL" * sanitize
-    folder = DEPS / f"SDL-{DEPENDENCIES['SDL'][1][:12]}-{sys.platform}{'-static' * (WINDOWS and not sanitize)}"
+    windows = WINDOWS or subprocess.run(["pkg-config", "--exists", *WINDOW_HEADERS]).returncode == 0
+    kind = "-static" * (not sanitize) if WINDOWS else "-window" * windows          # whoever installs the headers later gets the other one by the next command
+    folder = DEPS / f"SDL-{DEPENDENCIES['SDL'][1][:12]}-{sys.platform}{kind}"
+    if not windows:
+        os.environ["QGE_EXPORT_WITHOUT_WINDOW"] = "1"      # the checks of what is exported go on. A person who exports is told to install the headers
     if not (folder / "done").is_file():
         print(f"  building SDL, once: {folder.name}")
         options = []
-        if not WINDOWS and subprocess.run(["pkg-config", "--exists", "x11", "xext", "wayland-client", "xkbcommon"]).returncode != 0:
-            print("  no X11 or Wayland headers: this SDL cannot open windows, tests do not need any")
+        if not windows:
+            print(f"  no X11 or Wayland headers: this SDL cannot open windows. Tests do not need any, `qge export` does: {WINDOW_PACKAGES}")
             options = ["-DSDL_UNIX_CONSOLE_BUILD=ON", "-DSDL_X11=OFF", "-DSDL_WAYLAND=OFF"]
         cmake, ninja = need(["cmake"]), need(["ninja"])
         run([cmake, "-S", source, "-B", folder / "build", "-G", "Ninja", f"-DCMAKE_MAKE_PROGRAM={ninja}", "-DCMAKE_BUILD_TYPE=Release",
