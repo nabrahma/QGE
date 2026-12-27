@@ -127,10 +127,13 @@ static void write_lock(void *lock, const char *text) {
 static void close_lock(void *lock) { CloseHandle(lock); }
 static uint32_t process_number(void) { return GetCurrentProcessId(); }
 
-static bool replace_file(const char *from, const char *to) {
+// A virus scanner may hold a new file for a moment, and a program that copies the saves elsewhere holds the old one for as long as that takes.
+// patient: nobody waits for this, so it can go on for two seconds. Else a frame may, and 20 tries are enough.
+static bool replace_file(const char *from, const char *to, bool patient) {
     wchar_t a[PATH_CAP], b[PATH_CAP];
     if (!wide_path(from, a) || !wide_path(to, b)) return false;
-    for (int tries = 0; tries < 20; tries++) {                         // a virus scanner may hold a new file for a moment
+    const ULONGLONG start = GetTickCount64();
+    for (int tries = 0; tries < 20 || (patient && GetTickCount64() - start < 2000); tries++) {
         if (MoveFileExW(a, b, MOVEFILE_REPLACE_EXISTING)) return true;
         DWORD error = GetLastError();
         if (error != ERROR_ACCESS_DENIED && error != ERROR_SHARING_VIOLATION) return false;
@@ -253,7 +256,10 @@ static void write_lock(void *lock, const char *text) {
 static void close_lock(void *lock) { close(lock_file(lock)); }
 static uint32_t process_number(void) { return (uint32_t)getpid(); }
 
-static bool replace_file(const char *from, const char *to) { return rename(from, to) == 0; }
+static bool replace_file(const char *from, const char *to, bool patient) {         // here nobody can hold a file against this
+    (void)patient;
+    return rename(from, to) == 0;
+}
 static void delete_file(const char *path) { unlink(path); }
 
 // rename() asks nobody whether the file that goes may be written, and puts a new one where a link was. So: the file that is meant, and
@@ -444,7 +450,7 @@ static int64_t find_and_list(const char *folder, const char *suffix, char *dst, 
 }
 
 // The old file stays whole until the new one is complete on the disk.
-static bool write_file(const char *path, const void *src, size_t bytes) {
+static bool write_file(const char *path, const void *src, size_t bytes, bool patient) {
     char temporary[PATH_CAP], file[PATH_CAP];
     uint32_t rights;
     if (!file_behind(path, file, &rights)) return false;
@@ -452,7 +458,7 @@ static bool write_file(const char *path, const void *src, size_t bytes) {
     if (n < 0 || n >= PATH_CAP) return false;
     bool ok = write_new_file(temporary, src, bytes, rights);
     if (ok && crash_may_move(path)) {
-        ok = replace_file(temporary, file);
+        ok = replace_file(temporary, file, patient);
         crash_moved();
     } else ok = false;
     if (!ok) delete_file(temporary);
@@ -479,7 +485,7 @@ int64_t plat_file_time(const char *path, uint64_t *mtime_ns) {
     return there ? info.bytes : -1;
 }
 bool plat_write_file(const char *path, const void *src, size_t bytes) {
-    return write_file(path, src, bytes) || plat_fail("cannot write", path);
+    return write_file(path, src, bytes, false) || plat_fail("cannot write", path);
 }
 
 void *plat_lock(const char *path, const char *who, uint32_t wait_ms, char *holder, size_t cap) {
@@ -574,7 +580,7 @@ static bool do_request(FileRequest *r) {
     switch (r->job) {
     case DO_READ: r->result.bytes = find_and_read(r->path, r->dst, r->size); return r->result.bytes >= 0;
     case DO_LIST: r->result.bytes = find_and_list(r->path, r->suffix, r->dst, r->size); return r->result.bytes >= 0;
-    case DO_WRITE: r->result.bytes = (int64_t)r->size; return write_file(r->path, r->src, r->size);
+    case DO_WRITE: r->result.bytes = (int64_t)r->size; return write_file(r->path, r->src, r->size, true);
     case DO_STAT: break;
     }
     if (!find_info(r->path, &info)) return false;
