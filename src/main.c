@@ -42,10 +42,11 @@ static int cook(int argc, char **argv) {
     char path[1024], holder[128] = "", text[256];
     void *lock = NULL;
     const bool exports = argc > 3 && strcmp(argv[1], "export") == 0;
-    size_t n = argc == 3 ? strlen(argv[2]) : 0;
+    const bool folders = argc == 3 || (argc == 4 && strcmp(argv[3], "plain") == 0);
+    size_t n = folders ? strlen(argv[2]) : 0;
     while (n > 1 && (argv[2][n - 1] == '/' || argv[2][n - 1] == '\\')) n--;
     const int written = exports ? snprintf(path, sizeof path, "%s/.qge/cooked.lock", argv[3]) : snprintf(path, sizeof path, "%.*s.lock", (int)n, n ? argv[2] : "");
-    if (written < (int)sizeof path && (exports || (argc == 3 && (plat_is_folder(argv[1]) || game_beside(argv[1])) && plat_make_folder(argv[2]))))
+    if (written < (int)sizeof path && (exports || (folders && (plat_is_folder(argv[1]) || game_beside(argv[1])) && plat_make_folder(argv[2]))))
         lock = plat_lock(path, "qge cook", 30000, holder, sizeof holder);
     if (!lock && holder[0]) {
         const int m = snprintf(text, sizeof text, "ERROR for 30 seconds somebody else has been making these assets ready: %s. Wait for it or stop it, then try again\n", holder);

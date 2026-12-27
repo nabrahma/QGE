@@ -2,6 +2,8 @@
 #ifndef QGE_AGENT_INNER_H
 #define QGE_AGENT_INNER_H
 #include "agent/agent.h"
+#include "art/art.h"
+#include "assets/assets.h"
 #include "desk/app.h"
 #include "desk/desk.h"
 
@@ -15,14 +17,14 @@ typedef struct {
     const char *given[2];                                  // words that are no options: the folder, the name for `api`
     uint32_t    given_count;
     const char *words, *language;                          // --words of play, --language of shot: "de"
-    const char *input, *bot, *out, *path, *template, *target, *show;                   // NULL = not given. target: --to of export
+    const char *input, *bot, *out, *path, *template, *target, *show, *only, *clip;     // NULL = not given. target: --to of export. only: of art, clip: of look
     uint32_t    at, diff, ticks;                           // NOT_GIVEN = not given
     uint32_t    from, to, step;                            // --sheet; step NOT_GIVEN = as many pictures as fit
     int32_t     crop[4];                                   // canvas units; width 0 = everything
     uint32_t    width, height;                             // of a picture
     uint64_t    seed;
     uint32_t    seeds;                                     // --seeds: so many games, each with other random numbers. 0 = not given
-    bool        sheet, all, cpu, times, changes;
+    bool        sheet, all, cpu, times, changes, again, compare;                       // of art: --again, --check
     ScriptSet   sets[SCRIPT_SETS];                         // --set, in this order
     uint32_t    set_count;
 } Options;
@@ -229,6 +231,44 @@ bool  shot_visit(Walk *w);
 size_t png_room(uint32_t w, uint32_t h);                   // the most bytes that a picture can need
 size_t png_write(const uint8_t *rgba, uint32_t w, uint32_t h, uint8_t *out);           // without its alpha; the same bytes everywhere
 bool   png_is_ours(const uint8_t *file, size_t bytes);     // written by png_write
+size_t png_image_room(uint32_t w, uint32_t h);
+size_t png_image(const uint8_t *rgba, uint32_t w, uint32_t h, uint8_t *out);           // with its alpha, and with nothing but the picture in the file
+
+// ---- style.c: style.txt, the rules that all pictures and models of the game keep ----
+enum { STYLE_RULES = 64 };
+typedef struct {
+    bool     models;                                       // [models ...], else [images ...]
+    char     of[64];                                       // which ones: "hero*"
+    uint32_t line;
+    bool     palette, hard;                                // colors = palette, edges = hard
+    uint32_t colors, w, h, triangles;                      // the most; the size of one picture. 0 = not said
+    float    low, high;                                    // height: pixels of an image, metres of a model. high 0 = not said
+} StyleRule;
+typedef struct {
+    bool       there;
+    ArtPalette palette;
+    float      pixels, light[3];                           // pixels for a metre
+    char       outline[ART_NAME];
+    StyleRule  rules[STYLE_RULES];
+    uint32_t   rule_count;
+} Style;
+bool style_parse(const char *text, size_t bytes, Style *out);                          // of a style.txt. False: every mistake was said
+bool style_read(const char *folder, Style *out);           // false: something in it is wrong, and it is said. Without a file nothing is, and `there` is false
+void style_check(const char *folder, const Style *s);      // what was cooked
+void style_check_room(const Style *s, const World *w, const char *folder);             // how large the pixels of its images are
+
+// ---- draw.c and view.c ----
+bool cook_files(const char *from, const char *to, bool plain, const char *shown);      // qge cook, whose mistakes are said with `shown` in front. False when there were some
+typedef struct { void *file; const void *content; const uint8_t *pixels; size_t bytes; } Blob;                                 // content: behind the header. pixels: of an image
+bool blob_read(const char *path, BlobType type, Blob *out);                            // checked. False: it is not there, or no such thing
+void blob_free(Blob *b);
+void *read_all(const char *path, size_t *bytes);           // a whole file, for free(). NULL: it is not there, or empty
+// Which files commands wrote themselves and may therefore replace: hero@4x1.png, models/hero.glb.
+void made_open(const char *folder);
+void made_save(const char *folder);
+bool made_ours(const char *file, const void *content, size_t bytes);                   // it is as a command left it
+void made_note(const char *file, const void *content, size_t bytes);
+void made_forget(const char *file);
 
 const char *play_busy(float others, uint64_t ns);         // what --times adds when other programs used so much of the processor for so long; "" = nothing
 int play_command(const Options *o);                        // play.c
@@ -254,6 +294,9 @@ FieldAnswer api_field(const char *table, const char *name, size_t bytes, char *f
 
 int help_command(const Options *o);                        // help.c
 int api_command(const Options *o);
+int art_command(const Options *o);                         // draw.c
+int view_command(const Options *o);                        // view.c: qge look
+int blender_command(const Options *o);                     // blender.c
 int new_command(const Options *o);
 int add_command(const Options *o);                         // project.c
 const char *help_of(const char *command);                  // one line about it; NULL when there is no such command

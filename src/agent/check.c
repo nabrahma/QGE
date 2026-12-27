@@ -53,23 +53,10 @@ static void check_project(const Walk *w) {
 static bool check_assets(Walk *w, void **lock) {
     Path from = path_join(w->o->folder, "/assets", ""), to = path_join(w->o->folder, "/.qge/cooked", "");
     if (!plat_is_folder(from.text) && !letters_wanted(w->o->folder, NULL)) return true;
-    const char *const words[] = {plat_exe_path(), "cook", from.text, to.text, NULL};
-    int code = 1;
     char holder[128] = "";
     if (plat_make_folder(to.text)) *lock = plat_lock(path_join(w->o->folder, "/.qge/check.lock", "").text, "qge check", 30000, holder, sizeof holder);
     if (!*lock && holder[0]) { mistake("for 30 seconds somebody else has been checking this game: %s. Wait for it or stop it, then try again", holder); return false; }
-    if (!plat_run(words)) { mistake("the assets were not looked at: %s", plat_error()); return false; }
-    while (plat_run_poll(&code, w->scratch, SCRATCH_BYTES) == RUN_BUSY) plat_sleep_ns(2000000);
-    uint32_t before = mistakes();
-    for (char *at = w->scratch, *end; *at; at = end) {
-        end = at + strcspn(at, "\r\n");
-        while (*end == '\r' || *end == '\n') *end++ = 0;
-        if (strncmp(at, "ERROR ", 6) == 0) mistake("%s%s", strncmp(at + 6, "for 30 seconds ", 15) == 0 || strncmp(at + 6, "letters: ", 9) == 0 ? "" : "assets/", at + 6);
-        else if (strncmp(at, "WARNING letters: ", 17) == 0) warning("%s", at + 17);
-        else if (strncmp(at, "WARNING ", 8) == 0) warning("assets/%s", at + 8);
-    }
-    if (code != 0 && mistakes() == before) mistake("the assets cannot be used, and nobody says why");
-    return code == 0;
+    return cook_files(from.text, to.text, false, "assets");
 }
 
 // ---- scenes ----
@@ -414,6 +401,8 @@ bool check_game(const Options *o, char *said_last, size_t cap) {
     else if (!scan_files(a->scripts, a->script_count, &known, SCAN_ALL, &w->arena)) mistake("not enough memory");
     const uint32_t scene_count = check_scenes(w, known.kinds);
     if (w->loaded) check_pictures(w);
+    static Style style;
+    if (style_read(o->folder, &style) && cooked) style_check(o->folder, &style);
     char others[64] = "";
     uint32_t documents = 0;
     for (uint32_t i = 0; i < a->script_count; i++) documents += is_document(&a->scripts[i]);
@@ -430,7 +419,7 @@ bool check_game(const Options *o, char *said_last, size_t cap) {
             gpu_seal();
             check_words(w);
             if (!walk_run(w)) snprintf(why, sizeof why, "it stopped in tick %u", w->tick), stopped = why;
-            else if (!survives_reload(w, why)) mistake("the game is not the same after saving and loading: %s", why);
+            else if (style_check_room(&style, session_world(a->session), o->folder), !survives_reload(w, why)) mistake("the game is not the same after saving and loading: %s", why);
         }
     }
     uint32_t wrong = mistakes();

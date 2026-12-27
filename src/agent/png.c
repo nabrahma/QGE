@@ -89,18 +89,20 @@ bool png_is_ours(const uint8_t *file, size_t bytes) {
 }
 
 // Behind the picture: its rows, as deflate gets them. Nine bits is the longest code of one byte.
-static size_t rows_bytes(uint32_t w, uint32_t h) { return ((size_t)w * 3 + 1) * h; }
-size_t png_room(uint32_t w, uint32_t h) { return 128 + rows_bytes(w, h) * 9 / 8 + rows_bytes(w, h); }
+static size_t rows_bytes(uint32_t w, uint32_t h, uint32_t channels) { return ((size_t)w * channels + 1) * h; }
+static size_t room(uint32_t w, uint32_t h, uint32_t channels) { return 128 + rows_bytes(w, h, channels) * 9 / 8 + rows_bytes(w, h, channels); }
+size_t png_room(uint32_t w, uint32_t h) { return room(w, h, 3); }
+size_t png_image_room(uint32_t w, uint32_t h) { return room(w, h, 4); }
 
-size_t png_write(const uint8_t *rgba, uint32_t w, uint32_t h, uint8_t *out) {
-    size_t bytes = rows_bytes(w, h), stride = (size_t)w * 3 + 1;
-    uint8_t *rows = out + png_room(w, h) - bytes;
+static size_t make(const uint8_t *rgba, uint32_t w, uint32_t h, uint32_t channels, uint8_t *out) {
+    size_t bytes = rows_bytes(w, h, channels), stride = (size_t)w * channels + 1;
+    uint8_t *rows = out + room(w, h, channels) - bytes;
     uint32_t low = 1, high = 0;
     for (uint32_t y = h; y-- > 0;) {                       // from below, so the row above is still what it was
         uint8_t *row = rows + y * stride;
         row[0] = y ? 2 : 0;                                // differences to the row above: flat areas become zeros
-        for (uint32_t x = 0; x < w * 3; x++) {
-            const uint8_t *p = rgba + ((size_t)y * w + x / 3) * 4 + x % 3;
+        for (uint32_t x = 0; x < w * channels; x++) {
+            const uint8_t *p = rgba + ((size_t)y * w + x / channels) * 4 + x % channels;
             row[1 + x] = (uint8_t)(p[0] - (y ? p[-(ptrdiff_t)w * 4] : 0));
         }
     }
@@ -113,10 +115,12 @@ size_t png_write(const uint8_t *rgba, uint32_t w, uint32_t h, uint8_t *out) {
     uint8_t *at = out + 8;
     put_u32(at + 8, w);
     put_u32(at + 12, h);
-    memcpy(at + 16, (const uint8_t[5]){8, 2, 0, 0, 0}, 5); // eight bits, red green blue
+    memcpy(at + 16, (const uint8_t[5]){8, channels == 4 ? 6 : 2, 0, 0, 0}, 5);              // eight bits, red green blue, and alpha
     at = put_chunk(at, "IHDR", 13);
-    memcpy(at + 8, MADE_BY, MADE_BY_BYTES);
-    at = put_chunk(at, "tEXt", MADE_BY_BYTES);
+    if (channels == 3) {                                   // a picture of an image is not the image: that one belongs to the game, and nothing is written into it
+        memcpy(at + 8, MADE_BY, MADE_BY_BYTES);
+        at = put_chunk(at, "tEXt", MADE_BY_BYTES);
+    }
     at[8] = 0x78;
     at[9] = 0x01;
     size_t packed = deflate(rows, bytes, at + 10);
@@ -125,3 +129,5 @@ size_t png_write(const uint8_t *rgba, uint32_t w, uint32_t h, uint8_t *out) {
     at = put_chunk(at, "IEND", 0);
     return (size_t)(at - out);
 }
+size_t png_write(const uint8_t *rgba, uint32_t w, uint32_t h, uint8_t *out) { return make(rgba, w, h, 3, out); }
+size_t png_image(const uint8_t *rgba, uint32_t w, uint32_t h, uint8_t *out) { return make(rgba, w, h, 4, out); }

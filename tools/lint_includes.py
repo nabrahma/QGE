@@ -28,11 +28,12 @@ DEPENDS = {
     "desk": ["base", "sim", "platform", "script", "gpu", "draw2d", "text", "assets", "world", "draw3d"],
     "editor": ["base", "sim", "platform", "script", "gpu", "draw2d", "text", "assets", "world", "draw3d", "desk", "ui", "agent"],
     "ship": ["base", "sim", "platform", "gpu", "draw2d", "text", "assets", "desk", "ui"],
-    "agent": ["base", "sim", "platform", "script", "gpu", "draw2d", "text", "assets", "world", "draw3d", "desk"],
+    "art": ["base"],
+    "agent": ["base", "sim", "platform", "script", "gpu", "draw2d", "text", "assets", "world", "draw3d", "desk", "art"],
 }
 PUBLIC_HEADER = {"script": "qge_script.h"}  # every other module: <name>.h
 ALSO_PUBLIC = {"desk/app.h", "ui/icons.h"}  # the editor and the commands run the same program parts as `qge run`
-FORMATS = {"assets/model_blob.h": {"draw3d"}}  # layouts of files, no code: whoever reads such a file may include them
+FORMATS = {"assets/model_blob.h": {"draw3d", "art", "agent"}}  # layouts of files, no code: whoever reads such a file may include them
 
 C_HEADERS = {
     "assert.h", "errno.h", "float.h", "inttypes.h", "limits.h", "math.h", "stdalign.h", "stdarg.h",
@@ -46,7 +47,7 @@ NOT_DETERMINISTIC = {"stdio.h", "stdlib.h", "threads.h", "time.h"}
 LIBRARIES = [
     (re.compile(r"SDL3/"), {"platform", "gpu"}),
     (re.compile(r"miniaudio\.h$"), {"platform"}),
-    (re.compile(r"(lua|lauxlib|lualib)\.h$"), {"script"}),
+    (re.compile(r"(lua|lauxlib|lualib)\.h$"), {"script", "art"}),
     (re.compile(r"(stb_truetype|stb_rect_pack|kb_text_shape)\.h$"), {"text"}),
     (re.compile(r"(windows|shellapi|unistd|fcntl|pthread|sys/\w+)\.h$", re.I), {"base", "platform"}),
 ]

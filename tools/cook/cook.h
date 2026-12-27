@@ -26,6 +26,7 @@ bool cook_model(const Source &source, Cooked &out, std::string &error);   // .gl
 bool read_picture(const uint8_t *file, size_t bytes, uint32_t &width, uint32_t &height, Bytes &rgba, std::string &error);   // image.cpp
 // pack_picture.cpp: packed_bytes of BC7, every level, multiplied by alpha when cut_out. noise: the mean square of what is lost in the full size.
 Bytes pack_picture(const Bytes &rgba, uint32_t w, uint32_t h, bool cut_out, double *noise);
+extern bool cook_plain;                                                   // models only, and their pictures stay RGBA8: for `qge art` and `qge look`, which have no graphics card
 bool worth_packing(uint32_t w, uint32_t h, double noise);                 // image.cpp
 
 bool image_blob(uint32_t side, const Bytes &rgba, Bytes &blob);           // cook.cpp: a square picture as `cook` would write it

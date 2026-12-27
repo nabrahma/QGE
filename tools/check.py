@@ -990,7 +990,7 @@ def try_copy(command, planted=None, text="", then=None):
                 if path.parent.name != "base":
                     path.unlink()
             (copy / planted).write_text(text, encoding="utf-8")
-        for name in ("shaders", "third_party", "assets", "game", "api", "parts", "templates"):
+        for name in ("shaders", "third_party", "assets", "game", "api", "parts", "kit", "templates"):
             if (ROOT / name).is_dir():
                 shutil.copytree(ROOT / name, copy / name)
         for known in ("build/test-times.json", "build/sanitize/test-times.json"):      # or all long tests may land in the same process

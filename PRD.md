@@ -502,6 +502,7 @@ Keys: Ctrl+S saves, Ctrl+Z and Ctrl+Y undo and redo, F5 plays, F6 pauses, F8 sto
 | M22 `ship` | all | One file, two sample games, templates, `qge export` | G8, G11, G14 and G16 |
 
 | M23 `agent` | all | `qge new`, `check`, `play`, `shot`, `state`, `api`, `export`, and the guide in every project | G17 |
+| M24 `art` | base | Pixel art drawn by Lua scripts or made of models, for `qge art` and `qge look` (decision 33) | The images of the pixel template come out the same to the last byte on Linux and Windows |
 
 Each step ends with something a person can open and use. M12 `jobs` keeps its number and stays parked; M13 `cull` is built (decision 19).
 

@@ -236,6 +236,9 @@ static const struct { const char *name; int (*run)(const Options *); unsigned ne
     {"check", check_command, HAS_FOLDER},
     {"play", play_command, HAS_FOLDER},
     {"shot", shot_command, HAS_FOLDER},
+    {"art", art_command, HAS_FOLDER},
+    {"look", view_command, HAS_NAME},
+    {"blender", blender_command, HAS_NAME},
     {"state", state_command, HAS_FOLDER},
     {"export", export_command, HAS_FOLDER},
     {"api", api_command, HAS_NAME},
@@ -246,7 +249,7 @@ enum { COMMAND_COUNT = sizeof COMMANDS / sizeof *COMMANDS };
 static const struct { const char *name, *commands; } OPTIONS[] = {
     {"--template", "new"}, {"--input", "play shot state"}, {"--bot", "play shot state"}, {"--seed", "play shot state"}, {"--ticks", "play"}, {"--times", "play shot"}, {"--set", "play shot state"},
     {"--at", "shot state"}, {"--diff", "state"}, {"--path", "state"}, {"--changes", "state"}, {"--seeds", "play"}, {"--show", "play"}, {"--sheet", "shot"}, {"--crop", "shot"}, {"--size", "shot"},
-    {"--cpu", "shot"}, {"--out", "play shot"}, {"--to", "export"}, {"--words", "play"}, {"--language", "shot"}, {"--all", "new add check play shot state api help export"},
+    {"--cpu", "shot"}, {"--out", "play shot look"}, {"--to", "export blender"}, {"--words", "play"}, {"--language", "shot"}, {"--only", "art"}, {"--again", "art blender"}, {"--check", "art"}, {"--clip", "look"}, {"--all", "new add check play shot state api help export art look blender"},
 };
 enum { OPTION_COUNT = sizeof OPTIONS / sizeof *OPTIONS };
 
@@ -297,6 +300,8 @@ static int read_option(Options *o, const char *name, const char *value) {       
     else if (strcmp(name, "--path") == 0) o->path = value;
     else if (strcmp(name, "--show") == 0) o->show = value;
     else if (strcmp(name, "--template") == 0) o->template = value;
+    else if (strcmp(name, "--only") == 0) o->only = value;
+    else if (strcmp(name, "--clip") == 0) o->clip = value;
     else if (strcmp(name, "--words") == 0 || strcmp(name, "--language") == 0) {
         const size_t letters = strspn(value, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-");
         if (!letters || value[letters] || letters > 15) return wrong_use("%s takes the code of a language, such as de or pt-BR, not %s", name, value);
@@ -350,6 +355,8 @@ static int read_options(Options *o, int argc, char **argv) {
         if (k == OPTION_COUNT || !has_word(OPTIONS[k].commands, o->command)) return no_such_option(word, bytes, o->command);
         if (strcmp(OPTIONS[k].name, "--all") == 0) { o->all = true; continue; }
         if (strcmp(OPTIONS[k].name, "--cpu") == 0) { o->cpu = true; continue; }
+        if (strcmp(OPTIONS[k].name, "--again") == 0) { o->again = true; continue; }
+        if (strcmp(OPTIONS[k].name, "--check") == 0) { o->compare = true; continue; }
         if (strcmp(OPTIONS[k].name, "--times") == 0) { o->times = true; continue; }
         if (strcmp(OPTIONS[k].name, "--changes") == 0) { o->changes = true; continue; }
         if (equals) value = equals + 1;
@@ -383,7 +390,8 @@ int agent_main(int argc, char **argv) {
     if (code) return code;
     print_start(o.all);
 
-    if (o.given_count > 1 && strcmp(o.command, "add") != 0) return wrong_use("qge %s does not know what to do with %s", o.command, o.given[1]);
+    if (o.given_count > 1 && strcmp(o.command, "add") != 0 && strcmp(o.command, "look") != 0 && strcmp(o.command, "blender") != 0)
+        return wrong_use("qge %s does not know what to do with %s", o.command, o.given[1]);
     if (!(COMMANDS[k].needs & HAS_NAME)) {
         const char *given = o.given_count ? with_slashes(o.given[0]) : "";
         if (!*given && COMMANDS[k].needs & NEW_FOLDER) return wrong_use("qge new needs a name for the folder, such as `qge new my-game`");

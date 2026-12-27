@@ -293,12 +293,14 @@ static void cook_game_letters(const std::string &project, const std::string &to,
     numbers[0]++;
 }
 
+bool cook_plain = false;
+
 static int cook_folders(const std::string &from, const std::string &to) {
     std::error_code error;
     std::string above = from;
     while (above.size() > 1 && above.back() == '/') above.pop_back();
     const std::string parent = text_of(fs::u8path(above).parent_path()), project = parent.empty() ? "." : parent;
-    const bool game = fs::is_regular_file(fs::u8path(project + "/main.lua"), error);     // QGE's own assets belong to none
+    const bool game = !cook_plain && fs::is_regular_file(fs::u8path(project + "/main.lua"), error);     // QGE's own assets belong to none
     if (!fs::is_directory(fs::u8path(from), error) && !game) { say("ERROR %s: there is no such folder", from.c_str()); return 1; }
     fs::create_directories(fs::u8path(to), error);
     const std::map<std::string, Entry> before = read_list(to + "/" + LIST);
@@ -306,6 +308,7 @@ static int cook_folders(const std::string &from, const std::string &to) {
     int sums[4] = {0}, &cooked = sums[0], &reused = sums[1], &removed = sums[2], &failed = sums[3];
 
     for (const Kind &kind : KINDS) {
+        if (cook_plain && std::strcmp(kind.folder, "models") != 0) continue;
         const std::string source_folder = from + "/" + kind.folder, folder = to + "/" + kind.folder;
         const std::vector<Found> all = look_into(kind, fs::u8path(source_folder), failed);
         if (!all.empty() && !fs::is_directory(fs::u8path(folder), error) && !fs::create_directories(fs::u8path(folder), error)) {
@@ -357,9 +360,10 @@ static int cook_folders(const std::string &from, const std::string &to) {
 }
 
 extern "C" int cook_main(int argc, char **argv) {
-    if (argc != 3) {
-        say("usage: cook <from> <to>\n       turns the files in <from>/images, models, sounds and fonts into what the engine reads, in <to>.\n"
-            "       beside a main.lua it also makes the Chinese and Japanese letters of that game");
+    cook_plain = argc == 4 && std::strcmp(argv[3], "plain") == 0;
+    if (argc != 3 && !cook_plain) {
+        say("usage: cook <from> <to> [plain]\n       turns the files in <from>/images, models, sounds and fonts into what the engine reads, in <to>.\n"
+            "       beside a main.lua it also makes the Chinese and Japanese letters of that game. plain: only the models, with pictures that anybody can read");
         return 2;
     }
     try {

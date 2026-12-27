@@ -872,7 +872,7 @@ struct Maker {
         if (size.width != w) warn("its picture " + name + " is made smaller, from " + number(w) + " by " + number(h) + " pixels to " + number(size.width) + " by " + number(size.height));
         bool cut_out = false;
         for (const ModelPart &part : parts) cut_out |= part.image == static_cast<int32_t>(image_sizes.size()) && (part.flags & MODEL_CUTOUT);
-        if (worth_packing(size.width, size.height, 0)) {
+        if (!cook_plain && worth_packing(size.width, size.height, 0)) {
             double noise = 0;
             Bytes packed = pack_picture(rgba, size.width, size.height, cut_out, &noise);
             size.packed = worth_packing(size.width, size.height, noise);
