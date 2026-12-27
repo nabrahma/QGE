@@ -5,13 +5,25 @@
 #include "ship/ship.h"
 #include "ui/ui.h"
 
+// ---- saves.c: the files of the saved games. All of it waits for the disk: at the start, or on a page where nothing moves ----
+enum { SAVE_PLACES = 3, SAVE_PATH = 1024 };
+enum { SAVE_NONE = -1, SAVE_BUSY = -2, SAVE_DAMAGED = -3 };                 // what save_read says instead of its bytes. Busy: it is there, and nobody can read it now. Then nothing may be written over it
+typedef struct { bool there, readable; uint32_t ticks; char day[11]; } SavedGame;           // there, but not readable: damaged, or somebody holds it
+bool    save_path(char out[SAVE_PATH], const char *folder, int place);     // 0: save.qgs, 1: save-2.qgs
+bool    save_before(char out[SAVE_PATH], const char *path);                // where the one before lies
+int64_t save_read(const char *path, void *dst, size_t cap, int tries);
+bool    save_put_aside(const char *path);
+void    save_look(SavedGame *out, const char *folder, int place, void *buffer, size_t cap);
+bool    save_erase(const char *folder, int place);         // for good, with the one before. False: something of it is still there
+
 // ---- settings.c: what the player likes. No part of the game's state, of a save or of a replay ----
 enum { SETTINGS_BYTES = 4096 };
 typedef struct {
     float       sound, music, shake;                       // 0 to 1
     bool        full;                                      // the whole screen
     char        language[16];                              // "de" for languages/de.txt, "-" = as the game was written, "" = that of the computer
-    uint32_t    game;                                      // a number for the scripts that wrote the saved game, 0 = nobody knows
+    int         place;                                     // which saved game is in use, 0 to SAVE_PLACES - 1
+    uint32_t    game[SAVE_PLACES];                         // a number for the scripts that wrote each of them, 0 = nobody knows
     PlatBinding keys[CONTROL_COUNT];                       // that of CONTROL_MENU stays as it is, so there is always a way back
 } Settings;
 void   settings_usual(Settings *s);
@@ -40,8 +52,9 @@ void steam_frame(Awards *a, uint64_t now_ns);
 void steam_close(void);
 
 // ---- pause.c: the pages that lie over the game ----
-typedef enum { PAGE_PAUSE, PAGE_KEYS, PAGE_BOTH, PAGE_AGAIN, PAGE_BROKEN, PAGE_LICENCES, PAGE_AWARDS } Page;     // both: one key for two things? again: a new game?
-typedef enum { WISH_NOTHING, WISH_GO_ON, WISH_LAST_SAVE, WISH_NEW_GAME, WISH_FULL, WISH_SHOW_FOLDER, WISH_QUIT } Wish;
+typedef enum { PAGE_PAUSE, PAGE_KEYS, PAGE_BOTH, PAGE_AGAIN, PAGE_BROKEN, PAGE_LICENCES, PAGE_AWARDS, PAGE_SAVES, PAGE_ERASE } Page;     // both: one key for two things? again: a new game? erase: a saved one?
+typedef enum { WISH_NOTHING, WISH_GO_ON, WISH_LAST_SAVE, WISH_NEW_GAME, WISH_FULL, WISH_SHOW_FOLDER, WISH_QUIT,
+               WISH_SEE_SAVES, WISH_GO_TO, WISH_ERASE } Wish;                 // the last two: that of Pause.pick
 typedef struct {
     const PlatEvent *events;
     uint32_t         event_count;
@@ -57,6 +70,12 @@ typedef struct {
     const char *title, *folder;                            // of the game; where its log lies
     bool        room, has_save;
     const char *trouble;                                   // stands at the bottom of the first page until it is over, NULL = none
+    const char *note;                                      // the same, until the player goes on: what became of the saved game when it was loaded
+    int         places, place;                             // how many saved games there can be, 1 = no such page; the one that is played
+    uint32_t    ticks;                                     // how long that one was played
+    bool        keeps;                                     // a new game takes something of the old one along
+    SavedGame   saved[SAVE_PLACES];                        // as they were when the page was opened
+    int         pick;                                      // the one that a wish is about
     bool        used[CONTROL_COUNT];                       // the game asks for this action
     const Awards *awards;                                  // NULL = the game has none, and no such page
     const char *licences;                                  // the text of that page, NULL = there is no such page
@@ -70,6 +89,7 @@ typedef struct {
     int         came_from, key_line;                       // the line of the first page, and of the keys, to go back to
     float       read_to;                                   // the first line of the licences that is to be seen
     int         waits;                                     // for a key: 1 + the control, 0 = for none
+    bool        cut;                                       // a line of the page was too long even in small letters. A test looks at it
     bool        waits_pad;                                 // for a button of the gamepad
     uint16_t    both;                                      // the key that two controls would have
     PlatControl one, other;                                // one: wants it, other: has it

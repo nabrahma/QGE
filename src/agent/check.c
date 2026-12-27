@@ -38,11 +38,13 @@ static void check_project(const Walk *w) {
     static char text[64 * 1024];
     const int64_t size = plat_read_file(path_join(w->o->folder, "/project.qge", "").text, text, sizeof text);
     const char *at = text;
-    int window[2];
+    int window[2], saved;
     for (TextLine l = {0}; size > 0 && text_line(&at, text + size, &l);) {
         if (!l.key) continue;
         if (text_is(l.key, l.key_bytes, "window") && !app_window(l.value, l.value_bytes, window))
             mistake("project.qge:%u: window is its width and height in pixels, such as window = 1280 720, from 320 240 to 7680 4320", l.number);
+        if (text_is(l.key, l.key_bytes, "saved_games") && !app_saved_games(l.value, l.value_bytes, &saved))
+            mistake("project.qge:%u: saved_games is how many games a player can keep beside each other: 1, 2 or 3", l.number);
         if (text_is(l.key, l.key_bytes, "images") && !text_is(l.value, l.value_bytes, "square") && !text_is(l.value, l.value_bytes, "smooth"))
             mistake("project.qge:%u: images is square, for pixel art, or smooth", l.number);
     }

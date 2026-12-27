@@ -17,6 +17,13 @@ struct Ship {
     bool      has_save;                                    // there is one on the disk that this version can read
     bool      unsaved, warned;                             // the last try failed; and the player knows it and leaves all the same
     bool      other_version;                               // the save on the disk was made by other scripts than these
+    int       goes_to;                                     // 1 + the place of another saved game, as soon as this one is on the disk. 0 = nowhere
+    bool      goes_kept, goes_anyway;                      // this one was handed over to be kept; that failed, and the player knows it
+    uint32_t  goes_failed;                                 // not_saved before that
+    void     *room_for_saves;                              // the memory of the next two
+    uint8_t  *before, *other;                              // the save as it was found, for save.qgs.before; one that is only looked at
+    size_t    read_bytes;                                  // of the save that was loaded, it lies in save_buffer
+    size_t    before_bytes;                                // 0 = there is nothing to keep, or it is kept already
     uint32_t  kept_at;                                     // the tick of the last save
     uint32_t  saved, not_saved;                            // as in App, when they were looked at last
     uint32_t  game;                                        // a number for these scripts
@@ -30,6 +37,7 @@ struct Ship {
     uint8_t   earned[AWARDS_WAIT];                         // they are shown one after the other
     uint32_t  earned_count;
     uint64_t  earned_ns;                                   // since when the first of them is there
+    char      told[256];                                   // to the player, by tell
 };
 static Ship the_ship;
 static char error_text[1400];
@@ -78,50 +86,85 @@ static void journal_end(void) {                            // the file thread ha
 }
 
 // ---- keeping the game ----
+static bool cannot_keep(const Ship *s) {                   // where nothing but mistakes comes is no place to come back to, if there is another one. And a game that never began is none
+    const uint32_t failures = session_failures(s->app.session);
+    return failures == UINT32_MAX || (failures && s->has_save);
+}
 static void keep_game(Ship *s) {
-    if (app_saving(&s->app) || (session_failures(s->app.session) && s->has_save)) return;               // where nothing but mistakes comes is no place to come back to, if there is another one
+    if (app_saving(&s->app) || (session_failures(s->app.session) && s->has_save)) return;
+    if (s->before_bytes) {                                 // the first time since the start: what was there is kept beside it. The file thread does one after the other, so at no moment both are open
+        char path[SAVE_PATH];
+        if (save_before(path, s->app.save_path)) plat_file_write(path, s->before, s->before_bytes);
+        s->before_bytes = 0;
+    }
     s->app.wanted = WANT_SAVE;                             // app_update writes it, and look_at_saving hears how it went
     s->kept_at = s->app.ticks;
 }
 static const char NOT_SAVED[] = "The game could not be saved. Is the disk full?", LEAVE[] = "The game could not be saved. Is the disk full? Quit once more to leave all the same";
-// It stays on the disk under a name of its own, for whoever wants to look at it. False: it cannot be moved.
-static bool put_aside(const char *path) {
-    char aside[PATH_BYTES + 16];
-    for (int i = 1; i < 100; i++) {
-        snprintf(aside, sizeof aside, i == 1 ? "%s.damaged" : "%s.damaged%d", path, i);
-        if (plat_file_size(aside) < 0) return plat_rename(path, aside);
-    }
-    return false;
+// For the player: on the page that is open, or over the game for some seconds.
+static void tell(Ship *s, const char *text) {
+    snprintf(s->told, sizeof s->told, "%s", !s->paused && s->app.language[0] ? words_of(s->app.words, text) : text);         // the page translates by itself
+    if (s->paused) { s->pause.note = s->told; return; }
+    session_notice(s->app.session, s->told);
+    s->notice_ns = plat_now_ns() + NOTICE_NS;
 }
-typedef enum { LOAD_NONE, LOAD_DONE, LOAD_BAD, LOAD_BUSY } Loaded;                     // BUSY: it is there, and nobody can read it now. Then nothing may be written over it
+typedef enum { LOAD_NONE, LOAD_DONE, LOAD_BEFORE, LOAD_BAD, LOAD_BUSY } Loaded;       // before: the last one was damaged or gone, this is the one before it. BUSY: it is there, and nobody can read it now. Then nothing may be written over it
+static bool take(Ship *s, int64_t bytes) {                 // what lies in save_buffer. False: it changed nothing
+    App *a = &s->app;
+    if (bytes <= 0 || !a->rules.load(a->session, a->save_buffer, (size_t)bytes)) return false;
+    s->read_bytes = (size_t)bytes;
+    if (s->other_version && !session_add_fields(a->session)) plat_log("the saved game is of another version, and what is new in this one could not be added to it");
+    return true;
+}
 static Loaded load_game(Ship *s) {                         // blocks: at the start, or on a page where nothing moves
     App *a = &s->app;
     plat_file_finish();                                    // the save may still be on its way
     a->save_request = -1;
     a->wanted = WANT_NOTHING;
     s->settings_request = s->front_request = s->awards.request = journal.request = -1;
-    const int64_t size = plat_file_size(a->save_path);
-    if (size < 0) return LOAD_NONE;
-    int64_t bytes = -1;
-    for (int i = 0; i < 40 && size <= SESSION_SAVE_BYTES; i++) {                        // a program that looks for viruses, or copies files elsewhere, may hold it for a moment
-        if (i) plat_sleep_ns(50000000);
-        if ((bytes = plat_read_file(a->save_path, a->save_buffer, SESSION_SAVE_BYTES)) >= 0) break;
+    enum { TRIES = 40 };
+    char before[SAVE_PATH];
+    const int64_t bytes = save_read(a->save_path, a->save_buffer, SESSION_SAVE_BYTES, TRIES);
+    if (bytes == SAVE_BUSY) return LOAD_BUSY;
+    if (take(s, bytes)) return LOAD_DONE;
+    // Damaged. Or gone, and the one before is there: the power went off between the two, or somebody else took it away.
+    const int64_t old = save_before(before, a->save_path) ? save_read(before, a->save_buffer, SESSION_SAVE_BYTES, TRIES) : SAVE_NONE;
+    if (old == SAVE_BUSY) return LOAD_BUSY;                // nothing was moved yet, so the next start finds all of it
+    if (bytes == SAVE_NONE && old == SAVE_NONE) return LOAD_NONE;
+    if (bytes != SAVE_NONE) {
+        if (!save_put_aside(a->save_path)) return LOAD_BUSY;
+        plat_log("the saved game is damaged, or of another version of this game, and was put aside");
     }
-    if (bytes < 0 && size <= SESSION_SAVE_BYTES) return LOAD_BUSY;
-    if (bytes >= 0 && a->rules.load(a->session, a->save_buffer, (size_t)bytes)) {
-        if (s->other_version && !session_add_fields(a->session)) plat_log("the saved game is of another version, and what is new in this one could not be added to it");
-        return LOAD_DONE;
+    const bool other = s->other_version;
+    s->other_version = true;                               // nobody wrote down which scripts made this one
+    if (take(s, old)) {
+        plat_log("this is the saved game of the time before");
+        return LOAD_BEFORE;
     }
-    if (!put_aside(a->save_path)) return LOAD_BUSY;
-    plat_log("the saved game is damaged, or of another version of this game, and was put aside");
-    session_notice(a->session, "The saved game could not be read. This is a new one");
-    s->notice_ns = plat_now_ns() + NOTICE_NS;
+    s->other_version = other;
+    if (old != SAVE_NONE && !save_put_aside(before)) plat_log("the saved game of the time before is damaged, too, and cannot be moved");
     return LOAD_BAD;
+}
+static bool is_there(Loaded l) { return l == LOAD_DONE || l == LOAD_BEFORE; }
+// What the next save of this game finds beside itself: save_buffer as it was read. Not when that was the one before already, which then stays.
+static void remember_save(Ship *s, Loaded loaded) {
+    s->before_bytes = loaded == LOAD_DONE ? s->read_bytes : 0;
+    memcpy(s->before, s->app.save_buffer, s->before_bytes);
+}
+static void say_loaded(Ship *s, Loaded loaded) {           // once it is known whether a page is open
+    const char *note = is_there(loaded) ? session_load_note(s->app.session) : "";
+    if (note[0]) plat_log(note);
+    if (loaded == LOAD_BAD) tell(s, "The saved game could not be read. This is a new one");
+    else if (loaded == LOAD_BEFORE) tell(s, "The last saved game could not be read. This is the one before it");
+    else if (note[0]) tell(s, note);
+}
+static void clean_hands(Ship *s) {                         // nothing of the game before reaches this one
+    s->app.clock = (SimClock){0};
+    s->app.input = (InputQueue){0};
 }
 static void new_game(Ship *s) {
     session_start(s->app.session, plat_random_seed());
-    s->app.clock = (SimClock){0};
-    s->app.input = (InputQueue){0};
+    clean_hands(s);
 }
 
 static uint32_t number_of(const App *a) {                  // of all scripts: another one means another version
@@ -150,8 +193,30 @@ static Ship *fail(const char *text) {
     plat_file_finish();
     steam_close();
     journal_end();
+    plat_free(the_ship.room_for_saves);
+    the_ship.room_for_saves = NULL;
     app_close(&the_ship.app);
     return NULL;
+}
+static bool set_place(Ship *s, int place) {
+    s->settings.place = place;
+    s->other_version = s->settings.game[place] != s->game;
+    return save_path(s->app.save_path, s->folder, place);
+}
+// After a start, and in another place: the game that was there, or a new one.
+static void begin_with(Ship *s, Loaded loaded) {
+    s->has_save = is_there(loaded);
+    remember_save(s, loaded);
+    clean_hands(s);
+    s->unsaved = s->warned = false;
+    s->kept_at = s->app.ticks;
+    s->pause.trouble = s->pause.note = NULL;
+    s->pause.place = s->settings.place;
+    if (!s->has_save) s->other_version = true, new_game(s);
+    else if (s->other_version) keep_game(s);               // with the new fields, before anything else happens
+    s->paused = s->has_save && !s->own_pause;              // one comes back to a game that waits, not into the middle of a fight
+    if (s->paused) pause_open(&s->pause, PAGE_PAUSE);
+    say_loaded(s, loaded);
 }
 static bool asks_for(const App *a, const char *action) {   // input:pressed("dash"): the name stands in quotes somewhere
     char wanted[2][24];
@@ -187,7 +252,9 @@ Ship *ship_open(const char *folder, const char *saves, GpuBackend backend, void 
     a->finished = true;
     session_for_player(a->session);
     if (!app_open_graphics(a, backend, window)) return fail(app_error());
-    if (!path_of(a->save_path, saves, "save.qgs")) return fail("the path of the saved games is too long");
+    s->room_for_saves = plat_allocate(2 * (size_t)SESSION_SAVE_BYTES);
+    if (!s->room_for_saves) return fail("not enough memory for the saved games");
+    s->before = s->room_for_saves, s->other = s->before + SESSION_SAVE_BYTES;
     ui_start(NULL, NULL);
     s->room = session_has_room(a->session);
     s->own_pause = session_own_pause(a->session);
@@ -207,7 +274,13 @@ Ship *ship_open(const char *folder, const char *saves, GpuBackend backend, void 
     if (awards) s->pause.awards = &s->awards, steam_open(plat_exe_folder());
 
     s->game = number_of(a);
-    s->other_version = s->settings.game != s->game;
+    if (s->settings.place >= s->about.saved_games) {       // an earlier version of the game had more places. What was played there last goes on, and only then is it one of the others
+        SavedGame there;
+        save_look(&there, saves, s->settings.place, s->other, SESSION_SAVE_BYTES);
+        if (!there.there) s->settings.place = 0;
+    }
+    if (!set_place(s, s->settings.place)) return fail("the path of the saved games is too long");
+    s->pause.places = s->about.saved_games == 1 ? 1 : s->settings.place >= s->about.saved_games ? s->settings.place + 1 : s->about.saved_games;
     const Loaded loaded = load_game(s);
     if (loaded == LOAD_BUSY) {
         snprintf(text, sizeof text, "The saved game cannot be read just now. Another program may be holding it. Start the game again in a moment. It lies in %s", saves);
@@ -215,14 +288,7 @@ Ship *ship_open(const char *folder, const char *saves, GpuBackend backend, void 
         error_is_a_sentence = true;
         return NULL;
     }
-    s->has_save = loaded == LOAD_DONE;
-    if (!s->has_save) s->other_version = true, new_game(s);
-    else if (s->other_version) keep_game(s);               // with the new fields, before anything else happens
-    if (!s->has_save) return s;
-    if (!s->own_pause) {                                   // one comes back to a game that waits, not into the middle of a fight
-        s->paused = true;
-        pause_open(&s->pause, PAGE_PAUSE);
-    }
+    begin_with(s, loaded);
     return s;
 }
 
@@ -235,6 +301,8 @@ void ship_close(Ship *s) {
     awards_close(&s->awards);
     steam_close();
     journal_end();
+    plat_free(s->room_for_saves);
+    s->room_for_saves = NULL;
     app_close(&s->app);
 }
 
@@ -257,11 +325,50 @@ void ship_break(Ship *s, const char *why) {
     stop_here(s, PAGE_BROKEN);
 }
 static void go_on(Ship *s) {
-    s->paused = s->broken = s->warned = false;
+    s->paused = s->broken = s->warned = s->goes_anyway = false;
+    s->goes_to = 0;
+    s->pause.note = NULL;
     s->deaf = true;
     s->app.input = (InputQueue){0};
     settings_apply(&s->settings, s->app.session);
     keep_settings(s);
+}
+
+// ---- the other saved games ----
+static void see_saves(Ship *s) {                           // reads them, so it blocks for a moment, on a page where nothing moves
+    for (int i = 0; i < s->pause.places; i++) if (i != s->settings.place) save_look(&s->pause.saved[i], s->folder, i, s->other, SESSION_SAVE_BYTES);
+}
+static const char GO_ANYWAY[] = "The game could not be saved. Is the disk full? Choose the other one once more to go there all the same";
+static const char OTHER_BUSY[] = "This saved game cannot be read just now. Try again in a moment", NOT_ERASED[] = "This saved game cannot be erased just now. Try again in a moment";
+// Once in a frame. The game that is played goes to the disk first, and only when it is there does the other one take its place. Whatever fails, one stays where one is.
+static void go_there(Ship *s) {
+    App *a = &s->app;
+    if (!s->goes_to || app_saving(a)) return;
+    if (!s->goes_kept && !s->goes_anyway && !cannot_keep(s)) {
+        s->goes_kept = true;
+        s->goes_failed = a->not_saved;
+        keep_game(s);
+        return;
+    }
+    const int to = s->goes_to - 1, from = s->settings.place;
+    s->goes_to = 0;
+    if (s->goes_kept && a->not_saved != s->goes_failed) {
+        s->goes_anyway = true;                             // whoever chooses it once more knows what is lost
+        s->pause.trouble = GO_ANYWAY;
+        return;
+    }
+    set_place(s, to);
+    const Loaded loaded = load_game(s);
+    if (loaded == LOAD_BUSY) {
+        set_place(s, from);
+        s->pause.trouble = OTHER_BUSY;
+        return;
+    }
+    s->goes_anyway = false;
+    s->pause.changed = true;                               // settings.txt says it from now on. When the power goes off before that, the next start is in the other one, and both are whole
+    s->broken = false;
+    begin_with(s, loaded);
+    if (!s->paused) go_on(s);
 }
 
 static void obey(Ship *s, Wish wish) {
@@ -272,14 +379,33 @@ static void obey(Ship *s, Wish wish) {
         const Loaded loaded = load_game(s);
         if (loaded == LOAD_BUSY) { s->pause.trouble = "The saved game cannot be read just now. Try again in a moment"; break; }
         s->pause.trouble = NULL;
-        s->has_save = loaded == LOAD_DONE;
+        s->has_save = is_there(loaded);
         if (!s->has_save) new_game(s);
         go_on(s);
+        say_loaded(s, loaded);
         break;
     }
     case WISH_NEW_GAME:
-        new_game(s);
+        if (session_failures(s->app.session) == UINT32_MAX) new_game(s);                    // it never began, so there is nothing to take along
+        else session_start_over(s->app.session, plat_random_seed()), clean_hands(s);
         go_on(s);
+        break;
+    case WISH_SEE_SAVES:
+        see_saves(s);
+        s->pause.trouble = NULL;
+        s->goes_anyway = false;
+        pause_open(&s->pause, PAGE_SAVES);
+        break;
+    case WISH_GO_TO:
+        if (s->goes_to || s->pause.pick == s->settings.place || s->pause.pick < 0 || s->pause.pick >= s->pause.places) break;
+        s->goes_to = s->pause.pick + 1;
+        s->goes_kept = false;
+        break;
+    case WISH_ERASE:
+        if (s->goes_to || s->pause.pick == s->settings.place || s->pause.pick < 0 || s->pause.pick >= s->pause.places) break;                       // never the one that is played
+        s->pause.trouble = save_erase(s->folder, s->pause.pick) ? NULL : NOT_ERASED;
+        if (!s->pause.trouble) s->settings.game[s->pause.pick] = 0, s->pause.changed = true, plat_log("a saved game was erased, as the player wished");
+        see_saves(s);
         break;
     case WISH_FULL:
         s->settings.full = !s->settings.full;
@@ -324,7 +450,8 @@ static void look_at_saving(Ship *s) {
         s->unsaved = s->warned = false;
         s->pause.trouble = NULL;
         s->other_version = false;
-        if (s->settings.game != s->game) s->settings.game = s->game, s->pause.changed = true;            // only now, or a crash would leave an old save with a new number
+        uint32_t *game = &s->settings.game[s->settings.place];
+        if (*game != s->game) *game = s->game, s->pause.changed = true;            // only now, or a crash would leave an old save with a new number
     }
     if (a->not_saved == s->not_saved) return;
     s->not_saved = a->not_saved;
@@ -375,6 +502,8 @@ bool ship_frame(Ship *s, const ShipInput *in) {
     if (!s->paused && (insists || (!s->own_pause && (opens || (s->room && !in->focus))))) stop_here(s, PAGE_PAUSE);
     else if (s->paused) {
         s->pause.has_save = s->has_save;
+        s->pause.ticks = session_desk(a->session)->tick;
+        s->pause.keeps = session_keeps(a->session);
         const PauseInput page = {.events = in->events, .event_count = in->event_count, .mouse_x = in->mouse_x, .mouse_y = in->mouse_y, .width = in->width, .height = in->height, .pressed = in->pressed,
                                  .steer_x = in->steer_x, .steer_y = in->steer_y, .gamepad = (input.frame.keys & KEY_PAD) != 0, .now_ns = in->now_ns};
         const Wish wish = pause_frame(&s->pause, &page, &a->over);
@@ -393,7 +522,8 @@ bool ship_frame(Ship *s, const ShipInput *in) {
         if (session_failures(a->session) >= HOPELESS_TICKS) stop_here(s, PAGE_BROKEN);
         else if (a->ticks - s->kept_at >= KEEP_TICKS) keep_game(s);
     }
-    if ((input.quit || s->quits) && !s->quits) s->quits = true;
+    if (input.quit) s->quits = true;
+    if (s->quits) s->goes_to = 0;
     if (s->quits && !s->broken && s->kept_at != UINT32_MAX) {
         if (!(s->unsaved && s->warned) && (!s->paused || s->unsaved)) keep_game(s);                 // else a page has kept it already, or it was tried and the player knows
         s->kept_at = UINT32_MAX;
@@ -401,6 +531,7 @@ bool ship_frame(Ship *s, const ShipInput *in) {
     input.save = input.load = false;
     app_update(a, &input);
     look_at_saving(s);
+    go_there(s);
     look_for_second(s, in->now_ns);
     keep_settings(s);
     awards_keep(&s->awards);

@@ -70,6 +70,7 @@ them fails), replaces the program while it runs, and builds it again to the same
 | `tools/cook/program.cpp` | icon, name and version in the resources of a Windows program, without any other tool |
 | `src/ship/ship.c` | the program of the player: window, saves, log, second start, mistakes |
 | `src/ship/pause.c`, `settings.c` | the pages over the game; what the player likes, in a file |
+| `src/ship/saves.c` | the files of the saved games: read, look at, put aside, erase |
 | `src/session/splash.c` | the small window while the graphics card wakes up. Also of the editor and `qge run` |
 | `src/editor/ed_export.c` | the dialog. It runs `qge export` and reads what it prints |
 
@@ -89,17 +90,24 @@ be no quicker (a large game has 100 kB of it) and is unsafe to load. The code fo
 
 ## What the player has
 
-- `%APPDATA%\<maker>\<title>`, on Linux `~/.local/share/<maker>/<title>`: `save.qgs`, `settings.txt`, `achievements.txt`, `log.txt`. `running` is locked by the game that runs, `front` is what a second start
+- `%APPDATA%\<maker>\<title>`, on Linux `~/.local/share/<maker>/<title>`: `save.qgs`, `save-2.qgs`, `save-3.qgs`, each with its `.before`, `settings.txt`, `achievements.txt`, `log.txt`. `running` is locked by the game that runs, `front` is what a second start
   writes to bring the first one to the front.
 - **The game saves itself**: once in a minute, when it is paused, and when it is left. It opens where it was, on the pause page. "Start over" is on that page. No game can say no to it yet.
+- **Three saved games.** "Saved games" on the pause page. `settings.txt` says which one is in use (`saved_game = 2`) and has a number for the scripts of each. Going to another one (`go_there`): the present game is written first, and only when
+  it is on the disk is the other one read. When that fails one stays, and choosing it once more goes all the same. "Erase" stands on the right of each but the one that is played, and asks. `saved_games = 1` in `project.qge` takes the line away; whoever
+  played in the second place before that goes on there.
+- **A second chance.** The first save after every start, and after every change of place, writes what it found as `save.qgs.before`, then the new one: two writes in one order, each through a temporary file and a rename, so at every moment at least one is whole.
+  A save that is damaged or gone gives way to the one before, and the pause page says so. That one is never written over by itself: only a save that could be read becomes `.before`.
 - **No save is lost without a word.** One that cannot be read just now ends the start with a sentence, for a new game would be written over it. One that is damaged gets the name `save.qgs.damaged`, the next one `.damaged2`. When saving
   fails the page says so, and whoever quits is asked once more. While ticks fail, the last save stays, if there is one.
-- **A new version of the game reads the saves of the old one.** `settings.txt` has a number for the scripts that made the save. When it is another one, the fields that only the new `new_state()` has are added, as at a reload. A field that the game
-  had set to nil comes back once, then. Things and kinds that are gone are another matter: such a save is put aside.
+- **A new version of the game reads the saves of the old one.** A save knows its `game.version` and which fields `new_state()` had, so what is new is added at every depth and `game.on_load` can do the rest (`script.md`). A save
+  from before that order has no such list: for it `settings.txt` has a number of the scripts, and only the first level is filled up. A thing whose kind is gone stays without rules, and the log says so.
 - **Settings are no part of the game.** `session_for_player`, `session_set_shake`, `audio_levels` and `plat_bind` stand between the state and what is seen, heard and pressed. A recording has what a key means, never the key.
 - **Pause** stops the clock, not the session. `game.own_pause = true` keeps Esc and Start for the game. Whoever holds them for a second gets the engine's page all the same: scripts have no way to change the volume or to leave.
 - **A tick that fails** is undone and tried again with the next input. A callback of a thing that fails 10 times in a row is left out, and so is a click, a print or a paper put down (`script.md`, "Mistakes in front of a player"; `src/session/slips.c`). After 120 in a row without anything new to leave out the
   page "Something went wrong" comes: that is `on_tick` of `main.lua`, `new_state`, `on_start` or a room that cannot be entered. An endless loop counts as 12. The log has the Lua, each mistake once and what was left out, the page has none. `log.txt` keeps the last 16 kB of earlier starts.
+- **Texts have room.** A line that is too long gets smaller letters, down to 0.6 of its size (`line_of`), and what stands under a title pushes the lines down (`Says`). `long_words.h` has every text in German and Russian; a new text has to come in there, too, and
+  `ship_has_room_for_long_languages` opens every page with them in four shapes of window.
 - **Keys**: a control has two keys or mouse buttons and one button of the gamepad. A key that somebody else has asks first: swap, both, or no. A control is never left without any. Esc and Start stay, and 3 to 9 belong to the choices of a game.
   In a room the left mouse button is the attack: when somebody gives the attack another key, `input.pressed` does not come from the mouse any more. A room asks `input:pressed("attack")`.
   A game that draws its own hints asks `qge.key("use")`, and shows the key that the player has now.

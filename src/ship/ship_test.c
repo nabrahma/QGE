@@ -1,5 +1,6 @@
 // A player who never saw a line of the game: pauses, turns the music down, gives a key away, quits, comes back, and meets mistakes.
 #include "base/test.h"
+#include "ship/long_words.h"
 #include "ship/robot.h"
 #include <math.h>
 #include "session/session.h"
@@ -29,7 +30,8 @@ static bool take_away(const char *path) {                  // on Windows somebod
     return plat_file_size(path) < 0;
 }
 static void forget(void) {                                 // nobody played before
-    static const char *const FILES[] = {"save.qgs", "save.qgs.damaged", "settings.txt", "log.txt", "front", "save.qgs.damaged2", "achievements.txt"};
+    static const char *const FILES[] = {"save.qgs", "save.qgs.damaged", "settings.txt", "log.txt", "front", "save.qgs.damaged2", "achievements.txt", "save.qgs.before", "save.qgs.before.damaged", "save-2.qgs", "save-2.qgs.before",
+                                        "save-2.qgs.damaged", "save-3.qgs", "save-3.qgs.before"};
     for (size_t i = 0; i < sizeof FILES / sizeof *FILES; i++) {
         char path[300];
         snprintf(path, sizeof path, "%ssaves/%s", home, FILES[i]);
@@ -344,6 +346,11 @@ TEST(ship_speaks_another_language) {
     CHECK(robot_click(&r, "Back", 0.1f)), robot_frames(&r, 2);
     CHECK(robot_click(&r, "Start over", 0.1f)), robot_frames(&r, 2);
     CHECK(robot_click(&r, "Keep playing this one", 0.1f)), robot_frames(&r, 2);
+    CHECK(robot_click(&r, "Saved games", 0.1f)), robot_frames(&r, 2);
+    CHECK(robot_click(&r, "Game 2", 0.1f)), settle_down(&r);
+    robot_key(&r, PKEY_ESCAPE, K_ESCAPE);
+    CHECK(robot_click(&r, "Saved games", 0.1f)), robot_frames(&r, 2);
+    CHECK(robot_click(&r, "Game 1", 0.8f) && there("Keep it")), robot_frames(&r, 2);
     static char heard[4096];
     size_t bytes;
     words_heard(a->words, heard, sizeof heard, &bytes);
@@ -424,6 +431,7 @@ TEST(ship_comes_back_tomorrow) {
     CHECK(file("save.qgs"));
     leave(&r);
 
+    CHECK(take_away(in_home("saves/save.qgs.before")));    // the one before is damaged or gone, too: ship_has_a_second_chance has the rest
     CHECK(plat_write_file(path, "QGES nonsense", 13));     // half of it is gone
     r = begin("desk");
     CHECK(!ship_paused(r.s));
@@ -431,11 +439,228 @@ TEST(ship_comes_back_tomorrow) {
     CHECK(state_of(&r, "n") < 15);
     CHECK(file("save.qgs.damaged") && strcmp(file("save.qgs.damaged"), "QGES nonsense") == 0);
     leave(&r);
+    take_away(in_home("saves/save.qgs.before"));
     CHECK(plat_write_file(path, "QGES again", 10));        // a second one does not take the place of the first
     r = begin("desk");
     leave(&r);
     CHECK(strcmp(file("save.qgs.damaged"), "QGES nonsense") == 0 && strcmp(file("save.qgs.damaged2"), "QGES again") == 0);
     CHECK(strstr(file("log.txt"), "The Desk 2\n") && strstr(file("log.txt"), "damaged"));
+}
+
+// ---- three saved games ----
+static void play_for(ShipRobot *r, int ticks) { robot_frames(r, ticks); }
+static void wait_until_there(ShipRobot *r) {               // the present game goes to the disk first
+    settle_down(r);
+    robot_frames(r, 2);
+}
+static void choose_game(ShipRobot *r, const char *label) {
+    robot_frames(r, 2);                                    // after a start nothing is drawn yet
+    if (!ship_paused(r->s)) robot_key(r, PKEY_ESCAPE, K_ESCAPE);
+    CHECK(robot_click(r, "Saved games", 0.1f) && there("Game 1") && there("Game 2") && there("Game 3"));
+    CHECK(robot_click(r, label, 0.1f));
+    wait_until_there(r);
+}
+static size_t bytes_of(const char *name, char *out, size_t cap) {
+    const int64_t n = plat_read_file(in_home(name), out, cap);
+    return n > 0 ? (size_t)n : 0;
+}
+
+TEST(ship_keeps_three_games) {
+    make_games("three");
+    ShipRobot r = begin("desk");
+    play_for(&r, 100);
+    choose_game(&r, "Game 2");                             // empty: a new game, at once
+    CHECK(!ship_paused(r.s) && state_of(&r, "n") < 10 && file("save.qgs") && !file("save-2.qgs"));
+    play_for(&r, 300);
+    const int second = state_of(&r, "n");
+    robot_key(&r, PKEY_ESCAPE, K_ESCAPE);
+    CHECK(ship_pause(r.s)->ticks == (uint32_t)second && ship_pause(r.s)->place == 1);
+    choose_game(&r, "Game 1");                             // it waits, as after a start
+    CHECK(ship_paused(r.s) && there("Continue") && state_of(&r, "n") > 95 && state_of(&r, "n") < 110 && file("save-2.qgs"));
+    CHECK(robot_click(&r, "Saved games", 0.1f));
+    const SavedGame *there_is = ship_pause(r.s)->saved;
+    CHECK(there_is[1].there && there_is[1].readable && there_is[1].ticks == (uint32_t)second && there_is[1].day[0] == '2' && strlen(there_is[1].day) == 10 && !there_is[2].there);
+    CHECK(robot_click(&r, "Game 1", 0.1f) && !ship_paused(r.s));                             // the one that is played: go on
+    leave(&r);
+    CHECK(strstr(file("settings.txt"), "\nsaved_game = 1\n"));
+
+    r = begin("desk");
+    choose_game(&r, "Game 2");
+    CHECK(state_of(&r, "n") == second);
+    leave(&r);
+    CHECK(strstr(file("settings.txt"), "\nsaved_game = 2\n"));
+    r = begin("desk");                                     // and tomorrow it is still that one
+    CHECK(ship_paused(r.s) && state_of(&r, "n") == second && ship_pause(r.s)->place == 1);
+    robot_frame(&r);
+    CHECK(robot_click(&r, "Start over", 0.1f) && robot_click(&r, "Start over from the beginning", 0.1f));
+    play_for(&r, 20);
+    leave(&r);
+    r = begin("desk");                                     // which touched no other one
+    choose_game(&r, "Game 1");
+    CHECK(state_of(&r, "n") > 95 && state_of(&r, "n") < 200);
+    leave(&r);
+}
+
+// Nothing is thrown away that nobody meant: the question comes first, "Keep it" is chosen, and the game that is played has no such thing.
+TEST(ship_erases_one_game) {
+    make_games("erases");
+    static char one[4096], again[4096];
+    ShipRobot r = begin("desk");
+    play_for(&r, 100);
+    choose_game(&r, "Game 2");
+    play_for(&r, 50);
+    choose_game(&r, "Game 3");
+    play_for(&r, 50);
+    leave(&r);
+    r = begin("desk");                                     // so that each of them has one before
+    choose_game(&r, "Game 2");
+    choose_game(&r, "Game 1");
+    robot_key(&r, PKEY_ESCAPE, K_ESCAPE);
+    play_for(&r, 5);
+    choose_game(&r, "Game 2");
+    CHECK(file("save.qgs") && file("save.qgs.before") && file("save-3.qgs"));
+    const size_t bytes = bytes_of("saves/save-3.qgs", one, sizeof one);
+    CHECK(robot_click(&r, "Saved games", 0.1f));
+    CHECK(robot_click(&r, "Game 2", 0.8f) && !there("Erase this game"));                     // it is the one that is played
+    robot_key(&r, PKEY_ESCAPE, K_ESCAPE);
+    CHECK(robot_click(&r, "Saved games", 0.1f));
+    CHECK(robot_click(&r, "Game 1", 0.8f) && there("Erase this game") && there("Keep it") && file("save.qgs"));
+    robot_key(&r, PKEY_ENTER, 40);                         // whoever hurries keeps it
+    CHECK(there("Game 1") && file("save.qgs") && ship_pause(r.s)->saved[0].there);
+    robot_pad(&r, PAD_RIGHT);                              // the same with a gamepad alone: the line is still chosen
+    robot_pad(&r, PAD_SOUTH);
+    robot_frame(&r);
+    CHECK(there("Erase this game"));
+    robot_pad(&r, PAD_EAST);
+    robot_frame(&r);
+    CHECK(there("Game 1") && file("save.qgs"));
+    robot_pad(&r, PAD_RIGHT);
+    robot_pad(&r, PAD_SOUTH);
+    robot_pad(&r, PAD_UP);
+    robot_pad(&r, PAD_SOUTH);
+    robot_frame(&r);
+    CHECK(there("Game 1") && !file("save.qgs") && !file("save.qgs.before") && !ship_pause(r.s)->saved[0].there);
+    CHECK(bytes_of("saves/save-3.qgs", again, sizeof again) == bytes && memcmp(one, again, bytes) == 0 && file("save-2.qgs") && file("save-2.qgs.before"));
+    CHECK(robot_click(&r, "Game 1", 0.8f) && !there("Erase this game"));                     // nothing there to erase: it goes there
+    wait_until_there(&r);
+    CHECK(ship_pause(r.s)->place == 0 && state_of(&r, "n") < 10);
+    leave(&r);
+}
+
+// The one before is what the first save of every start found.
+TEST(ship_has_a_second_chance) {
+    make_games("second");
+    static char first[4096], before[4096];
+    ShipRobot r = begin("desk");
+    play_for(&r, 100);
+    leave(&r);
+    CHECK(file("save.qgs") && !file("save.qgs.before"));
+    const size_t bytes = bytes_of("saves/save.qgs", first, sizeof first);
+    r = begin("desk");
+    robot_key(&r, PKEY_ESCAPE, K_ESCAPE);
+    play_for(&r, 60);
+    robot_key(&r, PKEY_ESCAPE, K_ESCAPE);                  // the first save
+    settle_down(&r);
+    CHECK(bytes_of("saves/save.qgs.before", before, sizeof before) == bytes && memcmp(first, before, bytes) == 0);
+    robot_key(&r, PKEY_ESCAPE, K_ESCAPE);
+    play_for(&r, 60);
+    robot_key(&r, PKEY_ESCAPE, K_ESCAPE);                  // the second one leaves it alone
+    settle_down(&r);
+    CHECK(bytes_of("saves/save.qgs.before", before, sizeof before) == bytes && memcmp(first, before, bytes) == 0);
+    leave(&r);
+    r = begin("desk");                                     // a start alone changes nothing: whoever quits at once saves nothing new
+    CHECK(state_of(&r, "n") > 200);
+    robot_frames(&r, 2);
+    CHECK(bytes_of("saves/save.qgs.before", before, sizeof before) == bytes && memcmp(first, before, bytes) == 0);
+    leave(&r);
+
+    put("saves/save.qgs", "QGES nonsense");
+    r = begin("desk");
+    CHECK(ship_paused(r.s) && state_of(&r, "n") >= 95 && state_of(&r, "n") < 120 && ship_pause(r.s)->note && strstr(ship_pause(r.s)->note, "the one before"));
+    settle_down(&r);                                       // it has its place at once, and the one before stays
+    CHECK(file("save.qgs") && strcmp(file("save.qgs"), "QGES nonsense") != 0 && strcmp(file("save.qgs.damaged"), "QGES nonsense") == 0);
+    CHECK(bytes_of("saves/save.qgs.before", before, sizeof before) == bytes && memcmp(first, before, bytes) == 0);
+    robot_key(&r, PKEY_ESCAPE, K_ESCAPE);
+    CHECK(!ship_paused(r.s) && !ship_pause(r.s)->note);
+    leave(&r);
+    CHECK(strstr(file("log.txt"), "damaged") && strstr(file("log.txt"), "the time before"));
+
+    CHECK(take_away(in_home("saves/save.qgs")));           // the power went off after the damaged one was moved, and before the next save
+    r = begin("desk");
+    CHECK(ship_paused(r.s) && state_of(&r, "n") >= 100);
+    leave(&r);
+    put("saves/save.qgs", "QGES nonsense"), put("saves/save.qgs.before", "QGES again");      // now both
+    r = begin("desk");
+    CHECK(!ship_paused(r.s) && state_of(&r, "n") < 5);
+    leave(&r);
+    CHECK(file("save.qgs.damaged2") && strcmp(file("save.qgs.before.damaged"), "QGES again") == 0);
+}
+
+// The disk is full while somebody goes to another game: nobody loses this one without having been told.
+TEST(ship_stays_when_it_cannot_save) {
+    make_games("stays");
+    ShipRobot r = begin("desk");
+    play_for(&r, 100);
+    choose_game(&r, "Game 2");
+    play_for(&r, 50);
+    robot_key(&r, PKEY_ESCAPE, K_ESCAPE);
+    settle_down(&r);
+    CHECK(plat_make_folder(in_home("saves/save-2.qgs.tmp")));                                // nothing can be written there now
+    robot_key(&r, PKEY_ESCAPE, K_ESCAPE);
+    play_for(&r, 50);
+    const int n = state_of(&r, "n");
+    choose_game(&r, "Game 1");
+    CHECK(ship_paused(r.s) && ship_pause(r.s)->place == 1 && state_of(&r, "n") >= n && there("Game 1") && ship_pause(r.s)->trouble && strstr(ship_pause(r.s)->trouble, "once more"));
+    robot_key(&r, PKEY_ESCAPE, K_ESCAPE), robot_key(&r, PKEY_ESCAPE, K_ESCAPE);              // then rather not
+    CHECK(!ship_paused(r.s));
+    robot_frames(&r, 5);
+    choose_game(&r, "Game 1");
+    CHECK(ship_pause(r.s)->place == 1);                    // that was another day: it is asked again
+    CHECK(robot_click(&r, "Game 1", 0.1f));
+    wait_until_there(&r);
+    CHECK(ship_pause(r.s)->place == 0 && state_of(&r, "n") >= 95 && state_of(&r, "n") < 120 && file("save-2.qgs"));           // the last one that could be kept is still there
+    plat_delete(in_home("saves/save-2.qgs.tmp"));
+    leave(&r);
+}
+
+// A game that wants one saved game only has no such line, and one that had more before goes on where the player was.
+TEST(ship_can_have_one_game_only) {
+    make_games("one");
+    ShipRobot r = begin("desk");
+    play_for(&r, 100);
+    choose_game(&r, "Game 2");
+    play_for(&r, 200);
+    leave(&r);
+    put("desk/project.qge", "title = The Desk\nversion = 3\nsaved_games = 1\n");
+    r = begin("desk");
+    robot_frames(&r, 2);
+    CHECK(ship_paused(r.s) && state_of(&r, "n") >= 200 && there("Start over") && !there("Saved games"));
+    leave(&r);
+    CHECK(take_away(in_home("saves/save-2.qgs")) && take_away(in_home("saves/save-2.qgs.before")));
+    r = begin("desk");
+    CHECK(ship_paused(r.s) && state_of(&r, "n") >= 95 && state_of(&r, "n") < 120 && ship_pause(r.s)->place == 0);
+    leave(&r);
+    static const struct { const char *text; int count; } CASES[] = {{"1", 1}, {"2", 2}, {"3", 3}, {"0", 7}, {"4", 7}, {"", 7}, {"1 1", 7}, {"two", 7}};
+    for (size_t i = 0; i < sizeof CASES / sizeof *CASES; i++) {
+        int count = 7;
+        CHECK(app_saved_games(CASES[i].text, strlen(CASES[i].text), &count) == (CASES[i].count != 7) && count == CASES[i].count);
+    }
+}
+
+// What the player knows of a new game that keeps something.
+TEST(ship_says_what_stays) {
+    make_games("kept");
+    put("desk/main.lua", "local g = { docs = {} } function g.new_state() return { n = 0, kept = { runs = 0 } } end function g.on_start(state) end function g.on_tick(state) state.n = state.n + 1 end function g.on_draw(state) end return g");
+    ShipRobot r = begin("desk");
+    play_for(&r, 50);
+    robot_key(&r, PKEY_ESCAPE, K_ESCAPE);
+    CHECK(ship_pause(r.s)->keeps && robot_click(&r, "Start over", 0.1f) && robot_click(&r, "Start over from the beginning", 0.1f));
+    CHECK(state_of(&r, "n") < 5);
+    leave(&r);
+    r = begin("room");
+    robot_key(&r, PKEY_ESCAPE, K_ESCAPE);
+    CHECK(!ship_pause(r.s)->keeps);
+    leave(&r);
 }
 
 // A new version of the game has more in new_state() than the saved game knows.
@@ -767,4 +992,84 @@ TEST(ship_reads_any_settings) {
     CHECK(s.keys[CONTROL_DASH].keys[0] == K_SPACE && s.keys[CONTROL_USE].keys[0] == K_E && s.keys[CONTROL_ATTACK].keys[0] == PRESS_MOUSE + 1 && s.keys[CONTROL_LEFT].keys[1] == 80);
     CHECK(s.keys[CONTROL_SPECIAL].keys[0] == 14 && s.keys[CONTROL_SPECIAL].pad == PAD_START && s.keys[CONTROL_UP].keys[0] == K_UP && s.keys[CONTROL_DOWN].keys[0] != K_UP);
     CHECK(memcmp(&s.keys[CONTROL_MENU], &usual.keys[CONTROL_MENU], sizeof(PlatBinding)) == 0);
+}
+
+// On every page, in four shapes of window: nothing is cut off, and the last line stands above what is written at the bottom.
+static void has_room(ShipRobot *r, const char *last) {
+    static const int SIZES[][2] = {{1280, 720}, {1920, 1080}, {1280, 800}, {1024, 768}};
+    for (int i = 0; i < 4; i++) {
+        r->in.width = SIZES[i][0], r->in.height = SIZES[i][1];
+        robot_frames(r, 2);
+        const float w = (float)r->in.width / CANVAS_W, h = (float)r->in.height / CANVAS_H, bottom = (float)r->in.height / fminf(w, h);
+        Rect at = {0};
+        const bool found = ui_find(last, &at), good = found && !ship_pause(r->s)->cut && at.y + at.h <= bottom - 70;
+        if (!good) printf("  page %d at %d x %d: \"%s\" %s, %s\n", ship_pause(r->s)->page, r->in.width, r->in.height, last, found ? at.y + at.h <= bottom - 70 ? "is where it should be" : "lies on the line at the bottom" : "is not there",
+                          ship_pause(r->s)->cut ? "and a text is cut off" : "nothing is cut off");
+        CHECK(good);
+    }
+    r->in.width = 1280, r->in.height = 720;
+    robot_frames(r, 2);
+}
+TEST(ship_has_room_for_long_languages) {
+    make_games("long");
+    CHECK(plat_make_folder(in_home("room/languages")));
+    put("room/main.lua", "local g = { achievements = { { id = \"A\", name = \"First fire\", says = \"Light the great lamp\" }, { id = \"B\", name = \"The way down\", hidden = true } }, kinds = { hero = { on_tick = function(me, state, input) "
+        "for _, a in ipairs { 'attack', 'special', 'dash', 'use', 'first', 'second', 'jump' } do input:pressed(a) end end } }, scene = 'hall' } function g.new_state() return { n = 0, kept = { runs = 0 } } end return g");
+    for (int language = 1; language <= 2; language++) {
+        static char all[32 * 1024];
+        size_t n = (size_t)snprintf(all, sizeof all, "qge language 1 %s\n", language == 1 ? "Deutsch" : "Русский");
+        for (size_t i = 0; i < sizeof LONG_WORDS / sizeof *LONG_WORDS; i++)
+            for (int k = 0; k <= language; k += language) {
+                for (const char *c = LONG_WORDS[i][k]; *c; c++) if (*c == '\n') all[n++] = '\\', all[n++] = 'n'; else all[n++] = *c;
+                n += (size_t)snprintf(all + n, sizeof all - n, k ? "\n" : " = ");
+            }
+        put(language == 1 ? "room/languages/de.txt" : "room/languages/ru.txt", all);
+    }
+    for (int k = 0; k < 2; k++)
+        for (const char *const *all = k ? WORDS_OF_AWARDS : WORDS_OF_PAUSE; *all; all++) {
+            bool known = false;
+            for (size_t i = 0; i < sizeof LONG_WORDS / sizeof *LONG_WORDS; i++) known |= strcmp(LONG_WORDS[i][0], *all) == 0;
+            if (!known) printf("  not in long_words.h: %s\n", *all);
+            CHECK(known);
+        }
+    for (int language = 0; language <= 2; language++) {
+        static const char *const CODES[] = {"-", "de", "ru"};
+        char text[64];
+        forget();
+        snprintf(text, sizeof text, "language = %s\n", CODES[language]);
+        put("saves/settings.txt", text);
+        ShipRobot r = begin("room");
+        Pause *p = (Pause *)(uintptr_t)ship_pause(r.s);
+        CHECK(strcmp(p->app->language, language ? CODES[language] : "") == 0);
+        robot_frames(&r, 5);
+        robot_key(&r, PKEY_ESCAPE, K_ESCAPE);
+        settle_down(&r);
+        has_room(&r, "Quit");
+        for (const char *const *all = WORDS_OF_PAUSE; *all; all++)                           // whatever may stand at the bottom
+            if (strstr(*all, "could not be") || strstr(*all, "just now")) p->trouble = *all, has_room(&r, "Quit");
+        p->trouble = NULL;
+        CHECK(robot_click(&r, "Controls", 0.1f)), has_room(&r, "Back");
+        CHECK(robot_click(&r, "Jump", 0.5f)), has_room(&r, "Back");
+        robot_key(&r, 'e', K_E), has_room(&r, "Leave it as it was");
+        CHECK(robot_click(&r, "Leave it as it was", 0.1f));
+        CHECK(robot_click(&r, "Jump", 0.8f)), has_room(&r, "Back");
+        robot_key(&r, PKEY_ESCAPE, K_ESCAPE);
+        CHECK(robot_click(&r, "Back", 0.1f) && robot_click(&r, "Achievements", 0.1f)), has_room(&r, "Back");
+        CHECK(robot_click(&r, "Back", 0.1f) && robot_click(&r, "Start over", 0.1f)), has_room(&r, "Keep playing this one");
+        CHECK(p->keeps && robot_click(&r, "Keep playing this one", 0.1f));
+        choose_game(&r, "Game 2");
+        robot_frames(&r, 5);
+        robot_key(&r, PKEY_ESCAPE, K_ESCAPE);
+        CHECK(robot_click(&r, "Saved games", 0.1f)), has_room(&r, "Back");
+        p->saved[0].ticks = 1234 * 3600 * SIM_HZ;          // somebody never leaves it
+        p->saved[2] = (SavedGame){.there = true};          // damaged
+        p->trouble = "This saved game cannot be erased just now. Try again in a moment", has_room(&r, "Back");
+        CHECK(robot_click(&r, "Game 1", 0.8f)), has_room(&r, "Keep it");
+        CHECK(robot_click(&r, "Keep it", 0.1f) && robot_click(&r, "Back", 0.1f));
+        const char *was = p->folder;
+        p->folder = "C:/Users/Somebody with a long name/AppData/Roaming/A maker with a long name, too/The Extraordinarily Long Title of a Game/";
+        ship_break(r.s, "main.lua:1: a mistake"), has_room(&r, "Quit");
+        p->folder = was;
+        leave(&r);
+    }
 }

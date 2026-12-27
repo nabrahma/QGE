@@ -844,11 +844,11 @@ TEST(agent_checks_documents) {
     CHECK(says_only("OK 1 .lua file, 1 document, 0 tests written, 60 ticks without input\n"));
     CHECK_EQ(qge("shot @ --cpu"), 0);
 
-    write_file("project.qge", "name = x\nwindow = 1280 720\nimages = square\n");
+    write_file("project.qge", "name = x\nwindow = 1280 720\nimages = square\nsaved_games = 1\n");
     CHECK_EQ(qge("check @"), 0);
-    write_file("project.qge", "name = x\nwindow = 1280x720\nimages = pixels\n");
+    write_file("project.qge", "name = x\nwindow = 1280x720\nimages = pixels\nsaved_games = 4\n");
     CHECK_EQ(qge("check @"), 1);
-    CHECK(says("ERROR project.qge:2: window is its width and height in pixels, such as window = 1280 720") && says("ERROR project.qge:3: images is square, for pixel art, or smooth"));
+    CHECK(says("ERROR project.qge:2: window is its width and height in pixels, such as window = 1280 720") && says("ERROR project.qge:3: images is square, for pixel art, or smooth") && says("ERROR project.qge:4: saved_games is how many"));
     write_file("project.qge", "name = x\n");
 
     CHECK(plat_make_folder(path_join(home, "/assets/images", "").text));                  // an image that the script names in quotes, wherever it stands

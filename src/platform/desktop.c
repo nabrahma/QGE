@@ -479,6 +479,12 @@ void plat_time_text(char out[20]) {
     snprintf(out, 20, "%04u-%02u-%02u %02u.%02u.%02u", (unsigned)t.year % 10000, (unsigned)t.month % 100, (unsigned)t.day % 100, (unsigned)t.hour % 100, (unsigned)t.minute % 100, (unsigned)t.second % 100);
 }
 
+void plat_day_text(uint64_t mtime_ns, char out[11]) {
+    SDL_DateTime t = {0};
+    SDL_TimeToDateTime((SDL_Time)mtime_ns, &t, true);
+    snprintf(out, 11, "%04u-%02u-%02u", (unsigned)t.year % 10000, (unsigned)t.month % 100, (unsigned)t.day % 100);
+}
+
 bool plat_rename(const char *from, const char *to) {
     if (exists(to) && !plat_same_path(from, to)) return plat_fail(to, "there is already something with this name");
     return SDL_RenamePath(from, to) || plat_fail(from, SDL_GetError());

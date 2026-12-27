@@ -4,6 +4,8 @@
 
 static const char *const NAMES[CONTROL_COUNT] = {"left", "right", "up", "down", "attack", "special", "dash", "use", "first", "second", "menu", "jump"};
 
+static const char *const GAMES[SAVE_PLACES] = {"game", "game_2", "game_3"};
+
 void settings_usual(Settings *s) {
     *s = (Settings){.sound = 1, .music = 1, .shake = 1, .full = true};
     for (int c = 0; c < CONTROL_COUNT; c++) s->keys[c] = plat_usual_binding((PlatControl)c);
@@ -75,7 +77,8 @@ void settings_read(Settings *s, const char *text, size_t bytes) {
         if (text_is(l.key, l.key_bytes, "shake") && read_numbers(&l, n, 1) && n[0] <= 100) s->shake = (float)n[0] / 100;
         if (text_is(l.key, l.key_bytes, "language")) read_language(&l, s->language);
         uint32_t game;
-        if (text_is(l.key, l.key_bytes, "game") && read_game(&l, &game)) s->game = game;
+        for (int i = 0; i < SAVE_PLACES; i++) if (text_is(l.key, l.key_bytes, GAMES[i]) && read_game(&l, &game)) s->game[i] = game;
+        if (text_is(l.key, l.key_bytes, "saved_game") && read_numbers(&l, n, 1) && n[0] >= 1 && n[0] <= SAVE_PLACES) s->place = (int)n[0] - 1;
         if (text_is(l.key, l.key_bytes, "full_screen")) s->full = !text_is(l.value, l.value_bytes, "no");
         for (int c = 0; c < CONTROL_COUNT; c++) {
             if (c == CONTROL_MENU || !text_is(l.key, l.key_bytes, NAMES[c]) || !read_numbers(&l, n, 3)) continue;
@@ -90,8 +93,13 @@ void settings_read(Settings *s, const char *text, size_t bytes) {
 
 static int percent(float v) { return (int)(v * 100 + 0.5f); }
 size_t settings_write(const Settings *s, char *out, size_t cap) {
-    int n = snprintf(out, cap, "# What you chose in the game. The numbers behind the actions stand for two keys and a button.\nsound = %d\nmusic = %d\nshake = %d\nfull_screen = %s\ngame = %08x\nlanguage = %s\n",
-                     percent(s->sound), percent(s->music), percent(s->shake), s->full ? "yes" : "no", s->game, s->language);
+    int n = snprintf(out, cap, "# What you chose in the game. The numbers behind the actions stand for two keys and a button.\nsound = %d\nmusic = %d\nshake = %d\nfull_screen = %s\nlanguage = %s\nsaved_game = %d\n",
+                     percent(s->sound), percent(s->music), percent(s->shake), s->full ? "yes" : "no", s->language, s->place + 1);
+    for (int i = 0; i < SAVE_PLACES && n >= 0 && (size_t)n < cap; i++) {
+        if (i && !s->game[i]) continue;
+        const int more = snprintf(out + n, cap - (size_t)n, "%s = %08x\n", GAMES[i], s->game[i]);
+        n = more < 0 ? -1 : n + more;
+    }
     for (int c = 0; c < CONTROL_COUNT && n >= 0 && (size_t)n < cap; c++) {
         if (c == CONTROL_MENU || !s->keys[c].keys[0]) continue;
         const int more = snprintf(out + n, cap - (size_t)n, "%s = %u %u %u\n", NAMES[c], s->keys[c].keys[0], s->keys[c].keys[1], s->keys[c].pad);

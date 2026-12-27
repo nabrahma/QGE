@@ -29,6 +29,10 @@ static void shot(ShipRobot *r, const char *name) {
         fclose(f);
     }
 }
+static void settle(ShipRobot *r) {                         // until the disk has everything
+    for (int i = 0; i < 5000 && ship_writes(r->s); i++) robot_frame(r), plat_sleep_ns(1000000);
+    robot_frames(r, 2);
+}
 static void click(ShipRobot *r, const char *label, float along) {
     if (!robot_click(r, label, along)) printf("ship_shots: there is no \"%s\"\n", label), exit(1);
 }
@@ -75,6 +79,22 @@ int main(int argc, char **argv) {
     }
     if (robot_click(&r, "Achievements", 0.2f)) {
         shot(&r, "8-achievements");
+        click(&r, "Back", 0.2f);
+    }
+    if (robot_click(&r, "Saved games", 0.2f)) {            // one that is played, one from yesterday, and an empty place
+        shot(&r, "9-saves-empty");
+        click(&r, "Game 2", 0.2f);
+        settle(&r);
+        robot_frames(&r, 200);
+        robot_key(&r, PKEY_ESCAPE, 41);
+        settle(&r);
+        click(&r, "Saved games", 0.2f);
+        robot_key(&r, PKEY_UP, 82);
+        robot_key(&r, PKEY_RIGHT, 79);
+        shot(&r, "9-saves");
+        robot_key(&r, PKEY_ENTER, 40);
+        shot(&r, "9-erase");
+        click(&r, "Keep it", 0.2f);
         click(&r, "Back", 0.2f);
     }
     click(&r, "Licences", 0.2f);

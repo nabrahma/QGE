@@ -740,6 +740,8 @@ static const struct { const char *command, *text; } PAGES[] = {
                "  icon = icon.png\n"
                "  # how large the window is when it is not the whole screen. `qge run` opens one like it\n"
                "  window = 1600 900\n"
+               "  # how many games a player can keep beside each other, 1 to 3. With 1 the pause screen has no line for them. 3 otherwise\n"
+               "  saved_games = 3\n"
                "  # what the game is written in, for a game with languages/. English otherwise\n"
                "  language = English\n"
                "Whose work is in every game stands on its pause screen, under Licences: `qge help licences --all`.\n"

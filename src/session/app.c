@@ -804,6 +804,11 @@ bool app_window(const char *text, size_t bytes, int window[2]) {
     window[0] = (int)side[0], window[1] = (int)side[1];
     return true;
 }
+bool app_saved_games(const char *text, size_t bytes, int *count) {
+    if (bytes != 1 || text[0] < '1' || text[0] > '3') return false;
+    *count = text[0] - '0';
+    return true;
+}
 void app_about(const char *folder, GameAbout *out) {
     static char text[64 * 1024];                             // more than a person writes there
     char path[1024], name[sizeof out->title] = "";
@@ -812,7 +817,7 @@ void app_about(const char *folder, GameAbout *out) {
     size_t first = end;
     while (first && folder[first - 1] != '/' && folder[first - 1] != '\\') first--;
     const bool says_nothing = end - first == 0 || end - first >= sizeof name || memcmp(folder + first, "..", end - first < 2 ? end - first : 2) == 0;       // qge run .
-    *out = (GameAbout){.version = "1.0", .language = "English", .window = {1600, 900}};
+    *out = (GameAbout){.version = "1.0", .language = "English", .window = {1600, 900}, .saved_games = 3};
     if (says_nothing) memcpy(name, "QGE", 4);
     else memcpy(name, folder + first, end - first);
     const int64_t size = join(path, sizeof path, folder, "/", "project.qge") ? plat_read_file(path, text, sizeof text) : -1;
@@ -826,6 +831,7 @@ void app_about(const char *folder, GameAbout *out) {
         keep_value(&l, "icon", out->icon, sizeof out->icon);
         keep_value(&l, "language", out->language, sizeof out->language);
         if (text_is(l.key, l.key_bytes, "window")) app_window(l.value, l.value_bytes, out->window);
+        if (text_is(l.key, l.key_bytes, "saved_games")) app_saved_games(l.value, l.value_bytes, &out->saved_games);
     }
     if (!out->title[0]) memcpy(out->title, name, sizeof name);
 }

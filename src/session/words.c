@@ -277,9 +277,14 @@ uint32_t words_heard(const Words *w, char *out, size_t cap, size_t *bytes) {
 
 // The names of keys are not among them: they stand on the keyboard as they are. A test compares this with what the screen draws.
 const char *const WORDS_OF_PAUSE[] = {
-    "Continue", "Sound", "Music", "Shake and rumble", "Display", "Full screen", "Window", "Language", "Controls", "Start over", "Licences", "Quit", "Back",
+    "Continue", "Sound", "Music", "Shake and rumble", "Display", "Full screen", "Window", "Language", "Controls", "Saved games", "Start over", "Licences", "Quit", "Back",
     "Escape goes back to the game. It is saved when you quit", "Start or B goes back to the game. It is saved when you quit",
-    "Where you are now will be lost.", "Start over from the beginning", "Keep playing this one",
+    "Where you are now will be lost.", "Where you are now will be lost. What the game keeps for you stays.", "Start over from the beginning", "Keep playing this one",
+    "Game {}", "{} h {} min", "Empty", "You are here", "Cannot be read", "Erase", "Nobody can bring it back.", "Erase this game", "Keep it",
+    "The game could not be saved. Is the disk full?", "The game could not be saved. Is the disk full? Quit once more to leave all the same",
+    "The game could not be saved. Is the disk full? Choose the other one once more to go there all the same",
+    "This saved game cannot be read just now. Try again in a moment", "This saved game cannot be erased just now. Try again in a moment",
+    "The saved game cannot be read just now. Try again in a moment", "The saved game could not be read. This is a new one", "The last saved game could not be read. This is the one before it",
     "Keys and mouse", "Gamepad", "Left", "Right", "Up", "Down", "Jump", "Attack", "Special", "Dash", "Use", "First", "Second", "Left stick", "Reset all",
     "Press a key", "Press a button", "Escape leaves it as it was", "Start leaves it as it was", "{} is there for \"{}\" already", "Swap the two", "Use it for both", "Leave it as it was",
     "Something went wrong", "The game cannot go on from here, and that is not your fault.\nWhat happened is written down for the people who made it, in\n{}",
