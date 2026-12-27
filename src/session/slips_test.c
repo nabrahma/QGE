@@ -285,6 +285,15 @@ static uint32_t draws(Play *p, uint32_t pictures) {                // returns ho
     static uint8_t memory[8 * 1024 * 1024];
     if (!desk.insts) {
         Arena arena = arena_make(memory, sizeof memory);
+        static _Alignas(16) uint8_t letters[TEXT_ARENA_BYTES];     // the message of a game that is being made needs them, and other tests may have taken theirs away
+        enum { FONT_CAP = 32 * 1024 * 1024 };
+        void *font = malloc(FONT_CAP);
+        Arena own = arena_make(letters, sizeof letters);
+        FILE *f = fopen(QGE_TEST_FONT, "rb");
+        const size_t bytes = f ? fread(font, 1, FONT_CAP, f) : 0;
+        if (f) fclose(f);
+        CHECK(bytes && text_init(&own, font, bytes));
+        free(font);
         CHECK(draw_list_init(&desk, &arena, 16384, 1024, 256) && draw_list_init(&lens, &arena, 16384, 1024, 256));
     }
     for (uint32_t i = 0; i < pictures; i++) {
