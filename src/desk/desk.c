@@ -293,14 +293,30 @@ static bool refuse(const char **why, const char *text) {
 
 static bool near_enough(int32_t x, int32_t y) { return x >= -FAR && x <= FAR && y >= -FAR && y <= FAR; }
 
+// After 65,535 papers in one game the numbers begin again, without those that lie there: so a number that a script still keeps is not soon somebody
+// else's. next_id goes round once more above them, and every id stays below it.
+enum { IDS = UINT16_MAX };
+static uint16_t next_number(DeskState *d) {
+    uint32_t id;
+    do {
+        id = (d->next_id - 1) % IDS + 1;
+        d->next_id = d->next_id == 2 * IDS ? IDS + 1 : d->next_id + 1;
+    } while (find_paper(d, (int32_t)id) >= 0);
+    return (uint16_t)id;
+}
+
 int32_t desk_add_paper(DeskState *d, const DocSet *docs, const char *name, int32_t x, int32_t y, int32_t degrees, const char **why) {
     uint32_t hash = hash_name(name);
     if (desk_doc(docs, hash) == &BLANK) return refuse(why, "there is no document with this name in game.docs");
     if (d->paper_count == MAX_PAPERS) return refuse(why, "the desk is full: 64 papers");
-    if (d->next_id > UINT16_MAX) return refuse(why, "too many papers in one shift");
     if (!near_enough(x, y)) return refuse(why, "this place is too far from the desk");
-    Paper *p = &d->papers[d->paper_count];
-    *p = (Paper){.x = x * POS_ONE, .y = y * POS_ONE, .doc = hash, .id = (uint16_t)d->next_id++, .z = (uint8_t)d->paper_count};
+    const uint16_t id = next_number(d);
+    uint32_t at = d->paper_count;
+    while (at > 0 && d->papers[at - 1].id > id) at--;               // they lie by rising id
+    memmove(&d->papers[at + 1], &d->papers[at], (d->paper_count - at) * sizeof(Paper));
+    if (d->held >= (int32_t)at) d->held++;
+    Paper *p = &d->papers[at];
+    *p = (Paper){.x = x * POS_ONE, .y = y * POS_ONE, .doc = hash, .id = id, .z = (uint8_t)d->paper_count};
     p->to_x = p->x;
     p->to_y = p->y;
     int32_t turned = (degrees % 360 + 360) % 360;
@@ -543,7 +559,7 @@ static bool sane(const DeskState *d) {
     if (d->held < -1 || d->held >= (int32_t)d->paper_count) return false;
     if (d->tool > UINT16_MAX) return false;
     if (d->lens_on > 1 || (d->lens_on && d->lens_shut) || d->lens_zoom_8_8 < LENS_ZOOM_MIN || d->lens_zoom_8_8 > LENS_ZOOM_MAX) return false;
-    if (d->buttons_before > 255 || d->next_id < 1 || d->next_id > UINT16_MAX + 1u) return false;
+    if (d->buttons_before > 255 || d->next_id < 1 || d->next_id > 2 * IDS) return false;
     if (d->lens_x != (int16_t)d->lens_x || d->lens_y != (int16_t)d->lens_y) return false;
     if (d->grab_x < -far || d->grab_x > far || d->grab_y < -far || d->grab_y > far) return false;
     uint64_t depths = 0;

@@ -75,7 +75,10 @@ return function(def)
   end
 
   -- ---- the talk that runs ----
-  local function line_now(t) return t.id ~= "" and talks[t.id][t.line] or nil end
+  local function line_now(t)                               -- nil also when a saved game names a talk or a line that is gone
+    local one = talks[t.id]
+    return one and one[t.line]
+  end
   local function allowed(state, answer) return not answer.needs or answer.needs(state) end
   local function answers_of(line, state)
     local list = {}
@@ -131,7 +134,14 @@ return function(def)
   -- True as long as somebody talks.
   function all.tick(t, input, state)
     local line = line_now(t)
-    if not line then return false end
+    if line and not line[2] then                           -- a saved game, and the lines are other ones since: here nothing is said any more
+      enter(t, state)
+      line = line_now(t)
+    end
+    if not line then
+      if t.id ~= "" then t.id, t.answers = "", ANSWERS.new() end
+      return false
+    end
     qge.close_lens()                                       -- on a desk the space bar would open it
     local _, _, gamepad = input:steer()
     local down = input:down("dash") or input:down [[jump]] or input:down("attack") or (not gamepad and input:down("use"))
@@ -145,6 +155,7 @@ return function(def)
       return true
     end
     if line.answers then
+      t.answers.list = answers_of(line, state)             -- those of now, for the same reason
       local id = ANSWERS.tick(t.answers, input, state)
       if id and id ~= "back" then
         local answer = line.answers[tonumber(id)]
@@ -172,7 +183,7 @@ return function(def)
 
   function all.draw(t, state)
     local line = line_now(t)
-    if not line then return end
+    if not line or not line[2] then return end
     local who = people[line[1]] or { name = line[1] }
     local face = line.face or who.face
     local x, inner = STYLE.x + STYLE.edge, STYLE.width - 2 * STYLE.edge

@@ -1,5 +1,6 @@
 // Any bytes may arrive as a saved game with a room, as a scene that a game with rules enters, or as clips.txt. First byte: which one.
-// 'd' damages a good save: a place, three bytes, and what it gets there. Then its room may be lost, but nothing of `state`.
+// 'd' damages a good save: a place, three bytes, and what it gets there. Then its room may be lost, but nothing of `state`. Its marks are made right
+// again, so that the parts are read; 'D' is the same without that, and then nothing but the room can be lost.
 // What a session takes must save back to the same bytes, the game must survive it, and a refusal must change nothing.
 #include "session/room.h"
 #include <string.h>
@@ -82,10 +83,11 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
         const uint8_t *file = data + 1;
         size_t bytes = size - 1;
         SaveInfo info;
-        if (data[0] == 'd') {
+        if (data[0] == 'd' || data[0] == 'D') {
             memcpy(bad, start, start_bytes);
             for (; bytes >= 4; bytes -= 4, file += 4) bad[(file[0] | (size_t)file[1] << 8 | (size_t)file[2] << 16) % start_bytes] = file[3];
             file = bad, bytes = start_bytes;
+            if (data[0] == 'd') session_save_seal(bad, bytes);
         }
         const uint64_t before = sim_hash(&rules);
         const bool known = session_save_info(file, bytes, &info);

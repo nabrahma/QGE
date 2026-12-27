@@ -22,7 +22,8 @@ local BLACK = 0x05060A00                                    -- the colour of the
 local INSIDE = 0.9                                          -- metres that he is put into the new room, so that he does not fall back
 
 return function(names)
-  local all, files = { names = names }, {}
+  local all, files, is_room = { names = names }, {}, {}
+  for _, name in ipairs(names) do is_room[name] = true end
 
   -- What the scene says, read once. `state` never holds it.
   function all.scene(name)
@@ -67,7 +68,17 @@ return function(names)
 
   local function between(v, low, high) return math.max(low, math.min(high, v)) end
 
+  -- A saved game can know a room that is no longer in the game. QGE has opened the first one then, so he is there, and nothing leads back.
+  local function forget_rooms(t)
+    if not is_room[t.rest_room] then t.rests, t.rest_room = false, names[1] end
+    if t.to ~= "" and not is_room[t.to] then t.to = "" end
+    if not is_room[t.room] then
+      t.room, t.to, t.arrives, t.begins, t.keeps, t.soft = names[1], "", false, nil, false, -1
+    end
+  end
+
   function all.tick(t, hero)
+    forget_rooms(t)
     if t.begins then
       t.begins = nil
       return true

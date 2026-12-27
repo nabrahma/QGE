@@ -44,10 +44,10 @@ static void whole(Script *s) {
     static uint8_t first[SCRIPT_SAVE_CAP], second[SCRIPT_SAVE_CAP];
     uint64_t random[2], state[2];
     ScriptSaved said;
-    const size_t bytes = script_save_whole(s, first, sizeof first);
+    const size_t bytes = script_save_whole(s, (const uint32_t[2]){3, 4}, first, sizeof first);
     script_hash(s, &random[0], &state[0]);
-    expect(bytes && script_saved(first, bytes, &said) && said.version == 1, "it can be saved, and says what it is");
-    expect(script_restore(s, first, bytes) && script_save_whole(s, second, sizeof second) == bytes && memcmp(first, second, bytes) == 0, "one state, one save");
+    expect(bytes && script_saved(first, bytes, &said) && said.version == 1 && said.marked && said.before[1] == 4, "it can be saved, and says what it is");
+    expect(script_restore(s, first, bytes) && script_save_whole(s, said.before, second, sizeof second) == bytes && memcmp(first, second, bytes) == 0, "one state, one save");
     script_hash(s, &random[1], &state[1]);
     expect(random[0] == random[1] && state[0] == state[1], "and the same state");
 }

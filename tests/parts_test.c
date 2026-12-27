@@ -210,3 +210,120 @@ TEST(parts_runner_keeps_the_speed_of_a_lift) {
         close_game(&g);
     }
 }
+
+// ---- a new version of the game ----
+// Somebody closed the old one in the middle of a room, a talk, a film or a menu. Whoever makes the game has changed all of them since, and then
+// what the save names is another one or gone. The part has to go on, or the player never gets out of there.
+static void carry(Game *from, Game *to) {
+    static uint8_t save[SESSION_SAVE_BYTES];
+    const size_t bytes = from->rules.save(from->s, save, sizeof save);
+    CHECK(bytes && to->rules.load(to->s, save, bytes));
+    to->in.tick = from->in.tick;
+    close_game(from);
+}
+static bool draws_well(Game *g) {
+    g->s->picture.view = plat_view(1280, 720), g->s->picture.width = 1280, g->s->picture.height = 720;
+    if (script_draw(g->s->script)) return true;
+    printf("  %s\n", script_error(g->s->script));
+    return false;
+}
+
+#define WORLD_OF(names, first, tick) "local rooms, RUN = require 'rooms', require 'runner' {} local WORLD = rooms { " names " } " HEROES \
+    "local g = { scene = 'one', kinds = { hero = hero } } function g.new_state() return { world = WORLD.new('" first "'), waits = 0 } end function g.on_start(state) WORLD.start(state.world) end " \
+    "function g.on_tick(state) if WORLD.tick(state.world, qge.find 'Hero') then return end state.waits = state.waits + 1 " tick " end function g.on_draw(state) WORLD.draw(state.world) end return g"
+TEST(parts_rooms_outlive_a_room) {
+    const char *const parts[] = {"rooms.lua", "runner.lua", NULL};
+    const char *const left[2][2] = {{"one", ROOMS[0][1]}, {NULL, NULL}};
+    for (int when = 0; when < 3; when++) {                         // he stands in the room that goes; is on his way into it; and comes back to its bench
+        Game old = open_game(when == 0 ? WORLD_OF("'one', 'two'", "two", "") : when == 1 ? WORLD_OF("'one', 'two'", "one", "if state.waits == 60 then WORLD.go(state.world, 'two', 30, 1) end") :
+                             WORLD_OF("'one', 'two'", "two", "if state.waits == 9 then WORLD.rest(state.world, 30, 1) WORLD.go(state.world, 'one', 5, 1) end"), parts, ROOMS);
+        ticks(&old, when == 1 ? 74 : 100);
+        Game now = open_game(WORLD_OF("'one'", "one", "if state.waits == 100 then WORLD.back(state.world) end"), parts, left);
+        carry(&old, &now);
+        CHECK(draws_well(&now));
+        ticks(&now, 200);
+        const World *w = session_world(now.s);
+        CHECK(strcmp(text_in(&now, "room"), "\"one\"") == 0 && strcmp(text_in(&now, "to"), "\"\"") == 0 && w->count == 1 && w->things[0].at[0] == 5 && number_in(&now, "waits") > 100);
+        close_game(&now);
+    }
+}
+
+#define TALK_OF(lines) "local talk = require 'talk' local T = talk { " lines " } local g = { kinds = {} } function g.new_state() return { talk = T.new(), n = 0, ran = 0 } end " \
+    "function g.on_start(state) T.start(state.talk, 'a', state) end function g.on_tick(state, input) if T.tick(state.talk, input, state) then return end state.n = state.n + 1 end return g"
+TEST(parts_talk_outlives_its_lines) {
+    static const char *const LATER[] = {
+        TALK_OF("{ id = 'b', { 'mara', 'You.' } }"),               // the talk has another name
+        TALK_OF("{ id = 'a', { 'mara', 'You.' } }"),               // it is shorter
+        TALK_OF("{ id = 'a', { 'mara', 'You.' }, { 'mara', 'Is it?', answers = { { 'Yes.', go = 'end', run = function(state) state.ran = 1 end } } } }"),       // now one has to answer there
+        TALK_OF("{ id = 'a', { 'mara', 'You.' }, { 'mara', run = function(state) state.ran = 1 end } }"),                                          // nothing is said there
+    };
+    const char *const parts[] = {"talk.lua", "menu.lua", NULL};
+    for (size_t i = 0; i < sizeof LATER / sizeof *LATER; i++) {
+        for (int asked = 0; asked < 2; asked++) {                  // in a line, and in one where the third answer is chosen
+            Game old = open_game(asked ? TALK_OF("{ id = 'a', { 'mara', 'You.' }, { 'mara', 'Well?', answers = { { '1' }, { '2' }, { '3' } } } }") : TALK_OF("{ id = 'a', { 'mara', 'You.' }, { 'mara', 'There.' } }"), parts, NULL);
+            ticks(&old, 20);
+            press(&old, KEY_LENS);
+            ticks(&old, 20);
+            if (asked) for (int k = 0; k < 2; k++) old.in.move_y = 127, ticks(&old, 2), old.in.move_y = 0, ticks(&old, 2);
+            CHECK(strcmp(text_in(&old, "line"), "2") == 0 && number_in(&old, "at") == (asked ? 3 : 1) && number_in(&old, "n") == 0);
+            Game now = open_game(LATER[i], parts, NULL);
+            carry(&old, &now);
+            ticks(&now, 20);
+            press(&now, KEY_LENS);
+            CHECK(strcmp(text_in(&now, "id"), "\"\"") == 0 && number_in(&now, "n") > 0 && number_in(&now, "ran") == (i >= 2));
+            close_game(&now);
+        }
+    }
+}
+
+#define FILM_OF(steps) "local film = require 'film' local F = film { " steps " } local g = { kinds = {} } function g.new_state() return { film = F.new(), n = 0, ran = 0 } end " \
+    "function g.on_start(state) F.start(state.film, state) end function g.on_tick(state, input) if F.tick(state.film, input, state) then return end state.n = state.n + 1 end return g"
+TEST(parts_film_outlives_its_steps) {
+    static const char *const LATER[] = {
+        FILM_OF("{ wait = 5 }"),                                   // it is shorter
+        FILM_OF("{ wait = 5 }, { camera = { 1, 1, 1 }, ticks = 20 }, { run = function(state) state.ran = 1 end }"),         // the step he is in is another one
+        FILM_OF("{ wait = 5 }, { fade = 1, ticks = 20 }, { run = function(state) state.ran = 1 end }"),
+        FILM_OF("{ wait = 5 }, { wait = 5 }, { wait = 5 }, { run = function(state) state.ran = 1 end }"),
+    };
+    for (size_t i = 0; i < sizeof LATER / sizeof *LATER; i++) {
+        for (int was = 0; was < 3; was++) {
+            static const char *const OLD[] = {FILM_OF("{ wait = 5 }, { wait = 900 }, { wait = 1 }"), FILM_OF("{ wait = 5 }, { camera = { 4, 1, 1 }, ticks = 900 }, { wait = 1 }"), FILM_OF("{ wait = 5 }, { fade = 1, ticks = 900 }, { wait = 1 }")};
+            Game old = open_game(OLD[was], (const char *const[]){"film.lua", NULL}, NULL);
+            ticks(&old, 40);
+            Game now = open_game(LATER[i], (const char *const[]){"film.lua", NULL}, NULL);
+            carry(&old, &now);
+            ticks(&now, 60);
+            CHECK(number_in(&now, "n") > 0 && number_in(&now, "ran") == (i > 0));
+            close_game(&now);
+        }
+    }
+}
+
+#define SETTINGS(lines) "local menu = require 'menu' local M = menu { x = 960, y = 300, " lines " } local g = { kinds = {} } function g.new_state() return { menu = M.new { foes = 5, loud = 9, lines = true }, chosen = '' } end " \
+    "function g.on_tick(state, input) local id = M.tick(state.menu, input, state) if id then state.chosen = id end end function g.on_draw(state) M.draw(state.menu, state) end return g"
+TEST(parts_menu_outlives_its_choices) {
+    static const char *const LATER[] = {
+        SETTINGS("{ id = 'foes', text = 'Foes', choices = { 'few', 'many' } }, { id = 'loud', text = 'Loud', from = 0, to = 5 }"),
+        SETTINGS("{ id = 'loud', text = 'Loud', choices = { 'yes', 'no' } }, { id = 'foes', text = 'Foes', yes_no = true }, { id = 'lines', text = 'Lines', from = 1, to = 3 }"),
+        SETTINGS("{ id = 'lines', text = 'Lines', choices = { 'yes', 'no' } }"),
+    };
+    for (size_t i = 0; i < sizeof LATER / sizeof *LATER; i++) {
+        Game old = open_game(SETTINGS("{ id = 'foes', text = 'Foes', choices = { '1', '2', '3', '4', '5' } }, { id = 'loud', text = 'Loud', from = 0, to = 10 }, { id = 'lines', text = 'Lines', yes_no = true }"), (const char *const[]){"menu.lua", NULL}, NULL);
+        ticks(&old, 5);
+        for (int k = 0; k < 2; k++) old.in.move_y = 127, ticks(&old, 2), old.in.move_y = 0, ticks(&old, 2);
+        CHECK(number_in(&old, "at") == 3 && draws_well(&old));
+        Game now = open_game(LATER[i], (const char *const[]){"menu.lua", NULL}, NULL);
+        carry(&old, &now);
+        CHECK(draws_well(&now));
+        ticks(&now, 1);
+        CHECK(draws_well(&now));
+        for (int k = 0; k < 8; k++) {
+            now.in.move_x = k & 1 ? 127 : -127, ticks(&now, 2), now.in.move_x = 0, ticks(&now, 2);
+            now.in.move_y = 127, ticks(&now, 2), now.in.move_y = 0, ticks(&now, 2);
+            CHECK(draws_well(&now));
+        }
+        const float foes = number_in(&now, "foes"), loud = number_in(&now, "loud");
+        CHECK(i != 0 || (foes >= 1 && foes <= 2 && loud >= 0 && loud <= 5));
+        close_game(&now);
+    }
+}

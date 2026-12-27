@@ -53,4 +53,7 @@ typedef struct {
 typedef struct { Trail list[TRAILS]; } Trails;
 void trails_note(Trails *t, const World *w, RoomArt *art, uint32_t tick, uint32_t room);           // after every tick
 void trails_draw(List3D *l, const Trails *t, uint32_t tick, uint32_t room, float alpha);
+
+// ---- session.c, for tests ----
+void session_save_seal(void *save, size_t len);                     // makes the marks of a changed save right again
 #endif

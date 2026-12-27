@@ -824,14 +824,20 @@ static void write_all(lua_State *L, Out *out, int value, int own) {
 }
 
 // ---- beside the state: what script_save_whole says that no hash knows ----
-// It stands behind the random generator: "F", length, mark, then game.version, what there is, the name of the room, and the names of the
-// fields. A save from before order 019 goes on with "R", "M" or the state there. The mark is a hash of what follows it: a damaged name
-// would look like a field that the game did not have.
-enum { ASIDE_KEPT = 1, ASIDE_NAMES = 2 };
-typedef struct { ScriptSaved said; const uint8_t *names, *end; } SavedAside;             // names NULL: not known; end: where the save goes on
+// It stands behind the random generator: "F", length, mark, then game.version, what there is, the name of the room, three marks, and the names of
+// the fields. A save from before order 019 goes on with "R", "M" or the state there. The mark is a hash of what follows it: a damaged name
+// would look like a field that the game did not have. The three are those of everything else in the save, for a name in `state` with one wrong bit
+// is another name, and of what the caller has written before it. The first saves of order 019 have none of them.
+enum { ASIDE_KEPT = 1, ASIDE_NAMES = 2, ASIDE_MARKS = 4, ASIDE_ENTERS = 8, ASIDE_ALL = 15 };       // ENTERS: Aside.enters_first
+typedef struct { ScriptSaved said; bool enters; const uint8_t *names, *end; } SavedAside;             // names NULL: not known; end: where the save goes on
 
 static uint32_t mark_of(const uint8_t *bytes, size_t count) {
     const uint64_t h = hash_bytes(HASH_START, bytes, count);
+    return (uint32_t)(h ^ h >> 32);
+}
+
+static uint32_t mark_beside(const uint8_t *save, const uint8_t *from, const uint8_t *end) {              // of all but the aside
+    const uint64_t h = hash_bytes(hash_bytes(HASH_START, save, sizeof(uint64_t)), from, (size_t)(end - from));
     return (uint32_t)(h ^ h >> 32);
 }
 
@@ -840,6 +846,7 @@ static bool read_aside(const uint8_t *at, const uint8_t *end, SavedAside *a) {
     enum { HEAD = 9 };                                             // F, length, mark
     *a = (SavedAside){0};
     if ((size_t)(end - at) <= sizeof(uint64_t)) return false;
+    const uint8_t *const save = at, *const save_end = end;
     at += sizeof(uint64_t);
     a->end = at;
     if (*at != 'F') return true;
@@ -852,12 +859,23 @@ static bool read_aside(const uint8_t *at, const uint8_t *end, SavedAside *a) {
     memcpy(&a->said.version, at, 4);
     const uint8_t what = at[4], length = at[5];
     at += 6;
-    if (!a->said.version || a->said.version > INT32_MAX || what > (ASIDE_KEPT | ASIDE_NAMES) || length >= ASSET_NAME || length > end - at) return false;
+    if (!a->said.version || a->said.version > INT32_MAX || what > ASIDE_ALL || length >= ASSET_NAME || length > end - at) return false;
     memcpy(a->said.scene, at, length);
     if (strlen(a->said.scene) != length || !utf8_valid(a->said.scene, length)) return false;
     a->said.kept = what & ASIDE_KEPT;
-    a->names = what & ASIDE_NAMES ? at + length : NULL;
-    return a->names || at + length == end;
+    a->enters = what & ASIDE_ENTERS;
+    at += length;
+    if (what & ASIDE_MARKS) {
+        uint32_t marks[3];
+        if (end - at < (ptrdiff_t)sizeof marks) return false;
+        memcpy(marks, at, sizeof marks);
+        at += sizeof marks;
+        if (marks[0] != mark_beside(save, end, save_end)) return false;
+        a->said.marked = true;
+        memcpy(a->said.before, marks + 1, sizeof a->said.before);
+    }
+    a->names = what & ASIDE_NAMES ? at : NULL;
+    return a->names || at == end;
 }
 
 // The names in the table at `index`, as a table: true for a value, another such table for a table. Whole numbers are the places of a list and no names.
@@ -879,6 +897,7 @@ static void push_names(lua_State *L, int index) {
     keys_drop(L, keys);
 }
 
+// Its marks are made by seal_aside, when all of the save is there.
 static void write_aside(lua_State *L, Out *out) {
     Script *s = self(L);
     const Path top = {NULL, NULL};
@@ -886,7 +905,7 @@ static void write_aside(lua_State *L, Out *out) {
     uint32_t head[2] = {0};
     lua_rawgeti(L, LUA_REGISTRYINDEX, s->state);
     const bool kept = lua_istable(L, -1) && lua_getfield(L, -1, "kept") == LUA_TTABLE, names = !s->aside.fields_unknown && s->fields != LUA_NOREF;
-    const uint8_t what = (uint8_t)((kept ? ASIDE_KEPT : 0) | (names ? ASIDE_NAMES : 0)), length = (uint8_t)strlen(s->aside.scene);
+    const uint8_t what = (uint8_t)((kept ? ASIDE_KEPT : 0) | (names ? ASIDE_NAMES : 0) | (s->aside.enters_first ? ASIDE_ENTERS : 0) | ASIDE_MARKS), length = (uint8_t)strlen(s->aside.scene);
     out->root = "the names in new_state()";
     out->limit = out->cap;
     put(L, out, &top, "F", 1);
@@ -895,11 +914,26 @@ static void write_aside(lua_State *L, Out *out) {
     put(L, out, &top, &what, 1);
     put(L, out, &top, &length, 1);
     put(L, out, &top, s->aside.scene, length);
+    put(L, out, &top, (const uint32_t[3]){0}, 3 * sizeof(uint32_t));
     if (names) lua_rawgeti(L, LUA_REGISTRYINDEX, s->fields), write_table(L, out, -1);
-    const uint8_t *body = out->bytes + from + 1 + sizeof head;
-    head[0] = (uint32_t)(out->bytes + out->count - body);
-    head[1] = mark_of(body, head[0]);
+    head[0] = (uint32_t)(out->count - from - 1 - sizeof head);
     memcpy(out->bytes + from + 1, head, sizeof head);
+}
+
+void script_save_seal(void *save, size_t len, const uint32_t before[2]) {
+    enum { HEAD = 9, FIRST = 6 };                                  // F, length, mark; version, what there is, how long the name is
+    uint8_t *const all = save, *const at = all + sizeof(uint64_t);
+    uint32_t bytes, marks[3];
+    if (len < sizeof(uint64_t) + HEAD + FIRST || *at != 'F') return;
+    memcpy(&bytes, at + 1, sizeof bytes);
+    if (bytes > len - sizeof(uint64_t) - HEAD || bytes < FIRST) return;
+    uint8_t *const body = at + HEAD;
+    if (body[4] & ASIDE_MARKS && bytes >= FIRST + body[5] + sizeof marks) {
+        marks[0] = mark_beside(all, body + bytes, all + len), marks[1] = before[0], marks[2] = before[1];
+        memcpy(body + FIRST + body[5], marks, sizeof marks);
+    }
+    const uint32_t mark = mark_of(body, bytes);
+    memcpy(at + 1 + sizeof bytes, &mark, sizeof mark);
 }
 
 // room, next_id: no reference may lead further. room_lost: nobody knows the room any more, so none of its things is there, and what they had goes with them.
@@ -1328,7 +1362,7 @@ static int p_write_aside(lua_State *L) {
 }
 
 // The aside goes between the random generator and the rest.
-size_t script_save_whole(Script *s, void *dst, size_t cap) {
+size_t script_save_whole(Script *s, const uint32_t before[2], void *dst, size_t cap) {
     const uint8_t *bytes = s->commit;
     size_t count = s->commit_bytes;
     if (s->dirty || count == 0) {
@@ -1340,7 +1374,9 @@ size_t script_save_whole(Script *s, void *dst, size_t cap) {
     memcpy(dst, bytes, sizeof(uint64_t));
     if (!script_guarded(s, p_write_aside, &out)) return 0;
     memcpy((uint8_t *)dst + out.count, bytes + sizeof(uint64_t), count - sizeof(uint64_t));
-    return out.count + count - sizeof(uint64_t);
+    out.count += count - sizeof(uint64_t);
+    script_save_seal(dst, out.count, before);
+    return out.count;
 }
 
 // Asked every tick, also while an error is on screen, so it leaves script_error alone.
@@ -2232,8 +2268,13 @@ static void bring_up_to_date(lua_State *L, Restore *r) {
     r->changed = true;                                             // from here on it is a save of this version
     steps_begin(s);
     if (!push_callback(L, "on_load")) return;
+    char before[ASSET_NAME];                                       // on_start may have asked for a room, and then the program was closed
+    memcpy(before, s->next_scene, sizeof before);
+    memset(s->next_scene, 0, sizeof s->next_scene);
     lua_pushinteger(L, (lua_Integer)then);
     lua_call(L, 2, 0);
+    if (s->next_scene[0]) s->aside.enters_first = true;
+    else memcpy(s->next_scene, before, sizeof before);
 }
 
 // The room that is entered in place of the saved one. False: that one is there, and so is the next one.
@@ -2263,7 +2304,9 @@ static int p_restore(lua_State *L) {
     s->state = luaL_ref(L, LUA_REGISTRYINDEX);
     memcpy(s->aside.scene, r->aside.said.scene, sizeof s->aside.scene);
     s->aside.fields_unknown = !r->aside.names;
+    s->aside.enters_first = r->aside.enters && s->next_scene[0];
     r->taken = true;
+    for (uint32_t id = 0; s->kinds.has_room && !r->in.room_lost && (id = world_next(s->room.world, id)) != 0;) kind_of_today(s, id);
     bring_up_to_date(L, r);
     char room[ASSET_NAME];
     if (s->kinds.has_room && room_instead(s, &r->how, room)) {

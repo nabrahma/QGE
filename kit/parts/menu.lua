@@ -91,6 +91,15 @@ return function(def)
     if is_off(list[m.at], state) then go(m, list, state, seen > row and columns or -columns) end
   end
 
+  -- What a line is set to, or nil. In a saved game it may be from before the line was changed: a fifth choice of two.
+  local function value_of(m, item)
+    local v = m.values[item.id]
+    if v == nil then return nil end
+    if item.choices then return type(v) == "number" and math.max(1, math.min(#item.choices, v)) or 1 end
+    if item.from then return type(v) == "number" and math.max(item.from, math.min(item.to, v)) or item.from end
+    return v
+  end
+
   local function change(m, item, by, round)
     local v, new = m.values[item.id], nil
     if item.choices then
@@ -119,6 +128,9 @@ return function(def)
     local list = items(m, state)
     if #list == 0 then return nil end
     m.at = math.min(m.at, #list)
+    for _, item in ipairs(list) do
+      if item.id then m.values[item.id] = value_of(m, item) end
+    end
     if is_off(list[m.at], state) then go(m, list, state, 1) end
 
     local x, y, gamepad = input:steer()
@@ -182,7 +194,7 @@ return function(def)
     for i, item in ipairs(list) do
       local x, y = place(m, list, i)
       if x then
-        local here, value = i == m.at, m.values[item.id]
+        local here, value = i == m.at, value_of(m, item)
         local color = is_off(item, state) and STYLE.off or here and STYLE.text or STYLE.dim
         local ty = y + (STYLE.line - STYLE.size) // 2 - 4
         qge.draw_rect(x, y, cell, STYLE.line, here and STYLE.chosen or STYLE.back)

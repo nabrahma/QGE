@@ -51,7 +51,7 @@ static Session *old_game(const char *name) {
     return s;
 }
 
-// `engine_tests --filter=session_save_files_are_written --write=2` made desk-2.qgs and room-2.qgs. The files that are there stay for ever.
+// `engine_tests --filter=session_save_files_are_written --write=2` made desk-2.qgs and room-2.qgs, and =3 those with marks. The files that are there stay for ever.
 TEST(session_save_files_are_written) {
     static const char *const GAMES[] = {"desk", "room"};
     const int number = (int)test_option("write", 0);
@@ -103,7 +103,7 @@ TEST(session_reads_the_files_of_every_version) {
         const char *const name = i ? "room" : "desk";
         Session *s = old_game(name);
         uint64_t first = 0;
-        for (int version = 1; version <= 2; version++) {
+        for (int version = 1; version <= 3; version++) {
             char path[100];
             SaveInfo info;
             snprintf(path, sizeof path, "tests/saves/%s-%d.qgs", name, version);
@@ -111,7 +111,7 @@ TEST(session_reads_the_files_of_every_version) {
             CHECK(bytes && load(s, file[0], bytes) && good(s) && !session_paused(s));
             CHECK(has_line(s, "1\tticks\t100\n") && has_line(s, "1\tdice\t354\n") && has_line(s, "0\tmusic\t\"rain\"\n"));
             CHECK(i ? has_line(s, "1\tcoins\t1\n") && has_line(s, "2\thall\ttrue\n") && has_line(s, "1\tlast\ta thing that is gone\n") : has_line(s, "3\tword\t\"bread\"\n") && has_line(s, "2\tsmith\tfalse\n") && !session_desk(s)->press.flags && session_desk(s)->paper_count == 1);
-            CHECK(session_save_info(file[0], bytes, &info) && info.ticks == 100 && !info.kept && strcmp(info.room, version == 2 && i ? "hall" : "") == 0);
+            CHECK(session_save_info(file[0], bytes, &info) && info.ticks == 100 && !info.kept && strcmp(info.room, version >= 2 && i ? "hall" : "") == 0);
             // Version 1 had no names of the properties. When there are new ones, its room is entered again, and what follows is only true until then.
             CHECK(version == 1 || !session_load_note(s)[0]);
             if (!session_load_note(s)[0]) {
@@ -237,6 +237,51 @@ TEST(session_says_which_kinds_are_gone) {
     CHECK(steps(other, 5) && session_world(other)->count == 2);
     free_session(s);
     free_session(other);
+}
+
+// What a kind gives belongs to the game and not to the save: a picture that has another name now, a body that another number fits better. As when the
+// script is loaded again while the game runs. What the scene, a script or the room itself has said stays.
+TEST(session_things_have_the_kinds_of_today) {
+#define LOOKS(kind) "local hero = { " kind " } function hero.on_spawn(me) if me.name == 'Second' then me.tint = 0x11223344 me.radius = 0.3 end end local g = { scene = 'cellar', kinds = { hero = hero } } " \
+    "function g.new_state() return { n = 0 } end function g.on_tick(state) state.n = state.n + 1 if state.n == 5 then qge.things('hero')[1].vx = 3 qge.things('hero')[1].flash_ticks = 100 end end return g"
+    Session *s = new_session(), *other = new_session();
+    CHECK(scene(s, "cellar", CELLAR) && scene(other, "cellar", CELLAR));
+    CHECK(game(s, LOOKS("model = 'hero', radius = 0.5, solid = true, tint = 0xFF0000FF, turn = 20, clip = 'stand', glow = 2")) && session_start(s, 1) && steps(s, 30));
+    const size_t bytes = save_of(s);
+    const uint64_t hash = hash_of(s);
+    CHECK(load(s, save, bytes) && hash_of(s) == hash);             // of the same game nothing is another
+    CHECK(game(other, LOOKS("model = 'hero_new', radius = 0.8, tint = 0x00FF00FF, turn = 70, clip = 'rest', weight = 5")) && load(other, save, bytes) && !session_load_note(other)[0]);
+    const World *w = session_world(other);
+    const Thing *one = &w->things[0], *two = &w->things[1];
+    CHECK(strcmp(one->model, "hero_new") == 0 && strcmp(two->model, "hero_new") == 0 && one->radius == 0.8f && w->bodies[0].radius == 0.8f && !one->solid && one->weight == 5 && one->glow == 0 && strcmp(one->clip, "rest") == 0);
+    CHECK(one->tint == 0x00FF00FF && two->tint == 0x11223344 && two->radius == 0.3f);
+    CHECK(one->turn == 20 && one->velocity[0] == 3 && one->flash_ticks == session_world(s)->things[0].flash_ticks && one->at[0] == session_world(s)->things[0].at[0]);
+    CHECK(steps(other, 60));
+
+    // The kind is gone and the game makes something else of the thing: nothing of the gone kind stays, or the next load would take it away.
+    static const char LATER[] = "local g = { scene = 'cellar', kinds = { imp = { radius = 0.7 } } } function g.new_state() return { n = 0 } end function g.on_tick(state) state.n = state.n + 1 if state.n == 35 then for _, t in ipairs(qge.things()) do t.kind = 'imp' end end end return g";
+    CHECK(game(other, LATER) && load(other, save, bytes) && strcmp(one->model, "hero") == 0 && steps(other, 10) && one->model[0] == 0 && !one->solid && one->radius == 0.7f && two->tint == 0x11223344);
+    const uint64_t now = hash_of(other);
+    const size_t second = save_of(other);
+    CHECK(second && load(other, save, second) && hash_of(other) == now);
+    free_session(s);
+    free_session(other);
+}
+
+// What flew before is no part of a save. Somebody who loads comes to the same tick a second time, in a room with the same number, and there the old
+// band would stand in the air.
+TEST(session_load_forgets_what_flew) {
+    static const char CODE[] = "local hero = { trail_seconds = 1 } function hero.on_tick(me, state) if state.n > 60 then me.x = me.x + 0.2 end end local g = { scene = 'hall', kinds = { hero = hero } } function g.new_state() return { n = 0 } end "
+                               "function g.on_tick(state) state.n = state.n + 1 if state.n > 100 then qge.things('hero')[1].trail_seconds = 0 end end return g";
+    for (int how = 0; how < 2; how++) {
+        Session *s = new_session();
+        CHECK(scene(s, "hall", HALL) && game(s, CODE) && session_start(s, 1) && steps(s, 40));
+        const size_t bytes = save_of(s);
+        CHECK(steps(s, 50) && s->trails.list[0].id == 1);
+        CHECK(how ? session_start(s, 1) : load(s, save, bytes));
+        for (int i = 0; i < TRAILS; i++) CHECK(s->trails.list[i].id == 0);
+        free_session(s);
+    }
 }
 
 // ---- fields that are new, at every depth ----
@@ -376,6 +421,50 @@ TEST(session_on_load_comes_before_the_room) {
     free_session(s);
 }
 
+// The things of a saved room had the on_spawn of then, and what the one of today gives them they have not. So whoever changes a kind lets the room begin
+// anew, and then nobody of the old one may run a single time: that tick would fail, be undone and come again for ever.
+TEST(session_on_load_begins_a_room_anew) {
+#define CAPE(more) "local hero = {} function hero.on_spawn(me, state) state.spawned = state.spawned + 1 me.cape = { at = 1 } end function hero.on_tick(me, state) me.cape.at = me.cape.at + 1 end " \
+    "local g = { scene = 'cellar', kinds = { hero = hero }, version = 2 } function g.new_state() return { spawned = 0, n = 0 } end function g.on_tick(state) state.n = state.n + 1 state.cape = qge.things('hero')[1].cape.at end " more " return g"
+    static const char OLD[] = "local g = { scene = 'cellar', kinds = { hero = {} } } function g.new_state() return { spawned = 0, n = 0 } end function g.on_tick(state) state.n = state.n + 1 end return g";
+    Session *s = new_session(), *other = new_session(), *third = new_session();
+    Session *const all[] = {s, other, third};
+    for (int i = 0; i < 3; i++) CHECK(scene(all[i], "cellar", CELLAR) && scene(all[i], "hall", HALL));
+    CHECK(game(s, OLD) && session_start(s, 1) && steps(s, 10));
+    const size_t bytes = save_of(s);
+    memcpy(again, save, bytes);
+    static const char *const WAYS[] = {CAPE("function g.on_load() qge.load_scene('cellar') end"), CAPE("function g.on_load() qge.load_scene('hall') end")};
+    for (int i = 0; i < 2; i++) {
+        CHECK(game(other, WAYS[i]) && game(third, WAYS[i]) && load(other, again, bytes) && !session_load_note(other)[0] && session_world(other)->count == 2);
+        const size_t now = save_of(other);                         // the program is closed before the first tick
+        CHECK(now && load(third, save, now) && hash_of(third) == hash_of(other));
+        CHECK(steps(other, 1) && steps(third, 1) && hash_of(third) == hash_of(other) && session_world(other)->count == (i ? 1 : 2));
+        CHECK(has_line(other, i ? "1\tspawned\t1\n" : "1\tspawned\t2\n") && has_line(other, "1\tn\t11\n") && has_line(other, "1\tcape\t1\n") && steps(other, 50) && has_line(other, "1\tcape\t51\n"));
+    }
+    // One that has a mistake there is undone like any other tick.
+    CHECK(game(other, CAPE("function g.on_load() qge.load_scene('attic') end")) && scene(other, "attic", "qge scene 1\n[thing]\nkind = nobody\n") && load(other, again, bytes));
+    const uint64_t before = hash_of(other);
+    const SimRules rules = session_rules(other);
+    CHECK(!rules.step(other, &(InputFrame){0}) && strstr(session_error(other), "there is no kind 'nobody'") && hash_of(other) == before && session_world(other)->count == 2);
+    for (int i = 0; i < 3; i++) free_session(all[i]);
+}
+
+// Such a save is refused, and whoever makes the game has to hear why.
+TEST(session_says_that_a_game_got_its_first_room) {
+    static const char DESK[] = FIELDS("", "n = 0", "", ""), ROOM[] = "local g = { kinds = { hero = {} } } function g.new_state() return { n = 0 } end return g";
+    for (int i = 0; i < 2; i++) {
+        Session *s = new_session(), *other = new_session();
+        CHECK(game(s, i ? ROOM : DESK) && session_start(s, 1) && steps(s, 3) && game(other, i ? DESK : ROOM) && session_start(other, 1));
+        const size_t bytes = save_of(s);
+        const uint64_t before = hash_of(other);
+        said[0] = 0;
+        CHECK(bytes && !load(other, save, bytes) && hash_of(other) == before);
+        CHECK(strstr(said, i ? "main.lua had kinds or a scene when this game was saved" : "main.lua had no kinds and no scene when this game was saved") != NULL);
+        free_session(s);
+        free_session(other);
+    }
+}
+
 // ---- starting over ----
 TEST(session_start_over_keeps_what_was_kept) {
     static const char CODE[] = "local hero = {} local g = { scene = 'hall', kinds = { hero = hero } } function g.new_state() return { n = 0, kept = { best = 0, list = {} } } end "
@@ -430,4 +519,40 @@ TEST(session_save_info_takes_any_bytes) {
     }
     CHECK(differs == 0 && known > 0 && known < bytes);             // a number of it may be another number
     free_session(s);
+}
+
+// One bit is another one: a name in `state` would be another name, and a game that looks for the old one never runs again. So all of it is refused,
+// but for the room, which begins anew.
+TEST(session_one_wrong_bit_is_seen) {
+    static char want[64 * 1024], text[64 * 1024];
+    Session *room = in_the_cellar(), *desk = new_session(), *of[2];
+    CHECK(game(desk, FIELDS("", OLD_FIELDS, "if state.n == 2 then qge.add_paper('slip', 300, 300) end", "")) && session_start(desk, 1) && steps(desk, 5));
+    of[0] = room, of[1] = desk;
+    for (int i = 0; i < 2; i++) {
+        Session *s = of[i];
+        const size_t bytes = save_of(s);
+        uint32_t anew = 0, wrong = 0;
+        Pcg32 r;
+        pcg32_seed(&r, 9, 9);
+        CHECK(bytes && load(s, save, bytes));
+        memcpy(again, save, bytes);
+        const uint64_t before = hash_of(s);
+        for (size_t at = 0; at < bytes; at += at == 11 && !i ? 5 : 1) {              // the presses that wait, 12 to 15, have no mark: at most he strikes once
+            again[at] ^= (uint8_t)(1u << pcg32_below(&r, 8));
+            if (!load(s, again, bytes)) {
+                wrong += hash_of(s) != before;
+            } else {
+                session_describe(s, text, sizeof text);
+                if (!anew++) memcpy(want, text, sizeof want);
+                wrong += !session_load_note(s)[0] || strcmp(text, want) != 0 || !steps(s, 1) || !load(s, save, bytes);
+            }
+            again[at] = save[at];
+        }
+        CHECK_EQ(wrong, 0);
+        size_t part = 0;
+        if (!i) world_part(&part), CHECK(strstr(want, "1\tcoins\t20\n") != NULL);
+        CHECK(anew == (i ? 0 : part));
+    }
+    free_session(room);
+    free_session(desk);
 }

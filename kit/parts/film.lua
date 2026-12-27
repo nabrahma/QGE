@@ -164,11 +164,27 @@ return function(def)
     end
   end
 
+  -- A saved game may come from before the film was changed. A step that is gone is over, and one that is another one now begins.
+  local NEEDS = { camera = "table", fade = "number" }      -- what `begins` has kept in now.from
+  local function mend(f, state)
+    for i = #f.active, 1, -1 do
+      local now = f.active[i]
+      local verb = VERBS[now.step]
+      if not verb then
+        table.remove(f.active, i)
+      elseif NEEDS[verb] and type(now.from) ~= NEEDS[verb] then
+        now.ticks = 0
+        begins[verb](f, now, def[now.step], state)
+      end
+    end
+  end
+
   -- True as long as it plays.
   function all.tick(f, input, state)
     f.bars = math.max(0, math.min(1, f.bars + (f.on and 1 or -1) / 20))
     f.asked = math.max(0, f.asked - 1)
     if not f.on then return false end
+    mend(f, state)
     local talking = state.talk and state.talk.id ~= ""
     if input:down("dash") or input:down("attack") then f.asked = talking and 0 or 120 end             -- whoever presses anything is told how
     f.held = input:down("special") and f.held + 1 or 0
