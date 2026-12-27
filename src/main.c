@@ -91,6 +91,12 @@ int main(int argc, char **argv) {
         return 1;
     }
     if (plat_has_game()) return game(argc, argv);
+    if (argc == 2 && strcmp(argv[1], "--version") == 0) {
+        char line[128];
+        const int n = snprintf(line, sizeof line, "QGE %s, build %s\n", QGE_VERSION, plat_build_id());
+        plat_print(line, (size_t)n);
+        return 0;
+    }
     if (argc == 1) return editor_main(NULL);               // a double click
     if (argc <= 3 && strcmp(argv[1], "edit") == 0) return editor_main(argc == 3 ? argv[2] : NULL);
     if (strcmp(argv[1], "cook") == 0) return cook(argc - 1, argv + 1);

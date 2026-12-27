@@ -444,7 +444,7 @@ TEST(ship_comes_back_tomorrow) {
     r = begin("desk");
     leave(&r);
     CHECK(strcmp(file("save.qgs.damaged"), "QGES nonsense") == 0 && strcmp(file("save.qgs.damaged2"), "QGES again") == 0);
-    CHECK(strstr(file("log.txt"), "The Desk 2\n") && strstr(file("log.txt"), "damaged"));
+    CHECK(strstr(file("log.txt"), "The Desk 2, made with QGE") && strstr(file("log.txt"), "damaged"));
 }
 
 // ---- three saved games ----
@@ -558,8 +558,14 @@ TEST(ship_has_a_second_chance) {
     const size_t bytes = bytes_of("saves/save.qgs", first, sizeof first);
     r = begin("desk");
     robot_key(&r, PKEY_ESCAPE, K_ESCAPE);
+    CHECK(plat_make_folder(in_home("saves/save.qgs.tmp")) && plat_make_folder(in_home("saves/save.qgs.before.tmp")));
     play_for(&r, 60);
-    robot_key(&r, PKEY_ESCAPE, K_ESCAPE);                  // the first save
+    robot_key(&r, PKEY_ESCAPE, K_ESCAPE);                  // the first save, and the disk is full
+    settle_down(&r);
+    CHECK(ship_pause(r.s)->trouble && !file("save.qgs.before"));
+    plat_delete(in_home("saves/save.qgs.tmp")), plat_delete(in_home("saves/save.qgs.before.tmp"));
+    robot_key(&r, PKEY_ESCAPE, K_ESCAPE), robot_frames(&r, 5);
+    robot_key(&r, PKEY_ESCAPE, K_ESCAPE);                  // the first one that works
     settle_down(&r);
     CHECK(bytes_of("saves/save.qgs.before", before, sizeof before) == bytes && memcmp(first, before, bytes) == 0);
     robot_key(&r, PKEY_ESCAPE, K_ESCAPE);
@@ -971,6 +977,13 @@ TEST(ship_tells_steam) {
             told(out);
             CHECK(out[0] == 0 || frame > 60 * 3 - 10);     // not before it knows its list
         }
+        void (*open_overlay)(bool);
+        void *overlay = plat_library_function(library, "fake_steam_overlay");
+        memcpy(&open_overlay, &overlay, sizeof overlay);
+        CHECK(!steam_frame(&a, 1)), open_overlay(true);
+        CHECK(steam_frame(&a, 1) && !steam_frame(&a, 1)), open_overlay(false);               // closing it is no news for a game that waits
+        CHECK(!steam_frame(&a, 1));
+        told(out), out[1] -= 4;
         CHECK(out[0] == 1 && out[1] == 480 && out[2] == 1 && out[3] == 0 && a.done[1] && awards_count(&a) == 3);
         steam_close();
         told(out);
@@ -980,6 +993,35 @@ TEST(ship_tells_steam) {
     awards_close(&a);
     CHECK(strstr(file("achievements.txt"), "OLD_FRIEND\n"));
     plat_shutdown();
+}
+
+TEST(ship_stops_when_steam_opens_over_it) {
+    make_games("overlay");
+    ShipRobot r = begin("desk");
+    CHECK(plat_make_folder(in_home("steam")));
+#ifdef _WIN32
+    const char *name = "steam/steam_api64.dll";
+#else
+    const char *name = "steam/libsteam_api.so";
+#endif
+    CHECK(plat_copy_file(QGE_FAKE_STEAM, in_home(name)));
+    steam_open(in_home("steam/"));                         // as if it had lain beside the game: which has no achievements
+    void *library = plat_library_open(in_home(name)), *at = library ? plat_library_function(library, "fake_steam_overlay") : NULL;
+    void (*open_overlay)(bool);
+    memcpy(&open_overlay, &at, sizeof at);
+    CHECK(at != NULL);
+    robot_frames(&r, 10);
+    CHECK(!ship_paused(r.s));
+    if (at) {
+        open_overlay(true);
+        robot_frames(&r, 3);
+        CHECK(ship_paused(r.s) && there("Continue"));
+        open_overlay(false);
+        robot_frames(&r, 3);
+        CHECK(ship_paused(r.s));                           // the player says when it goes on
+    }
+    leave(&r);
+    if (library) plat_library_close(library);
 }
 
 TEST(ship_reads_any_settings) {
@@ -1070,6 +1112,80 @@ TEST(ship_has_room_for_long_languages) {
         p->folder = "C:/Users/Somebody with a long name/AppData/Roaming/A maker with a long name, too/The Extraordinarily Long Title of a Game/";
         ship_break(r.s, "main.lua:1: a mistake"), has_room(&r, "Quit");
         p->folder = was;
+        leave(&r);
+    }
+}
+
+// ---- what a log is for ----
+TEST(ship_writes_down_where_it_runs) {
+    make_games("where");
+    ShipRobot r = begin("desk");
+    leave(&r);
+    const char *log = file("log.txt");
+    char wanted[200];
+    snprintf(wanted, sizeof wanted, "The Desk 2, made with QGE " QGE_VERSION " (build %s), on ", plat_build_id());
+    CHECK(log && strstr(log, wanted) && strstr(log, " GB\n") && strstr(log, "graphics card: none, driver: "));
+    CHECK(strlen(plat_build_id()) >= 8 && strcmp(plat_build_id(), "unknown") != 0);
+}
+
+// The card is gone for a moment: nothing happens. It stays away: the game stands still, is kept, and ends.
+TEST(ship_ends_well_without_a_card) {
+    make_games("card");
+    ShipRobot r = begin("desk");
+    robot_frames(&r, 100);
+    uint32_t w, h;
+    CHECK(gpu_begin(&w, &h)), gpu_end();
+    CHECK(!gpu_lost() && ship_card(r.s, gpu_lost(), r.in.now_ns));
+    gpu_lose(true);
+    CHECK(!gpu_begin(&w, &h) && gpu_lost() && ship_card(r.s, gpu_lost(), r.in.now_ns));
+    const int n = state_of(&r, "n");
+    robot_frames(&r, 30);
+    CHECK(state_of(&r, "n") == n && ship_card(r.s, true, r.in.now_ns) && !r.left);           // half a second
+    gpu_lose(false);
+    CHECK(gpu_begin(&w, &h)), gpu_end();
+    CHECK(ship_card(r.s, gpu_lost(), r.in.now_ns));
+    robot_frames(&r, 30);
+    CHECK(state_of(&r, "n") > n);
+    settle_down(&r);
+    CHECK(take_away(in_home("saves/save.qgs")));
+    const int last = state_of(&r, "n");
+    CHECK(ship_card(r.s, true, r.in.now_ns));
+    robot_frames(&r, 70);
+    CHECK(!ship_card(r.s, true, r.in.now_ns));
+    for (int i = 0; i < 20000 && !r.left; i++) { robot_frame(&r); plat_sleep_ns(500000); }
+    CHECK(r.left && ship_kept(r.s));
+    ship_close(r.s);
+    CHECK(strstr(file("log.txt"), "the graphics card is lost") && strstr(file("log.txt"), "answers again"));
+    r = begin("desk");
+    CHECK(state_of(&r, "n") >= last && state_of(&r, "n") < last + 5);
+    CHECK(plat_make_folder(in_home("saves/save.qgs.tmp")));                                  // the disk is full as well: it ends all the same, for nobody could answer a question
+    robot_key(&r, PKEY_ESCAPE, K_ESCAPE);
+    robot_frames(&r, 30);
+    ship_card(r.s, true, r.in.now_ns);
+    robot_frames(&r, 70);
+    CHECK(!ship_card(r.s, true, r.in.now_ns));
+    for (int i = 0; i < 2000 && !r.left; i++) { robot_frame(&r); plat_sleep_ns(500000); }
+    CHECK(r.left && !ship_kept(r.s) && ship_paused(r.s) == false);
+    ship_close(r.s);
+    plat_delete(in_home("saves/save.qgs.tmp"));
+}
+
+TEST(ship_stops_when_the_gamepad_goes) {
+    make_games("pad");
+    for (int own = 0; own < 2; own++) {
+        char text[2048];
+        forget();
+        snprintf(text, sizeof text, "%.*s %s return g", (int)(sizeof ROOM - 1 - 8), ROOM, own ? "g.own_pause = true" : "");
+        put("room/main.lua", text);
+        ShipRobot r = begin("room");
+        robot_frames(&r, 5);
+        r.in.in.pad_gone = true;
+        robot_frame(&r);
+        r.in.in.pad_gone = false;
+        robot_frames(&r, 2);
+        CHECK(ship_paused(r.s) && there("Continue") && ship_pause(r.s)->note && strstr(ship_pause(r.s)->note, "gamepad"));
+        robot_key(&r, PKEY_ENTER, 40);
+        CHECK(!ship_paused(r.s) && !ship_pause(r.s)->note);
         leave(&r);
     }
 }

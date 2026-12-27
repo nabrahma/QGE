@@ -324,23 +324,27 @@ void plat_show_in_folder(const char *path) {
 }
 
 // ---- the console ----
-static bool own_console(void) {
 #ifdef _WIN32
+static bool own_console(void) {
     DWORD ids[2];
     return GetConsoleProcessList(ids, 2) < 2;         // 1: only this program is on it. 0: there is none
-#else
-    return false;
-#endif
 }
 
 // What this program says goes into a file or to another program, which would wait for ever while a box waits for a person.
 static bool somebody_reads(void) {
-#ifdef _WIN32
     HANDLE out = GetStdHandle(STD_ERROR_HANDLE);
     const DWORD type = out && out != INVALID_HANDLE_VALUE ? GetFileType(out) : FILE_TYPE_UNKNOWN;
     return type == FILE_TYPE_DISK || type == FILE_TYPE_PIPE;
+}
+#endif
+
+// Somebody started it with a double click and would see nothing at all: neither a console nor another program reads what it says.
+static bool wants_box(void) {
+#ifdef _WIN32
+    return own_console() && !somebody_reads();
 #else
-    return true;
+    const char *driver = getenv("SDL_VIDEO_DRIVER"), *x = getenv("DISPLAY"), *wayland = getenv("WAYLAND_DISPLAY");
+    return ((x && *x) || (wayland && *wayland)) && !(driver && *driver) && !isatty(STDERR_FILENO);
 #endif
 }
 
@@ -353,7 +357,7 @@ void plat_leave_console(void) {
 void plat_stop_message(const char *title, const char *text) {
     plat_log(title);
     plat_log(text);
-    if (own_console() && !somebody_reads()) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, title, text, plat_window());
+    if (wants_box()) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, title, text, plat_window());
 }
 
 // Not printf: Windows would write \r\n into pipes, and a console there reads the letters of an old code page.

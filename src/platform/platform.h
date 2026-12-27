@@ -12,12 +12,14 @@ typedef struct {
     bool       save, load;                                 // F5 and F9 went down
     bool       meter;                                      // F3 did
     bool       resized;
+    bool       pad_gone;                                   // the gamepad that was in use was pulled out, or its battery is empty
     InputFrame frame;                                      // tick is 0, the caller numbers it
 } PlatInput;
 
 bool        plat_init(PlatBackend backend, const char *title, int width, int height, bool hidden);
 void        plat_shutdown(void);
 const char *plat_error(void);
+bool        plat_opens_windows(void);                      // false: this program was built on a Linux without the headers of X11 and Wayland, so it never can
 void       *plat_window(void);                             // for gpu_init; NULL under the null backend
 void        plat_size(int *width, int *height);            // in pixels
 PlatInput   plat_poll(void);                               // once per frame; wheel steps add up between calls
@@ -100,6 +102,12 @@ void        plat_leave_console(void);                      // Windows opens one 
 void        plat_stop_message(const char *title, const char *text);                   // plat_log, and a box when nobody would see that
 void        plat_log(const char *text);                    // one line to stderr; works before plat_init
 void        plat_log_into(void (*reader)(const char *text));                          // who gets those lines instead, for commands that print them in their own way. NULL = stderr again
+// When the program crashes, the end of the file at `path` says so, with the way through the program that led there: addresses that src/platform/crash.c
+// says how to look up. What stands in text from *gone to *bytes is not in the file yet and goes first. All of it has to live as long as the program.
+void        plat_watch_crashes(const char *path, const char *text, const size_t *gone, const size_t *bytes);
+#define QGE_VERSION "0.9"                                 // what `qge --version` says, and the log of a finished game
+const char *plat_build_id(void);                           // which build of this program it is, whatever is packed behind it: "3f2a..."; the same code gives the same one
+void        plat_system_text(char *out, size_t cap);       // for a log: "Ubuntu 24.04, Linux 6.8.0, 8 cores, 16 GB"
 void        plat_print(const char *text, size_t bytes);    // to stdout at once, byte for byte: a pipe gets UTF-8 and no \r, a Windows console its letters
 void        plat_time_text(char out[20]);                  // the time of day here: "2026-12-23 13.05.22"
 void        plat_day_text(uint64_t mtime_ns, char out[11]);                              // the day here at the time that plat_file_time gives: "2026-12-23"

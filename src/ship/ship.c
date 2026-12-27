@@ -2,7 +2,7 @@
 #include <stdio.h>
 #include <string.h>
 
-enum { PATH_BYTES = 1024, LOG_BYTES = 48 * 1024 };
+enum { PATH_BYTES = 1024, LOG_BYTES = 48 * 1024, CRASH_BYTES = 8 * 1024 };                  // CRASH: what plat_watch_crashes may have put behind the log
 enum { KEEP_TICKS = 60 * SIM_HZ, HOPELESS_TICKS = 2 * SIM_HZ };            // the game is kept once in a minute; after two seconds of nothing but mistakes it cannot go on
 static const uint64_t LOOK_NS = 250000000, NOTICE_NS = 6000000000u, HOLD_NS = 1000000000;       // HOLD: so long on Escape, and the page comes although the game has one of its own
 
@@ -14,6 +14,9 @@ struct Ship {
     bool      paused, broken, room, own_pause;
     bool      deaf;                                        // what is still held was meant for the pause screen
     bool      menu_before, quits;
+    bool      overlay;                                     // that of Steam has just opened
+    bool      blind;                                       // the graphics card does not answer, so nothing moves
+    uint64_t  blind_ns;                                    // since when
     bool      has_save;                                    // there is one on the disk that this version can read
     bool      unsaved, warned;                             // the last try failed; and the player knows it and leaves all the same
     bool      other_version;                               // the save on the disk was made by other scripts than these
@@ -48,19 +51,19 @@ static bool path_of(char out[PATH_BYTES], const char *folder, const char *name) 
 
 // ---- the log ----
 // Whoever made the game wants to read it, and the player has to find it. No file is touched while the game runs but by the file thread.
-static struct { char path[PATH_BYTES], text[LOG_BYTES], going[LOG_BYTES]; size_t bytes, gone; int32_t request; } journal = {.request = -1};
+static struct { char path[PATH_BYTES], text[LOG_BYTES + CRASH_BYTES], going[LOG_BYTES + CRASH_BYTES]; size_t bytes, gone, sure; int32_t request; } journal = {.request = -1};    // gone: handed over; sure: in the file, for whoever writes when the program crashes
 static void write_down(const char *text) {
     char line[1200], time[20];
     plat_time_text(time);
     int n = snprintf(line, sizeof line, "%s  %s\n", time, text);
     if (n < 0) return;
     if ((size_t)n >= sizeof line) n = sizeof line - 1, line[n - 1] = '\n';
-    if (journal.bytes + (size_t)n > sizeof journal.text) return;          // the first mistakes say more than the thousandth
+    if (journal.bytes + (size_t)n > LOG_BYTES) return;          // the first mistakes say more than the thousandth
     memcpy(journal.text + journal.bytes, line, (size_t)n);
     journal.bytes += (size_t)n;
 }
 static void journal_begin(const char *path) {
-    journal.bytes = journal.gone = 0;
+    journal.bytes = journal.gone = journal.sure = 0;
     journal.request = -1;
     snprintf(journal.path, sizeof journal.path, "%s", path);
     const int64_t size = plat_file_size(path), before = size >= 0 && size <= (int64_t)sizeof journal.text ? plat_read_file(path, journal.text, sizeof journal.text) : -1;
@@ -68,12 +71,17 @@ static void journal_begin(const char *path) {
         size_t n = (size_t)before, from = n > LOG_BYTES / 3 ? n - LOG_BYTES / 3 : 0;
         while (from && from < n && journal.text[from - 1] != '\n') from++;
         memmove(journal.text, journal.text + from, n - from);
-        journal.bytes = n - from;
+        journal.bytes = journal.sure = n - from;           // it is there already, with more before it
     }
     plat_log_into(write_down);
+    plat_watch_crashes(journal.path, journal.text, &journal.sure, &journal.bytes);
 }
 static void journal_frame(void) {
-    if (journal.request >= 0 && plat_file_poll(journal.request).state != FILE_PENDING) journal.request = -1;
+    if (journal.request >= 0) {
+        const FileState state = plat_file_poll(journal.request).state;
+        if (state == FILE_DONE) journal.sure = journal.gone;
+        if (state != FILE_PENDING) journal.request = -1;
+    }
     if (journal.request >= 0 || journal.gone == journal.bytes) return;
     memcpy(journal.going, journal.text, journal.bytes);
     journal.request = plat_file_write(journal.path, journal.going, journal.bytes);
@@ -83,6 +91,7 @@ static void journal_end(void) {                            // the file thread ha
     plat_log_into(NULL);
     if (journal.path[0] && journal.bytes) plat_write_file(journal.path, journal.text, journal.bytes);
     journal.path[0] = 0;
+    journal.gone = journal.sure = journal.bytes;           // when it crashes on its way out, all of it is there
 }
 
 // ---- keeping the game ----
@@ -92,11 +101,8 @@ static bool cannot_keep(const Ship *s) {                   // where nothing but 
 }
 static void keep_game(Ship *s) {
     if (app_saving(&s->app) || (session_failures(s->app.session) && s->has_save)) return;
-    if (s->before_bytes) {                                 // the first time since the start: what was there is kept beside it. The file thread does one after the other, so at no moment both are open
-        char path[SAVE_PATH];
-        if (save_before(path, s->app.save_path)) plat_file_write(path, s->before, s->before_bytes);
-        s->before_bytes = 0;
-    }
+    char path[SAVE_PATH];                                  // until the first one since the start has worked: what was there is kept beside it. The file thread does one after the other, so at no moment both are open
+    if (s->before_bytes && save_before(path, s->app.save_path)) plat_file_write(path, s->before, s->before_bytes);
     s->app.wanted = WANT_SAVE;                             // app_update writes it, and look_at_saving hears how it went
     s->kept_at = s->app.ticks;
 }
@@ -198,6 +204,21 @@ static Ship *fail(const char *text) {
     app_close(&the_ship.app);
     return NULL;
 }
+static Ship *fail_sentence(const char *text, const char *why) {            // for a player. The log has the reason, too
+    char whole[sizeof error_text];
+    snprintf(whole, sizeof whole, text, the_ship.about.title);
+    if (why) plat_log(why);
+    fail(whole);
+    error_is_a_sentence = true;
+    return NULL;
+}
+static const char NO_VULKAN[] = "%s cannot start on this computer: no graphics card with a driver for Vulkan was found.\n\n"
+#ifdef _WIN32
+    "Install the newest driver for your graphics card, from the pages of NVIDIA, AMD or Intel, then start your computer and the game again. "
+#else
+    "Install the driver for Vulkan, then start the game again. For cards of AMD and Intel it is called mesa-vulkan-drivers (Ubuntu, Debian, Fedora) or vulkan-radeon and vulkan-intel (Arch); for NVIDIA it comes with the driver of NVIDIA. "
+#endif
+    "Cards from before about 2013 have none, and the game cannot run on them.";
 static bool set_place(Ship *s, int place) {
     s->settings.place = place;
     s->other_version = s->settings.game[place] != s->game;
@@ -238,7 +259,9 @@ Ship *ship_open(const char *folder, const char *saves, GpuBackend backend, void 
     if (!path_of(path, saves, "log.txt")) return fail("the path of the saved games is too long");
     journal_begin(path);
     app_about(folder, &s->about);
-    snprintf(path, sizeof path, "%.*s %.*s", (int)sizeof s->about.title, s->about.title, (int)sizeof s->about.version, s->about.version);
+    char system[256];
+    plat_system_text(system, sizeof system);
+    snprintf(path, sizeof path, "%.*s %.*s, made with QGE " QGE_VERSION " (build %s), on %s", (int)sizeof s->about.title, s->about.title, (int)sizeof s->about.version, s->about.version, plat_build_id(), system);
     plat_log(path);
     snprintf(s->folder, sizeof s->folder, "%s", saves);
     if (!path_of(s->settings_path, saves, "settings.txt") || !path_of(s->front_path, saves, "front")) return fail("the path of the saved games is too long");
@@ -251,7 +274,10 @@ Ship *ship_open(const char *folder, const char *saves, GpuBackend backend, void 
     plat_fullscreen(s->settings.full);                     // the window is still hidden
     a->finished = true;
     session_for_player(a->session);
-    if (!app_open_graphics(a, backend, window)) return fail(app_error());
+    steam_open(plat_exe_folder());                         // before the graphics: that is when its overlay looks for them
+    if (!app_open_graphics(a, backend, window)) return gpu_missing() ? fail_sentence(NO_VULKAN, app_error()) : fail(app_error());
+    snprintf(path, sizeof path, "graphics card: %s, driver: %s", gpu_device_name(), gpu_driver_name());
+    plat_log(path);
     s->room_for_saves = plat_allocate(2 * (size_t)SESSION_SAVE_BYTES);
     if (!s->room_for_saves) return fail("not enough memory for the saved games");
     s->before = s->room_for_saves, s->other = s->before + SESSION_SAVE_BYTES;
@@ -271,7 +297,7 @@ Ship *ship_open(const char *folder, const char *saves, GpuBackend backend, void 
     const Achievement *list = session_achievements(a->session, &awards);
     if (!path_of(path, saves, "achievements.txt")) return fail("the path of the saved games is too long");
     awards_open(&s->awards, path, list, awards);
-    if (awards) s->pause.awards = &s->awards, steam_open(plat_exe_folder());
+    if (awards) s->pause.awards = &s->awards;
 
     s->game = number_of(a);
     if (s->settings.place >= s->about.saved_games) {       // an earlier version of the game had more places. What was played there last goes on, and only then is it one of the others
@@ -344,7 +370,7 @@ static const char OTHER_BUSY[] = "This saved game cannot be read just now. Try a
 static void go_there(Ship *s) {
     App *a = &s->app;
     if (!s->goes_to || app_saving(a)) return;
-    if (!s->goes_kept && !s->goes_anyway && !cannot_keep(s)) {
+    if (!s->goes_kept && !cannot_keep(s)) {
         s->goes_kept = true;
         s->goes_failed = a->not_saved;
         keep_game(s);
@@ -352,7 +378,7 @@ static void go_there(Ship *s) {
     }
     const int to = s->goes_to - 1, from = s->settings.place;
     s->goes_to = 0;
-    if (s->goes_kept && a->not_saved != s->goes_failed) {
+    if (s->goes_kept && a->not_saved != s->goes_failed && !s->goes_anyway) {
         s->goes_anyway = true;                             // whoever chooses it once more knows what is lost
         s->pause.trouble = GO_ANYWAY;
         return;
@@ -447,6 +473,7 @@ static void look_at_saving(Ship *s) {
     if (a->saved != s->saved) {
         s->saved = a->saved;
         s->has_save = true;
+        s->before_bytes = 0;
         s->unsaved = s->warned = false;
         s->pause.trouble = NULL;
         s->other_version = false;
@@ -456,7 +483,7 @@ static void look_at_saving(Ship *s) {
     if (a->not_saved == s->not_saved) return;
     s->not_saved = a->not_saved;
     plat_log("the game could not be saved");
-    const bool leaves = s->quits && !s->warned;
+    const bool leaves = s->quits && !s->warned && !s->blind;                                // nobody could read the question
     s->unsaved = true;
     s->pause.trouble = leaves ? LEAVE : NOT_SAVED;
     if (leaves) {
@@ -499,7 +526,11 @@ bool ship_frame(Ship *s, const ShipInput *in) {
     if (opens) s->menu_ns = in->now_ns;
     const bool insists = menu && !s->deaf && s->menu_ns && in->now_ns - s->menu_ns >= HOLD_NS;           // a game may have a pause that lets nobody out
     if (!s->own_pause) input.frame.keys &= (uint16_t)~KEY_MENU;
-    if (!s->paused && (insists || (!s->own_pause && (opens || (s->room && !in->focus))))) stop_here(s, PAGE_PAUSE);
+    if (!s->paused && input.pad_gone) {                    // whoever holds nothing any more is not fought on. Also in a game with a pause of its own: it cannot know
+        stop_here(s, PAGE_PAUSE);
+        tell(s, "The gamepad is gone. Plug it in again, or go on with the keys");
+    } else if (!s->paused && s->overlay) stop_here(s, PAGE_PAUSE);
+    else if (!s->paused && (insists || (!s->own_pause && (opens || (s->room && !in->focus))))) stop_here(s, PAGE_PAUSE);
     else if (s->paused) {
         s->pause.has_save = s->has_save;
         s->pause.ticks = session_desk(a->session)->tick;
@@ -516,7 +547,7 @@ bool ship_frame(Ship *s, const ShipInput *in) {
         s->deaf = s->deaf && (held || menu);
         if (s->deaf) input.frame.keys &= KEY_PAD, input.frame.buttons = 0;
         s->frame = input.frame;
-        const bool waits = s->room && !in->focus;          // a game with a pause of its own, and nobody looks
+        const bool waits = s->blind || (s->room && !in->focus);          // a game with a pause of its own, and nobody looks
         s->alpha = app_tick(a, waits ? 0 : app_pace(a, passed), &input.frame);
         look_at_awards(s, in);
         if (session_failures(a->session) >= HOPELESS_TICKS) stop_here(s, PAGE_BROKEN);
@@ -535,11 +566,34 @@ bool ship_frame(Ship *s, const ShipInput *in) {
     look_for_second(s, in->now_ns);
     keep_settings(s);
     awards_keep(&s->awards);
-    steam_frame(&s->awards, in->now_ns);
+    s->overlay = steam_frame(&s->awards, in->now_ns);      // it lies over the game from now on, and the next frame stops it
     journal_frame();
     memory_next_frame(&a->memory);
     return !(s->quits && !app_saving(a));
 }
+
+// Once is nothing: the driver may have been in the middle of something. After a second it is gone, and with it every picture of this program.
+bool ship_card(Ship *s, bool lost, uint64_t now_ns) {
+    static const uint64_t GONE_NS = 1000000000;
+    if (!lost) {
+        if (s->blind) plat_log("the graphics card answers again");
+        s->blind = false;
+        return true;
+    }
+    if (!s->blind) {
+        s->blind = true;
+        s->blind_ns = now_ns;
+        char text[400];
+        snprintf(text, sizeof text, "the graphics card does not answer: %s", gpu_error());
+        plat_log(text);
+        if (!s->paused) keep_game(s);
+    }
+    if (now_ns - s->blind_ns < GONE_NS) return true;
+    if (!s->quits) plat_log("the graphics card is lost, so the game ends");
+    s->quits = true;                                       // ship_frame keeps the game, and ends when it is kept
+    return false;
+}
+bool ship_kept(const Ship *s) { return s->has_save && !s->unsaved; }
 
 void ship_draw(Ship *s, int width, int height, GpuTexture target) {
     app_draw(&s->app, s->paused ? 1 : s->alpha, plat_view(width, height), width, height, s->frame.cursor_x, s->frame.cursor_y, target);
@@ -609,15 +663,25 @@ int ship_main(int argc, char **argv) {
     app_splash_end();
     draw(s);                                               // some systems throw away what was drawn into a hidden window
     if (audio_init(true)) app_open_sounds(&s->app);
+    bool card = true;
     for (;;) {
         const ShipInput in = listen();
         if (!ship_frame(s, &in)) break;
         app_hear(&s->app);
         plat_rumble(s->paused ? 0 : session_rumble(s->app.session));
         if (!draw(s)) plat_sleep_ns(10000000);
+        card = ship_card(s, gpu_lost(), in.now_ns);
         plat_cursor(ship_paused(s) ? (PlatCursor)ui_cursor() : CURSOR_ARROW);
     }
+    const bool kept = ship_kept(s);
     ship_close(s);
     plat_unlock(lock);
+    if (!card) {
+        char text[600];
+        snprintf(text, sizeof text, "The graphics card stopped answering, so %s had to end. %s\n\nThis happens when the driver of the card is updated or restarted, or when the card is too hot. Start the game again. If it happens often, install the newest driver of your graphics card.",
+                 about.title, kept ? "Your game was saved." : "It could not be saved any more, but what was saved before is still there.");
+        plat_stop_message(about.title, text);
+        return 1;
+    }
     return 0;
 }

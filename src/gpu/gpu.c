@@ -59,6 +59,7 @@ static struct {
     uint32_t timing_count;
     Timing timings[MAX_TIMINGS];
     GpuBackend backend;
+    bool   lost, loses;                                 // loses: gpu_lose
     size_t texture_bytes, texture_limit;                // limit 0 = none
     uint32_t wanted_w, wanted_h;                        // of the next frame, when there is no window
     uint32_t frame_w, frame_h;                          // of the current or the last frame
@@ -71,6 +72,7 @@ static struct {
     char log[LOG_CAP];
 } g;
 static char error[256];                                 // outlives gpu_shutdown, so a failed gpu_init can be explained
+static bool missing;
 
 void gpu_fail(const char *format, ...) {
     va_list args;
@@ -99,10 +101,11 @@ bool gpu_init(GpuBackend backend, void *window, const char *shader_folder) {
     assert((backend == GPU_SDL3) == (window != NULL));
     memset(&g, 0, sizeof g);
     error[0] = 0;
+    missing = false;
     g.backend = backend;
     g.wanted_w = 1280;
     g.wanted_h = 720;
-    g.open = backend == GPU_NULL || sdl_init(window, shader_folder);
+    g.open = backend == GPU_NULL || sdl_init(window, shader_folder, &missing);
     return g.open;
 }
 
@@ -112,6 +115,10 @@ void gpu_shutdown(void) {
 }
 
 const char *gpu_device_name(void) { return g.open && g.backend != GPU_NULL ? sdl_device_name() : "none"; }
+const char *gpu_driver_name(void) { return g.open && g.backend != GPU_NULL ? sdl_driver_name() : ""; }
+bool gpu_missing(void) { return missing; }
+bool gpu_lost(void) { return g.lost || g.loses; }
+void gpu_lose(bool lost) { g.loses = lost; }
 
 static void check_loading(void) {
     assert(g.open && !g.in_frame);
@@ -313,7 +320,9 @@ void gpu_await(void) {
 bool gpu_begin(uint32_t *w, uint32_t *h) {
     assert(g.open && !g.in_frame);
     uint32_t width = g.wanted_w, height = g.wanted_h;
-    if (g.backend != GPU_NULL && !sdl_begin(&width, &height, g.measures)) return false;
+    g.lost = false;
+    if (g.loses) { gpu_fail("gpu_lose was called"); return false; }
+    if (g.backend != GPU_NULL && !sdl_begin(&width, &height, g.measures, &g.lost)) return false;
     g.frame_w = width;
     g.frame_h = height;
     if (w) *w = width;
@@ -444,7 +453,7 @@ void gpu_end(void) {
     assert(g.in_frame && !g.in_pass);
     g.in_frame = false;
     record("end\n");
-    if (g.backend != GPU_NULL) sdl_end();
+    if (g.backend != GPU_NULL) g.lost = !sdl_end();
 }
 
 bool gpu_readback(GpuTexture src, void *dst, size_t bytes) {

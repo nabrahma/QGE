@@ -34,7 +34,7 @@ static struct {
     bool in_frame;
     SDL_GPUFence *fences[FRAMES_IN_FLIGHT];         // offscreen only: there is no swapchain to wait for
     uint32_t frame;
-    char folder[512], device_name[128];
+    char folder[512], device_name[128], driver_name[256];
 } s;
 
 static bool failed(const char *what) {
@@ -60,14 +60,14 @@ static SDL_GPUSampler *make_sampler(GpuSampler kind) {
         .enable_compare = kind == GPU_SHADOW, .compare_op = SDL_GPU_COMPAREOP_LESS_OR_EQUAL});
 }
 
-static bool open_device(void) {
+static bool open_device(bool *missing) {
     if (!s.window && !SDL_WasInit(SDL_INIT_VIDEO)) SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "offscreen");
     bool video = SDL_InitSubSystem(SDL_INIT_VIDEO);
     SDL_ResetHint(SDL_HINT_VIDEO_DRIVER);
     if (!video) return failed("SDL video");
     const char *layers = SDL_getenv("VK_INSTANCE_LAYERS");       // whoever asks for Vulkan's checks gets SDL's too
     s.device = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV, layers && *layers, "vulkan");
-    if (!s.device) return failed("no Vulkan device");
+    if (!s.device) return *missing = true, failed("no Vulkan device");
     // The default swapchain is linear 8-bit colour with vsync. Both always exist, so there is nothing to fall back to.
     if (s.window && !SDL_ClaimWindowForGPUDevice(s.device, s.window)) return failed("no swapchain for the window");
     bool samplers = true;
@@ -76,18 +76,21 @@ static bool open_device(void) {
     return (samplers && s.staging) || failed("GPU memory");
 }
 
-bool sdl_init(void *window, const char *shader_folder) {
+bool sdl_init(void *window, const char *shader_folder, bool *missing) {
     memset(&s, 0, sizeof s);
     s.window = window;
     if (SDL_strlcpy(s.folder, shader_folder, sizeof s.folder) >= sizeof s.folder) {
         gpu_fail("the shader folder's path is too long");
         return false;
     }
-    if (!open_device()) {
+    if (!open_device(missing)) {
         sdl_shutdown();
         return false;
     }
-    SDL_strlcpy(s.device_name, SDL_GetStringProperty(SDL_GetGPUDeviceProperties(s.device), SDL_PROP_GPU_DEVICE_NAME_STRING, "unknown"), sizeof s.device_name);
+    const SDL_PropertiesID about = SDL_GetGPUDeviceProperties(s.device);
+    SDL_strlcpy(s.device_name, SDL_GetStringProperty(about, SDL_PROP_GPU_DEVICE_NAME_STRING, "unknown"), sizeof s.device_name);
+    SDL_snprintf(s.driver_name, sizeof s.driver_name, "%s %s", SDL_GetStringProperty(about, SDL_PROP_GPU_DEVICE_DRIVER_NAME_STRING, "unknown"),
+                 SDL_GetStringProperty(about, SDL_PROP_GPU_DEVICE_DRIVER_INFO_STRING, SDL_GetStringProperty(about, SDL_PROP_GPU_DEVICE_DRIVER_VERSION_STRING, "")));
     return true;
 }
 
@@ -109,6 +112,7 @@ void sdl_shutdown(void) {
 }
 
 const char *sdl_device_name(void) { return s.device_name; }
+const char *sdl_driver_name(void) { return s.driver_name; }
 
 bool sdl_buffer(uint32_t id, size_t bytes, bool indices, const char *name) {
     SDL_PropertiesID properties = named(SDL_PROP_GPU_BUFFER_CREATE_NAME_STRING, name);
@@ -325,7 +329,8 @@ static bool frame_texture(uint32_t w, uint32_t h) {
 
 void sdl_await(void) { if (s.window) SDL_WaitForGPUSwapchain(s.device, s.window); }
 
-bool sdl_begin(uint32_t *w, uint32_t *h, bool in_parts) {
+bool sdl_begin(uint32_t *w, uint32_t *h, bool in_parts, bool *lost) {
+    *lost = true;
     s.commands = SDL_AcquireGPUCommandBuffer(s.device);
     if (!s.commands) return failed("begin");
     if (s.window) {
@@ -334,6 +339,7 @@ bool sdl_begin(uint32_t *w, uint32_t *h, bool in_parts) {
         if (!ok || !s.swapchain) {                  // minimised or hidden: not an error
             SDL_CancelGPUCommandBuffer(s.commands);
             s.commands = NULL;
+            *lost = !ok;
             return false;
         }
     } else if (s.fences[s.frame % FRAMES_IN_FLIGHT]) {
@@ -348,6 +354,7 @@ bool sdl_begin(uint32_t *w, uint32_t *h, bool in_parts) {
         return false;
     }
     if (in_parts && (s.last = s.commands, s.commands = SDL_AcquireGPUCommandBuffer(s.device)) == NULL) s.commands = s.last, s.last = NULL;
+    *lost = false;
     s.in_frame = true;
     s.staged = STAGING_BYTES;                       // the first upload cycles the staging buffer
     return true;
@@ -417,7 +424,7 @@ void sdl_pass_end(void) {
     s.pass = NULL;
 }
 
-void sdl_end(void) {
+bool sdl_end(void) {
     end_copy();
     if (s.last) {
         SDL_SubmitGPUCommandBuffer(s.commands);
@@ -438,6 +445,7 @@ void sdl_end(void) {
     s.swapchain = NULL;
     s.in_frame = false;
     s.frame++;
+    return ok;
 }
 
 void sdl_wait(void) { SDL_WaitForGPUIdle(s.device); }

@@ -46,9 +46,9 @@ bool     awards_add(Awards *a, uint32_t i);                // true: it is new
 uint32_t awards_count(const Awards *a);
 void     awards_keep(Awards *a);                           // once in a frame: what is new goes to the disk
 void     awards_close(Awards *a);
-// ---- steam.c: the same for Steam, if its library lies in `folder`. Without it these do nothing ----
+// ---- steam.c: the same for Steam, and its overlay, if its library lies in `folder`. Without it these do nothing ----
 void steam_open(const char *folder);
-void steam_frame(Awards *a, uint64_t now_ns);
+bool steam_frame(Awards *a, uint64_t now_ns);              // true: its overlay has just opened over the game
 void steam_close(void);
 
 // ---- pause.c: the pages that lie over the game ----

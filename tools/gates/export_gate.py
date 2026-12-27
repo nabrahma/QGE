@@ -3,6 +3,7 @@ import getpass
 import os
 import re
 import shutil
+import signal
 import struct
 import subprocess
 import sys
@@ -323,6 +324,11 @@ def check(program, cook, root, folder):
             in_a_window(copy, folder / f"home {number}", TITLE)
     if not WINDOWS:
         print("  each opens its window, is there once however often one starts it, keeps the game when it is told to end, and comes back to it")
+        crash(copy, cook.parent, folder / "home of a crash")
+        if os.environ.get("QGE_EXPORT_WITHOUT_WINDOW"):
+            env = {key: value for key, value in os.environ.items() if key != "QGE_EXPORT_WITHOUT_WINDOW"}
+            said = subprocess.run([program, "export", project, "--to", folder / "no window"], env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=TIMEOUT_S).stdout
+            expect("could not open a window" in said and not (folder / "no window").exists(), f"a game that can open no window: {said}")
     refusals(program, folder, project)
     damage(program, cook, folder, copy)
     if not WINDOWS:
@@ -359,10 +365,42 @@ def in_a_window(copy, home, title):
         left = sorted(path.name for path in saves.iterdir())
         expect(left == ["log.txt", "running", "save.qgs", "settings.txt"], f"{copy.name}: in its folder there is {left}")
         log = (saves / "log.txt").read_text(encoding="utf-8")
-        expect(len(log.splitlines()) == turn + 1, f"{copy.name}: the log says\n{log}")
+        expect(len(log.splitlines()) == 2 * (turn + 1) and log.count(f"{title} {VERSION}, made with QGE ") == turn + 1 and log.count("graphics card: ") == turn + 1, f"{copy.name}: the log says\n{log}")
     broken = start(VK_DRIVER_FILES="/nowhere.json", VK_ICD_FILENAMES="/nowhere.json")
     said = broken.communicate(timeout=60)[1].decode()
-    expect(broken.returncode == 1 and "cannot start on this computer" in said, f"{copy.name}: without a graphics card it says {said}")
+    expect(broken.returncode == 1 and "cannot start on this computer" in said and "Install the driver for Vulkan" in said, f"{copy.name}: without a graphics card it says {said}")
+
+
+def crash(copy, build, home):
+    """A finished game that crashes says where, and the program of the build folder knows which line that is. With Steam's library beside it, it also starts Steam, though it has no achievements."""
+    home.mkdir()
+    fake, steam = build / "libfake_steam.so", copy.parent / "libsteam_api.so"
+    if fake.exists():
+        shutil.copy2(fake, steam)
+    log = home / MAKER / FILE_NAME / "log.txt"
+    game = subprocess.Popen([copy], cwd=copy.parent, env=dict(os.environ, XDG_DATA_HOME=str(home), SDL_VIDEO_DRIVER="offscreen"), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        end = time.monotonic() + 60
+        while not (log.exists() and "graphics card: " in log.read_text(encoding="utf-8")):
+            expect(time.monotonic() < end and game.poll() is None, f"it does not start: {game.poll()}")
+            time.sleep(0.05)
+        game.send_signal(signal.SIGSEGV)
+        code = game.wait(20)
+    finally:
+        game.kill()
+        game.communicate()
+        steam.unlink(missing_ok=True)
+    text = log.read_text(encoding="utf-8")
+    expect(code == -signal.SIGSEGV, f"a crash ends with {code}")
+    places = re.findall(r" qge\+(0x[0-9a-f]+)", text)
+    expect("crashed: it touched memory" in text and len(places) >= 3, f"a crash is not in the log:\n{text}")
+    expect("Steam is there" in text or not fake.exists(), f"Steam's library is not used:\n{text}")
+    if not shutil.which("addr2line"):
+        return
+    lines = run(["addr2line", "-i", "-f", "-e", build / "bare/qge", *places], copy.parent).splitlines()                 # a name, then file:line
+    names = [name for name, where in zip(lines[::2], lines[1::2]) if "/src/" in where]
+    expect(any("src/ship/ship.c" in line for line in lines), f"the addresses lead to {lines}")
+    print(f"  when it crashes, its log says so, and its addresses lead to {', '.join(dict.fromkeys(names))}")
 
 
 def refusals(program, folder, project):

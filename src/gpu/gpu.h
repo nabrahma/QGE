@@ -68,7 +68,11 @@ uint32_t    gpu_reload_shaders(void);                      // development: new p
 // Waits until the graphics card has room for another frame. gpu_begin would wait too, but then the input of the frame has grown old:
 // whoever calls this before looking at the mouse and the keys answers them a frame sooner. Without a window it does nothing.
 void        gpu_await(void);
-bool        gpu_begin(uint32_t *w, uint32_t *h);           // size of color.id 0; NULL if not wanted. false: nothing to draw to right now (minimised window)
+bool        gpu_begin(uint32_t *w, uint32_t *h);           // size of color.id 0; NULL if not wanted. false: nothing to draw to right now (minimised window), or gpu_lost
+bool        gpu_lost(void);                                // the last gpu_begin or gpu_end failed, and not because the window is small: the driver was restarted or updated, or the card is gone. gpu_error says how.
+                                                           // Once is no reason to end, but nothing brings a lost card back into this program
+void        gpu_lose(bool lost);                           // for tests: as if the card were gone, or there again
+bool        gpu_missing(void);                             // after a gpu_init that failed: this computer has no card with a driver for Vulkan, or none that can do enough
 // Uploads: between gpu_begin and the first pass, or between frames (then each one is submitted by itself, so that is for
 // loading a project, not for a running game). The rest of the target keeps its content.
 void        gpu_upload(GpuBuffer dst, size_t offset, const void *src, size_t bytes);  // whole multiples of 4
@@ -89,5 +93,6 @@ uint32_t    gpu_timings(const char **names, float *ms, uint32_t cap);           
 uint32_t    gpu_draw_count(void);                          // draws since gpu_begin
 void        gpu_frame_size(uint32_t w, uint32_t h);        // without a window: the size of color.id 0, 1280x720 until set
 const char *gpu_device_name(void);
+const char *gpu_driver_name(void);                         // with its version: "llvmpipe Mesa 25.0.7", "" when nobody knows
 const char *gpu_null_log(void);                            // null backend: one line per call, of loading or of the current frame
 #endif

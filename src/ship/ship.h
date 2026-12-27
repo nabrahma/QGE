@@ -25,6 +25,8 @@ typedef struct {
 // everything is closed again, also the platform.
 Ship       *ship_open(const char *folder, const char *saves, GpuBackend backend, void *window);
 bool        ship_frame(Ship *s, const ShipInput *in);      // false: the player has left, and everything is kept
+bool        ship_card(Ship *s, bool lost, uint64_t now_ns);                             // once per frame, after drawing: gpu_lost. The game is kept and stands still; false: it stays lost, and ship_frame ends the game once it is on the disk
+bool        ship_kept(const Ship *s);                      // everything that was played is on the disk
 void        ship_draw(Ship *s, int width, int height, GpuTexture target);                // between gpu_begin and gpu_end
 void        ship_close(Ship *s);                           // also the platform
 const char *ship_error(void);

@@ -115,6 +115,17 @@ be no quicker (a large game has 100 kB of it) and is unsafe to load. The code fo
   in it as it was usual then has nobody chosen, so it moves to where it is in a game with a jump, and the jump gets the space bar, or what the player's own choices leave free (`make_room_for_jump`).
 - **The window** is as large as `window = 1280 720` in `project.qge` says, 1600 x 900 without it. The first start is in full screen, F11 and Alt+Enter change it.
 
+## When something breaks
+
+- **`log.txt`** begins each start with two lines: the game, the version and the build of QGE and the system; the graphics card and its driver. `qge --version` says the same build.
+- **A crash** goes to the end of the log (`src/platform/crash.c`): what it was, the build, and the way through the program as addresses. They count from the start of the program, so they are the same on every computer. Keep `build/bare/qge` (on Windows also
+  `qge.pdb`) of the QGE that a game was exported with: `addr2line -i -f -e build/bare/qge 0x1a2b3c`, or `llvm-symbolizer --obj=build/bare/qge.exe --relative-address 0x1a2b3c`. `./check export` ends a game with SIGSEGV and looks its addresses up. **The Windows half was never compiled or run by whoever wrote it.**
+- **No Vulkan**: a sentence with the driver to install, in a box when nobody reads the console. On Linux that is when there is a screen and stderr is no terminal.
+- **The graphics card is lost** (`gpu_lost`, which is not the same as a window that is small): the game stands still and is saved. If the card does not answer for a second, the game is saved once more and ends with a sentence. Nothing brings a lost device back into a running program.
+- **The gamepad that is in use is pulled out, or Steam's overlay opens**: the pause page opens, also in a game with `own_pause`.
+- **SDL without X11 and Wayland** is what `./check` builds on a Linux without their headers. `qge export` refuses then (`plat_opens_windows`) and says what to install; `./check` uses an SDL of its own for each of the two, so the next build after installing has the right one.
+  The checks themselves go on with `QGE_EXPORT_WITHOUT_WINDOW=1`, which `tools/check.py` sets and nobody else should.
+
 ## Trust
 
 Windows shows "Windows protected your PC" for a program without a signature that many people have not started yet. The friend presses **More info**, then **Run anyway**. A browser may say that the file is not often downloaded.
@@ -135,10 +146,11 @@ we read them; nobody with a law degree has looked at it.
 | `src/session/session.c` | knows which were earned, and says each once: `session_earned` |
 | `src/ship/awards.c` | `achievements.txt` beside the save, one id per line. An id that this version does not know stays in it |
 | `src/ship/pause.c` | the banner of four seconds, and the page "Achievements" on the pause screen. A hidden one shows as "Hidden" until it is earned |
-| `src/ship/steam.c` | tells Steam, if its library lies next to the game |
+| `src/ship/steam.c` | tells Steam, if its library lies next to the game, and hears when its overlay opens |
 
 **Steam.** Its library may not be given on by us, so nothing of it is in QGE or in an exported game (decision 28). Whoever has an account there takes `steam_api64.dll` (Linux: `libsteam_api.so`) out of Valve's SDK, puts it next to the game,
 and gives the achievements on Steam's pages the same ids as in `main.lua`. The game loads it when it starts, asks what the player has already, and hands over what is missing. Without the library, or with Steam closed, everything else is the same, and it is handed over at the next start with Steam.
+A game without achievements starts Steam, too: for the overlay and the hours played. News of Steam are taken one by one (`SteamAPI_ManualDispatch_...`), because the other way wants a class of C++; number 331 is the overlay.
 Five versions of `SteamUserStats` are asked for, the newest first. **Tried only with a stand-in** (`tests/support/fake_steam.c`, `ship_tells_steam`): nobody has started a game of ours from Steam yet.
 
 ## A Linux file made on Windows

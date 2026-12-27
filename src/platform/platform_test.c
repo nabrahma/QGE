@@ -579,10 +579,53 @@ TEST(platform_gamepad) {
     SDL_CloseJoystick(pad);
     SDL_DetachVirtualJoystick(id);                              // unplugged with a button down and a stick pushed
     in = plat_poll();
-    CHECK(in.frame.keys == 0 && in.frame.move_x == 0);
+    CHECK(in.frame.keys == 0 && in.frame.move_x == 0 && in.pad_gone);
+    CHECK(!plat_poll().pad_gone);
+    const SDL_JoystickID other = SDL_AttachVirtualJoystick(&desc);
+    plat_poll();
+    SDL_DetachVirtualJoystick(other);                           // nobody had used this one
+    CHECK(!plat_poll().pad_gone);
     plat_shutdown();
     SDL_ResetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS);
 }
+
+// A program that crashes says where, after what its log has not written yet, and ends as it would have without us.
+#ifndef _WIN32
+#include <signal.h>
+#include <sys/wait.h>
+#include <unistd.h>
+static __attribute__((noinline)) int deeper(volatile int n) { volatile char much[4096]; much[0] = (char)n; return n ? deeper(n + 1) + much[0] : 0; }
+TEST(platform_says_where_it_crashed) {
+    static const char LOG[] = "it was here\nand then here\n";
+    static size_t gone = 12, bytes = sizeof LOG - 1;
+    static const struct { int how, signal; const char *says; } CASES[] = {{0, SIGSEGV, "memory that is not there"}, {1, SIGABRT, "it stopped itself"}, {2, SIGSEGV, "no more stack"}, {3, SIGTERM, NULL}};
+    const char *path = QGE_BUILD "/crash_test.txt";
+    char text[8192], build[64];
+    snprintf(build, sizeof build, "build %s\n    ", plat_build_id());
+    for (size_t i = 0; i < sizeof CASES / sizeof *CASES; i++) {
+        CHECK(plat_write_file(path, LOG, gone));
+        const pid_t child = fork();
+        if (child == 0) {
+            alarm(20);
+            plat_watch_crashes(path, LOG, &gone, &bytes);
+            if (CASES[i].how == 0) raise(SIGSEGV);
+            if (CASES[i].how == 1) abort();
+            if (CASES[i].how == 2) deeper(1);
+            if (CASES[i].how == 3) raise(SIGTERM);
+            _exit(0);
+        }
+        int status = 0;
+        CHECK(child > 0 && waitpid(child, &status, 0) == child && WIFSIGNALED(status) && WTERMSIG(status) == CASES[i].signal);
+        const int64_t n = plat_read_file(path, text, sizeof text - 1);
+        text[n > 0 ? n : 0] = 0;
+        if (!CASES[i].says) { CHECK(strcmp(text, "it was here\n") == 0); continue; }        // somebody else ended it
+        CHECK(strncmp(text, LOG, bytes) == 0 && strstr(text, CASES[i].says) && strstr(text, build) && strstr(text, " qge+0x") && text[strlen(text) - 1] == '\n');
+        const char *first = strstr(text, "crashed: ");
+        CHECK(first && !strstr(first + 1, "crashed: "));                                     // once
+    }
+    remove(path);
+}
+#endif
 
 TEST(platform_losing_focus_lets_go) {
     CHECK(start_sdl(1920, 1080));

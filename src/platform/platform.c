@@ -115,6 +115,17 @@ void plat_shutdown(void) {
     SDL_zero(plat);
 }
 
+bool plat_opens_windows(void) {
+#ifdef _WIN32
+    return true;
+#else
+    for (int i = 0; i < SDL_GetNumVideoDrivers(); i++) {
+        const char *name = SDL_GetVideoDriver(i);
+        if (name && (strcmp(name, "x11") == 0 || strcmp(name, "wayland") == 0)) return true;
+    }
+    return false;
+#endif
+}
 void *plat_window(void) { return plat.window; }
 bool plat_has_focus(void) { return !plat.away; }
 void plat_mouse(float *x, float *y) { *x = plat.x, *y = plat.y; }
@@ -328,6 +339,7 @@ static PlatInput poll_window(void) {
             SDL_CloseGamepad(plat.pads[i].open);
             plat.pads[i] = (Pad){0};
             let_go_of_all(2);                                 // it may have been unplugged with a button down
+            in.pad_gone |= plat.pad == i;
             if (plat.pad == i) plat.pad = -1;
             break;
         }
