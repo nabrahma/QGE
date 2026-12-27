@@ -27,6 +27,8 @@ static const char *const LONG_WORDS[][3] = {
     {"{} h {} min", "{} Std. {} Min.", "{} ч. {} мин."},
     {"Empty", "Noch nicht belegt", "Свободное место"},
     {"You are here", "Wird gerade gespielt", "Текущее прохождение"},
+    {"The game has changed since it was saved, so this room begins anew", "Das Spiel hat sich seit dem Speichern verändert, deshalb beginnt dieser Raum von vorn", "Игра изменилась после сохранения, поэтому эта комната начинается заново"},
+    {"The room of the saved game is not there any more. You are in the first one", "Den Raum des Spielstands gibt es nicht mehr. Du bist jetzt im ersten Raum", "Комнаты из сохранения больше нет. Вы находитесь в первой комнате"},
     {"Cannot be read", "Kann nicht gelesen werden", "Не удаётся прочитать"},
     {"Erase", "Unwiderruflich löschen", "Удалить сохранение"},
     {"Nobody can bring it back.", "Niemand kann ihn danach wiederherstellen.", "Восстановить его будет невозможно."},

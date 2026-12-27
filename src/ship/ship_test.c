@@ -656,12 +656,13 @@ TEST(ship_can_have_one_game_only) {
 // What the player knows of a new game that keeps something.
 TEST(ship_says_what_stays) {
     make_games("kept");
-    put("desk/main.lua", "local g = { docs = {} } function g.new_state() return { n = 0, kept = { runs = 0 } } end function g.on_start(state) end function g.on_tick(state) state.n = state.n + 1 end function g.on_draw(state) end return g");
+    put("desk/main.lua", "local g = { docs = {} } function g.new_state() return { n = 0, kept = { runs = 0 } } end function g.on_start(state) end function g.on_tick(state) state.n = state.n + 1 if state.n == 40 then state.kept.runs = state.kept.runs + 1 end end function g.on_draw(state) end return g");
     ShipRobot r = begin("desk");
     play_for(&r, 50);
     robot_key(&r, PKEY_ESCAPE, K_ESCAPE);
     CHECK(ship_pause(r.s)->keeps && robot_click(&r, "Start over", 0.1f) && robot_click(&r, "Start over from the beginning", 0.1f));
     CHECK(state_of(&r, "n") < 5);
+    CHECK(state_of(&r, "runs") == 1);                      // and it does
     leave(&r);
     r = begin("room");
     robot_key(&r, PKEY_ESCAPE, K_ESCAPE);

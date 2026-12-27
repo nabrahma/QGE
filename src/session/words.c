@@ -285,6 +285,7 @@ const char *const WORDS_OF_PAUSE[] = {
     "The game could not be saved. Is the disk full? Choose the other one once more to go there all the same",
     "The gamepad is gone. Plug it in again, or go on with the keys", "This saved game cannot be read just now. Try again in a moment", "This saved game cannot be erased just now. Try again in a moment",
     "The saved game cannot be read just now. Try again in a moment", "The saved game could not be read. This is a new one", "The last saved game could not be read. This is the one before it",
+    SESSION_NOTE_AGAIN, SESSION_NOTE_FIRST,
     "Keys and mouse", "Gamepad", "Left", "Right", "Up", "Down", "Jump", "Attack", "Special", "Dash", "Use", "First", "Second", "Left stick", "Reset all",
     "Press a key", "Press a button", "Escape leaves it as it was", "Start leaves it as it was", "{} is there for \"{}\" already", "Swap the two", "Use it for both", "Leave it as it was",
     "Something went wrong", "The game cannot go on from here, and that is not your fault.\nWhat happened is written down for the people who made it, in\n{}",
