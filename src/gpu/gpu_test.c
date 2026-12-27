@@ -95,7 +95,7 @@ TEST(gpu_full_tables_refuse) {
 
 // ---- on a GPU ----
 enum { W = 256, H = 192, QUADS = 1000, PIXELS = W * H * 4 };
-typedef struct { float x, y, w, h; uint32_t color, pad[3]; } Quad;     // as in shaders/test_quad.hlsl
+typedef struct { float x, y, w, h; uint32_t color, pad[3]; } Quad;     // as in shaders/test/test_quad.hlsl
 
 static uint8_t image[PIXELS], expected[PIXELS];
 static Quad quads[QUADS];
@@ -222,7 +222,7 @@ TEST(gpu_uploads_arrive_whole) {      // more than the staging buffer holds, in 
     gpu_shutdown();
 }
 
-TEST(gpu_draws_into_its_own_textures) {      // how tests/shots.c takes pictures: no window, larger than the default frame
+TEST(gpu_draws_into_its_own_textures) {      // how tests/shots/shots.c takes pictures: no window, larger than the default frame
     enum { BIG_W = 3840, BIG_H = 2160 };
     if (!start(SHADERS)) return;
     GpuTexture target = gpu_texture(BIG_W, BIG_H, 1, GPU_RGBA8, true, "shot");
@@ -249,7 +249,7 @@ TEST(gpu_draws_into_its_own_textures) {      // how tests/shots.c takes pictures
 
 // ---- depth, light, levels: what src/draw3d needs ----
 enum { SIDE3 = 32 };
-typedef struct { float position[4], color[4]; } Corner;                 // as in shaders/test_cube.hlsl
+typedef struct { float position[4], color[4]; } Corner;                 // as in shaders/test/test_cube.hlsl
 
 static float half_float(uint16_t h) {
     int exponent = h >> 10 & 31, mantissa = h & 1023;

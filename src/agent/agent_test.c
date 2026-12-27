@@ -8,7 +8,7 @@ static char home[512], printed[256 * 1024];
 // Everything that a test or a command puts there, folder by folder. plat_remove would fill the recycle bin of whoever runs the
 // tests, and takes 0.6 s each time.
 static bool clean(void) {
-    static const char *const FOLDERS[] = {"/game/.qge/replays", "/game/.qge", "/game/tests", "/game", "/full", "/nothing yet", "/new", "/.qge/replays", "/.qge/shots", "/.qge/cooked/images", "/.qge/cooked", "/.qge", "/tests", "/scenes", "/documents", ""};
+    static const char *const FOLDERS[] = {"/game/.qge/replays", "/game/.qge", "/game/tests", "/game", "/full", "/nothing yet", "/new", "/.qge/replays", "/.qge/shots", "/.qge/cooked/images", "/.qge/cooked", "/.qge", "/tests", "/scenes", "/documents", "/things", ""};
     static char names[16 * 1024];
     for (size_t i = 0; i < sizeof FOLDERS / sizeof *FOLDERS; i++) {
         const Path folder = path_join(home, FOLDERS[i], "");
@@ -706,6 +706,28 @@ static void write_room(void) {
     write_file("scenes/arena.scene", ARENA);
 }
 
+TEST(agent_reads_the_folder_things) {
+    if (!begin("things")) return;
+    write_room();
+    CHECK_EQ(qge("play @ --ticks 5"), 0);
+    const unsigned long long hash = printed_hash();
+    static char moved[sizeof ROOM_MAIN + 16];
+    char *at = strstr(memcpy(moved, ROOM_MAIN, sizeof ROOM_MAIN), "\"hero\"");
+    memmove(at + 8, at + 1, strlen(at + 1) + 1), memcpy(at, "\"things/", 8);
+    write_file("main.lua", moved);
+    CHECK_EQ(qge("check @"), 1);
+    CHECK(says("ERROR main.lua:2: there is no things/hero.lua in the game folder\n"));
+    write_file("things/hero.lua", HERO);
+    remove(path_join(home, "/hero.lua", "").text);
+    CHECK_EQ(qge("check @"), 0);
+    CHECK_EQ(qge("play @ --ticks 5"), 0);
+    CHECK(printed_hash() == hash);                         // where the file lies changes nothing of the game
+    write_file("things/hero.lua", "return 5 +\n");
+    CHECK_EQ(qge("check @"), 1);
+    CHECK(says("ERROR things/hero.lua:2: unexpected symbol near <eof>\n"));
+    end();
+}
+
 TEST(agent_plays_in_a_room) {
     if (!begin("room")) return;
     write_room();
@@ -1072,7 +1094,7 @@ TEST(agent_api_examples_are_true) {
     CHECK_EQ(api_field("Nothing", "x", 1, fields, sizeof fields), FIELD_NO_TABLE);
 
     static char examples[64 * 1024];
-    int64_t n = plat_read_file("pack:/api/examples.lua", examples, sizeof examples - 1);
+    int64_t n = plat_read_file("pack:/kit/api/examples.lua", examples, sizeof examples - 1);
     CHECK(n > 0);
     examples[n > 0 ? n : 0] = 0;
     static const char MAIN[] =
@@ -1320,7 +1342,7 @@ TEST(agent_hears_every_text) {
     CHECK_EQ(qge("shot @ --cpu --language fr"), 1);
     CHECK(says("there is no such language"));
     CHECK_EQ(qge("shot @ --cpu --language ../a"), 2);
-    write_file("languages/ja.txt", "qge language 1 Thai\nSIGN HERE = \xE0\xB8\x81\n");      // Japanese needs the cook tool: tools/agent_gate.py
+    write_file("languages/ja.txt", "qge language 1 Thai\nSIGN HERE = \xE0\xB8\x81\n");      // Japanese needs the cook tool: tools/gates/agent_gate.py
     CHECK_EQ(qge("check @"), 1);
     CHECK(says("languages/ja.txt:2: there is a letter in it that the font does not have"));
     write_file("languages/ja.txt", "qge language 1 Nihongo\nSIGN HERE\n");

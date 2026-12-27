@@ -44,7 +44,7 @@ const CharRange RANGES[] = {
     {0x400, 0x482}, {0x48A, 0x4FF},                   // Cyrillic without its combining marks
     {0x2010, 0x2027}, {0x2030, 0x203A},               // dashes, quotes, bullet, ellipsis, primes
     {0x20AC, 0x20AC}, {0x20BD, 0x20BD}, {0x2116, 0x2116}, {0x2122, 0x2122}, {0x2212, 0x2212},   // euro, rouble, numero, trade mark, minus
-    {0xE000, 0xE07F},                                 // the icons of lucide.ttf, see make_icons.py
+    {0xE000, 0xE07F},                                 // the icons of lucide.ttf, see tools/make/icons.py
 };
 
 bool is_cyrillic(uint32_t c) { return c >= 0x400 && c <= 0x52F; }
@@ -545,7 +545,7 @@ bool cook_letters(const uint8_t *source, size_t bytes, const uint8_t set[LETTER_
     stbtt_fontinfo info[LETTER_FORMS];                // three fonts in one file with the same outlines. They differ in which one a character has
     for (int f = 1; f < LETTER_FORMS; f++) {
         const int at = bytes < 12 ? -1 : stbtt_GetFontOffsetForIndex(source, f - 1);
-        if (at < 0 || !stbtt_InitFont(&info[f], source, at)) { error = "is not the file that tools/make_letters.py makes"; return false; }
+        if (at < 0 || !stbtt_InitFont(&info[f], source, at)) { error = "is not the file that tools/make/letters.py makes"; return false; }
     }
     std::vector<Glyph> glyphs(1);
     std::vector<FontChar> chars;

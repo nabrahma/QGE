@@ -4,8 +4,8 @@
 #include "agent/agent.h"
 #include "art/art.h"
 #include "assets/assets.h"
-#include "desk/app.h"
-#include "desk/desk.h"
+#include "session/app.h"
+#include "session/session.h"
 
 enum { AGENT_PATH = 1024, AGENT_WORD = 64 };
 enum { SEEDS_MAX = 1000 };                                 // games of one `play --seeds`
@@ -287,10 +287,10 @@ typedef struct { const char *docs, *kinds, *scenes, *sounds, *stamps, *images; }
 bool is_document(const ScriptFile *file);                  // of documents/, not Lua. The next two leave those out
 bool scan_files(const ScriptFile *files, uint32_t count, const Known *known, ScanFor what, Arena *a);  // says each as a mistake or a warning. False: no memory. SCAN_ALL needs the api
 void scan_assigned(const ScriptFile *files, uint32_t count, const char *field, char *out, size_t cap);
-bool api_load(void);                                       // help.c: from api/ in the program
+bool api_load(void);                                       // help.c: from kit/api/ in the program
 void api_use(const char *text);                            // or from this text, which stays
 typedef enum { FIELD_THERE, FIELD_UNKNOWN, FIELD_NO_TABLE } FieldAnswer;
-FieldAnswer api_field(const char *table, const char *name, size_t bytes, char *fields, size_t cap);    // is it in this table of api/*.lua? `fields`: what is
+FieldAnswer api_field(const char *table, const char *name, size_t bytes, char *fields, size_t cap);    // is it in this table of kit/api/*.lua? `fields`: what is
 
 int help_command(const Options *o);                        // help.c
 int api_command(const Options *o);

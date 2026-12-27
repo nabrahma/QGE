@@ -929,7 +929,7 @@ TEST(script_look_shows_what_kinds_give) {
     stage_free(st);
 }
 
-// ---- api/qge.lua ----
+// ---- kit/api/qge.lua ----
 static char *read_whole_file(const char *path) {
     FILE *f = fopen(path, "rb");
     if (!f) { printf("cannot open %s\n", path); exit(1); }
@@ -946,7 +946,7 @@ static char *read_whole_file(const char *path) {
 //   ./build/engine_tests --filter=script_room_api_properties --write=1
 TEST(script_room_api_properties) {
     static char made[32 * 1024];
-    char *text = read_whole_file("api/qge.lua"), *from = strstr(text, "-- made by the program"), *to = strstr(text, "-- end of the made part");
+    char *text = read_whole_file("kit/api/qge.lua"), *from = strstr(text, "-- made by the program"), *to = strstr(text, "-- end of the made part");
     CHECK(from && to && from < to);
     if (!from || !to) return;
     from = strchr(from, '\n') + 1;
@@ -954,12 +954,12 @@ TEST(script_room_api_properties) {
     CHECK(bytes > 0 && script_api_properties(made, bytes) == 0 && script_api_properties(made, 0) == 0 && script_api_properties(made, sizeof made) == bytes);
     const bool same = bytes == (size_t)(to - from) && memcmp(from, made, bytes) == 0;
     if (!same && test_option("write", 0)) {
-        FILE *f = fopen("api/qge.lua", "wb");
+        FILE *f = fopen("kit/api/qge.lua", "wb");
         CHECK(f && fwrite(text, 1, (size_t)(from - text), f) == (size_t)(from - text) && fwrite(made, 1, bytes, f) == bytes && fwrite(to, 1, strlen(to), f) == strlen(to));
         if (f) fclose(f);
-        printf("  api/qge.lua is written\n");
+        printf("  kit/api/qge.lua is written\n");
     } else {
-        if (!same) printf("  api/qge.lua is not what src/world/props.c says. Run ./build/engine_tests --filter=script_room_api_properties --write=1\n");
+        if (!same) printf("  kit/api/qge.lua is not what src/world/props.c says. Run ./build/engine_tests --filter=script_room_api_properties --write=1\n");
         CHECK(same);
     }
     free(text);
@@ -967,7 +967,7 @@ TEST(script_room_api_properties) {
 
 // Every function is there on both sides and takes as many arguments as it says.
 TEST(script_room_api_matches_contract) {
-    char *text = read_whole_file("api/qge.lua"), documented[64][56];
+    char *text = read_whole_file("kit/api/qge.lua"), documented[64][56];
     int count = 0, most = 0, needed = 0, most_too = -1, needed_too = 0, callbacks = 0;
     Stage *st = stage_new(1);
     bool in_kind = false, draws = false;
@@ -1029,7 +1029,7 @@ TEST(script_room_api_matches_contract) {
             bool found = false;
             snprintf(full, sizeof full, "%s%s", methods ? "me:" : "qge.", name);
             for (int k = 0; k < count; k++) found |= strcmp(documented[k], full) == 0;
-            if (!found) printf("  %s is not in api/qge.lua\n", full);
+            if (!found) printf("  %s is not in kit/api/qge.lua\n", full);
             CHECK(found);
         }
     }

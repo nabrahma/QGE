@@ -1,8 +1,8 @@
 // The program around the game, without a window: mistakes in scripts, new files, F5 and F9, the way a person meets them.
 #include "assets/assets.h"
 #include "base/test.h"
-#include "desk/app.h"
-#include "desk/session.h"
+#include "session/app.h"
+#include "session/inner.h"
 #include <math.h>
 #include <stdio.h>
 
@@ -197,6 +197,29 @@ TEST(app_documents_arrive_while_it_runs) {
     CHECK(wait_for_documents(2, 500));
     app_close(&a);
     CHECK(app_open(&a, FOLDER "papers") && session_start(a.session, 5) && a.session->docs.doc_count == 2 && a.session->desk.paper_count == 1);     // loaded at once at the start
+    app_close(&a);
+}
+
+TEST(app_things_arrive_while_it_runs) {
+    static const char MAIN[] = GAME("local kind = require 'things/box' ", "qge.log(kind.word)");
+    static const char WORD[] = "return { word = 'one' }", BAD[] = "return {";
+    CHECK(plat_make_folder(FOLDER "kinds/things"));                // its own folder: tests run side by side
+    remove_script("kinds/things/box.lua");
+    write_script("kinds/main.lua", MAIN, sizeof MAIN - 1);
+    CHECK(plat_init(PLAT_NULL, "test", 1920, 1080, true));
+    CHECK(!app_open(&a, FOLDER "kinds") && strstr(app_error(), "there is no things/box.lua in the game folder"));
+    app_close(&a);
+    CHECK(plat_init(PLAT_NULL, "test", 1920, 1080, true));
+    write_script("kinds/things/box.lua", WORD, sizeof WORD - 1);
+    CHECK(app_open(&a, FOLDER "kinds") && a.script_count == 2 && strcmp(a.scripts[1].name, "things/box.lua") == 0);
+    CHECK(assets_init(&a.memory.level, QGE_BUILD "/assets") && session_start(a.session, 5));
+    write_script("kinds/things/box.lua", BAD, sizeof BAD - 1);     // a changed one is seen, and a new one too
+    CHECK(wait_for("things/box.lua:1: "));
+    write_script("kinds/things/box.lua", WORD, sizeof WORD - 1);
+    write_script("kinds/things/lid.lua", BAD, sizeof BAD - 1);
+    CHECK(wait_for("things/lid.lua:1: "));
+    remove_script("kinds/things/lid.lua");
+    CHECK(wait_for(""));
     app_close(&a);
 }
 

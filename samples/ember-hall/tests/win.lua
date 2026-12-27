@@ -3,7 +3,7 @@
 -- and goes on. It is asked in every tick, may look at everything and changes nothing. While it plays it watches who strikes.
 local feel = require "feel"
 local waves = require "waves"
-local AGAIN = false                                        -- tools/ember_hall.py says true: then it plays for ten minutes
+local AGAIN = false                                        -- tools/gates/ember_hall.py says true: then it plays for ten minutes
 
 local function go(dx, dz, more) return ("move %.2f %.2f"):format(dx, dz) .. (more or "") end
 

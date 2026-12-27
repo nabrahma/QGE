@@ -1,4 +1,4 @@
-// The test runner. Only *_test.c files include it; tests/main.c defines TEST_MAIN and provides main().
+// The test runner. Only *_test.c files include it; tests/support/main.c defines TEST_MAIN and provides main().
 //
 //   TEST(base_pool_reuses_slots) {
 //       CHECK(pool.count == 0);

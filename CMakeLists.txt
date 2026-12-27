@@ -99,48 +99,45 @@ if(EXISTS ${CMAKE_SOURCE_DIR}/third_party)
 endif()
 
 file(GLOB cross_test_src CONFIGURE_DEPENDS tests/*_test.c)   # tests of several modules together
-add_executable(engine_tests tests/main.c ${test_src} ${cross_test_src})
+add_executable(engine_tests tests/support/main.c ${test_src} ${cross_test_src})
 target_link_libraries(engine_tests PRIVATE qge_engine)
-add_library(fake_steam SHARED tests/fake_steam.c)            # what src/ship/steam.c talks to in its test
+add_library(fake_steam SHARED tests/support/fake_steam.c)            # what src/ship/steam.c talks to in its test
 add_dependencies(engine_tests fake_steam)
 target_compile_definitions(engine_tests PRIVATE "QGE_FAKE_STEAM=\"$<TARGET_FILE:fake_steam>\"")
 target_compile_definitions(engine_tests PRIVATE "QGE_BUILD=\"${CMAKE_BINARY_DIR}\"")   # where tests find shaders and leave images
 file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/images ${CMAKE_BINARY_DIR}/reload ${CMAKE_BINARY_DIR}/app_test)
 
-add_executable(shots tests/shots.c)   # pictures of the game for people, ./check slice
+add_executable(shots tests/shots/shots.c)   # pictures of the game for people, ./check slice
 target_link_libraries(shots PRIVATE qge_engine)
-add_executable(room_shots tests/room_shots.c)   # pictures of src/draw3d in a test room, for people
+add_executable(room_shots tests/shots/room_shots.c)   # pictures of src/draw3d in a test room, for people
 target_link_libraries(room_shots PRIVATE qge_engine)
 target_compile_definitions(room_shots PRIVATE "QGE_BUILD=\"${CMAKE_BINARY_DIR}\"")
 
-add_executable(editor_shots tests/editor_shots.c)   # the same for the editor: editor_shots <folder>
+add_executable(editor_shots tests/shots/editor_shots.c)   # the same for the editor: editor_shots <folder>
 target_link_libraries(editor_shots PRIVATE qge_engine)
 
-add_executable(ship_shots tests/ship_shots.c)   # the pause screen of a finished game: ship_shots <game> <folder>
+add_executable(ship_shots tests/shots/ship_shots.c)   # the pause screen of a finished game: ship_shots <game> <folder>
 target_link_libraries(ship_shots PRIVATE qge_engine)
 
-# What the editor finds next to the program: the help, and what new projects start from. The template "desk" is the game itself.
-file(GLOB_RECURSE editor_files CONFIGURE_DEPENDS api/*.lua kit/* parts/*.lua templates/* game/*.lua game/*.doc licences.txt)
+# What the editor finds next to the program: the help, and what new projects start from. The template "desk" is samples/switchboard.
+file(GLOB_RECURSE editor_files CONFIGURE_DEPENDS kit/* samples/switchboard/*.lua samples/switchboard/*.doc assets/licences.txt)
 add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/editor_files.stamp DEPENDS ${editor_files} VERBATIM
-  COMMAND ${CMAKE_COMMAND} -E rm -rf ${CMAKE_BINARY_DIR}/api ${CMAKE_BINARY_DIR}/kit ${CMAKE_BINARY_DIR}/parts ${CMAKE_BINARY_DIR}/templates
-  COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/api ${CMAKE_BINARY_DIR}/api
+  COMMAND ${CMAKE_COMMAND} -E rm -rf ${CMAKE_BINARY_DIR}/kit
   COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/kit ${CMAKE_BINARY_DIR}/kit
-  COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/parts ${CMAKE_BINARY_DIR}/parts
-  COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/templates ${CMAKE_BINARY_DIR}/templates
-  COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/game ${CMAKE_BINARY_DIR}/templates/desk
-  COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_SOURCE_DIR}/licences.txt ${CMAKE_BINARY_DIR}/licences.txt
+  COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/samples/switchboard ${CMAKE_BINARY_DIR}/kit/templates/desk
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_SOURCE_DIR}/assets/licences.txt ${CMAKE_BINARY_DIR}/licences.txt
   COMMAND ${CMAKE_COMMAND} -E touch ${CMAKE_BINARY_DIR}/editor_files.stamp)
 add_custom_target(editor_files ALL DEPENDS ${CMAKE_BINARY_DIR}/editor_files.stamp)
 add_dependencies(engine_tests editor_files)
 
 if(bench_src)
-  add_executable(engine_bench tests/main.c ${bench_src})
+  add_executable(engine_bench tests/support/main.c ${bench_src})
   target_link_libraries(engine_bench PRIVATE qge_engine)
   target_compile_definitions(engine_bench PRIVATE "QGE_BUILD=\"${CMAKE_BINARY_DIR}\"")   # where they find shaders
 endif()
 
 # shaders/<name>.hlsl becomes shaders/<name>.vert.spv and .frag.spv in the build folder. A bad shader never replaces a good one.
-file(GLOB shader_src CONFIGURE_DEPENDS shaders/*.hlsl)
+file(GLOB shader_src CONFIGURE_DEPENDS shaders/*.hlsl shaders/test/*.hlsl)
 file(GLOB shader_includes CONFIGURE_DEPENDS shaders/*.hlsli)
 find_program(GLSLC glslc)
 find_program(SPIRV_VAL spirv-val)
@@ -237,11 +234,12 @@ if(WIN32)
   target_sources(bare_qge PRIVATE tools/cook/qge.manifest)
   target_sources(cook PRIVATE tools/cook/qge.manifest)
 endif()
-file(GLOB_RECURSE packed_src CONFIGURE_DEPENDS templates/* parts/* game/* api/* kit/* licences.txt assets/letters/cjk.ttc)
+file(GLOB_RECURSE packed_src CONFIGURE_DEPENDS kit/* samples/switchboard/* assets/licences.txt assets/letters/cjk.ttc)
 set(packed "assets=${CMAKE_BINARY_DIR}/assets*.blob")   # cook takes away the blobs that have no source any more
 foreach(file ${packed_src} ${shaders})   # <name in the pack>=<file>, and only what has a source today: old shaders stay in the build folder
   file(RELATIVE_PATH name ${CMAKE_SOURCE_DIR} ${file})
-  string(REGEX REPLACE "^game/" "templates/desk/" name ${name})
+  string(REGEX REPLACE "^samples/switchboard/" "kit/templates/desk/" name ${name})
+  string(REGEX REPLACE "^assets/licences" "licences" name ${name})
   if(file IN_LIST shaders)
     file(RELATIVE_PATH name ${CMAKE_BINARY_DIR} ${file})
   endif()
@@ -276,6 +274,6 @@ if(QGE_FUZZ)
     target_link_libraries(${name} PRIVATE qge_engine)
     target_compile_definitions(${name} PRIVATE "QGE_SOURCE=\"${CMAKE_SOURCE_DIR}\"")
     target_link_options(${name} PRIVATE -fsanitize=fuzzer)
-    add_dependencies(${name} editor_files assets)          # agent_scan_fuzz compares with api/ and the names of the sounds
+    add_dependencies(${name} editor_files assets)          # agent_scan_fuzz compares with kit/api/ and the names of the sounds
   endforeach()
 endif()

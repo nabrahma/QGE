@@ -1,4 +1,4 @@
-// Measures the shipping font against exact coverage: ./check text. The method is that of engine-reference-kit/text/coverage_test.cpp,
+// Measures the shipping font against exact coverage: ./check text. The method is that of docs/prototypes/text/coverage_test.cpp,
 // but it reads the cooked font and goes through text_layout and text_draw, for every character in it.
 //
 //   font_check <font.ttf> <cooked font>

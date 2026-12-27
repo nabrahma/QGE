@@ -1,4 +1,4 @@
-// Made by tools/cook/make_icons.py. The icons are letters of assets/fonts/lucide.ttf, for ui_icon and text in FONT_ICONS.
+// Made by tools/make/icons.py. The icons are letters of assets/fonts/lucide.ttf, for ui_icon and text in FONT_ICONS.
 #ifndef QGE_UI_ICONS_H
 #define QGE_UI_ICONS_H
 #define ICON_PLAY               "\xEE\x80\x80"

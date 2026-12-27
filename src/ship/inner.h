@@ -1,7 +1,7 @@
 // What the files of src/ship share. Not for other modules.
 #ifndef QGE_SHIP_INNER_H
 #define QGE_SHIP_INNER_H
-#include "desk/app.h"
+#include "session/app.h"
 #include "ship/ship.h"
 #include "ui/ui.h"
 

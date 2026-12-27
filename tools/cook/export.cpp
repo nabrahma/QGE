@@ -16,7 +16,7 @@ extern "C" {
 namespace fs = std::filesystem;
 using Files = std::map<std::string, Packed>;               // sorted by byte value, as the pack wants it
 
-static const char GAME[] = "game/";                        // where the program looks for a game of its own: PACK_GAME in src/platform/files.c
+static const char GAME[] = "game/";                        // where the program looks for a game of its own: PACK_GAME in src/platform/pack.h
 static const char ICON[] = "assets/images/qge.blob";       // the program takes its picture from here, whoever it is
 enum { ICON_SIDE = 256, LARGEST = 5 };
 
@@ -85,7 +85,7 @@ static int export_game(const std::string &program, const std::string &project, c
     }
 
     Files files;
-    for (const auto &[folder, ending] : {std::pair<const char *, const char *>{"", ".lua"}, {"scenes/", ".scene"}, {"documents/", ".doc"}, {"languages/", ".txt"},
+    for (const auto &[folder, ending] : {std::pair<const char *, const char *>{"", ".lua"}, {"things/", ".lua"}, {"scenes/", ".scene"}, {"documents/", ".doc"}, {"languages/", ".txt"},
                                          {".qge/cooked/images/", ".blob"}, {".qge/cooked/models/", ".blob"}, {".qge/cooked/sounds/", ".blob"},
                                          {".qge/cooked/", ".blob"}})      // letters.blob
         if (!take(project, folder, ending, files, error)) { std::printf("ERROR %s\n", error.c_str()); return 1; }

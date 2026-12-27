@@ -1,4 +1,4 @@
--- Tallow: a candle climbs a drowned bell tower to ring its last bell. The rules of the game; how he moves stands in hero.lua and runner.lua.
+-- Tallow: a candle climbs a drowned bell tower to ring its last bell. The rules of the game; how he moves stands in things/hero.lua and runner.lua.
 local WORLD = require "world"
 local hud = require "hud"
 
@@ -6,9 +6,9 @@ local AGAIN = 90                                           -- ticks from going o
 
 local game = {}
 game.kinds = {
-  tallow = require "hero", beetle = require "beetle", moth = require "moth", spitter = require "spitter", drop = require "drop",
-  ringer = require "ringer", wave = require "wave", bench = require "bench", gift = require "gift", candles = require "candles",
-  thorns = require "thorns", crack = require "crack", lift = require "lift", gate = require "gate", lever = require "lever", cord = require "cord",
+  tallow = require "things/hero", beetle = require "things/beetle", moth = require "things/moth", spitter = require "things/spitter", drop = require "things/drop",
+  ringer = require "things/ringer", wave = require "things/wave", bench = require "things/bench", gift = require "things/gift", candles = require "things/candles",
+  thorns = require "things/thorns", crack = require "things/crack", lift = require "things/lift", gate = require "things/gate", lever = require "things/lever", cord = require "things/cord",
 }
 game.scene = WORLD.names[1]
 game.achievements = {
@@ -20,7 +20,7 @@ game.achievements = {
 function game.new_state()
   return {
     world = WORLD.new(), full = 5, hp = 5, falls = 0, ticks = 0,
-    draught = false, hooks = false, updraught = false,     -- what he can do by now, see gift.lua
+    draught = false, hooks = false, updraught = false,     -- what he can do by now, see things/gift.lua
     lit = {},                                              -- candles he has lit since he rested last
     map = false, won = false, quiet = 0,                   -- quiet: ticks since the bell rang
     near = "", near_left = 0,                              -- what the key for `use` would do here

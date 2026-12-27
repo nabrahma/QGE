@@ -2,7 +2,7 @@
 -- does, and the red edge of a wound.
 local boons = require "boons"
 local feel = require "feel"
-local gift = require "gift"
+local gift = require "things/gift"
 local look = require "look"
 local waves = require "waves"
 

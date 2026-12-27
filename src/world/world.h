@@ -391,7 +391,7 @@ typedef struct {
     float at[3], turn, pitch, roll, scale[3], shown;     // shown: how much of it a fading thing still has, 1 = all
     float clip_time, mark_radius, mark_fill;             // clip_time may be a little below 0 while a clip begins again: count back from its end
     bool  hidden;
-} Place;                                                 // flat: what hangs on something that leans is moved by room_place in src/desk
+} Place;                                                 // flat: what hangs on something that leans is moved by room_place in src/session
 typedef struct {
     float    at[3], right, up;            // look at this point, then move the picture by right and up metres (shake)
     float    push[2];                     // and by x and z metres in the room (shake with a direction)

@@ -1,6 +1,6 @@
-# sound (`src/platform/audio.c`, `src/platform/echo.c`, `src/desk/sounds.c`)
+# sound (`src/platform/audio.c`, `src/platform/echo.c`, `src/session/sounds.c`)
 
-From `qge.play("hit", { x = me.x, z = me.z })` to the speakers. Contracts: the audio part of `src/platform/platform.h`, the sound part of `src/desk/desk.h`. Order and numbers: `../work/014-sound-and-screen.md`.
+From `qge.play("hit", { x = me.x, z = me.z })` to the speakers. Contracts: the audio part of `src/platform/platform.h`, the sound part of `src/session/session.h`. Order and numbers: `../work/014-sound-and-screen.md`.
 
 ## The way of a sound
 
@@ -57,4 +57,4 @@ Memory: everything is loaded. A second takes 96 KB for each channel, and 19.4 KB
 
 ## Tests
 
-`src/platform/audio_test.c` looks at the samples: sines are counted, seams and fades have no jump. `tests/sounds_test.c` goes from files to samples. `engine_tests --tests=sounds_of_the_test_room --keep=1` writes a minute of the test room to `build/test_room.wav`. `tests/make_room_sounds.py` makes its sounds.
+`src/platform/audio_test.c` looks at the samples: sines are counted, seams and fades have no jump. `tests/sounds_test.c` goes from files to samples. `engine_tests --tests=sounds_of_the_test_room --keep=1` writes a minute of the test room to `build/test_room.wav`. `tests/projects/room/make/sounds.py` makes its sounds.

@@ -475,7 +475,7 @@ static int api_draw_image(lua_State *L) {
     return 0;
 }
 
-static const ApiFunction API[] = {   // api/qge.lua is the contract; script_api_matches_contract compares the two
+static const ApiFunction API[] = {   // kit/api/qge.lua is the contract; script_api_matches_contract compares the two
     {"add_paper", api_add_paper, 3, 4, IN_RULES},
     {"slide_paper", api_slide_paper, 4, 4, IN_RULES},
     {"remove_paper", api_remove_paper, 1, 1, IN_RULES},
@@ -1275,6 +1275,8 @@ static void run_file(lua_State *L, const char *file) {   // pushes what the file
         lua_Debug by;                                              // whose line this is: only a bot, a file of tests/ itself, gets those of tests/
         const bool bot = lua_getstack(L, 1, &by) && lua_getinfo(L, "S", &by) && strncmp(by.source, "@tests/", 7) == 0;
         if (strncmp(file, "tests/", 6) == 0 && !bot) luaL_error(L, "a game cannot require %s: what is in tests/ is for bots alone, and whoever gets the finished game does not get it", file);
+        const char *folder = strchr(file, '/');
+        if (folder && strncmp(file, "things/", 7) != 0 && strncmp(file, "tests/", 6) != 0) luaL_error(L, "there is no %s in the game folder: .lua files lie beside main.lua or in things/, and QGE looks nowhere else", file);
         luaL_error(L, "there is no %s in the game folder", file);
     }
     s->chain[s->chain_length++] = lua_pushstring(L, file);   // stays on the stack below the call, so the name stays alive

@@ -75,7 +75,7 @@ TEST(editor_e01_makes_a_project) {
     char source[ED_PATH], text[64 * 1024];                 // the same bytes as the template
     static const char *const FILES[] = {"main.lua", "docs.lua", "shift_data.lua", "documents/slip.doc"};
     for (int i = 0; i < 4; i++) {
-        ed_join(source, sizeof source, plat_exe_folder(), "templates/desk/", FILES[i]);
+        ed_join(source, sizeof source, plat_exe_folder(), "kit/templates/desk/", FILES[i]);
         int64_t n = plat_read_file(source, text, sizeof text - 1);
         CHECK(n > 0);
         text[n > 0 ? n : 0] = 0;

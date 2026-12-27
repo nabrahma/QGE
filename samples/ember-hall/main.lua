@@ -1,25 +1,25 @@
 -- Ember Hall: a keeper of lamps walks through a burnt hall. The rules of the game; what a hit feels like stands in feel.lua.
 local awards = require "awards"
 local boons = require "boons"
-local ember = require "ember"
+local ember = require "things/ember"
 local feel = require "feel"
 local foe = require "foe"
 local hud = require "hud"
 local look = require "look"
 local moment = require "moment"
 local pause = require "pause"
-local stone = require "stone"
+local stone = require "things/stone"
 local turns = require "turns"
 local waves = require "waves"
 
 local game = {}
 
 game.kinds = {
-  keeper = require "keeper", ember = ember { team = 1 }, fire = require "fire",
-  husk = require "husk", spitter = require "spitter", warden = require "warden", elder = require "elder", ring = require "ring",
+  keeper = require "things/keeper", ember = ember { team = 1 }, fire = require "things/fire",
+  husk = require "things/husk", spitter = require "things/spitter", warden = require "things/warden", elder = require "things/elder", ring = require "things/ring",
   spit = ember { team = 2, tint = "#ff5200", lamp = "#ff5a20", trail = "#ff4a10", left = 150 },
-  lamp = require "lamp", gift = require "gift", door = require "door",
-  sign = foe.SIGN, shard = require "shard", ripple = require "ripple", flame = require "flame",
+  lamp = require "things/lamp", gift = require "things/gift", door = require "things/door",
+  sign = foe.SIGN, shard = require "things/shard", ripple = require "things/ripple", flame = require "things/flame",
   wall = stone.wall, pillar = stone.pillar, bench = stone.bench, pit = stone.pit, edge = stone.edge,
   plate = stone.plate, foot = stone.foot, rubble = stone.rubble, banner = stone.banner,
 }

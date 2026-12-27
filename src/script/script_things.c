@@ -873,7 +873,7 @@ void options_end(Options *o) {
     keys_drop(L, keys);
 }
 
-// ---- the part of api/qge.lua about properties ----
+// ---- the part of kit/api/qge.lua about properties ----
 typedef struct { char *to; size_t at, cap; } Text;
 static void line(Text *t, const char *name, const char *type, const char *help) {
     const int n = snprintf(t->to + (t->at < t->cap ? t->at : t->cap), t->at < t->cap ? t->cap - t->at : 0, "---@field %s %s %s\n", name, type, help);

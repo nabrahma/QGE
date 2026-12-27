@@ -1,7 +1,7 @@
 // The Document screen. A robot lays out papers with mouse and keys as a person would, and reads in the file what came of it.
-// P01 is a line of docs/features.json. The rules of a document itself are tested in src/script/doc_file_test.c.
+// P01 is a line of docs/features.json. The rules of a document itself are tested in src/script/doc_test.c.
 #include "base/test.h"
-#include "cooked.h"
+#include "support/cooked.h"
 #include "editor/robot_home.h"
 #include <math.h>
 #include <stdlib.h>
@@ -842,7 +842,7 @@ TEST(sheet_inspector_goes_in_steps) {
     end();
 }
 
-TEST(sheet_the_slip_of_the_desk_game) {                     // D02: made here with the mouse, it is game/documents/slip.doc to the last byte
+TEST(sheet_the_slip_of_the_desk_game) {                     // D02: made here with the mouse, it is samples/switchboard/documents/slip.doc to the last byte
     static char wanted[4096];
     if (!open_document("slip", EMPTY)) return;
     type_value("size h", "300");
@@ -859,7 +859,7 @@ TEST(sheet_the_slip_of_the_desk_game) {                     // D02: made here wi
     twice(60, 130);
     robot_type(r, "Mrs. Halloran, please. She keeps the lighthouse.");
     robot_key(r, UK_ENTER, UI_CTRL);
-    const int64_t n = plat_read_file(QGE_SOURCE "/game/documents/slip.doc", wanted, sizeof wanted - 1);
+    const int64_t n = plat_read_file(QGE_SOURCE "/samples/switchboard/documents/slip.doc", wanted, sizeof wanted - 1);
     CHECK(n > 0);
     if (strcmp(text_now(), wanted) != 0) printf("%s\n", text_now());
     CHECK(strcmp(text_now(), wanted) == 0);

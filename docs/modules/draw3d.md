@@ -1,6 +1,6 @@
 # draw3d: models, sprites and light (M16)
 
-`src/draw3d/draw3d.h` is the contract, with an example at the top. `tests/room_shots.c` uses every part of it.
+`src/draw3d/draw3d.h` is the contract, with an example at the top. `tests/shots/room_shots.c` uses every part of it.
 
 ## The idea
 
@@ -61,7 +61,7 @@ Sources: contact is after Jimenez and others 2016 and the visibility bitmask of 
 - **A lamp that shines all around has six squares, one along each axis.** The shader takes the longest part of the way from the lamp, then the two axes after it as right and up, so no table is needed. Each square sees three texels more than its quarter turn, so the soft edge never looks beside it.
 - **The comparison follows the surface.** Depth in a square is a straight line along anything flat, also in perspective, so `past` in `world.hlsli` knows the depth that a surface has at every tap. A bare floor shows no rings from any height, and there is no bias to tune.
 - **A square is found by what it shows**: a hash of the light, of everything in front of it, and of `content3d()`, which counts whatever is loaded. A figure is never still, so squares with one are drawn in every picture.
-- **Which lamps have shadows does not depend on the camera.** They are counted by what they may need, in the order of the list: 48 squares. `src/desk/room.c` puts the nearest first and lets the last ones fade.
+- **Which lamps have shadows does not depend on the camera.** They are counted by what they may need, in the order of the list: 48 squares. `src/session/room.c` puts the nearest first and lets the last ones fade.
 - `own` is the lantern itself: it never stands in its own light. `gap` is for whatever else is close, like the bowl around a flame.
 - A square lies elsewhere after it was drawn anew, and the last bit of a coordinate is rounded another way: some hundred bytes of a picture may differ. That is why the test of kept squares allows it, and why `whole` and usual are only the same bytes when the squares are.
 

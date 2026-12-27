@@ -36,7 +36,7 @@ static bool find_template(const char *wanted, char *list, size_t cap) {
     bool found = false;
     size_t used = 0;
     list[0] = 0;
-    if (plat_list_folder("pack:/templates", names, sizeof names) < 0) return false;
+    if (plat_list_folder("pack:/kit/templates", names, sizeof names) < 0) return false;
     for (char *at = names, *end; (end = strchr(at, '\n')) != NULL; at = end + 1) {
         if (end == at || end[-1] != '/') continue;
         end[-1] = 0;
@@ -66,7 +66,7 @@ int new_command(const Options *o) {
         return end_fail("no game was made. Choose another name");
     }
     T.used = T.count = 0;
-    if (!copy_tree(path_join("pack:/templates/", template, "").text, full.text, "", 0)) {
+    if (!copy_tree(path_join("pack:/kit/templates/", template, "").text, full.text, "", 0)) {
         mistake("%s: %s", o->folder, plat_error());
         return end_fail("the game is not complete");
     }
@@ -89,7 +89,7 @@ int new_command(const Options *o) {
 enum { PARTS = 16, PART_BYTES = 64 * 1024 };
 static struct { char name[PARTS][64]; uint32_t count; char text[PART_BYTES]; } P;
 
-static Path part_path(const char *name) { return path_join("pack:/parts/", name, ".lua"); }
+static Path part_path(const char *name) { return path_join("pack:/kit/parts/", name, ".lua"); }
 
 // The part, and what it needs itself: talk.lua answers with menu.lua.
 static bool want_part(const char *name) {
@@ -113,7 +113,7 @@ static bool want_part(const char *name) {
 int add_command(const Options *o) {
     char list[256] = "", names[1024];
     size_t used = 0;
-    if (plat_list_files("pack:/parts", ".lua", names, sizeof names) < 0) return wrong_use("this program has no parts");
+    if (plat_list_files("pack:/kit/parts", ".lua", names, sizeof names) < 0) return wrong_use("this program has no parts");
     for (char *at = names, *end; (end = strchr(at, '\n')) != NULL; at = end + 1) {
         const int n = snprintf(list + used, sizeof list - used, "%s%.*s", used ? ", " : "", (int)(end - at) - 4, at);
         if (n > 0 && (size_t)n < sizeof list - used) used += (size_t)n;

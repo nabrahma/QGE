@@ -1,4 +1,4 @@
-# parts (`parts/*.lua`, `add_command` in `src/agent/project.c`)
+# parts (`kit/parts/*.lua`, `add_command` in `src/agent/project.c`)
 
 Ready-made pieces of a game in Lua. `qge add <name>` copies one into a project, with those that it requires. How each is used stands at the beginning of its file, and only there.
 
@@ -21,8 +21,8 @@ Ready-made pieces of a game in Lua. `qge add <name>` copies one into a project, 
 
 ## Copies
 
-`templates/side` and `samples/tallow` have copies of `runner`, `rooms` and `map`, as every game does. `./check slice` fails when one differs from `parts/`: whoever changes a part copies it again.
+`kit/templates/side`, `kit/templates/pixel` and `samples/tallow` have copies of `runner`, `rooms` and `map`, as every game does. `./check slice` fails when one differs from `kit/parts/`: whoever changes a part copies it again.
 
 ## Tests
 
-`tests/parts` is a small game that uses all of them, `./check slice` adds the parts to it and plays it. `agent_adds_parts` is about the command, and a menu on a desk.
+`tests/projects/parts` is a small game that uses all of them, `./check slice` adds the parts to it and plays it. `agent_adds_parts` is about the command, and a menu on a desk.

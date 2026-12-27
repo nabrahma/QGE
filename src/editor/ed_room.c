@@ -4,7 +4,7 @@
 #include <math.h>
 #include <string.h>
 
-enum { ROOM_STEP = 256, ROOM_PIXELS = 2560 * 1440, LIST_ROOM = 4 << 20 };                // the first two as in desk/app.c
+enum { ROOM_STEP = 256, ROOM_PIXELS = 2560 * 1440, LIST_ROOM = 4 << 20 };                // the first two as in session/app.c
 static const float CLIPS_AFTER = 0.5f;                     // seconds: models often come in a crowd
 
 static Editor *listener;                                   // the art has no place for a context

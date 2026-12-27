@@ -1,5 +1,5 @@
 -- From one room to the next, and everything on the way that a careful bot never tries: he is wounded on purpose, falls on purpose
--- and presses E during the pause. tools/ember_hall.py plays it in a copy with one husk and one spitter in each room, once as the
+-- and presses E during the pause. tools/gates/ember_hall.py plays it in a copy with one husk and one spitter in each room, once as the
 -- game is and once with all nine boons. In the game as it is there is nothing to test here.
 local feel = require "feel"
 local waves = require "waves"

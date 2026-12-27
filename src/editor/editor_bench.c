@@ -19,7 +19,7 @@ TEST(editor_bench_frame) {
     CHECK(plat_make_folder(home));
     Editor *e = editor_open(GPU_NULL, NULL, home);
     char folder[ED_PATH];
-    ed_join(folder, sizeof folder, plat_exe_folder(), "templates/desk", "");
+    ed_join(folder, sizeof folder, plat_exe_folder(), "kit/templates/desk", "");
     CHECK(e && editor_project(e, folder));                 // it is only looked at, never saved
     if (!e || !e->has_project) return;
     robot_start(r, e, 2560, 1440, 1.5f);

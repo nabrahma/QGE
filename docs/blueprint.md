@@ -56,7 +56,7 @@ Three hardware tiers are used throughout: **floor** (Intel UHD or Iris Xe class 
 
 **Lavapipe**, Mesa's software Vulkan driver, is for correctness only. In a trial, 32 frames had identical hashes while the "GPU time" of one pass ranged from 148 to 280 ms. Never gate a frame budget on it.
 
-The paths `jobs/`, `lighting/`, `text/`, `hot_reload/`, `textures/`, `shaders/`, `gpu_smoke/` and `script/` refer to the folder `engine-reference-kit/`, which holds the tested prototypes and a `verify.sh` that runs them. `PRD.md` turns this report into build steps. Where the two differ, follow the PRD.
+The paths `jobs/`, `lighting/`, `text/`, `hot_reload/`, `textures/`, `shaders/`, `gpu_smoke/` and `script/` refer to the folder `docs/prototypes/`, which holds the tested prototypes and a `verify.sh` that runs them. `PRD.md` turns this report into build steps. Where the two differ, follow the PRD.
 
 ## 1. CPU core, memory, and zero-stutter multithreading
 
@@ -763,7 +763,7 @@ The evidence supports this caution. Billy Basso spent [about three years on a ge
 | M1 `base` | M0 | `base.h`: arenas, pools, PCG32, FNV-1a, `parallel_for` (serial) | Pool fuzz, float digest equal across compilers |
 | M2 `sim` | M1 | `sim.h`: init, step, hash, save, load | 100,000-tick replay hash equal; save-load x 200 seeds |
 | M3 `platform` | M1, M2 | `plat.h`: window, input, clock, file thread, audio; null backend | Same replay under null and SDL3 backends |
-| M4 `script` | M2, M3 | `qge_script.h`, `api/qge.lua` | All 12 script test groups pass; hidden state is detected in `game/` |
+| M4 `script` | M2, M3 | `qge_script.h`, `kit/api/qge.lua` | All 12 script test groups pass; hidden state is detected in `samples/switchboard/` |
 | M5 `gpu` | M3 | `gpu.h`: thin RHI; null, SDL3 and offscreen backends | Triangle hash on lavapipe, zero validation messages |
 | M6 `draw2d` | M5 | `draw2d.h`: `Inst`, `Xform`, `Clip` | PSNR over 45 dB against the CPU raster; 10,000 instances under 0.5 ms |
 | M7 `text` | M6 | `text.h`: shape, layout, atlas, lens curves | Coverage limits from section 4 |
@@ -820,7 +820,7 @@ bool     sim_load(SimState *s, const void *src, size_t len);   // false on any m
 - Do not build yet: your own mixer.
 
 **M4 `script`.** Start from `script/`. The full spec is in the PRD.
-- Test: `script/run.sh`, then `--filter=script` with a replay of `game/` saved and reloaded every 100 ticks.
+- Test: `script/run.sh`, then `--filter=script` with a replay of `samples/switchboard/` saved and reloaded every 100 ticks.
 - Do not build yet: coroutines, player mods, live reload of C code.
 
 **M5 `gpu`.** The header stays this small. No SDL or Vulkan type may appear in it.
@@ -867,7 +867,7 @@ uint32_t    gpu_timings(const char **names, float *ms, uint32_t cap); // 0 when 
 - Test: `./check cook_twice` compares output trees byte by byte. `./fuzz_blob -max_total_time=60 corpus/` is clean. `--filter=watch` writes 10,000 files and compares the watcher with a full rescan.
 - Do not build yet: asset database, thumbnails, streaming.
 
-**M9 `slice`.** May touch `game/` only; engine gaps become issues.
+**M9 `slice`.** May touch `samples/switchboard/` only; engine gaps become issues.
 - Test: `--filter=slice_replay` runs a recorded 30-minute session with no divergence. A stamp keeps its document position at 1x and 32x zoom, and a save, reload and redraw gives the same image hash. On real hardware, collect 2,000 frames after warm-up and report p50, p95, p99 and maximum for CPU work and GPU work separately, without the vsync wait. A 60 Hz frame is 16.6 ms, so the 12 ms limit leaves room for a clock drop.
 - Do not build yet: anything from M10 to M13.
 

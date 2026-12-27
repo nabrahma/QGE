@@ -90,7 +90,7 @@ WAVE = (0.0, 0.71, 1.0, 0.71, 0.0, -0.71, -1.0, -0.71)     # a sine, eight times
 
 
 def tallow_frames():
-    """Eight in a row. hero.lua has the numbers of the first and how many there are."""
+    """Eight in a row. things/hero.lua has the numbers of the first and how many there are."""
     frames = []
     for i in range(8):                                     # 0: stands and breathes
         b = WAVE[i]

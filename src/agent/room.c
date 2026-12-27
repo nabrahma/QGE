@@ -369,7 +369,7 @@ uint32_t say_things(const Look *l, const char *top) {      // top: "", "room" or
 }
 
 // ---- the hand in a room ----
-// The point of the canvas under which the ground of the room is at x, z: what src/desk/actions.c does with a mouse, backwards.
+// The point of the canvas under which the ground of the room is at x, z: what src/session/actions.c does with a mouse, backwards.
 static bool on_picture(const WorldView *v, const float at[2], float *x, float *y) {
     float st, ct, sp, cp, sa, ca;
     world_direction(v->turn, &st, &ct);

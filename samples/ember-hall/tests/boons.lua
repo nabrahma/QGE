@@ -1,5 +1,5 @@
 -- One test for each boon that he has from the beginning. In the game as it is he has none, and there is nothing to test:
--- tools/ember_hall.py plays this once for each, with its name in feel.start.
+-- tools/gates/ember_hall.py plays this once for each, with its name in feel.start.
 local boons = require "boons"
 local feel = require "feel"
 local seen = {}                                            -- what a test keeps in mind

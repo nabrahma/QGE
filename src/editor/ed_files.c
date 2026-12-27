@@ -1,6 +1,6 @@
 // The project folder: the tree of files, creating, renaming and deleting, new projects, and what changed on disk.
 #include "agent/agent.h"
-#include "desk/app.h"
+#include "session/app.h"
 #include "editor/ed.h"
 #include <assert.h>
 #include <math.h>
@@ -465,7 +465,7 @@ bool ed_new_project(Editor *e, const char *parent, const char *name, uint32_t ki
     size_t n = strlen(home);
     if (!ed_join(folder, sizeof folder, home, home[n - 1] == '/' ? "" : "/", name)) return refuse(e, "The path is too long");
     if (plat_is_folder(folder) || plat_file_size(folder) >= 0) return refuse(e, "There is already something with this name in that folder");
-    if (!ed_join(from, sizeof from, plat_exe_folder(), "templates/", ED_TEMPLATES[kind][0]) || !copy_tree(e, from, folder, 0, 0)) return refuse(e, plat_error());
+    if (!ed_join(from, sizeof from, plat_exe_folder(), "kit/templates/", ED_TEMPLATES[kind][0]) || !copy_tree(e, from, folder, 0, 0)) return refuse(e, plat_error());
     // This folder was made a moment ago and nobody has written in it, so it needs no door.
     n = (size_t)snprintf(text, sizeof text, "# A QGE project. Open this folder with QGE.\nname = %s\n", name);
     if (!ed_join(path, sizeof path, folder, "/project.qge", "")) return refuse(e, "The path is too long");

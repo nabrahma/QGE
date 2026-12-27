@@ -1,7 +1,7 @@
 // Rooms in the editor: playing them, and building them on the Scene screen. A robot uses mouse and keys as a person would.
-// S01 to S03 are the lines of docs/features.json. The project is a copy of tests/room, with a model that was cooked for it.
+// S01 to S03 are the lines of docs/features.json. The project is a copy of tests/projects/room, with a model that was cooked for it.
 #include "base/test.h"
-#include "cooked.h"
+#include "support/cooked.h"
 #include "editor/robot_home.h"
 #include <math.h>
 
@@ -12,7 +12,7 @@ static bool make_room(const char *name) {                  // the project, open
     ed_text(to, sizeof to, "%s/scenes", folder);
     CHECK(plat_make_folder(to));
     for (size_t i = 0; i < sizeof FILES / sizeof *FILES; i++) {
-        ed_text(from, sizeof from, QGE_SOURCE "/tests/room/%s", FILES[i]);
+        ed_text(from, sizeof from, QGE_SOURCE "/tests/projects/room/%s", FILES[i]);
         ed_text(to, sizeof to, "%s/%s", folder, FILES[i]);
         CHECK(plat_copy_file(from, to));
     }
@@ -93,7 +93,7 @@ TEST(scene_new_assets_are_cooked) {
     CHECK(find_program(e->program));
     e->hears = HEARS_INSIDE;
     CHECK(make_folder("assets/images") && make_folder("assets/sounds") && make_folder("assets/models"));
-    CHECK(put_file("room/assets/sounds/swing.wav", "assets/sounds/swing.wav"));
+    CHECK(put_file("projects/room/assets/sounds/swing.wav", "assets/sounds/swing.wav"));
     CHECK(editor_project(e, e->recent[0]));
     CHECK(wait_for_cook());
     CHECK(file_text(".qge/program")[0] != 0);              // for the agents that work on this project
@@ -260,7 +260,7 @@ static uint32_t how_many(void) { return ed_scene(r->e)->chosen_count; }
 static const char *tab_text(void) { return ed_tab(r->e)->doc.text; }
 static uint32_t steps(void) { return ed_tab(r->e)->doc.step_now ? ed_tab(r->e)->scene->steps.change_count : 0; }
 
-static bool open_room(const char *name) {                  // tests/room, with the arena on the Scene screen
+static bool open_room(const char *name) {                  // tests/projects/room, with the arena on the Scene screen
     if (!begin(name) || !make_room("room")) return false;
     v = &r->e->scene;
     robot_key(r, UK_F1, 0);
@@ -1718,7 +1718,8 @@ TEST(scene_a_second_hero_gets_his_own_name) {              // scripts look for "
     snprintf(said, sizeof said, SAID, "Hero 3");
     CHECK(chosen() != hero && strcmp(world_thing(room(), chosen())->name, "Hero 3") == 0 && strcmp(e->status, said) == 0);
     float px, py;
-    CHECK(pixel(2, 0, 3, &px, &py) && take_file("hero.lua", px, py));
+    robot_press(r, "things", 1), robot_frames(r, 2);
+    CHECK(pixel(2, 0, 3, &px, &py) && take_file("things/hero.lua", px, py));
     robot_button(r, 1, false, 1);
     robot_frames(r, 2);
     snprintf(said, sizeof said, SAID, "Hero 4");

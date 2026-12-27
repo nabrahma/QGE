@@ -33,7 +33,7 @@ def differs(kind, name, ending, data):
 
 
 def check():
-    """What tools/ember_hall.py asks: the models and images are those of this folder and of today's feel.lua, and a blow is where the rules say
+    """What tools/gates/ember_hall.py asks: the models and images are those of this folder and of today's feel.lua, and a blow is where the rules say
     that it is. The sounds take a minute to make and are not made again here."""
     with ProcessPoolExecutor() as pool:
         painted = pool.map(paint.one, paint.ALL)

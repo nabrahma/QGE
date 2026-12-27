@@ -1,12 +1,12 @@
-# session (`src/desk`)
+# session (`src/session`)
 
-Joins desk, room and scripts into one game that can be stepped, undone, saved, replayed and drawn. Contract: `src/desk/desk.h`; the program around it: `app.h`. Order and numbers: `../work/005-world-in-lua.md`.
+Joins desk, room and scripts into one game that can be stepped, undone, saved, replayed and drawn. Contract: `src/session/session.h`; the program around it: `app.h`. Order and numbers: `../work/005-world-in-lua.md`.
 
 ## Files
 
 | File | Holds |
 |---|---|
-| `desk.c` | papers, prints of stamps, what is in the hand, the lens, in whole numbers |
+| `src/desk/desk.c` | a module of its own below this one: papers, prints of stamps, what is in the hand, the lens, in whole numbers |
 | `session.c` | a tick, undo, saves, hashes, scenes, what the scripts' functions do |
 | `actions.c` | from mouse, keys and sticks to `attack`, `dash`, a way to go and a point to aim at |
 | `view.c` | desk, papers, `on_draw` and messages in 2D |
@@ -16,9 +16,14 @@ Joins desk, room and scripts into one game that can be stepped, undone, saved, r
 | `art.c` | the project's cooked models and images: loaded, found by name, loaded again |
 | `sounds.c` | the project's sounds, and what a session wants to be heard: see `sound.md` |
 | `clips.c` | `clips.txt` |
+| `words.c` | the game in another language |
+| `letters.c` | Chinese and Japanese letters of a project |
+| `pace.c` | even time, and fewer pixels on a slow card |
+| `splash.c` | the small window while the graphics card wakes up |
+| `inner.h`, `room.h` | private: what these files share |
 | `app.c` | window, frame loop, files, live reload, recording, the command line |
 
-`app.c`, `art.c` and `sounds.c` see files and the clock, through `platform.h`. Nothing else here does.
+`app.c`, `art.c`, `pictures.c`, `sounds.c`, `letters.c` and `splash.c` see files or the clock, through `platform.h`. Nothing else here does.
 
 ## Rules worth knowing
 
@@ -42,7 +47,7 @@ Joins desk, room and scripts into one game that can be stepped, undone, saved, r
 - **Three layers on a desk:** `on_draw_under`, the papers, `on_draw`. `Session.under_count` says how many of the drawn things lie under the papers.
 - **The left hand.** For a game with `on_click`, `on_drop` or areas the desk keeps a `Press` from the moment the button goes down: where, on which paper, and whether the hand went farther than 6 units. When it ends it is either a click or a drop, never both, and it is told after `on_stamp` and before `on_tick`. What `on_stamp` took off the desk is not told any more. In every other game the `Press` stays zero, and then it is neither saved nor hashed: `lens_on` has a second bit when there is one.
 - **Areas** (`game.desk.areas`). A paper takes its size from the area its middle lies in, in the hand from the area of the hand: a sheet that shrinks draws its middle towards the hand, and would jump back and forth at the edge. The size is a whole share of 256. `Paper.x`, `grab_x` and places on a document stay in full size; `desk_share`, `desk_grab` and `desk_to_paper` are the only places that know about it, and picture, hit test, stamp and lens all ask them.
-- **Documents are followed like scripts.** `app.c` lists `*.lua` and `documents/*.doc`, reads at most 16 files at the same time, and hands all of them over together. `app_list_game` is the list; the editor uses it too, for its own way of loading.
+- **Documents are followed like scripts.** `app.c` lists `*.lua`, `things/*.lua` and `documents/*.doc`, reads at most 16 files at the same time, and hands all of them over together. `app_list_game` is the list; the editor uses it too, for its own way of loading.
 - **A sheet** is drawn from its `DocDef`: colour, corners, then its items in the order of the file. Its edge is a darker shade of its colour. A box and a line are rectangles, a slanted line is a turned one. The colours and corners that nobody names are those of v0.1, byte for byte in every picture.
 - **Images on a desk.** `pictures.c` loads all of `.qge/cooked/images` into one texture of at most 4096 x 4096 when a game first wants one: a document, a stamp or the desk has a picture, or a script names `draw_image` or `set_picture`. So the desk stays one draw, and the lens a second. Each image is in there up to six times, each half as large as the one before, and `pictures_find` takes the smallest that has a texel for every pixel: a photo on a paper that lies small does not flicker. When all of them together are too large, the largest go without their full size, and the log says so. They are loaded anew when a file changes. What is missing is a pink box with its name, once in the log.
 - **Pages and pictures in a save.** The page of a paper is in the upper four bits of its flags, the page of a print in those of its ink number, and `qge.set_picture` lies among the texts of the fields under a key of its own. So a desk without them has the same bytes as before order 013, and old saves and replays still load.

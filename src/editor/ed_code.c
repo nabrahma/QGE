@@ -896,7 +896,7 @@ static void add_field(Keeper *k, const char *class_name, const char *at) {      
     add_word(k, name, detail, skip(help));
 }
 
-static void read_api(Keeper *k, char *text) {              // api/qge.lua: remarks with three dashes belong to the function below them
+static void read_api(Keeper *k, char *text) {              // kit/api/qge.lua: remarks with three dashes belong to the function below them
     char help[1400] = "", class_name[NAME_BYTES] = "";
     size_t used = 0;
     for (char *line = text, *next; line; line = next) {
@@ -966,7 +966,7 @@ bool ed_code_init(Editor *e) {
 
     Keeper k = {e, 0};
     char path[ED_PATH];
-    int64_t bytes = ed_join(path, sizeof path, plat_exe_folder(), "api/qge.lua", "") ? plat_read_file(path, e->buffer, FILE_BUFFER - 1) : -1;
+    int64_t bytes = ed_join(path, sizeof path, plat_exe_folder(), "kit/api/qge.lua", "") ? plat_read_file(path, e->buffer, FILE_BUFFER - 1) : -1;
     if (bytes < 0) ed_say(e, SAY_BAD, "There is no help: %s is missing", path);
     else {
         e->buffer[bytes] = 0;

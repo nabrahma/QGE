@@ -10,8 +10,8 @@ static const uint32_t VERSION = 1;                         // raise it when asse
 
 extern "C" { const void *(*cook_letters_file)(size_t *bytes); }           // set by the program, which has the file inside
 
-// The same files as src/desk/letters.c looks into, and as an export takes along.
-static const struct { const char *folder, *ending; } PLACES[] = {{"", ".lua"}, {"scenes/", ".scene"}, {"documents/", ".doc"}, {"languages/", ".txt"}};
+// The same files as src/session/letters.c looks into, and as an export takes along.
+static const struct { const char *folder, *ending; } PLACES[] = {{"", ".lua"}, {"things/", ".lua"}, {"scenes/", ".scene"}, {"documents/", ".doc"}, {"languages/", ".txt"}};
 
 static bool has_kana(const uint8_t *set) {
     for (uint32_t c = 0x3041; c < 0x30FF; c++) if (c != 0x30FB && letters_has(set, c)) return true;       // the dot in the middle is of both

@@ -1,4 +1,4 @@
-// `qge api`, read from api/*.lua so that it cannot go stale, and `qge help`.
+// `qge api`, read from kit/api/*.lua so that it cannot go stale, and `qge help`.
 #include "agent/inner.h"
 #include <stdio.h>
 #include <string.h>
@@ -91,7 +91,7 @@ static void read_api(const char *text, bool main_file) {
 
 static const char *add_file(const char *name) {            // its text, with a zero at the end
     char *to = A.text + A.used;
-    int64_t n = plat_read_file(path_join("pack:/api/", name, "").text, to, sizeof A.text - A.used - 1);
+    int64_t n = plat_read_file(path_join("pack:/kit/api/", name, "").text, to, sizeof A.text - A.used - 1);
     if (n < 0) return NULL;
     size_t kept = 0;
     for (int64_t i = 0; i < n; i++)                        // Git may have made \r\n of the line ends
@@ -109,7 +109,7 @@ void api_use(const char *text) {
 bool api_load(void) {
     char names[1024];
     api_use("");
-    if (plat_list_files("pack:/api", ".lua", names, sizeof names) < 0) return false;
+    if (plat_list_files("pack:/kit/api", ".lua", names, sizeof names) < 0) return false;
     const char *main_text = add_file("qge.lua");
     if (!main_text) return false;
     read_api(main_text, true);
@@ -475,7 +475,7 @@ static const struct { const char *command, *text; } PAGES[] = {
             "How each is used stands at the beginning of its file. A file that is there already is never written over."},
     {"check", "qge check [folder]\n"
               "Reads every file and says each mistake as \"ERROR file:line: what. The repair\", as far as it is known. It looks at\n"
-              "  the Lua files: do they load, is every qge function, sound and document there, does all that counts live in `state`\n"
+              "  the Lua files, beside main.lua and in things/: do they load, is every qge function, sound and document there, does all that counts live in `state`\n"
               "  the rooms in scenes/: every line, also of rooms that the game opens late, and whether main.lua has their kinds\n"
               "  the papers in documents/: every line\n"
               "  the scripts and bots in tests/: is every line right? They are not played, that is `qge play`\n"
@@ -559,7 +559,7 @@ static const struct { const char *command, *text; } PAGES[] = {
               "  camera_follow = Zoe\n"
               "  [thing]\n"
               "  name = Zoe\n"
-              "  # its rules are kinds = { hero = require \"hero\" } in the game, see `qge api Kind`\n"
+              "  # its rules are kinds = { hero = require \"things/hero\" } in the game, see `qge api Kind`\n"
               "  kind = hero\n"
               "  # metres: right, up, towards the camera\n"
               "  at = 0 0 3\n"

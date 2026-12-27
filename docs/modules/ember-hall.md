@@ -1,6 +1,6 @@
 # M22 Ember Hall: the sample action game
 
-`samples/ember-hall/`, made with `api/qge.lua` alone: five rooms, a keeper, three kinds of foe and the oldest warden, nine boons. Orders, steps and reports: [`../work/010-ember-hall.md`](../work/010-ember-hall.md) for the game, [`../work/011-ember-hall-look.md`](../work/011-ember-hall-look.md) for how it looks and sounds. `qge run samples/ember-hall` plays it.
+`samples/ember-hall/`, made with `kit/api/qge.lua` alone: five rooms, a keeper, three kinds of foe and the oldest warden, nine boons. Orders, steps and reports: [`../work/010-ember-hall.md`](../work/010-ember-hall.md) for the game, [`../work/011-ember-hall-look.md`](../work/011-ember-hall-look.md) for how it looks and sounds. `qge run samples/ember-hall` plays it.
 
 ## The files
 
@@ -8,23 +8,23 @@
 |---|---|
 | `feel.lua` | every number that somebody will want to tune, and nothing else. `feel.start` says in which room and with which boons a game begins |
 | `main.lua` | the rules of the game: when a room begins, ends, begins again, and what goes along to the next one |
-| `keeper.lua`, `strike.lua`, `leap.lua` | what he does (`doing`: walk, dash, hit, throw, fallen) and one clock, `time`; the row of three and whom it meets; how far a dash goes when it would end in a pit. `may()` is the only place that knows what cancels what |
+| `things/keeper.lua`, `strike.lua`, `leap.lua` | what he does (`doing`: walk, dash, hit, throw, fallen) and one clock, `time`; the row of three and whom it meets; how far a dash goes when it would end in a pit. `may()` is the only place that knows what cancels what |
 | `foe.lua` | what all foes have in common: rise, sign on the ground, be hurt, fall apart |
-| `husk.lua`, `spitter.lua`, `warden.lua`, `elder.lua` | one question each to the player, as `doing` and a clock |
+| `things/husk.lua`, `things/spitter.lua`, `things/warden.lua`, `things/elder.lua` | one question each to the player, as `doing` and a clock |
 | `peace.lua` | the last foe fell: nothing can hurt him any more |
 | `turns.lua` | who may strike: counted from the things, so a turn cannot get lost |
 | `waves.lua` | the five rooms in one table: name, who comes, when, where, and which room is next |
-| `ember.lua`, `fire.lua`, `ring.lua` | what flies, burns and runs over the ground |
-| `lamp.lua`, `flame.lua`, `door.lua`, `gift.lua`, `boons.lua` | after a fight: the lamp catches fire, the pillars follow, three gifts, the door sinks |
+| `things/ember.lua`, `things/fire.lua`, `things/ring.lua` | what flies, burns and runs over the ground |
+| `things/lamp.lua`, `things/flame.lua`, `things/door.lua`, `things/gift.lua`, `boons.lua` | after a fight: the lamp catches fire, the pillars follow, three gifts, the door sinks |
 | `moment.lua` | hit stop, slow time, the camera's lean, kick and closeness. Goes on while the room stands still |
 | `figures.lua` | the bodies: which clip is shown when, and what glows on them before a blow |
 | `look.lua` | the swing of the lamp (painted) and its sweep from above, the shadow of a dash, the pieces of who falls |
 | `sound.lua` | name of a sound to the file that plays for it, in layers and in kinds |
 | `make/make.py` | makes everything in `assets/`, byte for byte: `figures.py` the four figures with their clips, `hall.py` the building, `sounds.py` sounds and music, `paint.py` the painted effects. `shapes.py`, `glb.py` and `exact.py` are what they need |
 | `hud.lua`, `pause.lua` | what is written over the picture |
-| `stone.lua`, `ripple.lua`, `shard.lua` | the building, and things that are only to be seen |
+| `things/stone.lua`, `things/ripple.lua`, `things/shard.lua` | the building, and things that are only to be seen |
 
-`tools/ember_hall.py` is its gate, called by `./check slice`: `make.py --check` (the models are those of the scripts, and the lamp, a claw and a shield are where the rules hit), all tests, each boon alone, the last fight, the way from room to room, dashes over pits and benches, five seeds from the first room to the end, and ten minutes that replay the same in another process.
+`tools/gates/ember_hall.py` is its gate, called by `./check slice`: `make.py --check` (the models are those of the scripts, and the lamp, a claw and a shield are where the rules hit), all tests, each boon alone, the last fight, the way from room to room, dashes over pits and benches, five seeds from the first room to the end, and ten minutes that replay the same in another process.
 
 ## The ideas
 
@@ -58,5 +58,5 @@
 - Whoever flies passes over everything `low`: pits, benches, the lamp. Something new that is low belongs into the list in `leap.lua`, or a dash ends in it.
 - What appears in a room may appear where he stands. It must not be solid at once, or he is thrown out sideways.
 - Never `qge.sin(count * n)`: use `look.wave`. A game runs for hours.
-- `tests/boons.lua`, `elder.lua`, `way.lua` and `pit.lua` need another beginning. In the game as it is they end at once; `tools/ember_hall.py` plays them with `--set room=hearth` and the like, in a copy with more lives or smaller waves.
+- `tests/boons.lua`, `elder.lua`, `way.lua` and `pit.lua` need another beginning. In the game as it is they end at once; `tools/gates/ember_hall.py` plays them with `--set room=hearth` and the like, in a copy with more lives or smaller waves.
 - Tuning is measured with two players, one who steps out of the light and one who only hits. The table is in the report; whoever tunes makes it again.

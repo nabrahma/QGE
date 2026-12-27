@@ -41,7 +41,7 @@ The engine is written in C17. Games are written in Lua, and change while they ru
 - **Achievements:** kept with the player, and handed to Steam when its library lies next to the game.
 - **Export:** a finished game is one file, with its own name and icon, a pause screen, settings and saved games.
 
-It has no visual scripting, physics engine, networking, or support for macOS, phones and consoles. [PRD.md](PRD.md) has the whole list of what it is not.
+It has no visual scripting, physics engine, networking, or support for macOS, phones and consoles. [docs/PRD.md](docs/PRD.md) has the whole list of what it is not.
 
 ## Quick start
 
@@ -61,7 +61,7 @@ To play the games that come with it:
 .\build\qge.exe run samples\ember-hall       # the action game
 .\build\qge.exe run samples\tallow           # seen from the side: climb a drowned bell tower
 .\build\qge.exe run samples\night-ferry      # a desk game in pixel art: who may board the last ferry?
-.\build\qge.exe run game                     # the switchboard, a desk game with a lens
+.\build\qge.exe run samples\switchboard      # the switchboard, a desk game with a lens
 ```
 
 The first start of a game takes a little longer, because its assets are made ready.
@@ -123,19 +123,22 @@ Everything in a project is a text file or an asset, and every step is also a com
 
 ## Where things are
 
+[docs/structure.md](docs/structure.md) says where every kind of file goes, in this repository and in a game.
+
 | Folder | What is in it |
 |---|---|
-| `game/` | The desk game, in Lua. Start with `main.lua` |
+| `samples/switchboard/` | The desk game, in Lua. Start with `main.lua` |
 | `samples/ember-hall/` | The action game: five rooms, three kinds of enemy and one that is larger |
 | `samples/tallow/` | The game seen from the side: seven rooms, things to find that open the way, a map and a boss. Its pictures and sounds are made by two scripts |
 | `samples/night-ferry/` | A small desk game: six travellers, two papers each, two stamps. Its pictures are made by one script |
-| `templates/` | What new projects start from |
-| `api/qge.lua` | Every function a game can call. `api/examples.lua` has an example of each |
+| `kit/` | What a game is made with: `templates/` for new projects, `parts/` such as menus and dialogue, `api/`, and what draws art |
+| `kit/api/qge.lua` | Every function a game can call. `kit/api/examples.lua` has an example of each |
 | `src/` | The engine and the editor, one folder per module |
 | `shaders/`, `assets/` | Shaders, fonts and sounds |
-| `tools/` | The `check` command, and the importer |
-| `tests/` | Tests that cover more than one module |
-| `docs/` | Plans, decisions, and one page for each module |
+| `tools/` | The `check` command and what it calls, the importer, and scripts that make committed files |
+| `tests/` | Tests that cover more than one module, and small projects for them |
+| `docs/` | Plans, decisions, one page for each module, and the first prototypes |
+| `third_party/` | Copied libraries, each with its licence |
 
 ## Making a change
 
@@ -144,7 +147,7 @@ Everything in a project is a text file or an asset, and every step is also a com
 
    | Command | When |
    |---|---|
-   | `check rules` | You changed `game/` |
+   | `check rules` | You changed `samples/switchboard/` |
    | `check fast` | After every engine change |
    | `check baku` | Once, to get Blender without a window for `qge blender`. About 330 MB |
    | `check slice` | You changed how a game plays or looks |
@@ -160,11 +163,11 @@ Everything planned for v0.1 and v0.2 is built, and the checks pass on Windows an
 
 ## Read more
 
-- [PRD.md](PRD.md): what QGE is, what it is not, and when it counts as finished
+- [docs/PRD.md](docs/PRD.md): what QGE is, what it is not, and when it counts as finished
 - [docs/README.md](docs/README.md): every document and what it is for
 - [docs/studio.md](docs/studio.md): who does what, and how work goes from idea to merged
 - [docs/blueprint.md](docs/blueprint.md): the research behind the engine
-- [THIRD_PARTY.md](THIRD_PARTY.md): the libraries in it. Their notices are in `licences.txt`, in the program and in every exported game
+- [third_party/README.md](third_party/README.md): the libraries in it. Their notices are in `assets/licences.txt`, in the program and in every exported game
 
 ---
 

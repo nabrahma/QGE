@@ -183,7 +183,7 @@ bool        doc_item(DocSet *docs, DocBlockKind kind, const DocPart *part, char 
 
 // ---- script_things.c ----
 enum { PROP_TYPE_BYTES = 64 };
-void        prop_lua_type(const Prop *p, char type[PROP_TYPE_BYTES]);                     // as api/*.lua says it
+void        prop_lua_type(const Prop *p, char type[PROP_TYPE_BYTES]);                     // as kit/api/*.lua says it
 
 // ---- script_docs.c ----
 // Checks the table at `index` and fills *docs. A mistake is a Lua error that names the document and the item.

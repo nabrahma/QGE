@@ -20,4 +20,4 @@ GPU or the speakers. Offsets inside it are relative, so it works wherever it is 
 
 A file is cooked again only when its content, its grid (`@8x4`) or the version of its cooker changes. A blob whose source is gone is deleted.
 
-`python tools/cook/make_sounds.py` writes the three placeholder sounds. Replace the `.wav` files with real ones at any time.
+`python tools/make/sounds.py` writes the three placeholder sounds. Replace the `.wav` files with real ones at any time.

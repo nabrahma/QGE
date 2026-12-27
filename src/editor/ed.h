@@ -2,8 +2,8 @@
 #ifndef QGE_ED_H
 #define QGE_ED_H
 #include "assets/assets.h"
-#include "desk/app.h"
-#include "desk/desk.h"
+#include "session/app.h"
+#include "session/session.h"
 #include "draw2d/draw2d.h"
 #include "editor/editor.h"
 #include "script/qge_script.h"

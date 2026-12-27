@@ -1,4 +1,4 @@
-// Runs the game's Lua code. No Lua type appears here. api/qge.lua is the other side of this contract.
+// Runs the game's Lua code. No Lua type appears here. kit/api/qge.lua is the other side of this contract.
 #ifndef QGE_SCRIPT_H
 #define QGE_SCRIPT_H
 #include "base/base.h"
@@ -21,7 +21,7 @@ enum {                                                            // what the ho
 };
 typedef struct Script Script;
 
-// One qge.sparks: a burst for the picture. The game never sees it again. api/qge.lua explains the numbers.
+// One qge.sparks: a burst for the picture. The game never sees it again. kit/api/qge.lua explains the numbers.
 typedef struct {
     float    x, y, z, speed, up, turn, width, size, seconds, gravity, glow, cover;
     int32_t  count;
@@ -180,7 +180,7 @@ typedef struct {                         // one block, as the tables fill it
     char     name[SCRIPT_NAME_MAX + 1], text[SCRIPT_LINE_MAX + 1], picture[ASSET_NAME];
 } DocPart;
 typedef struct {
-    const char *head, *api, *help;       // [head] in a file; the name of the same thing in api/papers.lua; one sentence
+    const char *head, *api, *help;       // [head] in a file; the name of the same thing in kit/api/papers.lua; one sentence
     const char *lua;                     // the key in game.docs that says what an item is, and
     uint32_t    carries, needed;         // the property that stands there. The first so many properties have to be given
     PropTable   table;                   // of DocPart
@@ -223,7 +223,7 @@ typedef struct {
     bool     pictures;                   // something here shows an image, or a file says draw_image or set_picture: then the desk needs the images
 } DocSet;
 
-// name: "main.lua" without a folder, or "documents/passport.doc". Everything of a game that is loaded at once.
+// name: "main.lua" without a folder, "things/hero.lua" or "documents/passport.doc". Everything of a game that is loaded at once.
 typedef struct { const char *name; const char *text; size_t len; } ScriptFile;
 bool        doc_name(const char *file, char name[SCRIPT_NAME_MAX + 1]);   // documents/passport.doc is passport. False: it is no document
 // Adds what one file says. The set keeps what it held before, but after an error it is good for nothing. docs_sort when all are there.
@@ -254,7 +254,7 @@ bool        doc_block(const char *text, size_t bytes, uint32_t block, DocBlockKi
 // All of them in one go, of a text that doc_read takes; lines: of their heads. Returns how many, 0 = more than `cap`, or it is no such text.
 uint32_t    doc_parts(const char *text, size_t bytes, DocBlockKind *kinds, DocPart *parts, uint64_t *given, uint32_t *lines, uint32_t cap);
 
-// ---- the room: a game whose main.lua gives `kinds` or `scene` has one, see api/qge.lua ----
+// ---- the room: a game whose main.lua gives `kinds` or `scene` has one, see kit/api/qge.lua ----
 // The script changes `world` through world.h and keeps the own fields of things in Lua. Both sides belong together: the caller
 // copies the world before a tick, and puts it back before it calls script_rollback. The same for saves: first world_load, then
 // script_restore. The pointers stay as long as the script.
@@ -328,8 +328,8 @@ const char *script_music(const Script *s, float *volume, uint32_t *fade_ticks);
 size_t      script_memory_peak(const Script *s);                  // the most bytes Lua ever held
 const char *script_api_name(uint32_t i);                          // the functions in the qge table; NULL past the last one
 const char *script_method_name(uint32_t i);                       // the functions of a thing, as in me:move
-size_t      script_api_documents(char *dst, size_t cap);          // the same for api/papers.lua and DOC_BLOCK
-size_t      script_api_properties(char *dst, size_t cap);         // the part of api/qge.lua that is made from the tables in src/world/props.c; 0 = it does not fit
+size_t      script_api_documents(char *dst, size_t cap);          // the same for kit/api/papers.lua and DOC_BLOCK
+size_t      script_api_properties(char *dst, size_t cap);         // the part of kit/api/qge.lua that is made from the tables in src/world/props.c; 0 = it does not fit
 
 // Plays the same input through two equal worlds. The second one is saved, gets its scripts loaded again and is restored
 // every `every` ticks. A difference means the script keeps data outside `state`; `why` says so and names the tick.

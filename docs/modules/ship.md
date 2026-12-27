@@ -12,8 +12,8 @@ steps: `build/bare/qge` is what the linker made, `cook pack` writes `build/qge.p
 |---|---|
 | `shaders/*.spv` | `build/shaders`, without `test_*` |
 | `assets/fonts`, `assets/sounds` | `build/assets` |
-| `templates/empty`, `templates/desk` | `templates/`, and `game/` |
-| `api/qge.lua` | `api/` |
+| `kit/`, with `kit/templates/desk` | `kit/`, and `samples/switchboard/` for that template |
+| `licences.txt` | `assets/licences.txt` |
 
 **Reading.** Nobody has to know about it. Every function of `platform.h` that reads (`plat_read_file`, `plat_file_size`, `plat_list_files`, `plat_list_folder`,
 `plat_is_folder`, `plat_copy_file` as its source, and the file thread) looks at the disk first. If nothing is there and the path is below
@@ -70,22 +70,22 @@ them fails), replaces the program while it runs, and builds it again to the same
 | `tools/cook/program.cpp` | icon, name and version in the resources of a Windows program, without any other tool |
 | `src/ship/ship.c` | the program of the player: window, saves, log, second start, mistakes |
 | `src/ship/pause.c`, `settings.c` | the pages over the game; what the player likes, in a file |
-| `src/desk/splash.c` | the small window while the graphics card wakes up. Also of the editor and `qge run` |
+| `src/session/splash.c` | the small window while the graphics card wakes up. Also of the editor and `qge run` |
 | `src/editor/ed_export.c` | the dialog. It runs `qge export` and reads what it prints |
 
 **It is the program that exports it**: the same code with another pack. A pack with `game/main.lua` in it makes it a finished game, and then `main` knows no
 commands but `--version`. In a finished game what is in the pack is never read from the disk beside it, so a folder `game/` next to it changes nothing. The whole
 pack is hashed at the start (10 ms), so a file that was cut or changed says so in one sentence.
 
-**In it:** the scripts as text, `scenes/`, `documents/`, `clips.txt`, what `project.qge` says without its remarks, everything cooked, the engine's shaders, fonts and three sounds. Lua as bytecode would
+**In it:** the scripts as text with those of `things/`, `scenes/`, `documents/`, `clips.txt`, what `project.qge` says without its remarks, everything cooked, the engine's shaders, fonts and three sounds. Lua as bytecode would
 be no quicker (a large game has 100 kB of it) and is unsafe to load. The code font is in it because papers use it as their typewriter.
 **Not in it:** `tests/`, `.qge/`, `AGENTS.md`, sources of models and pictures, names with a dot in front, templates, the help. `.qge/export.txt` lists what is.
 
 | 2026-12-25, Linux | Size | |
 |---|---|---|
-| `game/`, the templates | 11.4 MB | 8.1 MB program, 3.0 MB fonts |
+| `samples/switchboard/`, the templates | 11.4 MB | 8.1 MB program, 3.0 MB fonts |
 | Ember Hall | 19.3 MB | 6 MB of it two loops of music |
-| Start of `game/` with `--version` | | 0.02 s, with the look through the whole pack |
+| Start of `samples/switchboard/` with `--version` | | 0.02 s, with the look through the whole pack |
 
 ## What the player has
 
@@ -111,7 +111,7 @@ Both stop when the file is signed, and that costs money: a certificate for code 
 It is signed last, `signtool sign /fd SHA256 /tr <time server> /td SHA256 "Ember Hall.exe"`. `platform_pack_stands_before_a_signature` and `./check export` show that the pack is still found behind one.
 Steam needs no signature: it starts the game itself.
 
-**Licences.** Lua, SDL, the fonts and the other libraries want their notice to come with every copy. `licences.txt` has all of them; `tools/make_licences.py` makes it from their own files, and `./check export` says when it is
+**Licences.** Lua, SDL, the fonts and the other libraries want their notice to come with every copy. `licences.txt` has all of them; `tools/make/licences.py` makes it from their own files, and `./check export` says when it is
 out of date. It is in `qge` (`qge help licences --all`) and in every finished game, on the pause screen under "Licences". A game with `own_pause` has that page, too, when Esc or Start is held for a second. This is what the licences ask for as
 we read them; nobody with a law degree has looked at it.
 
@@ -121,14 +121,14 @@ we read them; nobody with a law degree has looked at it.
 
 | File | What it does |
 |---|---|
-| `src/desk/session.c` | knows which were earned, and says each once: `session_earned` |
+| `src/session/session.c` | knows which were earned, and says each once: `session_earned` |
 | `src/ship/awards.c` | `achievements.txt` beside the save, one id per line. An id that this version does not know stays in it |
 | `src/ship/pause.c` | the banner of four seconds, and the page "Achievements" on the pause screen. A hidden one shows as "Hidden" until it is earned |
 | `src/ship/steam.c` | tells Steam, if its library lies next to the game |
 
 **Steam.** Its library may not be given on by us, so nothing of it is in QGE or in an exported game (decision 28). Whoever has an account there takes `steam_api64.dll` (Linux: `libsteam_api.so`) out of Valve's SDK, puts it next to the game,
 and gives the achievements on Steam's pages the same ids as in `main.lua`. The game loads it when it starts, asks what the player has already, and hands over what is missing. Without the library, or with Steam closed, everything else is the same, and it is handed over at the next start with Steam.
-Five versions of `SteamUserStats` are asked for, the newest first. **Tried only with a stand-in** (`tests/fake_steam.c`, `ship_tells_steam`): nobody has started a game of ours from Steam yet.
+Five versions of `SteamUserStats` are asked for, the newest first. **Tried only with a stand-in** (`tests/support/fake_steam.c`, `ship_tells_steam`): nobody has started a game of ours from Steam yet.
 
 ## A Linux file made on Windows
 
@@ -137,7 +137,7 @@ Nothing else in it is of one system: pack and resources are written byte by byte
 
 ## `./check export`
 
-Exports the templates, `game/` and `tests/room`, copies each alone into a folder with a space and an umlaut, and compares state and picture after 600 ticks with the project. A finished game knows one hidden word for that: `--try play|state|run`, with the options of `qge play` and the rest.
+Exports the templates, `samples/switchboard/` and `tests/projects/room`, copies each alone into a folder with a space and an umlaut, and compares state and picture after 600 ticks with the project. A finished game knows one hidden word for that: `--try play|state|run`, with the options of `qge play` and the rest.
 On Linux each also opens its window (nobody sees it), is started twice, is told to end, and comes back. Then: twice the same bytes, no path of this computer and no user in the file, seven kinds of damage, resources read back (on Windows with Windows' own functions).
 Pictures for people: `build/ship_shots <game> <folder>`.
 

@@ -43,6 +43,9 @@ Compact early. Long output stays in files, reports are short.
 **2026-12-23** "i need only one main branch all push to main as needed"
 One branch on GitHub. Unfinished work stays in worktrees on this PC until it is good enough for `main`.
 
+**2026-12-27** "vet the whole repo nicely folder and all which file should go where nicely to make it a proper structure in house engine to make games we are aiming for"
+Every file got its place, see `structure.md`. New files go where that page says.
+
 ## How the director likes to work
 
 - Finish the job to a high standard, and only the job. List other ideas at the end.

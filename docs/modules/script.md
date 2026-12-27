@@ -1,6 +1,6 @@
 # script
 
-Runs the game's Lua. What a game may write: `api/qge.lua`. What the engine may call: `src/script/qge_script.h`. Order and numbers: `../work/005-world-in-lua.md`; how the desk part came to be: `v0.1-notes.md`.
+Runs the game's Lua. What a game may write: `kit/api/qge.lua`. What the engine may call: `src/script/qge_script.h`. Order and numbers: `../work/005-world-in-lua.md`; how the desk part came to be: `v0.1-notes.md`.
 
 ## The idea
 
@@ -23,7 +23,7 @@ Runs the game's Lua. What a game may write: `api/qge.lua`. What the engine may c
 
 ## Documents
 
-`DOC_BLOCK` in `doc_file.c` has one table for every part of a document: `[paper]`, `[page]`, `[text]`, `[field]`, `[region]`, `[box]`, `[line]`, `[picture]`. Files, `game.docs`, `qge help document`, `api/papers.lua` and the inspector of the editor read those tables and nothing else. A new property is one line there, a member of `DocPart` and of `DocItem`, a line in `doc_item` and what `view.c` draws. Then `./build/engine_tests --filter=doc_api_is_the_table --write=1`.
+`DOC_BLOCK` in `doc_file.c` has one table for every part of a document: `[paper]`, `[page]`, `[text]`, `[field]`, `[region]`, `[box]`, `[line]`, `[picture]`. Files, `game.docs`, `qge help document`, `kit/api/papers.lua` and the inspector of the editor read those tables and nothing else. A new property is one line there, a member of `DocPart` and of `DocItem`, a line in `doc_item` and what `view.c` draws. Then `./build/engine_tests --filter=doc_api_is_the_table --write=1`.
 
 - **One reader for each side, one meaning.** `doc_read` takes a file, `docs_read` a table of Lua; both end in `doc_begin`, `doc_page` and `doc_item`, where everything is checked that concerns more than one property. A test writes 1,500 random documents in both ways.
 - **The text is the truth.** `doc_write` changes one thing in the text of a file: properties of a block, a new block, blocks gone or moved. Every other byte stays: remarks, blank lines, line ends, spaces, small and capital letters. A value that is already there is not written again. Who edits a document calls it, then `doc_read` for the picture, as the Scene screen does. `doc_block` gives the values of one block and which of them the file names.
@@ -58,13 +58,13 @@ An error anywhere undoes all of it, world included: the caller puts the world ba
 - **References.** What a file keeps in a local outlives F9 and undone ticks, the room does not. A reference to a thing that the room has not had yet is refused when it would be saved, with the name of the field. One whose id was given to another thing since cannot be told apart: `script_hidden_state` finds such scripts.
 - **What a `pcall` catches has not happened** as far as the room goes: a thing whose fields or `on_spawn` failed is taken away again, a removal that failed in `on_remove` left everybody there and can be tried again. `safe_pcall` puts back every counter that a call holds while it runs: `key_count`, `chain_length`, `leaving_count`, `coming_count`. A new one belongs there too.
 - **`on_remove`** runs once for each thing, also when a child removes its parent in it or something new comes to hang on a thing that goes. All of them are there until the last one is told.
-- **Properties in the contract** are made from the tables: `./build/engine_tests --filter=script_room_api_properties --write=1`. A test says when that is due, another one compares every function with `api/qge.lua`.
+- **Properties in the contract** are made from the tables: `./build/engine_tests --filter=script_room_api_properties --write=1`. A test says when that is due, another one compares every function with `kit/api/qge.lua`.
 - **Looking at it.** `script_describe` is for people: the state and own fields as lines, texts cut at 150 bytes. `script_look` is for tests and for the editor's inspector: everything whole, and what each kind gives in a part of its own, without functions, properties and what comes twice. Before `script_start` there are only the kinds.
 - **Limits.** 16 MB for Lua (17 with the own fields), 256 KB of state, 512 KB of own fields, 256 kinds, 128 `.lua` files. 1,024 things with ten own fields take 2.4 MB, and 218 KB in the save.
 
 ## Traps
 
 - C may work out arguments in any order. Two calls that change something, or two random draws, never stand in one expression; `./check fast` looks for the draws.
-- A new function needs its line in the table with where it is allowed (`IN_RULES`, `IN_ROOM`), its test, also with wrong arguments, and its place in `api/qge.lua`.
+- A new function needs its line in the table with where it is allowed (`IN_RULES`, `IN_ROOM`), its test, also with wrong arguments, and its place in `kit/api/qge.lua`.
 - `lua_tostring` on a number changes it in place. Ask for the type first.
 - Text in an error must not depend on an address: `tostring(me)` is "imp 17".

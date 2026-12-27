@@ -46,9 +46,9 @@ Change these texts only with a reason in the report: agents and `./check agent` 
 | `bot.c` | a Lua file that is asked in every tick what it does |
 | `look.c`, `room.c` | everything a game remembers as lines `path = value`; what changed; what `expect` compares |
 | `shot.c`, `png.c` | pictures |
-| `help.c` | `help` and `api`. `api` is read from `api/qge.lua`, scene names from the tables of `src/world`, so they cannot go stale |
+| `help.c` | `help` and `api`. `api` is read from `kit/api/qge.lua`, scene names from the tables of `src/world`, so they cannot go stale |
 
-Next to the code: `api/examples.lua` has an example for every function (a test runs them), `api/papers.lua` the format of papers, which `api/qge.lua` does not say. `templates/*/AGENTS.md` is the guide.
+Next to the code: `kit/api/examples.lua` has an example for every function (a test runs them), `kit/api/papers.lua` the format of papers, which `kit/api/qge.lua` does not say. `kit/templates/*/AGENTS.md` is the guide.
 
 ## Input
 
@@ -98,6 +98,6 @@ A room is always drawn whole, because the camera belongs to the whole picture, a
 
 ## Checks
 
-`./check agent` makes a project of `empty` and of `desk`, breaks it in 16 ways, plays, replays, draws, reads, tries the guide's commands and the shells. Then the bot of the template `room` has to win, and it plays and draws `tests/room`. It decodes the pictures with zlib and not with our code. Without a graphics card it leaves out the room's picture and says so.
+`./check agent` makes a project of `empty` and of `desk`, breaks it in 16 ways, plays, replays, draws, reads, tries the guide's commands and the shells. Then the bot of the template `room` has to win, and it plays and draws `tests/projects/room`. It decodes the pictures with zlib and not with our code. Without a graphics card it leaves out the room's picture and says so.
 It also has one check for each fault of [the review](../work/009-review.md) (`FAULTS`); each fails with the program of before its repair.
 `./build/engine_tests --filter=agent` has the 30 small tests, `./check _fuzz` the two parsers.

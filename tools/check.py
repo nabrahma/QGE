@@ -24,10 +24,14 @@ import zlib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+for folder in ("gates", "lints"):                        # what ./check looks with, beside this file
+    sys.path.insert(0, str(Path(__file__).resolve().parent / folder))
+
 import agent_gate
 import export_gate
 import ember_hall
 import lint_includes
+import lint_links
 import lint_random
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -266,6 +270,10 @@ def lint():
     if errors:
         print("\n".join(errors))
         raise Fail("the order of random numbers is open")
+    errors = lint_links.lint(ROOT) if (ROOT / "docs").is_dir() else []         # the copies of selftest have no docs
+    if errors:
+        print("\n".join(errors))
+        raise Fail(f"{len(errors)} link{'s' * (len(errors) > 1)} in the .md files lead nowhere. docs/structure.md says where a file is now")
 
 
 def build(folder, compiler, *options, target="all"):
@@ -559,7 +567,7 @@ def bench():
 # ---- the game ---------------------------------------------------------------------------------------
 
 def png(ppm):
-    """Turns a picture of tests/shots.c into a PNG file next to it, for people."""
+    """Turns a picture of tests/shots/shots.c into a PNG file next to it, for people."""
     header, size, _, pixels = ppm.read_bytes().split(b"\n", 3)
     if header != b"P6":
         raise Fail(f"{ppm} is not a picture")
@@ -587,25 +595,25 @@ def slice():
 
     with ThreadPoolExecutor(4) as pool:                      # four at once, and the ten minutes of Ember Hall first, for nothing takes longer
         hall = ember_hall.start(pool, lambda command, wrong: run(command, f"samples/ember-hall: {wrong}", TEST_TIMEOUT_S), PROGRAM, ROOT / "samples/ember-hall", BUILD / "ember_hall")
-        for played in [pool.submit(play, desk, ROOT / "game", "a session of 30 minutes", "--filter=desk_session_recording", f"--ticks={30 * 60 * 60}"),
-                       pool.submit(play, room, ROOT / "tests/room", "a minute in the test room", "--filter=session_room_replays_in_a_new_process", "--room_ticks=3600")]:
+        for played in [pool.submit(play, desk, ROOT / "samples/switchboard", "a session of 30 minutes", "--filter=session_recording", f"--ticks={30 * 60 * 60}"),
+                       pool.submit(play, room, ROOT / "tests/projects/room", "a minute in the test room", "--filter=session_room_replays_in_a_new_process", "--room_ticks=3600")]:
             print(played.result())
         for line in hall:
             print(f"  samples/ember-hall: {line}")
     parts = BUILD / "parts_test"                          # what `qge add` gives to a game, in a small game that uses all of it
     shutil.rmtree(parts, ignore_errors=True)
-    shutil.copytree(ROOT / "tests/parts", parts)
+    shutil.copytree(ROOT / "tests/projects/parts", parts)
     for part in ("film", "talk"):                         # talk brings menu along
         run([PROGRAM, "add", part, parts], f"qge add {part}", TEST_TIMEOUT_S)
-    run([PROGRAM, "check", parts], "tests/parts has a mistake", TEST_TIMEOUT_S)
-    print("  tests/parts: " + run([PROGRAM, "play", parts], "tests/parts: a test did not pass", TEST_TIMEOUT_S).strip().splitlines()[-1])
+    run([PROGRAM, "check", parts], "tests/projects/parts has a mistake", TEST_TIMEOUT_S)
+    print("  tests/projects/parts: " + run([PROGRAM, "play", parts], "tests/projects/parts: a test did not pass", TEST_TIMEOUT_S).strip().splitlines()[-1])
     ferry = ROOT / "samples/night-ferry"
     run([sys.executable, ferry / "make/paint.py", "--check"], "samples/night-ferry: its pictures are not those of make/paint.py", TEST_TIMEOUT_S)
     run([PROGRAM, "check", ferry], "samples/night-ferry has a mistake", TEST_TIMEOUT_S)
     print("  samples/night-ferry: " + run([PROGRAM, "play", ferry], "samples/night-ferry: a test did not pass", TEST_TIMEOUT_S).strip().splitlines()[-1])
     tallow = ROOT / "samples/tallow"                      # it uses what `qge add` gives, and so does the template: each has a copy of its own, and they stay the same
-    for copy in [one for folder in (tallow, ROOT / "templates/side", ROOT / "templates/pixel") for name in ("runner", "rooms", "map") if (one := folder / f"{name}.lua").read_bytes() != (ROOT / "parts" / one.name).read_bytes()]:
-        raise Fail(f"{copy.relative_to(ROOT).as_posix()} is not parts/{copy.name}: copy it again")
+    for copy in [one for folder in (tallow, ROOT / "kit/templates/side", ROOT / "kit/templates/pixel") for name in ("runner", "rooms", "map") if (one := folder / f"{name}.lua").read_bytes() != (ROOT / "kit/parts" / one.name).read_bytes()]:
+        raise Fail(f"{copy.relative_to(ROOT).as_posix()} is not kit/parts/{copy.name}: copy it again")
     with ThreadPoolExecutor(3) as pool:                   # first what the pictures and sounds are made of, then the climb to its end
         made = [pool.submit(run, [sys.executable, tallow / f"make/{one}.py", "--check"], f"samples/tallow: its files are not those of make/{one}.py", TEST_TIMEOUT_S) for one in ("make", "tones")]
         run([PROGRAM, "check", tallow], "samples/tallow has a mistake", TEST_TIMEOUT_S)
@@ -621,7 +629,7 @@ def slice():
     if pictures.is_dir():
         shutil.rmtree(pictures)
     pictures.mkdir()
-    drawings = [("shots", ROOT / "game", pictures), ("shots", ROOT / "tests/room", pictures, 90, 700), ("room_shots", pictures)]      # the last is no game: it shows all that draw3d can do
+    drawings = [("shots", ROOT / "samples/switchboard", pictures), ("shots", ROOT / "tests/projects/room", pictures, 90, 700), ("room_shots", pictures)]      # the last is no game: it shows all that draw3d can do
     with ThreadPoolExecutor() as pool:
         output = "".join(pool.map(lambda words: run([BUILD / (words[0] + EXE), *map(str, words[1:])], f"{words[0]} {words[1]} failed", TEST_TIMEOUT_S, validation_env()), drawings))
     if COMPLAINT.search(output):
@@ -635,7 +643,7 @@ def slice():
 # ---- scripts and assets ---------------------------------------------------------------------------
 
 def script():
-    """The long versions of the script tests, the hidden-state test on game/, and G5: saving a file to its first tick."""
+    """The long versions of the script tests, the hidden-state test on samples/switchboard/, and G5: saving a file to its first tick."""
     build(BUILD, need(CLANG_NAMES, 18))
     reload = "script_reload_after_saving_a_file"
     names = run([BUILD / ("engine_tests" + EXE), "--list", "--filter=script"], "the script tests do not start", TEST_TIMEOUT_S).split()
@@ -718,14 +726,14 @@ def needed_libraries(program):
 def carried(program, folder, root=ROOT):
     """Unpacks the program into the folder. Its templates and its help must be those of the project, byte for byte, and no others."""
     run([root / "build" / ("cook" + EXE), "unpack", program, folder], "the program has no files inside")
-    wanted = {f"{to}/{path.relative_to(root / name).as_posix()}": path for name, to in (("templates", "templates"), ("game", "templates/desk"), ("api", "api"), ("parts", "parts"))
+    wanted = {f"{to}/{path.relative_to(root / name).as_posix()}": path for name, to in (("kit", "kit"), ("samples/switchboard", "kit/templates/desk"))
               for path in (root / name).rglob("*") if path.is_file() and not path.name.startswith("test_") and not any(part.startswith(".") or part == "export" for part in path.relative_to(root / name).parts)}
-    wanted["licences.txt"] = root / "licences.txt"
-    inside = {path.relative_to(folder).as_posix(): path for name in ("templates", "api", "parts") for path in (folder / name).rglob("*") if path.is_file()}
+    wanted["licences.txt"] = root / "assets/licences.txt"
+    inside = {path.relative_to(folder).as_posix(): path for path in (folder / "kit").rglob("*") if path.is_file()}
     inside |= {path.name: path for path in folder.glob("*.txt")}
     wrong = [f"{name} is missing" for name in wanted.keys() - inside.keys()] + [f"{name} has no source" for name in inside.keys() - wanted.keys()]
     wrong += [f"{name} is not the one of the project" for name in wanted.keys() & inside.keys() if wanted[name].read_bytes() != inside[name].read_bytes()]
-    if wrong or not all(any(name.startswith(start) for name in inside) for start in ("api/qge.lua", "parts/menu.lua", "templates/empty/", "templates/desk/", "templates/room/", "templates/side/", "templates/pixel/")):
+    if wrong or not all(any(name.startswith(start) for name in inside) for start in ("kit/api/qge.lua", "kit/parts/menu.lua", "kit/templates/empty/", "kit/templates/desk/", "kit/templates/room/", "kit/templates/side/", "kit/templates/pixel/")):
         raise Fail(f"in {Path(program).name}: {', '.join(sorted(wrong)) or 'a template or the help is missing'}")
     return sorted(inside)
 
@@ -783,7 +791,7 @@ def portable():
         run([sys.executable, ROOT / "tools/cook/check/make_test_model.py", project / "assets/models/robot.glb"], "no test model")
         shutil.copy(ROOT / "tests/corpus/cook/slope.jpg", project / "assets/images/slope@3x2.jpg")
         shutil.copy(ROOT / "tests/corpus/cook/tone.ogg", project / "assets/sounds")
-        shutil.copy(ROOT / "templates/empty/main.lua", project)
+        shutil.copy(ROOT / "kit/templates/empty/main.lua", project)
         run([program, "cook", project / "assets", project / ".qge/cooked"], "importing without the build folder failed", env=env, cwd=alone)
         blobs = sorted(path.relative_to(project / ".qge/cooked").as_posix() for path in project.rglob("*.blob"))
         if blobs != ["images/slope.blob", "models/robot.blob", "sounds/tone.blob"]:
@@ -796,11 +804,11 @@ def portable():
         play(program, project, alone)
         if find(["glslc"])[0] and not WINDOWS and "no graphics card" in play(program, project, alone):
             raise Fail("Linux has lavapipe, so the program has to draw there")
-        packed, original = play(program, "pack:/templates/desk", alone), play(PROGRAM, ROOT / "game", ROOT)
+        packed, original = play(program, "pack:/kit/templates/desk", alone), play(PROGRAM, ROOT / "samples/switchboard", ROOT)
         if packed != original:
             raise Fail(f"alone: {packed}. In the build folder: {original}")
         print(f"  it plays the project, and its own template as in the build folder: {packed}")
-        play(program, "pack:/templates/empty", alone)
+        play(program, "pack:/kit/templates/empty", alone)
         friend = Path(folder) / "a friend"                     # somebody who gets nothing but the finished game
         friend.mkdir()
         run([program, "export", project, "--to", friend / f"game{EXE}"], "it exports nothing", TEST_TIMEOUT_S, env, alone)
@@ -812,14 +820,16 @@ def portable():
         if not WINDOWS:
             editor_alone(program, project, alone, dict(env, SDL_VIDEO_DRIVER="offscreen", XDG_DATA_HOME=str(Path(folder) / "home"), XDG_CONFIG_HOME=str(Path(folder) / "home")))
         for name in ("room", "side", "pixel"):
-            packed, original = play(program, f"pack:/templates/{name}", alone), play(PROGRAM, ROOT / "templates" / name, ROOT)
+            clean = Path(folder) / "clean" / name                  # somebody may have played in the folder of the template, and then it has cooked images
+            shutil.copytree(ROOT / "kit/templates" / name, clean, ignore=shutil.ignore_patterns(".qge"))
+            packed, original = play(program, f"pack:/kit/templates/{name}", alone), play(PROGRAM, clean, ROOT)
             if packed != original:
                 raise Fail(f"the template {name} alone: {packed}. In the build folder: {original}")
         rest = sorted(path.name for path in alone.iterdir())
         if rest != sorted([program.name, project.name]):
             raise Fail(f"it left something behind: {rest}")
         print(f"  it carries {', '.join(carried(program, Path(folder) / 'inside'))}")
-        for missing in ("api/qge.lua", "templates/empty/main.lua"):  # and would the lines above notice?
+        for missing in ("kit/api/qge.lua", "kit/templates/empty/main.lua"):  # and would the lines above notice?
             less = Path(folder) / ("without " + Path(missing).stem)
             less.mkdir()
             lines = (BUILD / "pack.list").read_text(encoding="utf-8").splitlines()
@@ -836,7 +846,7 @@ def portable():
         print("  a program that was packed without the help, or without the empty template, does not pass")
 
         # A program that runs is replaced, goes on, and is gone after the next time.
-        running = subprocess.Popen([program, "run", "pack:/templates/desk", "--ticks", "9999999"], env=env, cwd=alone, stdin=subprocess.DEVNULL,
+        running = subprocess.Popen([program, "run", "pack:/kit/templates/desk", "--ticks", "9999999"], env=env, cwd=alone, stdin=subprocess.DEVNULL,
                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
             time.sleep(1)
@@ -882,14 +892,14 @@ def agent():
     build(BUILD, need(CLANG_NAMES, 18))
     with tempfile.TemporaryDirectory(prefix="qge-agent-", ignore_cleanup_errors=True) as folder:
         try:
-            agent_gate.check(PROGRAM, Path(folder).resolve(), ROOT / "tests/room", ROOT / "tests/border")
+            agent_gate.check(PROGRAM, Path(folder).resolve(), ROOT / "tests/projects/room", ROOT / "tests/projects/border")
         except agent_gate.Wrong as wrong:
             raise Fail(wrong)
 
 
 def export():
     """Makes finished games of four projects, takes each to a folder with nothing else in it, plays it there, and damages it."""
-    run([sys.executable, ROOT / "tools/make_licences.py", "--check"], "the notices are out of date")
+    run([sys.executable, ROOT / "tools/make/licences.py", "--check"], "the notices are out of date")
     build(BUILD, need(CLANG_NAMES, 18))
     with tempfile.TemporaryDirectory(prefix="qge-export-", ignore_cleanup_errors=True) as folder:
         try:
@@ -901,14 +911,14 @@ def export():
 # ---- game rules -----------------------------------------------------------------------------------
 
 def rules():
-    """Plays game/ against the fake engine, with the pinned Lua."""
+    """Plays samples/switchboard/ against the fake engine, with the pinned Lua."""
     source = dependency("lua")
     lua = DEPS / f"lua-{DEPENDENCIES['lua'][1][:12]}-{sys.platform}{EXE}"
     if not lua.is_file():
         compiler = find(CLANG_NAMES, 18)[0] or need(GCC_NAMES, 13)
         run([compiler, "-O2", "-std=c99", "-w", source / "onelua.c", "-o", lua, *([] if WINDOWS else ["-lm"])], "Lua build failed")
-    output = run([lua, ROOT / "engine-reference-kit/script/shift_test.lua", (ROOT / "game").as_posix()],
-                 "the shift in game/ does not play through", RULES_LIMIT_S)
+    output = run([lua, ROOT / "docs/prototypes/script/shift_test.lua", (ROOT / "samples/switchboard").as_posix()],
+                 "the shift in samples/switchboard/ does not play through", RULES_LIMIT_S)
     print("  " + output.strip())
 
 
@@ -983,6 +993,7 @@ LINT_CASES = [  # including file, include line, allowed
     ("src/sim/sim_test.c", '#include "base/test.h"', True),
     ("src/sim/sim_test.c", '#include <stdio.h>', True),
     ("src/desk/desk.c", '#include "script/qge_script.h"', True),
+    ("src/desk/desk.c", '#include "session/session.h"', False),      # the session is made of the desk, not the other way round
     ("src/gpu/gpu.c", '#include <SDL3/SDL_gpu.h>', True),
     ("src/main.c", '#include "platform/platform.h"', True),
     ("src/sim/sim.c", '#include "platform/platform.h"', False),       # upwards
@@ -1010,19 +1021,26 @@ def lint_cases():
         if bool(errors) == allowed:
             raise Fail(f"the include linter {'refuses' if allowed else 'allows'} {line!r} in {file}")
     print(f"  ok       include linter, {len(LINT_CASES)} cases")
+    with tempfile.TemporaryDirectory() as folder:
+        page = Path(folder) / "docs/page.md"
+        page.parent.mkdir()
+        page.write_text("[here](page.md#top) [web](https://example.com/x)\n[gone](../gone.md)\n", encoding="utf-8")
+        if lint_links.lint(Path(folder)) != ["docs/page.md:2: there is no ../gone.md"]:
+            raise Fail("the link linter does not find a link that leads nowhere, or finds others")
+    print("  ok       link linter")
 
 
 def try_moves(copy):
     """In a copy that is built, a template gets another name, and a script, a shader and a sound are deleted. The next program must not carry the old ones."""
-    (copy / "templates/empty/main.lua").rename(copy / "templates/empty/start.lua")
+    (copy / "kit/templates/empty/main.lua").rename(copy / "kit/templates/empty/start.lua")
     script, shader, sound = (sorted(path for path in (copy / folder).glob(files) if not path.name.startswith("test_"))[-1]
-                             for folder, files in (("game", "*.lua"), ("shaders", "*.hlsl"), ("assets/sounds", "*.wav")))
+                             for folder, files in (("samples/switchboard", "*.lua"), ("shaders", "*.hlsl"), ("assets/sounds", "*.wav")))
     for path in (script, shader, sound):
         path.unlink()
     run([need(["cmake"]), "--build", copy / "build", "--target", "one_file"], "building again failed")
     names = carried(copy / "build" / PROGRAM.name, copy / "inside", copy)
     left = [path.name for path in (copy / "inside").rglob("*") if path.name.split(".")[0] in (shader.stem, sound.stem)]
-    if left or "templates/empty/start.lua" not in names:
+    if left or "kit/templates/empty/start.lua" not in names:
         raise Fail(f"after deleting {shader.name} and {sound.name} the program carries {', '.join(left + names)}")
     return f"the program follows a renamed template and a deleted {script.name}, {shader.name} and {sound.name}"
 
@@ -1033,15 +1051,14 @@ def try_copy(command, planted=None, text="", then=None):
         copy = Path(folder) / "qge"
         for name in ("src", "tests", "tools"):
             shutil.copytree(ROOT / name, copy / name, ignore=shutil.ignore_patterns("__pycache__"))
-        for name in ("CMakeLists.txt", "licences.txt"):
-            shutil.copy(ROOT / name, copy)
+        shutil.copy(ROOT / "CMakeLists.txt", copy)
         if planted:  # only the planted one, for the real ones take minutes in each build. That they pass is what the copies without a fault show
             others = [*(copy / "src").glob("*/*_fuzz.c"), *(copy / "tests").glob("*_test.c"), *(copy / "src").glob("*/*_test.c")]
             for path in others:
                 if path.parent.name != "base":
                     path.unlink()
             (copy / planted).write_text(text, encoding="utf-8")
-        for name in ("shaders", "third_party", "assets", "game", "api", "parts", "kit", "templates"):
+        for name in ("shaders", "third_party", "assets", "kit", "samples/switchboard"):
             if (ROOT / name).is_dir():
                 shutil.copytree(ROOT / name, copy / name)
         for known in ("build/test-times.json", "build/sanitize/test-times.json"):      # or all long tests may land in the same process
@@ -1103,12 +1120,12 @@ one() {   # -O0 and -O3 like ./check full, and compiled for real: some warnings 
     '-DQGE_BUILD="b"' '-DQGE_TEST_FONT="f"' '-DQGE_SOURCE="s"' '-DQGE_FAKE_STEAM="k"' "$1" 2>&1 | grep error
 }
 export -f one
-for level in -O0 "-O3 -mavx2 -mfma"; do ls src/*/*.c src/main.c tests/*.c | grep -v "miniaudio_impl" | sed "s/$/ '$level'/"; done | xargs -P $(nproc) -d '\n' -I{} bash -c "one {}"
+for level in -O0 "-O3 -mavx2 -mfma"; do ls src/*/*.c src/main.c tests/*.c tests/*/*.c | grep -v "miniaudio_impl" | sed "s/$/ '$level'/"; done | xargs -P $(nproc) -d '\n' -I{} bash -c "one {}"
 echo looked at everything
 """
 
 
-# Every src/*/*_fuzz.c with tests/fuzz_gcc.c, side by side. SDL is not there on Linux: what is missing is an address of 0, and no parser calls it.
+# Every src/*/*_fuzz.c with tests/support/fuzz_gcc.c, side by side. SDL is not there on Linux: what is missing is an address of 0, and no parser calls it.
 GCC_FUZZ_SCRIPT = r"""
 OUT=$(mktemp -d /tmp/qge-fuzz.XXXXXX); export OUT; trap 'rm -r "$OUT"' EXIT; mkdir -p build/fuzz
 one() {
@@ -1121,7 +1138,7 @@ try() {
   if grep -q "^clean" "build/fuzz/$1.log"; then echo "$1 $(tail -1 "build/fuzz/$1.log")"; else echo "$1 FOUND $(grep -m1 -E "runtime error|ERROR: Addr|Assertion" "build/fuzz/$1.log"), see build/fuzz/$1.log"; fi
 }
 export -f one try
-{ ls src/*/*.c | grep -vE "_(test|bench)\.c|miniaudio_impl" | sed "s/$/ '-fsanitize-coverage=trace-pc'/"; echo "tests/fuzz_gcc.c ''"; echo "$DEPS/lua/onelua.c '-DMAKE_LIB -include src/script/lua_config.h -fsanitize-coverage=trace-pc'" | sed 's/^\(.*onelua.c\)/"\1"/'; } \
+{ ls src/*/*.c | grep -vE "_(test|bench)\.c|miniaudio_impl" | sed "s/$/ '-fsanitize-coverage=trace-pc'/"; echo "tests/support/fuzz_gcc.c ''"; echo "$DEPS/lua/onelua.c '-DMAKE_LIB -include src/script/lua_config.h -fsanitize-coverage=trace-pc'" | sed 's/^\(.*onelua.c\)/"\1"/'; } \
   | xargs -P $(nproc) -d '\n' -I{} bash -c "one {}"
 (cd "$OUT" && ar rcs engine.a $(ls | grep -vE "_fuzz\.c\.o|tests_fuzz_gcc"))
 for f in src/*/*_fuzz.c; do m=$(basename "$(dirname "$f")"); echo "${m}_$(basename "$f" .c) $(echo "$f" | tr / _)"; done | xargs -P $(nproc) -L1 bash -c 'try $0 $1'

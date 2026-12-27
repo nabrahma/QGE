@@ -1,12 +1,12 @@
 // The window: what is where, the bars, the messages, the dialogs, the palette, and the loop of the program.
 #include "editor/ed.h"
-#include "desk/app.h"
+#include "session/app.h"
 #include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
 
-enum { MAX_INSTS = 48 * 1024, MAX_XFORMS = 64, MAX_CLIPS = 4096, GAME_INSTS = 32 * 1024, GAME_XFORMS = 2048, GAME_CLIPS = 256 };   // the last three as in desk/app.c
+enum { MAX_INSTS = 48 * 1024, MAX_XFORMS = 64, MAX_CLIPS = 4096, GAME_INSTS = 32 * 1024, GAME_XFORMS = 2048, GAME_CLIPS = 256 };   // the last three as in session/app.c
 enum { FONT_ROOM = 24 << 20, SMALLEST_W = 800, SMALLEST_H = 460 };                   // the smallest window in units: 1280x720 at 150% still fits
 
 static char error_text[400];
@@ -991,7 +991,7 @@ void editor_draw(Editor *e, GpuTexture target, int width, int height) {
     }
     PaperView *sheet = &e->paper;                          // the third screen with a picture, and never together with the others
     if (sheet->visible) ed_sheet_draw(e), count = e->lens.inst_count ? 3 : 2;
-    if (p->room) {                                         // under what the game draws, as in desk/app.c
+    if (p->room) {                                         // under what the game draws, as in session/app.c
         session_draw_room(p->session, p->alpha, &e->room.list, e->room.art, (uint32_t)p->width, (uint32_t)p->height);
         const World *w = session_world(p->session);
         if (p->looked_at && (p->paused || p->broken) && world_index(w, p->looked_at) != NO_THING) ed_frame_thing(e, w, world_index(w, p->looked_at), UI_ACCENT, 72);
@@ -1170,6 +1170,7 @@ void editor_close(Editor *e) {
     ed_paper_close(e);
     if (e->room.block) ed_room_close(e);
     gpu_shutdown();
+    text_init(&e->permanent, "", 0);                       // refused, which makes it forget the fonts: they lie in the memory that goes now
     letters_free();
     if (e->checker) script_destroy(e->checker);
     plat_free(e);

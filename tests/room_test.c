@@ -1,9 +1,9 @@
 // From a World to a List3D, with models and images as `qge cook` writes them. The models come from draw3d/test_model.h.
 #include "assets/assets.h"
 #include "base/test.h"
-#include "desk/app.h"
-#include "desk/robot.h"
-#include "desk/session.h"
+#include "session/app.h"
+#include "session/robot.h"
+#include "session/inner.h"
 #include "draw3d/test_model.h"
 #include <math.h>
 

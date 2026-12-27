@@ -2,8 +2,8 @@
 // it opens the editor; `qge run <folder>` plays the game in that folder, `qge cook <from> <to>` imports assets, and
 // `qge help` lists the commands that need no window.
 #include "agent/agent.h"
-#include "desk/app.h"
-#include "desk/desk.h"
+#include "session/app.h"
+#include "session/session.h"
 #include "editor/editor.h"
 #include "platform/platform.h"
 #include "ship/ship.h"

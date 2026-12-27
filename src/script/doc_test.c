@@ -436,11 +436,11 @@ TEST(doc_changes_and_a_list_agree) {
     printf("  %d changes refused, %d documents of 60 are right as a whole\n", refused, readable);
 }
 
-// The help of api/papers.lua is made from the tables. After changing one:
+// The help of kit/api/papers.lua is made from the tables. After changing one:
 //   ./build/engine_tests --filter=doc_api_is_the_table --write=1
 TEST(doc_api_is_the_table) {
     static char made[32 * 1024], text[128 * 1024];
-    FILE *f = fopen("api/papers.lua", "rb");
+    FILE *f = fopen("kit/api/papers.lua", "rb");
     const size_t all = f ? fread(text, 1, sizeof text - 1, f) : 0;
     if (f) fclose(f);
     char *from = strstr(text, "-- made by the program"), *to = strstr(text, "-- end of the made part");
@@ -451,12 +451,12 @@ TEST(doc_api_is_the_table) {
     CHECK(bytes > 0 && script_api_documents(made, bytes) == 0 && script_api_documents(made, 0) == 0 && script_api_documents(made, sizeof made) == bytes);
     const bool same = bytes == (size_t)(to - from) && memcmp(from, made, bytes) == 0;
     if (!same && test_option("write", 0)) {
-        f = fopen("api/papers.lua", "wb");
+        f = fopen("kit/api/papers.lua", "wb");
         CHECK(f && fwrite(text, 1, (size_t)(from - text), f) == (size_t)(from - text) && fwrite(made, 1, bytes, f) == bytes && fwrite(to, 1, strlen(to), f) == strlen(to));
         if (f) fclose(f);
-        printf("  api/papers.lua is written\n");
+        printf("  kit/api/papers.lua is written\n");
     } else {
-        if (!same) printf("  api/papers.lua is not what src/script/doc_file.c says. Run ./build/engine_tests --filter=doc_api_is_the_table --write=1\n");
+        if (!same) printf("  kit/api/papers.lua is not what src/script/doc_file.c says. Run ./build/engine_tests --filter=doc_api_is_the_table --write=1\n");
         CHECK(same);
     }
 }

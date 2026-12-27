@@ -1,4 +1,4 @@
-// Models made in code, for the tests, the benchmark and tests/room_shots.c, until real ones come from tools/cook. Not part of the engine.
+// Models made in code, for the tests, the benchmark and tests/shots/room_shots.c, until real ones come from tools/cook. Not part of the engine.
 // A Maker collects corners, parts, joints and clips; maker_blob writes them as a ModelBlob, exactly as cook does. At the end what finish.hlsl does with light, for tests that compare pixels.
 #ifndef QGE_TEST_MODEL_H
 #define QGE_TEST_MODEL_H

@@ -1,8 +1,8 @@
 // The sounds of a project from their files to the speakers: found, loaded, loaded again, and heard from a session. No sound card.
 #include "base/test.h"
-#include "cooked.h"
-#include "desk/robot.h"
-#include "desk/session.h"
+#include "support/cooked.h"
+#include "session/robot.h"
+#include "session/inner.h"
 #include <SDL3/SDL_filesystem.h>
 #include <stdio.h>
 
@@ -248,10 +248,10 @@ static char *read_file(const char *path, size_t *bytes) {
     text[*bytes] = 0;
     return text;
 }
-static void cook_wav(const char *name) {                           // 16,000 samples a second, as tests/make_room_sounds.py writes them. The real cook is another program
+static void cook_wav(const char *name) {                           // 16,000 samples a second, as tests/projects/room/make/sounds.py writes them. The real cook is another program
     char path[300];
     size_t bytes;
-    snprintf(path, sizeof path, "tests/room/assets/sounds/%s.wav", name);
+    snprintf(path, sizeof path, "tests/projects/room/assets/sounds/%s.wav", name);
     char *wav = read_file(path, &bytes);
     const uint32_t count = (uint32_t)(bytes - 44) / 2;
     int16_t *in = malloc((count + 1) * sizeof *in), *out = malloc((size_t)count * 3 * sizeof *out);
@@ -268,13 +268,13 @@ static Session *test_room(void *memory) {
     Session *s = session_create(memory, session_bytes(), 0, log_line);
     for (int i = 0; i < 2; i++) {
         size_t bytes;
-        snprintf(path, sizeof path, "tests/room/scenes/%s.scene", SCENES[i]);
+        snprintf(path, sizeof path, "tests/projects/room/scenes/%s.scene", SCENES[i]);
         char *text = read_file(path, &bytes);
         CHECK(s && session_set_scene(s, SCENES[i], text, bytes));
         free(text);
     }
     for (int i = 0; i < 5; i++) {
-        snprintf(path, sizeof path, "tests/room/%s", FILES[i]);
+        snprintf(path, sizeof path, "tests/projects/room/%s", FILES[i]);
         files[i] = (ScriptFile){.name = FILES[i]};
         files[i].text = read_file(path, &files[i].len);
     }

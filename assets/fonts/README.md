@@ -12,4 +12,4 @@
 |---|---|---|---|
 | `noto-sans-semibold.ttf` | `fonts/NotoSans/unhinted/ttf/NotoSans-SemiBold.ttf` in notofonts.github.io | no | `a7af8d4a11e8e49fea9a19786a6469210b512cd4061413e8036bdd2425722795` |
 | `jetbrains-mono.ttf` | `fonts/ttf/JetBrainsMonoNL-Regular.ttf` at `v2.304` | no | `fb3b2575d7b0657359707993288f12a7360344d39387bb26050e276d61f6bd2a` |
-| `lucide.ttf` | `lucide-font-1.95.0.zip` | 98 icons cut out by `tools/cook/make_icons.py` | |
+| `lucide.ttf` | `lucide-font-1.95.0.zip` | 98 icons cut out by `tools/make/icons.py` | |

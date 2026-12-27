@@ -494,7 +494,7 @@ void docs_copy(DocSet *to, const DocSet *from) {
     for (uint32_t i = 0; i < to->item_count; i++) moved(&to->items[i].text, to, from), moved(&to->items[i].picture, to, from);
 }
 
-// ---- the part of api/papers.lua about documents ----
+// ---- the part of kit/api/papers.lua about documents ----
 size_t script_api_documents(char *dst, size_t cap) {
     static const char *const IN_LUA[DOC_BLOCKS] = {
         [DOC_TEXT] = "{ text = \"INVOICE\", x = 40, y = 40, size = 36 }", [DOC_FIELD] = "{ field = \"name\", x = 40, y = 110, size = 28 }",

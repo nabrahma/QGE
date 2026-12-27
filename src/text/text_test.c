@@ -48,7 +48,7 @@ static uint32_t encode(char *out, uint32_t c) {
     return n;
 }
 
-// From game/shift_data.lua.
+// From samples/switchboard/shift_data.lua.
 static const struct { const char *name, *number, *about, *small_print; } PEOPLE[] = {
     {"Ada Finch", "114", "Baker, Mill Lane", ""},           {"Tom Reyes", "207", "Oakhaven Mill", "Night foreman"},
     {"Tom Reyes", "270", "Oakhaven Mill", "Dismissed in March"}, {"Ilse Marr", "331", "Wife of Dr. Marr", ""},
@@ -791,7 +791,7 @@ static float check_box(const char *what, const char *text, float size, float wra
     return run->width;
 }
 
-// The boxes are those of game/docs.lua and of the report in game/main.lua: from the text's corner to the edge of the paper,
+// The boxes are those of samples/switchboard/docs.lua and of the report in samples/switchboard/main.lua: from the text's corner to the edge of the paper,
 // the next column or the next row.
 TEST(text_longer_languages_fit_the_papers) {
     if (!begin()) return;

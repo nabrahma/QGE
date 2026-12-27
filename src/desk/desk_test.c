@@ -4,7 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-// Two documents like the ones in game/docs.lua: a page with rows, and a slip with a field.
+// Two documents like the ones in samples/switchboard/docs.lua: a page with rows, and a slip with a field.
 static DocSet docs;
 static void make_docs(void) {
     static const DocItem items[] = {

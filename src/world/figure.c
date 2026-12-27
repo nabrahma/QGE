@@ -1,6 +1,6 @@
 // Animation beyond the one clip of a thing: clips that blend into each other, clips on a part of the body, two clips in step, and a
 // joint that looks at something. The world only counts times and shares, as exactly as everything else, so a replay and a save show
-// the same picture. What it looks like is made of them in src/desk/room.c.
+// the same picture. What it looks like is made of them in src/session/room.c.
 //
 // Every clip that was left stays until it is no longer seen, and a new change starts from the whole mix of them. When only the last
 // one was remembered, a dash out of a blow that had just begun made the figure jump. One that loops runs on, so that no foot sticks to

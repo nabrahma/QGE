@@ -311,7 +311,7 @@ TEST(script_kit_golden_hash) {   // group 1
         hash[run] = ticks ? hash_bytes(HASH_START, save, bytes) : hash[0];
         host_free(h);
     }
-    CHECK_EQ(hash[0], 0xea54688ca825d429ull);   // engine-reference-kit/script/golden.txt
+    CHECK_EQ(hash[0], 0xea54688ca825d429ull);   // docs/prototypes/script/golden.txt
     CHECK_EQ(hash[1], hash[0]);                 // commits change nothing
     test_digest("script_kit_game", hash[0]);
 }
@@ -707,9 +707,9 @@ static bool hidden_state_test(const GameFiles *files, uint32_t ticks, uint32_t e
 
 TEST(script_hidden_state_in_game_folder) {
     static GameFiles files;
-    game_files_read(&files, "game");
+    game_files_read(&files, "samples/switchboard");
     char why[256];
-    if (!hidden_state_test(&files, full_run() ? 20000 : 1500, 100, why, sizeof why)) printf("  game/: %s\n%s\n", why, hidden_state_error);
+    if (!hidden_state_test(&files, full_run() ? 20000 : 1500, 100, why, sizeof why)) printf("  samples/switchboard/: %s\n%s\n", why, hidden_state_error);
     CHECK(why[0] == 0);
     CHECK(hidden_state_test(&files, 1500, 7, why, sizeof why));
 
@@ -783,7 +783,7 @@ TEST(script_achievements) {
     free(memory);
 }
 
-// ---- api/qge.lua ----
+// ---- kit/api/qge.lua ----
 typedef struct { char name[32], word[16]; bool is_text, is_table, is_bool, optional; } ApiArgument;         // word: one of the few that it can be
 typedef struct { char name[32]; ApiArgument arguments[8]; int count; int returns; bool draws, returns_table; } ApiEntry;       // returns: how many values
 typedef struct { char owner[32], name[32], type[32]; bool optional; } ApiField;
@@ -860,7 +860,7 @@ static bool api_try(Host *h, const ApiEntry *f, bool in_draw, int count, int wro
 TEST(script_api_matches_contract) {
     static ApiFile api;
     size_t bytes;
-    char *text = read_file("api/qge.lua", &bytes);
+    char *text = read_file("kit/api/qge.lua", &bytes);
     api_parse(&api, text);
     free(text);
     CHECK_EQ(api.function_count, 21);
@@ -1039,6 +1039,7 @@ TEST(script_require) {
         {FILE_OF("data.lua", "return require 'docs'"), "docs.lua:1: data.lua requires docs.lua requires data.lua: files cannot require each other in a circle"},
         {FILE_OF("data.lua", "return require 'data'"), "data.lua requires data.lua"},
         {FILE_OF("data.lua", "return require 'gone'"), "data.lua:1: there is no gone.lua in the game folder"},
+        {FILE_OF("data.lua", "return require 'foes/imp'"), "data.lua:1: there is no foes/imp.lua in the game folder: .lua files lie beside main.lua or in things/"},
         {FILE_OF("data.lua", "return require 'os'"), "there is no os.lua"},
         {FILE_OF("data.lua", "return require 'docs.lua'"), "leave out .lua"},
         {FILE_OF("data.lua", "local n = 10"), "data.lua returns nothing: end it with return"},
@@ -1079,7 +1080,7 @@ TEST(script_docs) {
     static GameFiles files;
     Host *h = host_new(1);
     Script *s = h->s;
-    game_files_read(&files, "game");
+    game_files_read(&files, "samples/switchboard");
     CHECK(script_load(s, files.files, files.count, &docs));
     CHECK(docs.doc_count >= 1);
     for (uint32_t i = 1; i < docs.doc_count; i++) CHECK(strcmp(docs.docs[i - 1].name, docs.docs[i].name) < 0);
@@ -1389,7 +1390,7 @@ TEST(script_timings) {
     static double us[N];
     static GameFiles files;
     static Toy world;
-    game_files_read(&files, "game");
+    game_files_read(&files, "samples/switchboard");
     world = (Toy){.host = host_new(1), .files = &files};
     Script *s = world.host->s;
     toy_init(&world, 1);
@@ -1401,19 +1402,19 @@ TEST(script_timings) {
         script_hash(s, &random, &state);
         us[i] = now_us() - start;
     }
-    report("game/: tick, commit and hash", us, N);
+    report("samples/switchboard/: tick, commit and hash", us, N);
     for (int i = 0; i < 2000; i++) {
         double start = now_us();
         CHECK(world_reload(&world));
         us[i] = now_us() - start;
     }
-    report("game/: load all files", us, 2000);
+    report("samples/switchboard/: load all files", us, 2000);
     for (int i = 0; i < N; i++) {
         double start = now_us();
         CHECK(script_draw(s));
         us[i] = now_us() - start;
     }
-    report("game/: draw", us, N);
+    report("samples/switchboard/: draw", us, N);
     game_files_free(&files);
 
     CHECK(load(s, KIT_GAME) && script_start(s));

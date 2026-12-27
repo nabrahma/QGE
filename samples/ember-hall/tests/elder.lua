@@ -1,5 +1,5 @@
 -- The rules of the last fight, one after the other. In the game as it is he begins in the porch, and there is nothing to test:
--- tools/ember_hall.py plays this from the last room on, with so many lives that he need not dodge.
+-- tools/gates/ember_hall.py plays this from the last room on, with so many lives that he need not dodge.
 local feel = require "feel"
 local my = feel.elder
 local step, seen, began = "others", {}, 0

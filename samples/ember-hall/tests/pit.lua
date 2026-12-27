@@ -1,6 +1,6 @@
 -- Nothing throws him about. When the room is won he waits where a gift will appear, then he runs and dashes without a plan, across
 -- pits, benches and the lamp and against walls. While he walks he must not move farther in a tick than he can walk.
--- tools/ember_hall.py plays this in the cistern and in the chapel, with one husk and many lives.
+-- tools/gates/ember_hall.py plays this in the cistern and in the chapel, with one husk and many lives.
 local feel = require "feel"
 local waves = require "waves"
 local STEP = feel.keeper.speed / 60 + 0.02

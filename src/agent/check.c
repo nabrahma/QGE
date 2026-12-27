@@ -178,7 +178,7 @@ static void check_camera(const Walk *w, const World *room, const char *name, con
             found ? ". Did you mean " : "", found ? found : "", found ? "?" : "");
 }
 
-static const char *const SHAPES[MODEL_SHAPES] = {"box", "sphere", "cylinder", "cone", "capsule", "plane", "wedge"};       // as in src/desk/room.c
+static const char *const SHAPES[MODEL_SHAPES] = {"box", "sphere", "cylinder", "cone", "capsule", "plane", "wedge"};       // as in src/session/room.c
 // Is there a file for this model or image? assets/images/fire@4x2.png is the image fire. Without assets/ there may still be what
 // was made of it. A file that is there but cannot be used is said by check_assets.
 static bool has_art(const Walk *w, bool image, const char *wanted, Nearest *near) {

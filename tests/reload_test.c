@@ -28,12 +28,12 @@ TEST(script_reload_after_saving_a_file) {
     Arena level = arena_make(arena_memory, sizeof arena_memory);
     Watcher *w = watcher_create(&level, SCRIPT_MAX_FILES);
 
-    // A copy of game/ that this test may change. Every run has its own, since two builds may be tested at once.
+    // A copy of samples/switchboard/ that this test may change. Every run has its own, since two builds may be tested at once.
     uint32_t count = 1;
     strcpy(names[0], "main.lua");
     for (uint32_t i = 0; i < count; i++) {
         char original[160];
-        snprintf(original, sizeof original, "game/%s", names[i]);
+        snprintf(original, sizeof original, "samples/switchboard/%s", names[i]);
         snprintf(paths[i], sizeof paths[i], "build/reload_test_%ld_%s", t.tv_nsec, names[i]);
         int64_t bytes = plat_read_file(original, texts[i], FILE_CAP);
         CHECK(bytes > 0 && bytes < FILE_CAP);

@@ -1,4 +1,4 @@
-// A robot at the mouse and the keyboard of the editor, for editor_test.c, editor_bench.c and tests/editor_shots.c. It finds
+// A robot at the mouse and the keyboard of the editor, for editor_test.c, editor_bench.c and tests/shots/editor_shots.c. It finds
 // buttons by what is written on them, so a change of the layout does not break it.
 #ifndef QGE_ROBOT_H
 #define QGE_ROBOT_H
