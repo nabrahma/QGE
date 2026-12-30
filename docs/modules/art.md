@@ -26,6 +26,7 @@
 ## Traps
 
 - `.qge/art.txt` holds a hash of every image that `qge art` wrote, so that it never replaces one that somebody painted. It is no list of who made what. Without it (a fresh clone) an image that differs from what its script draws is left alone, too: `--again` draws it.
+- `--again` takes away only the same image with another grid (`hero.png` or `hero@4x1.png` when it writes `hero@8x1.png`), never `hero.sketch.png`. What `qge art` did not make itself goes to the recycle bin.
 - Models for `art/` are cooked `plain`: their images are not packed, for `figure.c` reads single texels.
 - 2 billion steps of Lua are the end of one picture, 256 MB the end of one state.
 - `qge blender` reads only lines that begin with `QGE `. Blender itself writes lines that begin with `ERROR` about things that nobody needs.
