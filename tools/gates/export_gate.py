@@ -491,6 +491,18 @@ def what_is_gone(program, root, folder):
     print("  what was deleted is in no later file")
 
 
+def write_again(path, data):
+    """Windows holds a program for a moment after it has ended, while the virus scanner looks at it. Only the writing waits, nothing is asked twice."""
+    for wait in range(40):
+        try:
+            path.write_bytes(data)
+            return
+        except OSError:
+            if not WINDOWS or wait == 39:
+                raise
+            time.sleep(0.25)
+
+
 def damage(program, cook, folder, copy):
     data = copy.read_bytes()
     trailer = struct.unpack_from("<QQIII4s", data, len(data) - 32)
@@ -500,17 +512,17 @@ def damage(program, cook, folder, copy):
     cases = {"cut": data[:pack + 1000], "without its last byte": data[:-1], "without the pack": data[:pack], "with something behind it": data + b"x" * 100,
              "with another list": data[:-60] + bytes([data[-60] ^ 1]) + data[-59:], "with another trailer": data[:-20] + bytes([data[-20] ^ 1]) + data[-19:]}
     for what, changed in cases.items():
-        broken.write_bytes(changed)
+        write_again(broken, changed)
         broken.chmod(0o755)
         for words in ([], ["--version"], ["--try", "run", "--ticks", "10"]):
             expect("not complete" in run([broken, *words], broken.parent, 1), f"a game {what} does not say so")
     middle = bytearray(data)
     for at in range(pack + 5000, len(data) - 40000, 1500):    # some of everything that is packed
         middle[at] ^= 0x55
-    broken.write_bytes(middle)
+    write_again(broken, middle)
     expect("not complete" in run([broken], broken.parent, 1), "a game with damaged files does not say so")
     if WINDOWS:
-        broken.write_bytes(signed(data))
+        write_again(broken, signed(data))
         expect(run([broken, "--version"], broken.parent) == run([copy, "--version"], copy.parent), "a signed game does not find its files")
     print(f"  a file that is cut, changed or longer says so and ends: {len(cases) + 1} ways")
 
