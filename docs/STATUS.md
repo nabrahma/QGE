@@ -99,7 +99,7 @@ the room template begins in the room that is open. `qge api` says in one line wh
 
 ## Questions for the director
 
-- **Three limits of checks**, which nobody but the director changes: `fast` takes 15 to 25 s here and may take 10; two picture tests are too strict for a real graphics card; `sounds_of_a_session` gives up after 5 s, and an overloaded PC, such as GitHub's in the self-test, can need longer ([020](work/020-steer-as-in-blender.md)).
+- **Four limits of checks**, which nobody but the director changes: `fast` takes 15 to 25 s here and may take 10; two picture tests are too strict for a real graphics card; `sounds_of_a_session` gives up after 5 s, and an overloaded PC, such as GitHub's in the self-test, can need longer ([020](work/020-steer-as-in-blender.md)). New on 2026-12-30: `assets_swap_when_a_file_changes` waits 0.2 s for the word that a damaged file is refused, and GitHub's Windows needed longer once, with three copies tested at the same time. The second try was green.
 0. **Play Ember Hall, all rooms** (`.\build\qge.exe run samples\ember-hall`): does a hit feel good? Is it fair when a husk strikes although you just hit it? Does the camera that leans towards the mouse help or annoy? Is it too dark? Do the sounds annoy?
 1. **Open the editor** (`edit.cmd`), make a project from "desk", change a line while it plays, drag the time back. What feels wrong?
 2. **Play the desk game for ten minutes** (`.\build\qge.exe run samples\switchboard`): does handling the paper feel good?
