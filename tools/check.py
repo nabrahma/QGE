@@ -1148,18 +1148,18 @@ echo looked at everything
 GCC_FUZZ_SCRIPT = r"""
 OUT=$(mktemp -d /tmp/qge-fuzz.XXXXXX); export OUT; trap 'rm -r "$OUT"' EXIT; mkdir -p build/fuzz
 one() {
-  gcc -std=c17 -c -o "$OUT/$(echo "$1" | tr '/ ' __).o" -O1 -g -ffp-contract=off -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer $2 -w -Isrc \
+  gcc -std=c17 -c -o "$OUT/$(echo "$1" | tr '/ ' __).o" -O1 -g '-DQGE_SOURCE="."' -ffp-contract=off -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer $2 -w -Isrc \
     -isystem "$DEPS/SDL/include" -isystem "$DEPS/lua" -isystem third_party -isystem third_party/kb -isystem third_party/miniaudio -isystem third_party/stb "$1" 2>&1
 }
 try() {
-  gcc -fsanitize=address,undefined -o "$OUT/$1" "$OUT/$2.o" "$OUT/tests_fuzz_gcc.c.o" "$OUT/engine.a" -lm -Wl,--unresolved-symbols=ignore-all 2>&1 | grep -E "error|multiple" && return
+  gcc -fsanitize=address,undefined -o "$OUT/$1" "$OUT/$2.o" "$OUT/tests_support_fuzz_gcc.c.o" "$OUT/engine.a" -lm -Wl,--unresolved-symbols=ignore-all 2>&1 | grep -E "error|multiple" && return
   ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=print_stacktrace=1 "$OUT/$1" "$SECONDS_EACH" "build/fuzz/$1.input" "tests/corpus/$1" > "build/fuzz/$1.log" 2>&1
   if grep -q "^clean" "build/fuzz/$1.log"; then echo "$1 $(tail -1 "build/fuzz/$1.log")"; else echo "$1 FOUND $(grep -m1 -E "runtime error|ERROR: Addr|Assertion" "build/fuzz/$1.log"), see build/fuzz/$1.log"; fi
 }
 export -f one try
 { ls src/*/*.c | grep -vE "_(test|bench)\.c|miniaudio_impl" | sed "s/$/ '-fsanitize-coverage=trace-pc'/"; echo "tests/support/fuzz_gcc.c ''"; echo "$DEPS/lua/onelua.c '-DMAKE_LIB -include src/script/lua_config.h -fsanitize-coverage=trace-pc'" | sed 's/^\(.*onelua.c\)/"\1"/'; } \
   | xargs -P $(nproc) -d '\n' -I{} bash -c "one {}"
-(cd "$OUT" && ar rcs engine.a $(ls | grep -vE "_fuzz\.c\.o|tests_fuzz_gcc"))
+(cd "$OUT" && ar rcs engine.a $(ls | grep -vE "_fuzz\.c\.o|tests_support_fuzz_gcc"))
 for f in src/*/*_fuzz.c; do m=$(basename "$(dirname "$f")"); echo "${m}_$(basename "$f" .c) $(echo "$f" | tr / _)"; done | xargs -P $(nproc) -L1 bash -c 'try $0 $1'
 echo looked at everything
 """

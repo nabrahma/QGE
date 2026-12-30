@@ -5,11 +5,13 @@ table for us; this is the text for everybody else. Needs what `./check setup` fe
 
 usage: python tools/make/licences.py [--check]
 """
+import os
 import re
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+DEPS = Path(os.environ.get("QGE_DEPS") or ROOT / ".deps")
 TARGET = ROOT / "assets/licences.txt"
 WIDTH = 72                                                 # letters in a line, for the pause screen
 
@@ -30,8 +32,8 @@ def from_shader(path):                                     # from the copyright 
 
 
 PARTS = [
-    ("Lua", "the language of the game", lambda: from_lua(".deps/lua/lua.h")),
-    ("SDL", "window, keys, gamepads and graphics", lambda: whole(".deps/SDL/LICENSE.txt")),
+    ("Lua", "the language of the game", lambda: from_lua(DEPS / "lua/lua.h")),
+    ("SDL", "window, keys, gamepads and graphics", lambda: whole(DEPS / "SDL/LICENSE.txt")),
     ("Noto Sans", "font", lambda: whole("assets/fonts/OFL.txt")),
     ("JetBrains Mono", "font", lambda: whole("assets/fonts/OFL-jetbrains-mono.txt")),
     ("Noto Sans CJK", "font for Chinese and Japanese, changed", lambda: whole("assets/letters/OFL.txt")),
@@ -39,7 +41,7 @@ PARTS = [
     ("kb_text_shape", "how letters are set", lambda: whole("third_party/kb/LICENSE")),
     ("miniaudio", "sound", lambda: whole("third_party/miniaudio/LICENSE")),
     ("stb", "pictures, fonts and sounds", lambda: whole("third_party/stb/LICENSE")),
-    ("msdfgen", "fonts", lambda: whole(".deps/msdfgen/LICENSE.txt")),
+    ("msdfgen", "fonts", lambda: whole(DEPS / "msdfgen/LICENSE.txt")),
     ("cgltf", "models", lambda: whole("third_party/cgltf/LICENSE")),
     ("Lucide", "icons of the QGE editor", lambda: whole("assets/fonts/LICENSE-lucide.txt")),
 ]
