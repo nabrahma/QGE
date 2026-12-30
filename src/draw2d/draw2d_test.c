@@ -570,3 +570,68 @@ TEST(draw2d_gpu_matches_the_raster) {
     CHECK(worst > 45);                              // PRD M6
     gpu_shutdown();
 }
+
+// Pictures lie side by side in a layer without a gap. This one is green and all around it is red: turned, large as below the lens,
+// small and mirrored, nothing red may come in with its edge.
+static DrawSources green_in_red(DrawList *l) {                       // free(sprites) afterwards
+    enum { LAYER = 2048, X = 1031, Y = 1500 };                        // a layer as large as those of src/session/pictures.c
+    uint8_t *texels = malloc((size_t)LAYER * LAYER * 4);
+    for (uint32_t i = 0; i < LAYER * LAYER; i++) {
+        const bool inside = i % LAYER >= X && i % LAYER < X + 16 && i / LAYER >= Y && i / LAYER < Y + 16;
+        memcpy(texels + (size_t)i * 4, inside ? (const uint8_t[4]){0, 255, 0, 255} : (const uint8_t[4]){255, 0, 0, 255}, 4);
+    }
+    draw_list_clear(l);
+    for (int k = 0; k < 48; k++) {
+        static const float SCALES[] = {0.4f, 1, 3.7f, 6.3f};
+        const uint16_t place = draw_xform(l, 25 + (float)(k % 8) * 58.3f, 30 + (float)(k / 8) * 50.7f, (uint16_t)(k * 2731), SCALES[k % 4], 0, 0);
+        const float side = 44 / SCALES[k % 4] / (k % 3 ? 1 : 1.7f);
+        Inst *i = draw_inst(l, K_SPRITE, place, 0, -side / 2, -side / 2, side, side, 0xFFFFFFFF);
+        const int flip = k / 4 % 2 * 2;
+        i->uv[flip] = X, i->uv[1] = Y, i->uv[2 - flip] = X + 16, i->uv[3] = Y + 16;
+        i->angle = (uint16_t)(k % 5 * 7001);
+    }
+    draw_list_finish(l);
+    return (DrawSources){.sprites = texels, .sprite_w = LAYER, .sprite_h = LAYER, .sprite_layers = 1};
+}
+static bool only_green(const uint8_t *image) {
+    uint32_t green = 0, red = 0;
+    for (size_t i = 0; i < SCENE_BYTES; i += 4) green += image[i + 1] > 250, red += image[i] > 0;
+    if (red) printf("  %u pixels have something of their neighbour\n", red);
+    return green > 20000 && !red;
+}
+
+TEST(draw2d_pictures_take_nothing_from_their_neighbours) {
+    DrawList l = new_list(0, 200, 64, 8);
+    const DrawSources src = green_in_red(&l);
+    memset(scene_cpu, 0, SCENE_BYTES);
+    draw2d_raster(&l, &src, scene_cpu, SCENE_W, SCENE_H);
+    CHECK(only_green(scene_cpu));
+    free((void *)src.sprites);
+}
+
+TEST(draw2d_gpu_pictures_take_nothing_from_their_neighbours) {
+    if (!test_option("gpu", 0)) { printf("  skipped, needs --gpu=1\n"); return; }
+    DrawList l = new_list(0, 200, 64, 8);
+    const DrawSources src = green_in_red(&l);
+    const bool ready = gpu_init(GPU_OFFSCREEN, NULL, QGE_BUILD "/shaders") && draw2d_init(400, 64, 16, &src);
+    free((void *)src.sprites);
+    if (!ready) {
+        printf("  skipped: %s\n", gpu_error());
+        gpu_shutdown();
+        return;
+    }
+    gpu_seal();
+    gpu_frame_size(SCENE_W, SCENE_H);
+    const DrawList *lists[] = {&l};
+    uint32_t w, h;
+    CHECK(gpu_begin(&w, &h));
+    draw2d_upload(lists, 1);
+    gpu_pass_begin(&(GpuPass){.clear = {0, 0, 0, 1}});
+    draw2d_draw(0, w, h);
+    gpu_pass_end();
+    gpu_end();
+    CHECK(gpu_readback((GpuTexture){0}, scene_gpu, SCENE_BYTES));
+    write_image(QGE_BUILD "/images/neighbours_gpu.ppm", scene_gpu, SCENE_W, SCENE_H);
+    CHECK(only_green(scene_gpu));
+    gpu_shutdown();
+}

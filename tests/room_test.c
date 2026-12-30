@@ -1401,3 +1401,19 @@ TEST(room_from_the_side) {
     CHECK(pushed.at[2] == 0 && pushed.at[1] > 100.2f);
     close_art();
 }
+
+TEST(room_knows_who_has_a_gamepad) {
+    static const char SCENE[] = "qge scene 1\n[thing]\nid = 1\nkind = hero\n";
+    static const char SCRIPT[] = "local hero = {} function hero.on_tick(me, state, input) assert(input.gamepad == (state.n % 3 == 0)) end\n"
+        "local g = { scene = 'one', kinds = { hero = hero } } function g.new_state() return { n = 0 } end\n"
+        "function g.on_tick(state, input) state.n = state.n + 1 assert(input.gamepad == (state.n % 3 == 0)) if state.n == 4 then qge.freeze(3) end end return g\n";
+    void *own = malloc(session_bytes());
+    Session *s = session_create(own, session_bytes(), 1, hear);
+    CHECK(session_set_scene(s, "one", SCENE, strlen(SCENE)) && session_load_scripts(s, &(ScriptFile){"main.lua", SCRIPT, strlen(SCRIPT)}, 1) && session_start(s, 1));
+    SimRules rules = session_rules(s);
+    for (int n = 1; n <= 30; n++) CHECK(rules.step(s, &(InputFrame){.keys = (uint16_t)(n % 3 == 0 ? KEY_PAD : n % 2 ? KEY_ATTACK : 0)}));
+    if (*session_error(s)) printf("  %s\n", session_error(s));
+    CHECK(!*session_error(s));
+    session_destroy(s);
+    free(own);
+}

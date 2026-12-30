@@ -2740,3 +2740,60 @@ TEST(scene_undo_goes_far) {                                // 500 steps at least
     CHECK(back >= 32u * 1024 * 1024 / (2 * ed_tab(e)->doc.length + 64) - 2 || back == MANY);
     end();
 }
+
+TEST(scene_never_writes_what_it_cannot_read) {             // it would be gone from the screen, and only a person who reads scene files could bring it back
+    if (!open_room("cannot read")) return;
+    Editor *e = r->e;
+    if (!open_scene("scenes/high.scene", "qge scene 1\n\n[thing]\nid = 2147482496\nname = Hall\n")) return;
+    ed_choose(e, 2147482496, false);
+    const uint64_t before = room_hash(), text = text_hash();
+    CHECK(ed_add_thing(e, "model=box\n", "", NULL) == 0);
+    CHECK(strcmp(e->status, "Not changed: an id in this scene is too high") == 0 && e->status_kind == SAY_BAD);
+    CHECK(room() && !v->broken && room()->count == 1 && room_hash() == before && text_hash() == text && steps() == 0 && chosen() == 2147482496);
+    ed_nudge(e, 1, 0, 0);                                  // everything else goes on
+    CHECK(steps() == 1 && world_thing(room(), 2147482496)->at[0] != 0);
+    end();
+}
+
+TEST(scene_pastes_all_or_nothing) {
+    if (!open_room("all or nothing")) return;
+    Editor *e = r->e;
+    // The word [thing] in a remark is no thing. Nor is the head of a file, or its settings.
+    static const char *const NOTHING[] = {"# old [thing]\n", "qge scene 1\n\n[scene]\nsun_turn = 3\n", "hello"};
+    for (size_t i = 0; i < sizeof NOTHING / sizeof *NOTHING; i++) {
+        plat_copy_text(NOTHING[i]);
+        robot_key(r, 'v', UI_CTRL);
+        CHECK(steps() == 0 && strcmp(e->status, "There are no things in the clipboard") == 0);
+        e->status[0] = 0;
+    }
+
+    // A scene has 4,096 own fields. Copies with less than the first ones had would be another game, and nobody would know.
+    static char text[SCENE_CAP / 4];
+    size_t n = (size_t)snprintf(text, sizeof text, "qge scene 1\n");
+    for (uint32_t i = 1; i <= 800; i++) n += (size_t)snprintf(text + n, sizeof text - n, "\n[thing]\nid = %u\nat = %u 0 %u\nhp = 1\na = 1\nb = 1\nc = 1\nd = 1\n", i, i % 40, i / 40);
+    if (!open_scene("scenes/own.scene", text)) return;
+    ed_choose(e, 0, false);
+    for (uint32_t i = 1; i <= 50; i++) ed_choose(e, i, true);
+    robot_key(r, 'd', UI_CTRL);
+    CHECK(strcmp(e->status, "Not duplicated: the room is full: no more fields fit") == 0);
+    CHECK(room()->count == 800 && steps() == 0 && how_many() == 50 && strcmp(tab_text(), text) == 0);
+    robot_key(r, 'c', UI_CTRL), robot_key(r, 'v', UI_CTRL);
+    CHECK(strcmp(e->status, "Not pasted: the room is full: no more fields fit") == 0);
+    CHECK(room()->count == 800 && steps() == 0 && strcmp(tab_text(), text) == 0);
+    ed_choose(e, 0, false);
+    for (uint32_t i = 1; i <= 19; i++) ed_choose(e, i, true);                                    // and as many as there is room for
+    robot_key(r, 'd', UI_CTRL);
+    OwnField last;
+    CHECK(room()->count == 819 && steps() == 1 && world_own(room(), 819, 4, &last) && strcmp(last.name, "d") == 0);
+
+    // More things than there may be.
+    robot_key(r, 'z', UI_CTRL);
+    ed_choose(e, 0, false);
+    n = (size_t)snprintf(text, sizeof text, "qge scene 1\n");
+    for (uint32_t i = 1; i <= 1000; i++) n += (size_t)snprintf(text + n, sizeof text - n, "\n[thing]\nid = %u\n", i);
+    if (!open_scene("scenes/crowd.scene", text)) return;
+    for (uint32_t i = 1; i <= 25; i++) ed_choose(e, i, true);
+    robot_key(r, 'd', UI_CTRL);
+    CHECK(room()->count == 1000 && steps() == 0 && strstr(e->status, "a scene has at most 1,024 things") != NULL);
+    end();
+}

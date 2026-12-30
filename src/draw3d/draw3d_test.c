@@ -1867,7 +1867,9 @@ TEST(draw3d_lamp_tiles_forget_nobody) {
 }
 
 // The same pictures with and without leaving anything out, byte for byte: figures, sprites, half see-through things, sparks and lamps
-// all around the picture, a low sun, and cameras of every kind.
+// all around the picture, a low sun, and cameras of every kind. A real card is allowed one step of 255 in a few places. Which square of
+// the map a lamp gets depends on the pictures before, and a sixth of the map is no exact number: the last bit of where the card looks
+// for the shadow differs, also between two pictures with nothing left out (an RTX 3060: one byte in 18 million).
 TEST(draw3d_gpu_leaves_out_only_what_nobody_sees) {
     if (!on_gpu()) return;
     const Handle who[2] = {figure_load(&HERO_OUTFIT), figure_load(&IMP_OUTFIT)};
@@ -1931,9 +1933,10 @@ TEST(draw3d_gpu_leaves_out_only_what_nobody_sees) {
         const Seen3DCount n = draw3d_seen(0);
         items += n.items, seen += n.seen, shadows += n.shadows, lamps += n.lamps;
         uint32_t differ = 0;
-        for (int i = 0; i < PIXELS; i++) differ += whole[i] != pixels[i];
-        if (differ) printf("  picture %d: %u bytes differ\n", round, differ);
-        CHECK_EQ(differ, 0);
+        int most = 0;
+        for (int i = 0; i < PIXELS; i++) differ += whole[i] != pixels[i], most = abs(whole[i] - pixels[i]) > most ? abs(whole[i] - pixels[i]) : most;
+        if (differ) printf("  picture %d: %u bytes differ by up to %d\n", round, differ, most);
+        CHECK(differ == 0 || (!strstr(gpu_driver_name(), "llvmpipe") && differ <= 4 && most == 1));
     }
     printf("  of %u things %u were drawn and %u into the shadow map; a pixel asked %.1f of 32 lamps\n", items, seen, shadows, (double)lamps / ROUNDS);
     CHECK(seen < items / 2 && shadows < items);
