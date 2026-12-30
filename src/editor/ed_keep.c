@@ -25,13 +25,14 @@ LineEnds ed_line_ends(const char *text, size_t n) {
     return (LineEnds){.crlf = with * 2 > breaks, .bom = bom_of(text, n) > 0};
 }
 
-// One line of a text, without its line break. False: there is none any more.
+// One line of a text, without its line break. False: there is none any more. In the text of a tab a line break is only "\n", so a
+// "\r" before it is a letter that somebody sees there, and `cr` is for files.
 typedef struct { const char *at; size_t bytes; bool cr; } Line;
-static bool take_line(const char **from, const char *to, Line *l) {
+static bool take_line(const char **from, const char *to, bool file, Line *l) {
     const char *end = *from < to ? memchr(*from, '\n', (size_t)(to - *from)) : NULL;
     if (!end) return false;
     l->at = *from, l->bytes = (size_t)(end - *from);
-    l->cr = l->bytes && end[-1] == '\r';
+    l->cr = file && l->bytes && end[-1] == '\r';
     l->bytes -= l->cr;
     *from = end + 1;
     return true;
@@ -44,8 +45,8 @@ static bool together(const char *old, const char *old_end, const char *text, con
     enum { NEAR = 48, FAR_AWAY = 400 };
     static Line a[FAR_AWAY + 1], b[FAR_AWAY + 1];
     int olds = 0, news = 0;
-    while (olds <= FAR_AWAY && take_line(&old, old_end, &a[olds])) olds++;
-    while (news <= FAR_AWAY && take_line(&text, text_end, &b[news])) news++;
+    while (olds <= FAR_AWAY && take_line(&old, old_end, true, &a[olds])) olds++;
+    while (news <= FAR_AWAY && take_line(&text, text_end, false, &b[news])) news++;
     for (int all = 1; all <= FAR_AWAY; all++)
         for (int k = 0; k <= all; k++) {
             const int i = (all + 1) / 2 + (k & 1 ? -(k + 1) / 2 : k / 2), j = all - i;        // first as many of both: lines that were changed where they are
@@ -97,25 +98,25 @@ size_t ed_as_file(const char *old, size_t old_n, const char *text, size_t n, Lin
     bool lost = false;                                     // they do not, as far as one looked
     for (Line line, before; now < now_end;) {
         const char *next = now, *old_next = was;
-        if (!take_line(&next, now_end, &line)) {           // the last one, without a line break
+        if (!take_line(&next, now_end, false, &line)) {           // the last one, without a line break
             memcpy(out + used, now, (size_t)(now_end - now));
             used += (size_t)(now_end - now);
             break;
         }
-        const bool there = take_line(&old_next, was_end, &before);
+        const bool there = take_line(&old_next, was_end, true, &before);
         if (!gone && !came && there && !same_line(&before, &line) && !together(was, was_end, now, now_end, &gone, &came)) lost = true;
-        for (; gone > came; gone--) take_line(&was, was_end, &before);                       // more went than came: these went
+        for (; gone > came; gone--) take_line(&was, was_end, true, &before);                       // more went than came: these went
         if (!came) {
             old_next = was;
-            if (take_line(&old_next, was_end, &before) && (lost || same_line(&before, &line))) crlf = lost ? crlf : before.cr, was = old_next;
+            if (take_line(&old_next, was_end, true, &before) && (lost || same_line(&before, &line))) crlf = lost ? crlf : before.cr, was = old_next;
             lost = false;
         } else {
             came--;
-            if (gone) gone--, take_line(&was, was_end, &before);
+            if (gone) gone--, take_line(&was, was_end, true, &before);
         }
         memcpy(out + used, line.at, line.bytes);
         used += line.bytes;
-        if (crlf) out[used++] = '\r';
+        if (crlf || (line.bytes && line.at[line.bytes - 1] == '\r')) out[used++] = '\r';       // or that letter would be read as half of the line break
         out[used++] = '\n';
         now = next;
     }

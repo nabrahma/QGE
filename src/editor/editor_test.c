@@ -88,7 +88,7 @@ TEST(editor_e01_makes_a_project) {
     CHECK(e->play.started && e->play.tick > 20);
 
     ed_ask_new_project(e);                                 // names that cannot be are refused, and nothing is made
-    static const char *const BAD[] = {"", ".x", "a/b", "a:b", "Gr\xC3\xBC\303\237e an der Grenze"};
+    static const char *const BAD[] = {"", ".x", "a/b", "a:b", "Con", "lpt1.old", "Gr\xC3\xBC\303\237e an der Grenze"};
     for (size_t i = 0; i < sizeof BAD / sizeof *BAD; i++) {
         robot_frame(r);
         robot_key(r, 'a', UI_CTRL);
@@ -206,6 +206,9 @@ TEST(editor_e02_files) {
     robot_key(r, 'n', UI_CTRL);                            // twice the same name: no
     robot_type(r, "enemies\n");
     CHECK(e->ask == ASK_CREATE && e->ask_error[0]);
+    robot_key(r, 'a', UI_CTRL);
+    robot_type(r, "aux\n");                                // on some versions of Windows that is no file, and the text would be gone
+    CHECK(e->ask == ASK_CREATE && strstr(e->ask_error, "Windows keeps names"));
     robot_key(r, UK_ESCAPE, 0);
     CHECK_EQ(e->ask, ASK_NOTHING);
 
@@ -822,6 +825,7 @@ TEST(editor_line_breaks_against_a_simple_rule) {           // random files, rand
             for (uint32_t k = pcg32_below(&random, 4); k-- > 0;) old[n++] = (char)('a' + pcg32_below(&random, 2));
             if (i + 1 == lines && pcg32_below(&random, 2)) break;
             if (pcg32_below(&random, 2)) old[n++] = '\r';
+            if (round % 4 == 0 && old[n - (n > 0)] == '\r' && pcg32_below(&random, 2)) old[n++] = '\r';                    // what a careless program leaves behind
             old[n++] = '\n';
         }
         memcpy(text, old, n);

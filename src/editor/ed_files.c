@@ -39,6 +39,13 @@ static bool good_name(const char *name) {                  // on every system, n
     size_t n = strlen(name);
     return name[n - 1] != '.' && name[n - 1] != ' ';
 }
+static const char TAKEN_NAME[] = "Windows keeps names like con, aux and com1 for itself. Take another one";
+static bool taken_name(const char *name) {                 // con.lua may be a device there, and what is written into it is gone
+    char other[PATH_IN + 16];
+    if (strlen(name) + 8 > sizeof other) return false;
+    app_file_name(name, other, sizeof other);
+    return other[0] == '_' && name[0] != '_';
+}
 
 int64_t ed_read(Editor *e, const char *path) {
     char full[ED_PATH];
@@ -306,6 +313,7 @@ static const char LONG_SCRIPT[] = "The name of a script has at most 63 letters, 
 bool ed_create(Editor *e) {
     char path[PATH_IN], full[ED_PATH];
     if (!good_name(e->ask_name)) return refuse(e, BAD_NAME);
+    if (taken_name(e->ask_name)) return refuse(e, TAKEN_NAME);
     const bool script = e->ask_kind == 0, scene = e->ask_kind == 2, paper = e->ask_kind == 3;
     const char *ending = script && !ed_ends_with(e->ask_name, ".lua") ? ".lua" : scene && !ed_is_scene(e->ask_name) ? ".scene" : paper && !ed_ends_with(e->ask_name, ".doc") ? ".doc" : "";
     char name[PATH_IN + 8];
@@ -339,6 +347,7 @@ bool ed_create(Editor *e) {
 bool ed_rename(Editor *e) {
     char to[PATH_IN], from[PATH_IN], from_full[ED_PATH], to_full[ED_PATH];
     if (!good_name(e->ask_name)) return refuse(e, BAD_NAME);
+    if (taken_name(e->ask_name)) return refuse(e, TAKEN_NAME);
     if (!good_script_name(e->ask_name)) return refuse(e, LONG_SCRIPT);
     ed_copy(from, sizeof from, e->ask_path);
     ed_copy(to, sizeof to, from);
@@ -460,6 +469,7 @@ static bool copy_tree(Editor *e, const char *from, const char *to, size_t used, 
 bool ed_new_project(Editor *e, const char *parent, const char *name, uint32_t kind) {
     char folder[ED_PATH], from[ED_PATH], path[ED_PATH], text[PATH_IN + 128], home[ED_PATH];
     if (!good_name(name)) return refuse(e, BAD_NAME);
+    if (taken_name(name)) return refuse(e, TAKEN_NAME);
     if (!parent[0]) return refuse(e, "Choose a folder for it first");
     if (!plat_full_path(parent, home, sizeof home)) return refuse(e, plat_error());
     size_t n = strlen(home);
