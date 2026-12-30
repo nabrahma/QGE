@@ -1,6 +1,7 @@
 // Things, kinds and the room as a script sees them. The world itself is tested in src/world.
 #include "script/qge_script.h"
 #include "base/test.h"
+#include <math.h>
 
 // ---- a stage: what a session does, without a desk ----
 typedef struct {
@@ -1062,5 +1063,38 @@ TEST(script_room_api_matches_contract) {
     // The fields of an input in a room.
     CHECK(load_text(st, ROOM("", "local s = '' for k in pairs(input) do s = s .. k .. ' ' end assert(s == 'aim_x aim_z gamepad move_x move_z pressed x y ' and input.gamepad == false, s)")) && start(st) && tick(st));
     free(text);
+    stage_free(st);
+}
+
+TEST(script_room_angles_go_round) {
+    Stage *st = stage_new(1);
+    static const char LUA[] =
+        "local x, z = one.x, one.z for _, n in ipairs { 1000001, 1000080, -1000080, 9007199254740991, -123456789012345, 1000000.25, 1e15 + 0.125, -1e300, 1.7e308 } do "
+        "local r = math.fmod(n, 360) local dx, dz = qge.direction(n) local rx, rz = qge.direction(r) "
+        "assert(dx == rx and dz == rz and qge.sin(n) == qge.sin(r) and qge.cos(n) == qge.cos(r) and qge.sin(n) == dx and qge.cos(n) == dz, n) "
+        "me.pitch = r local as_float = me.pitch me.turn, me.pitch, me.roll, qge.room().sun_turn, qge.room().camera_turn = n, n, n, n, n "
+        "assert(me.turn == as_float and me.pitch == as_float and me.roll == as_float and qge.room().sun_turn == as_float and qge.room().camera_turn == as_float, n) "
+        "one.x, one.z = me.x + rx * 2, me.z + rz * 2 assert(#qge.hit(me, { distance = 3, width = 40, turn = n }) == 1 and #qge.hit(me, { distance = 3, width = 40, turn = r + 180 }) == 0, n) "
+        "qge.shake(1, 1, n) qge.sparks { at = me, turn = n } end one.x, one.z = x, z me.turn = 0 "
+        "for n = 999000, 1001000 do assert(qge.sin(n) == qge.sin(n % 360) and qge.cos(-n) == qge.cos(-(n % 360)), n) end";
+    char text[4096];
+    snprintf(text, sizeof text, ROOM("", "%s"), LUA);
+    const bool ok = load_text(st, text) && start(st) && tick(st);
+    if (!ok) printf("  %s\n", script_error(st->s));
+    CHECK(ok && st->bursts == 9 && st->burst.turn == (float)fmod(1.7e308, 360));
+
+    // Below a million nothing is taken away, not even by whole turns: the last digits of what games recorded would be others.
+    Pcg32 r;
+    pcg32_seed(&r, 25, 60);
+    for (int round = 0; round < 60; round++) {
+        const uint32_t big = pcg32_below(&r, 2000001), small = pcg32_below(&r, 1000);
+        const double n = round < 2 ? (round ? 999999 : -999999.75) : round % 2 ? ((double)big - 1e6) * 0.999 : ((double)big - 1e6) * 0.999 + (double)small / 1000;
+        float x, z;
+        world_direction((float)n, &x, &z);
+        snprintf(text, sizeof text, ROOM("", "local n, x, z = %.17g, %.17g, %.17g assert(qge.sin(n) == x and qge.cos(n) == z and qge.sin(math.tointeger(n) or n) == x, n)"), n, (double)x, (double)z);
+        const bool same = load_text(st, text) && start(st) && tick(st);
+        if (!same) printf("  %s\n", script_error(st->s));
+        CHECK(same);
+    }
     stage_free(st);
 }

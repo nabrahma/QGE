@@ -202,14 +202,14 @@ double number(lua_State *L, int i, const char *argument, double min, double max)
     return n;
 }
 
-// A counter that turns something may run for years. Up to a million degrees an angle stays as it was given, so that every game goes on
+// A counter that turns something may run for years. Below a million degrees an angle stays as it was given, so that every game goes on
 // as it was recorded; beyond it the whole circles go first. Both ways to take them away are exact, on every machine.
 static const double ROUND_LIMIT = 1e6;
 float degrees(lua_State *L, int i, const char *argument) {
     if (lua_type(L, i) != LUA_TNUMBER) return (float)number(L, i, argument, 0, 0);     // says what is wrong
     const double n = lua_tonumber(L, i);
     if (!isfinite(n)) return (float)bad_argument(L, argument, lua_pushfstring(L, "must be a finite number, got %f: something was divided by 0", n));
-    if (n >= -ROUND_LIMIT && n <= ROUND_LIMIT) return (float)n;
+    if ((float)n > (float)-ROUND_LIMIT && (float)n < (float)ROUND_LIMIT) return (float)n;                  // as world_direction asks: a million itself is too much for it
     return lua_isinteger(L, i) ? (float)(lua_tointeger(L, i) % 360) : (float)fmod(n, 360);
 }
 
