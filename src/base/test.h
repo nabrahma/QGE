@@ -29,6 +29,7 @@ void test_check_eq(long long a, long long b, const char *file, int line, const c
 void test_digest(const char *name, unsigned long long digest);
 long long test_option(const char *name, long long fallback);   // --name=5 on the command line
 long long test_rounds(long long all);                          // for tests that take a second or more: all of them, or with --quick=1 the first quarter
+bool test_file_of(const char *path, long long bytes);          // makes one of this size with nothing in it, and does not write 25 MB for that
 bool test_asserts(void (*mistake)(void));                      // true if the function stops at an assert; it must not own anything
 
 // Registers itself before main() runs, so a new test needs no list anywhere.
@@ -101,6 +102,9 @@ int main(int argc, char **argv) {
         else if (strncmp(argv[i], "--", 2) != 0 || !strchr(argv[i], '=')) { printf("unknown argument %s\n", argv[i]); return 2; }
     }
     setvbuf(stdout, NULL, _IONBF, 0);   // the name of a test that crashes must reach the log
+#ifdef TEST_START
+    TEST_START;
+#endif
     int ran = 0, failed = 0;
     for (TestCase *t = test_first; t; t = t->next) {
         if (!strstr(t->name, filter) || !test_named(t->name, names)) continue;

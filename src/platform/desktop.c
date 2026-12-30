@@ -5,6 +5,7 @@
 #endif
 #include "platform/internal.h"
 #include <SDL3/SDL.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <string.h>
 #ifdef _WIN32
@@ -709,6 +710,39 @@ void desktop_stop(void) {
     if (D.answer_lock) SDL_DestroyMutex(D.answer_lock);
     SDL_zero(D);
 }
+
+// ---- when the computer shuts down ----
+// Windows tells every window that it ends, and ends the program as soon as all have answered. SDL's window answers at once and tells
+// nobody. This one shows nothing and answers last: the program has heard in.quit by then, saved and left. On Linux SDL hears the signal.
+#ifdef _WIN32
+static atomic_bool ends;
+static LRESULT CALLBACK last_window(HWND window, UINT message, WPARAM a, LPARAM b) {
+    if (message == WM_QUERYENDSESSION) return TRUE;                                       // another program may still say no
+    if (message != WM_ENDSESSION) return DefWindowProcW(window, message, a, b);
+    if (a) atomic_store(&ends, true), Sleep(4500);                                        // after 5 s Windows waits no longer
+    return 0;
+}
+static DWORD WINAPI wait_for_the_end(void *unused) {
+    (void)unused;
+    const WNDCLASSW kind = {.lpfnWndProc = last_window, .hInstance = GetModuleHandleW(NULL), .lpszClassName = L"QGE end"};
+    RegisterClassW(&kind);
+    const HWND window = CreateWindowExW(WS_EX_TOOLWINDOW, kind.lpszClassName, L"", WS_POPUP, 0, 0, 0, 0, NULL, NULL, kind.hInstance, NULL);
+    MSG message;
+    while (window && GetMessageW(&message, NULL, 0, 0) > 0) DispatchMessageW(&message);
+    return 0;
+}
+void hear_the_end(void) {
+    static bool heard;                                                                    // one for the whole program, however often it opens a window
+    if (heard) return;
+    heard = true;
+    const HANDLE thread = CreateThread(NULL, 64 * 1024, wait_for_the_end, NULL, STACK_SIZE_PARAM_IS_A_RESERVATION, NULL);
+    if (thread) CloseHandle(thread);
+}
+bool session_ends(void) { return atomic_exchange(&ends, false); }
+#else
+void hear_the_end(void) {}
+bool session_ends(void) { return false; }
+#endif
 
 // ---- how busy the processor is ----
 #ifdef _WIN32

@@ -10,6 +10,8 @@ union SDL_Event;
 void events_clear(void);                             // desktop.c: a new poll begins
 void events_add(const union SDL_Event *e, float density);
 void desktop_stop(void);
+void hear_the_end(void);                              // desktop.c: from now on session_ends() is true when Windows shuts down
+bool session_ends(void);                             // once
 
 // What a stick reports, -32768 to 32767, as InputFrame has it. rest: how far from the middle it may be while nobody touches it,
 // as XInput advises for the two sticks. True: it is pushed beyond half, so somebody means it.

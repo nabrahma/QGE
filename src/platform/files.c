@@ -13,6 +13,9 @@
 
 enum { PATH_CAP = 1024, SUFFIX_CAP = 32, IO_MAX = 1 << 30 };
 typedef struct { int64_t bytes; uint64_t mtime_ns; } FileInfo;
+static bool flushes = true;                                // see plat_flush
+void plat_flush(bool on) { flushes = on; }
+
 enum { NOT_THERE = -1, NO_ROOM = -2, DAMAGED = -3 };       // what the functions below return instead of a size
 
 // Adds one name to the sorted, '\n' separated list in dst, unless it is there already. *used counts its bytes. False when
@@ -103,7 +106,7 @@ static bool write_new_file(const char *path, const uint8_t *src, size_t bytes, u
         ok = WriteFile(f, src + at, bytes - at > IO_MAX ? IO_MAX : (DWORD)(bytes - at), &put, NULL) && put > 0;
         at += put;
     }
-    ok = ok && FlushFileBuffers(f);
+    ok = ok && (!flushes || FlushFileBuffers(f));
     return CloseHandle(f) && ok;
 }
 
@@ -137,6 +140,8 @@ static bool replace_file(const char *from, const char *to, bool patient) {
         if (MoveFileExW(a, b, MOVEFILE_REPLACE_EXISTING)) return true;
         DWORD error = GetLastError();
         if (error != ERROR_ACCESS_DENIED && error != ERROR_SHARING_VIOLATION) return false;
+        const DWORD is = GetFileAttributesW(b);
+        if (is != INVALID_FILE_ATTRIBUTES && is & FILE_ATTRIBUTE_DIRECTORY) return false;           // a folder has that name, and no patience helps
         Sleep(10);
     }
     return false;
@@ -240,7 +245,7 @@ static bool write_new_file(const char *path, const uint8_t *src, size_t bytes, u
         if (ok) at += (size_t)put;
     }
     if (rights && fchmod(f, rights) != 0) errno = 0;                   // on a stick with the file system of Windows there are none
-    ok = ok && fsync(f) == 0;                                          // or a power cut could leave an empty file
+    ok = ok && (!flushes || fsync(f) == 0);                                          // or a power cut could leave an empty file
     return close(f) == 0 && ok;
 }
 

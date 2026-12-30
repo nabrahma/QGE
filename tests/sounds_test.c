@@ -80,9 +80,7 @@ TEST(sounds_are_found_or_said) {
     for (int i = 0; i <= 12; i++) {                                // nobody reads them here: only their size is asked
         char name[16];
         snprintf(name, sizeof name, "long%02d", i);
-        FILE *f = fopen(cooked(name), "wb");
-        CHECK(f && fseek(f, (i == 0 ? 25 : 22) * 1024 * 1024, SEEK_SET) == 0 && fputc(0, f) == 0);
-        if (f) fclose(f);
+        CHECK(test_file_of(cooked(name), (i == 0 ? 25 : 22) * 1024 * 1024 + 1));
     }
     CHECK_EQ(sounds_names(project, names, log_line), engine + 2 + 11);                        // eleven long ones and the little ones; the twelfth does not fit any more
     CHECK(said("qge: the sound 'long00' is longer than ten minutes, and it is left out") && said("qge: all sounds together take more than 256 MB, and 'long12' is left out"));

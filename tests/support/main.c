@@ -2,15 +2,16 @@
 #include "platform/platform.h"
 #define TEST_MAIN
 #define TEST_BLOCKS plat_blocks()
+#define TEST_START plat_flush(!test_option("quick", 0))      // twelve of these programs that wait for the disk wait for each other
 #include "base/test.h"
 #include <setjmp.h>
 #include <signal.h>
 
 // Where a test crashed: Windows says nothing but a number. The sanitizers have a better report of their own.
 #ifdef _WIN32
-#if !__has_feature(address_sanitizer)
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#if !__has_feature(address_sanitizer)
 #include <dbghelp.h>
 #pragma comment(lib, "dbghelp")
 
@@ -53,4 +54,18 @@ bool test_asserts(void (*mistake)(void)) {
     if (!caught) mistake();
     signal(SIGABRT, before);
     return caught;
+}
+
+bool test_file_of(const char *path, long long bytes) {
+#ifdef _WIN32
+    const HANDLE f = CreateFileA(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (f == INVALID_HANDLE_VALUE) return false;
+    const bool ok = SetFilePointerEx(f, (LARGE_INTEGER){.QuadPart = bytes}, NULL, FILE_BEGIN) && SetEndOfFile(f);        // fseek and fputc would write every zero before it
+    return CloseHandle(f) && ok;
+#else
+    FILE *f = fopen(path, "wb");
+    if (!f) return false;
+    const bool ok = fseek(f, (long)bytes - 1, SEEK_SET) == 0 && fputc(0, f) == 0;
+    return fclose(f) == 0 && ok;
+#endif
 }

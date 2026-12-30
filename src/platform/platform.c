@@ -95,6 +95,7 @@ bool plat_init(PlatBackend backend, const char *title, int width, int height, bo
             return false;
         }
         measure();
+        hear_the_end();
         plat.pad = -1;
         plat.x = (float)plat.width / 2;                       // until the mouse moves for the first time
         plat.y = (float)plat.height / 2;
@@ -309,6 +310,7 @@ static PlatInput poll_window(void) {
     // Looking for gamepads takes 0.1 s, so the first picture comes before it. Without this there are no pads, and that is all.
     if (plat.polls < 2 && ++plat.polls == 2) SDL_InitSubSystem(SDL_INIT_GAMEPAD);
     events_clear();
+    in.quit = session_ends();
     while (SDL_PollEvent(&e)) {
         events_add(&e, plat.density);
         switch (e.type) {
