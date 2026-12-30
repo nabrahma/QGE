@@ -2,7 +2,6 @@
 // Only the hands are different.
 #include "agent/inner.h"
 #include "draw3d/draw3d.h"
-#include "text/text.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -135,7 +134,6 @@ bool walk_fits(const Options *o) {
 
 void walk_close(Walk *w) {
     bot_close(w);
-    text_init(&w->arena, "", 0);                           // refused, which makes it forget the font in the block that app_close gives back
     app_close(&w->app);
     free(w->block);
     plat_log_into(NULL);

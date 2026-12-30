@@ -4,6 +4,7 @@
 #include "session/app.h"
 #include "session/robot.h"
 #include "session/inner.h"
+#include "text/text.h"
 #include "draw3d/test_model.h"
 #include <math.h>
 
@@ -1244,7 +1245,9 @@ TEST(room_game_with_figures) {
     CHECK(most == 23 && sparks > 100);
     CHECK(!*session_error(app.session));
     const uint64_t unknown = sim_hash(&app.rules);
+    CHECK(text_layout("a", 24, 0) != NULL);
     app_close(&app);
+    CHECK(text_layout("a", 24, 0) == NULL);                          // the fonts lay in the memory that is gone
 
     // Played in a window it writes the file once, and from then on the lengths are part of the game.
     CHECK(open_game());

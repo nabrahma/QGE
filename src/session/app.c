@@ -563,6 +563,7 @@ void app_close(App *a) {
     plat_file_finish();
     pictures_close(a->pictures);
     gpu_shutdown();
+    text_init(&a->memory.permanent, "", 0);                  // refused, which makes it forget the fonts: they lie in the block that goes now
     letters_free();
     if (a->session) session_destroy(a->session);
     plat_shutdown();                                         // ends the file thread first: it writes into this block
