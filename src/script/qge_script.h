@@ -126,11 +126,11 @@ typedef struct {
     int32_t  x, y;                                                // the cursor, whole canvas units
     bool     pressed;                                             // the left button went down
     uint8_t  down, went_down, went_up;                            // ACTION_...; the last two since the same functions were asked before
-    float    move_x, move_z;                                      // on the ground, one long at most
+    float    move_x, move_z;                                      // one long at most, as the functions of the world have it; scripts read move_x and move_y, or move_z in a side room
     bool     gamepad;                                             // the last press came from one
-    bool     aims;                                                // there is a room, so aim_x and aim_z mean something
+    bool     aims;                                                // there is a room, so aim_x and aim_z mean something: a place on the ground, or on the wall of a side room
     float    aim_x, aim_z;
-    bool     side;                                                // the room is seen from the side: move_z and aim_z are -y there
+    bool     side;                                                // the room is seen from the side: move_z and aim_z are how far down there
     float    steer_x, steer_y;                                    // the stick or the keys as they are, right and down: for menus. Also on a desk
     int32_t  wheel;                                               // notches, up is more than 0. Also on a desk
 } ScriptInput;

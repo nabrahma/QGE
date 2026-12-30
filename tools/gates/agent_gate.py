@@ -258,7 +258,7 @@ def play_room(qge, sample, commands):
     shutil.copytree(sample, qge.folder / "room", ignore=shutil.ignore_patterns(".qge"))
     expect(re.match(r"OK \d+ \.lua files, 2 scenes, 0 tests written, 60 ticks without input\n", qge("check room")), "tests/projects/room is not right")
     (qge.folder / "room/tests").mkdir()
-    (qge.folder / "room/tests/walk.play").write_text("1 move 0 -1\n1 aim 0 -9\n21 expect room.Zoe.z < 2\n30 press attack\n40 move 0 0\n60 down special\n61 up special\n61 expect count room.arrow == 1\n",
+    (qge.folder / "room/tests/walk.play").write_text("1 move 0 1\n1 aim 0 9\n21 expect room.Zoe.y > -2\n30 press attack\n40 move 0 0\n60 down special\n61 up special\n61 expect count room.arrow == 1\n",
                                                      encoding="utf-8", newline="\n")
     text = qge("play room")
     expect("passed room/tests/walk.play: 61 ticks, 2 expectations, hash " in text, text)
@@ -519,7 +519,7 @@ def look_at_room(qge):
     arena = room / "scenes/arena.scene"
     text = arena.read_text(encoding="utf-8")
     expect(much_of(pink) < 0.0001 and much_of(green) < 0.0001, "the room had these colours before")
-    arena.write_text(text + "\n[thing]\nsprite = leaf\nsprite_way = lies\nsprite_height = 3\nat = 0 0.05 0\n", encoding="utf-8", newline="\n")
+    arena.write_text(text + "\n[thing]\nsprite = leaf\nsprite_way = lies\nsprite_height = 3\nat = 0 0 0.05\n", encoding="utf-8", newline="\n")
     expect(much_of(pink) > 0.01, "an image that nobody has is not to be seen")
     (room / "assets/images").mkdir(parents=True)
     (room / "assets/images/leaf.png").write_bytes(png(16, 16, (40, 220, 60)))
@@ -617,7 +617,7 @@ def fault_3(qge):
     folder = small_game(qge, "rooms")
     (folder / "scenes").mkdir()
     for i in range(513):
-        (folder / f"scenes/r{i}.scene").write_text("qge scene 1\n")
+        (folder / f"scenes/r{i}.scene").write_text("qge scene 2\n")
     wrong = "ERROR scenes has 513 files, with 5533 bytes of names, and the game does not see all of them: 512 files and 32767 bytes are the most\n"
     same(qge("state rooms", 1), wrong + "FAIL the game does not load\n", "too many scenes")
     expect(qge("check rooms", 1).startswith(wrong), "check says nothing about too many scenes")
@@ -700,7 +700,7 @@ def fault_14(qge):
 
 def fault_7(qge):
     """What a scene says and nobody hears, also in a room that nobody has entered."""
-    late = ("qge scene 1\n[scene]\ncamera_follow = Zeo\n[thing]\nname = Zoe\nkind = hero\nat = 0 0 0\nspeed = 4\n[things]\nat = 1 1 1\n[thing]\nname = tree\nmodel = tree\nposition = 1 2 3\n"
+    late = ("qge scene 2\n[scene]\ncamera_follow = Zeo\n[thing]\nname = Zoe\nkind = hero\nat = 0 0 0\nspeed = 4\n[things]\nat = 1 -1 1\n[thing]\nname = tree\nmodel = tree\nposition = 1 2 3\n"
             "[thing]\nmodel = face\nposition = 4 5 6\n[thing]\nsprite = face\nluck = 7\n[thing]\nkind = ghost\n[thing]\nmodel = boxx\n")
     room = ROOM.replace("kinds = { hero = Hero }", 'kinds = { hero = Hero, ghost = { model = "ghoul" } }')
     small_game(qge, "scenes", main_lua=room, scenes_late_scene=late, assets_images_face_png=png(16, 16, (1, 2, 3)))
@@ -762,7 +762,7 @@ def fault_11(qge):
     for file, text in (("tests/start.play", "5 expect state.ticks == 5\n"), ("tests/b.lua", (folder / "tests/b.lua").read_text()), ("main.lua", SMALL)):
         (folder / file).write_bytes(b"\xef\xbb\xbf" + text.replace("\n", "\r\n").encode())      # Set-Content -Encoding utf8
     expect(", 1 expectation, " in qge("play windows"), "a mark in front of a file is no part of it")
-    for file, text in (("tests/start.play", "5 end\n"), ("main.lua", SMALL), ("scenes/a.scene", "qge scene 1\n")):
+    for file, text in (("tests/start.play", "5 end\n"), ("main.lua", SMALL), ("scenes/a.scene", "qge scene 2\n")):
         whole = (folder / file).read_bytes() if (folder / file).exists() else None
         (folder / file).parent.mkdir(exist_ok=True)
         (folder / file).write_bytes(b"\xff\xfe" + text.encode("utf-16-le"))               # what > and Out-File write

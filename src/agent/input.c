@@ -60,8 +60,8 @@ static bool on_ground(Rest *r, const char *act, float limit, float to[2], char *
         char text[AGENT_WORD];
         snprintf(text, sizeof text, "%.*s", shown(w), w.at);
         const double n = is_number(w) && w.bytes <= (uint32_t)shown(w) ? strtod(text, NULL) : 2.0 * limit;
-        if (!w.bytes) REFUSE("%s is missing: write `%s 1 0`, first x and then z on the ground of the room, or y in a room seen from the side", i ? "z" : "x", act);
-        if (!(n >= -limit && n <= limit)) REFUSE("%s must be a number from %g to %g, not %s", i ? "z" : "x", (double)-limit, (double)limit, text);
+        if (!w.bytes) REFUSE("%s is missing: write `%s 1 0`, first x and then y on the ground of the room, or z in a room seen from the side", i ? "y" : "x", act);
+        if (!(n >= -limit && n <= limit)) REFUSE("%s must be a number from %g to %g, not %s", i ? "y" : "x", (double)-limit, (double)limit, text);
         to[i] = (float)n;
     }
     return true;
@@ -365,7 +365,7 @@ InputFrame hand_frame(Hand *h, const World *w, uint32_t tick) {
     }
     InputFrame f = {.tick = tick - 1, .cursor_x = (int16_t)h->x, .cursor_y = (int16_t)h->y, .buttons = input_buttons(buttons, h->wheel), .keys = keys};
     if (w) room_hand(w, h, &f);
-    else f.move_x = (int8_t)lroundf(h->way[0] * 127), f.move_y = (int8_t)lroundf(h->way[1] * 127);          // a desk has no camera that turns: 0 1 is down
+    else f.move_x = (int8_t)lroundf(h->way[0] * 127), f.move_y = (int8_t)-lroundf(h->way[1] * 127);         // a desk has no camera that turns: 0 1 is up
     h->buttons_before = buttons;
     h->keys_before = keys;
     h->tapped_before = h->tapped_buttons || h->tapped_keys;

@@ -26,8 +26,8 @@ static const char GAME[] =
     "  for _, t in ipairs(qge.things()) do local a = t.x + t.radius + t.sx t.turn = t.turn + 1 end\n"
     "end\n"
     "return g\n";
-static const char START[] = "qge scene 1\n[thing]\nkind = imp\nat = 1 0 2\nhp = 5\nangry = yes\n[thing]\nkind = imp\nname = Zoe\nword = hello\n"
-                            "[thing]\nat = 4 0 0\nshape = box\nsize = 1 1 8\nsolid = yes\nfixed = yes\n";
+static const char START[] = "qge scene 2\n[thing]\nkind = imp\nat = 1 -2 0\nhp = 5\nangry = yes\n[thing]\nkind = imp\nname = Zoe\nword = hello\n"
+                            "[thing]\nat = 4 0 0\nshape = box\nsize = 1 8 1\nsolid = yes\nfixed = yes\n";
 
 static void expect(bool ok, const char *what) {
     if (ok) return;

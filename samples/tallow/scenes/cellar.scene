@@ -1,4 +1,4 @@
-qge scene 1
+qge scene 2
 
 # Behind the cracked wall. Nobody has to find it.
 [scene]
@@ -51,33 +51,33 @@ row = ####################
 id = 1
 name = Tallow
 kind = tallow
-at = 57 -10 0
+at = 57 0 -10
 
 [thing]
 id = 2
 kind = gift
-at = 52 -9 0
+at = 52 0 -9
 gives = wax
 says = Good wax. You have one more flame.
 
 [thing]
 id = 3
 kind = candles
-at = 45.5 -9 -0.4
+at = 45.5 0.4 -9
 
 [thing]
 id = 4
 kind = candles
-at = 48 -10 -0.6
+at = 48 0.6 -10
 
 [thing]
 id = 5
 kind = candles
-at = 55.5 -10 -0.6
+at = 55.5 0.6 -10
 
 [thing]
 id = 6
-at = 40 -12 -6
+at = 40 6 -12
 sprite = arcade
 sprite_height = 11
 shape = none
@@ -86,7 +86,7 @@ tint = #8a6448
 
 [thing]
 id = 7
-at = 51 -12 -6
+at = 51 6 -12
 sprite = arcade
 sprite_height = 11
 shape = none
@@ -95,7 +95,7 @@ tint = #8a6448
 
 [thing]
 id = 8
-at = 62 -12 -6
+at = 62 6 -12
 sprite = arcade
 sprite_height = 11
 shape = none
@@ -104,7 +104,7 @@ tint = #8a6448
 
 [thing]
 id = 9
-at = 49 -11 -3
+at = 49 3 -11
 sprite = pillar
 sprite_height = 8
 shape = none
@@ -113,7 +113,7 @@ tint = #b08a68
 
 [thing]
 id = 10
-at = 57 -11 -3
+at = 57 3 -11
 sprite = pillar
 sprite_height = 8
 shape = none
@@ -122,7 +122,7 @@ tint = #b08a68
 
 [thing]
 id = 11
-at = 46 -13 3.5
+at = 46 -3.5 -13
 sprite = ferns
 sprite_height = 3
 shape = none

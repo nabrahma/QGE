@@ -202,8 +202,8 @@ function examples.Kind()
   function Imp.on_tick(me, state, input)
     local hero = qge.nearest("hero", me)
     if not hero then return end
-    local dx, dz = me:way_to(hero)
-    if dx then me:move(dx * me.speed / 60, dz * me.speed / 60) end
+    local dx, dy = me:way_to(hero)
+    if dx then me:move(dx * me.speed / 60, dy * me.speed / 60) end
   end
 
   function Imp.on_touch(me, other, state)
@@ -223,7 +223,7 @@ function examples.Game(hero, imp)
 end
 
 function examples.Thing(me)
-  me.x, me.y = me.x + 0.01, 0.5                           -- metres; this goes through walls, me:move does not
+  me.x, me.z = me.x + 0.01, 0.5                           -- metres; this goes through walls, me:move does not
   me.vx, me.drag = 6, 5                                   -- a push that dies out
   me.tint, me.glow = 0xFF8040FF, 2
   me.mark, me.mark_radius = "ring", 1.5                   -- a sign on the ground that goes where it goes
@@ -237,9 +237,9 @@ function examples.Room()
 end
 
 function examples.spawn(me)
-  local dx, dz = qge.direction(me.turn)
-  qge.spawn("imp", me.x + dx, me.z + dz, { hp = 10, vx = dx * 18, vz = dz * 18 })
-  qge.spawn("", me.x, me.z, { turn = me.turn, mark = "arc", mark_radius = 2, fade_ticks = 8 })          -- only to look at, and gone in 8 ticks
+  local dx, dy = qge.direction(me.turn)
+  qge.spawn("imp", me.x + dx, me.y + dy, { hp = 10, vx = dx * 18, vy = dy * 18 })
+  qge.spawn("", me.x, me.y, { turn = me.turn, mark = "arc", mark_radius = 2, fade_ticks = 8 })          -- only to look at, and gone in 8 ticks
 end
 
 function examples.load_scene(me, state)
@@ -262,8 +262,8 @@ function examples.hit(me, state)
 end
 
 function examples.ray(me, state)
-  local dx, dz = qge.direction(me.turn)
-  local thing, distance = qge.ray(me.x, me.z, me.x + dx * 10, me.z + dz * 10, { except = me })
+  local dx, dy = qge.direction(me.turn)
+  local thing, distance = qge.ray(me.x, me.y, me.x + dx * 10, me.y + dy * 10, { except = me })
   if thing and distance < 3 and thing.hurt then thing:hurt(1, state) end
 end
 
@@ -318,24 +318,24 @@ function examples.key()
 end
 
 function examples.sin(me, state)
-  me.y = 0.5 + qge.sin(state.wait * 6) * 0.2              -- up and down once a second
+  me.z = 0.5 + qge.sin(state.wait * 6) * 0.2              -- up and down once a second
 end
 
 function examples.cos(me, state)
-  me.x, me.z = qge.cos(state.wait) * 3, qge.sin(state.wait) * 3
+  me.x, me.y = qge.cos(state.wait) * 3, qge.sin(state.wait) * 3
 end
 
 function examples.turn_to(me)
-  me.turn = qge.turn_to(0 - me.x, 0 - me.z)               -- looks at the middle of the room
+  me.turn = qge.turn_to(0 - me.x, 0 - me.y)               -- looks at the middle of the room
 end
 
 function examples.direction(me)
-  local dx, dz = qge.direction(me.turn)
-  me:move(dx * 4 / 60, dz * 4 / 60)                       -- straight on, 4 metres per second
+  local dx, dy = qge.direction(me.turn)
+  me:move(dx * 4 / 60, dy * 4 / 60)                       -- straight on, 4 metres per second
 end
 
 function examples.sqrt(me)
-  me.speed_now = qge.sqrt(me.vx * me.vx + me.vz * me.vz)
+  me.speed_now = qge.sqrt(me.vx * me.vx + me.vy * me.vy)
 end
 
 function examples.input_pressed(me, state, input)
@@ -361,18 +361,18 @@ function examples.input_released(me, state, input)
 end
 
 function examples.me_move(me, state, input)
-  me:move(input.move_x * 4 / 60, input.move_z * 4 / 60)   -- 4 metres per second
+  me:move(input.move_x * 4 / 60, input.move_y * 4 / 60)   -- 4 metres per second
 end
 
 function examples.me_way_to(me)
   local imp = qge.nearest("imp", me)
   if not imp then return end
-  local dx, dz = me:way_to(imp)
-  if dx then me:move(dx * 2 / 60, dz * 2 / 60) end        -- no way: dx is nil
+  local dx, dy = me:way_to(imp)
+  if dx then me:move(dx * 2 / 60, dy * 2 / 60) end        -- no way: dx is nil
 end
 
 function examples.me_look_at(me, state, input)
-  me:look_at(input.aim_x, input.aim_z)
+  me:look_at(input.aim_x, input.aim_y)
 end
 
 function examples.me_distance(me)
@@ -386,7 +386,7 @@ function examples.me_sees(me)
 end
 
 function examples.me_play(me)
-  me:play(me.vx == 0 and me.vz == 0 and "idle" or "run")  -- names of clips in its model
+  me:play(me.vx == 0 and me.vy == 0 and "idle" or "run")  -- names of clips in its model
 end
 
 function examples.me_clip_done(me)
@@ -423,11 +423,11 @@ end
 
 -- Rooms that are seen from the side.
 function examples.land(me)
-  if qge.land(me.x, me.y - 0.5) == "low" then qge.log "he stands on a platform" end
+  if qge.land(me.x, me.z - 0.5) == "low" then qge.log "he stands on a platform" end
 end
 
 function examples.set_land(me)
-  if me.hp and me.hp < 50 then qge.set_land(me.x - 1, me.y - 1, nil, 3, 1) end      -- the floor breaks under him
+  if me.hp and me.hp < 50 then qge.set_land(me.x - 1, me.z - 1, nil, 3, 1) end      -- the floor breaks under him
 end
 
 function examples.scene()

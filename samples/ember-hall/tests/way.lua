@@ -8,19 +8,19 @@ local step, seen, began = "wounded", {}, 0
 local function must(right, words, ...) if not right then error(words:format(...)) end end
 
 local function to(keeper, other)
-  local dx, dz = keeper:way_to(other)
-  if not dx then dx, dz = qge.direction(qge.turn_to(other.x - keeper.x, other.z - keeper.z)) end
-  return ("move %.2f %.2f"):format(dx, dz)
+  local dx, dy = keeper:way_to(other)
+  if not dx then dx, dy = qge.direction(qge.turn_to(other.x - keeper.x, other.y - keeper.y)) end
+  return ("move %.2f %.2f"):format(dx, dy)
 end
 
-local function throw(at) return ("move 0 0; aim %.2f %.2f; press special"):format(at.x, at.z) end
+local function throw(at) return ("move 0 0; aim %.2f %.2f; press special"):format(at.x, at.y) end
 
 -- The husk with the staff. The spitter with two embers, the second one when its own shots are in the air.
 local function fight(keeper)
   local husk, spitter = qge.nearest("husk", keeper), qge.nearest("spitter", keeper)
   if husk and husk.doing ~= "arrive" then
     if husk:distance(keeper) > 1.9 then return to(keeper, husk) end
-    return ("move 0 0; aim %.2f %.2f; press attack"):format(husk.x, husk.z)
+    return ("move 0 0; aim %.2f %.2f; press attack"):format(husk.x, husk.y)
   end
   if husk or not spitter or spitter.doing == "arrive" then return "move 0 0" end
   if not keeper:sees(spitter) or spitter:distance(keeper) > 9 then return to(keeper, spitter) end

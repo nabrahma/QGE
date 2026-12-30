@@ -327,7 +327,7 @@ bool ed_create(Editor *e) {
         if (!plat_make_folder(full)) return refuse(e, "The folder could not be made. Is the name too long, or the disk write protected?");
         if (e->ask_path[0] && !is_open(e, e->ask_path)) toggle(e, e->ask_path);
     } else {
-        const char *text = script ? "local M = {}\n\n\nreturn M\n" : scene ? ed_side(e) ? ed_side_scene(e) : "qge scene 1\n\n[scene]\n" : "qge document 1\n\n[paper]\nsize = 620 800\n";
+        const char *text = script ? "local M = {}\n\n\nreturn M\n" : scene ? ed_side(e) ? ed_side_scene(e) : "qge scene 2\n\n[scene]\n" : "qge document 1\n\n[paper]\nsize = 620 800\n";
         uint64_t seen = NOT_SEEN;
         const char *why;
         char folder[ED_PATH];

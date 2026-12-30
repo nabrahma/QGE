@@ -1,4 +1,4 @@
-qge scene 1
+qge scene 2
 
 # High up, and the wind has taken the floor in two places. Both gaps ask for the updraught.
 [scene]
@@ -58,68 +58,68 @@ row = ####################################################
 id = 1
 name = Tallow
 kind = tallow
-at = 66 57 0
+at = 66 0 57
 
 [thing]
 id = 2
 kind = thorns
-at = 77.5 52 0
+at = 77.5 0 52
 wide = 11
 
 [thing]
 id = 3
 kind = thorns
-at = 96.5 52 0
+at = 96.5 0 52
 wide = 11
 
 [thing]
 id = 4
 kind = spitter
-at = 85 58 0
+at = 85 0 58
 
 [thing]
 id = 5
 kind = moth
-at = 78 63 0
+at = 78 0 63
 
 [thing]
 id = 6
 kind = beetle
-at = 88.5 57 0
+at = 88.5 0 57
 
 [thing]
 id = 7
 kind = spitter
-at = 105 59 0
+at = 105 0 59
 
 [thing]
 id = 8
 kind = moth
-at = 97 63 0
+at = 97 0 63
 
 [thing]
 id = 9
 kind = bench
-at = 111 57 -0.5
+at = 111 0.5 57
 
 [thing]
 id = 10
 kind = candles
-at = 69 57 -0.4
+at = 69 0.4 57
 
 [thing]
 id = 11
 kind = candles
-at = 89.5 57 -0.4
+at = 89.5 0.4 57
 
 [thing]
 id = 12
 kind = candles
-at = 113.5 57 -0.4
+at = 113.5 0.4 57
 
 [thing]
 id = 13
-at = 64 50.5 -7
+at = 64 7 50.5
 sprite = arcade
 sprite_height = 16
 shape = none
@@ -128,7 +128,7 @@ tint = #b8705a
 
 [thing]
 id = 14
-at = 80 50.5 -7
+at = 80 7 50.5
 sprite = arcade
 sprite_height = 16
 shape = none
@@ -137,7 +137,7 @@ tint = #b8705a
 
 [thing]
 id = 15
-at = 96 50.5 -7
+at = 96 7 50.5
 sprite = arcade
 sprite_height = 16
 shape = none
@@ -146,7 +146,7 @@ tint = #b8705a
 
 [thing]
 id = 16
-at = 112 50.5 -7
+at = 112 7 50.5
 sprite = arcade
 sprite_height = 16
 shape = none
@@ -155,7 +155,7 @@ tint = #b8705a
 
 [thing]
 id = 17
-at = 60 48 -18
+at = 60 18 48
 sprite = arcade
 sprite_height = 26
 shape = none
@@ -164,7 +164,7 @@ tint = #8c4c40
 
 [thing]
 id = 18
-at = 86 48 -18
+at = 86 18 48
 sprite = arcade
 sprite_height = 26
 shape = none
@@ -173,7 +173,7 @@ tint = #8c4c40
 
 [thing]
 id = 19
-at = 112 48 -18
+at = 112 18 48
 sprite = arcade
 sprite_height = 26
 shape = none
@@ -182,7 +182,7 @@ tint = #8c4c40
 
 [thing]
 id = 20
-at = 76 53 -3
+at = 76 3 53
 sprite = beam
 sprite_height = 14
 shape = none
@@ -193,7 +193,7 @@ roll = -14
 
 [thing]
 id = 21
-at = 92 53 -3
+at = 92 3 53
 sprite = beam
 sprite_height = 14
 shape = none
@@ -204,7 +204,7 @@ roll = -14
 
 [thing]
 id = 22
-at = 108 54 -3
+at = 108 3 54
 sprite = beam
 sprite_height = 13
 shape = none
@@ -215,7 +215,7 @@ roll = -14
 
 [thing]
 id = 23
-at = 74 62 -4
+at = 74 4 62
 sprite = bell
 sprite_height = 6
 shape = none
@@ -224,7 +224,7 @@ tint = #e0b090
 
 [thing]
 id = 24
-at = 98 62 -9
+at = 98 9 62
 sprite = bell
 sprite_height = 7
 shape = none
@@ -233,7 +233,7 @@ tint = #b07860
 
 [thing]
 id = 25
-at = 87 55 -4
+at = 87 4 55
 sprite = pillar
 sprite_height = 13
 shape = none
@@ -242,7 +242,7 @@ tint = #c08a78
 
 [thing]
 id = 26
-at = 103 55 -4
+at = 103 4 55
 sprite = pillar
 sprite_height = 13
 shape = none
@@ -251,7 +251,7 @@ tint = #c08a78
 
 [thing]
 id = 27
-at = 87 54.4 3.5
+at = 87 -3.5 54.4
 sprite = ferns
 sprite_height = 3.4
 shape = none

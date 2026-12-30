@@ -13,9 +13,9 @@
 --
 --   WORLD.taken(state.world, me)      is this thing used up: a coin, a wall that broke, a foe that does not come back? In on_spawn: ask, and remove it
 --   WORLD.take(state.world, me)       remember that it is
---   WORLD.rest(state.world, x, y)     from now on he comes back to this place, in this room
+--   WORLD.rest(state.world, x, z)     from now on he comes back to this place, in this room
 --   WORLD.back(state.world)           he goes there, as after a fall: every room is as in its scene again, without what was taken
---   WORLD.go(state.world, "crypt", x, y)     or to any other place
+--   WORLD.go(state.world, "crypt", x, z)     or to any other place
 -- Each scene has its Hero, where he stands when one starts there. `state.world.room` is the name of the room, `state.world.seen` a table of those he was in.
 local DARK = 10                                             -- ticks until it is dark, and until it is light again
 local BLACK = 0x05060A00                                    -- the colour of the dark. The last two digits are made here
@@ -32,7 +32,7 @@ return function(names)
   end
 
   function all.new(room)
-    return { room = room or names[1], seen = {}, taken = {}, dark = DARK, to = "", to_x = 0, to_y = 0, place = false, rest_room = room or names[1], rest_x = 0, rest_y = 0, rests = false, soft = -1 }
+    return { room = room or names[1], seen = {}, taken = {}, dark = DARK, to = "", to_x = 0, to_z = 0, place = false, rest_room = room or names[1], rest_x = 0, rest_z = 0, rests = false, soft = -1 }
   end
 
   function all.start(t)
@@ -48,21 +48,21 @@ return function(names)
   local function key(t, me) return t.room .. ":" .. me.id end
   function all.taken(t, me) return t.taken[key(t, me)] == true end
   function all.take(t, me) t.taken[key(t, me)] = true end
-  function all.rest(t, x, y) t.rests, t.rest_room, t.rest_x, t.rest_y = true, t.room, x, y end
+  function all.rest(t, x, z) t.rests, t.rest_room, t.rest_x, t.rest_z = true, t.room, x, z end
 
-  function all.go(t, room, x, y)
+  function all.go(t, room, x, z)
     if t.to ~= "" then return end
-    t.to, t.place, t.to_x, t.to_y = room, x ~= nil, x or 0, y or 0
+    t.to, t.place, t.to_x, t.to_z = room, x ~= nil, x or 0, z or 0
   end
   function all.back(t)
-    if t.rests then all.go(t, t.rest_room, t.rest_x, t.rest_y) else all.go(t, t.rest_room) end
+    if t.rests then all.go(t, t.rest_room, t.rest_x, t.rest_z) else all.go(t, t.rest_room) end
   end
 
   -- The room at this place of the world, and not the one he is in.
-  function all.at(x, y, but)
+  function all.at(x, z, but)
     for _, name in ipairs(names) do
       local s = all.scene(name)
-      if name ~= but and x >= s.x and x < s.x + s.wide and y >= s.y and y < s.y + s.high then return name end
+      if name ~= but and x >= s.x and x < s.x + s.wide and z >= s.z and z < s.z + s.high then return name end
     end
   end
 
@@ -89,7 +89,7 @@ return function(names)
     if t.arrives then
       t.arrives, t.seen[t.room] = false, true
       if t.place and hero then
-        hero.x, hero.y, hero.vx, hero.vy = t.to_x, t.to_y, t.vx or 0, t.vy or 0
+        hero.x, hero.z, hero.vx, hero.vz = t.to_x, t.to_z, t.vx or 0, t.vz or 0
         if (t.face or 0) ~= 0 and hero.facing then hero.facing = t.face end
         t.soft, qge.room().camera_soft = qge.room().camera_soft, 0
       end
@@ -98,7 +98,7 @@ return function(names)
     if t.to ~= "" then
       t.dark = t.dark + 1
       if t.dark >= DARK then
-        if hero and t.keeps then t.vx, t.vy, t.face = hero.vx, hero.vy, hero.facing or 0 else t.vx, t.vy, t.face = 0, 0, 0 end
+        if hero and t.keeps then t.vx, t.vz, t.face = hero.vx, hero.vz, hero.facing or 0 else t.vx, t.vz, t.face = 0, 0, 0 end
         t.room, t.to, t.arrives, t.keeps = t.to, "", true, false
         qge.load_scene(t.room)
       end
@@ -107,15 +107,15 @@ return function(names)
     if t.dark > 0 then t.dark = t.dark - 1 end
     if not hero then return false end
     local here = all.scene(t.room)
-    local mid = hero.y + hero.height / 2
-    if hero.x < here.x or hero.x >= here.x + here.wide or mid < here.y or mid >= here.y + here.high then
+    local mid = hero.z + hero.height / 2
+    if hero.x < here.x or hero.x >= here.x + here.wide or mid < here.z or mid >= here.z + here.high then
       local next_room = all.at(hero.x, mid, t.room)
       if next_room then
         local s, half = all.scene(next_room), hero.height / 2
-        local up = mid >= here.y + here.high
-        all.go(t, next_room, between(hero.x, s.x + INSIDE, s.x + s.wide - INSIDE), between(mid, s.y + INSIDE + half, s.y + s.high - INSIDE - half) - half)
+        local up = mid >= here.z + here.high
+        all.go(t, next_room, between(hero.x, s.x + INSIDE, s.x + s.wide - INSIDE), between(mid, s.z + INSIDE + half, s.z + s.high - INSIDE - half) - half)
         t.keeps = true
-        if up then hero.vy = math.max(hero.vy, 17) end      -- he shall reach the floor up there
+        if up then hero.vz = math.max(hero.vz, 17) end      -- he shall reach the floor up there
       end
     end
     return false

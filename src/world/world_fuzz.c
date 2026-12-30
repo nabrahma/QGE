@@ -59,7 +59,7 @@ static void as_scene(const uint8_t *data, size_t size) {
     World *changed = &other_two;
     *changed = w;
     if (changed->count > 1) world_remove(changed, changed->ids[size % changed->count]);
-    if (changed->count) world_set(changed, changed->ids[changed->count / 2], (uint32_t)prop_find(&THING_TABLE, "at", 2), &(PropValue){.n = {(double)(size % 9), 0, 1.5}}, NULL);
+    if (changed->count) world_set(changed, changed->ids[changed->count / 2], (uint32_t)prop_find(&THING_TABLE, "at", 2), &(PropValue){.n = {(double)(size % 9), -1.5, 0}}, NULL);
     const size_t now = scene_change((const char *)data, size, changed, &other, work, page, sizeof page, &e);
     assert(now ? other.count == changed->count : e.message[0] != 0);
     live(&w);
@@ -130,7 +130,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     }
     if (size == 0) return 0;
     switch (data[0]) {
-    case 'q': as_scene(data, size); break;                         // "qge scene 1", so that a scene file is a seed as it is
+    case 'q': as_scene(data, size); break;                         // "qge scene 2", so that a scene file is a seed as it is
     case 'S': as_save(data + 1, size - 1); break;
     case 'C': as_changes(data + 1, size - 1); break;
     case 'H': as_damaged_save(data + 1, size - 1, true); break;

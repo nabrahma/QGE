@@ -1,4 +1,4 @@
-qge scene 1
+qge scene 2
 
 # Water has eaten the floor away. Slabs on chains go to and fro, and at the far end hang the hooks: up the walls, and back over all of it.
 [scene]
@@ -62,120 +62,120 @@ row = ####################################################
 id = 1
 name = Tallow
 kind = tallow
-at = 110 -8 0
+at = 110 0 -8
 
 [thing]
 id = 2
 kind = bench
-at = 114 -8 -0.5
+at = 114 0.5 -8
 
-# A slab on chains: to_x and to_y say how far it goes.
+# A slab on chains: to_x and to_z say how far it goes.
 [thing]
 id = 3
 kind = lift
-at = 120.8 -8.4 0
+at = 120.8 0 -8.4
 wide = 3
 to_x = 4.4
-to_y = 0
+to_z = 0
 ticks = 130
 
 [thing]
 id = 4
 kind = lift
-at = 133 -6.4 0
+at = 133 0 -6.4
 wide = 3
 to_x = 0
-to_y = 3
+to_z = 3
 ticks = 110
 
 [thing]
 id = 5
 kind = lift
-at = 137.2 -5 0
+at = 137.2 0 -5
 wide = 2.6
 to_x = 2.6
-to_y = -2.6
+to_z = -2.6
 ticks = 140
 
 [thing]
 id = 6
 kind = thorns
-at = 123 -12 0
+at = 123 0 -12
 wide = 8
 
 [thing]
 id = 7
 kind = thorns
-at = 136.5 -12 0
+at = 136.5 0 -12
 wide = 11
 
 [thing]
 id = 8
 kind = spitter
-at = 129.6 -6 0
+at = 129.6 0 -6
 
 [thing]
 id = 9
 kind = moth
-at = 138 -3 0
+at = 138 0 -3
 
 [thing]
 id = 10
 kind = spitter
-at = 146 -8 0
+at = 146 0 -8
 
 [thing]
 id = 11
 kind = gift
-at = 154 -8 0
+at = 154 0 -8
 gives = hooks
 says = The hooks. Hold on to walls, and jump off them.
 
 [thing]
 id = 12
 kind = thorns
-at = 120 3 0
+at = 120 0 3
 wide = 4
 
 [thing]
 id = 13
 kind = thorns
-at = 138 3 0
+at = 138 0 3
 wide = 4
 
 [thing]
 id = 14
 kind = beetle
-at = 130 4 0
+at = 130 0 4
 
 [thing]
 id = 15
 kind = spitter
-at = 112 4 0
+at = 112 0 4
 
 [thing]
 id = 16
 kind = candles
-at = 117 -8 -0.4
+at = 117 0.4 -8
 
 [thing]
 id = 17
 kind = candles
-at = 149 -8 -0.4
+at = 149 0.4 -8
 
 [thing]
 id = 18
 kind = candles
-at = 146 4 -0.4
+at = 146 0.4 4
 
 [thing]
 id = 19
 kind = candles
-at = 133 4 -0.4
+at = 133 0.4 4
 
 [thing]
 id = 20
-at = 110 -13 -7
+at = 110 7 -13
 sprite = arcade
 sprite_height = 14
 shape = none
@@ -184,7 +184,7 @@ tint = #3d8070
 
 [thing]
 id = 21
-at = 124 -13 -7
+at = 124 7 -13
 sprite = arcade
 sprite_height = 14
 shape = none
@@ -193,7 +193,7 @@ tint = #3d8070
 
 [thing]
 id = 22
-at = 138 -13 -7
+at = 138 7 -13
 sprite = arcade
 sprite_height = 14
 shape = none
@@ -202,7 +202,7 @@ tint = #3d8070
 
 [thing]
 id = 23
-at = 152 -13 -7
+at = 152 7 -13
 sprite = arcade
 sprite_height = 14
 shape = none
@@ -211,7 +211,7 @@ tint = #3d8070
 
 [thing]
 id = 24
-at = 166 -13 -7
+at = 166 7 -13
 sprite = arcade
 sprite_height = 14
 shape = none
@@ -220,7 +220,7 @@ tint = #3d8070
 
 [thing]
 id = 25
-at = 108 -14 -17
+at = 108 17 -14
 sprite = arcade
 sprite_height = 26
 shape = none
@@ -229,7 +229,7 @@ tint = #26584e
 
 [thing]
 id = 26
-at = 134 -14 -17
+at = 134 17 -14
 sprite = arcade
 sprite_height = 26
 shape = none
@@ -238,7 +238,7 @@ tint = #26584e
 
 [thing]
 id = 27
-at = 160 -14 -17
+at = 160 17 -14
 sprite = arcade
 sprite_height = 26
 shape = none
@@ -247,7 +247,7 @@ tint = #26584e
 
 [thing]
 id = 28
-at = 116 -12 -3.5
+at = 116 3.5 -12
 sprite = pillar
 sprite_height = 13
 shape = none
@@ -256,7 +256,7 @@ tint = #7ab0a0
 
 [thing]
 id = 29
-at = 129 -10 -3.5
+at = 129 3.5 -10
 sprite = pillar
 sprite_height = 11
 shape = none
@@ -265,7 +265,7 @@ tint = #7ab0a0
 
 [thing]
 id = 30
-at = 145 -10 -3.5
+at = 145 3.5 -10
 sprite = pillar
 sprite_height = 11
 shape = none
@@ -274,7 +274,7 @@ tint = #7ab0a0
 
 [thing]
 id = 31
-at = 124 -13 -3
+at = 124 3 -13
 sprite = beam
 sprite_height = 14
 shape = none
@@ -285,7 +285,7 @@ roll = -14
 
 [thing]
 id = 32
-at = 138 -13 -3
+at = 138 3 -13
 sprite = beam
 sprite_height = 14
 shape = none
@@ -296,7 +296,7 @@ roll = -14
 
 [thing]
 id = 33
-at = 154 -8 -3
+at = 154 3 -8
 sprite = beam
 sprite_height = 16
 shape = none
@@ -307,7 +307,7 @@ roll = 0
 
 [thing]
 id = 34
-at = 115 -10.6 3.5
+at = 115 -3.5 -10.6
 sprite = ferns
 sprite_height = 3.4
 shape = none
@@ -315,7 +315,7 @@ shadow = no
 
 [thing]
 id = 35
-at = 146 -10.6 3.8
+at = 146 -3.8 -10.6
 sprite = ferns
 sprite_height = 3.6
 shape = none
@@ -324,7 +324,7 @@ flip = yes
 
 [thing]
 id = 36
-at = 121 -6 -5
+at = 121 5 -6
 sprite = chain
 sprite_height = 9
 shape = none
@@ -333,7 +333,7 @@ tint = #4a7068
 
 [thing]
 id = 37
-at = 141 -6 -5
+at = 141 5 -6
 sprite = chain
 sprite_height = 9
 shape = none

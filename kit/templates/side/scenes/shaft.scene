@@ -1,4 +1,4 @@
-qge scene 1
+qge scene 2
 
 # High walls: only who has the claws gets up here.
 [scene]
@@ -62,28 +62,28 @@ row = ################
 id = 1
 name = Hero
 kind = hero
-at = 38 6 0
+at = 38 0 6
 
 # With this he can hold on to walls and jump off them.
 [thing]
 id = 2
 kind = gift
-at = 45 -4 0
+at = 45 0 -4
 gives = claws
 says = You can hold on to walls now, and jump off them.
 
 [thing]
 id = 3
 model = box
-at = 43 -5 -8
-scale = 1.5 32 0.6
+at = 43 8 -5
+scale = 1.5 0.6 32
 tint = #1a2636
 shape = none
 
 [thing]
 id = 4
 model = box
-at = 48 -5 -13
-scale = 2.5 34 0.6
+at = 48 13 -5
+scale = 2.5 0.6 34
 tint = #182332
 shape = none

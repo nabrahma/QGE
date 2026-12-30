@@ -7,7 +7,7 @@
 70 expect room.Mara.x == 2
 70 expect state.film.dark == 0
 75 up special
-100 move 0 1
+100 move 0 -1
 101 move 0 0
 105 press dash
 106 expect state.hurry == true
@@ -16,4 +16,4 @@
 160 up special
 160 expect state.film.on == false
 160 expect state.met == true
-160 expect room.Mara.z == -1
+160 expect room.Mara.y == 1

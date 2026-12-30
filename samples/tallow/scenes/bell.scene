@@ -1,4 +1,4 @@
-qge scene 1
+qge scene 2
 
 # The last room. The ringer sleeps under the bell.
 [scene]
@@ -59,24 +59,24 @@ row = ####################################
 id = 1
 name = Tallow
 kind = tallow
-at = 118 57 0
+at = 118 0 57
 
 # He wakes when one comes near.
 [thing]
 id = 2
 kind = ringer
-at = 137 57 0
+at = 137 0 57
 
 [thing]
 id = 3
 kind = cord
-at = 134 58.8 -0.3
+at = 134 0.3 58.8
 
 # The last bell.
 [thing]
 id = 4
 name = Bell
-at = 134 58.5 -9
+at = 134 9 58.5
 sprite = bell
 sprite_height = 17
 shape = none
@@ -86,16 +86,16 @@ tint = #e8b088
 [thing]
 id = 5
 kind = candles
-at = 121.5 57 -0.6
+at = 121.5 0.6 57
 
 [thing]
 id = 6
 kind = candles
-at = 146 57 -0.6
+at = 146 0.6 57
 
 [thing]
 id = 7
-at = 120 54 -12
+at = 120 12 54
 sprite = arcade
 sprite_height = 18
 shape = none
@@ -104,7 +104,7 @@ tint = #b86a58
 
 [thing]
 id = 8
-at = 138 54 -12
+at = 138 12 54
 sprite = arcade
 sprite_height = 18
 shape = none
@@ -113,7 +113,7 @@ tint = #b86a58
 
 [thing]
 id = 9
-at = 156 54 -12
+at = 156 12 54
 sprite = arcade
 sprite_height = 18
 shape = none
@@ -122,7 +122,7 @@ tint = #b86a58
 
 [thing]
 id = 10
-at = 112 48 -22
+at = 112 22 48
 sprite = arcade
 sprite_height = 28
 shape = none
@@ -131,7 +131,7 @@ tint = #8a463e
 
 [thing]
 id = 11
-at = 140 48 -22
+at = 140 22 48
 sprite = arcade
 sprite_height = 28
 shape = none
@@ -140,7 +140,7 @@ tint = #8a463e
 
 [thing]
 id = 12
-at = 168 48 -22
+at = 168 22 48
 sprite = arcade
 sprite_height = 28
 shape = none
@@ -149,7 +149,7 @@ tint = #8a463e
 
 [thing]
 id = 13
-at = 127 56 -3
+at = 127 3 56
 sprite = beam
 sprite_height = 16
 shape = none
@@ -160,7 +160,7 @@ roll = -14
 
 [thing]
 id = 14
-at = 142 56 -3
+at = 142 3 56
 sprite = beam
 sprite_height = 16
 shape = none
@@ -171,7 +171,7 @@ roll = 14
 
 [thing]
 id = 15
-at = 122 55 -4
+at = 122 4 55
 sprite = pillar
 sprite_height = 16
 shape = none
@@ -180,7 +180,7 @@ tint = #c08878
 
 [thing]
 id = 16
-at = 146 55 -4
+at = 146 4 55
 sprite = pillar
 sprite_height = 16
 shape = none

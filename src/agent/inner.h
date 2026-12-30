@@ -80,7 +80,7 @@ typedef struct {
     How      how;
     uint16_t button, key;                                  // one bit of InputFrame
     int32_t  x, y, to_x, to_y, amount;                     // canvas units; ticks of a drag, or steps of the wheel
-    float    ground[2];                                    // of move and aim: x and z in the room
+    float    ground[2];                                    // of move and aim: x and y in the room, or x and z in one seen from the side
     bool     room;                                         // this can only be done in a room
     const char *words;                                     // as they were written, without the tick; points into the text
     uint32_t words_bytes;

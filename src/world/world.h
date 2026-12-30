@@ -2,8 +2,10 @@
 // properties that are all described in one table. The scene file, the inspector, Lua and the help read that table and
 // nothing else, so a new property is one line in the struct and one line in props.c.
 //
-// x is right, y is up, z is towards the camera. One unit is a metre, a turn is in degrees: 0 looks along +z, 90 along +x.
-// Everything on the ground happens in x and z; y is only a height for the picture.
+// In these structs and functions x is right, y is up, z is towards the camera, as in model files and on graphics cards. One unit is a
+// metre, a turn is in degrees: 0 looks along +z, 90 along +x. Everything on the ground happens in x and z; y is only a height for the picture.
+// Whoever makes a game never sees that. In scene files, the editor, Lua and all commands z is up and y goes away from the camera, as
+// in Blender: their x y z is x, -z and y here. The property table changes one into the other (PROP_WAY), so a PropValue always has their numbers.
 //
 // In a room with `side` one looks at a wall instead of at a floor: everything happens in x and y, things fall, and z is only how far
 // away a picture is. The functions below that take x and z take a place on that wall then, x and -y: 90 looks to the right, 180 up.
@@ -144,23 +146,31 @@ typedef struct {
     float       low, high, step;          // of every number in it, both ends allowed; step: one notch of the mouse
     double      def[3];                   // what it is when nobody said anything. Texts are empty
     const char *from;                     // PROP_CHOICE: "none|circle|box". PROP_ASSET: "models", "images", "kinds", "clips" or
-                                          // "joints". "things" where a number or a text means another thing. Otherwise NULL
+                                          // "joints". "things" where a number or a text means another thing. PROP_THREE: PROP_WAY or
+                                          // PROP_SIZES, unless it is a colour. Otherwise NULL
     const char *group, *help;             // one heading and one sentence, for the inspector and the help
 } Prop;
 typedef struct { const Prop *props; uint32_t count; } PropTable;
 extern const PropTable THING_TABLE, SCENE_TABLE;
+extern const char PROP_WAY[], PROP_SIZES[];   // compare them as pointers
 
 // One value of any kind. n[0] is the number, the whole number, 0 or 1, the colour as 0xRRGGBBAA or the number of the choice;
 // PROP_THREE uses all of n, PROP_PAIR the first two. Texts, assets and choices have `text`, `bytes` long. Reading gives a text that ends with a zero
 // and stays good until the thing changes. For setting a choice, text = NULL means that n[0] counts.
 typedef struct { double n[3]; const char *text; uint32_t bytes; } PropValue;
+// From the numbers of this header to those that a scene file says, for the properties that are a place, a way or a size.
+static inline PropValue way_value(float x, float y, float z) { return (PropValue){.n = {x, z != 0 ? -z : 0, y}}; }
+static inline PropValue sizes_value(float width, float height, float depth) { return (PropValue){.n = {width, depth, height}}; }
+static inline PropValue world_value(const Prop *prop, double x, double y, double z) {                 // the same for any property of numbers
+    return prop->from == PROP_WAY ? way_value((float)x, (float)y, (float)z) : prop->from == PROP_SIZES ? sizes_value((float)x, (float)y, (float)z) : (PropValue){.n = {x, y, z}};
+}
 
 int32_t  prop_find(const PropTable *table, const char *name, uint32_t bytes);     // its number in the table, or -1
 void     prop_defaults(const PropTable *table, void *owner);                      // everything as when nobody said anything
 void     prop_store(const Prop *prop, void *owner, const PropValue *value);       // the value was checked
 bool     prop_check(const Prop *prop, PropValue *value, char why[WORLD_WHY]);     // is it allowed? Takes the spaces around a text away
 PropValue prop_load(const Prop *prop, const void *owner);
-// The same words as in a scene file: "0.5", "0 0 2", "yes", "#ff8800", "circle". prop_to_text returns the length; prop->bytes + 64 always do.
+// The same words as in a scene file: "0.5", "0 2 0", "yes", "#ff8800", "circle". prop_to_text returns the length; prop->bytes + 64 always do.
 uint32_t prop_to_text(const Prop *prop, const PropValue *value, char *out, uint32_t cap);
 bool     prop_from_text(const Prop *prop, const char *text, uint32_t bytes, PropValue *out, char why[WORLD_WHY]);
 

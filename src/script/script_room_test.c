@@ -39,7 +39,7 @@ static bool st_scene(void *ctx, const char *name, const char **text, size_t *byt
     Stage *st = ctx;
     if (!st->scene || strcmp(name, "missing") == 0) return false;
     snprintf(st->scene_name, sizeof st->scene_name, "%s", name);
-    *text = strcmp(name, "empty") == 0 ? "qge scene 1\n" : st->scene;
+    *text = strcmp(name, "empty") == 0 ? "qge scene 2\n" : st->scene;
     *bytes = strlen(*text);
     return true;
 }
@@ -62,12 +62,12 @@ static float st_clip(void *ctx, const char *model, const char *clip) {
 }
 
 static const char ARENA[] =
-    "qge scene 1\n\n[scene]\nsun = 0.5 0.5 0.5\ncamera_follow = hero\ncamera_soft = 0\nmusic = drums\n\n"
+    "qge scene 2\n\n[scene]\nsun = 0.5 0.5 0.5\ncamera_follow = hero\ncamera_soft = 0\nmusic = drums\n\n"
     "[thing]\nid = 1\nname = Zoe\nkind = hero\nat = 0 0 0\nmodel = hero\n\n"
     "[thing]\nid = 2\nkind = imp\nat = 3 0 0\nhp = 12\nangry = yes\nword = hello\nstep = 0.5\nvx = 0\n\n"
-    "[thing]\nid = 3\nkind = imp\nat = 0 0 4\nturn = 90\n\n"
-    "[thing]\nid = 4\nname = wall\nat = 6 0 0\nshape = box\nsize = 1 2 20\nsolid = yes\nfixed = yes\n\n"
-    "[thing]\nid = 5\nname = lamp\nat = 0 0 2\nlamp_range = 5\n";
+    "[thing]\nid = 3\nkind = imp\nat = 0 -4 0\nturn = 90\n\n"
+    "[thing]\nid = 4\nname = wall\nat = 6 0 0\nshape = box\nsize = 1 20 2\nsolid = yes\nfixed = yes\n\n"
+    "[thing]\nid = 5\nname = lamp\nat = 0 -2 0\nlamp_range = 5\n";
 
 static Stage *stage_new(uint64_t seed) {
     Stage *st = calloc(1, sizeof *st);
@@ -145,8 +145,8 @@ TEST(script_room_me_reads_and_writes) {
     static const char *const good[] = {
         "assert(me.kind == 'hero' and me.name == 'Zoe' and me.id == 1 and me.x == 0 and me.solid == true and me.parent == nil and me.shape == 'circle')",
         "assert(math.abs(me.radius - 0.4) < 1e-6 and me.team == 1 and math.type(me.team) == 'integer' and me.tint == 0xFFFFFFFF)",
-        "me.x, me.z = 1.5, -2 assert(me.x == 1.5 and me.z == -2 and me.y == 0)",
-        "me.vx = 2.5 assert(me.vx == 2.5 and me.vz == 0) me.width = 3 me.sx = 2 assert(me.width == 3 and me.height == 1 and me.sx == 2 and me.sy == 1)",
+        "me.x, me.y = 1.5, -2 assert(me.x == 1.5 and me.y == -2 and me.z == 0)",
+        "me.vx = 2.5 assert(me.vx == 2.5 and me.vy == 0) me.width = 3 me.sx = 2 assert(me.width == 3 and me.height == 1 and me.sx == 2 and me.sy == 1)",
         "me.turn = 350 me.turn = me.turn + 30 assert(me.turn == 20) me.turn = -725 assert(me.turn == -5)",
         "me.tint = '#ff8800' assert(me.tint == 0xFF8800FF) me.tint = 0x01020304 assert(me.tint == 0x01020304)",
         "me.shape = 'box' assert(me.shape == 'box') me.hidden = true assert(me.hidden)",
@@ -185,7 +185,7 @@ TEST(script_room_mistakes_are_named) {
         {"me.shape = 'round'", "shape must be one of none|circle|box"},
         {"me.tint = 'red'", "hero 1: "},
         {"me.at = { 1, 2, 3 }", "'at' is three numbers: use x, y and z"},
-        {"local s = me.size", "'size' is three numbers: use width, height and depth"},
+        {"local s = me.size", "'size' is three numbers: use width, depth and height"},
         {"me.id = 7", "hero 1: "},
         {"me.kind = 'ipm'", "there is no kind 'ipm' in main.lua's kinds. Did you mean 'imp'?"},
         {"me.parent = me", "hero 1: "},
@@ -271,7 +271,7 @@ TEST(script_room_remarks) {
     snprintf(text, sizeof text, ROOM("%s", "one.mode = 'run' assert(one.mode == 'run' and two.mode == 'walk' and one.death + one.flame + one.shade + one.fixer == 10)"), ALL);
     CHECK(remarks(text, NULL, "", 2));
     CHECK(remarks(ROOM("imp.raduis = 1", "me.raduis = 2 -- raduis\n"), NULL, "qge: main.lua:2: imp: 'raduis' is an own field, and nobody reads it. Did you mean 'radius'?\n", 2));
-    CHECK(remarks(ROOM("", ""), "qge scene 1\n[scene]\nfog_strat = 1\n[thing]\nraduis = 1\n",
+    CHECK(remarks(ROOM("", ""), "qge scene 2\n[scene]\nfog_strat = 1\n[thing]\nraduis = 1\n",
                   "qge: scenes/arena.scene: the room: 'fog_strat' is an own field. Did you mean 'fog_start'?\nqge: scenes/arena.scene: thing 1: " OWN("raduis", "radius") "\n", 0));
 
     // What main.lua returns.
@@ -358,12 +358,12 @@ TEST(script_room_on_remove_runs_once) {
 // ---- kinds ----
 TEST(script_room_kinds) {
     static const char GAME[] = ROOM(
-        "hero.size = { 1, 2, 3 } hero.clip = 'idle' hero.model = 'm' hero.lamp = '#010203' hero.velocity = { 0, 0, 1 }\n"
+        "hero.size = { 1, 2, 3 } hero.clip = 'idle' hero.model = 'm' hero.lamp = '#010203' hero.velocity = { 0, 1, 0 }\n"
         "function hero.hurt(me, n) me.hp = (me.hp or 10) - n return me.hp end\n"
         "function imp.on_spawn(me, state) state.log = state.log .. 's' .. me.id me.born = true end\n"
         "function imp.on_tick(me, state, input) state.log = state.log .. 't' .. me.id assert(me.born and input.x == 0) end\n"
         "function imp.on_remove(me, state) state.log = state.log .. 'r' .. me.id .. me.kind end",
-        "assert(me.width == 1 and me.depth == 3 and me.clip == 'idle' and me.lamp == 0x010203FF and me.vz == 1 and me:hurt(3) == 7 or state.n > 0)\n"
+        "assert(me.width == 1 and me.depth == 2 and me.height == 3 and me.clip == 'idle' and me.lamp == 0x010203FF and me.vy == 1 and me:hurt(3) == 7 or state.n > 0)\n"
         "state.n = state.n + 1\n"
         "if state.n == 1 then local new = qge.spawn('imp', -3, 0, { hp = 3, radius = 0.2, vx = 1 }) assert(new.born and new.hp == 3 and new.vx == 1 and new.team == 2 and new.id == 6) one:remove() end\n"
         "if state.n == 2 then state.log = state.log .. '|' end\n"
@@ -404,7 +404,7 @@ TEST(script_room_kinds) {
     CHECK(load_text(st, "return { kinds = {} }") && start(st) && tick(st) && st->world.count == 0);     // enough for a game
     CHECK(load_text(st, "return { scene = 'missing' }") && !script_start(st->s) && says(st, "there is no scenes/missing.scene"));
     CHECK(load_text(st, "return { scene = 'arena' }") && !script_start(st->s) && says(st, "scenes/arena.scene: thing 1: there is no kind 'hero' in main.lua's kinds"));
-    st->scene = "qge scene 1\n[thing]\nradius = x\n";
+    st->scene = "qge scene 2\n[thing]\nradius = x\n";
     CHECK(!script_start(st->s) && says(st, "scenes/arena.scene:3: "));
     stage_free(st);
 
@@ -442,10 +442,10 @@ TEST(script_room_reload) {
 
 // ---- functions of a thing, and of qge ----
 TEST(script_room_functions) {
-    static const char *const good[] = {                            // each one is run in a new room with Zoe at 0 0, imps at 3 0 and 0 4, a wall at 5.5
-        "assert(me:move(1, 0.5) == true and me.x == 1 and me.z == 0.5) me.x, me.z = 4, 0 one:remove() assert(me:move(3, 0) == false and me.x > 4.5 and me.x < 5.2)",
-        "one.z = 9 local dx, dz, far = me:way_to(one) assert(dx > 0.2 and dz > 0.8 and far > 9 and far < 10)",
-        "me:look_at(one) assert(me.turn == 90) me:look_at(0, -3) assert(me.turn == 180 or me.turn == -180) me:look_at(me) me:look_at(0, 0)",
+    static const char *const good[] = {                            // each one is run in a new room with Zoe at 0 0, imps at 3 0 and 0 -4, a wall at 5.5
+        "assert(me:move(1, 0.5) == true and me.x == 1 and me.y == 0.5) me.x, me.y = 4, 0 one:remove() assert(me:move(3, 0) == false and me.x > 4.5 and me.x < 5.2)",
+        "one.y = -9 local dx, dy, far = me:way_to(one) assert(dx > 0.2 and dy < -0.8 and far > 9 and far < 10)",
+        "me:look_at(one) assert(me.turn == 90) me:look_at(0, 3) assert(me.turn == 180 or me.turn == -180) me:look_at(me) me:look_at(0, 0)",
         "assert(me:distance(one) == 3 and me:distance(0, 5) == 5 and me:distance(me) == 0)",
         "assert(me:sees(one)) one.x = 9 assert(not me:sees(one))",
         "two.model = 'imp' two:play('bite') assert(two.clip == 'bite' and two.clip_length == 0.25 and two.clip_loop and not two:clip_done())",
@@ -453,38 +453,38 @@ TEST(script_room_functions) {
         "two.model = 'imp' two:play('walk', { blend = 0.3 }) two:play('bite', { from = 'arm', length = 0.4 }) assert(two.clip == 'walk' and two:clip_done('arm') == false and two:clip_done('leg') and two:clip_at(0, 'arm') and not two:clip_at(0.3, 'arm')) two:play('bite', { add = true }) two:clip_stop('arm') two:clip_stop()",
         "two:play('walk', { time = 0.25 }) assert(two.clip_time == 0.25 and two:clip_at(0.26) and not two:clip_at(0.24) and not two:clip_at(0.27)) two:clip_mix('limp', 0.5) two:clip_mix('limp', 0) two:clip_mix('', 0)",
         "me:aim_joint('head', one) me:aim_joint('head', 20) me:aim_joint('head', 20, -5) me:aim_joint('head', nil) me:aim_joint('head') me:aim_joint('head', me)",
-        "one:hang_on(me) assert(one.parent == me and one.x == 0) me.x = 2 one.z = 1 one:hang_on(nil) assert(one.parent == nil and one.x == 2 and one.z == 1)",
+        "one:hang_on(me) assert(one.parent == me and one.x == 0) me.x = 2 one.y = 1 one:hang_on(nil) assert(one.parent == nil and one.x == 2 and one.y == 1)",
         "one:hang_on(me, 'hand') assert(one.joint == 'hand') me:remove() assert(one.gone and me.gone)",
 
-        "local new = qge.spawn('imp', 1, 2) assert(new.x == 1 and new.z == 2 and new.hp == 7 and new.kind == 'imp' and new == qge.things('imp')[3])",
-        "local new = qge.spawn('imp', 1, 2, { y = 3, size = { 4, 5, 6 }, clip = 'bite', model = 'imp', friend = me, parent = nil }) assert(new.y == 3 and new.depth == 6 and new.friend == me and new.clip_length == 0.25)",
+        "local new = qge.spawn('imp', 1, 2) assert(new.x == 1 and new.y == 2 and new.hp == 7 and new.kind == 'imp' and new == qge.things('imp')[3])",
+        "local new = qge.spawn('imp', 1, 2, { z = 3, size = { 4, 5, 6 }, clip = 'bite', model = 'imp', friend = me, parent = nil }) assert(new.z == 3 and new.depth == 5 and new.height == 6 and new.friend == me and new.clip_length == 0.25)",
         "assert(#qge.things() == 5 and #qge.things('imp') == 2 and #qge.things('') == 2 and qge.things('imp')[1] == one)",
-        "assert(qge.nearest('imp', me) == one and qge.nearest('imp', one) == two and qge.nearest('imp', 0, 3) == two and qge.nearest('imp', me, 2.9) == nil and qge.nearest('hero', me) == nil and qge.nearest('imp', 0, 3, 0.5) == nil)",
+        "assert(qge.nearest('imp', me) == one and qge.nearest('imp', one) == two and qge.nearest('imp', 0, -3) == two and qge.nearest('imp', me, 2.9) == nil and qge.nearest('hero', me) == nil and qge.nearest('imp', 0, -3, 0.5) == nil)",
         "local h = qge.hit(me, { distance = 4 }) assert(#h == 2 and h[1] == one and h[2] == two and #qge.hit(me) == 0 and #qge.hit(me, { distance = 4, kind = 'imp' }) == 2)",
         "me.turn = 90 local h = qge.hit(me, { distance = 4, width = 90 }) assert(#h == 1 and h[1] == one and qge.hit(me, { distance = 4, width = 90, turn = 0 })[1] == two)",
-        "local h = qge.hit(me, { distance = 9, kind = '' }) assert(#h == 2 and h[1].name == 'wall' and h[2].name == 'lamp' and #qge.hit(one, { distance = 9 }) == 1 and #qge.hit(one, { distance = 9, team = 2 }) == 1 and #qge.hit(me, { x = 3, z = 0, distance = 0.1 }) == 1)",
-        "local who, far, x, z, nx, nz = qge.ray(0, 0, 20, 0, { except = me }) assert(who == one and math.abs(far - 2.7) < 1e-5 and x == far and z == 0 and nx == -1 and nz == 0)",
-        "assert(select('#', qge.ray(0, 0, 0, -9, { except = me })) == 0 and qge.ray(0, 0, 20, 0, { walls = true }).name == 'wall' and qge.ray(0, 0, 20, 0, { kind = 'imp', radius = 0.1 }) == one)",
+        "local h = qge.hit(me, { distance = 9, kind = '' }) assert(#h == 2 and h[1].name == 'wall' and h[2].name == 'lamp' and #qge.hit(one, { distance = 9 }) == 1 and #qge.hit(one, { distance = 9, team = 2 }) == 1 and #qge.hit(me, { x = 3, y = 0, distance = 0.1 }) == 1)",
+        "local who, far, x, y, nx, ny = qge.ray(0, 0, 20, 0, { except = me }) assert(who == one and math.abs(far - 2.7) < 1e-5 and x == far and y == 0 and nx == -1 and ny == 0)",
+        "assert(select('#', qge.ray(0, 0, 0, 9, { except = me })) == 0 and qge.ray(0, 0, 20, 0, { walls = true }).name == 'wall' and qge.ray(0, 0, 20, 0, { kind = 'imp', radius = 0.1 }) == one)",
         "assert(qge.find('wall').id == 4 and qge.find('nobody') == nil and qge.find('') == nil)",
         "qge.follow(two) qge.follow(nil) qge.shake(0.2, 10) qge.shake(0.3, 10, me.turn + 0.5) qge.shake(0.4, 10, nil) qge.freeze(3) qge.flash(0xFFFFFF80, 5) qge.slow(0.25, 40) qge.slow(1) qge.slow(1, 5) qge.slow(0.1, 0)",
-        "qge.sparks { at = me } qge.sparks { x = 1, z = 2, y = 0.5, count = 30, speed = 2, up = 1, turn = 90, width = 40, size = 0.1, seconds = 1, gravity = 0, glow = 0, color = 0xFF0000FF, cover = 1 }",
+        "qge.sparks { at = me } qge.sparks { x = 1, y = 2, z = 0.5, count = 30, speed = 2, up = 1, turn = 90, width = 40, size = 0.1, seconds = 1, gravity = 0, glow = 0, color = 0xFF0000FF, cover = 1 }",
         "assert(qge.sin(90) == 1 and qge.cos(180) == -1 and qge.sin(0) == 0 and math.abs(qge.sin(30) - 0.5) < 1e-6 and qge.sqrt(9) == 3 and qge.sqrt(2) == math.sqrt(2))",
         "assert(qge.sin(math.maxinteger) == qge.sin(math.maxinteger % 360) and qge.sin(math.mininteger) == qge.sin(math.mininteger % 360) and qge.cos(360 * 10^12 + 90) == 0 and qge.sin(360.0 * 2^900) == qge.sin(math.fmod(360.0 * 2^900, 360)))",
         "assert(qge.sin(3.6e6 + 30.5) == qge.sin(30.5) and qge.cos(-3.6e6 - 30) == qge.cos(-30) and qge.sin(1.5e6 + 90) == qge.sin((1.5e6 + 90) % 360) and qge.direction(720000090) == 1)",
         "me.turn = 1e300 me.pitch = 7200045 me.roll = -7200045 me.turn = me.turn + 3.6e9 assert(me.pitch == 45 and me.roll == -45 and me.turn > -360 and me.turn < 360) qge.room().sun_turn = 1e18 qge.shake(0.1, 5, 1e15) qge.sparks { at = me, turn = -1e200 } qge.hit(me, { turn = 1e10 })",
-        "local x, z = qge.direction(90) assert(x == 1 and z == 0 and qge.turn_to(1, 0) == 90 and qge.turn_to(0, 1) == 0)",
+        "local x, y = qge.direction(90) assert(x == 1 and y == 0 and qge.turn_to(1, 0) == 90 and qge.turn_to(0, -1) == 0 and select(2, qge.direction(180)) == 1)",
         "qge.load_scene('empty') assert(#qge.things() == 5)",
         "local empty = qge.scene('empty') assert(#empty.things == 0 and empty.side == false and empty.wide == 0 and #empty.open == 0 and #qge.things() == 5)",
         "qge.room().side = true assert(qge.land(0, 0) == nil and qge.set_land(0, 0, 'solid') == false and qge.set_land(0, 0, nil, 3, 3) == false) me:drop() me:drop(3)",
         "assert(me.on_ground == false and me.on_wall == 0 and me.on_ceiling == false and me.on_slope == false and me.crushed == false and me.stands_on == nil)",
         "local r = qge.room() assert(r == qge.room())",
-        "qge.play('hit') qge.play('hit', nil) qge.play('hit', {}) qge.play('hit', { volume = 0, pitch = 2, vary = 1, x = me.x, z = -1000 })",
+        "qge.play('hit') qge.play('hit', nil) qge.play('hit', {}) qge.play('hit', { volume = 0, pitch = 2, vary = 1, x = me.x, y = -1000 })",
         "qge.music() qge.music(nil) qge.music('calm') qge.music('fight', { fade = 0, volume = 0.5 }) qge.music(nil, { fade = 90 }) qge.music(qge.room().wave)",
     };
     static const struct { const char *code, *error; } bad[] = {
-        {"me:move(1)", "me:move takes 2 arguments, got 1"}, {"me:move(1, 'x')", "me:move: dz must be a number, got a string"}, {"me:move(1, 1 / 0)", "me:move: dz must be from"},
+        {"me:move(1)", "me:move takes 2 arguments, got 1"}, {"me:move(1, 'x')", "me:move: dy must be a number, got a string"}, {"me:move(1, 1 / 0)", "me:move: dy must be from"},
         {"me:way_to()", "me:way_to takes 1 argument, got 0"}, {"me:way_to(5)", "me:way_to: other must be a thing, got a number"},
-        {"me:look_at(nil)", "me:look_at: other must be a thing, got a nil"}, {"me:look_at(5)", "me:look_at: z is missing: give a thing, or x and z"},
+        {"me:look_at(nil)", "me:look_at: other must be a thing, got a nil"}, {"me:look_at(5)", "me:look_at: y is missing: give a thing, or x and y"},
         {"me:distance({})", "me:distance: other must be a thing, got a table"}, {"me:distance(0 / 0, 1)", "me:distance: x must be from"},
         {"me:sees(qge.room())", "me:sees: other must be a thing, got a room"},
         {"me:play()", "me:play takes 1 or 2 arguments, got 0"}, {"me:play('a', 5)", "me:play: options must be a table"}, {"me:play('a', { lopo = true })", "me:play: there is no option 'lopo'. Did you mean 'loop'?"},
@@ -505,30 +505,30 @@ TEST(script_room_functions) {
         {"for i = 1, 2000 do qge.spawn('imp', 0, 0) end", "qge.spawn: the room is full, it holds 1024 things"},
         {"qge.land(0, 0)", "qge.land: this room is seen from above. Say side = yes in its scene"}, {"qge.land(0)", "qge.land takes 2 arguments, got 1"}, {"qge.set_land(0, 0, 'solid')", "qge.set_land: this room is seen from above"},
         {"qge.room().side = true qge.set_land(0, 0, 'sloid')", "qge.set_land: what is 'sloid'. There are nil, solid, low, up, down, up_1, up_2, down_1 and down_2. Did you mean 'solid'?"}, {"qge.room().side = true qge.set_land(0, 0, 'low', 0)", "qge.set_land: wide must be from 1 to 512"},
-        {"qge.scene('missing')", "qge.scene: there is no scenes/missing.scene"}, {"me:drop()", "me:drop: this room is seen from above"}, {"me.on_ground = true", "every thing has 'on_ground' already"}, {"qge.room().side = true me:move(1, 'x')", "me:move: dy must be a number"},
+        {"qge.scene('missing')", "qge.scene: there is no scenes/missing.scene"}, {"me:drop()", "me:drop: this room is seen from above"}, {"me.on_ground = true", "every thing has 'on_ground' already"}, {"qge.room().side = true me:move(1, 'x')", "me:move: dz must be a number"},
         {"qge.load_scene('missing')", "qge.load_scene: there is no scenes/missing.scene"}, {"qge.load_scene('')", "qge.load_scene: name is empty"}, {"qge.load_scene({})", "qge.load_scene: name must be a text, got a table"},
         {"qge.things('ipm')", "qge.things: there is no kind 'ipm'"}, {"qge.things(1, 2)", "qge.things takes 0 or 1 arguments, got 2"},
-        {"qge.nearest('imp')", "qge.nearest takes 2 to 4 arguments, got 1"}, {"qge.nearest('imp', 'x')", "qge.nearest: me must be a thing, got a string"}, {"qge.nearest('imp', 1)", "qge.nearest: z must be a number, got a no value"},
+        {"qge.nearest('imp')", "qge.nearest takes 2 to 4 arguments, got 1"}, {"qge.nearest('imp', 'x')", "qge.nearest: me must be a thing, got a string"}, {"qge.nearest('imp', 1)", "qge.nearest: y must be a number, got a no value"},
         {"qge.nearest('imp', me, -1)", "qge.nearest: within must be from 0"}, {"qge.nearest('imp', me, 1, 2)", "qge.nearest takes a kind, a thing and how far"}, {"qge.nearest(nil, me)", "qge.nearest: kind must be a text, got a nil"},
         {"qge.hit()", "qge.hit takes 1 or 2 arguments, got 0"}, {"qge.hit(me, { distnace = 2 })", "qge.hit: there is no option 'distnace'. Did you mean 'distance'?"}, {"qge.hit(me, { team = 1.5 })", "qge.hit: team must be a whole number"},
         {"qge.hit(me, { width = 400 })", "qge.hit: width must be from 0 to 360"}, {"qge.hit(me, { kind = 'ipm' })", "qge.hit: there is no kind 'ipm'"}, {"qge.hit(5)", "qge.hit: me must be a thing"},
-        {"qge.ray(0, 0, 1)", "qge.ray takes 4 or 5 arguments, got 3"}, {"qge.ray(0, 0, 1, {})", "qge.ray: to_z must be a number"}, {"qge.ray(0, 0, 1, 1, { except = 5 })", "qge.ray: except must be a thing"},
+        {"qge.ray(0, 0, 1)", "qge.ray takes 4 or 5 arguments, got 3"}, {"qge.ray(0, 0, 1, {})", "qge.ray: to_y must be a number"}, {"qge.ray(0, 0, 1, 1, { except = 5 })", "qge.ray: except must be a thing"},
         {"qge.find(true)", "qge.find: name must be a text, got a boolean"}, {"qge.find()", "qge.find takes 1 argument, got 0"}, {"qge.room(1)", "qge.room takes 0 arguments, got 1"},
         {"qge.follow(5)", "qge.follow: thing must be a thing, got a number"}, {"qge.follow(me, 1)", "qge.follow takes 0 or 1 arguments, got 2"},
         {"qge.shake(1)", "qge.shake takes 2 or 3 arguments, got 1"}, {"qge.shake(1, 5, 'left')", "qge.shake: turn must be a number, got a string"}, {"qge.shake(1, 5, 0 / 0)", "qge.shake: turn must be"}, {"qge.shake(-1, 5)", "qge.shake: metres must be from 0"}, {"qge.shake(1, 1.5)", "qge.shake: ticks must be a whole number"},
         {"qge.slow()", "qge.slow takes 1 or 2 arguments, got 0"}, {"qge.slow(0.5)", "qge.slow: ticks must be a whole number"}, {"qge.slow(0.05, 5)", "qge.slow: factor must be from 0.1 to 1"}, {"qge.slow(2, 5)", "qge.slow: factor must be from 0.1 to 1"},
         {"qge.slow('a', 5)", "qge.slow: factor must be a number"}, {"qge.slow(0/0, 5)", "qge.slow: factor must be"}, {"qge.slow(0.5, -1)", "qge.slow: ticks must be from 0"},
         {"qge.freeze('x')", "qge.freeze: ticks must be a whole number, got a string"}, {"qge.freeze(-1)", "qge.freeze: ticks must be from 0"}, {"qge.flash(-1, 5)", "qge.flash: color must be from 0"}, {"qge.flash(1, {})", "qge.flash: ticks must be"},
-        {"qge.sparks {}", "qge.sparks: say where: { at = me } or { x = ..., z = ... }"}, {"qge.sparks { at = me, cuont = 5 }", "qge.sparks: there is no option 'cuont'. Did you mean 'count'?"}, {"qge.sparks { at = 5 }", "qge.sparks: at must be a thing"},
+        {"qge.sparks {}", "qge.sparks: say where: { at = me } or { x = ..., y = ... }"}, {"qge.sparks { at = me, cuont = 5 }", "qge.sparks: there is no option 'cuont'. Did you mean 'count'?"}, {"qge.sparks { at = 5 }", "qge.sparks: at must be a thing"},
         {"qge.sparks { at = me, image = {} }", "qge.sparks: image must be"}, {"qge.sparks { at = me, count = 5000 }", "qge.sparks: count must be from 0 to 1000"}, {"qge.sparks(me)", "qge.sparks: options must be a table"},
         {"qge.play()", "qge.play takes 1 or 2 arguments, got 0"}, {"qge.play('hit', 0.5)", "qge.play: options must be a table, such as { volume = 0.5 }, got a number"}, {"qge.play('hit', { volume = 1.1 })", "qge.play: volume must be from 0 to 1"},
-        {"qge.play('hit', { pitch = 0.4 })", "qge.play: pitch must be from 0.5 to 2"}, {"qge.play('hit', { vary = '1' })", "qge.play: vary must be a number, got a string"}, {"qge.play('hit', { x = 1 })", "qge.play: x and z belong together: { x = me.x, z = me.z }"},
-        {"qge.play('hit', { x = 1, z = 1e9 })", "qge.play: z must be from -1000 to 1000"}, {"qge.play('hit', { x = 1, z = true })", "qge.play: z must be a number, got a boolean"}, {"qge.play('hit', { pithc = 1 })", "qge.play: there is no option 'pithc'. Did you mean 'pitch'?"},
+        {"qge.play('hit', { pitch = 0.4 })", "qge.play: pitch must be from 0.5 to 2"}, {"qge.play('hit', { vary = '1' })", "qge.play: vary must be a number, got a string"}, {"qge.play('hit', { x = 1 })", "qge.play: x and y belong together: { x = me.x, y = me.y }"},
+        {"qge.play('hit', { x = 1, y = 1e9 })", "qge.play: y must be from -1000 to 1000"}, {"qge.play('hit', { x = 1, y = true })", "qge.play: y must be a number, got a boolean"}, {"qge.play('hit', { pithc = 1 })", "qge.play: there is no option 'pithc'. Did you mean 'pitch'?"},
         {"qge.play(me)", "qge.play: sound must be a text, got a thing"}, {"qge.music('')", "qge.music: sound is empty. qge.music() without anything lets the music end"}, {"qge.music(5 > 3)", "qge.music: sound must be a text, got a boolean"},
         {"qge.music('calm', { fade = 1.5 })", "qge.music: fade must be a whole number"}, {"qge.music('calm', { fade = -1 })", "qge.music: fade must be from 0 to 3600"}, {"qge.music('calm', { volume = 2 })", "qge.music: volume must be from 0 to 1"},
         {"qge.music('calm', { pitch = 2 })", "qge.music: there is no option 'pitch'"}, {"qge.music('calm', 60)", "qge.music: options must be a table, such as { fade = 60 }, got a number"},
         {"qge.key('use')", "qge.key works only in on_draw"}, {"qge.to_screen(me, 2)", "qge.to_screen works only in on_draw"}, {"qge.to_screen(1, 2, 3)", "qge.to_screen works only in on_draw"},
-        {"qge.sin('x')", "qge.sin: degrees must be a number"}, {"qge.cos({})", "qge.cos: degrees must be a number"}, {"qge.turn_to(1)", "qge.turn_to takes 2 arguments, got 1"}, {"qge.turn_to(1, 'x')", "qge.turn_to: dz must be a number"},
+        {"qge.sin('x')", "qge.sin: degrees must be a number"}, {"qge.cos({})", "qge.cos: degrees must be a number"}, {"qge.turn_to(1)", "qge.turn_to takes 2 arguments, got 1"}, {"qge.turn_to(1, 'x')", "qge.turn_to: dy must be a number"},
         {"qge.direction()", "qge.direction takes 1 argument, got 0"}, {"qge.direction(0 / 0)", "qge.direction: turn must be a finite number, got"}, {"qge.sin(1 / 0)", "qge.sin: degrees must be a finite number, got inf: something was divided by 0"}, {"qge.sparks { at = me, turn = -1 / 0 }", "qge.sparks: turn must be a finite number, got -inf"},
         {"qge.hit(me, { turn = 0 / 0 })", "qge.hit: turn must be a finite number"}, {"me.turn = 1 / 0", "something was divided by 0"}, {"qge.sqrt(-1)", "qge.sqrt: n must be from 0"}, {"qge.sqrt('4')", "qge.sqrt: n must be a number, got a string"},
     };
@@ -577,7 +577,7 @@ TEST(script_room_functions) {
         {"assert(qge.find('Zoe').x == 0 and #qge.hit(qge.find('Zoe')) == 0 and qge.find('Zoe'):distance(1, 0) == 1 and qge.room().sun_r == 0.5)", NULL},
         {"qge.find('Zoe').x = 1", "hero 1: nothing may change in on_draw. Do it in on_tick"}, {"qge.room().sun_r = 1", "the room: nothing may change in on_draw"}, {"qge.find('Zoe').hp = 1", "nothing may change in on_draw"},
         {"qge.find('Zoe'):move(1, 0)", "me:move is not allowed in on_draw, which may only draw"}, {"qge.spawn('imp', 1, 1)", "qge.spawn is not allowed in on_draw"}, {"qge.find('Zoe').list[1] = 5", "hero 1.list[1] was changed by on_draw"},
-        {"local x, y, seen = qge.to_screen(1, 2, 3) assert(x == 7 and y == -8 and seen == true) x, y, seen = qge.to_screen(1, -2, 3) assert(seen == false and math.type(x) == 'integer')", NULL},
+        {"local x, y, seen = qge.to_screen(1, 2, 3) assert(x == 7 and y == -8 and seen == true) x, y, seen = qge.to_screen(1, 3, -2) assert(seen == false and math.type(x) == 'integer')", NULL},
         {"local a, b = select('#', qge.to_screen(qge.find('Zoe'))), select('#', qge.to_screen(qge.find('Zoe'), 2.5)) assert(a == 3 and b == 3)", NULL},
         {"assert(qge.key('walk') == '<0>' and qge.key('attack') == '<1>' and qge.key('use') == '<8>' and qge.key('menu') == '<64>')", NULL},
         {"qge.key('usee')", "qge.key: there is no action 'usee'. Did you mean 'use'?"}, {"qge.key('jump about')", "There are walk, attack, special, jump, dash, use, first, second and menu"}, {"qge.key(8)", "qge.key: action must be a text such as \"use\", got a number"},
@@ -601,8 +601,8 @@ TEST(script_room_functions) {
 
 // ---- things without a kind, and fading ----
 TEST(script_room_spawns_without_a_kind) {
-    CHECK(runs(ROOM("", "local new = qge.spawn('', 1, 2, { y = 0.5, turn = 30, mark = 'arc', mark_radius = 2.1, mark_open = 200, mark_color = 0xD8E8FF70, fade_ticks = 8, note = 'x' })\n"
-                        "assert(new.kind == '' and new.shape == 'none' and new.mark == 'arc' and new.mark_open == 200 and new.mark_color == 0xD8E8FF70 and new.fade_ticks == 8 and new.note == 'x' and new.y == 0.5)\n"
+    CHECK(runs(ROOM("", "local new = qge.spawn('', 1, 2, { z = 0.5, turn = 30, mark = 'arc', mark_radius = 2.1, mark_open = 200, mark_color = 0xD8E8FF70, fade_ticks = 8, note = 'x' })\n"
+                        "assert(new.kind == '' and new.shape == 'none' and new.mark == 'arc' and new.mark_open == 200 and new.mark_color == 0xD8E8FF70 and new.fade_ticks == 8 and new.note == 'x' and new.z == 0.5)\n"
                         "assert(qge.spawn('', 1, 2).shape == 'none' and #qge.things('') == 4 and #qge.hit(me, { distance = 9, kind = '' }) == 2)\n"            // the wall and the lamp
                         "local body = qge.spawn('', 1, 1, { shape = 'circle', solid = true }) assert(body.shape == 'circle' and body.radius == 0.5)\n"
                         "assert(#qge.hit(me, { distance = 9, kind = '' }) == 3 and qge.nearest('', me) == body and qge.ray(0, 0, 2, 2, { except = me }) == body)\n"
@@ -654,7 +654,7 @@ TEST(script_room_fades) {
 TEST(script_room_fades_with_its_own_callback) {
     // Nothing but on_remove, in a tick in which no other callback of a thing runs.
     Stage *st = stage_new(1);
-    CHECK(load_text(st, ROOM("function imp.on_remove(me, state) state.last = qge.spawn('', me.x, me.z, { mark = 'disc', fade_ticks = 5 }) qge.play('hit') end",
+    CHECK(load_text(st, ROOM("function imp.on_remove(me, state) state.last = qge.spawn('', me.x, me.y, { mark = 'disc', fade_ticks = 5 }) qge.play('hit') end",
                              "state.n = state.n + 1 if state.n == 1 then one.fade_ticks = 3 end")) && start(st));
     for (int i = 0; i < 3; i++) CHECK(st->plays == 0 && tick(st));
     CHECK(st->plays == 1 && !world_thing(&st->world, 2) && world_thing(&st->world, 6)->mark == SIGN_DISC && world_thing(&st->world, 6)->fade_ticks == 5);
@@ -713,12 +713,12 @@ static bool music_is(const Stage *st, const char *want, float want_volume, uint3
 
 TEST(script_room_plays_and_music) {
     Stage *st = stage_new(1);
-    CHECK(load_text(st, ROOM("", "qge.play('hit', { volume = 0.5, pitch = 1.5, vary = 0.25, x = one.x, z = two.z })")) && start(st) && tick(st));
+    CHECK(load_text(st, ROOM("", "qge.play('hit', { volume = 0.5, pitch = 1.5, vary = 0.25, x = one.x, y = two.y })")) && start(st) && tick(st));
     CHECK(st->plays == 1 && strcmp(st->played_name, "hit") == 0 && st->played.volume == 0.5f && st->played.pitch == 1.5f && st->played.vary == 0.25f && st->played.placed && st->played.x == 3 && st->played.z == 4);
     CHECK(load_text(st, ROOM("", "qge.play('hit')")) && start(st) && tick(st));
     CHECK(st->plays == 2 && st->played.volume == 1 && st->played.pitch == 1 && st->played.vary == 0 && !st->played.placed);
-    CHECK(load_text(st, ROOM("", "qge.room().side = true qge.play('hit', { x = 2, y = 5 })")) && start(st) && tick(st));
-    CHECK(st->plays == 3 && st->played.placed && st->played.x == 2 && st->played.z == -5);     // seen from the side, y is up, and the rules count down
+    CHECK(load_text(st, ROOM("", "qge.room().side = true qge.play('hit', { x = 2, z = 5 })")) && start(st) && tick(st));
+    CHECK(st->plays == 3 && st->played.placed && st->played.x == 2 && st->played.z == -5);     // seen from the side, z is up, and the rules count down
 
     // Which piece plays is state: undone, saved, hashed, and gone in a new game. How it fades is not.
     static const char GAME[] = ROOM("", "state.n = state.n + 1 if state.n == 2 then qge.music('calm') elseif state.n == 4 then qge.music('fight', { fade = 90, volume = 0.25 }) elseif state.n == 6 then qge.music(nil, { fade = 7 }) error('x') end");
@@ -788,7 +788,7 @@ TEST(script_room_load_says_that_memory_is_full) {
 TEST(script_room_input) {
     Stage *st = stage_new(1);
     CHECK(load_text(st, ROOM("function hero.on_tick(me, state, input) assert(input:pressed('dash') and input:down('attack') and not input:down('dash') and input:released('menu')) state.n = state.n + 1 end",
-                             "assert(input:pressed('dash') and not input:pressed('attack') and input.pressed == false and input.move_x == 0.5 and input.move_z == -0.25 and input.aim_x == 3 and input.aim_z == 4 and input.x == 7 and input.gamepad == true)")));
+                             "assert(input:pressed('dash') and not input:pressed('attack') and input.pressed == false and input.move_x == 0.5 and input.move_y == 0.25 and input.aim_x == 3 and input.aim_y == -4 and input.x == 7 and input.gamepad == true)")));
     CHECK(start(st));
     const ScriptInput in = {.x = 7, .y = 8, .down = ACTION_ATTACK, .went_down = ACTION_DASH, .went_up = ACTION_MENU, .move_x = 0.5f, .move_z = -0.25f, .aims = true, .aim_x = 3, .aim_z = 4, .gamepad = true};
     if (!step(st, &in)) { show(st); CHECK(!"the input arrives"); }
@@ -821,13 +821,13 @@ TEST(script_room_touches) {
         "function hero.on_touch(me, other, state) state.log = state.log .. 'h' .. other.id end",
         "state.n = state.n + 1\n"
         "if state.n == 1 then me.x = 3 end\n"
-        "if state.n == 2 then assert(state.log == 'h2T21', state.log) me.x, me.z = 0, 4 end\n"
+        "if state.n == 2 then assert(state.log == 'h2T21', state.log) me.x, me.y = 0, -4 end\n"
         "if state.n == 3 then assert(state.log == 'h2T21L21h3T31', state.log) me:remove() end\n"
         "if state.n == 4 then assert(state.log == 'h2T21L21h3T31L3x', state.log) end"), 4));
 
     // The first of two arrows takes the target away; the second one touches nobody.
     CHECK(runs(ROOM("imp.sensor, imp.solid = true, false function imp.on_touch(me, other, state) state.log = state.log .. me.id other:remove() end",
-                    "state.n = state.n + 1 if state.n == 1 then one.x, two.z = 0.2, 0.2 end if state.n == 2 then assert(state.log == '2' and me == nil, state.log) end"), 2));
+                    "state.n = state.n + 1 if state.n == 1 then one.x, two.y = 0.2, 0.2 end if state.n == 2 then assert(state.log == '2' and me == nil, state.log) end"), 2));
 }
 
 TEST(script_room_change) {
@@ -1061,7 +1061,7 @@ TEST(script_room_api_matches_contract) {
     CHECK_EQ(in_c, count);
 
     // The fields of an input in a room.
-    CHECK(load_text(st, ROOM("", "local s = '' for k in pairs(input) do s = s .. k .. ' ' end assert(s == 'aim_x aim_z gamepad move_x move_z pressed x y ' and input.gamepad == false, s)")) && start(st) && tick(st));
+    CHECK(load_text(st, ROOM("", "local s = '' for k in pairs(input) do s = s .. k .. ' ' end assert(s == 'aim_x aim_y gamepad move_x move_y pressed x y ' and input.gamepad == false, s)")) && start(st) && tick(st));
     free(text);
     stage_free(st);
 }
@@ -1069,13 +1069,13 @@ TEST(script_room_api_matches_contract) {
 TEST(script_room_angles_go_round) {
     Stage *st = stage_new(1);
     static const char LUA[] =
-        "local x, z = one.x, one.z for _, n in ipairs { 1000001, 1000080, -1000080, 9007199254740991, -123456789012345, 1000000.25, 1e15 + 0.125, -1e300, 1.7e308 } do "
-        "local r = math.fmod(n, 360) local dx, dz = qge.direction(n) local rx, rz = qge.direction(r) "
-        "assert(dx == rx and dz == rz and qge.sin(n) == qge.sin(r) and qge.cos(n) == qge.cos(r) and qge.sin(n) == dx and qge.cos(n) == dz, n) "
+        "local x, y = one.x, one.y for _, n in ipairs { 1000001, 1000080, -1000080, 9007199254740991, -123456789012345, 1000000.25, 1e15 + 0.125, -1e300, 1.7e308 } do "
+        "local r = math.fmod(n, 360) local dx, dy = qge.direction(n) local rx, ry = qge.direction(r) "
+        "assert(dx == rx and dy == ry and qge.sin(n) == qge.sin(r) and qge.cos(n) == qge.cos(r) and qge.sin(n) == dx and qge.cos(n) == -dy, n) "
         "me.pitch = r local as_float = me.pitch me.turn, me.pitch, me.roll, qge.room().sun_turn, qge.room().camera_turn = n, n, n, n, n "
         "assert(me.turn == as_float and me.pitch == as_float and me.roll == as_float and qge.room().sun_turn == as_float and qge.room().camera_turn == as_float, n) "
-        "one.x, one.z = me.x + rx * 2, me.z + rz * 2 assert(#qge.hit(me, { distance = 3, width = 40, turn = n }) == 1 and #qge.hit(me, { distance = 3, width = 40, turn = r + 180 }) == 0, n) "
-        "qge.shake(1, 1, n) qge.sparks { at = me, turn = n } end one.x, one.z = x, z me.turn = 0 "
+        "one.x, one.y = me.x + rx * 2, me.y + ry * 2 assert(#qge.hit(me, { distance = 3, width = 40, turn = n }) == 1 and #qge.hit(me, { distance = 3, width = 40, turn = r + 180 }) == 0, n) "
+        "qge.shake(1, 1, n) qge.sparks { at = me, turn = n } end one.x, one.y = x, y me.turn = 0 "
         "for n = 999000, 1001000 do assert(qge.sin(n) == qge.sin(n % 360) and qge.cos(-n) == qge.cos(-(n % 360)), n) end";
     char text[4096];
     snprintf(text, sizeof text, ROOM("", "%s"), LUA);

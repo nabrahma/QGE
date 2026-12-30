@@ -15,8 +15,8 @@ local Ember = {
 local function burst(me, state)
   local wide = me.team == 1 and boons.sum(state, "burst") or 0
   if wide > 0 then
-    qge.spawn("ripple", me.x, me.z, { to = wide, life = 12, mark_width = 0.25 })
-    qge.sparks { at = me, y = 0, count = 40, speed = 7, up = 3 }
+    qge.spawn("ripple", me.x, me.y, { to = wide, life = 12, mark_width = 0.25 })
+    qge.sparks { at = me, z = 0, count = 40, speed = 7, up = 3 }
     for _, foe in ipairs(qge.hit(me, { distance = wide, team = 2 })) do
       if not foe.gone and foe.hurt then
         me:look_at(foe)
@@ -24,16 +24,16 @@ local function burst(me, state)
       end
     end
   end
-  qge.sparks { at = me, y = 0, count = 14, speed = 5, up = 3, color = me.tint, trail = 0.08, into = { count = 3, speed = 1.6, up = 1.4, lands = true } }
+  qge.sparks { at = me, z = 0, count = 14, speed = 5, up = 3, color = me.tint, trail = 0.08, into = { count = 3, speed = 1.6, up = 1.4, lands = true } }
   me:remove()
 end
 
-function Ember.on_spawn(me, state) me.y = 0.75 end
+function Ember.on_spawn(me, state) me.z = 0.75 end
 
 function Ember.on_tick(me, state)
   me.left = me.left - 1
   if me.left % 2 == 0 then
-    qge.sparks { at = me, y = 0, count = 1, speed = 0.5, up = 0.6, gravity = -1, size = 0.12, seconds = 0.35, color = me.tint }
+    qge.sparks { at = me, z = 0, count = 1, speed = 0.5, up = 0.6, gravity = -1, size = 0.12, seconds = 0.35, color = me.tint }
   end
   if me.left <= 0 then burst(me, state) end
 end

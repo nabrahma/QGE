@@ -259,7 +259,7 @@ def check(program, cook, root, folder):
             with open(project / "project.qge", "a", encoding="utf-8") as file:
                 file.write("images = square\n")
             with open(project / "scenes/arena.scene", "a", encoding="utf-8") as file:
-                file.write("\n[thing]\nat = 0 1 0\nsprite = dots\n")
+                file.write("\n[thing]\nat = 0 0 1\nsprite = dots\n")
         else:                                              # what somebody keeps there stays as it is
             (project / "export").mkdir()
             (project / "export/.gitignore").write_text("*.zip\n")

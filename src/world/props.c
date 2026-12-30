@@ -7,17 +7,21 @@
 #define S(field) offsetof(Scene, field), sizeof(((Scene *)0)->field)
 #define WHITE 0xFFFFFFFFu
 
+// Three numbers that mean a place, a way or a size in the room. Whoever says or reads them has z upwards, as in Blender. The structs have y
+// upwards, as graphics cards and model files do. prop_store and prop_load go from one to the other, and nobody else has to.
+const char PROP_WAY[] = "way", PROP_SIZES[] = "sizes";
+
 static const Prop THING_PROPS[] = {
     {"id", PROP_WHOLE, T(id), 1, 2147483520, 1, {0}, NULL, "thing", "The number of this thing. It never changes, and no other thing in this scene has it."},
     {"name", PROP_TEXT, T(name), 0, 0, 0, {0}, NULL, "thing", "What you call it. Other things and the camera can find it by this name."},
     {"kind", PROP_ASSET, T(kind), 0, 0, 0, {0}, "kinds", "thing", "Which Lua kind gives it its rules, such as player or imp. Empty: it is only there."},
     {"parent", PROP_WHOLE, T(parent), 0, 2147483520, 1, {0}, "things", "thing", "The thing it hangs on: in a scene file its number, in Lua the thing itself. It then moves, turns, scales and disappears with it."},
 
-    {"at", PROP_THREE, T(at), -WORLD_FAR, WORLD_FAR, 0.25f, {0}, NULL, "place", "Its place in metres: right, up, towards the camera. Measured from the parent if there is one."},
+    {"at", PROP_THREE, T(at), -WORLD_FAR, WORLD_FAR, 0.25f, {0}, PROP_WAY, "place", "Its place in metres: right, away from the camera, up. Measured from the parent if there is one."},
     {"turn", PROP_NUMBER, T(turn), -36000, 36000, 15, {0}, NULL, "place", "Degrees around the upright axis. 0 looks towards the camera, 90 to the right."},
     {"pitch", PROP_NUMBER, T(pitch), -360, 360, 5, {0}, NULL, "place", "Leans the picture forwards, in degrees, and what hangs on it with it. The body on the ground stays as it is."},
     {"roll", PROP_NUMBER, T(roll), -360, 360, 5, {0}, NULL, "place", "Leans the picture to the left, below 0 to the right, in degrees, and what hangs on it with it. The body on the ground stays as it is."},
-    {"scale", PROP_THREE, T(scale), 0.01f, 100, 0.1f, {1, 1, 1}, NULL, "place", "How many times wider, higher and deeper it is. Its body grows with it."},
+    {"scale", PROP_THREE, T(scale), 0.01f, 100, 0.1f, {1, 1, 1}, PROP_SIZES, "place", "How many times wider, deeper and higher it is. Its body grows with it."},
     {"hidden", PROP_YES_NO, T(hidden), 0, 1, 1, {0}, NULL, "place", "Not drawn, and its lamp is off. It is still there for the rules."},
 
     {"model", PROP_ASSET, T(model), 0, 0, 0, {0}, "models", "picture", "A model from assets/models, or a built-in shape: box, sphere, cylinder, cone, capsule, plane, wedge. Such a shape is a metre wide, high and deep, only a capsule is half as wide, and it stands on its place."},
@@ -56,7 +60,7 @@ static const Prop THING_PROPS[] = {
 
     {"shape", PROP_CHOICE, T(shape), 0, 2, 1, {SHAPE_CIRCLE}, "none|circle|box", "body", "Its shape on the ground. With none, nothing can touch it. Every thing has a circle of half a metre until it says something else."},
     {"radius", PROP_NUMBER, T(radius), 0, 100, 0.05f, {0.5}, NULL, "body", "Of the circle, in metres."},
-    {"size", PROP_THREE, T(size), 0, 200, 0.25f, {1, 1, 1}, NULL, "body", "Of the box in metres: width, height, depth. The height counts for a floor, and otherwise it is only for looking at."},
+    {"size", PROP_THREE, T(size), 0, 200, 0.25f, {1, 1, 1}, PROP_SIZES, "body", "Of the box in metres: width, depth, height. The height counts for a floor, and otherwise it is only for looking at."},
     {"solid", PROP_YES_NO, T(solid), 0, 1, 1, {0}, NULL, "body", "Other solid things cannot walk through it."},
     {"sensor", PROP_YES_NO, T(sensor), 0, 1, 1, {0}, NULL, "body", "Notices solid things that touch it and lets them through: a trap, a door sill, an arrow."},
     {"fixed", PROP_YES_NO, T(fixed), 0, 1, 1, {0}, NULL, "body", "Nothing pushes it. Solid and fixed together make a wall."},
@@ -66,7 +70,7 @@ static const Prop THING_PROPS[] = {
     {"weight", PROP_NUMBER, T(weight), 0.01f, 1000, 1, {1}, NULL, "body", "When two push each other, the heavier one moves less."},
     {"team", PROP_WHOLE, T(team), 0, 255, 1, {0}, NULL, "body", "Sensors ignore their own team. 0 belongs to nobody."},
 
-    {"velocity", PROP_THREE, T(velocity), -100, 100, 0.5f, {0}, NULL, "movement", "Metres per second. Walls take away what points into them."},
+    {"velocity", PROP_THREE, T(velocity), -100, 100, 0.5f, {0}, PROP_WAY, "movement", "Metres per second. Walls take away what points into them."},
     {"drag", PROP_NUMBER, T(drag), 0, 100, 0.5f, {0}, NULL, "movement", "How quickly the velocity dies out: with 5, half of it is gone after 0.14 seconds. 0: never."},
     {"bounce", PROP_NUMBER, T(bounce), 0, 1, 0.1f, {0}, NULL, "movement", "How much of the velocity comes back from a wall. 0 slides along it."},
 
@@ -91,7 +95,7 @@ static const Prop THING_PROPS[] = {
     {"mark_color", PROP_COLOR, T(mark_color), 0, 0, 0, {WHITE}, NULL, "mark", "The colour of its mark. The last two digits say how strong it is."},
     {"mark_glow", PROP_NUMBER, T(mark_glow), 0, 20, 0.1f, {0}, NULL, "mark", "Light of its own, on top of its colour. Above 1 it blooms."},
 
-    {"ground", PROP_CHOICE, T(floor), 0, 3, 1, {FLOOR_NONE}, "none|flat|ramp|stairs", "ground", "Whoever walks over its box stands on it, as high as the box is: a platform, or a way up from its front, where z grows, to its back. It needs no `solid`."},
+    {"ground", PROP_CHOICE, T(floor), 0, 3, 1, {FLOOR_NONE}, "none|flat|ramp|stairs", "ground", "Whoever walks over its box stands on it, as high as the box is: a platform, or a way up from its front, the side towards the camera while `turn` is 0, to its back. It needs no `solid`."},
 
     {"falls", PROP_NUMBER, T(falls), 0, 10, 0.1f, {1}, NULL, "side view", "In a room seen from the side: how much of its gravity pulls this thing, if it is solid and not fixed. 0.5 is half as much, as at the top of a jump."},
     {"climbs", PROP_NUMBER, T(climbs), 0, 2, 0.05f, {0.1}, NULL, "side view", "In a room seen from the side: how high an edge may be that it goes up by itself, in metres."},
@@ -121,15 +125,15 @@ static const Prop SCENE_PROPS[] = {
     {"vignette", PROP_NUMBER, S(vignette), 0, 1, 0.05f, {0.2}, NULL, "film", "Darkens the corners. 0: off."},
 
     {"camera_follow", PROP_TEXT, S(camera_follow), 0, 0, 0, {0}, "things", "camera", "The name or the kind of the thing it follows. Empty, or nobody there: it looks at camera_at."},
-    {"camera_at", PROP_THREE, S(camera_at), -WORLD_FAR, WORLD_FAR, 0.5f, {0}, NULL, "camera", "The point it looks at. When it follows a thing: how far beside the thing it looks, such as 0 1 0 for its chest."},
+    {"camera_at", PROP_THREE, S(camera_at), -WORLD_FAR, WORLD_FAR, 0.5f, {0}, PROP_WAY, "camera", "The point it looks at. When it follows a thing: how far beside the thing it looks, such as 0 0 1 for its chest."},
     {"camera_distance", PROP_NUMBER, S(camera_distance), 1, 500, 1, {18}, NULL, "camera", "Metres from that point."},
     {"camera_pitch", PROP_NUMBER, S(camera_pitch), 5, 90, 5, {50}, NULL, "camera", "Degrees it looks down. 90 is straight from above."},
     {"camera_turn", PROP_NUMBER, S(camera_turn), -360, 360, 15, {0}, NULL, "camera", "Degrees it goes around the point. 45 gives a room seen over its corner."},
     {"camera_angle", PROP_NUMBER, S(camera_angle), 5, 120, 5, {35}, NULL, "camera", "How much it sees, in degrees from the bottom to the top of the picture."},
     {"camera_flat", PROP_YES_NO, S(camera_flat), 0, 1, 1, {0}, NULL, "camera", "No perspective: things far away are as large as near ones, for 2D games."},
     {"camera_soft", PROP_NUMBER, S(camera_soft), 0, 5, 0.05f, {0.3}, NULL, "camera", "Seconds it stays behind whom it follows. 0: it is glued to them."},
-    {"camera_low", PROP_THREE, S(camera_low), -WORLD_FAR, WORLD_FAR, 0.5f, {-1000, -1000, -1000}, NULL, "camera", "The point it looks at never goes below these three numbers, so that it stays in the room."},
-    {"camera_high", PROP_THREE, S(camera_high), -WORLD_FAR, WORLD_FAR, 0.5f, {1000, 1000, 1000}, NULL, "camera", "The point it looks at never goes above these three numbers."},
+    {"camera_low", PROP_THREE, S(camera_low), -WORLD_FAR, WORLD_FAR, 0.5f, {-1000, -1000, -1000}, PROP_WAY, "camera", "The point it looks at never goes below these three numbers, so that it stays in the room."},
+    {"camera_high", PROP_THREE, S(camera_high), -WORLD_FAR, WORLD_FAR, 0.5f, {1000, 1000, 1000}, PROP_WAY, "camera", "The point it looks at never goes above these three numbers."},
 
     // Below, though they are of the film too: the order of this table is in saved games.
     {"saturation", PROP_NUMBER, S(saturation), 0, 2, 0.05f, {1}, NULL, "mood", "How strong all colours are. 0 is black and white, 1 as they are, 2 twice as strong."},
@@ -139,7 +143,7 @@ static const Prop SCENE_PROPS[] = {
     {"echo", PROP_NUMBER, S(echo), 0, 1, 0.05f, {0}, NULL, "sound", "How much the room answers a sound that comes from a place in it. 0: not at all, as outside. 0.3 is a hall. Music and sounds without a place have none."},
     {"echo_seconds", PROP_NUMBER, S(echo_seconds), 0.3f, 10, 0.1f, {1.5}, NULL, "sound", "How long one hears that: 0.4 a small room, 1.5 a hall, 4 a church."},
 
-    {"side", PROP_YES_NO, S(side), 0, 1, 1, {0}, NULL, "side view", "The room is seen from the side: x is right, y is up, things fall, and z is only how far away a picture is. For games that run and jump."},
+    {"side", PROP_YES_NO, S(side), 0, 1, 1, {0}, NULL, "side view", "The room is seen from the side: x is right, z is up, things fall, and y is only how far away a picture is. For games that run and jump."},
     {"gravity", PROP_NUMBER, S(gravity), 0, 300, 1, {45}, NULL, "side view", "How fast solid things that are not fixed get faster downwards, in metres per second, each second."},
     {"fall_most", PROP_NUMBER, S(fall_most), 0, 100, 1, {18}, NULL, "side view", "Nobody falls faster than so many metres per second."},
     {"camera_inside", PROP_YES_NO, S(camera_inside), 0, 1, 1, {1}, NULL, "side view", "The picture never shows what lies outside of the land, or of a thing with camera_zone while whom it follows is in there."},
@@ -276,13 +280,17 @@ bool prop_check(const Prop *p, PropValue *v, char why[WORLD_WHY]) {
     return true;
 }
 
+// Which of the three numbers is the nth in the struct, and the other way round: both change the last two.
+static uint32_t third(const Prop *p, uint32_t n) { return n && (p->from == PROP_WAY || p->from == PROP_SIZES) ? 3 - n : n; }
+
 void prop_store(const Prop *p, void *owner, const PropValue *v) {
     char *to = (char *)owner + p->at;
     switch (p->kind) {
     case PROP_NUMBER:
     case PROP_THREE:
         for (uint32_t i = 0; i < numbers_in(p); i++) {
-            float f = (float)v->n[i];
+            float f = (float)v->n[third(p, i)];
+            if (i == 2 && p->from == PROP_WAY) f = -f;           // away from the camera, and towards it
             if (f == 0) f = 0;                                   // a tiny negative number became minus zero
             memcpy(to + i * sizeof f, &f, sizeof f);
         }
@@ -317,8 +325,8 @@ PropValue prop_load(const Prop *p, const void *owner) {
     case PROP_THREE:
         for (uint32_t i = 0; i < numbers_in(p); i++) {
             float f;
-            memcpy(&f, from + i * sizeof f, sizeof f);
-            v.n[i] = f;
+            memcpy(&f, from + third(p, i) * sizeof f, sizeof f);
+            v.n[i] = i == 1 && p->from == PROP_WAY && f != 0 ? -f : f;           // no minus zero
         }
         break;
     case PROP_WHOLE:

@@ -8,10 +8,10 @@ return {
       if me.life == -500 then me.fade_ticks = 90 end
       return
     end
-    if me.y > 0.02 then
-      me.vy, me.pitch = me.vy - 14 / 60, me.pitch + 11
+    if me.z > 0.02 then
+      me.vz, me.pitch = me.vz - 14 / 60, me.pitch + 11
     else
-      me.y, me.vy, me.drag = 0.01, 0, 12                   -- it lies
+      me.z, me.vz, me.drag = 0.01, 0, 12                   -- it lies
     end
     if me.life == 0 then me.fade_ticks = 25 end
   end,

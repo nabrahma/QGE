@@ -222,7 +222,7 @@ TEST(script_hidden_state_in_a_room) {
 
 #define GAME(kinds, tick) "local imp = { radius = 0.3 } " kinds " local g = { scene = 'one', kinds = { imp = imp } } function g.new_state() return { n = 0 } end " \
                           "function g.on_tick(state, input) " tick " end return g"
-static const char ONE[] = "qge scene 1\n[thing]\nkind = imp\nat = 1 0 2\n", TWO[] = "qge scene 1\n[thing]\nkind = imp\nat = 1 0 2\n[thing]\nat = 3 0 3\n";
+static const char ONE[] = "qge scene 2\n[thing]\nkind = imp\nat = 1 -2 0\n", TWO[] = "qge scene 2\n[thing]\nkind = imp\nat = 1 -2 0\n[thing]\nat = 3 -3 0\n";
 
 // A clock that is made up here calls the ticks, as the program does. qge.slow(0.25, 40) in tick 20 makes 30 of them four times as long,
 // and in the ten after those it gets faster again.
@@ -233,7 +233,7 @@ static uint32_t pace_after(uint32_t tick) {                        // written fr
 TEST(session_slow_time_comes_at_the_right_moment) {
     static const char CODE[] = GAME("function imp.on_tick(me, state) me.x = me.x + 0.01 me.turn = me.turn + qge.random(9) end",
                                     "state.t = (state.t or 0) + 1 if state.t == 30 then qge.freeze(5) end if state.t == 20 then qge.slow(%s) end");
-    static const char SCENE[] = "qge scene 1\n[thing]\nid = 1\nkind = imp\nvelocity = 0.5 0 0\n";
+    static const char SCENE[] = "qge scene 2\n[thing]\nid = 1\nkind = imp\nvelocity = 0.5 0 0\n";
     enum { TICKS = 120 };
     char slow[sizeof CODE + 16], usual[sizeof CODE + 16];
     snprintf(slow, sizeof slow, CODE, "0.25, 40");
@@ -314,8 +314,8 @@ TEST(session_room_undoes_a_failed_tick) {
     CHECK(one_script(s, GAME("", "")) && rules.step(s, &in) && session_world(s)->tick == 4);
 
     // Sparks are no part of the game, but those of a tick that never was are not shown either.
-    CHECK(one_script(s, GAME("", "qge.sparks { x = 1, z = 2, count = 5 }")) && rules.step(s, &in) && s->sparks.next == 1);
-    CHECK(one_script(s, GAME("", "qge.sparks { x = 1, z = 2 } local x = nil + 1")) && !rules.step(s, &in) && s->sparks.next == 1);
+    CHECK(one_script(s, GAME("", "qge.sparks { x = 1, y = 2, count = 5 }")) && rules.step(s, &in) && s->sparks.next == 1);
+    CHECK(one_script(s, GAME("", "qge.sparks { x = 1, y = 2 } local x = nil + 1")) && !rules.step(s, &in) && s->sparks.next == 1);
     free_session(s);
 }
 
@@ -377,13 +377,13 @@ TEST(session_room_goes_on_for_a_player) {
 }
 
 TEST(session_room_sounds_have_a_place) {
-    static const char LEFT_AND_RIGHT[] = "qge scene 1\n[scene]\ncamera_distance = 18\ncamera_angle = 30\n";
+    static const char LEFT_AND_RIGHT[] = "qge scene 2\n[scene]\ncamera_distance = 18\ncamera_angle = 30\n";
     Session *s = new_session();
     SimRules rules = session_rules(s);
     const InputFrame in = {0};
     AudioPlay p[SOUND_QUEUE];
     CHECK(session_set_scene(s, "one", LEFT_AND_RIGHT, strlen(LEFT_AND_RIGHT)));
-    CHECK(one_script(s, GAME("", "for i, x in ipairs { 0, 4, -4, 70, 400 } do qge.play('s' .. i, { x = x, z = 0, volume = 0.5, pitch = 0.75, vary = 0.2 }) end qge.play('s6', { x = 0, z = 12 }) qge.play('s7')")) && session_start(s, 1) && rules.step(s, &in));
+    CHECK(one_script(s, GAME("", "for i, x in ipairs { 0, 4, -4, 70, 400 } do qge.play('s' .. i, { x = x, y = 0, volume = 0.5, pitch = 0.75, vary = 0.2 }) end qge.play('s6', { x = 0, y = -12 }) qge.play('s7')")) && session_start(s, 1) && rules.step(s, &in));
     CHECK_EQ(session_take_plays(s, p, SOUND_QUEUE), 6);            // the fifth is 400 metres away
     CHECK(p[0].name == hash_name("s1") && p[0].side == 0 && p[0].volume == 0.5f && p[0].pitch == 0.75f && p[0].vary == 0.2f);
     CHECK(p[1].side > 0.3f && p[1].side < 0.6f && p[2].side == -p[1].side && p[1].volume < 0.5f && p[1].volume > 0.4f && p[2].volume == p[1].volume);
@@ -394,15 +394,15 @@ TEST(session_room_sounds_have_a_place) {
     CHECK(p[0].echo == 0.5f && p[3].echo > 5 * p[3].volume && p[4].echo > 0.7f && p[5].echo == 0);
     float seconds;
     CHECK(session_echo(s, &seconds) == 0 && seconds == 1.5f);
-    CHECK(one_script(s, GAME("", "local r = qge.room() r.echo, r.echo_seconds = 0.25, 3 qge.play('a', { x = 0, z = 0, echo = 0.5 }) qge.play('b', { echo = 1 })")) && rules.step(s, &in));
+    CHECK(one_script(s, GAME("", "local r = qge.room() r.echo, r.echo_seconds = 0.25, 3 qge.play('a', { x = 0, y = 0, echo = 0.5 }) qge.play('b', { echo = 1 })")) && rules.step(s, &in));
     CHECK(session_take_plays(s, p, SOUND_QUEUE) == 2 && p[0].echo == 0.5f && p[1].echo == 1 && session_echo(s, &seconds) == 0.25f && seconds == 3);
 
     // The camera is turned by a quarter: what was in front of it is at its side now.
-    CHECK(one_script(s, GAME("", "qge.room().camera_turn = 90 qge.play('a', { x = 0, z = -4 }) qge.play('b', { x = 4, z = 0 })")) && rules.step(s, &in));
+    CHECK(one_script(s, GAME("", "qge.room().camera_turn = 90 qge.play('a', { x = 0, y = 4 }) qge.play('b', { x = 4, y = 0 })")) && rules.step(s, &in));
     CHECK(session_take_plays(s, p, SOUND_QUEUE) == 2 && p[0].side > 0.3f && p[1].side < 1e-4f && p[1].side > -1e-4f);
 
     // Twice in one tick is heard once: the one that is louder where the camera is, and with its side, whichever came first.
-    static const char *const ORDERS[] = {"qge.play('a', { x = 0, z = 0, volume = 0.9 }) qge.play('a', { x = 60, z = 0 })", "qge.play('a', { x = 60, z = 0 }) qge.play('a', { x = 0, z = 0, volume = 0.9 })"};
+    static const char *const ORDERS[] = {"qge.play('a', { x = 0, y = 0, volume = 0.9 }) qge.play('a', { x = 60, y = 0 })", "qge.play('a', { x = 60, y = 0 }) qge.play('a', { x = 0, y = 0, volume = 0.9 })"};
     for (int i = 0; i < 2; i++) {
         CHECK(session_start(s, 1) && one_script(s, GAME("", "")));
         char code[1024];
@@ -411,7 +411,7 @@ TEST(session_room_sounds_have_a_place) {
         CHECK(session_take_plays(s, p, SOUND_QUEUE) == 1 && p[0].volume == 0.9f && p[0].side == 0);
     }
     // One that nobody can hear takes no place from one that somebody can.
-    CHECK(one_script(s, GAME("", "for i = 1, 99 do qge.play('n' .. i, { x = 500, z = 0 }) end qge.play('a')")) && rules.step(s, &in));
+    CHECK(one_script(s, GAME("", "for i = 1, 99 do qge.play('n' .. i, { x = 500, y = 0 }) end qge.play('a')")) && rules.step(s, &in));
     CHECK(session_take_plays(s, p, SOUND_QUEUE) == 1 && p[0].name == hash_name("a"));
 
     // Twice in one tick is heard once, as the louder one. In the next tick it is heard again. More than fit are not heard.
@@ -435,15 +435,15 @@ TEST(session_room_sounds_have_a_place) {
 
 // A door that is heard in the tick in which it leads to the next room is heard where it was.
 TEST(session_room_sounds_before_the_next_room) {
-    static const char HERE[] = "qge scene 1\n[scene]\ncamera_follow = hero\n[thing]\nid = 1\nkind = hero\n",
-                      THERE[] = "qge scene 1\n[scene]\ncamera_follow = hero\n[thing]\nid = 1\nkind = hero\nat = 60 0 60\n";
+    static const char HERE[] = "qge scene 2\n[scene]\ncamera_follow = hero\n[thing]\nid = 1\nkind = hero\n",
+                      THERE[] = "qge scene 2\n[scene]\ncamera_follow = hero\n[thing]\nid = 1\nkind = hero\nat = 60 -60 0\n";
     Session *s = new_session();
     SimRules rules = session_rules(s);
     const InputFrame in = {0};
     AudioPlay p[SOUND_QUEUE];
     CHECK(session_set_scene(s, "one", HERE, strlen(HERE)) && session_set_scene(s, "two", THERE, strlen(THERE)));
     CHECK(one_script(s, "local hero = {} local g = { scene = 'one', kinds = { hero = hero } } function g.new_state() return { n = 0 } end "
-                        "function hero.on_tick(me, state) state.n = state.n + 1 qge.play('step', { x = me.x, z = me.z }) if state.n == 3 then qge.load_scene('two') end end return g") && session_start(s, 1));
+                        "function hero.on_tick(me, state) state.n = state.n + 1 qge.play('step', { x = me.x, y = me.y }) if state.n == 3 then qge.load_scene('two') end end return g") && session_start(s, 1));
     for (int i = 1; i <= 5; i++) {
         CHECK(rules.step(s, &in) && session_take_plays(s, p, SOUND_QUEUE) == 1 && p[0].volume == 1 && p[0].side == 0);
         CHECK((world_next(session_world(s), 0) && world_thing(session_world(s), 1)->at[0] == 60) == (i >= 3));
@@ -534,7 +534,7 @@ TEST(session_room_sparks_end_with_the_room) {
     static List3D list;
     CHECK(list3d_init(&list, &block) && session_set_scene(s, "one", ONE, strlen(ONE)));
     CHECK(one_script(s, GAME("function imp.on_spawn(me, state) if state.n > 0 then qge.sparks { at = me, count = 3, seconds = 9, cover = 1 } end end",
-                             "state.n = state.n + 1 if state.n == 1 then qge.sparks { x = 1, z = 2, count = 40, seconds = 9, cover = 1 } end if state.n == 3 then qge.load_scene('one') end")) && session_start(s, 1));
+                             "state.n = state.n + 1 if state.n == 1 then qge.sparks { x = 1, y = 2, count = 40, seconds = 9, cover = 1 } end if state.n == 3 then qge.load_scene('one') end")) && session_start(s, 1));
     static const uint32_t WANT[] = {40, 40, 3, 3};
     for (int i = 0; i < 4; i++) {
         CHECK(rules.step(s, &in));
@@ -548,7 +548,7 @@ TEST(session_room_sparks_end_with_the_room) {
 // Things fade at every moment of the game, with signs, in freezes, and one of them is made whole. One session goes straight on. The
 // other plays three ticks ahead from everywhere and is put back, as F9 does it, or goes over into a new session. Then a replay.
 TEST(session_room_fades_the_same) {
-    static const char SCENE[] = "qge scene 1\n[thing]\nid = 1\nkind = imp\nat = 1 0 2\nmark = ring\n[thing]\nid = 2\nparent = 1\nmark = disc\n";
+    static const char SCENE[] = "qge scene 2\n[thing]\nid = 1\nkind = imp\nat = 1 -2 0\nmark = ring\n[thing]\nid = 2\nparent = 1\nmark = disc\n";
     static const char CODE[] = GAME("function imp.on_tick(me, state) me.turn = me.turn + 7 me.mark_fill = 1 - me.fade_ticks / 24 if me.fade_ticks == 3 and me.id % 4 == 1 then me.fade_ticks = 0 me.saved = true end end "
                                     "function imp.on_remove(me, state) state.n = state.n * 31 % 1000003 + me.id end",
                                     "state.t = (state.t or 0) + 1 local mine = qge.things('imp') "
@@ -605,7 +605,7 @@ TEST(session_room_starts) {
     // The first scene is missing, then broken, then right. Each time the script is loaded again, as when a file was saved.
     CHECK(!one_script(s, GAME("", "")) && session_paused(s) && strstr(session_error(s), "there is no scenes/one.scene") && session_world(s)->count == 0);
     CHECK_EQ(rules.save(s, save, sizeof save), 0);
-    CHECK(session_set_scene(s, "one", "qge scene 1\n[thing]\nradius = -1\n", 32));
+    CHECK(session_set_scene(s, "one", "qge scene 2\n[thing]\nradius = -1\n", 32));
     CHECK(!one_script(s, GAME("", "")) && strstr(session_error(s), "scenes/one.scene:3: radius must be from 0 to 100"));
     CHECK(session_set_scene(s, "one", ONE, strlen(ONE)));
     CHECK(one_script(s, GAME("", "")) && session_has_room(s) && session_world(s)->count == 1 && rules.step(s, &in));

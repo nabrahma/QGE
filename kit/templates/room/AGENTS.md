@@ -17,13 +17,13 @@ The last line of every command is `OK ...` or `FAIL ...`. After FAIL, read the l
 ## The files
 When you add or remove some, change this list: whoever comes next reads it.
 - `main.lua` has the rules: the functions that QGE calls. It must end with `return game`.
-- Every kind of thing has a file in `things/`, with its numbers at the top: `hero.lua`, `imp.lua`, `mark.lua` (the light before a blow), `door.lua`, `torch.lua`. A new one needs its line in `game.kinds`, such as `bat = require "things/bat"`. What several of them share is a file beside `main.lua`. QGE looks for `.lua` files in these two folders and in no other. What is only to be seen needs no kind: `qge.spawn("", x, z, { ... })`.
+- Every kind of thing has a file in `things/`, with its numbers at the top: `hero.lua`, `imp.lua`, `mark.lua` (the light before a blow), `door.lua`, `torch.lua`. A new one needs its line in `game.kinds`, such as `bat = require "things/bat"`. What several of them share is a file beside `main.lua`. QGE looks for `.lua` files in these two folders and in no other. What is only to be seen needs no kind: `qge.spawn("", x, y, { ... })`.
 - `scenes/*.scene` are the rooms: where everything stands, the light, the camera. They are text, `qge help scene` explains it, and a person changes them in the editor.
 - `tests/*.play` are scripts of what a player does, `tests/*.lua` are bots that look at the state and decide. `qge play` plays them all. Keep `start.play` true, and add more.
 - `.qge/` is made by `qge`: pictures, recordings. Do not write there. `project.qge` belongs to the editor.
 
 ## How a room works
-- Places are metres: x to the right, z towards the camera, y up. 60 ticks are a second, so a speed of 3 metres per second is `3 / 60` in each tick.
+- Places are metres, as in Blender: x to the right, y away from the camera, z up. A bigger y is further up in the picture. 60 ticks are a second, so a speed of 3 metres per second is `3 / 60` in each tick.
 - In every tick `on_tick` of `main.lua` runs first, then that of each thing, the oldest first, then `on_touch`. `qge api Game` and `qge api Kind` show all functions that QGE calls.
 - What stands in the table of a kind is what each of its things begins with. A scene or `qge.spawn` can say something else for one of them: the big imp in `crypt.scene` is an imp with other numbers. Try that before you write a new kind.
 - Whoever strikes asks `qge.hit` whom it reaches, and calls `other:hurt(1, me, state)`. What a hit does stands in `hurt` of the one who is hit: `freeze`, `shake`, `flash_ticks`, `sparks`, a push. This is what makes it feel good, so change it with care.

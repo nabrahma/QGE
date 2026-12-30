@@ -1,4 +1,4 @@
-qge scene 1
+qge scene 2
 
 # By day. The hero is Zoe, the imps come from main.lua.
 [scene]
@@ -15,29 +15,29 @@ camera_high = 9 5 5
 id = 1
 name = Zoe
 kind = hero
-at = 0 0 3
+at = 0 -3 0
 
 [thing]
 name = floor
 model = box
-at = 0 -0.1 0
-scale = 30 0.1 20
+at = 0 0 -0.1
+scale = 30 20 0.1
 tint = #8d8577
 shape = none
 
 [thing]
-at = 0 0 -10
+at = 0 10 0
 model = box
-scale = 31 2.5 1
+scale = 31 1 2.5
 tint = #6b6470
 shape = box
 solid = yes
 fixed = yes
 
 [thing]
-at = 0 0 10
+at = 0 -10 0
 model = box
-scale = 31 2.5 1
+scale = 31 1 2.5
 tint = #6b6470
 shape = box
 solid = yes
@@ -46,7 +46,7 @@ fixed = yes
 [thing]
 at = -15 0 0
 model = box
-scale = 1 2.5 20
+scale = 1 20 2.5
 tint = #6b6470
 shape = box
 solid = yes
@@ -55,43 +55,43 @@ fixed = yes
 [thing]
 at = 15 0 0
 model = box
-scale = 1 2.5 20
+scale = 1 20 2.5
 tint = #6b6470
 shape = box
 solid = yes
 fixed = yes
 
 [thing]
-at = -8 0 -4
+at = -8 4 0
 model = box
-scale = 1.5 3 1.5
+scale = 1.5 1.5 3
 tint = #6b6470
 shape = box
 solid = yes
 fixed = yes
 
 [thing]
-at = 8 0 -4
+at = 8 4 0
 model = box
-scale = 1.5 3 1.5
+scale = 1.5 1.5 3
 tint = #6b6470
 shape = box
 solid = yes
 fixed = yes
 
 [thing]
-at = -8 0 4
+at = -8 -4 0
 model = box
-scale = 1.5 3 1.5
+scale = 1.5 1.5 3
 tint = #6b6470
 shape = box
 solid = yes
 fixed = yes
 
 [thing]
-at = 8 0 4
+at = 8 -4 0
 model = box
-scale = 1.5 3 1.5
+scale = 1.5 1.5 3
 tint = #6b6470
 shape = box
 solid = yes
@@ -99,9 +99,9 @@ fixed = yes
 
 [thing]
 name = pit
-at = 0 0.01 -4
+at = 0 4 0.01
 model = box
-scale = 5 0.02 2
+scale = 5 2 0.02
 tint = #100e14
 shape = box
 solid = yes
@@ -110,9 +110,9 @@ low = yes
 shadow = no
 
 [thing]
-at = -3 0 6
+at = -3 -6 0
 model = box
-scale = 4 1 0.6
+scale = 4 0.6 1
 tint = #6b6470
 shape = box
 solid = yes
@@ -120,16 +120,16 @@ fixed = yes
 
 [thing]
 kind = torch
-at = -14 0 -9
+at = -14 9 0
 
 [thing]
 kind = torch
-at = 14 0 -9
+at = 14 9 0
 
 [thing]
 kind = torch
-at = -14 0 9
+at = -14 -9 0
 
 [thing]
 kind = torch
-at = 14 0 9
+at = 14 -9 0

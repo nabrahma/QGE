@@ -11,6 +11,7 @@ game.kinds = {
   thorns = require "things/thorns", crack = require "things/crack", lift = require "things/lift", gate = require "things/gate", lever = require "things/lever", cord = require "things/cord",
 }
 game.scene = WORLD.names[1]
+game.version = 2                                           -- 1: z was the depth, and y was up
 game.achievements = {
   { id = "bench", name = "A place to sit", says = "Rest on a bench." },
   { id = "cellar", name = "Behind the wall", says = "Find the candle maker's cellar." },
@@ -27,7 +28,7 @@ function game.new_state()
     says = "", says_left = 0, place = "", place_left = 0,  -- words at the lower edge; the name of the room he has come into
     fight = false,                                         -- the ringer is awake
     told = { walk = false, jump = false, attack = false, dash = false, rest = false },                                             -- which keys need no telling any more
-    safe_x = 0, safe_y = 0, back_left = 0,                 -- where thorns send him back to, and for how long they cost nothing then
+    safe_x = 0, safe_z = 0, back_left = 0,                 -- where thorns send him back to, and for how long they cost nothing then
   }
 end
 
@@ -64,6 +65,20 @@ function game.on_tick(state, input)
     state.falls, state.hp, state.lit = state.falls + 1, state.full, {}
     WORLD.back(state.world)
   end
+end
+
+-- What was called y when that was up is called z now. The places of the things themselves QGE turns.
+function game.on_load(state, version)
+  if version >= 2 then return end
+  local function rename(where, ...)
+    for _, name in ipairs { ... } do
+      local old = name .. "y"
+      if where[old] then where[name .. "z"], where[old] = where[old], nil end
+    end
+  end
+  rename(state, "safe_")
+  rename(state.world, "to_", "rest_")
+  for _, thing in ipairs(qge.things()) do rename(thing, "from_", "to_", "home_", "was_v") end
 end
 
 function game.on_draw(state) hud.draw(state) end

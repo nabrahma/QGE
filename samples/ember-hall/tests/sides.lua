@@ -8,12 +8,12 @@ return function(state, tick)
     if husk.doing == "announce" then up[#up + 1] = husk end
   end
   if #up == 2 and (up[1].time == 1 or up[2].time == 1) then
-    local one, two = qge.turn_to(up[1].x - keeper.x, up[1].z - keeper.z), qge.turn_to(up[2].x - keeper.x, up[2].z - keeper.z)
+    local one, two = qge.turn_to(up[1].x - keeper.x, up[1].y - keeper.y), qge.turn_to(up[2].x - keeper.x, up[2].y - keeper.y)
     all, pairs_seen = all + math.abs((one - two + 180) % 360 - 180), pairs_seen + 1
   end
   if pairs_seen == 6 then
     if all / 6 < 75 then error(("they came only %.0f degrees apart"):format(all / 6)) end
     return "end"
   end
-  return ("move %.2f %.2f"):format(qge.sin(tick * 2) / 2, qge.cos(tick * 2) / 2)
+  return ("move %.2f %.2f"):format(qge.sin(tick * 2) / 2, -qge.cos(tick * 2) / 2)
 end

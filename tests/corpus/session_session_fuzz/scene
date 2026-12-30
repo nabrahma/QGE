@@ -1,7 +1,7 @@
-qge scene 1
+qge scene 2
 [thing]
 kind = imp
-at = 1 0 2
+at = 1 -2 0
 hp = 5
 angry = yes
 [thing]
@@ -11,6 +11,6 @@ word = hello
 [thing]
 at = 4 0 0
 shape = box
-size = 1 1 8
+size = 1 8 1
 solid = yes
 fixed = yes

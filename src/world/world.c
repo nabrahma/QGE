@@ -603,8 +603,10 @@ static void camera_goal(const World *w, float goal[3]) {
     for (int i = 0; i < 3; i++) goal[i] = s->camera_at[i] + (who == NO_THING ? 0 : w->bodies[who].at[i] + (i == 1 ? lift_of(w, who, 1) : 0));
     if (s->side) side_goal(w, who, goal);
     for (int i = 0; i < 3; i++) {
-        goal[i] = goal[i] < s->camera_low[i] ? s->camera_low[i] : goal[i];
-        goal[i] = goal[i] > s->camera_high[i] ? s->camera_high[i] : goal[i];
+        const bool other = i == 2;                                 // y grows away from the camera for who wrote the room, and z towards it here
+        const float low = s->camera_low[i], high = s->camera_high[i];
+        goal[i] = other ? (goal[i] > low ? low : goal[i]) : goal[i] < low ? low : goal[i];
+        goal[i] = other ? (goal[i] < high ? high : goal[i]) : goal[i] > high ? high : goal[i];
     }
 }
 

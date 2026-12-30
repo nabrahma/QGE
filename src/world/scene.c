@@ -2,7 +2,7 @@
 #include "world/inner.h"
 #include <string.h>
 
-enum { FORMAT = 1 };
+enum { FORMAT = 2, FORMAT_Y_UP = 1 };                               // until version 1 y was up, so its numbers would mean other places
 
 typedef struct {
     World      *w;
@@ -204,13 +204,15 @@ static void hand_over(const World *from, World *to) {
 static bool blank(char c) { return c == ' ' || c == '\t' || c == '\r'; }
 
 // The first line. It is neither a [section] nor a name and a value, so text_line only says that it is there.
-static bool head_ok(const char *at, const char *end) {
+static bool head_ok(const char *at, const char *end, bool *old) {
     static const char HEAD[] = "qge scene ";
     float version = 0;
     while (at < end && blank(*at)) at++;
     if ((size_t)(end - at) < sizeof HEAD - 1 || memcmp(at, HEAD, sizeof HEAD - 1) != 0) return false;
     at += sizeof HEAD - 1;
-    if (!text_number(&at, end, &version) || version != FORMAT) return false;
+    if (!text_number(&at, end, &version)) return false;
+    *old = version == FORMAT_Y_UP;
+    if (version != FORMAT) return false;
     while (at < end && blank(*at)) at++;
     return at == end || *at == '\n';
 }
@@ -245,7 +247,12 @@ const World *scene_look(WorldWork *k, const char *text, size_t bytes, SceneError
         more = text_line(&at, end, &line);
         r.line = line.number ? line.number : 1;
         if (!head) {
-            if (!more || line.key || !head_ok(raw, end)) { wrong(&r, r.line, "a scene of this version begins with the line: qge scene 1"); return NULL; }
+            bool old = false;
+            if (!more || line.key || !head_ok(raw, end, &old)) {
+                wrong(&r, r.line, old ? "this scene is from when y was up. Now z is: write x, -z, y for places, width, depth, height for sizes, and qge scene 2 here"
+                                      : "a scene of this version begins with the line: qge scene 2");
+                return NULL;
+            }
             head = true;
             continue;
         }
@@ -348,7 +355,7 @@ void land_block(Page *p, const World *w) {
 
 size_t scene_write(const World *w, char *out, size_t cap) {
     Page p = {out, 0, cap};
-    put_line(&p, "qge scene 1", NULL);
+    put_line(&p, "qge scene 2", NULL);
     if (w->scene.given.bits[0] || w->scene.given.bits[1] || (w->own_count && w->own[0].owner == 0)) put(&p, "\n", 1), scene_block(&p, w, 0, false);
     if (w->land.h) put(&p, "\n", 1), land_block(&p, w);
     for (uint32_t i = 0; i < w->count; i++) put(&p, "\n", 1), scene_block(&p, w, w->ids[i], true);

@@ -8,17 +8,17 @@ local function must(right, words, ...) if not right then error(words:format(...)
 
 local function away(keeper, from)
   local far = math.max(0.1, from:distance(keeper))
-  return ("move %.2f %.2f"):format((keeper.x - from.x) / far, (keeper.z - from.z) / far)
+  return ("move %.2f %.2f"):format((keeper.x - from.x) / far, (keeper.y - from.y) / far)
 end
 
 local function to(keeper, foe)
-  local dx, dz = keeper:way_to(foe)
-  return ("move %.2f %.2f"):format(dx or 0, dz or 0)
+  local dx, dy = keeper:way_to(foe)
+  return ("move %.2f %.2f"):format(dx or 0, dy or 0)
 end
 
 local function hit(keeper, foe)
   if foe:distance(keeper) - foe.radius > 1.6 then return to(keeper, foe) end
-  return ("move 0 0; aim %.2f %.2f; press attack"):format(foe.x, foe.z)
+  return ("move 0 0; aim %.2f %.2f; press attack"):format(foe.x, foe.y)
 end
 
 -- Each gives what to do, and the name of the next step when it has seen enough.
@@ -41,8 +41,8 @@ function STEPS.run(_, keeper, elder)
     seen.dazed = nil                                       -- this one did not reach a wall
   end
   if elder.doing == "run" or elder.doing == "aim" and elder.time > my.aim then
-    local x, z = qge.direction(elder.turn)
-    return ("move %.2f %.2f"):format(z, -x)
+    local x, y = qge.direction(elder.turn)
+    return ("move %.2f %.2f"):format(-y, x)
   end
   return elder:distance(keeper) < 7 and away(keeper, elder) or "move 0 0"
 end
@@ -75,7 +75,7 @@ local function ring(keeper, elder, dash)
   local far = one:distance(keeper)
   if one.mark_radius > far + 1 then return "move 0 0", seen.hp - keeper.hp end
   if dash and far - one.mark_radius < 0.6 then
-    return ("move %.2f %.2f; press dash"):format((one.x - keeper.x) / far, (one.z - keeper.z) / far)
+    return ("move %.2f %.2f; press dash"):format((one.x - keeper.x) / far, (one.y - keeper.y) / far)
   end
   return "move 0 0"
 end

@@ -1087,7 +1087,7 @@ static void outside_write(Pcg32 *random, const char *path) {
     const char *line = want == 100000 ? "\n" : pcg32_below(random, 2) ? "return {}\r\n" : "local x = 1\n";
     if (want == 200000) line = "-- a longer line of a longer file\n";
     if (ed_ends_with(path, ".scene") && want == 40 && pcg32_below(random, 4)) {          // a room; the others are scenes with a mistake
-        at += sprintf(at, "qge scene 1\n\n[thing]\nid = 3\nname = T%05u\nmodel = box\n", next_mark++);
+        at += sprintf(at, "qge scene 2\n\n[thing]\nid = 3\nname = T%05u\nmodel = box\n", next_mark++);
         plat_write_file(full, file_room, (size_t)(at - file_room));
         return;
     }

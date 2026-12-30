@@ -17,10 +17,10 @@ end
 
 local function walk(me, keeper, state)
   local far = me:distance(keeper)
-  local dx, dz = me:way_to(keeper)
+  local dx, dy = me:way_to(keeper)
   if dx and far > my.near then
-    foe.step(me, dx, dz, my.speed)
-    me.turn = qge.turn_to(dx, dz)
+    foe.step(me, dx, dy, my.speed)
+    me.turn = qge.turn_to(dx, dy)
   else
     me:look_at(keeper)
   end
@@ -35,7 +35,7 @@ end
 
 local function announce(me)
   local sign = me.signs[1] or foe.sign(me, { mark = "disc", mark_radius = my.reach, mark_width = 0.09 })
-  sign.x, sign.z = me.x, me.z
+  sign.x, sign.y = me.x, me.y
   sign.mark_fill = me.time / my.announce
   if me.time == my.announce - 16 then
     sign.mark_glow, sign.mark_width = 1.6, 0.16
@@ -53,9 +53,9 @@ local function strike(me, state)
     me.signs = {}
     sound("warden_strikes", me)
     qge.shake(0.3, 28)
-    qge.spawn("ripple", me.x, me.z, { from = 0.8, to = my.reach + 0.9, life = 18, mark_width = 0.3, mark_color = 0xFF7A38D0 })
-    qge.sparks { at = me, y = 0.1, count = 50, speed = 8, up = 3, seconds = 0.6, color = 0xFF7A38FF }
-    qge.sparks { at = me, y = 0.1, count = 12, speed = 5, up = 0.8, gravity = 0, size = 1.2, seconds = 0.8, image = "dust", color = 0x6E7888C0, cover = 1, glow = 0 }
+    qge.spawn("ripple", me.x, me.y, { from = 0.8, to = my.reach + 0.9, life = 18, mark_width = 0.3, mark_color = 0xFF7A38D0 })
+    qge.sparks { at = me, z = 0.1, count = 50, speed = 8, up = 3, seconds = 0.6, color = 0xFF7A38FF }
+    qge.sparks { at = me, z = 0.1, count = 12, speed = 5, up = 0.8, gravity = 0, size = 1.2, seconds = 0.8, image = "dust", color = 0x6E7888C0, cover = 1, glow = 0 }
   end
   if me.time <= my.active then
     for _, one in ipairs(qge.hit(me, { distance = my.reach, team = 1 })) do

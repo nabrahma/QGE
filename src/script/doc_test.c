@@ -139,10 +139,10 @@ TEST(doc_file_and_lua_mean_the_same) {
 #define PAPER "qge document 1\n[paper]\nsize = 100 100\n"
 TEST(doc_mistakes_have_a_line) {
     static const struct { const char *text; uint32_t line; const char *says; } BAD[] = {
-        {"", 1, "begins with the line: qge document 1"}, {"qge scene 1\n", 1, "begins with the line"}, {"\n\nqge document 2\n", 1, "begins with the line"}, {"qge document 11\n", 1, "begins with the line"},
+        {"", 1, "begins with the line: qge document 1"}, {"qge scene 2\n", 1, "begins with the line"}, {"\n\nqge document 2\n", 1, "begins with the line"}, {"qge document 11\n", 1, "begins with the line"},
         {"qge document 1\n", 1, "[paper] is missing"}, {"qge document 1\nsize = 1 1\n", 2, "[paper] comes first"}, {"qge document 1\n[text]\n", 2, "[paper] comes first"},
         {"qge document 1\n[paper]\ncolor = #ffffff\n", 2, "[paper] needs a line with size = ..."}, {"qge document 1\n[paper]\nsize = 10\n", 3, "size needs two whole numbers, like 40 60"},
-        {"qge document 1\n[paper]\nsize = 10 20 30\n", 3, "size needs two whole numbers"}, {"qge document 1\n[paper]\nsize = 10 0\n", 3, "size must be from 1 to 8192"}, {"qge document 1\n[paper]\nsize = 10 1.5\n", 3, "two whole numbers"},
+        {"qge document 1\n[paper]\nsize = 10 30 20\n", 3, "size needs two whole numbers"}, {"qge document 1\n[paper]\nsize = 10 0\n", 3, "size must be from 1 to 8192"}, {"qge document 1\n[paper]\nsize = 10 1.5\n", 3, "two whole numbers"},
         {PAPER "[paper]\n", 4, "there is a second [paper]"}, {PAPER "[photo]\n", 4, "only [paper], [page], [text]"}, {PAPER "colour = #fff\n", 4, "[paper] has no colour. Did you mean color?"},
         {PAPER "x = 4\n", 4, "[paper] has no x, only size, color, corner and picture"}, {PAPER "color = red\n", 4, "color needs a colour, like #ff8800"}, {PAPER "size = 1 1\n", 4, "already set in this block"}, {PAPER "what is this\n", 4, "expected a name, = and a value"},
         {PAPER "\n# here\n[text]\nat = 1 1\ntext = a\n[box]\n", 6, "[text] needs a line with size = ..."}, {PAPER "[text]\nat = 1 1\nsize = 9\ntext = a\\b\n", 7, "a \\ begins \\n, a new line, or \\\\"}, {PAPER "[text]\ntext = a\\\n", 5, "a \\ begins"},

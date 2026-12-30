@@ -385,15 +385,14 @@ static int api_play(lua_State *L) {
     p.volume = option_number(&o, "volume", 1, 0, 1);
     p.pitch = option_number(&o, "pitch", 1, 0.5, 2);
     p.vary = option_number(&o, "vary", 0, 0, 1);
-    const char *second = second_name(L);                           // z, and y in a side room
-    const bool x = option(&o, "x"), z = option(&o, second);
-    if (x != z) return luaL_error(L, "%s: x and %s belong together: { x = me.x, %s = me.%s }", running(L), second, second, second);
-    if (x && !s->kinds.has_room) return luaL_error(L, "%s: this game has no room, so a sound has no x and z", running(L));
+    const char *second = second_name(L);                           // y, and z in a side room
+    const bool x = option(&o, "x"), both = option(&o, second);
+    if (x != both) return luaL_error(L, "%s: x and %s belong together: { x = me.x, %s = me.%s }", running(L), second, second, second);
+    if (x && !s->kinds.has_room) return luaL_error(L, "%s: this game has no room, so a sound has no x and y", running(L));
     p.placed = x;
     o.count -= 2;                                                  // asked again, now for the numbers
     p.x = option_number(&o, "x", 0, -WORLD_FAR, WORLD_FAR);
-    p.z = option_number(&o, second, 0, -WORLD_FAR, WORLD_FAR);
-    if (in_side(L) && p.z != 0) p.z = -p.z;                        // the rules count downwards there
+    p.z = over(option_number(&o, second, 0, -WORLD_FAR, WORLD_FAR));
     p.echo = option_number(&o, "echo", x ? 1 : 0, 0, 1);
     options_end(&o);
     look_for_sound(L, p.name);

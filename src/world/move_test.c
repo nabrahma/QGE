@@ -16,7 +16,8 @@ static void set(uint32_t id, const char *name, const char *text) {
 }
 static void set3(uint32_t id, const char *name, float x, float y, float z) {
     const int32_t n = prop_find(id ? &THING_TABLE : &SCENE_TABLE, name, (uint32_t)strlen(name));
-    CHECK(world_set(&w, id, (uint32_t)n, &(PropValue){.n = {x, y, z}}, why));
+    const PropValue v = world_value(&(id ? &THING_TABLE : &SCENE_TABLE)->props[n], x, y, z);
+    CHECK(world_set(&w, id, (uint32_t)n, &v, why));
 }
 static uint32_t add_wall(float x, float z, float width, float depth, float turn) {
     const uint32_t id = world_add(&w);

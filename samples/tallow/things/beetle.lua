@@ -4,13 +4,13 @@ local foe = require "foe"
 
 local F = feel.beetle
 local Beetle = {
-  shape = "box", size = { 1.1, 0.95, 0.5 }, solid = true, ghost = true, team = 2, climbs = 0.3,
+  shape = "box", size = { 1.1, 0.5, 0.95 }, solid = true, ghost = true, team = 2, climbs = 0.3,
   hp = F.hp, staggers = F.stagger, stagger = 0, way = 1, time = 0, runs = 0, tired = 0,
 }
 
 function Beetle.on_spawn(me) foe.look(me, "beetle", 1.45, -0.11) end
 
-local function ahead(me) return qge.land(me.x + me.way * 0.8, me.y - 0.3) ~= nil and me.on_wall ~= me.way end
+local function ahead(me) return qge.land(me.x + me.way * 0.8, me.z - 0.3) ~= nil and me.on_wall ~= me.way end
 
 function Beetle.on_tick(me, state)
   me.time, me.stagger, me.tired = me.time + 1, me.stagger - 1, me.tired - 1
@@ -25,9 +25,9 @@ function Beetle.on_tick(me, state)
     if not ahead(me) then me.way = -me.way end
     me.vx = me.tired > 30 and 0 or me.way * F.speed
     local dx = hero and hero.x - me.x or 99
-    if hero and hero.hp > 0 and me.tired <= 0 and math.abs(dx) < F.sees and math.abs(hero.y - me.y) < 1 and dx * me.way > 0 then
+    if hero and hero.hp > 0 and me.tired <= 0 and math.abs(dx) < F.sees and math.abs(hero.z - me.z) < 1 and dx * me.way > 0 then
       me.runs = 86
-      qge.play("chirr", { x = me.x, y = me.y, vary = 0.2 })
+      qge.play("chirr", { x = me.x, z = me.z, vary = 0.2 })
     end
   end
   local look = me.look
@@ -40,7 +40,7 @@ Beetle.on_touch = foe.touch
 
 function Beetle.hurt(me, amount, from, state)
   if foe.hurt(me, amount, from, state, 0x8FA58CFF) then return end
-  me.vx, me.vy, me.runs = from.x < me.x and 5 or -5, 3.5, 0
+  me.vx, me.vz, me.runs = from.x < me.x and 5 or -5, 3.5, 0
   me.way = from.x < me.x and -1 or 1
 end
 

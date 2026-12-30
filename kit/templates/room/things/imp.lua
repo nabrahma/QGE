@@ -1,7 +1,7 @@
 -- An enemy. It comes around the walls, says where it will strike, strikes, and rests.
 -- Everything in this table can also stand in a scene file, for one thing alone. That is how the big one in the crypt is made.
 local Imp = {
-  model = "cone", tint = "#c8372d", scale = { 1.1, 1.3, 1.1 },
+  model = "cone", tint = "#c8372d", scale = { 1.1, 1.1, 1.3 },
   radius = 0.35, solid = true, team = 2, drag = 8,
   hp = 3,
   speed = 3,                                               -- metres per second
@@ -24,7 +24,7 @@ local function strike(me)
     me.pitch = -25                                         -- leans back
   else
     me.pitch = 35
-    me:move((me.light.x - me.x) / 4, (me.light.z - me.z) / 4)
+    me:move((me.light.x - me.x) / 4, (me.light.y - me.y) / 4)
   end
 end
 
@@ -35,21 +35,21 @@ function Imp.on_tick(me, state)
   local hero = qge.find("Hero")
   if me.wait > 0 or not hero or hero.hp <= 0 then return end
   if me:distance(hero) > me.reach or not me:sees(hero) then
-    local dx, dz = me:way_to(hero)                         -- around the walls. nil when there is no way
+    local dx, dy = me:way_to(hero)                         -- around the walls. nil when there is no way
     if dx then
-      me:move(dx * me.speed / 60, dz * me.speed / 60)
-      me.turn = qge.turn_to(dx, dz)
+      me:move(dx * me.speed / 60, dy * me.speed / 60)
+      me.turn = qge.turn_to(dx, dy)
     end
   elseif #qge.things("mark") < 2 then                      -- never more than two at once, or nobody could win
     me:look_at(hero)
-    me.light = qge.spawn("mark", hero.x, hero.z, { owner = me, mark_radius = me.blow, left = me.windup })
+    me.light = qge.spawn("mark", hero.x, hero.y, { owner = me, mark_radius = me.blow, left = me.windup })
   end
 end
 
 function Imp.hurt(me, amount, from, state)
-  local dx, dz = qge.direction(from.turn)
+  local dx, dy = qge.direction(from.turn)
   me.hp, me.flash_ticks = me.hp - amount, 6
-  me.vx, me.vz = dx * me.push, dz * me.push                -- `drag` ends it
+  me.vx, me.vy = dx * me.push, dy * me.push                -- `drag` ends it
   qge.play "stamp"
   qge.sparks { at = me, turn = from.turn, width = 100, speed = 7, count = 16 }
   if not me.heavy then me.light, me.wait = nil, me.stagger end
@@ -60,8 +60,8 @@ function Imp.hurt(me, amount, from, state)
     qge.freeze(me.last_stop)
     qge.shake(0.15, 14)
     qge.sparks { at = me, count = 40, speed = 5, size = 0.16, seconds = 0.7, color = 0xC8372DFF, cover = 1, glow = 0 }
-    qge.spawn("", me.x, me.z, { model = me.model, turn = me.turn, scale = { me.sx, me.sy, me.sz }, fade_ticks = 18,
-      tint = "#ffd0c0e0", glow = 0.9, vx = dx * 5, vz = dz * 5 })                  -- its ghost, which flies on and fades
+    qge.spawn("", me.x, me.y, { model = me.model, turn = me.turn, scale = { me.sx, me.sy, me.sz }, fade_ticks = 18,
+      tint = "#ffd0c0e0", glow = 0.9, vx = dx * 5, vy = dy * 5 })                  -- its ghost, which flies on and fades
     me:remove()
   end
 end

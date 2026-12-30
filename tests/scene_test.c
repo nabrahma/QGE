@@ -204,7 +204,7 @@ TEST(scene_play_keeps_its_rooms) {                         // what changes while
     robot_key(r, UK_F1 + 4, 0);
     robot_frames(r, 3);
     CHECK_EQ(lroundf(found(session_world(p->session), "Zoe")->at[2]), 3);
-    replace_in("scenes/arena.scene", "at = 0 0 3", "at = 0 0 6");
+    replace_in("scenes/arena.scene", "at = 0 -3 0", "at = 0 -6 0");
     robot_wait(r, 1.5f);
     ed_go_to_tick(e, 0);
     robot_frames(r, 2);
@@ -316,8 +316,8 @@ static bool near3(const float a[3], float x, float y, float z) { return fabsf(a[
 static bool near(float a, float b) { return fabsf(a - b) < 0.01f; }
 #define P3(x, y, z) ((const float[3]){x, y, z})
 
-#define SIDE_ROOM "qge scene 1\n\n[scene]\nside = yes\n\n[land]\nat = 0 0\nrow = ############\nrow = #..........#\nrow = #..........#\nrow = #..........#\nrow = #..........#\nrow = #..........#\nrow = ############\nrow = ############\n"  \
-                  "\n[thing]\nid = 1\nmodel = box\nat = 4 2 0\nshape = box\nsolid = yes\n\n[thing]\nid = 2\nname = hill\nmodel = box\nshape = none\nat = 9 0 -12\nscale = 3 9 1\n"
+#define SIDE_ROOM "qge scene 2\n\n[scene]\nside = yes\n\n[land]\nat = 0 0\nrow = ############\nrow = #..........#\nrow = #..........#\nrow = #..........#\nrow = #..........#\nrow = #..........#\nrow = ############\nrow = ############\n"  \
+                  "\n[thing]\nid = 1\nmodel = box\nat = 4 0 2\nshape = box\nsolid = yes\n\n[thing]\nid = 2\nname = hill\nmodel = box\nshape = none\nat = 9 12 0\nscale = 3 1 9\n"
 
 TEST(scene_opens_as_a_room) {
     if (!open_room("a room")) return;
@@ -563,8 +563,8 @@ TEST(scene_chooses_with_the_mouse) {
     CHECK(ui_find("floor", &at) && !ui_wants_text());
 
     // A family: a child by itself, all of it with a double click. A lamp has no picture, but it has an icon.
-    if (!open_scene("scenes/family.scene", "qge scene 1\n\n[thing]\nid = 4\nmodel = box\nat = 0 0 0\n\n[thing]\nid = 7\nparent = 4\nmodel = box\nat = 3 0 0\n\n"
-                                           "[thing]\nid = 9\nat = 0 0 3\nlamp_range = 6\nlamp_height = 1\n")) return;
+    if (!open_scene("scenes/family.scene", "qge scene 2\n\n[thing]\nid = 4\nmodel = box\nat = 0 0 0\n\n[thing]\nid = 7\nparent = 4\nmodel = box\nat = 3 0 0\n\n"
+                                           "[thing]\nid = 9\nat = 0 -3 0\nlamp_range = 6\nlamp_height = 1\n")) return;
     click_place(3, 0.5f, 0, 1);
     CHECK_EQ(chosen(), 7);
     robot_wait(r, 1);
@@ -579,12 +579,12 @@ TEST(scene_chooses_with_the_mouse) {
 TEST(scene_marks_are_clicked) {                            // a thing that is only a mark on the ground is found where one sees the mark
     if (!open_room("marks")) return;
     if (!open_scene("scenes/signs.scene",
-                    "qge scene 1\n\n[thing]\nid = 1\nname = floor\nat = 0 -0.1 0\nscale = 20 0.1 20\nmodel = box\nshape = none\n"
-                    "\n[thing]\nid = 2\nat = -5 0 -3\nshape = none\nmark = disc\nmark_radius = 2\n"
-                    "\n[thing]\nid = 3\nat = 0 0 -3\nshape = none\nmark = ring\nmark_radius = 2\nmark_width = 0.2\n"
-                    "\n[thing]\nid = 4\nat = 5 0 -3\nturn = 90\nscale = 3 3 3\nshape = none\nmark = arc\nmark_radius = 2\nmark_open = 90\n"
-                    "\n[thing]\nid = 5\nat = -5 0 3\nturn = 90\nshape = none\nmark = line\nmark_radius = 4\nmark_width = 0.5\n"
-                    "\n[thing]\nid = 6\nat = 5 0 3\nmodel = box\nmark = disc\nmark_radius = 3\n")) return;
+                    "qge scene 2\n\n[thing]\nid = 1\nname = floor\nat = 0 0 -0.1\nscale = 20 20 0.1\nmodel = box\nshape = none\n"
+                    "\n[thing]\nid = 2\nat = -5 3 0\nshape = none\nmark = disc\nmark_radius = 2\n"
+                    "\n[thing]\nid = 3\nat = 0 3 0\nshape = none\nmark = ring\nmark_radius = 2\nmark_width = 0.2\n"
+                    "\n[thing]\nid = 4\nat = 5 3 0\nturn = 90\nscale = 3 3 3\nshape = none\nmark = arc\nmark_radius = 2\nmark_open = 90\n"
+                    "\n[thing]\nid = 5\nat = -5 -3 0\nturn = 90\nshape = none\nmark = line\nmark_radius = 4\nmark_width = 0.5\n"
+                    "\n[thing]\nid = 6\nat = 5 -3 0\nmodel = box\nmark = disc\nmark_radius = 3\n")) return;
     robot_key(r, 'f', 0);
     robot_wait(r, 0.4f);
     static const struct { float x, z; uint32_t who; } CLICKS[] = {
@@ -906,7 +906,7 @@ TEST(scene_works_upright) {                                // from the front one
     const float *at = world_thing(room(), 10)->at;
     CHECK(near3(at, 8, 0, 4));
     hold(P3(8.5f, 2, 5), P3(10.5f, 3, 5));
-    CHECK(v->hand == HAND_HOLD && m->grab == GRAB_GROUND && strcmp(m->text, "x +2   y +1") == 0);
+    CHECK(v->hand == HAND_HOLD && m->grab == GRAB_GROUND && strcmp(m->text, "x +2   z +1") == 0);
     let_go();
     CHECK(near3(at = world_thing(room(), 10)->at, 10, 1, 4));
     robot_key(r, UK_UP, 0), robot_key(r, UK_LEFT, 0), robot_key(r, UK_PAGE_UP, 0);
@@ -915,14 +915,14 @@ TEST(scene_works_upright) {                                // from the front one
     // The square between the arrows does the same, and there is no arrow that points at the eye.
     float unit = metres_wide(9.75f, 1.25f, 4.25f);
     hold(P3(9.75f + 33 * unit, 1.25f + 33 * unit, 4.25f), P3(8.75f + 33 * unit, 2.25f + 33 * unit, 4.25f));
-    CHECK(m->grab == GRAB_GROUND && m->by_handle && strcmp(m->text, "x -1   y +1") == 0);
+    CHECK(m->grab == GRAB_GROUND && m->by_handle && strcmp(m->text, "x -1   z +1") == 0);
     let_go();
     pad('3', 0);
     hold(P3(8.75f, 3, 4.25f), P3(8.75f, 3, 2.25f));
-    CHECK(strcmp(m->text, "z -2") == 0);
+    CHECK(strcmp(m->text, "y +2") == 0);
     let_go();
     CHECK(near3(at = world_thing(room(), 10)->at, 8.75f, 2.25f, 2.25f));
-    robot_key(r, UK_RIGHT, 0);                             // from the right, z goes to the left
+    robot_key(r, UK_RIGHT, 0);                             // from the right, y goes to the right
     CHECK(near3(at = world_thing(room(), 10)->at, 8.75f, 2.25f, 2));
     pad('7', UI_CTRL);                                     // from below the arrows go as one sees them, too
     robot_key(r, UK_UP, 0);
@@ -1020,11 +1020,11 @@ TEST(scene_moves_turns_and_scales) {
 
     // The thing itself, over the ground: one press chooses and moves it.
     hold(P3(8, 3, 4), P3(10.1f, 3, 5.05f));
-    CHECK(v->hand == HAND_HOLD && strcmp(m->text, "x +2   z +1") == 0);
+    CHECK(v->hand == HAND_HOLD && strcmp(m->text, "x +2   y -1") == 0);
     CHECK(near3(world_thing(room(), 10)->at, 10, 0, 5));
     CHECK(strcmp(tab_text(), first) == 0);                 // it is written when it is let go
     let_go();
-    CHECK(chosen() == 10 && near3(world_thing(room(), 10)->at, 10, 0, 5) && strstr(tab_text(), "at = 10 0 5"));
+    CHECK(chosen() == 10 && near3(world_thing(room(), 10)->at, 10, 0, 5) && strstr(tab_text(), "at = 10 -5 0"));
     robot_key(r, 'z', UI_CTRL);
     CHECK(near3(world_thing(room(), 10)->at, 8, 0, 4) && strcmp(tab_text(), first) == 0 && strstr(e->status, "moved box 10"));
 
@@ -1058,15 +1058,15 @@ TEST(scene_moves_turns_and_scales) {
     let_go();
     float unit = metres_wide(10, 0, 4);                    // the one that points up by its head: in the middle of the pillar it is the pillar that is meant
     hold(P3(10, 88 * unit, 4), P3(10, 88 * unit + 1.05f, 4));
-    CHECK(m->grab == GRAB_Y);
+    CHECK(m->grab == GRAB_Z);
     let_go();
     CHECK(near3(world_thing(room(), 10)->at, 10, 1, 4));
-    hold(P3(10, 1, 6.5f), P3(10, 1, 5));
-    CHECK(m->grab == GRAB_Z);
+    hold(P3(10, 1, 1.5f), P3(10, 1, 0));                   // the one that goes away from the eye
+    CHECK(m->grab == GRAB_Y);
     let_go();
     CHECK(near3(world_thing(room(), 10)->at, 10, 1, 2.5f));
     unit = metres_wide(10, 1, 2.5f);
-    hold(P3(10 + 33 * unit, 1, 2.5f + 33 * unit), P3(9 + 33 * unit, 1, 4.5f + 33 * unit));
+    hold(P3(10 + 33 * unit, 1, 2.5f - 33 * unit), P3(9 + 33 * unit, 1, 4.5f - 33 * unit));
     CHECK(m->grab == GRAB_GROUND && m->by_handle);
     let_go();
     CHECK(near3(world_thing(room(), 10)->at, 9, 1, 4.5f));
@@ -1131,7 +1131,7 @@ TEST(scene_moves_turns_and_scales) {
     for (int i = 0; i < 2; i++) robot_key(r, 'z', UI_CTRL);
 
     // One that hangs on another, turned and scaled: it goes where the mouse goes, and the file has the way from its parent.
-    if (!open_scene("scenes/family.scene", "qge scene 1\n\n[thing]\nid = 4\nmodel = box\nat = 1 0 1\nturn = 90\nscale = 2 1 1\n\n[thing]\nid = 7\nparent = 4\nmodel = sphere\nat = 1 0 0\n")) return;
+    if (!open_scene("scenes/family.scene", "qge scene 2\n\n[thing]\nid = 4\nmodel = box\nat = 1 -1 0\nturn = 90\nscale = 2 1 1\n\n[thing]\nid = 7\nparent = 4\nmodel = sphere\nat = 1 0 0\n")) return;
     CHECK(near3(room()->bodies[1].at, 1, 0, -1));
     ed_choose(e, 7, false);
     unit = metres_wide(1, 0, -1);
@@ -1218,11 +1218,11 @@ TEST(scene_moves_by_keys) {
     robot_key(r, 'g', 0);
     CHECK(ed_by_keys(e) && strcmp(m->text, "+0") == 0 && v->hand == HAND_HOLD);
     go(P3(8, 0, 4), P3(10.1f, 0, 5.05f));
-    CHECK(strcmp(m->text, "x +2   z +1") == 0 && near3(thing(10)->at, 10, 0, 5) && strcmp(tab_text(), first) == 0);
+    CHECK(strcmp(m->text, "x +2   y -1") == 0 && near3(thing(10)->at, 10, 0, 5) && strcmp(tab_text(), first) == 0);
     const uint32_t before = steps();
     press_and_let_go(1);
     CHECK(!ed_by_keys(e) && v->hand == HAND_FREE && chosen() == 10 && steps() == before + 1);
-    CHECK(near3(thing(10)->at, 10, 0, 5) && strstr(tab_text(), "at = 10 0 5") && strcmp(e->status, "Moved box 10") == 0);
+    CHECK(near3(thing(10)->at, 10, 0, 5) && strstr(tab_text(), "at = 10 -5 0") && strcmp(e->status, "Moved box 10") == 0);
     go(P3(8, 0, 4), P3(6, 0, 4));
     CHECK(near3(thing(10)->at, 10, 0, 5));                 // it is let go
     robot_key(r, 'z', UI_CTRL);
@@ -1243,18 +1243,18 @@ TEST(scene_moves_by_keys) {
         CHECK(!ui_is_open("thing menu") && !ui_wants_keys());
     }
 
-    // X: along that axis of the room only. Y: up. With Shift: everything but that. The same key again: its own, and then free.
+    // X: along that axis of the room only. Z: up. With Shift: everything but that. The same key again: its own, and then free.
     robot_key(r, 'g', 0), robot_key(r, 'x', 0);
     CHECK(room()->count == 16 && m->lock == LOCK_ROOM && m->axes == 1 && strcmp(m->text, "x +0") == 0);                   // and nobody was deleted
     go(P3(8, 0, 4), P3(10, 0, 5));
     CHECK(near(thing(10)->at[1], 0) && near(thing(10)->at[2], 4) && thing(10)->at[0] > 9.4f);
-    robot_key(r, 'y', 0);
+    robot_key(r, 'z', 0);
     CHECK(m->axes == 2 && near(thing(10)->at[0], 8) && near(thing(10)->at[2], 4) && thing(10)->at[1] < 0);
-    robot_key(r, 'z', UI_SHIFT);
+    robot_key(r, 'y', UI_SHIFT);
     CHECK(m->axes == 3 && near(thing(10)->at[2], 4) && !near(thing(10)->at[0], 8) && !near(thing(10)->at[1], 0));
-    robot_key(r, 'z', UI_SHIFT);
+    robot_key(r, 'y', UI_SHIFT);
     CHECK_EQ(m->lock, LOCK_OWN);
-    robot_key(r, 'z', UI_SHIFT);
+    robot_key(r, 'y', UI_SHIFT);
     CHECK(m->lock == LOCK_NONE && m->axes == 5 && near3(thing(10)->at, 10, 0, 5));
     robot_key(r, 'x', 0), robot_key(r, 'c', 0);
     CHECK(m->lock == LOCK_NONE && near3(thing(10)->at, 10, 0, 5));
@@ -1273,12 +1273,12 @@ TEST(scene_moves_by_keys) {
     CHECK(near3(thing(10)->at, 9.2f, 0, 4) && strcmp(m->typed, "1.2") == 0);
     go(P3(8, 0, 4), P3(2, 0, 2));
     CHECK(near3(thing(10)->at, 9.2f, 0, 4));               // the mouse has nothing to say now
-    robot_key(r, 'z', 0);
-    CHECK(near3(thing(10)->at, 8, 0, 5.2f));
+    robot_key(r, 'y', 0);                                  // away from the eye
+    CHECK(near3(thing(10)->at, 8, 0, 2.8f));
     robot_keypad(r, '5', 0), robot_key(r, UK_ENTER, 0);
-    CHECK(near3(thing(10)->at, 8, 0, 5.25f) && !ed_by_keys(e) && v->hand == HAND_FREE && !ui_wants_keys());
+    CHECK(near3(thing(10)->at, 8, 0, 2.75f) && !ed_by_keys(e) && v->hand == HAND_FREE && !ui_wants_keys());
     robot_key(r, 'z', UI_CTRL);
-    robot_key(r, 'g', 0), keys_of("y123456789012");        // more than there is room for, and further than a room goes
+    robot_key(r, 'g', 0), keys_of("z123456789012");        // more than there is room for, and further than a room goes
     CHECK(thing(10)->at[1] == WORLD_FAR);
     robot_key(r, UK_ESCAPE, 0);
     robot_key(r, 'g', 0), keys_of("-.");
@@ -1318,18 +1318,18 @@ TEST(scene_moves_by_keys) {
     robot_key(r, 'z', UI_CTRL);                            // nothing is there to be undone yet
     CHECK(ed_by_keys(e) && near3(thing(10)->at, 9, 0, 4));
     robot_key(r, 's', UI_CTRL);
-    CHECK(!ed_by_keys(e) && near3(thing(10)->at, 9, 0, 4) && !ed_unsaved(e) && strstr(file_text("scenes/arena.scene"), "at = 9 0 4"));
-    robot_key(r, 'g', 0), keys_of("z1");
+    CHECK(!ed_by_keys(e) && near3(thing(10)->at, 9, 0, 4) && !ed_unsaved(e) && strstr(file_text("scenes/arena.scene"), "at = 9 -4 0"));
+    robot_key(r, 'g', 0), keys_of("y-1");
     robot_key(r, UK_F12, 0), robot_frames(r, 2);
     CHECK(e->ask == ASK_KEYS && !ed_by_keys(e) && near3(thing(10)->at, 9, 0, 5));
     robot_key(r, UK_ESCAPE, 0), robot_frame(r);
-    robot_key(r, 'g', 0), keys_of("z1");
+    robot_key(r, 'g', 0), keys_of("y-1");
     robot_key(r, UK_F1 + 2, 0), robot_key(r, UK_F1, 0), robot_frames(r, 2);
     CHECK(!ed_by_keys(e) && near3(thing(10)->at, 9, 0, 6));
-    robot_key(r, 'g', 0), keys_of("z1");
+    robot_key(r, 'g', 0), keys_of("y-1");
     robot_key(r, UK_F1 + 4, 0);
     robot_frames(r, 5);
-    CHECK(e->play.on && !ed_by_keys(e) && strstr(file_text("scenes/arena.scene"), "at = 9 0 7"));
+    CHECK(e->play.on && !ed_by_keys(e) && strstr(file_text("scenes/arena.scene"), "at = 9 -7 0"));
     robot_key(r, UK_F1 + 7, 0), robot_key(r, UK_F1, 0), robot_frames(r, 2);
     for (int i = 0; i < 4; i++) robot_key(r, 'z', UI_CTRL);
     CHECK(strcmp(tab_text(), first) == 0);
@@ -1359,7 +1359,7 @@ TEST(scene_moves_by_keys) {
     // Several, and one that hangs on another: that one comes along by itself.
     ed_choose(e, 0, false);
     for (uint32_t id = 7; id <= 10; id++) ed_choose(e, id, true);
-    robot_key(r, 'g', 0), keys_of("z-2"), robot_key(r, ' ', 0);
+    robot_key(r, 'g', 0), keys_of("y2"), robot_key(r, ' ', 0);
     CHECK(near3(thing(7)->at, -8, 0, -6) && near3(thing(10)->at, 8, 0, 2) && strcmp(e->status, "Moved 4 things") == 0 && how_many() == 4);
     robot_key(r, 'z', UI_CTRL);
 
@@ -1403,14 +1403,14 @@ TEST(scene_turns_and_scales_by_keys) {
     // Around an axis, and by a number.
     robot_key(r, 'r', 0), keys_of("x30");
     CHECK(thing(10)->pitch == 30 && thing(10)->turn == 0 && thing(10)->roll == 0 && strcmp(m->text, "x 30|\xC2\xB0") == 0);
-    robot_key(r, 'z', UI_SHIFT);
-    CHECK(thing(10)->pitch == 0 && thing(10)->roll == 30);
-    robot_key(r, 'y', 0), robot_key(r, '-', 0), robot_key(r, UK_ENTER, 0);
+    robot_key(r, 'y', UI_SHIFT);
+    CHECK(thing(10)->pitch == 0 && thing(10)->roll == -30);                                      // the other way round than its roll, for y points away
+    robot_key(r, 'z', 0), robot_key(r, '-', 0), robot_key(r, UK_ENTER, 0);
     CHECK(thing(10)->turn == -30 && thing(10)->pitch == 0 && thing(10)->roll == 0 && !strstr(tab_text(), "\npitch") && !strstr(tab_text(), "\nroll"));   // no lines for what was only tried
     robot_key(r, 'z', UI_CTRL);
 
     // Any lean, around any axis of the room or its own: what one sees goes exactly around it, also on one that leans itself.
-    if (!open_scene("scenes/lean.scene", "qge scene 1\n\n[thing]\nid = 1\nmodel = box\nat = 0 1 0\nturn = 25\npitch = 20\nscale = 2 1 1\n\n[thing]\nid = 2\nmodel = box\nat = 3 0 1\nturn = 45\n\n[thing]\nid = 3\nparent = 1\nmodel = box\nat = 0 1 0\nturn = 10\nroll = 35\n")) return;
+    if (!open_scene("scenes/lean.scene", "qge scene 2\n\n[thing]\nid = 1\nmodel = box\nat = 0 0 1\nturn = 25\npitch = 20\nscale = 2 1 1\n\n[thing]\nid = 2\nmodel = box\nat = 3 -1 0\nturn = 45\n\n[thing]\nid = 3\nparent = 1\nmodel = box\nat = 0 0 1\nturn = 10\nroll = 35\n")) return;
     Pcg32 random;
     pcg32_seed(&random, 7, 11);
     for (int round = 0; round < 60; round++) {
@@ -1428,8 +1428,11 @@ TEST(scene_turns_and_scales_by_keys) {
         if (by < 0) robot_key(r, '-', 0);
         robot_key(r, UK_ENTER, 0);
         const Place3D is = room_place(room(), world_index(room(), id), NULL, 1);
-        float way[3] = {axis == 0, axis == 1, axis == 2}, far = 0;
-        if (own) for (int i = 0; i < 3; i++) way[i] = was.m[4 * i + axis], far += way[i] * way[i];
+        const int in = axis == 0 ? 0 : 3 - axis;             // y is the third here, and points the other way
+        const float side = axis == 1 ? -1.0f : 1.0f;
+        float way[3] = {0}, far = 0;
+        way[in] = side;
+        if (own) for (int i = 0; i < 3; i++) way[i] = side * was.m[4 * i + in], far += way[i] * way[i];
         for (int i = 0; own && i < 3; i++) way[i] /= sqrtf(far);
         const float c = cosf((float)by * 0.017453293f), s = sinf((float)by * 0.017453293f);
         for (int k = 0; k < 3; k++) {                      // every side of it, by the formula of Rodrigues
@@ -1439,7 +1442,7 @@ TEST(scene_turns_and_scales_by_keys) {
                 CHECK(fabsf(is.m[4 * i + k] - (a[i] * c + (way[p] * a[q] - way[q] * a[p]) * s + way[i] * along)) < 0.003f);
             }
         }
-        if (axis != 1 && !own && id == 2 && round == 0) CHECK(fabsf(thing(id)->turn - had) <= 180);
+        if (axis != 2 && !own && id == 2 && round == 0) CHECK(fabsf(thing(id)->turn - had) <= 180);
     }
     ed_visit(e, "scenes/arena.scene"), robot_frames(r, 3);
 
@@ -1467,11 +1470,11 @@ TEST(scene_turns_and_scales_by_keys) {
     robot_key(r, 's', 0);
     robot_move(r, x, y + 151);
     CHECK(near3(thing(10)->scale, 2.25f, 4.5f, 2.25f) && strcmp(m->text, "150 %") == 0 && near3(thing(10)->at, 8, 0, 4));
-    robot_key(r, 'y', UI_SHIFT), robot_frame(r);           // the steps are fine ones until Shift is let go
-    CHECK(near3(thing(10)->scale, 2.25f, 3, 2.25f) && strcmp(m->text, "x, z 150 %") == 0);
-    robot_key(r, 'y', 0);
-    CHECK(near3(thing(10)->scale, 1.5f, 4.5f, 1.5f) && strcmp(m->text, "y 4.5") == 0);
-    robot_key(r, 'y', 0);
+    robot_key(r, 'z', UI_SHIFT), robot_frame(r);           // the steps are fine ones until Shift is let go
+    CHECK(near3(thing(10)->scale, 2.25f, 3, 2.25f) && strcmp(m->text, "x, y 150 %") == 0);
+    robot_key(r, 'z', 0);
+    CHECK(near3(thing(10)->scale, 1.5f, 4.5f, 1.5f) && strcmp(m->text, "z 4.5") == 0);
+    robot_key(r, 'z', 0);
     CHECK(m->lock == LOCK_NONE && near3(thing(10)->scale, 2.25f, 4.5f, 2.25f));
     robot_key(r, '0', 0);
     CHECK(thing(10)->scale[0] > 0);                        // not to nothing
@@ -1487,9 +1490,19 @@ TEST(scene_turns_and_scales_by_keys) {
     keys_of("45"), robot_key(r, UK_ENTER, 0);
     CHECK(thing(10)->turn == 45 && near3(thing(10)->at, 8, 0, 4) && strcmp(e->status, "Turned box 10") == 0);
     // Its own axes, now that they are others than those of the room.
-    robot_key(r, 'g', 0), keys_of("zz2"), robot_key(r, UK_ENTER, 0);
+    robot_key(r, 'g', 0), keys_of("yy-2"), robot_key(r, UK_ENTER, 0);
     CHECK(near3(thing(10)->at, 9.414f, 0, 5.414f));
     robot_key(r, 'z', UI_CTRL), robot_key(r, 'z', UI_CTRL);
+    CHECK(strcmp(tab_text(), first) == 0);
+
+    // Beside the eye, a million units outside of the picture: the dots from there to the mouse leave room for everything else.
+    for (int k = 0; k < 3; k++) {
+        ed_scene(e)->camera = (Camera3D){.at = {0, 0.5f, 4 + 0.0005f * (float)(k + 1) - 20}, .distance = 20, .turn = 0, .tilt = 0, .angle = 0.6f};
+        robot_frames(r, 2);
+        robot_key(r, k == 1 ? 's' : 'r', 0);
+        CHECK(ed_by_keys(e) && fabsf(m->spot[0]) > 200000 && e->list.refused == 0);
+        robot_key(r, UK_ESCAPE, 0);
+    }
     CHECK(strcmp(tab_text(), first) == 0);
 
     // Upright views: to the side and up. At the height of the eyes the ground is a line, and it goes up there, too.
@@ -1509,7 +1522,7 @@ TEST(scene_turns_and_scales_by_keys) {
     CHECK_EQ(m->axes, 3);
     go(P3(8, 0, 4), P3(7, 1, 4));
     CHECK(near3(thing(10)->at, 7, 1, 4));
-    robot_key(r, 'z', 0);                                  // it points at the eye: up is away
+    robot_key(r, 'y', 0);                                  // it points at the eye: up is away
     CHECK(near(thing(10)->at[0], 8) && near(thing(10)->at[1], 0) && thing(10)->at[2] < 3.6f);
     robot_key(r, UK_ESCAPE, 0);
     CHECK(strcmp(tab_text(), first) == 0);
@@ -1598,7 +1611,7 @@ TEST(scene_duplicates_deletes_and_resets_by_keys) {
     CHECK(how_many() == 14 && !ed_chosen(ed_scene(e), 10) && !ed_chosen(ed_scene(e), 9));
 
     // Hidden ones come back together, also those that were hidden in the file.
-    if (!open_scene("scenes/usual.scene", "qge scene 1\n\n[thing]\nid = 1\nmodel = box\nat = 1 0 1\nturn = 40\npitch = 5\nscale = 2 1 1\n\n[thing]\nid = 2\nparent = 1\nmodel = box\nat = 1 0 0\nhidden = yes\n\n[thing]\nid = 3\nmodel = box\nat = 3 0 0\nhidden = yes\n")) return;
+    if (!open_scene("scenes/usual.scene", "qge scene 2\n\n[thing]\nid = 1\nmodel = box\nat = 1 -1 0\nturn = 40\npitch = 5\nscale = 2 1 1\n\n[thing]\nid = 2\nparent = 1\nmodel = box\nat = 1 0 0\nhidden = yes\n\n[thing]\nid = 3\nmodel = box\nat = 3 0 0\nhidden = yes\n")) return;
     robot_key(r, 'h', UI_ALT);
     CHECK(!thing(2)->hidden && !thing(3)->hidden && how_many() == 2 && strcmp(e->status, "Showed 2 things") == 0 && !strstr(tab_text(), "hidden = yes"));
     const uint32_t had = steps();
@@ -1696,7 +1709,7 @@ TEST(scene_adds_copies_and_hangs) {
     // Ctrl+C is a scene file of its own: into another scene, whole families, with new numbers.
     ed_choose(e, 11, false), ed_choose(e, 10, true);
     robot_key(r, 'c', UI_CTRL);
-    CHECK(strncmp(plat_paste_text(), "qge scene 1\n\n[thing]\n", 21) == 0);
+    CHECK(strncmp(plat_paste_text(), "qge scene 2\n\n[thing]\n", 21) == 0);
     ed_visit(e, "scenes/arena.scene");
     robot_frames(r, 3);
     ed_choose(e, 1, false);
@@ -1720,7 +1733,7 @@ TEST(scene_adds_copies_and_hangs) {
     robot_key(r, 'v', UI_CTRL);
     CHECK(w->count == 17 && strstr(tab_text(), "name = Bob\nhp = 12\n"));
     robot_key(r, 'd', UI_CTRL);
-    CHECK(strstr(tab_text(), "name = Bob 2\nat = 0.5 0 0.5\nhp = 12\n"));
+    CHECK(strstr(tab_text(), "name = Bob 2\nat = 0.5 -0.5 0\nhp = 12\n"));
 
     // The menu of the right button, over the picture and in the tree.
     ed_choose(e, 0, false);
@@ -1778,7 +1791,7 @@ TEST(scene_drags_files_into_the_room) {
     robot_move(r, x, y);
     CHECK(near3(world_thing(room(), next)->at, -2, 0, 5) && room()->count == count + 1);
     robot_button(r, 1, false, 1);
-    CHECK(v->hand == HAND_FREE && strstr(tab_text(), "kind = imp\nat = -2 0 5\n") && chosen() == next && steps() == 1 && e->screen == SCREEN_SCENE);
+    CHECK(v->hand == HAND_FREE && strstr(tab_text(), "kind = imp\nat = -2 -5 0\n") && chosen() == next && steps() == 1 && e->screen == SCREEN_SCENE);
     robot_key(r, 'z', UI_CTRL);
     CHECK(strcmp(tab_text(), first) == 0 && room_hash() == before);
 
@@ -1842,7 +1855,7 @@ TEST(scene_a_new_model_goes_into_the_room) {               // the whole way of a
     float x, y;
     CHECK(pixel(3, 0, 2, &x, &y) && take_file("assets/models/robot.glb", x, y));
     robot_button(r, 1, false, 1);
-    CHECK(strstr(tab_text(), "at = 3 0 2\nmodel = robot\n") && steps() == 1);
+    CHECK(strstr(tab_text(), "at = 3 -2 0\nmodel = robot\n") && steps() == 1);
     Place3D place;
     float low[3], high[3];
     CHECK(room_box(room(), world_index(room(), chosen()), e->room.art, &place, low, high));     // as large as the figure is, and it stands on the ground
@@ -1901,13 +1914,13 @@ TEST(scene_is_kept_like_every_file) {
     CHECK(strcmp(file_text("scenes/arena.scene"), first) == 0);
 
     // Another program writes the file. Untouched here: the room follows. Changed here: a question, and both stay.
-    replace_in("scenes/arena.scene", "at = 0 0 3", "at = 0 0 6");
+    replace_in("scenes/arena.scene", "at = 0 -3 0", "at = 0 -6 0");
     robot_wait(r, 1.5f);
     CHECK(fabsf(found(room(), "Zoe")->at[2] - 6) < 0.001f && !ed_unsaved(e));
     robot_press(r, "pit", 1);
     robot_key(r, UK_DELETE, 0);
     ed_copy(second, sizeof second, tab_text());
-    replace_in("scenes/arena.scene", "at = 0 0 6", "at = 0 0 5");
+    replace_in("scenes/arena.scene", "at = 0 -6 0", "at = 0 -5 0");
     robot_wait(r, 1.5f);
     Rect at;
     CHECK(ed_tab(e)->trouble == TROUBLE_CHANGED && ui_find("Keep mine", &at) && v->visible);
@@ -1970,7 +1983,7 @@ TEST(scene_with_a_mistake) {                               // from another progr
     CHECK_EQ(e->problem_count, 0);
 
     // Files that are no scenes at all.
-    static const char *const FILES[] = {"", "\n", "qge scene 1", "qge scene 9\n", "[thing]\n[thing]\n", "qge scene 1\n[thing]\nat = 1e30 nan 2\n", "\xff\xfe\x01"};
+    static const char *const FILES[] = {"", "\n", "qge scene 2", "qge scene 9\n", "[thing]\n[thing]\n", "qge scene 2\n[thing]\nat = 1e30 nan 2\n", "\xff\xfe\x01"};
     for (size_t i = 0; i < sizeof FILES / sizeof *FILES; i++) {
         write_file("scenes/odd.scene", FILES[i]);
         ed_visit(e, "scenes/odd.scene");
@@ -2132,7 +2145,7 @@ TEST(scene_every_value_in_the_inspector) {
     CHECK(plat_make_folder(path));
     ed_full_path(e, ".qge/cooked/images/ghost.blob", path);
     cooked_image(path, 64, 32, 4, 2);
-    if (!open_scene("scenes/one.scene", "qge scene 1\n\n[scene]\nrim = 0.5\n\n[thing]\nid = 1\nkind = hero\nat = 0 0 0\nmodel = hero\nparent = 3\n\n[thing]\nid = 2\nname = floor\nat = 5 0 0\nmodel = plane\n\n[thing]\nid = 3\nat = 1 0 0\nmodel = hero\n")) return;
+    if (!open_scene("scenes/one.scene", "qge scene 2\n\n[scene]\nrim = 0.5\n\n[thing]\nid = 1\nkind = hero\nat = 0 0 0\nmodel = hero\nparent = 3\n\n[thing]\nid = 2\nname = floor\nat = 5 0 0\nmodel = plane\n\n[thing]\nid = 3\nat = 1 0 0\nmodel = hero\n")) return;
     for (int i = 0; i < 200 && !room_art_name(e->room.art, true, 0, NULL); i++) robot_wait(r, 0.1f), plat_sleep_ns(10000000);
     every_value(&SCENE_TABLE, false);
     ed_choose(e, 1, false);
@@ -2190,7 +2203,7 @@ TEST(scene_inspector_goes_in_steps) {
     // Several things: what is equal, and "mixed". A change goes to all of them, and one number of three leaves the others alone.
     ed_choose(e, 7, false), ed_choose(e, 9, true), ed_choose(e, 10, true);
     robot_frames(r, 2);
-    type_value("at y", "0.5");
+    type_value("at z", "0.5");
     CHECK(near3(world_thing(room(), 7)->at, -8, 0.5f, -4) && near3(world_thing(room(), 9)->at, -8, 0.5f, 4) && near3(world_thing(room(), 10)->at, 8, 0.5f, 4) && how_many() == 3);
     type_value("at x", "8");                               // the same as the last one has: the others get it all the same
     CHECK(near3(world_thing(room(), 7)->at, 8, 0.5f, -4) && near3(world_thing(room(), 9)->at, 8, 0.5f, 4));
@@ -2298,7 +2311,7 @@ TEST(scene_what_a_kind_says) {                             // hp and speed of a 
     Editor *e = r->e;
     replace_in("imp.lua", "reach = 0.9,", "reach = 0.9, angry = false, mood = \"calm\", loot = { \"gold\" }, [\"a b\"] = 3,");
     robot_wait(r, 2.5f);
-    static const char ROOM[] = "qge scene 1\n[thing]\nid = 1\nkind = imp\n\n[thing]\nid = 2\nkind = imp\nat = 3 0 0\nhp = 9\n\n[thing]\nid = 3\nkind = hero\nat = -3 0 0\n";
+    static const char ROOM[] = "qge scene 2\n[thing]\nid = 1\nkind = imp\n\n[thing]\nid = 2\nkind = imp\nat = 3 0 0\nhp = 9\n\n[thing]\nid = 3\nkind = hero\nat = -3 0 0\n";
     if (!open_scene("scenes/imps.scene", ROOM)) return;
     const char *value;
     CHECK(strcmp(ed_kind_field(e, "imp", 0, &value), "angry") == 0 && strcmp(value, "false") == 0);
@@ -2361,7 +2374,7 @@ TEST(scene_what_a_kind_says) {                             // hp and speed of a 
     CHECK(strcmp(tab_text(), ROOM) == 0);
 
     // And the game hears it: this one imp runs, the other walks as before.
-    write_file("scenes/imps.scene", "qge scene 1\n[thing]\nid = 1\nkind = imp\nat = 6 0 -4\n\n[thing]\nid = 2\nkind = imp\nat = 6 0 4\n\n[thing]\nid = 3\nkind = hero\nat = -6 0 0\n");
+    write_file("scenes/imps.scene", "qge scene 2\n[thing]\nid = 1\nkind = imp\nat = 6 4 0\n\n[thing]\nid = 2\nkind = imp\nat = 6 -4 0\n\n[thing]\nid = 3\nkind = hero\nat = -6 0 0\n");
     replace_in("imp.lua", "local = Imp", "local Imp");
     robot_wait(r, 2.5f);
     ed_choose(e, 1, false);
@@ -2398,11 +2411,11 @@ static uint32_t put(const char *letters) {                 // with the menu; it 
     add_by_name(letters), mark();
     return chosen();
 }
-static void pull(float dx, float dz, float far) {          // one of the two arrows on the ground, of what is chosen
+static void pull(float dx, float away, float far) {        // one of the two arrows on the ground, of what is chosen
     const float *at = room()->bodies[world_index(room(), chosen())].at;
     const float x = at[0], y = at[1], z = at[2], arm = 50 * metres_wide(x, y, z);
-    hold(P3(x + dx * arm, y, z + dz * arm), P3(x + dx * (arm + far), y, z + dz * (arm + far)));
-    CHECK_EQ(v->move.grab, dx != 0 ? GRAB_X : GRAB_Z);
+    hold(P3(x + dx * arm, y, z - away * arm), P3(x + dx * (arm + far), y, z - away * (arm + far)));
+    CHECK_EQ(v->move.grab, dx != 0 ? GRAB_X : GRAB_Y);
     let_go(), mark();
 }
 
@@ -2424,16 +2437,16 @@ TEST(scene_the_first_room_of_a_beginner) {                 // the goal of work o
     if (!new_yard("a beginner")) return;
     Editor *e = r->e;
     add_by_name("floor");
-    static const char *const WALLS[4][3] = {{"0", "-6", "12"}, {"0", "6", "12"}, {"-6", "0", "0.5"}, {"6", "0", "0.5"}};       // at x, at z, scale x
+    static const char *const WALLS[4][3] = {{"0", "6", "12"}, {"0", "-6", "12"}, {"-6", "0", "0.5"}, {"6", "0", "0.5"}};       // at x, at y, scale x
     for (int i = 0; i < 4; i++) {
         add_by_name("wall");
-        type_value("at x", WALLS[i][0]), type_value("at z", WALLS[i][1]), type_value("scale x", WALLS[i][2]);
-        if (i > 1) type_value("scale z", "12");
+        type_value("at x", WALLS[i][0]), type_value("at y", WALLS[i][1]), type_value("scale x", WALLS[i][2]);
+        if (i > 1) type_value("scale y", "12");
     }
-    static const char *const WHERE[3][2] = {{"-4", "-4"}, {"0", "-4"}, {"4", "-4"}};
-    for (int i = 0; i < 3; i++) add_by_name("imp"), type_value("at x", WHERE[i][0]), type_value("at z", WHERE[i][1]);
+    static const char *const WHERE[3][2] = {{"-4", "4"}, {"0", "4"}, {"4", "4"}};
+    for (int i = 0; i < 3; i++) add_by_name("imp"), type_value("at x", WHERE[i][0]), type_value("at y", WHERE[i][1]);
     add_by_name("hero");
-    type_value("at x", "0"), type_value("at z", "3");
+    type_value("at x", "0"), type_value("at y", "-3");
     CHECK(room()->count == 9 && !world_thing(room(), chosen())->parent && strcmp(world_thing(room(), chosen())->name, "Hero") == 0);
     const uint32_t hero = chosen();
     ed_choose(e, 0, false);                                // nobody: then it is the room, and its light
@@ -2529,17 +2542,17 @@ TEST(scene_a_whole_room_by_hand) {
     robot_press(r, "Floor", 1);
     robot_frames(r, 2);
     mark();
-    set_value("scale x", "16"), set_value("scale z", "12");
+    set_value("scale x", "16"), set_value("scale y", "12");
     CHECK(put("wall") == 2);
-    set_value("scale x", "16"), set_value("at x", "0"), set_value("at z", "-6");
+    set_value("scale x", "16"), set_value("at x", "0"), set_value("at y", "6");
     robot_key(r, 'd', UI_CTRL), mark();
-    set_value("at x", "0"), set_value("at z", "6");
+    set_value("at x", "0"), set_value("at y", "-6");
     ed_choose(e, 0, false);                                // all of it into the picture
     robot_key(r, 'f', 0);
     robot_wait(r, 0.4f);
     CHECK(put("wall") == 4);
     pull(1, 0, 2);
-    set_value("scale x", "12"), set_value("at x", "8"), set_value("at z", "0");
+    set_value("scale x", "12"), set_value("at x", "8"), set_value("at y", "0");
     take_tool(TOOL_TURN);
     const float unit = metres_wide(8, 0, 0) * 74;
     hold(P3(8, 0, unit), P3(8 - unit, 0, 0.02f));
@@ -2548,12 +2561,12 @@ TEST(scene_a_whole_room_by_hand) {
     CHECK(fabsf(world_thing(room(), 4)->turn) == 90);
     take_tool(TOOL_MOVE);
     robot_key(r, 'd', UI_CTRL), mark();
-    set_value("at x", "-8"), set_value("at z", "0");
+    set_value("at x", "-8"), set_value("at y", "0");
     CHECK_EQ(room()->count, 5);
 
     // Every shape, a lamp that hangs on a pillar, a zone.
     const uint32_t pillar = put("cyl");
-    set_value("at x", "4"), set_value("at z", "-3"), set_value("scale y", "3");
+    set_value("at x", "4"), set_value("at y", "3"), set_value("scale z", "3");
     const uint32_t lamp = put("lamp");
     pull(1, 0, 1.5f);
     pull(0, 1, 1);
@@ -2563,9 +2576,9 @@ TEST(scene_a_whole_room_by_hand) {
     ed_thing_name(room(), world_index(room(), lamp), name, sizeof name), ed_thing_name(room(), world_index(room(), pillar), onto, sizeof onto);
     drag_row(name, onto), mark();
     CHECK_EQ(world_thing(room(), lamp)->parent, pillar);
-    set_value("at x", "0"), set_value("at z", "0");        // on top of it: it is measured from there now
+    set_value("at x", "0"), set_value("at y", "0");        // on top of it: it is measured from there now
     const uint32_t ball = put("sphere");
-    set_value("at x", "-4"), set_value("at z", "-3");
+    set_value("at x", "-4"), set_value("at y", "3");
     take_tool(TOOL_SCALE);
     CHECK(pixel(-4, 0, -3, &x, &y));
     robot_drag(r, x, y, x + 50, y, 1), mark();             // the cube in the middle: all of it
@@ -2579,13 +2592,13 @@ TEST(scene_a_whole_room_by_hand) {
     robot_frames(r, 2);
     robot_type(r, "Start\n"), mark();
     for (int i = 0; i < 3; i++) robot_key(r, UK_LEFT, 0), mark();
-    set_value("at z", "-5");
+    set_value("at y", "5");
     CHECK(strcmp(world_thing(room(), ghost + 1)->name, "Start") == 0);
 
     // The hero from the menu, imps out of the list of files, one of them stronger than the others.
     const uint32_t hero = put("hero");
     set_value("name", "Ada");
-    set_value("at x", "0"), set_value("at z", "3");
+    set_value("at x", "0"), set_value("at y", "-3");
     static const float IMPS[3][2] = {{-2, 0}, {0, -1}, {2, 0}};
     for (int i = 0; i < 3; i++) {
         CHECK(pixel(IMPS[i][0], 0, IMPS[i][1], &x, &y) && take_file("imp.lua", x, y));
@@ -2791,10 +2804,10 @@ static void somebody_writes(Pcg32 *random, uint32_t number) {        // another 
     const uint32_t what = any(random, 8);
     if (what < 3) {
         snprintf(text, sizeof text, "%s", file_text(path));
-        if (strlen(text) + 64 < sizeof text) snprintf(text + strlen(text), 64, "\n[thing]\nid = %u\nmodel = box\nat = 2 0 1\n", 900000 + number);
-        if (!strstr(text, "qge scene")) snprintf(text, sizeof text, "qge scene 1\n\n[thing]\nid = 1\nkind = hero\nname = Zoe\n");
+        if (strlen(text) + 64 < sizeof text) snprintf(text + strlen(text), 64, "\n[thing]\nid = %u\nmodel = box\nat = 2 -1 0\n", 900000 + number);
+        if (!strstr(text, "qge scene")) snprintf(text, sizeof text, "qge scene 2\n\n[thing]\nid = 1\nkind = hero\nname = Zoe\n");
         write_file(path, text);
-    } else if (what == 3) write_file(path, "qge scene 1\n\n[thing]\nid = 1\nat = here\n");
+    } else if (what == 3) write_file(path, "qge scene 2\n\n[thing]\nid = 1\nat = here\n");
     else if (what == 4) {
         char full[ED_PATH];
         ed_full_path(r->e, path, full);
@@ -2822,27 +2835,27 @@ static bool text_has(const char *part) {
 }
 
 TEST(scene_a_change_touches_only_its_lines) {              // C2, C5, C6
-    static const char HAND[] = "qge scene 1\n\n# ---- the yard ----\n\n# the well,\n# 2 m deep\n[thing]\n  model=cylinder\n  # dry since May\n  at = 1.0 0 0.50\n\n[thing]\nname = crate\nat = 3 0 0\nmodel = box\n";
+    static const char HAND[] = "qge scene 2\n\n# ---- the yard ----\n\n# the well,\n# 2 m deep\n[thing]\n  model=cylinder\n  # dry since May\n  at = 1.0 -0.50 0\n\n[thing]\nname = crate\nat = 3 0 0\nmodel = box\n";
     if (!open_room("only its lines")) return;
     Editor *e = r->e;
     if (!open_scene("scenes/hand.scene", HAND)) return;
     ed_choose(e, 1, false);
     ed_nudge(e, 1, 0, 0);
-    CHECK(strcmp(tab_text(), "qge scene 1\n\n# ---- the yard ----\n\n# the well,\n# 2 m deep\n[thing]\n  model=cylinder\n  # dry since May\n  at = 1.25 0 0.5\n\n[thing]\nname = crate\nat = 3 0 0\nmodel = box\n") == 0
-        || strstr(tab_text(), "\n  at = 1.5 0 0.5\n"));
+    CHECK(strcmp(tab_text(), "qge scene 2\n\n# ---- the yard ----\n\n# the well,\n# 2 m deep\n[thing]\n  model=cylinder\n  # dry since May\n  at = 1.25 -0.5 0\n\n[thing]\nname = crate\nat = 3 0 0\nmodel = box\n") == 0
+        || strstr(tab_text(), "\n  at = 1.5 -0.5 0\n"));
     CHECK(text_has("  model=cylinder\n  # dry since May\n") && text_has("[thing]\nname = crate\nat = 3 0 0\nmodel = box\n"));
     robot_key(r, 'z', UI_CTRL);
     CHECK(strcmp(tab_text(), HAND) == 0);
 
     robot_key(r, 'x', UI_CTRL);                            // the remarks of the well go with it, and the title of the yard stays
-    CHECK(strcmp(tab_text(), "qge scene 1\n\n# ---- the yard ----\n\n[thing]\nid = 2\nname = crate\nat = 3 0 0\nmodel = box\n") == 0);
+    CHECK(strcmp(tab_text(), "qge scene 2\n\n# ---- the yard ----\n\n[thing]\nid = 2\nname = crate\nat = 3 0 0\nmodel = box\n") == 0);
     robot_key(r, 'v', UI_CTRL);
-    CHECK(text_has("# the well,\n# 2 m deep\n[thing]\n# dry since May\nid = 3\nat = 1 0 0.5\nmodel = cylinder\n") && !strstr(plat_paste_text(), "yard"));
+    CHECK(text_has("# the well,\n# 2 m deep\n[thing]\n# dry since May\nid = 3\nat = 1 -0.5 0\nmodel = cylinder\n") && !strstr(plat_paste_text(), "yard"));
     robot_key(r, 'z', UI_CTRL), robot_key(r, 'z', UI_CTRL);
     CHECK(strcmp(tab_text(), HAND) == 0);
 
     // A new one whose number the file could not hold: refused with the reason, and the room stays.
-    static const char HIGH[] = "qge scene 1\n\n[thing]\nid = 2147482496\nmodel = box\n";
+    static const char HIGH[] = "qge scene 2\n\n[thing]\nid = 2147482496\nmodel = box\n";
     if (!open_scene("scenes/high.scene", HIGH)) return;
     add_by_name("box");
     CHECK(strcmp(tab_text(), HIGH) == 0 && room() && room()->count == 1 && strstr(e->status, "Not changed: an id in this scene is too high"));
@@ -2859,10 +2872,10 @@ TEST(scene_copies_all_or_nothing) {                        // C1, C3
     const uint32_t count = room()->count;
     paste("# [thing]\n");
     CHECK(room()->count == count && strstr(e->status, "no things in the clipboard"));
-    paste("qge scene 1\n# a [thing] is a block\n[scene]\nfog_end = 4\n");
+    paste("qge scene 2\n# a [thing] is a block\n[scene]\nfog_end = 4\n");
     CHECK(room()->count == count && strstr(e->status, "no things in the clipboard") && strcmp(tab_text(), before) == 0);
 
-    size_t n = (size_t)snprintf(text, sizeof text, "qge scene 1\n\n[thing]\nid = 1\nmodel = box\n");         // half of all own fields: a copy fits, and no second one
+    size_t n = (size_t)snprintf(text, sizeof text, "qge scene 2\n\n[thing]\nid = 1\nmodel = box\n");         // half of all own fields: a copy fits, and no second one
     for (int i = 0; i < MAX_OWN / 2; i++) n += (size_t)snprintf(text + n, sizeof text - n, "f%d = 1\n", i);
     if (!open_scene("scenes/full.scene", text)) return;
     ed_choose(e, 1, false);
@@ -2874,7 +2887,7 @@ TEST(scene_copies_all_or_nothing) {                        // C1, C3
     robot_key(r, 'c', UI_CTRL), robot_key(r, 'v', UI_CTRL);
     CHECK(room()->count == 2 && text_hash() == full && strstr(e->status, "Not pasted: the room is full"));
 
-    n = (size_t)snprintf(text, sizeof text, "qge scene 1\n\n[thing]\nid = 1\n");      // remarks need the same places: here the fields of the copy fit, and only some of its remarks
+    n = (size_t)snprintf(text, sizeof text, "qge scene 2\n\n[thing]\nid = 1\n");      // remarks need the same places: here the fields of the copy fit, and only some of its remarks
     for (int i = 0; i < MAX_OWN - 296; i++) n += (size_t)snprintf(text + n, sizeof text - n, "f%d = 1\n", i);
     n += (size_t)snprintf(text + n, sizeof text - n, "\n[thing]\nid = 2\nmodel = box\n");
     for (int i = 0; i < 150; i++) n += (size_t)snprintf(text + n, sizeof text - n, "# %d\n", i);
@@ -2888,8 +2901,8 @@ TEST(scene_copies_all_or_nothing) {                        // C1, C3
 }
 
 TEST(scene_families_stay_together) {                       // C4, and what the tests of 007 did not notice
-    static const char HALL[] = "qge scene 1\n\n[thing]\nid = 1\nname = hall\nmodel = box\nat = 4 0 2\nturn = 90\nscale = 2 1 4\n\n[thing]\nid = 2\nname = table\nmodel = box\nat = 1 0 0\nturn = 30\n\n"
-        "[thing]\nid = 3\nname = lamp\nmodel = box\nparent = 2\nat = 0 1 0\nturn = 15\n";
+    static const char HALL[] = "qge scene 2\n\n[thing]\nid = 1\nname = hall\nmodel = box\nat = 4 -2 0\nturn = 90\nscale = 2 4 1\n\n[thing]\nid = 2\nname = table\nmodel = box\nat = 1 0 0\nturn = 30\n\n"
+        "[thing]\nid = 3\nname = lamp\nmodel = box\nparent = 2\nat = 0 0 1\nturn = 15\n";
     if (!open_room("families")) return;
     Editor *e = r->e;
     if (!open_scene("scenes/hall.scene", HALL)) return;
@@ -2907,7 +2920,7 @@ TEST(scene_families_stay_together) {                       // C4, and what the t
     // A child alone into another room: it stands and looks there as it did here.
     ed_choose(e, 3, false);
     robot_key(r, 'c', UI_CTRL);
-    if (!open_scene("scenes/other.scene", "qge scene 1\n")) return;
+    if (!open_scene("scenes/other.scene", "qge scene 2\n")) return;
     robot_key(r, 'v', UI_CTRL);
     w = room();
     CHECK(w->count == 1 && w->things[0].parent == 0 && near3(w->bodies[0].at, lamp.at[0], lamp.at[1], lamp.at[2]) && near(w->bodies[0].turn, lamp.turn));
@@ -2936,7 +2949,7 @@ TEST(scene_a_file_that_is_full) {                          // 1 MiB is the most:
     static char text[SCENE_CAP + 1], all[2048];
     if (!open_room("full file")) return;
     Editor *e = r->e;
-    size_t n = (size_t)snprintf(text, sizeof text, "qge scene 1\n"), one = 0;
+    size_t n = (size_t)snprintf(text, sizeof text, "qge scene 2\n"), one = 0;
     for (uint32_t p = 1; p < THING_TABLE.count && one < 830; p++) {                              // so much was said about each of a thousand things
         const Prop *prop = &THING_TABLE.props[p];
         if (prop->kind != PROP_THREE && prop->kind != PROP_COLOR && prop->kind != PROP_NUMBER && prop->kind != PROP_YES_NO) continue;
@@ -2969,7 +2982,7 @@ TEST(scene_a_drag_does_what_the_hand_means) {              // U1, U3, U4
     const float *at = world_thing(room(), 1)->at, x = at[0], y = at[1], z = at[2], high = room()->bodies[0].scale[1];
     for (int part = 1; part <= 3; part++) {                // by the knees, the belly and the breast
         hold(P3(x, y + high * (0.25f + 0.2f * (float)part), z), P3(x + 3, y + high * (0.25f + 0.2f * (float)part), z));
-        CHECK(v->hand == HAND_HOLD && v->move.grab != GRAB_Y);
+        CHECK(v->hand == HAND_HOLD && v->move.grab != GRAB_Z);
         let_go();
         CHECK(near3(world_thing(room(), 1)->at, x + 3, y, z));
         robot_key(r, 'z', UI_CTRL);
@@ -2998,7 +3011,7 @@ TEST(scene_a_drag_does_what_the_hand_means) {              // U1, U3, U4
     let_go();
     robot_key(r, UK_F1, 0);
     robot_frames(r, 2);
-    CHECK(near3(world_thing(room(), 10)->at, 10, 0, 5) && strstr(tab_text(), "at = 10 0 5") && steps() == ed_scene(e)->steps.change_count && !ed_unsaved(e));
+    CHECK(near3(world_thing(room(), 10)->at, 10, 0, 5) && strstr(tab_text(), "at = 10 -5 0") && steps() == ed_scene(e)->steps.change_count && !ed_unsaved(e));
     end();
 }
 
@@ -3062,7 +3075,7 @@ TEST(scene_shows_the_way) {                                // what a stranger lo
     ed_screen(e, SCREEN_SCENE);
 
     // An empty room offers a floor, and one press has it.
-    write_file("scenes/attic.scene", "qge scene 1\n");
+    write_file("scenes/attic.scene", "qge scene 2\n");
     ed_open_file(e, "scenes/attic.scene", 0);
     robot_frames(r, 3);
     CHECK(ui_find("Add a floor", &at) && room()->count == 0);
@@ -3136,7 +3149,7 @@ TEST(scene_values_say_why) {                               // U2, U5, U7
 }
 TEST(scene_walls_go_on) {                                  // U7: a corridor without a single number
     if (!open_room("walls")) return;
-    if (!open_scene("scenes/yard.scene", "qge scene 1\n")) return;
+    if (!open_scene("scenes/yard.scene", "qge scene 2\n")) return;
     Editor *e = r->e;
     add_by_name("wall"), add_by_name("wall"), add_by_name("wall");
     const World *w = room();
@@ -3164,7 +3177,7 @@ TEST(scene_a_room_without_a_hero) {                        // U6: F5 in a new ro
     v = &e->scene;
     robot_key(r, UK_F1, 0);
     robot_frames(r, 3);
-    if (!open_scene("scenes/yard.scene", "qge scene 1\n\n[thing]\nname = floor\nmodel = plane\nscale = 10 1 10\n\n[thing]\nkind = imp\nat = 2 0 0\n\n[thing]\nkind = door\nat = -3 0 0\n")) return;
+    if (!open_scene("scenes/yard.scene", "qge scene 2\n\n[thing]\nname = floor\nmodel = plane\nscale = 10 10 1\n\n[thing]\nkind = imp\nat = 2 0 0\n\n[thing]\nkind = door\nat = -3 0 0\n")) return;
     robot_key(r, UK_F1 + 4, 0);
     robot_wait(r, 2);
     CHECK(e->play.on && !e->play.broken && session_drew_text(e->play.session, "This room has no hero"));
@@ -3217,11 +3230,11 @@ TEST(scene_what_leans_is_held_where_it_is_seen) {          // the rules keep wha
     if (!open_room("leaning hands")) return;
     Editor *e = r->e;
     e->snap = false;                                       // millimetres count here
-    static const struct { const char *lean; float turn; } LEAN[] = {{"roll = 90", 0}, {"roll = 45", 0}, {"pitch = 60\nturn = 30", 30}, {"pitch = -20\nroll = 200\nscale = 1.5 0.5 1", 0}};
+    static const struct { const char *lean; float turn; } LEAN[] = {{"roll = 90", 0}, {"roll = 45", 0}, {"pitch = 60\nturn = 30", 30}, {"pitch = -20\nroll = 200\nscale = 1.5 1 0.5", 0}};
     for (int k = 0; k < 4; k++) {
         char text[512], path[64];
         ed_text(path, sizeof path, "scenes/leaning%d.scene", k);
-        ed_text(text, sizeof text, "qge scene 1\n[thing]\nid = 1\nname = mast\nshape = none\n%s\n[thing]\nid = 2\nname = flag\nparent = 1\nat = 0.5 4 0\nmodel = box\nshape = none\n[thing]\nid = 3\nname = lamp\nparent = 1\nat = 0 2 0.5\nshape = none\nlamp_range = 1\n[thing]\nid = 4\nname = crate\nat = 3 0 3\nmodel = box\nturn = 20\n", LEAN[k].lean);
+        ed_text(text, sizeof text, "qge scene 2\n[thing]\nid = 1\nname = mast\nshape = none\n%s\n[thing]\nid = 2\nname = flag\nparent = 1\nat = 0.5 0 4\nmodel = box\nshape = none\n[thing]\nid = 3\nname = lamp\nparent = 1\nat = 0 -0.5 2\nshape = none\nlamp_range = 1\n[thing]\nid = 4\nname = crate\nat = 3 -3 0\nmodel = box\nturn = 20\n", LEAN[k].lean);
         if (!open_scene(path, text)) return;
         ed_choose(e, 2, false), ed_view_from(e, VIEW_ABOVE), robot_frames(r, 60);
         const Place3D p = room_place(room(), 1, e->room.art, 1);
@@ -3257,7 +3270,7 @@ TEST(scene_second_look) {
     if (!open_room("second look")) return;
     Editor *e = r->e;
     // Whoever is hung on somebody who is chosen, too, does hang there, for that one does not move.
-    static const char FAMILY[] = "qge scene 1\n[thing]\nid = 1\nname = hall\nmodel = box\n[thing]\nid = 2\nname = table\nparent = 1\nmodel = box\n[thing]\nid = 3\nname = lamp\nparent = 2\nmodel = box\n[thing]\nid = 4\nname = shelf\nmodel = box\n";
+    static const char FAMILY[] = "qge scene 2\n[thing]\nid = 1\nname = hall\nmodel = box\n[thing]\nid = 2\nname = table\nparent = 1\nmodel = box\n[thing]\nid = 3\nname = lamp\nparent = 2\nmodel = box\n[thing]\nid = 4\nname = shelf\nmodel = box\n";
     if (!open_scene("scenes/family.scene", FAMILY)) return;
     ed_choose(e, 1, false), ed_choose(e, 3, true), robot_frames(r, 2);
     drag_row("lamp", "hall");
@@ -3267,8 +3280,8 @@ TEST(scene_second_look) {
     CHECK(room()->things[1].parent == 4 && room()->things[2].parent == 2);
 
     // Many lamps, and everything has its lines.
-    size_t n = (size_t)snprintf(text, sizeof text, "qge scene 1\n");
-    for (int i = 0; i < 400; i++) n += (size_t)snprintf(text + n, sizeof text - n, "[thing]\nshape = none\nlamp_range = 6\nlamp_power = 2\nlamp_height = 2\nat = %d 0 %d\n", i % 20, i / 20);
+    size_t n = (size_t)snprintf(text, sizeof text, "qge scene 2\n");
+    for (int i = 0; i < 400; i++) n += (size_t)snprintf(text + n, sizeof text - n, "[thing]\nshape = none\nlamp_range = 6\nlamp_power = 2\nlamp_height = 2\nat = %d %d 0\n", i % 20, -(i / 20));
     if (!open_scene("scenes/lamps.scene", text)) return;
     static const uint32_t MANY[] = {1, 19, 20, 60, 160, 400};
     for (size_t k = 0; k < sizeof MANY / sizeof *MANY; k++) {
@@ -3279,7 +3292,7 @@ TEST(scene_second_look) {
     }
 
     // The least value that a property may have is not too little. And a value that is still being pulled counts when the game starts.
-    if (!open_scene("scenes/family2.scene", "qge scene 1\n[thing]\nid = 1\nname = hall\nmodel = box\nkind = imp\nhp = 4\n[thing]\nid = 2\nname = box\nmodel = box\n")) return;
+    if (!open_scene("scenes/family2.scene", "qge scene 2\n[thing]\nid = 1\nname = hall\nmodel = box\nkind = imp\nhp = 4\n[thing]\nid = 2\nname = box\nmodel = box\n")) return;
     ed_choose(e, 0, false), robot_frames(r, 2), robot_press(r, "Film", 1), robot_frames(r, 2);
     e->status[0] = 0;
     type_value("exposure", "0.05");
@@ -3448,7 +3461,7 @@ TEST(scene_things_in_a_side_room) {
     Editor *e = r->e;
     const Move *m = &v->move;
     hold(P3(4, 2.5f, 0.5f), P3(6.1f, 4.4f, 0.5f));         // over the wall, and never into it
-    CHECK(v->hand == HAND_HOLD && strcmp(m->text, "x +2   y +2") == 0);
+    CHECK(v->hand == HAND_HOLD && strcmp(m->text, "x +2   z +2") == 0);
     let_go();
     CHECK(chosen() == 1 && near3(world_thing(room(), 1)->at, 6, 4, 0));
     robot_key(r, UK_UP, 0), robot_key(r, UK_LEFT, 0), robot_key(r, UK_PAGE_UP, 0);
@@ -3489,8 +3502,8 @@ TEST(scene_undo_goes_far) {                                // 500 steps at least
     CHECK(strcmp(tab_text(), first) == 0);
 
     // Each step moves the first and the last thing of a long file, so it holds nearly all of it twice.
-    size_t n = (size_t)snprintf(text, sizeof text, "qge scene 1\n");
-    for (uint32_t i = 1; i <= 1000; i++) n += (size_t)snprintf(text + n, sizeof text - n, "\n[thing]\nid = %u\nmodel = box\nshape = box\nsolid = yes\ntint = #a89d8f\nat = %u 0 %u\n", i, i % 40, i / 40);
+    size_t n = (size_t)snprintf(text, sizeof text, "qge scene 2\n");
+    for (uint32_t i = 1; i <= 1000; i++) n += (size_t)snprintf(text + n, sizeof text - n, "\n[thing]\nid = %u\nmodel = box\nshape = box\nsolid = yes\ntint = #a89d8f\nat = %u -%u 0\n", i, i % 40, i / 40);
     if (!open_scene("scenes/long.scene", text)) return;
     ed_choose(e, 1, false), ed_choose(e, 1000, true);
     enum { MANY = 330 };
@@ -3510,7 +3523,7 @@ TEST(scene_undo_goes_far) {                                // 500 steps at least
 TEST(scene_never_writes_what_it_cannot_read) {             // it would be gone from the screen, and only a person who reads scene files could bring it back
     if (!open_room("cannot read")) return;
     Editor *e = r->e;
-    if (!open_scene("scenes/high.scene", "qge scene 1\n\n[thing]\nid = 2147482496\nname = Hall\n")) return;
+    if (!open_scene("scenes/high.scene", "qge scene 2\n\n[thing]\nid = 2147482496\nname = Hall\n")) return;
     ed_choose(e, 2147482496, false);
     const uint64_t before = room_hash(), text = text_hash();
     CHECK(ed_add_thing(e, "model=box\n", "", NULL) == 0);
@@ -3522,10 +3535,10 @@ TEST(scene_never_writes_what_it_cannot_read) {             // it would be gone f
 }
 
 TEST(scene_pastes_all_or_nothing) {
-    if (!open_room("all or nothing")) return;
+    if (!open_room("pasted or nothing")) return;
     Editor *e = r->e;
     // The word [thing] in a remark is no thing. Nor is the head of a file, or its settings.
-    static const char *const NOTHING[] = {"# old [thing]\n", "qge scene 1\n\n[scene]\nsun_turn = 3\n", "hello"};
+    static const char *const NOTHING[] = {"# old [thing]\n", "qge scene 2\n\n[scene]\nsun_turn = 3\n", "hello"};
     for (size_t i = 0; i < sizeof NOTHING / sizeof *NOTHING; i++) {
         plat_copy_text(NOTHING[i]);
         robot_key(r, 'v', UI_CTRL);
@@ -3535,8 +3548,8 @@ TEST(scene_pastes_all_or_nothing) {
 
     // A scene has 4,096 own fields. Copies with less than the first ones had would be another game, and nobody would know.
     static char text[SCENE_CAP / 4];
-    size_t n = (size_t)snprintf(text, sizeof text, "qge scene 1\n");
-    for (uint32_t i = 1; i <= 800; i++) n += (size_t)snprintf(text + n, sizeof text - n, "\n[thing]\nid = %u\nat = %u 0 %u\nhp = 1\na = 1\nb = 1\nc = 1\nd = 1\n", i, i % 40, i / 40);
+    size_t n = (size_t)snprintf(text, sizeof text, "qge scene 2\n");
+    for (uint32_t i = 1; i <= 800; i++) n += (size_t)snprintf(text + n, sizeof text - n, "\n[thing]\nid = %u\nat = %u -%u 0\nhp = 1\na = 1\nb = 1\nc = 1\nd = 1\n", i, i % 40, i / 40);
     if (!open_scene("scenes/own.scene", text)) return;
     ed_choose(e, 0, false);
     for (uint32_t i = 1; i <= 50; i++) ed_choose(e, i, true);
@@ -3555,7 +3568,7 @@ TEST(scene_pastes_all_or_nothing) {
     // More things than there may be.
     robot_key(r, 'z', UI_CTRL);
     ed_choose(e, 0, false);
-    n = (size_t)snprintf(text, sizeof text, "qge scene 1\n");
+    n = (size_t)snprintf(text, sizeof text, "qge scene 2\n");
     for (uint32_t i = 1; i <= 1000; i++) n += (size_t)snprintf(text + n, sizeof text - n, "\n[thing]\nid = %u\n", i);
     if (!open_scene("scenes/crowd.scene", text)) return;
     for (uint32_t i = 1; i <= 25; i++) ed_choose(e, i, true);

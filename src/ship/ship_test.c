@@ -15,7 +15,7 @@ static const char DESK[] = "local g = { docs = {} } function g.new_state() retur
 static const char ROOM[] = "local g = { kinds = { hero = { on_tick = function(me, state, input) if input:pressed('dash') then state.dashes = state.dashes + 1 end if input:pressed(\"use\") then state.uses = state.uses + 1 end "
                            "if input:pressed('attack') then state.hits = state.hits + 1 end if input:pressed('menu') then state.menus = state.menus + 1 end end } }, scene = 'hall' } "
                            "function g.new_state() return { dashes = 0, uses = 0, hits = 0, menus = 0 } end return g";
-static const char SCENE[] = "qge scene 1\n[scene]\n[thing]\nname = Zoe\nkind = hero\nat = 0 0 0\n";
+static const char SCENE[] = "qge scene 2\n[scene]\n[thing]\nname = Zoe\nkind = hero\nat = 0 0 0\n";
 
 static void put(const char *name, const char *text) {
     char path[300];
@@ -1001,7 +1001,7 @@ TEST(ship_leaves_out_what_fails) {
     make_games("leaves out");
     put("room/main.lua", "local g = { kinds = { hero = { on_tick = function(me, state) state.n = state.n + 1 end }, imp = {} }, scene = 'hall' }\nfunction g.kinds.imp.on_tick(me)\n  me.word.x = 1 end\n"
                          "function g.new_state() return { n = 0 } end function g.on_draw(state)\n  qge.draw_text('score', 10, 10, 24) if state.n > 20 then state.gone.far = 1 end end return g");
-    put("room/scenes/hall.scene", "qge scene 1\n[scene]\n[thing]\nkind = hero\nat = 0 0 0\n[thing]\nkind = imp\nat = 3 0 0\n[thing]\nkind = imp\nat = 6 0 0\n");
+    put("room/scenes/hall.scene", "qge scene 2\n[scene]\n[thing]\nkind = hero\nat = 0 0 0\n[thing]\nkind = imp\nat = 3 0 0\n[thing]\nkind = imp\nat = 6 0 0\n");
     ShipRobot r = begin("room");
     for (int i = 0; i < 200; i++) {
         uint32_t w, h;
@@ -1023,7 +1023,7 @@ TEST(ship_says_that_something_stopped) {
     make_games("hurt");
     put("room/main.lua", "local g = { kinds = { hero = { on_tick = function(me, state, input) state.n = state.n + 1 if input:down('attack') then me.word.x = 1 end end }, imp = {} }, scene = 'hall' }\n"
                          "function g.new_state() return { n = 0 } end function g.on_tick(state, input) if input:pressed('use') then qge.load_scene('hall') end end return g");
-    put("room/scenes/hall.scene", "qge scene 1\n[scene]\n[thing]\nkind = hero\nat = 0 0 0\n");
+    put("room/scenes/hall.scene", "qge scene 2\n[scene]\n[thing]\nkind = hero\nat = 0 0 0\n");
     ShipRobot r = begin("room");
     r.in.in.frame.keys = KEY_ATTACK;
     robot_frames(&r, 580);

@@ -129,7 +129,7 @@ static bool wait_for_things(uint32_t count) {
 
 TEST(app_scenes_arrive_while_it_runs) {
     static const char ROOM[] = "local g = { scene = 'one' } function g.on_tick(state) if #qge.things() == 1 then qge.load_scene('one') end end return g";
-    static const char ONE[] = "qge scene 1\n[thing]\nmodel = box\n", TWO[] = "qge scene 1\n[thing]\n[thing]\n", BAD[] = "qge scene 1\n[thing]\nradius = x\n";
+    static const char ONE[] = "qge scene 2\n[thing]\nmodel = box\n", TWO[] = "qge scene 2\n[thing]\n[thing]\n", BAD[] = "qge scene 2\n[thing]\nradius = x\n";
     remove_script("room/scenes/one.scene");
     CHECK(plat_make_folder(FOLDER "room/scenes"));                 // its own folder: tests run side by side
     write_script("room/main.lua", ROOM, sizeof ROOM - 1);

@@ -29,7 +29,7 @@ static void make_room(void) {
     world_init(&w);
     for (int i = 0; i < 5; i++) world_add(&w);
     set(1, "name", "Hero"), set(1, "kind", "hero"), set(1, "solid", "yes"), set(1, "radius", "0.4"), set(1, "roll", "12"), set(1, "glow", "2.5"), set(1, "clip", "run"), set(1, "velocity", "1 0 0");
-    set(2, "at", "3 0 0"), set(2, "solid", "yes"), set(2, "fixed", "yes"), set(2, "shape", "box"), set(2, "size", "0.5 2 6"), set(2, "sprite", "brick");
+    set(2, "at", "3 0 0"), set(2, "solid", "yes"), set(2, "fixed", "yes"), set(2, "shape", "box"), set(2, "size", "0.5 6 2"), set(2, "sprite", "brick");
     set(3, "sensor", "yes"), set(3, "radius", "1"), set(3, "team", "4");
     set(4, "parent", "1"), set(4, "joint", "hand"), set(4, "lamp_range", "5");
     set(5, "at", "8 0 0"), set(5, "kind", "imp"), set(5, "tint", "#ff0000");
@@ -154,6 +154,35 @@ TEST(world_save_passes_over_parts_it_does_not_know) {
     memcpy(part_at(5), "pair", 4);                                 // twice
     world_save_seal(save, bytes);
     CHECK(!world_load(&back, work(), save, bytes));
+}
+
+// When y was up, the low end of camera_low and camera_high was the far one for whoever wrote a room: now it is the near one. The camera of
+// a save from then looks where it did.
+TEST(world_save_from_when_y_was_up) {
+    make_room();
+    char it[WORLD_WHY];
+    CHECK(world_set_text(&w, 0, "camera_low", "-3 -4 -5", it) && world_set_text(&w, 0, "camera_high", "6 7 8", it));
+    CHECK(w.scene.camera_low[2] == 4 && w.scene.camera_high[2] == -7);
+    const size_t bytes = world_save(&w, save, sizeof save);
+    CHECK(world_load(&back, work(), save, bytes) && hash_of(&back) == hash_of(&w));
+    for (int only = 0; only < 3; only++) {                         // both of them, only the low one, only the high one
+        static World then;
+        then = w;
+        const float low = only == 2 ? -1000 : -7, high = only == 1 ? 1000 : 4;
+        then.scene.camera_low[2] = low, then.scene.camera_high[2] = high;
+        const size_t now = world_save(&then, save, sizeof save);
+        const float far = -1000, near = 1000;
+        uint8_t *at = text_at(now, "camera_low"), *to = text_at(now, "camera_high");
+        CHECK(at && to);
+        if (!at || !to) return;
+        memcpy(at + 10 + 3 + 8, &far, 4), memcpy(to + 11 + 3 + 8, &near, 4);           // the usual values of then, behind kind and bytes
+        world_save_seal(save, now);
+        CHECK(world_load(&back, work(), save, now));
+        CHECK(back.scene.camera_low[2] == high && back.scene.camera_high[2] == low && back.scene.camera_low[0] == -3 && back.scene.camera_high[1] == 8);
+        if (only == 0) CHECK(hash_of(&back) == hash_of(&w));
+        const size_t again = world_save(&back, save, sizeof save);                      // from here on it is one of today
+        CHECK(again && world_load(&then, work(), save, again) && hash_of(&then) == hash_of(&back));
+    }
 }
 
 // A property whose usual value is another one today: in the saved room it stays what it was. And names that somebody damaged on purpose.

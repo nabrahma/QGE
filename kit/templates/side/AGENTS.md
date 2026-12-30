@@ -25,10 +25,10 @@ When you add or remove some, change this list: whoever comes next reads it.
 - `.qge/` is made by `qge`: pictures, recordings. Do not write there. `project.qge` belongs to the editor.
 
 ## How a room from the side works
-- `side = yes` in [scene]. Places are metres: x to the right, y up. z is only how far away a picture is: -8 is a pillar far behind that moves slowly when the camera moves, 2 is a branch in front of everybody. Whoever plays stands at z = 0. Functions that take x and z in other games take x and y here.
+- `side = yes` in [scene]. Places are metres, as in Blender: x to the right, z up. y is only how far away a picture is: 8 is a pillar far behind that moves slowly when the camera moves, -2 is a branch in front of everybody. Whoever plays stands at y = 0. Functions that take x and y in other games take x and z here.
 - The ground is the land: the rows below [land], one letter for each square metre. `#` is solid, `.` is air, `=` a platform one can jump through from below, `/` and `\` are slopes, `ab` and `cd` gentle ones over two cells. QGE rounds and roughens it in the picture, and lays an image along its edge if `land_edge` names one. `qge.set_land` changes it: a wall that breaks.
 - `at` in [land] is the place of its lower left corner in the world, not only in the room. Rooms whose lands touch are neighbours: whoever runs out of one comes into the other at the same place. Leave the same opening in both, and make it 3 metres high or more.
-- The world does gravity, walls, slopes, and platforms that move (a solid, fixed thing with a velocity). A kind sets `me.vx` and `me.vy`, and reads `me.on_ground`, `me.on_wall`, `me.stands_on`. `qge api Thing --all` lists the rest.
+- The world does gravity, walls, slopes, and platforms that move (a solid, fixed thing with a velocity). A kind sets `me.vx` and `me.vz`, and reads `me.on_ground`, `me.on_wall`, `me.stands_on`. `qge api Thing --all` lists the rest.
 - How high and far he gets decides what a room may look like: with `jump = 3.3` a step of 3 metres is the highest, and he runs 7.5 metres in a second, so a gap of 5 metres is wide. Whoever builds a room lets a bot jump through it.
 - A turn of 90 looks right, -90 left, 180 up, 0 down. `qge.hit(me, { turn = 0, width = 130 })` strikes downwards.
 - In every tick `on_tick` of `main.lua` runs first, then that of each thing, the oldest first, then `on_touch`. `qge api Game` and `qge api Kind` show all functions that QGE calls.
@@ -47,7 +47,7 @@ When you add or remove some, change this list: whoever comes next reads it.
 - Colours are `0xRRGGBBAA`: red, green, blue, and how solid it is. `0xFFCC00FF` is yellow, `0xFFCC00` cannot be seen.
 - `clips.txt` says how long each animation of a model lasts, for the rules. QGE writes it, sorted, and never takes a line away. Keep it in Git and do not correct it by hand: without it every animation counts as half a second.
 - Every thing has a body, a circle of half a metre, unless it says `shape = "none"`. Whoever runs is better a box. `scale` makes the body larger, too, and whatever hangs on the thing.
-- Pictures at the same z may flicker, for none of them is in front: give each layer its own z.
+- Pictures at the same y may flicker, for none of them is in front: give each layer its own y.
 - A thing that was removed is gone, and to ask it for anything but `gone` is an error. If you keep one in a field, ask `me.target.gone` first.
 - A sound of your own is a file `assets/sounds/<name>.wav` or `.ogg`. `qge check` makes it ready for the game. `qge.play("<name>")` plays it, and `qge.music("<name>")` plays it round and round.
 - The names of keys in a hint come from `qge.key("use")`, never from you: a player may have a gamepad, or have changed them.

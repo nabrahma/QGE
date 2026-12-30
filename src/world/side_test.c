@@ -27,7 +27,7 @@ static void set(uint32_t id, const char *name, const char *text) { CHECK(world_s
 static void room(const char *land) {                               // rows from the top down, its lower left corner is at 0, 0
     SceneError error;
     char text[1 << 14];
-    snprintf(text, sizeof text, "qge scene 1\n\n[scene]\nside = yes\ncamera_soft = 0\n%s%s", land[0] ? "\n[land]\nat = 0 0\n" : "", land);
+    snprintf(text, sizeof text, "qge scene 2\n\n[scene]\nside = yes\ncamera_soft = 0\n%s%s", land[0] ? "\n[land]\nat = 0 0\n" : "", land);
     CHECK(scene_read(&w, &work, text, strlen(text), &error));
     if (error.line) printf("  %u: %s\n", error.line, error.message);
 }
@@ -38,11 +38,11 @@ static bool at(uint32_t id, float x, float y) {
     if (!right) printf("  it is at %.3f %.3f and not at %.3f %.3f\n", (double)is(id)->at[0], (double)is(id)->at[1], (double)x, (double)y);
     return right;
 }
-#define HERO "solid = yes; shape = box; size = 0.6 1.2 0.6; "
+#define HERO "solid = yes; shape = box; size = 0.6 0.6 1.2; "
 
 TEST(side_falls_and_stands) {
     room("row = ........\nrow = ........\nrow = ........\nrow = ########\n");
-    const uint32_t a = thing(HERO "at = 2 3 0"), ball = thing("solid = yes; shape = circle; radius = 0.25; at = 5 3 0; bounce = 0.5");
+    const uint32_t a = thing(HERO "at = 2 0 3"), ball = thing("solid = yes; shape = circle; radius = 0.25; at = 5 0 3; bounce = 0.5");
     CHECK(!(is(a)->contact & CONTACT_GROUND));
     step(10);
     CHECK(is(a)->at[1] < 3 && is(a)->at[1] > 2.2f && is(a)->velocity[1] < -7 && is(a)->velocity[1] > -8);     // 45 m/s2 for a sixth of a second
@@ -51,24 +51,24 @@ TEST(side_falls_and_stands) {
     CHECK(at(a, 2, 1) && is(a)->contact == CONTACT_GROUND && is(a)->stands_on == 0 && is(a)->velocity[1] == 0);
     CHECK(at(ball, 5, 1) && highest > 1.05f && highest < 2);
     set(a, "falls", "0");
-    set(a, "velocity", "0 3 0");
+    set(a, "velocity", "0 0 3");
     step(30);
     CHECK(at(a, 2, 2.5f) && !is(a)->contact);                      // nothing pulls it
     set(a, "falls", "1");
     set(0, "fall_most", "5");
-    set(a, "at", "2 50 0");
+    set(a, "at", "2 0 50");
     step(60);
     CHECK(is(a)->velocity[1] == -5);
 }
 
 TEST(side_walls_and_ceilings) {
     room("row = ##########\nrow = #........#\nrow = #........#\nrow = #...#....#\nrow = ##########\n");
-    const uint32_t a = thing(HERO "at = 2 1 0; climbs = 0");
+    const uint32_t a = thing(HERO "at = 2 0 1; climbs = 0");
     step(2);
     set(a, "velocity", "6 0 0");
     step(40);
     CHECK(at(a, 3.7f, 1) && is(a)->velocity[0] == 0 && is(a)->contact == (CONTACT_GROUND | CONTACT_RIGHT));
-    set(a, "velocity", "0 16 0");
+    set(a, "velocity", "0 0 16");
     int top = 0;
     for (int i = 0; i < 40; i++) step(1), top += (is(a)->contact & CONTACT_ABOVE) != 0;
     CHECK(top == 1 && at(a, 3.7f, 1));                             // its head was at the ceiling once
@@ -84,7 +84,7 @@ TEST(side_walls_and_ceilings) {
 
 TEST(side_slopes) {
     room("row = ..............\nrow = ..............\nrow = .../##\\.......\nrow = ../####\\..ab##\nrow = ##############\n");
-    const uint32_t a = thing(HERO "at = 0.5 1 0; climbs = 0");
+    const uint32_t a = thing(HERO "at = 0.5 0 1; climbs = 0");
     float lowest = 9, highest = 0;
     int in_air = 0, ups = 0;
     step(2);
@@ -102,16 +102,16 @@ TEST(side_slopes) {
     CHECK(in_air == 0 && ups > 40 && lowest >= 1 && highest == 3);
     CHECK(is(a)->at[0] > 13);
     set(a, "velocity", "0 0 0");
-    set(a, "at", "3 5 0");                                         // from above onto the slope, and it stays there
+    set(a, "at", "3 0 5");                                         // from above onto the slope, and it stays there
     step(60);
     CHECK(at(a, 3, 2));
 }
 
 TEST(side_low_platforms) {
     room("row = ........\nrow = ........\nrow = ..====..\nrow = ........\nrow = ........\nrow = ########\n");
-    const uint32_t a = thing(HERO "at = 3 1 0");
+    const uint32_t a = thing(HERO "at = 3 0 1");
     step(2);
-    set(a, "velocity", "0 18 0");
+    set(a, "velocity", "0 0 18");
     step(50);
     CHECK(at(a, 3, 4) && is(a)->contact == CONTACT_GROUND);        // through it from below, and onto it
     set(a, "velocity", "3 0 0");
@@ -121,22 +121,22 @@ TEST(side_low_platforms) {
     set(a, "velocity", "0 0 0");
     step(40);
     CHECK(at(a, 4, 1) && is(a)->drops == 0);
-    const uint32_t thin = thing("solid = yes; fixed = yes; low = yes; shape = box; size = 2 0.2 1; at = 1.2 2 0");
-    set(a, "at", "1 1 0");
-    set(a, "velocity", "0 12 0");
+    const uint32_t thin = thing("solid = yes; fixed = yes; low = yes; shape = box; size = 2 1 0.2; at = 1.2 0 2");
+    set(a, "at", "1 0 1");
+    set(a, "velocity", "0 0 12");
     step(50);
     CHECK(at(a, 1, 2.2f) && is(a)->stands_on == thin);
 }
 
 TEST(side_what_moves_takes_along) {
     room("row = ............\nrow = ............\nrow = ............\nrow = ############\n");
-    const uint32_t lift = thing("solid = yes; fixed = yes; shape = box; size = 2 0.4 1; at = 2 1 0"), a = thing(HERO "at = 2 1.4 0"), b = thing(HERO "at = 6 1 0");
+    const uint32_t lift = thing("solid = yes; fixed = yes; shape = box; size = 2 1 0.4; at = 2 0 1"), a = thing(HERO "at = 2 0 1.4"), b = thing(HERO "at = 6 0 1");
     step(3);
     CHECK(is(a)->stands_on == lift);
-    set(lift, "velocity", "0 1 0");
+    set(lift, "velocity", "0 0 1");
     step(60);
     CHECK(at(lift, 2, 2) && at(a, 2, 2.4f) && is(a)->contact & CONTACT_GROUND);
-    set(lift, "velocity", "0 -1 0");
+    set(lift, "velocity", "0 0 -1");
     step(60);
     CHECK(at(a, 2, 1.4f) && is(a)->contact & CONTACT_GROUND);
     set(lift, "velocity", "2 0 0");
@@ -145,7 +145,7 @@ TEST(side_what_moves_takes_along) {
     step(60);                                                      // and pushes who stands in its way
     CHECK(at(lift, 6, 1) && at(b, 7.3f, 1) && !(is(b)->contact & CONTACT_CRUSHED));
     set(lift, "velocity", "0 0 0");
-    const uint32_t press = thing("solid = yes; fixed = yes; shape = box; size = 1 1 1; at = 7.4 3 0; velocity = 0 -2 0");
+    const uint32_t press = thing("solid = yes; fixed = yes; shape = box; size = 1 1 1; at = 7.4 0 3; velocity = 0 0 -2");
     int crushed = 0;
     for (int i = 0; i < 60; i++) step(1), crushed += (is(b)->contact & CONTACT_CRUSHED) != 0;
     CHECK(crushed > 0 && is(press)->at[1] < 1.1f);
@@ -174,12 +174,12 @@ TEST(side_nothing_is_ever_in_a_wall) {                             // whatever i
             found = world_land(&w, x, y + 0.5f) == LAND_NONE && world_land(&w, x, y + 1.5f) == LAND_NONE;
         }
         if (!found) continue;
-        const PropValue there = {.n = {x, y + 0.01, 0}};
+        const PropValue there = way_value(x, y + 0.01f, 0);
         world_set(&w, a, (uint32_t)prop_find(&THING_TABLE, "at", 2), &there, why);
         for (int n = 0; n < 60; n++) {
             const float vx = (float)pcg32_below(&r, 4001) / (round % 2 ? 40 : 250) - (round % 2 ? 50 : 8);
             const float vy = (float)pcg32_below(&r, 4001) / (round % 2 ? 40 : 250) - (round % 2 ? 50 : 8);
-            const PropValue v = {.n = {vx, n % 3 ? is(a)->velocity[1] : vy, 0}};
+            const PropValue v = way_value(vx, n % 3 ? is(a)->velocity[1] : vy, 0);
             world_set(&w, a, (uint32_t)prop_find(&THING_TABLE, "velocity", 8), &v, why);
             step(1);
             const Thing *t = is(a);
@@ -208,13 +208,13 @@ TEST(side_rays_and_ways) {
     CHECK(world_ray(&w, 1, -5, 1, 0, 0.5f, &walls, &hit) && absf(hit.distance - 3.5f) < 1e-3f);
 
     // Someone who flies finds the way over the wall.
-    const uint32_t bat = thing("solid = yes; shape = circle; radius = 0.3; flies = yes; at = 2 1.2 0"), hero = thing(HERO "at = 9 1 0");
+    const uint32_t bat = thing("solid = yes; shape = circle; radius = 0.3; flies = yes; at = 2 0 1.2"), hero = thing(HERO "at = 9 0 1");
     CHECK(!world_sees(&w, 2, -1.5f, 9, -1.5f));
     int steps = 0;
     for (; steps < 600; steps++) {
         const Way way = world_way(&w, &work, bat, hero);
         if (!way.found || way.distance < 1) break;
-        const PropValue v = {.n = {way.dx * 4, -way.dz * 4, 0}};
+        const PropValue v = way_value(way.dx * 4, -way.dz * 4, 0);
         world_set(&w, bat, (uint32_t)prop_find(&THING_TABLE, "velocity", 8), &v, why);
         step(1);
     }
@@ -226,7 +226,7 @@ TEST(side_camera) {
          "row = ........................................\nrow = ........................................\nrow = ........................................\nrow = ........................................\n"
          "row = ........................................\nrow = ........................................\nrow = ........................................\nrow = ........................................\n"
          "row = ........................................\nrow = ........................................\nrow = ........................................\nrow = ########################################\n");
-    const uint32_t a = thing(HERO "at = 20 1 0; name = Hero");
+    const uint32_t a = thing(HERO "at = 20 0 1; name = Hero");
     set(0, "camera_follow", "Hero"), set(0, "camera_distance", "10"), set(0, "camera_angle", "40"), set(0, "camera_ahead", "2");
     step(5);
     const float up = 10 * tanf(20 * 3.14159265f / 180), across = up * 16 / 9;
@@ -236,7 +236,7 @@ TEST(side_camera) {
     for (int i = 0; i < 120; i++) set(a, "velocity", "-9 0 0"), step(1);
     CHECK(absf(w.camera.at[0] - (is(a)->at[0] - 2 > across ? is(a)->at[0] - 2 : across)) < 0.01f);
     set(0, "camera_inside", "no");
-    set(a, "velocity", "0 14 0");                                  // a small jump does not move the picture, a high one does
+    set(a, "velocity", "0 0 14");                                  // a small jump does not move the picture, a high one does
     const float before = w.camera.at[1];
     step(1);
     set(0, "camera_loose", "20");
@@ -247,11 +247,11 @@ TEST(side_camera) {
     step(1);
     CHECK(absf(w.camera.at[1] - (is(a)->at[1] - 0.5f)) < 1e-3f);
     set(0, "camera_inside", "yes");
-    const uint32_t zone = thing("shape = box; size = 30 14 1; at = 20 1 0; camera_zone = yes");
-    set(a, "at", "20 1 0"), set(a, "velocity", "0 0 0");
+    const uint32_t zone = thing("shape = box; size = 30 1 14; at = 20 0 1; camera_zone = yes");
+    set(a, "at", "20 0 1"), set(a, "velocity", "0 0 0");
     step(40);
     CHECK(absf(w.camera.at[1] - 1 - up) < 0.01f);
-    set(zone, "size", "3 3 1");                                    // smaller than the picture: its middle
+    set(zone, "size", "3 1 3");                                    // smaller than the picture: its middle
     step(2);
     CHECK(absf(w.camera.at[0] - 20) < 0.01f && absf(w.camera.at[1] - 2.5f) < 0.01f);
     const WorldView v = world_view(&w, 1);
@@ -259,7 +259,7 @@ TEST(side_camera) {
 }
 
 TEST(side_land_in_files_and_saves) {
-    static const char TEXT[] = "qge scene 1\n\n# a cave\n[scene]\nside = yes\n\n[land]\n  # drawn by hand\n  at = -2 -1\n  row = ....#\n  row = =/#\\.\n  row = abcd#\n\n[thing]\nid = 1\nname = stone\n";
+    static const char TEXT[] = "qge scene 2\n\n# a cave\n[scene]\nside = yes\n\n[land]\n  # drawn by hand\n  at = -2 -1\n  row = ....#\n  row = =/#\\.\n  row = abcd#\n\n[thing]\nid = 1\nname = stone\n";
     SceneError error;
     CHECK(scene_read(&w, &work, TEXT, sizeof TEXT - 1, &error));
     CHECK(w.land.x == -2 && w.land.y == -1 && w.land.w == 5 && w.land.h == 3 && w.land_hash != 0);
@@ -274,7 +274,7 @@ TEST(side_land_in_files_and_saves) {
     CHECK(world_land_put(&w, 0, 1, 2, 1, LAND_SOLID));
     n = scene_change(TEXT, sizeof TEXT - 1, &w, &back, &work, out, sizeof out, &error);
     out[n] = 0;
-    CHECK(strcmp(out, "qge scene 1\n\n# a cave\n[scene]\nside = yes\n\n[land]\n  # drawn by hand\n  at = -2 -1\n  row = ..###\n  row = =/#\\.\n  row = abcd#\n\n[thing]\nid = 1\nname = stone\n") == 0);
+    CHECK(strcmp(out, "qge scene 2\n\n# a cave\n[scene]\nside = yes\n\n[land]\n  # drawn by hand\n  at = -2 -1\n  row = ..###\n  row = =/#\\.\n  row = abcd#\n\n[thing]\nid = 1\nname = stone\n") == 0);
     CHECK(world_land_frame(&w, -3, -1, 7, 5) && world_land(&w, 2.5f, 1.5f) == LAND_SOLID && world_land(&w, -1.5f, -0.5f) == LAND_UP_1 && world_land(&w, -2.5f, 0) == LAND_NONE);
     n = scene_change(TEXT, sizeof TEXT - 1, &w, &back, &work, out, sizeof out, &error);
     out[n] = 0;
@@ -285,14 +285,14 @@ TEST(side_land_in_files_and_saves) {
     out[n] = 0;
     CHECK(n && !strstr(out, "row") && strstr(out, "name = stone") && back.land.h == 0);
     CHECK(world_land_frame(&w, 0, 0, 3, 1) && world_land_put(&w, -5, -5, 20, 20, LAND_SOLID) && !world_land_put(&w, 9, 9, 1, 1, LAND_SOLID));
-    n = scene_change("qge scene 1\n", 12, &w, &back, &work, out, sizeof out, &error);
+    n = scene_change("qge scene 2\n", 12, &w, &back, &work, out, sizeof out, &error);
     out[n] = 0;
     CHECK(strstr(out, "[land]\nat = 0 0\nrow = ###\n"));
     CHECK(scene_whole_files(&work) <= whole + 1);
 
-    static const char *const BAD[] = {"[land]\nrow = ..\nrow = ...\n", "[land]\nrow = .x.\n", "[land]\nat = 1.5 0\n", "[land]\nat = 1 2 3\n", "[land]\nat = 0 0\nat = 0 0\n", "[land]\ncolor = 1\n", "[land]\nrow = .\n[land]\n", "[land]\nrow =\n"};
+    static const char *const BAD[] = {"[land]\nrow = ..\nrow = ...\n", "[land]\nrow = .x.\n", "[land]\nat = 1.5 0\n", "[land]\nat = 1 -3 2\n", "[land]\nat = 0 0\nat = 0 0\n", "[land]\ncolor = 1\n", "[land]\nrow = .\n[land]\n", "[land]\nrow =\n"};
     for (uint32_t i = 0; i < sizeof BAD / sizeof *BAD; i++) {
-        snprintf(page, sizeof page, "qge scene 1\n%s", BAD[i]);
+        snprintf(page, sizeof page, "qge scene 2\n%s", BAD[i]);
         CHECK(!scene_read(&back, &work, page, strlen(page), &error) && error.line > 1 && error.message[0]);
     }
 }
@@ -301,7 +301,7 @@ TEST(side_goes_on_from_a_save) {
     static World other, kept;
     static uint8_t save[1 << 18], again[1 << 18];
     room("row = ....................\nrow = ....................\nrow = ......==............\nrow = ....../\\............\nrow = ####################\n");
-    const uint32_t lift = thing("solid = yes; fixed = yes; shape = box; size = 2 0.4 1; at = 12 1 0; velocity = 0.5 0 0"), a = thing(HERO "at = 2 4 0"), b = thing(HERO "at = 12 3 0");
+    const uint32_t lift = thing("solid = yes; fixed = yes; shape = box; size = 2 1 0.4; at = 12 0 1; velocity = 0.5 0 0"), a = thing(HERO "at = 2 0 4"), b = thing(HERO "at = 12 0 3");
     set(0, "camera_follow", "nobody");
     world_follow(&w, a);
     for (int round = 0; round < 40; round++) {

@@ -4,7 +4,7 @@ local foe = require "foe"
 
 local F = feel.spitter
 local Spitter = {
-  shape = "box", size = { 0.9, 1.3, 0.5 }, solid = true, fixed = true, ghost = true, team = 2,
+  shape = "box", size = { 0.9, 0.5, 1.3 }, solid = true, fixed = true, ghost = true, team = 2,
   hp = F.hp, staggers = 10, stagger = 0, swell = 0, wait = 40,
 }
 
@@ -15,13 +15,13 @@ end
 
 -- How fast it has to fly up, so that it comes down on him after `ticks`.
 local function spit(me, hero)
-  local x, y = me.x, me.y + 1.5
-  local dx, dy = hero.x - x, hero.y + 0.6 - y
+  local x, z = me.x, me.z + 1.5
+  local dx, dz = hero.x - x, hero.z + 0.6 - z
   local time = math.max(0.45, math.min(1.1, math.abs(dx) / F.spit))
   local pull = qge.room().gravity * 0.5
-  qge.spawn("drop", x, y, { vx = dx / time, vy = dy / time + pull * time / 2 })
-  qge.play("spit", { x = me.x, y = me.y, vary = 0.2 })
-  qge.sparks { x = x, y = y, count = 8, speed = 3, up = 2, size = 0.1, color = 0x9FE0C4FF, cover = 1, glow = 0 }
+  qge.spawn("drop", x, z, { vx = dx / time, vz = dz / time + pull * time / 2 })
+  qge.play("spit", { x = me.x, z = me.z, vary = 0.2 })
+  qge.sparks { x = x, z = z, count = 8, speed = 3, up = 2, size = 0.1, color = 0x9FE0C4FF, cover = 1, glow = 0 }
 end
 
 function Spitter.on_tick(me, state)

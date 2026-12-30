@@ -41,10 +41,10 @@ local TALKS = talk {
 local OPENING = film {
   talks = TALKS,
   { fade = 1 },
-  { camera = { 0, 1, 0 }, distance = 14, pitch = 30, turn = 30 },
+  { camera = { 0, 0, 1 }, distance = 14, pitch = 30, turn = 30 },
   { fade = 0, ticks = 30, with = true },
-  { camera = { 2, 1, -1 }, distance = 8, ticks = 60 },
-  { walk = "Mara", to = { 2, -1 }, speed = 3 },
+  { camera = { 2, 1, 1 }, distance = 8, ticks = 60 },
+  { walk = "Mara", to = { 2, 1 }, speed = 3 },
   { look = "Mara", at = "Keeper" },
   { talk = "first" },
   { wait = 20 },

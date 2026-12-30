@@ -2,7 +2,7 @@
 # second one is not gone before anybody could have let go.
 0 set state.world.to = "crypt"
 0 set state.world.to_x = 94.5
-0 set state.world.to_y = -9
+0 set state.world.to_z = -9
 0 set state.world.place = true
 80 move 1 0
 160 expect state.hp == 4

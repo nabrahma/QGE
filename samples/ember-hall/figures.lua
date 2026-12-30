@@ -56,7 +56,7 @@ end
 local function heat_up(one, heat, size)
   one.glow, one.lamp_range = heat * 2, heat * one.range
   one.tint = heat > 0 and HOT or COLD
-  if size then one.sx, one.sy, one.sz = size, size, size end
+  if size then one.sx, one.sz, one.sy = size, size, size end
 end
 
 function figures.husk(me)
@@ -74,8 +74,8 @@ function figures.heat_spitter(me, heat) heat_up(me.mouth, heat, 0.3 + heat * 0.2
 -- So large that all of it in white would blind.
 function figures.warden(me)
   figures.body(me, "warden", { flash = "#ffffff80" })
-  me.seam = hot(me, "shield", "cracks", { 1, 1, 1 }, 6, { y = -0.04, lamp_power = 4 })
-  me.crack = hot(me, "shield", "cracks", { 1.05, 1, 1.05 }, 0, { y = 0.215 })
+  me.seam = hot(me, "shield", "cracks", { 1, 1, 1 }, 6, { z = -0.04, lamp_power = 4 })
+  me.crack = hot(me, "shield", "cracks", { 1.05, 1.05, 1 }, 0, { z = 0.215 })
 end
 function figures.heat_warden(me, heat)
   heat_up(me.seam, heat)

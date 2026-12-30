@@ -52,6 +52,9 @@ The Scene screen is steered as in Blender 5, decision 42. Where a hand has a hab
 **2026-12-30** "add the x to deleet adn shift d to duplicayte too or any similar that can be added add it"
 The keys for things are Blender's as well: G, R, S, Shift + D, X and what belongs to them, decision 43 and [order 021](work/021-keys-of-blender.md).
 
+**2026-12-30** "maek it up z not y ist a universal thing do it otehr than this we are good i guess we will work on game from next"
+Z is up in the editor, in scenes, scripts and commands, decision 44 and [order 022](work/022-z-is-up.md). After it the work goes to the director's own game: "i will feed ideas adn all from my end".
+
 ## How the director likes to work
 
 - Finish the job to a high standard, and only the job. List other ideas at the end.

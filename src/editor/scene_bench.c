@@ -13,11 +13,11 @@ static int by_time(const void *a, const void *b) {
 
 static void write_big_room(const char *path, uint32_t count) {
     static char text[1 << 20];
-    size_t n = (size_t)snprintf(text, sizeof text, "qge scene 1\n\n[scene]\ncamera_distance = 40\n");
+    size_t n = (size_t)snprintf(text, sizeof text, "qge scene 2\n\n[scene]\ncamera_distance = 40\n");
     for (uint32_t i = 0; i < count; i++) {
-        const double x = (double)(i % 40) * 1.5 - 30, z = (double)(i / 40) * 1.5 - 19;
+        const double x = (double)(i % 40) * 1.5 - 30, y = 19 - (double)(i / 40) * 1.5;
         const char *what = i % 10 == 9 ? "shape = none\nlamp_range = 3\nlamp_height = 1\n" : i % 3 == 0 ? "kind = imp\n" : "model = box\nshape = box\nsolid = yes\nfixed = yes\ntint = #a89d8f\n";
-        n += (size_t)snprintf(text + n, sizeof text - n, "\n[thing]\nid = %u\n%sat = %g 0 %g\n", i + 1, what, x, z);
+        n += (size_t)snprintf(text + n, sizeof text - n, "\n[thing]\nid = %u\n%sat = %g %g 0\n", i + 1, what, x, y);
     }
     CHECK(plat_write_file(path, text, n));
 }

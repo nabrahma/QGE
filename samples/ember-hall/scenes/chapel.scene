@@ -1,4 +1,4 @@
-qge scene 1
+qge scene 2
 
 # The fourth room: narrow, with benches that hide nobody.
 [scene]
@@ -15,8 +15,8 @@ camera_at = 0 0 0
 camera_distance = 17
 camera_pitch = 53
 camera_soft = 0.28
-camera_low = -2.5 0 -4.2
-camera_high = 2.5 0 3.6
+camera_low = -2.5 -3.6 0
+camera_high = 2.5 4.2 0
 bloom = 0.28
 vignette = 0.42
 exposure = 1.3
@@ -31,253 +31,253 @@ echo_seconds = 3.2
 id = 1
 name = Keeper
 kind = keeper
-at = 0 0 4.8
+at = 0 -4.8 0
 turn = 180
 
 # The floor, and single plates 5 mm above it.
 [thing]
-at = 0 -0.2 0
+at = 0 0 -0.2
 model = box
-scale = 18 0.2 17
+scale = 18 17 0.2
 tint = #39424f
 shape = none
 
 [thing]
 kind = plate
-at = -3 -0.045 5
-scale = 1.94 0.05 1.94
+at = -3 -5 -0.045
+scale = 1.94 1.94 0.05
 tint = #3d4654
 
 [thing]
 kind = plate
-at = 7 -0.045 -1
-scale = 1.94 0.05 1.94
+at = 7 1 -0.045
+scale = 1.94 1.94 0.05
 tint = #424c5b
 
 [thing]
 kind = plate
-at = -3 -0.045 -1
-scale = 1.94 0.05 1.94
+at = -3 1 -0.045
+scale = 1.94 1.94 0.05
 tint = #424c5b
 
 [thing]
 kind = plate
-at = 3 -0.045 6
-scale = 1.94 0.05 3.94
+at = 3 -6 -0.045
+scale = 1.94 3.94 0.05
 tint = #39424f
 
 [thing]
 kind = plate
-at = -1 -0.045 -7
-scale = 1.94 0.05 1.94
+at = -1 7 -0.045
+scale = 1.94 1.94 0.05
 tint = #424c5b
 
 [thing]
 kind = plate
-at = 7 -0.045 -7
-scale = 1.94 0.05 1.94
+at = 7 7 -0.045
+scale = 1.94 1.94 0.05
 tint = #424c5b
 
 [thing]
 kind = plate
-at = -5 -0.045 4
-scale = 1.94 0.05 3.94
+at = -5 -4 -0.045
+scale = 1.94 3.94 0.05
 tint = #424c5b
 
 [thing]
 kind = plate
-at = -5 -0.045 -7
-scale = 1.94 0.05 1.94
+at = -5 7 -0.045
+scale = 1.94 1.94 0.05
 tint = #3d4654
 
 [thing]
 kind = plate
-at = 5 -0.045 7
-scale = 1.94 0.05 1.94
+at = 5 -7 -0.045
+scale = 1.94 1.94 0.05
 tint = #424c5b
 
 [thing]
 kind = plate
-at = -5 -0.045 0
-scale = 1.94 0.05 3.94
+at = -5 0 -0.045
+scale = 1.94 3.94 0.05
 tint = #424c5b
 
 [thing]
 kind = plate
-at = -5 -0.045 7
-scale = 1.94 0.05 1.94
+at = -5 -7 -0.045
+scale = 1.94 1.94 0.05
 tint = #424c5b
 
 [thing]
 kind = plate
-at = -1 -0.045 3
-scale = 1.94 0.05 1.94
+at = -1 -3 -0.045
+scale = 1.94 1.94 0.05
 tint = #424c5b
 
 [thing]
 kind = plate
-at = 1 -0.045 3
-scale = 1.94 0.05 1.94
+at = 1 -3 -0.045
+scale = 1.94 1.94 0.05
 tint = #424c5b
 
 [thing]
 kind = plate
-at = 5 -0.045 2
-scale = 1.94 0.05 3.94
+at = 5 -2 -0.045
+scale = 1.94 3.94 0.05
 tint = #424c5b
 
 [thing]
 kind = plate
-at = -3 -0.045 7
-scale = 1.94 0.05 1.94
+at = -3 -7 -0.045
+scale = 1.94 1.94 0.05
 tint = #424c5b
 
 [thing]
 kind = plate
-at = -5 -0.045 -3
-scale = 1.94 0.05 1.94
+at = -5 3 -0.045
+scale = 1.94 1.94 0.05
 tint = #3d4654
 
 [thing]
 kind = plate
-at = 3 -0.045 3
-scale = 1.94 0.05 1.94
+at = 3 -3 -0.045
+scale = 1.94 1.94 0.05
 tint = #3d4654
 
 [thing]
 kind = plate
-at = -1 -0.045 -4
-scale = 1.94 0.05 3.94
+at = -1 4 -0.045
+scale = 1.94 3.94 0.05
 tint = #39424f
 
 [thing]
 kind = plate
-at = -3 -0.045 -7
-scale = 1.94 0.05 1.94
+at = -3 7 -0.045
+scale = 1.94 1.94 0.05
 tint = #39424f
 
 [thing]
 kind = plate
-at = 5 -0.045 -3
-scale = 1.94 0.05 1.94
+at = 5 3 -0.045
+scale = 1.94 1.94 0.05
 tint = #424c5b
 
 [thing]
 kind = plate
-at = 5 -0.045 -1
-scale = 1.94 0.05 1.94
+at = 5 1 -0.045
+scale = 1.94 1.94 0.05
 tint = #39424f
 
 [thing]
 kind = plate
-at = -3 -0.045 -5
-scale = 1.94 0.05 1.94
+at = -3 5 -0.045
+scale = 1.94 1.94 0.05
 tint = #424c5b
 
 [thing]
 kind = plate
-at = 1 -0.045 -7
-scale = 1.94 0.05 1.94
+at = 1 7 -0.045
+scale = 1.94 1.94 0.05
 tint = #3d4654
 
 [thing]
 kind = plate
-at = -7 -0.045 6
-scale = 1.94 0.05 3.94
+at = -7 -6 -0.045
+scale = 1.94 3.94 0.05
 tint = #424c5b
 
 [thing]
 kind = plate
-at = -3 -0.045 -3
-scale = 1.94 0.05 1.94
+at = -3 3 -0.045
+scale = 1.94 1.94 0.05
 tint = #424c5b
 
 [thing]
 kind = plate
-at = -7 -0.045 2
-scale = 1.94 0.05 3.94
+at = -7 -2 -0.045
+scale = 1.94 3.94 0.05
 tint = #424c5b
 
 # The walls. The one that is nearest to the camera is low, or it would hide the keeper.
 [thing]
 kind = wall
-at = -5.4 0 -8.5
-scale = 8.2 3 1
+at = -5.4 8.5 0
+scale = 8.2 1 3
 
 [thing]
 kind = wall
-at = 5.4 0 -8.5
-scale = 8.2 3 1
+at = 5.4 8.5 0
+scale = 8.2 1 3
 
 [thing]
 kind = wall
 at = -9 0 0
-scale = 1 2.2 18
+scale = 1 18 2.2
 
 [thing]
 kind = wall
 at = 9 0 0
-scale = 1 2.2 18
+scale = 1 18 2.2
 
 [thing]
 kind = wall
-at = 0 0 8.5
-scale = 19 0.35 1
+at = 0 -8.5 0
+scale = 19 1 0.35
 
 # The way out, and the dark behind it.
 [thing]
 name = Door
 kind = door
-at = 0 0 -8.2
-scale = 2.7 2.4 0.4
+at = 0 8.2 0
+scale = 2.7 0.4 2.4
 
 [thing]
 kind = wall
-at = 0 0 -10.1
-scale = 4 3 1
+at = 0 10.1 0
+scale = 4 1 3
 tint = #0a0c12
 
 [thing]
 kind = plate
-at = 0 -0.2 -9
-scale = 2.6 0.2 2
+at = 0 9 -0.2
+scale = 2.6 2 0.2
 tint = #303a4c
 
 # Benches. One can shoot over them.
 [thing]
 kind = bench
-at = -4.6 0 -1.8
+at = -4.6 1.8 0
 turn = 0
-scale = 3.4 0.55 0.6
+scale = 3.4 0.6 0.55
 
 [thing]
 kind = bench
-at = 4.6 0 -1.8
+at = 4.6 1.8 0
 turn = 0
-scale = 3.4 0.55 0.6
+scale = 3.4 0.6 0.55
 
 [thing]
 kind = bench
-at = -4.6 0 1.2
+at = -4.6 -1.2 0
 turn = 0
-scale = 3.4 0.55 0.6
+scale = 3.4 0.6 0.55
 
 [thing]
 kind = bench
-at = 4.6 0 1.2
+at = 4.6 -1.2 0
 turn = 8
-scale = 3.4 0.55 0.6
+scale = 3.4 0.6 0.55
 
 [thing]
 kind = bench
-at = -4.8 0 4.2
+at = -4.8 -4.2 0
 turn = -14
-scale = 3 0.55 0.6
+scale = 3 0.6 0.55
 
 # The moon behind two windows of the left wall. What stands in their light throws a shadow.
 [thing]
 name = First window
-at = -8.6 6.4 -3.4
+at = -8.6 3.4 6.4
 turn = 96
 lamp = #bcd0ff
 lamp_height = 0
@@ -291,7 +291,7 @@ lamp_shadow = 1
 
 [thing]
 name = Second window
-at = -8.6 6.4 3
+at = -8.6 -3 6.4
 turn = 84
 lamp = #bcd0ff
 lamp_height = 0
@@ -307,9 +307,9 @@ lamp_shadow = 1
 [thing]
 name = Lamp
 kind = lamp
-at = 0 0 -3
+at = 0 3 0
 model = lamp_cold
-scale = 1.5 0.5 1.5
+scale = 1.5 1.5 0.5
 tint = #4a5464
 shape = circle
 radius = 0.55
@@ -320,81 +320,81 @@ low = yes
 # Rags that once were banners.
 [thing]
 kind = banner
-at = 3 0.9 -7.96
-scale = 1.1 1.9 0.06
+at = 3 7.96 0.9
+scale = 1.1 0.06 1.9
 
 [thing]
 kind = banner
-at = -3 0.9 -7.96
-scale = 1.1 1.9 0.06
+at = -3 7.96 0.9
+scale = 1.1 0.06 1.9
 
 [thing]
 kind = banner
-at = 7.2 1.15 -7.96
-scale = 1.1 1.65 0.06
+at = 7.2 7.96 1.15
+scale = 1.1 0.06 1.65
 
 [thing]
 kind = banner
-at = -7.2 1.15 -7.96
-scale = 1.1 1.65 0.06
+at = -7.2 7.96 1.15
+scale = 1.1 0.06 1.65
 
 # Rubble along the walls.
 [thing]
 kind = rubble
-at = 7.8 0 4.133
+at = 7.8 -4.133 0
 turn = 47
-scale = 0.36 0.25 0.43
+scale = 0.36 0.43 0.25
 
 [thing]
 kind = rubble
-at = -7.8 0 0.481
+at = -7.8 -0.481 0
 turn = 35
-scale = 0.8 0.65 0.96
+scale = 0.8 0.96 0.65
 
 [thing]
 kind = rubble
-at = 6.81 0 -7.4
+at = 6.81 7.4 0
 turn = 3
-scale = 0.36 0.27 0.43
+scale = 0.36 0.43 0.27
 
 [thing]
 kind = rubble
-at = 4.465 0 -7.4
+at = 4.465 7.4 0
 turn = 32
-scale = 0.67 0.54 0.8
+scale = 0.67 0.8 0.54
 
 [thing]
 kind = rubble
-at = -7.8 0 -5.672
+at = -7.8 5.672 0
 turn = 12
-scale = 0.76 0.39 0.91
+scale = 0.76 0.91 0.39
 
 [thing]
 kind = rubble
-at = -7.8 0 2.175
+at = -7.8 -2.175 0
 turn = 16
-scale = 0.57 0.41 0.68
+scale = 0.57 0.68 0.41
 
 [thing]
 kind = rubble
-at = -7.8 0 1.697
+at = -7.8 -1.697 0
 turn = 23
-scale = 0.51 0.43 0.61
+scale = 0.51 0.61 0.43
 
 [thing]
 kind = rubble
-at = 3.856 0 -7.4
+at = 3.856 7.4 0
 turn = 77
-scale = 0.45 0.37 0.54
+scale = 0.45 0.54 0.37
 
 [thing]
 kind = rubble
-at = -7.8 0 -1.429
+at = -7.8 1.429 0
 turn = 72
-scale = 0.35 0.29 0.42
+scale = 0.35 0.42 0.29
 
 [thing]
 kind = rubble
-at = 4.778 0 -7.4
+at = 4.778 7.4 0
 turn = 5
-scale = 0.47 0.31 0.56
+scale = 0.47 0.56 0.31

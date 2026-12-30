@@ -14,7 +14,7 @@ function Mark.on_tick(me, state)
   me.mark_fill = 1 - me.left / me.whole
   if me.left > 0 then return end
   for _, other in ipairs(qge.hit(me, { distance = me.mark_radius, team = 1 })) do other:hurt(1, me, state) end
-  qge.sparks { at = me, y = 0.1, count = 24, speed = 5, color = 0xFF6030FF }
+  qge.sparks { at = me, z = 0.1, count = 24, speed = 5, color = 0xFF6030FF }
   me:remove()
 end
 

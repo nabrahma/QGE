@@ -5,7 +5,7 @@
 40 expect state.film.dark == 0
 90 expect room.Mara.x > -4
 200 expect room.Mara.x == 2
-200 expect room.Mara.z == -1
+200 expect room.Mara.y == 1
 200 expect state.talk.id == "first"
 200 expect drawn "You there"
 200 expect state.met == false
@@ -39,10 +39,10 @@
 520 expect state.at == "bag"
 520 expect drawn "Thing 6"
 520 expect not drawn "Thing 7"
-521 move 0 1
+521 move 0 -1
 522 move 0 0
 522 expect state.bag.at == 4
-525 move 0 1
+525 move 0 -1
 526 move 0 0
 526 expect state.bag.at == 7
 526 expect drawn "Thing 7"

@@ -7,10 +7,10 @@ static WorldWork work;
 static char page[4 << 20], again[4 << 20];
 
 static const char SAMPLE[] =
-    "qge scene 1\n\n"
+    "qge scene 2\n\n"
     "[scene]\nsun = 0.9 0.8 0.7\ncamera_distance = 18\n\n"
-    "[thing]\nid = 1\nname = Zoe\nkind = player\nat = 0 0 2\nmodel = hero\n\n"
-    "[thing]\nid = 4\nat = 0.1 0 -3.25\nscale = 4 2 0.5\nmodel = box\ntint = #a0522d\nshape = box\nsolid = yes\nfixed = yes\nhp = 30\n";
+    "[thing]\nid = 1\nname = Zoe\nkind = player\nat = 0 -2 0\nmodel = hero\n\n"
+    "[thing]\nid = 4\nat = 0.1 3.25 0\nscale = 4 0.5 2\nmodel = box\ntint = #a0522d\nshape = box\nsolid = yes\nfixed = yes\nhp = 30\n";
 
 static bool same_world(const World *a, const World *b) {
     SimSection x[2], y[2];
@@ -31,19 +31,19 @@ TEST(world_scene_sample) {
     CHECK(scene_write(&w, page, sizeof page) == strlen(SAMPLE) && memcmp(page, SAMPLE, strlen(SAMPLE)) == 0);
     CHECK(scene_write(&w, page, strlen(SAMPLE)) == strlen(SAMPLE) && scene_write(&w, page, strlen(SAMPLE) - 1) == 0 && scene_write(&w, page, 0) == 0);
     world_init(&w);
-    CHECK(scene_write(&w, page, sizeof page) == 12 && memcmp(page, "qge scene 1\n", 12) == 0);
+    CHECK(scene_write(&w, page, sizeof page) == 12 && memcmp(page, "qge scene 2\n", 12) == 0);
 }
 
 // People and agents write files by hand: any order, remarks, Windows line ends, no ids, things of a newer QGE.
 TEST(world_scene_by_hand) {
     static const char BODY[] =
-        "\xEF\xBB\xBF# The cellar\r\n\r\n  qge scene 1  \r\n"
-        "# the hero\r\n[thing]\r\nkind=player\r\n#\tstarts\tat the door\r\nat =\t1\t0 1\r\nid\t= 9\r\nmood = brave =\tvery\t\r\n\r\n"
+        "\xEF\xBB\xBF# The cellar\r\n\r\n  qge scene 2  \r\n"
+        "# the hero\r\n[thing]\r\nkind=player\r\n#\tstarts\tat the door\r\nat =\t1\t-1 0\r\nid\t= 9\r\nmood = brave =\tvery\t\r\n\r\n"
         "[thing]\r\nname = nobody\r\n[weather]\r\nrain = 3\r\n# soon\r\nwind = 1 2\r\n"
         "[scene]\r\nmusic = drums\r\nfog_end = 40.50\r\n[thing]\r\nid = 2\r\nparent = 9\r\n[paths]\r\n# the end\r\n";
     static const char CLEAN[] =
-        "qge scene 1\n\n[scene]\nfog_end = 40.5\nmusic = drums\n\n[thing]\nid = 2\nparent = 9\n\n"
-        "# The cellar\n# the hero\n[thing]\n#\tstarts\tat the door\nid = 9\nkind = player\nat = 1 0 1\nmood = brave =\tvery\n\n"
+        "qge scene 2\n\n[scene]\nfog_end = 40.5\nmusic = drums\n\n[thing]\nid = 2\nparent = 9\n\n"
+        "# The cellar\n# the hero\n[thing]\n#\tstarts\tat the door\nid = 9\nkind = player\nat = 1 -1 0\nmood = brave =\tvery\n\n"
         "[thing]\nid = 10\nname = nobody\n\n[weather]\nrain = 3\n# soon\nwind = 1 2\n\n[paths]\n# the end\n";
     SceneError e;
     CHECK(scene_read(&w, &work, BODY, sizeof BODY - 1, &e));
@@ -63,9 +63,9 @@ TEST(world_scene_by_hand) {
 }
 
 TEST(world_scene_mistakes) {
-#define H "qge scene 1\n"
+#define H "qge scene 2\n"
     static const struct { const char *text; uint32_t line; const char *says; } BAD[] = {
-        {"", 1, "begins with"}, {"\n\n", 2, "begins with"}, {"qge scene 2\n", 1, "this version"}, {"qge scene 1 x\n", 1, "begins with"}, {"[thing]\n", 1, "begins with"},
+        {"", 1, "begins with"}, {"\n\n", 2, "begins with"}, {"qge scene 3\n", 1, "this version"}, {"qge scene 1\n", 1, "from when y was up"}, {"qge scene 2 x\n", 1, "begins with"}, {"[thing]\n", 1, "begins with"},
         {"qge scene one\n", 1, "begins with"}, {H "id = 1\n", 2, "above it"}, {H "[thing]\nat 1 2 3\n", 3, "expected a name"}, {H "[thing]\n\nturn = x\n", 4, "needs a number"},
         {H "[thing]\nid = 1\n[thing]\nid = 1\n", 5, "has this id"}, {H "[thing]\nid = 0\n", 3, "from 1"}, {H "[thing]\nid = 2147483500\n", 3, "too high"},
         {H "[thing]\nturn = 1\nturn = 1\n", 4, "already set"}, {H "[thing]\nhp = 1\nhp = 1\n", 4, "already set"}, {H "[scene]\n[scene]\n", 3, "second [scene]"},
@@ -86,14 +86,14 @@ TEST(world_scene_mistakes) {
     }
     CHECK(!scene_read(&w, &work, "x", 1, NULL));
 
-    size_t at = (size_t)sprintf(page, "qge scene 1\n");
+    size_t at = (size_t)sprintf(page, "qge scene 2\n");
     for (int i = 0; i <= MAX_THINGS; i++) at += (size_t)sprintf(page + at, "[thing]\n");
     CHECK(!scene_read(&w, &work, page, at, &e) && e.line == MAX_THINGS + 2 && strstr(e.message, "at most 1024"));
     CHECK(scene_read(&w, &work, page, at - 8, &e) && w.count == MAX_THINGS && w.next_id == MAX_THINGS + 1);
-    at = (size_t)sprintf(page, "qge scene 1\n[thing]\n");
+    at = (size_t)sprintf(page, "qge scene 2\n[thing]\n");
     for (int i = 0; i <= MAX_OWN; i++) at += (size_t)sprintf(page + at, "f%d = 1\n", i);
     CHECK(!scene_read(&w, &work, page, at, &e) && e.line == MAX_OWN + 3 && strstr(e.message, "too many own fields"));
-    at = (size_t)sprintf(page, "qge scene 1\n[thing]\nid=1\n");
+    at = (size_t)sprintf(page, "qge scene 2\n[thing]\nid=1\n");
     for (int i = 2; i < 20; i++) at += (size_t)sprintf(page + at, "[thing]\nid=%d\nparent=%d\n", i, i - 1);
     CHECK(!scene_read(&w, &work, page, at, &e) && strstr(e.message, "at most 16"));
 }
@@ -164,80 +164,80 @@ static void is(const char *text, const char *wanted) {
 }
 
 TEST(world_scene_change_keeps_what_somebody_wrote) {
-    static const char HALL[] = "# The hall\n\nqge scene 1\n\n[scene]\n  camera_distance=18.0\n\n# ---- people ----\n\n# the hero, 1.70 m\n[thing]\n"
-        "  at = 1.0 0.50 2\n  # she looks at the door\n  kind=player\n  hp = 030\n  turn = 90.0\n\n[thing]\nname = crate   \nmodel = box\nat = 3 0 0\n\n\n# the end\n";
+    static const char HALL[] = "# The hall\n\nqge scene 2\n\n[scene]\n  camera_distance=18.0\n\n# ---- people ----\n\n# the hero, 1.70 m\n[thing]\n"
+        "  at = 1.0 -2 0.50\n  # she looks at the door\n  kind=player\n  hp = 030\n  turn = 90.0\n\n[thing]\nname = crate   \nmodel = box\nat = 3 0 0\n\n\n# the end\n";
     const uint32_t at = (uint32_t)prop_find(&THING_TABLE, "at", 2), turn = (uint32_t)prop_find(&THING_TABLE, "turn", 4);
     from(HALL);
     is(HALL, HALL);                                                // nothing changed, so not one byte did
 
     say(1, "turn", "45"), world_reset(&w, 2, at), say(1, "scale", "2 2 2"), CHECK(world_set_own(&w, 1, "hp", "31", NULL) && world_set_own(&w, 1, "speed", "3.5", NULL));
     say(0, "fog_end", "40");
-    is(HALL, "# The hall\n\nqge scene 1\n\n[scene]\n  camera_distance=18.0\n  fog_end=40\n\n# ---- people ----\n\n# the hero, 1.70 m\n[thing]\n"
-        "  at = 1.0 0.50 2\n  # she looks at the door\n  kind=player\n  hp = 31\n  turn = 45\n  scale = 2 2 2\n  speed = 3.5\n\n[thing]\nname = crate   \nmodel = box\n\n\n# the end\n");
+    is(HALL, "# The hall\n\nqge scene 2\n\n[scene]\n  camera_distance=18.0\n  fog_end=40\n\n# ---- people ----\n\n# the hero, 1.70 m\n[thing]\n"
+        "  at = 1.0 -2 0.50\n  # she looks at the door\n  kind=player\n  hp = 31\n  turn = 45\n  scale = 2 2 2\n  speed = 3.5\n\n[thing]\nname = crate   \nmodel = box\n\n\n# the end\n");
 
     from(HALL);                                                    // one more, and nobody writes ids here
     say(world_add(&w), "model", "cone");
-    is(HALL, "# The hall\n\nqge scene 1\n\n[scene]\n  camera_distance=18.0\n\n# ---- people ----\n\n# the hero, 1.70 m\n[thing]\n"
-        "  at = 1.0 0.50 2\n  # she looks at the door\n  kind=player\n  hp = 030\n  turn = 90.0\n\n[thing]\nname = crate   \nmodel = box\nat = 3 0 0\n\n\n# the end\n\n[thing]\nmodel = cone\n");
+    is(HALL, "# The hall\n\nqge scene 2\n\n[scene]\n  camera_distance=18.0\n\n# ---- people ----\n\n# the hero, 1.70 m\n[thing]\n"
+        "  at = 1.0 -2 0.50\n  # she looks at the door\n  kind=player\n  hp = 030\n  turn = 90.0\n\n[thing]\nname = crate   \nmodel = box\nat = 3 0 0\n\n\n# the end\n\n[thing]\nmodel = cone\n");
 
     from(HALL);                                                    // the first one is gone: the other one is still number 2, and has to say so
     CHECK(world_remove(&w, 1));
-    is(HALL, "# The hall\n\nqge scene 1\n\n[scene]\n  camera_distance=18.0\n\n# ---- people ----\n\n[thing]\nid = 2\nname = crate   \nmodel = box\nat = 3 0 0\n\n\n# the end\n");
+    is(HALL, "# The hall\n\nqge scene 2\n\n[scene]\n  camera_distance=18.0\n\n# ---- people ----\n\n[thing]\nid = 2\nname = crate   \nmodel = box\nat = 3 0 0\n\n\n# the end\n");
     from(HALL);
     CHECK(world_remove(&w, 2));
-    is(HALL, "# The hall\n\nqge scene 1\n\n[scene]\n  camera_distance=18.0\n\n# ---- people ----\n\n# the hero, 1.70 m\n[thing]\n"
-        "  at = 1.0 0.50 2\n  # she looks at the door\n  kind=player\n  hp = 030\n  turn = 90.0\n\n# the end\n");
+    is(HALL, "# The hall\n\nqge scene 2\n\n[scene]\n  camera_distance=18.0\n\n# ---- people ----\n\n# the hero, 1.70 m\n[thing]\n"
+        "  at = 1.0 -2 0.50\n  # she looks at the door\n  kind=player\n  hp = 030\n  turn = 90.0\n\n# the end\n");
 
     // Windows, ids in any order, nothing at the end of the last line, and no [scene] so far.
-    static const char DOOR[] = "qge scene 1\r\n[thing]\r\nid = 7\r\nname =\r\n[thing]\r\nid = 3\r\nparent = 7\r\nat = 0 0 1";
+    static const char DOOR[] = "qge scene 2\r\n[thing]\r\nid = 7\r\nname =\r\n[thing]\r\nid = 3\r\nparent = 7\r\nat = 0 -1 0";
     from(DOOR);
     say(7, "name", "door"), say(0, "camera_flat", "yes"), CHECK(world_remove(&w, 3));
     say(world_add(&w), "turn", "9");
-    is(DOOR, "qge scene 1\r\n\r\n[scene]\r\ncamera_flat = yes\r\n\r\n[thing]\r\nid = 7\r\nname = door\r\n\r\n[thing]\r\nid = 8\r\nturn = 9\r\n");
+    is(DOOR, "qge scene 2\r\n\r\n[scene]\r\ncamera_flat = yes\r\n\r\n[thing]\r\nid = 7\r\nname = door\r\n\r\n[thing]\r\nid = 8\r\nturn = 9\r\n");
     from(DOOR);
     CHECK(world_remove(&w, 3));
-    is(DOOR, "qge scene 1\r\n[thing]\r\nid = 7\r\nname =\r\n");
+    is(DOOR, "qge scene 2\r\n[thing]\r\nid = 7\r\nname =\r\n");
     from(DOOR);
     CHECK(world_reset(&w, 3, at) && world_set_own(&w, 3, "note", "", NULL) && world_reset(&w, 3, turn));
-    is(DOOR, "qge scene 1\r\n[thing]\r\nid = 7\r\nname =\r\n[thing]\r\nid = 3\r\nparent = 7\r\nnote =\r\n");
+    is(DOOR, "qge scene 2\r\n[thing]\r\nid = 7\r\nname =\r\n[thing]\r\nid = 3\r\nparent = 7\r\nnote =\r\n");
 
     // Sections of a newer QGE, and a new one behind them.
-    static const char LATER[] = "qge scene 1\n\n[weather]\nrain = 3\n\n[thing]\nid=1\nhp=3\n\n[paths]\nto = 1 2\n";
+    static const char LATER[] = "qge scene 2\n\n[weather]\nrain = 3\n\n[thing]\nid=1\nhp=3\n\n[paths]\nto = 1 2\n";
     from(LATER);
     say(world_add(&w), "turn", "1"), CHECK(world_set_own(&w, 1, "hp", NULL, NULL));
-    is(LATER, "qge scene 1\n\n[weather]\nrain = 3\n\n[thing]\nid=1\n\n[paths]\nto = 1 2\n\n[thing]\nid = 2\nturn = 1\n");
+    is(LATER, "qge scene 2\n\n[weather]\nrain = 3\n\n[thing]\nid=1\n\n[paths]\nto = 1 2\n\n[thing]\nid = 2\nturn = 1\n");
     world_init(&w);
     CHECK(world_set_own(&w, 0, "music", "drums", NULL));
-    is("qge scene 1", "qge scene 1\n\n[scene]\nmusic = drums\n");
+    is("qge scene 2", "qge scene 2\n\n[scene]\nmusic = drums\n");
 }
 
 // What cannot be read back is not given out. The two that the review of 007 found, and a text that never was this room.
 TEST(world_scene_change_refuses) {
     SceneError e;
-    size_t n = (size_t)sprintf(page, "qge scene 1\n[thing]\nid = 2147482496\n");
+    size_t n = (size_t)sprintf(page, "qge scene 2\n[thing]\nid = 2147482496\n");
     CHECK(scene_read(&w, &work, page, n, &e) && world_add(&w) == 2147482497);
     memcpy(again, page, n);
     CHECK(scene_change(again, n, &w, &back, &work, page, sizeof page, &e) == 0 && strstr(e.message, "too high"));
     // 300 remarks in one thing, spread over two places, so that they can be read. Taking away the line between them must not make them one heap.
-    n = (size_t)sprintf(again, "qge scene 1\n[thing]\n");
+    n = (size_t)sprintf(again, "qge scene 2\n[thing]\n");
     for (int i = 0; i < 300; i++) n += (size_t)sprintf(again + n, i == 150 ? "turn = 5\n# %d\n" : "# %d\n", i);
-    n += (size_t)sprintf(again + n, "at = 0 0 1\n");
+    n += (size_t)sprintf(again + n, "at = 0 -1 0\n");
     CHECK(scene_read(&w, &work, again, n, &e) && world_reset(&w, 1, (uint32_t)prop_find(&THING_TABLE, "turn", 4)));
     CHECK(scene_change(again, n, &w, &back, &work, page, sizeof page, &e) == 0 && strstr(e.message, "too many remarks"));
     CHECK(world_set_text(&w, 1, "turn", "6", NULL) && scene_change(again, n, &w, &back, &work, page, sizeof page, &e) == n);
     CHECK(scene_change(again, n, &w, &back, &work, page, n - 1, &e) == 0 && !e.message[0]);
     from(SAMPLE);
     const uint32_t before = work.whole_scenes;
-    static const char NONSENSE[] = "qge scene 1\n[thing]\nid = 1\nat 1 2 3\n";
+    static const char NONSENSE[] = "qge scene 2\n[thing]\nid = 1\nat 1 2 3\n";
     n = scene_change(NONSENSE, sizeof NONSENSE - 1, &w, &back, &work, page, sizeof page, &e);
     CHECK(n == strlen(SAMPLE) && memcmp(page, SAMPLE, n) == 0 && work.whole_scenes == before + 1);         // then as QGE writes a file
     // An own field that goes and comes back is the last one now. So the lines change places, and all others stay as they are.
-    n = (size_t)sprintf(again, "qge scene 1\n[thing]\nid = 1\na = 1\nb = 2\n# why\nat = 0 0 1\n");
+    n = (size_t)sprintf(again, "qge scene 2\n[thing]\nid = 1\na = 1\nb = 2\n# why\nat = 0 -1 0\n");
     CHECK(scene_read(&w, &work, again, n, &e) && world_set_own(&w, 1, "a", NULL, NULL) && world_set_own(&w, 1, "a", "1", NULL));
     const uint32_t files = scene_whole_files(&work);
     n = scene_change(again, n, &w, &back, &work, page, sizeof page, &e);
     page[n] = 0;
-    CHECK(n && scene_whole_files(&work) == files && strcmp(page, "qge scene 1\n[thing]\nid = 1\nb = 2\na = 1\n# why\nat = 0 0 1\n") == 0 && scene_read(&back, &work, page, n, &e) && back.own_count == w.own_count);
+    CHECK(n && scene_whole_files(&work) == files && strcmp(page, "qge scene 2\n[thing]\nid = 1\nb = 2\na = 1\n# why\nat = 0 -1 0\n") == 0 && scene_read(&back, &work, page, n, &e) && back.own_count == w.own_count);
     n = scene_write(&w, again, sizeof again / 2);                  // and it reads as the room is, order and all
     CHECK(n && scene_write(&back, again + sizeof again / 2, sizeof again / 2) == n && memcmp(again, again + sizeof again / 2, n) == 0);
 }
@@ -250,7 +250,7 @@ static size_t untidy(Pcg32 *r, const World *a, char *out) {        // `a` in ano
     #define ADD(...) (n += (size_t)sprintf(out + n, __VA_ARGS__))
     #define SOMETHING() do { if (!pcg32_below(r, 5)) ADD("%s", end); if (!pcg32_below(r, 6)) ADD("%*s# %u%s", (int)pcg32_below(r, 4), "", pcg32_below(r, 100), end); } while (0)
     SOMETHING();
-    ADD("qge scene 1%s", end);
+    ADD("qge scene 2%s", end);
     const bool names = pcg32_below(r, 2) != 0;                     // of the ids: all, or none if they are 1, 2, 3
     bool counted = !names;
     for (uint32_t i = 0; i < a->count; i++) order[i] = i, counted &= a->ids[i] == i + 1;

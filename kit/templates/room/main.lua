@@ -30,7 +30,7 @@ function game.on_tick(state, input)
     return
   end
   state.ticks = state.ticks + 1
-  state.walked = state.walked or input.move_x ~= 0 or input.move_z ~= 0
+  state.walked = state.walked or input.move_x ~= 0 or input.move_y ~= 0
   state.struck = state.struck or input:pressed("attack")
   state.dashed = state.dashed or input:pressed("dash")
   local hero = qge.find("Hero")

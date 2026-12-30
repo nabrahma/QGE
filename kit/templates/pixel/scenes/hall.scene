@@ -1,4 +1,4 @@
-qge scene 1
+qge scene 2
 
 # The last room.
 [scene]
@@ -52,29 +52,29 @@ row = ##################################
 id = 1
 name = Hero
 kind = hero
-at = 54 17 0
+at = 54 0 17
 
 [thing]
 id = 2
 kind = crawler
-at = 61.5 18 0
+at = 61.5 0 18
 
 [thing]
 id = 3
 kind = crawler
-at = 72 20 0
+at = 72 0 20
 
 # Who reaches it has won.
 [thing]
 id = 4
 kind = goal
-at = 80 17 0
+at = 80 0 17
 
 [thing]
 id = 5
 sprite = pillar
 sprite_height = 11.85
-at = 58 16 -8
+at = 58 8 16
 tint = #8090b0
 shadow = no
 shape = none
@@ -83,7 +83,7 @@ shape = none
 id = 6
 sprite = pillar
 sprite_height = 14.26
-at = 67 16 -13
+at = 67 13 16
 tint = #506088
 shadow = no
 shape = none
@@ -92,7 +92,7 @@ shape = none
 id = 7
 sprite = pillar
 sprite_height = 11.85
-at = 77 16 -8
+at = 77 8 16
 tint = #8090b0
 shadow = no
 shape = none

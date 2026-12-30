@@ -2,19 +2,19 @@
 local Cord = { name = "Cord", shape = "none", sprite = "chain", sprite_height = 12, tint = "#ffe0a8", glow = 0.5, shadow = false, ready = false, high = 0, down = 0, swing = 0 }
 
 function Cord.on_spawn(me)
-  me.high = me.y
-  me.y = me.high + 9
+  me.high = me.z
+  me.z = me.high + 9
 end
 
 function Cord.on_tick(me, state, input)
   if not me.ready then return end
   me.down = math.min(120, me.down + 1)
-  me.y = me.high + 9 - 9 * me.down / 120
+  me.z = me.high + 9 - 9 * me.down / 120
   if state.won then                                        -- the great bell swings, slower and slower
     me.swing = me.swing + 1
     local bell = qge.find("Bell")
     bell.roll = 16 * qge.sin(me.swing * 3) * math.max(0.2, 1 - me.swing / 900)
-    me.y = me.high + 0.5 * qge.sin(me.swing * 3)
+    me.z = me.high + 0.5 * qge.sin(me.swing * 3)
     if me.swing % 120 == 60 then qge.play("bell", { pitch = 0.6, volume = math.max(0.15, 1 - me.swing / 900) }) end
     return
   end

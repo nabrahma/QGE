@@ -196,7 +196,7 @@ static void look_at_names(const Tokens *f, const Known *known) {
         {"spawn", known->kinds, "game.kinds has no"}, {"things", known->kinds, "game.kinds has no"}, {"nearest", known->kinds, "game.kinds has no"},
     };
     static const struct { const char *name, *right; } GUESSES[] = {                      // of somebody who knows other engines. As fields of the game's own they do nothing
-        {"position", "The place is me.x and me.z, and me:move(dx, dz) stops at walls"}, {"pos", "The place is me.x and me.z, and me:move(dx, dz) stops at walls"},
+        {"position", "The place is me.x and me.y, and me:move(dx, dy) stops at walls"}, {"pos", "The place is me.x and me.y, and me:move(dx, dy) stops at walls"},
         {"rotation", "It turns with me.turn, in degrees"}, {"angle", "It turns with me.turn, in degrees"}, {"color", "Its colour is me.tint"}, {"colour", "Its colour is me.tint"},
         {"visible", "It disappears with me.hidden = true"}, {"opacity", "The last two digits of me.tint make it see-through"}, {"alpha", "The last two digits of me.tint make it see-through"},
     };

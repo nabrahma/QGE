@@ -495,6 +495,14 @@ static bool read_parts(Bytes *b, uint32_t mark, FileTables *file, World *w) {
     return true;
 }
 
+// In saves from when y was up, z grew towards the camera for whoever wrote a room, so the near end was the high one. Now y grows away from
+// it, and the far end is. The usual values say from when a save is: the low end was the smaller number here.
+static bool from_when_y_was_up(const Scene *usual) { return usual->camera_low[2] < usual->camera_high[2]; }
+static void change_ends(Scene *s) {
+    const float low = s->camera_low[2];
+    s->camera_low[2] = s->camera_high[2], s->camera_high[2] = low;
+}
+
 bool world_load(World *w, WorldWork *k, const void *src, size_t len) {
     if (!src) return false;
     World *fresh = &k->spare;
@@ -504,7 +512,9 @@ bool world_load(World *w, WorldWork *k, const void *src, size_t len) {
     world_init(fresh);
     N(head);
     if (!b->ok || head[0] != MAGIC) return false;
+    if (head[1] == VERSION_MARKED) change_ends(&file.room);        // it does not say its usual values, but it is that old
     if (!(head[1] == VERSION_MARKED ? read_marked(b, head[2], &file, fresh) : head[1] == VERSION && read_parts(b, head[2], &file, fresh))) return false;
+    if (from_when_y_was_up(&file.room)) change_ends(&fresh->scene);
     refresh_all(fresh);
     camera_remember(fresh);
     *w = *fresh;

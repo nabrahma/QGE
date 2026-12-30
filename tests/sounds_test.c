@@ -179,7 +179,7 @@ TEST(sounds_of_a_session) {
     Arena arena = arena_make(memory, bytes);
     SoundBank *bank = sounds_open(&arena, project, log_line);
     Session *s = session_create(room, session_bytes(), 0, log_line);
-    static const char ONE[] = "qge scene 1\n";
+    static const char ONE[] = "qge scene 2\n";
     CHECK(bank && s && session_set_scene(s, "one", ONE, strlen(ONE)));
     if (!bank || !s) return;
     SimRules rules = session_rules(s);

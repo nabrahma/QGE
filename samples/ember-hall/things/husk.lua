@@ -36,10 +36,10 @@ local function walk(me, keeper, state)
       return
     end
   elseif mine or far > my.ring + 0.6 or not sees then      -- comes. Those who wait stop at the ring
-    local dx, dz = me:way_to(keeper)
+    local dx, dy = me:way_to(keeper)
     if dx then
-      foe.step(me, dx, dz, my.speed)
-      me.turn = qge.turn_to(dx, dz)
+      foe.step(me, dx, dy, my.speed)
+      me.turn = qge.turn_to(dx, dy)
     end
   else
     foe.circle(me, my.stroll, far < my.ring - 0.6 and 0.8 or 0)
@@ -51,11 +51,11 @@ end
 local function announce(me, keeper)
   if me.time <= my.aim then me:look_at(keeper) end
   local sign = me.signs[1] or foe.sign(me, { mark = "arc", mark_radius = my.reach, mark_open = my.wide, mark_width = 0.07 })
-  sign.x, sign.z, sign.turn = me.x, me.z, me.turn
+  sign.x, sign.y, sign.turn = me.x, me.y, me.turn
   sign.mark_fill = me.time / my.announce
   if me.time == my.announce - my.sure + 1 then             -- from now on only a heavy hit stops it, and one can see it
     sign.mark_glow, sign.mark_width = 1.6, 0.13
-    qge.sparks { at = me, y = 1.8, count = 12, speed = 3, up = 1, size = 0.06, color = 0xFF7A30FF }
+    qge.sparks { at = me, z = 1.8, count = 12, speed = 3, up = 1, size = 0.06, color = 0xFF7A30FF }
     sound("foe_is_sure", me)
   end
   figures.show(me, "announce", me.time)
@@ -68,17 +68,17 @@ local function strike(me, state)
   if me.time == 1 then
     sound("husk_strikes", me)
     sign.mark_glow, sign.mark_color, sign.fade_ticks = 2, 0xFF7030E0, 9
-    local x, z = qge.direction(me.turn)
-    qge.sparks { x = me.x + x * 1.3, z = me.z + z * 1.3, y = 0.4, turn = me.turn, width = 110, count = 16, speed = 5, up = 2, color = 0xFF6A28FF }
+    local x, y = qge.direction(me.turn)
+    qge.sparks { x = me.x + x * 1.3, y = me.y + y * 1.3, z = 0.4, turn = me.turn, width = 110, count = 16, speed = 5, up = 2, color = 0xFF6A28FF }
   end
   if me.time <= my.active then                             -- it strikes what lay in the light, not where it flies to
-    for _, one in ipairs(qge.hit(me, { x = sign.x, z = sign.z, turn = sign.turn, distance = my.reach, width = my.wide, team = 1 })) do
+    for _, one in ipairs(qge.hit(me, { x = sign.x, y = sign.y, turn = sign.turn, distance = my.reach, width = my.wide, team = 1 })) do
       if one.hurt then one:hurt(1, me, state) end
     end
   end
   if me.time <= 5 then
-    local x, z = qge.direction(me.turn)
-    me:move(x * my.lunge / 5, z * my.lunge / 5)
+    local x, y = qge.direction(me.turn)
+    me:move(x * my.lunge / 5, y * my.lunge / 5)
   end
   figures.show(me, "attack", me.time)
   figures.heat_husk(me, look.mix(1, 0, me.time / 10))

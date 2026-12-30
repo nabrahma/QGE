@@ -11,7 +11,11 @@ static const float RING = 0.86f, SQUARE_FROM = 0.26f, SQUARE_TO = 0.51f;        
 static const float FREE = 10, NEAR = 8;                    // units on the screen. FREE: the middle belongs to the thing itself
 static const float ON_EDGE = 0.17f;                        // under ten degrees a plane is seen from its edge
 static const float LEAST = 0.05f;                          // metres, or times as large: the step for small things
-static const uint32_t AXIS_COLORS[3] = {UI_RGB(0xE5605A), UI_RGB(0x63B56A), UI_RGB(0x5C9DF0)};
+// The numbers in here are those of the World, with y upwards. Whoever builds a room reads and types others, as in Blender: z is up, and y goes
+// into the picture. So the axis 1 is called z, and the axis 2 is called y and points away from the eye, to where the World counts down.
+static const char AXIS_NAMES[3] = {'x', 'z', 'y'};
+static const int AS_READ[3] = {0, 2, 1};                   // x, y, z
+static const uint32_t AXIS_COLORS[3] = {UI_RGB(0xE5605A), UI_RGB(0x5C9DF0), UI_RGB(0x63B56A)};
 #define HOT_COLOR UI_RGB(0xF7E3B0)
 
 static float dot(const float a[3], const float b[3]) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
@@ -35,7 +39,7 @@ void ed_place_in(const World *w, uint32_t parent, const float room[3], float out
 void ed_set(World *w, uint32_t id, const char *prop, double x, double y, double z) {             // a number, or three
     const int32_t p = prop_find(id ? &THING_TABLE : &SCENE_TABLE, prop, (uint32_t)strlen(prop));
     const Prop *of = &(id ? &THING_TABLE : &SCENE_TABLE)->props[p];
-    PropValue v = {.n = {x, y, z}};
+    PropValue v = world_value(of, x, y, z);
     for (int i = 0; i < 3; i++) v.n[i] = fmin(fmax(v.n[i], (double)of->low), (double)of->high);
     world_set(w, id, (uint32_t)p, &v, NULL);
 }
@@ -124,7 +128,7 @@ static bool frame_of(const Editor *e, const float at[3], float turn, Frame *f) {
     f->unit = (c->angle > 0 ? 2 * fmaxf(dot(to, way), 0.01f) * tanf(c->angle * 0.5f) : c->height) / fmaxf(s->shown.h, 1);
     f->arm = fminf(fmaxf(0.22f * fminf(s->shown.w, s->shown.h), 56), 86);
     world_direction(s->tool == TOOL_SCALE ? turn : 0, &s_, &c_);
-    const float axes[3][3] = {{c_, 0, -s_}, {0, 1, 0}, {s_, 0, c_}};
+    const float axes[3][3] = {{c_, 0, -s_}, {0, 1, 0}, {-s_, 0, -c_}};
     memcpy(f->axis, axes, sizeof axes);
     for (int i = 0; i < 3; i++) {
         float tip[3];
@@ -156,7 +160,10 @@ static void square_of(const Editor *e, const Frame *f, float out[4][2]) {       
         const float a = (CORNER[k][0] > 0 ? SQUARE_TO : SQUARE_FROM) * f->arm * f->unit, b = (CORNER[k][1] > 0 ? SQUARE_TO : SQUARE_FROM) * f->arm * f->unit;
         float at[3];
         memcpy(at, f->at, sizeof at);
-        at[facing == 0 ? 2 : 0] += a, at[facing == 1 ? 2 : 1] += b;
+        if (facing == 0) at[2] -= a;
+        else at[0] += a;
+        if (facing == 1) at[2] -= b;
+        else at[1] += b;
         ed_view_spot(e, at, &out[k][0], &out[k][1]);
     }
 }
@@ -173,7 +180,7 @@ static bool in_square(float corner[4][2], float x, float y) {
 // the air above it, which nobody sees from above.
 static bool means_the_thing(const Editor *e, const World *w, const SceneTab *t, Grab grab, float x, float y) {
     float middle_x, middle_y, tall;
-    return grab == GRAB_Y && ed_over_chosen(e, w, t, x, y, &middle_x, &middle_y, &tall) && hypotf(x - middle_x, y - middle_y) < fmaxf(14, tall * 0.35f);
+    return grab == GRAB_Z && ed_over_chosen(e, w, t, x, y, &middle_x, &middle_y, &tall) && hypotf(x - middle_x, y - middle_y) < fmaxf(14, tall * 0.35f);
 }
 
 static Grab hit_handles(const Editor *e, const Frame *f, float x, float y) {
@@ -302,7 +309,7 @@ static void move_all(Editor *e, const float to[3]) {
     const float step = ed_snaps(e) ? e->snap_by : 0, *start = m->at[m->leader];
     float by[3] = {0};
     for (int k = 0; k < 3 && m->grab == GRAB_GROUND; k++) if (k != m->facing) by[k] = to[k] - m->from[k];
-    if (m->grab != GRAB_GROUND) by[m->grab - GRAB_X] = to[0] - m->from[0];
+    if (m->grab != GRAB_GROUND) by[m->grab - GRAB_X] = m->grab == GRAB_Y ? m->from[0] - to[0] : to[0] - m->from[0];
     for (int k = 0; k < 3; k++)                            // onto the grid of the room: the one that is held, and the others as far
         if (by[k] != 0) by[k] = (step > 0 ? round_to(start[k] + by[k], step) : tidy(start[k] + by[k])) - start[k];
     for (uint32_t i = 0; i < m->count; i++) {
@@ -310,7 +317,8 @@ static void move_all(Editor *e, const float to[3]) {
         for (int k = 0; k < 3; k++) at[k] = fminf(fmaxf(m->at[i][k] + by[k], -WORLD_FAR), WORLD_FAR);
         set_place(e, s->world, m->ids[i], at);
     }
-    for (int k = 0; k < 3; k++) say_axis(m->text, sizeof m->text, (char)('x' + k), by[k]);
+    by[2] = -by[2];
+    for (int k = 0; k < 3; k++) say_axis(m->text, sizeof m->text, AXIS_NAMES[AS_READ[k]], by[AS_READ[k]]);
     m->still = !m->text[0];
     if (m->still) ed_copy(m->text, sizeof m->text, "+0");
 }
@@ -386,7 +394,7 @@ static void scale_all(Editor *e, float to) {
         float *one = &size[m->grab - GRAB_X];
         *one = new_size(*one, times, ed_snaps(e) ? e->snap_by : 0);
         ed_set(e->scene.world, m->ids[0], "scale", (double)size[0], (double)size[1], (double)size[2]);
-        ed_text(m->text, sizeof m->text, "%c %g", 'x' + m->grab - GRAB_X, (double)tidy(*one));
+        ed_text(m->text, sizeof m->text, "%c %g", AXIS_NAMES[m->grab - GRAB_X], (double)tidy(*one));
     }
     m->still = times == 1;
 }
@@ -456,7 +464,7 @@ void ed_grab_back(Editor *e) {
 // everything but that axis. A number is exactly that far.
 bool ed_by_keys(const Editor *e) { return e->scene.hand == HAND_HOLD && e->scene.move.by_keys; }
 
-static int first_axis(const Move *m) { return m->axes & 1 ? 0 : m->axes & 2 ? 1 : 2; }
+static int first_axis(const Move *m) { return m->axes & 1 ? 0 : m->axes & 4 ? 2 : 1; }                // as one reads them
 static int axes_of(const Move *m) { return (m->axes & 1) + (m->axes >> 1 & 1) + (m->axes >> 2 & 1); }
 
 // Three directions of length 1. How a thing is turned, in the space of its parent: as placed() in room.c does it.
@@ -480,12 +488,14 @@ static void own_axes(const Editor *e, uint32_t i, float out[3][3]) { // of the t
     axes_of_lean(m->lean[i], mine);
     for (int k = 0; k < 3; k++)
         for (int n = 0; n < 3; n++) out[k][n] = outer[0][n] * mine[k][0] + outer[1][n] * mine[k][1] + outer[2][n] * mine[k][2];
+    for (int n = 0; n < 3; n++) out[2][n] = -out[2][n];    // it looks the other way, as in Blender
 }
 static void lock_axes(Editor *e) {                         // the ones that the mouse goes along
-    static const float ROOM[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+    static const float ROOM[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, -1}};
     Move *m = &e->scene.move;
     if (m->lock == LOCK_OWN) own_axes(e, m->leader, m->axis);
     else memcpy(m->axis, ROOM, sizeof ROOM);
+    if (m->lock == LOCK_NONE && m->how == TOOL_TURN) m->axis[2][2] = 1;    // nobody said y: on the wall it is what the inspector calls roll
 }
 
 static void around(const float way[3], const float axis[3], float degrees, float out[3]) {
@@ -511,7 +521,7 @@ static int lean_around(const Editor *e, uint32_t i, const float axis[3], float i
     for (int n = 0; n < 3; n++) {
         const float same = dot(inside, ways[ORDER[n]]);
         *sign = same < 0 ? -1.0f : 1.0f;
-        if (fabsf(same) > 0.99999f) return ORDER[n];
+        if (fabsf(same) > 0.999999f) return ORDER[n];      // less than a tenth of a degree beside it: more could be seen
     }
     return -1;
 }
@@ -595,13 +605,13 @@ static uint8_t free_axes(const Editor *e) {                // the ground, the wa
 }
 
 // ---- what is written beside the mouse ----
-static void say_which(char *text, size_t cap, const Move *m) {       // "own x, z "
+static void say_which(char *text, size_t cap, const Move *m) {       // "own x, y "
     text[0] = 0;
     if (m->lock == LOCK_NONE) return;
     if (m->lock == LOCK_OWN) ed_copy(text, cap, "own ");
     for (int k = 0, said = 0; k < 3; k++) {
         const size_t n = strlen(text);
-        if (m->axes >> k & 1) snprintf(text + n, cap - n, "%s%c", said++ ? ", " : "", 'x' + k);
+        if (m->axes >> AS_READ[k] & 1) snprintf(text + n, cap - n, "%s%c", said++ ? ", " : "", AXIS_NAMES[AS_READ[k]]);
     }
     const size_t n = strlen(text);
     snprintf(text + n, cap - n, " ");
@@ -633,10 +643,10 @@ static void move_by_keys(Editor *e, bool typed, float number) {
     }
     m->text[0] = 0;
     if (typed) {                                           // one number is for one axis
-        ed_text(m->text, sizeof m->text, "%s%c ", m->lock == LOCK_OWN ? "own " : "", 'x' + first_axis(m));
+        ed_text(m->text, sizeof m->text, "%s%c ", m->lock == LOCK_OWN ? "own " : "", AXIS_NAMES[first_axis(m)]);
         return;
     }
-    for (int k = 0; k < 3; k++) say_axis(m->text, sizeof m->text, (char)('x' + k), by[k]);
+    for (int k = 0; k < 3; k++) say_axis(m->text, sizeof m->text, AXIS_NAMES[AS_READ[k]], by[AS_READ[k]]);
     if (m->still) say_which(m->text, sizeof m->text, m), ed_join(m->text, sizeof m->text, m->text, "+0", "");
     else if (m->lock == LOCK_OWN) {
         char all[sizeof m->text];
@@ -699,7 +709,7 @@ static void scale_by_keys(Editor *e, bool typed, float number) {
         size[k] = new_size(size[k], times, ed_snaps(e) ? e->snap_by * fine : 0);
         ed_set(w, m->ids[0], "scale", (double)size[0], (double)size[1], (double)size[2]);
         m->still = size[k] == m->scale[0][k];
-        ed_text(m->text, sizeof m->text, "%c %g", 'x' + k, (double)tidy(size[k]));
+        ed_text(m->text, sizeof m->text, "%c %g", AXIS_NAMES[k], (double)tidy(size[k]));
         return;
     }
     if (!typed) times = times_in_steps(times, ed_snaps(e) ? 0.1f * fine : 0);
@@ -833,7 +843,7 @@ static bool key_on_the_way(Editor *e, const UiEvent *v) {  // false: somebody el
         start_by_keys(e, HOW[i].how, copied);
         return true;
     }
-    if (key >= 'x' && key <= 'z') lock_to(e, key - 'x', shift);
+    if (key >= 'x' && key <= 'z') lock_to(e, AS_READ[key - 'x'], shift);
     else if (key == 'c' && !shift) m->lock = LOCK_NONE, m->axes = free_axes(e), lock_axes(e);
     else if ((key >= '0' && key <= '9' && !shift) || key == '.' || key == ',' || key == '-') type_number(m, key);
     else if (key == UK_BACKSPACE && m->typed[0]) m->typed[strlen(m->typed) - 1] = 0;
@@ -906,8 +916,9 @@ void ed_grab_draw(Editor *e) {
     const Rect all = e->scene.shown;
     const float x = m->spot[0], y = m->spot[1], dx = e->ui.x - x, dy = e->ui.y - y, far = hypotf(dx, dy);
     if (m->how != TOOL_MOVE && !m->typed[0]) {
-        for (float at = 8; at < far - 6; at += 11) {
-            const float end = fminf(at + 6, far - 6);
+        const float seen = all.w + all.h;                  // of a thing far outside only this much: the whole way can be a million dots long
+        for (float back = far > seen ? seen : far - 8; back > 6; back -= 11) {
+            const float at = far - back, end = far - fmaxf(back - 6, 6);
             ui_line(x + dx * at / far, y + dy * at / far, x + dx * end / far, y + dy * end / far, 3.5f, UI_RGBA(0x14, 0x15, 0x18, 120));
             ui_line(x + dx * at / far, y + dy * at / far, x + dx * end / far, y + dy * end / far, 1.6f, HOT_COLOR);
         }
@@ -979,7 +990,7 @@ void ed_handles_draw(Editor *e, const World *w, const SceneTab *t) {
     Frame f;
     if (!current_frame(e, w, t, &f) || (held == GRAB_GROUND && s->hand == HAND_HOLD && !m->by_handle)) return;             // the thing itself is held: nothing in its way
     if (s->tool == TOOL_TURN) {
-        const uint32_t color = hot == GRAB_RING ? HOT_COLOR : AXIS_COLORS[1];
+        const uint32_t color = hot == GRAB_RING ? HOT_COLOR : AXIS_COLORS[w->scene.side ? 2 : 1];      // that of the axis it goes around
         float x1, y1;
         if (held == GRAB_RING) {                           // the part it has gone, as a fan
             const int parts = (int)fminf(fabsf(m->shown), 360) / 3;
@@ -999,7 +1010,7 @@ void ed_handles_draw(Editor *e, const World *w, const SceneTab *t) {
     if (s->tool == TOOL_MOVE) {
         float corner[4][2];
         square_of(e, &f, corner);
-        const uint32_t color = hot == GRAB_GROUND ? HOT_COLOR : AXIS_COLORS[1];
+        const uint32_t color = hot == GRAB_GROUND ? HOT_COLOR : AXIS_COLORS[ed_facing(e)];              // that of the axis it stays at
         for (int k = 0; k <= 12; k++) {
             const float part = (float)k / 12;
             ui_line(corner[0][0] + (corner[1][0] - corner[0][0]) * part, corner[0][1] + (corner[1][1] - corner[0][1]) * part,

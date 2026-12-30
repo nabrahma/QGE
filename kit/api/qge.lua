@@ -2,8 +2,8 @@
 -- The QGE script API, v0.2. This file is the contract: the engine must match it, and your editor reads it for autocomplete.
 -- Time is in ticks, 60 per second.
 -- On the desk, positions are whole canvas units on a 1920 x 1080 desk and angles are whole degrees.
--- In a room, positions are metres: x is right, z is towards the camera, y is up. A turn is in degrees: 0 looks towards the
--- camera, 90 to the right. A game has a room when main.lua gives it `kinds` or a `scene`, see Game at the end.
+-- In a room, positions are metres: x is right, y is away from the camera, z is up, as in Blender. A turn is in degrees: 0 looks
+-- towards the camera, 90 to the right, 180 away. A game has a room when main.lua gives it `kinds` or a `scene`, see Game at the end.
 
 ---@class qge
 qge = {}
@@ -83,9 +83,9 @@ function qge.random(n) end
 
 ---Plays a sound once. The game never hears it, so nothing about it may matter to the rules.
 ---    qge.play("ring")
----    qge.play("hit", { vary = 0.3, x = me.x, z = me.z })
+---    qge.play("hit", { vary = 0.3, x = me.x, y = me.y })
 ---@param sound string a file name in assets/sounds, without the ending
----@param options? table volume (0 to 1, 1), pitch (0.5 to 2, 1), vary (0 to 1, 0: how much of both is left to chance each time), x and z, or x and y in a side room (a place in the room: heard from its side of the picture, and softer when it is far away), echo (0 to 1: how much of it goes into the echo of the room, see `echo` of the room; 1 with a place, 0 without)
+---@param options? table volume (0 to 1, 1), pitch (0.5 to 2, 1), vary (0 to 1, 0: how much of both is left to chance each time), x and y, or x and z in a side room (a place in the room: heard from its side of the picture, and softer when it is far away), echo (0 to 1: how much of it goes into the echo of the room, see `echo` of the room; 1 with a place, 0 without)
 function qge.play(sound, options) end
 
 ---Lets a piece of music play over and over. The one before fades out. Nothing at all lets the music end.
@@ -156,10 +156,10 @@ function qge.draw_image(name, x, y, w, h, options) end
 ---Puts a new thing into the room and returns it. `fields` holds properties and own fields; what is missing comes from the kind. Its on_spawn runs at once, its first on_tick in the next tick.
 ---@param kind string a name from game.kinds, or "" for something that is only to be seen, such as a mark: it has no rules, and no body unless its fields name a shape
 ---@param x number
----@param z number
----@param fields? table such as { hp = 30, turn = 90, size = { 1, 2, 1 } }. With a mistake in it, nothing is spawned
+---@param y number
+---@param fields? table such as { hp = 30, turn = 90, size = { 1, 1, 2 } }. With a mistake in it, nothing is spawned
 ---@return Thing
-function qge.spawn(kind, x, z, fields) end
+function qge.spawn(kind, x, y, fields) end
 
 ---Leaves this room at the end of the tick and opens scenes/<name>.scene. Every thing of this room is then gone, without on_remove. Keep what has to survive in state.
 ---@param name string
@@ -170,8 +170,8 @@ function qge.load_scene(name) end
 ---@return Thing[]
 function qge.things(kind) end
 
----The nearest thing of a kind, or nil. Measured from a thing, which is never the answer itself, or from a point: qge.nearest(kind, x, z, within).
----@overload fun(kind: string, x: number, z: number, within?: number): Thing?
+---The nearest thing of a kind, or nil. Measured from a thing, which is never the answer itself, or from a point: qge.nearest(kind, x, y, within).
+---@overload fun(kind: string, x: number, y: number, within?: number): Thing?
 ---@param kind string
 ---@param me Thing
 ---@param within? number metres; default: everywhere
@@ -182,23 +182,23 @@ function qge.nearest(kind, me, within) end
 ---Left out are the thing itself, everybody in its own team, and things without a kind, because walls and floors have nobody to feel it. To hit exactly those, say kind = "".
 ---Whoever is hurt first may take others of the list away with it: look at `other.gone` before you go on with the next one.
 ---@param me Thing
----@param options? table distance (metres, 1.5), width (degrees, 360), turn (where it looks), x, z (where it stands), kind, team (only this one, also its own)
+---@param options? table distance (metres, 1.5), width (degrees, 360), turn (where it looks), x, y (where it stands), kind, team (only this one, also its own)
 ---@return Thing[]
 function qge.hit(me, options) end
 
----The first thing on a straight way: thing, distance, x, z where it was met, and nx, nz, which point away from it. Nothing when the way is free. Only solid things count, but no low walls; with a kind, everything of that kind counts.
+---The first thing on a straight way: thing, distance, x, y where it was met, and nx, ny, which point away from it. Nothing when the way is free. Only solid things count, but no low walls; with a kind, everything of that kind counts.
 ---@param x number
----@param z number
+---@param y number
 ---@param to_x number
----@param to_z number
+---@param to_y number
 ---@param options? table radius (metres, 0), kind, except (a thing), walls (true: only walls, low ones too)
 ---@return Thing? thing true instead of a thing: the land of a side room
 ---@return number distance
 ---@return number x
----@return number z
+---@return number y
 ---@return number nx
----@return number nz
-function qge.ray(x, z, to_x, to_z, options) end
+---@return number ny
+function qge.ray(x, y, to_x, to_y, options) end
 
 ---The thing with this name in the scene, or nil.
 ---@param name string
@@ -207,21 +207,21 @@ function qge.find(name) end
 
 ---What the land of a side room is at this place: "solid", "low" (a platform that one can jump onto from below), a slope ("up" goes up to the right, "down" goes down; "up_1", "up_2" and "down_1", "down_2" are gentle ones that need two cells), or nil.
 ---@param x number
----@param y number
+---@param z number
 ---@return "solid"|"low"|"up"|"down"|"up_1"|"up_2"|"down_1"|"down_2"|nil
-function qge.land(x, y) end
+function qge.land(x, z) end
 
----Changes the land: a wall that breaks, a floor that gives way. The cells have one metre, and x and y may be anywhere in the lower left one. It is saved with the room, and a room that one enters again is as in its scene, so keep in state what stays broken.
+---Changes the land: a wall that breaks, a floor that gives way. The cells have one metre, and x and z may be anywhere in the lower left one. It is saved with the room, and a room that one enters again is as in its scene, so keep in state what stays broken.
 ---@param x number
----@param y number
+---@param z number
 ---@param what string as from qge.land; nil takes the land away
 ---@param wide? integer cells to the right, 1
 ---@param high? integer cells up, 1
 ---@return boolean false: all of it was outside of the land
-function qge.set_land(x, y, what, wide, high) end
+function qge.set_land(x, z, what, wide, high) end
 
----What the file scenes/<name>.scene says, without going there: for a map, or a door that asks where it leads. A table with x, y, wide, high (the land), side,
----the own fields of [scene], open (a list of boxes { x, y, wide, high } that fill everything that is not solid) and things (a list of all that have a kind, each with kind, name, id, x, y, z, turn, width, height, depth and its own fields).
+---What the file scenes/<name>.scene says, without going there: for a map, or a door that asks where it leads. A table with x, z, wide, high (the land), side,
+---the own fields of [scene], open (a list of boxes { x, z, wide, high } that fill everything that is not solid) and things (a list of all that have a kind, each with kind, name, id, x, y, z, turn, width, depth, height and its own fields).
 ---Reading a file takes a moment: ask once and keep the answer in a local of your file, never in state.
 ---@param name string
 ---@return table
@@ -258,7 +258,7 @@ function qge.slow(factor, ticks) end
 function qge.flash(color, ticks) end
 
 ---A burst of sparks, dust or splinters. Only the picture shows it: the game never sees it again.
----@param options table at (a thing) or x, z; y (metres above 0 and not above the thing: y = me.y + 0.4. Without it one metre above `at`); count (12), speed (4), up (3), turn and width (degrees, all around), size (0.08), seconds (0.4), gravity (10), glow (2), color (0xFFB050FF), cover (0 is light, 1 is something solid like dust), image (painted fire or smoke instead of round spots: each plays all pictures of the sheet once), trail (seconds of its way that each leaves behind as a thin band, 0 to 1)
+---@param options table at (a thing) or x, y; z (metres above 0 and not above the thing: z = me.z + 0.4. Without it one metre above `at`); count (12), speed (4), up (3), turn and width (degrees, all around), size (0.08), seconds (0.4), gravity (10), glow (2), color (0xFFB050FF), cover (0 is light, 1 is something solid like dust), image (painted fire or smoke instead of round spots: each plays all pictures of the sheet once), trail (seconds of its way that each leaves behind as a thin band, 0 to 1)
 ---into (what each one bursts into when it is over): a table of count (5), speed (2), up (1), size, seconds (0.3), gravity, glow, color, cover, image, and lands (true: only where it meets the ground)
 function qge.sparks(options) end
 
@@ -267,8 +267,8 @@ function qge.sparks(options) end
 ---Behind the camera x and y are far outside, so what is drawn there is not in the way.
 ---@overload fun(thing: Thing, height?: number): integer, integer, boolean
 ---@param x number
----@param y number metres above the ground
----@param z number
+---@param y number
+---@param z number metres above the ground
 ---@return integer x
 ---@return integer y
 ---@return boolean seen false: outside the window, or behind the camera
@@ -291,14 +291,14 @@ function qge.cos(degrees) end
 
 ---The turn that looks in this direction, from -180 to 180.
 ---@param dx number
----@param dz number
+---@param dy number
 ---@return number
-function qge.turn_to(dx, dz) end
+function qge.turn_to(dx, dy) end
 
----The direction of a turn, one metre long.
+---The direction of a turn, one metre long: 0 is 0, -1 and looks towards the camera. dx is qge.sin(turn), and dy is -qge.cos(turn).
 ---@param turn number
 ---@return number dx
----@return number dz
+---@return number dy
 function qge.direction(turn) end
 
 ---@param n number 0 or more
@@ -309,12 +309,12 @@ function qge.sqrt(n) end
 ---@field x integer cursor
 ---@field y integer cursor
 ---@field pressed boolean the left button went down on this tick. A desk game wants this field: if input.pressed then. In a room ask the function input:pressed("attack")
----@field move_x number where the player wants to go: W A S D, the arrows or the left stick. Only in a room. Together with move_z one long at most, and turned with the camera
----@field move_z number see move_x. A side room has move_y instead
----@field move_y number the same in a side room: 1 is up, -1 down
+---@field move_x number where the player wants to go: W A S D, the arrows or the left stick. Only in a room. Together with move_y one long at most, and turned with the camera
+---@field move_y number see move_x: more than 0 is away from the camera. A side room has move_z instead
+---@field move_z number the same in a side room: 1 is up, -1 down
 ---@field aim_x number the point on the ground under the cursor. On a gamepad 5 metres from the one the camera follows, where the right stick points, else where he goes or looks. Only in a room
----@field aim_z number see aim_x. A side room has aim_y instead
----@field aim_y number the height of the cursor in a side room, on the wall on which everything happens
+---@field aim_y number see aim_x. A side room has aim_z instead
+---@field aim_z number the height of the cursor in a side room, on the wall on which everything happens
 ---@field gamepad boolean from the last press or stick of a gamepad until the next of a key or the mouse. For the names of keys there is qge.key, which knows it by itself. Only in a room
 local input = {}
 
@@ -386,10 +386,10 @@ function input:wheel() end
 ---@field over integer? the next paper below its middle
 ---@field above integer? the next paper that covers its middle
 
--- A room with `side = yes` in its scene is seen from the side: x is right, y is up, things fall, and z is only how far away a picture
--- is. Every function here that takes or gives x and z takes or gives x and y in such a room, and dx, dz are dx, dy. A turn of 90 looks
+-- A room with `side = yes` in its scene is seen from the side: x is right, z is up, things fall, and y is only how far away a picture
+-- is. Every function here that takes or gives x and y takes or gives x and z in such a room, and dx, dy are dx, dz. A turn of 90 looks
 -- to the right there, -90 to the left, 180 up and 0 down. Distances count from the middle of a shape, and `at` is the middle of its feet.
--- Whoever runs there sets me.vx, and jumps with me.vy = 16. The world does the rest: gravity, slopes, walls, platforms that move.
+-- Whoever runs there sets me.vx, and jumps with me.vz = 16. The world does the rest: gravity, slopes, walls, platforms that move.
 -- What it met is in on_ground, on_wall and the others below.
 
 -- A thing in the room is what on_tick(me, state, input) of its kind gets as `me`. It is the same value every time, so two of them
@@ -400,7 +400,7 @@ function input:wheel() end
 -- An own field whose name is close to a property, such as `raduis`, is said once in the log and by `qge check`, and the game goes
 -- on. A first value in the kind's table shows that the name is meant: mode = "walk". Colours are 0xRRGGBBAA or "#ff8800".
 -- Three numbers that belong together have one name for each: x, y, z; vx, vy, vz (velocity); sx, sy, sz (scale); width,
--- height, depth (size). Only a kind's table and the fields of qge.spawn also take them together: size = { 1, 2, 1 }.
+-- depth, height (size). Only a kind's table and the fields of qge.spawn also take them together: size = { 1, 1, 2 }.
 
 ---@class Thing
 ---@field gone boolean it was removed, or its room was left. Everything else is then an error
@@ -414,20 +414,20 @@ local me = {}
 
 ---Walks by this much, sliding along walls. True when nothing was in the way.
 ---@param dx number metres; for a speed of 4 metres per second, 4 / 60
----@param dz number
+---@param dy number
 ---@return boolean
-function me:move(dx, dz) end
+function me:move(dx, dy) end
 
 ---The way to another thing: the direction to walk now, one metre long, and how far it is. Nothing when there is no way.
 ---It goes around whatever is solid and fixed, but not around other creatures, or a crate that can be pushed: those are in the way.
 ---@param other Thing
 ---@return number? dx
----@return number dz
+---@return number dy
 ---@return number distance
 function me:way_to(other) end
 
----Turns towards a thing, or towards a point: me:look_at(input.aim_x, input.aim_z).
----@overload fun(self: Thing, x: number, z: number)
+---Turns towards a thing, or towards a point: me:look_at(input.aim_x, input.aim_y).
+---@overload fun(self: Thing, x: number, y: number)
 ---@param other Thing
 function me:look_at(other) end
 
@@ -436,7 +436,7 @@ function me:look_at(other) end
 function me:drop(ticks) end
 
 ---Metres to a thing, or to a point, from middle to middle.
----@overload fun(self: Thing, x: number, z: number): number
+---@overload fun(self: Thing, x: number, y: number): number
 ---@param other Thing
 ---@return number
 function me:distance(other) end
@@ -493,13 +493,13 @@ function me:hang_on(other, joint) end
 ---@field name string What you call it. Other things and the camera can find it by this name.
 ---@field kind string Which Lua kind gives it its rules, such as player or imp. Empty: it is only there.
 ---@field parent Thing? The thing it hangs on: in a scene file its number, in Lua the thing itself. It then moves, turns, scales and disappears with it.
----@field x number The first number of at. Its place in metres: right, up, towards the camera. Measured from the parent if there is one.
+---@field x number The first number of at. Its place in metres: right, away from the camera, up. Measured from the parent if there is one.
 ---@field y number The second number of at.
 ---@field z number The third number of at.
 ---@field turn number Degrees around the upright axis. 0 looks towards the camera, 90 to the right.
 ---@field pitch number Leans the picture forwards, in degrees, and what hangs on it with it. The body on the ground stays as it is.
 ---@field roll number Leans the picture to the left, below 0 to the right, in degrees, and what hangs on it with it. The body on the ground stays as it is.
----@field sx number The first number of scale. How many times wider, higher and deeper it is. Its body grows with it.
+---@field sx number The first number of scale. How many times wider, deeper and higher it is. Its body grows with it.
 ---@field sy number The second number of scale.
 ---@field sz number The third number of scale.
 ---@field hidden boolean Not drawn, and its lamp is off. It is still there for the rules.
@@ -536,9 +536,9 @@ function me:hang_on(other, joint) end
 ---@field joint string The joint of the parent's model that holds it, like a sword in a hand. Only the picture follows it.
 ---@field shape "none"|"circle"|"box" Its shape on the ground. With none, nothing can touch it. Every thing has a circle of half a metre until it says something else.
 ---@field radius number Of the circle, in metres.
----@field width number The first number of size. Of the box in metres: width, height, depth. The height counts for a floor, and otherwise it is only for looking at.
----@field height number The second number of size.
----@field depth number The third number of size.
+---@field width number The first number of size. Of the box in metres: width, depth, height. The height counts for a floor, and otherwise it is only for looking at.
+---@field depth number The second number of size.
+---@field height number The third number of size.
 ---@field solid boolean Other solid things cannot walk through it.
 ---@field sensor boolean Notices solid things that touch it and lets them through: a trap, a door sill, an arrow.
 ---@field fixed boolean Nothing pushes it. Solid and fixed together make a wall.
@@ -571,7 +571,7 @@ function me:hang_on(other, joint) end
 ---@field mark_fill number How much of it is full, from the middle outwards. Let it grow from 0 to 1, and one sees when the blow comes.
 ---@field mark_color integer The colour of its mark. The last two digits say how strong it is.
 ---@field mark_glow number Light of its own, on top of its colour. Above 1 it blooms.
----@field ground "none"|"flat"|"ramp"|"stairs" Whoever walks over its box stands on it, as high as the box is: a platform, or a way up from its front, where z grows, to its back. It needs no `solid`.
+---@field ground "none"|"flat"|"ramp"|"stairs" Whoever walks over its box stands on it, as high as the box is: a platform, or a way up from its front, the side towards the camera while `turn` is 0, to its back. It needs no `solid`.
 ---@field falls number In a room seen from the side: how much of its gravity pulls this thing, if it is solid and not fixed. 0.5 is half as much, as at the top of a jump.
 ---@field climbs number In a room seen from the side: how high an edge may be that it goes up by itself, in metres.
 ---@field camera_zone boolean In a room seen from the side: while whom the camera follows is in its box, the picture shows nothing outside of it. For a small side room, or a fight.
@@ -602,7 +602,7 @@ function me:hang_on(other, joint) end
 ---@field bloom number How far bright light spreads.
 ---@field vignette number Darkens the corners. 0: off.
 ---@field camera_follow string The name or the kind of the thing it follows. Empty, or nobody there: it looks at camera_at.
----@field camera_at_x number The first number of camera_at. The point it looks at. When it follows a thing: how far beside the thing it looks, such as 0 1 0 for its chest.
+---@field camera_at_x number The first number of camera_at. The point it looks at. When it follows a thing: how far beside the thing it looks, such as 0 0 1 for its chest.
 ---@field camera_at_y number The second number of camera_at.
 ---@field camera_at_z number The third number of camera_at.
 ---@field camera_distance number Metres from that point.
@@ -623,7 +623,7 @@ function me:hang_on(other, joint) end
 ---@field bright_tint integer The same in front of the bright parts, such as #FFE0B0FF for candles.
 ---@field echo number How much the room answers a sound that comes from a place in it. 0: not at all, as outside. 0.3 is a hall. Music and sounds without a place have none.
 ---@field echo_seconds number How long one hears that: 0.4 a small room, 1.5 a hall, 4 a church.
----@field side boolean The room is seen from the side: x is right, y is up, things fall, and z is only how far away a picture is. For games that run and jump.
+---@field side boolean The room is seen from the side: x is right, z is up, things fall, and y is only how far away a picture is. For games that run and jump.
 ---@field gravity number How fast solid things that are not fixed get faster downwards, in metres per second, each second.
 ---@field fall_most number Nobody falls faster than so many metres per second.
 ---@field camera_inside boolean The picture never shows what lies outside of the land, or of a thing with camera_zone while whom it follows is in there.

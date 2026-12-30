@@ -177,7 +177,7 @@ bool ed_copy_things(Editor *e) {
 
 void ed_paste_things(Editor *e) {
     static uint32_t who[MAX_THINGS], tops[MAX_THINGS];
-    static const char HEAD_LINE[] = "qge scene 1\n\n";
+    static const char HEAD_LINE[] = "qge scene 2\n\n";
     SceneView *s = &e->scene;
     SceneError error;
     char why[MESSAGE_BYTES], name[ASSET_NAME + 16], no[WORLD_WHY] = "";
@@ -356,8 +356,8 @@ void ed_rename_thing(Editor *e, uint32_t id, const char *name) {
 // What a new thing is, in the words of a scene file. Built-in shapes are a metre large and stand on the ground.
 typedef struct { const char *name, *icon, *what; uint32_t color; } Recipe;
 static const Recipe RECIPES[] = {
-    {"Floor", ICON_GRID_3X3, "name=floor\nmodel=plane\nscale=10 1 10\nshape=none\ntint=#8d8577\n", 0},
-    {"Wall", ICON_FRAME, "name=wall\nmodel=box\nscale=4 2.5 0.5\nshape=box\nsolid=yes\nfixed=yes\ntint=#6b6470\n", 0},
+    {"Floor", ICON_GRID_3X3, "name=floor\nmodel=plane\nscale=10 10 1\nshape=none\ntint=#8d8577\n", 0},
+    {"Wall", ICON_FRAME, "name=wall\nmodel=box\nscale=4 0.5 2.5\nshape=box\nsolid=yes\nfixed=yes\ntint=#6b6470\n", 0},
     {"Box", ICON_BOX, "model=box\nshape=box\nsolid=yes\nfixed=yes\ntint=#a89d8f\n", 0},
     {"Sphere", ICON_CIRCLE, "model=sphere\nsolid=yes\nfixed=yes\ntint=#a89d8f\n", 0},
     {"Cylinder", ICON_CYLINDER, "model=cylinder\nsolid=yes\nfixed=yes\ntint=#a89d8f\n", 0},

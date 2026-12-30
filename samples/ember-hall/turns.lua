@@ -31,10 +31,10 @@ end
 -- Those who strike together come from different sides, or one hides the other. Says on which side of him the other one is who
 -- has a turn: 1 or -1 when it is less than `apart` degrees away from me, seen from the keeper, and 0 when there is room enough.
 function turns.crowded(me, keeper, apart)
-  local mine = qge.turn_to(me.x - keeper.x, me.z - keeper.z)
+  local mine = qge.turn_to(me.x - keeper.x, me.y - keeper.y)
   for _, foe in ipairs(turns.foes()) do
     if foe ~= me and foe.turn_of == "near" then
-      local between = (qge.turn_to(foe.x - keeper.x, foe.z - keeper.z) - mine + 180) % 360 - 180
+      local between = (qge.turn_to(foe.x - keeper.x, foe.y - keeper.y) - mine + 180) % 360 - 180
       if math.abs(between) < apart then return between >= 0 and 1 or -1 end
     end
   end

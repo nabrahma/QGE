@@ -1,5 +1,5 @@
 local Hero = {
-  model = "capsule", tint = "#3a7bd5", scale = { 0.8, 0.9, 0.8 },
+  model = "capsule", tint = "#3a7bd5", scale = { 0.8, 0.8, 0.9 },
   radius = 0.35, solid = true, team = 1, weight = 5,
   speed = 4.5, dash_speed = 16,
 }
@@ -26,19 +26,19 @@ function Hero.on_tick(me, state, input)
   me.ghost = me.dash > 0
   if input:pressed("dash") and me.dash == 0 and me.busy == 0 then
     me.dash = 9
-    me.dash_x, me.dash_z = input.move_x, input.move_z
-    if me.dash_x == 0 and me.dash_z == 0 then me.dash_x, me.dash_z = qge.direction(me.turn) end
+    me.dash_x, me.dash_y = input.move_x, input.move_y
+    if me.dash_x == 0 and me.dash_y == 0 then me.dash_x, me.dash_y = qge.direction(me.turn) end
   end
   if me.dash > 0 then
-    me:move(me.dash_x * me.dash_speed / 60, me.dash_z * me.dash_speed / 60)
+    me:move(me.dash_x * me.dash_speed / 60, me.dash_y * me.dash_speed / 60)
   elseif me.busy == 0 then
-    me:move(input.move_x * me.speed / 60, input.move_z * me.speed / 60)
-    if input.move_x ~= 0 or input.move_z ~= 0 then me:look_at(me.x + input.move_x, me.z + input.move_z) end
+    me:move(input.move_x * me.speed / 60, input.move_y * me.speed / 60)
+    if input.move_x ~= 0 or input.move_y ~= 0 then me:look_at(me.x + input.move_x, me.y + input.move_y) end
   end
   if input:pressed("attack") and me.busy == 0 then
     me.busy = 14
     qge.play("swing", { vary = 0.5, volume = 0.7 })
-    me:look_at(input.aim_x, input.aim_z)
+    me:look_at(input.aim_x, input.aim_y)
     local found = qge.hit(me, { distance = 2.2, width = 130 })
     for _, other in ipairs(found) do
       if other.hurt then other:hurt(12 + qge.random(6), me, state) end
@@ -49,9 +49,9 @@ function Hero.on_tick(me, state, input)
     end
   end
   if input:pressed("special") then
-    local dx, dz = qge.direction(me.turn)
+    local dx, dy = qge.direction(me.turn)
     qge.play("shot", { pitch = 1.2, vary = 0.3 })
-    qge.spawn("arrow", me.x + dx, me.z + dz, { turn = me.turn, vx = dx * 18, vz = dz * 18, team = me.team, from = me })
+    qge.spawn("arrow", me.x + dx, me.y + dy, { turn = me.turn, vx = dx * 18, vy = dy * 18, team = me.team, from = me })
   end
 end
 

@@ -258,7 +258,7 @@ static size_t rewrite(const char *text, size_t bytes, const World *now, char *ou
     while (next_row(&at, end, &r)) {
         if (r.kind == ROW_BLANK) { above = NULL; continue; }
         if (r.kind == ROW_REMARK) { above = above ? above : r.start; continue; }
-        if (!head) {                                               // qge scene 1
+        if (!head) {                                               // qge scene 2
             head = true;
             put(&w, gap, r.start);
             put_row(&w, &r);

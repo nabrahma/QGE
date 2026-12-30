@@ -27,7 +27,7 @@ function Keeper.on_spawn(me, state)
   me.most, me.life = boons.embers(state), boons.life(state)
   me.hp, me.embers = state.hp, state.embers                -- as he left the room before
   figures.body(me, "keeper", { name = "Figure" })               -- the tests ask what one sees of him
-  me.fire = look.part(me.body, "coal", { 0.24, 0.3, 0.24 }, "#ffa600", { joint = "lamp", glow = 1.8, shadow = false,
+  me.fire = look.part(me.body, "coal", { 0.24, 0.24, 0.3 }, "#ffa600", { joint = "lamp", glow = 1.8, shadow = false,
     lamp = "#ffa04c", lamp_range = 10, lamp_power = 6, lamp_height = 0.35, trail = "#ffa850b0", trail_seconds = 0.12, trail_width = 0.16, lamp_flicker = 0.15, lamp_shadow = 1, lamp_gap = 0.45 })
 end
 
@@ -42,13 +42,13 @@ local function begin(me, doing) me.doing, me.time = doing, 0 end
 
 -- ---- running ----
 local function walk(me, input)
-  local moving = input.move_x ~= 0 or input.move_z ~= 0
+  local moving = input.move_x ~= 0 or input.move_y ~= 0
   if moving then
-    me:move(input.move_x * feel.keeper.speed / 60, input.move_z * feel.keeper.speed / 60)
-    me:look_at(me.x + input.move_x, me.z + input.move_z)
+    me:move(input.move_x * feel.keeper.speed / 60, input.move_y * feel.keeper.speed / 60)
+    me:look_at(me.x + input.move_x, me.y + input.move_y)
     if me.body.clip == "run" and (me.body:clip_at(0) or me.body:clip_at(14 / 60)) then     -- a foot comes down
       sound("step", me)
-      qge.sparks { at = me, y = 0.08, count = 1, speed = 0.6, up = 0.4, gravity = 0, size = 0.45, seconds = 0.4, image = "dust", color = 0x8C96A890, cover = 1, glow = 0 }
+      qge.sparks { at = me, z = 0.08, count = 1, speed = 0.6, up = 0.4, gravity = 0, size = 0.45, seconds = 0.4, image = "dust", color = 0x8C96A890, cover = 1, glow = 0 }
     end
   end
   if me.reel > 0 and not moving then figures.show(me, "hurt", 11 - me.reel)
@@ -60,14 +60,14 @@ end
 local function dash(me, state)
   local n = feel.keeper.dash
   if me.time <= n then
-    local x, z = qge.direction(me.turn)
+    local x, y = qge.direction(me.turn)
     local way = me.leap / n * (1.6 - 1.2 * (me.time - 1) / (n - 1))                  -- fast at first. All of it together is me.leap
-    me:move(x * way, z * way)
+    me:move(x * way, y * way)
   else                                                     -- he slid along a wall and is over a pit
-    local x, z = leap.out(me)
-    if x then me:move(x * 0.25, z * 0.25) end
+    local x, y = leap.out(me)
+    if x then me:move(x * 0.25, y * 0.25) end
   end
-  if me.time % 2 == 0 and boons.sum(state, "trail") > 0 then qge.spawn("fire", me.x, me.z, { turn = me.turn }) end
+  if me.time % 2 == 0 and boons.sum(state, "trail") > 0 then qge.spawn("fire", me.x, me.y, { turn = me.turn }) end
   figures.show(me, "dash", me.time)                        -- the lamp streams behind him
   if me.time % 3 == 1 then look.shade(me) end
   if me.time >= n and (not leap.out(me) or me.time > 2 * n) then
@@ -80,8 +80,8 @@ end
 local function throw(me)
   local ember = feel.ember
   if me.time == ember.windup + 1 then
-    local x, z = qge.direction(me.turn)
-    qge.spawn("ember", me.x + x * 0.7, me.z + z * 0.7, { turn = me.turn, vx = x * ember.speed, vz = z * ember.speed })
+    local x, y = qge.direction(me.turn)
+    qge.spawn("ember", me.x + x * 0.7, me.y + y * 0.7, { turn = me.turn, vx = x * ember.speed, vy = y * ember.speed })
     me.embers = me.embers - 1
     sound("throw", me)
     qge.sparks { at = me, turn = me.turn, width = 50, count = 10, speed = 5, up = 1 }
@@ -140,25 +140,25 @@ function Keeper.on_tick(me, state, input)
   end
   remember(me, input, state)
   figures.watch(me, me.doing == "walk" and danger(me) or nil)
-  local moving = input.move_x ~= 0 or input.move_z ~= 0
+  local moving = input.move_x ~= 0 or input.move_y ~= 0
   if me.wish == "dash" and may(me, "dash") then
-    if moving then me:look_at(me.x + input.move_x, me.z + input.move_z) end
+    if moving then me:look_at(me.x + input.move_x, me.y + input.move_y) end
     if me.doing == "hit" then me.open = feel.keeper.dash + feel.keeper.open end      -- a dash does not end the row
     begin(me, "dash")
     me.body:clip_stop()
     me.time, me.wish = 1, ""
     me.leap = leap.way(me, feel.keeper.dash_way + boons.sum(state, "dash_way"))
     sound("dash", me)
-    qge.sparks { at = me, y = 0.1, turn = me.turn + 180, width = 80, count = 4, speed = 2, up = 0.4, gravity = 0,
+    qge.sparks { at = me, z = 0.1, turn = me.turn + 180, width = 80, count = 4, speed = 2, up = 0.4, gravity = 0,
       size = 0.8, seconds = 0.45, image = "dust", color = 0x8C96A8B0, cover = 1 }
   elseif me.wish == "attack" and may(me, "attack") then
-    me:look_at(input.aim_x, input.aim_z)
+    me:look_at(input.aim_x, input.aim_y)
     strike.help_aim(me, feel.keeper)
     me.row, me.swing = me.open > 0 and me.row % #feel.hits + 1 or 1, me.swing + 1
     begin(me, "hit")
     me.time, me.wish = 1, ""
   elseif me.wish == "throw" and may(me, "throw") then
-    me:look_at(input.aim_x, input.aim_z)
+    me:look_at(input.aim_x, input.aim_y)
     strike.help_aim(me, feel.ember)
     begin(me, "throw")
     me.time, me.wish = 1, ""
@@ -183,8 +183,8 @@ function Keeper.hurt(me, amount, from, state)
   local my = feel.keeper
   me.hp, me.safe, me.reel = me.hp - amount, my.grace, 10
   state.wounds = state.wounds + 1
-  local x, z = qge.direction(from.turn)
-  me.vx, me.vz = x * my.hurt_push * me.drag, z * my.hurt_push * me.drag
+  local x, y = qge.direction(from.turn)
+  me.vx, me.vy = x * my.hurt_push * me.drag, y * my.hurt_push * me.drag
   me.body.flash_ticks = 5
   if me.hp > 0 then figures.flinch(me) end
   state.now.red = 40
@@ -195,7 +195,7 @@ function Keeper.hurt(me, amount, from, state)
   sound(me.hp > 0 and "hurt" or "fall", me)
   local breath = boons.sum(state, "breath")
   if breath > 0 then
-    qge.spawn("ripple", me.x, me.z, { to = breath, life = 16, mark_width = 0.3 })
+    qge.spawn("ripple", me.x, me.y, { to = breath, life = 16, mark_width = 0.3 })
     for _, foe in ipairs(qge.hit(me, { distance = breath, team = 2 })) do
       if not foe.gone and foe.hurt then
         me:look_at(foe)

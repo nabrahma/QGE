@@ -370,7 +370,7 @@ Added since, because the director asked for an engine that can stand beside the 
 | Things in the world | One struct `Thing`, up to 1,024 per scene, and one table of its properties. The table makes the scene file, the inspector, the Lua fields and the help | A new property is one line. This replaces the node classes of a general engine |
 | Scene files | `scenes/<name>.scene`: plain text, one block per thing, only what differs from the default | Readable, and Git can merge it |
 | Numbers | `src/world` may use floats under the rules of section 14. The desk keeps whole numbers | Directions and speeds need them. Box2D shows it can be exact |
-| Movement | Circles against circles and boxes, on flat ground. x is right, z is towards the camera, y is up. One unit is a metre | Enough for both kinds of game, and testable to the last digit |
+| Movement | Circles against circles and boxes, on flat ground. x is right, y is away from the camera, z is up, as in Blender (decision 44). One unit is a metre | Enough for both kinds of game, and testable to the last digit |
 | Characters | Skinned glTF models, or sprite sheets that stand on the ground and face the camera | The first Hades did the one, the second does the other |
 | Light | One sun with a shadow, up to 32 lamps, a warped diffuse curve and a rim | See `docs/research/v0.2.md` |
 | One file | Everything is linked in, the C and C++ runtimes too. Fonts, shaders, sounds, templates and help are packed onto the end of the program. A file of the same name next to the program wins, which is how live reload works while developing QGE | As Godot does it. Deleting the file removes QGE |
@@ -401,7 +401,7 @@ The whole list: [structure.md](structure.md).
 A scene:
 
 ```text
-qge scene 1
+qge scene 2
 
 [scene]
 sun = 0.9 0.8 0.7
@@ -411,7 +411,7 @@ camera_distance = 18
 id = 1
 name = Zoe
 kind = player
-at = 0 0 2
+at = 0 -2 0
 model = hero
 ```
 
@@ -425,8 +425,8 @@ function imp.on_spawn(me, state) me.hp = 30 end
 function imp.on_tick(me, state, input)
   local hero = qge.nearest("player", me)
   if not hero then return end
-  local dx, dz = me:way_to(hero)
-  me:move(dx * 0.05, dz * 0.05)
+  local dx, dy = me:way_to(hero)
+  me:move(dx * 0.05, dy * 0.05)
 end
 
 return imp

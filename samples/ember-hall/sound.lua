@@ -38,7 +38,7 @@ local SOUNDS = {
 -- left, for a warden does not move when it is hit. qge.random belongs to the rules, and a sound must not change them.
 return function(name, at)
   for _, layer in ipairs(SOUNDS[name]) do
-    local kind = at and math.floor(math.abs(at.x * 7 + at.z * 13) + (at.hp or 0)) % (layer.kinds or 3) + 1 or 1
-    qge.play(layer[1]:gsub("%*", tostring(kind)), { volume = layer[2], pitch = layer[3], vary = layer[4], x = at and at.x, z = at and at.z })
+    local kind = at and math.floor(math.abs(at.x * 7 - at.y * 13) + (at.hp or 0)) % (layer.kinds or 3) + 1 or 1
+    qge.play(layer[1]:gsub("%*", tostring(kind)), { volume = layer[2], pitch = layer[3], vary = layer[4], x = at and at.x, y = at and at.y })
   end
 end

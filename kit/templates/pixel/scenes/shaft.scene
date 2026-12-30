@@ -1,4 +1,4 @@
-qge scene 1
+qge scene 2
 
 # High walls: only who has the claws gets up here.
 [scene]
@@ -68,13 +68,13 @@ row = ################
 id = 1
 name = Hero
 kind = hero
-at = 38 6 0
+at = 38 0 6
 
 # With this he can hold on to walls and jump off them.
 [thing]
 id = 2
 kind = gift
-at = 45 -4 0
+at = 45 0 -4
 gives = claws
 says = You can hold on to walls now, and jump off them.
 
@@ -82,7 +82,7 @@ says = You can hold on to walls now, and jump off them.
 id = 3
 sprite = pillar
 sprite_height = 11.85
-at = 43 -5 -8
+at = 43 8 -5
 tint = #8090b0
 shadow = no
 shape = none
@@ -91,7 +91,7 @@ shape = none
 id = 4
 sprite = pillar
 sprite_height = 14.26
-at = 48 -5 -13
+at = 48 13 -5
 tint = #506088
 shadow = no
 shape = none

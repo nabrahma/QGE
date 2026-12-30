@@ -464,7 +464,7 @@ TEST(world_camera_follows) {
     static World w;
     world_init(&w);
     world_set_text(&w, 0, "camera_follow", "Zoe", why);
-    world_set_text(&w, 0, "camera_at", "0 1 0", why);
+    world_set_text(&w, 0, "camera_at", "0 0 1", why);
     const uint32_t other = world_add(&w), id = world_add(&w);
     CHECK(world_set_text(&w, id, "name", "Zoe", why) && world_set_text(&w, id, "at", "3 0 0", why) && world_set_text(&w, other, "kind", "Zoe", why));
     step(&w);
@@ -652,7 +652,7 @@ TEST(world_place_between_steps) {
     world_set_text(&w, id, "turn", "350", why);
     char text[8];
     snprintf(text, sizeof text, "%u", id);
-    CHECK(world_set_text(&w, child, "parent", text, why) && world_set_text(&w, child, "at", "0 0 1", why));
+    CHECK(world_set_text(&w, child, "parent", text, why) && world_set_text(&w, child, "at", "0 -1 0", why));
     step(&w);
     world_begin(&w);
     world_set_text(&w, id, "turn", "10", why);
@@ -693,13 +693,13 @@ static uint32_t with(World *w, const char *const *words) {         // name, valu
 TEST(world_floors) {
     static World w;
     world_init(&w);
-    const uint32_t hero = with(&w, (const char *const[]){"name", "Zoe", "at", "0 0 9", "solid", "yes", NULL});
-    const uint32_t sword = with(&w, (const char *const[]){"parent", "1", "at", "0 1 0", NULL}), pillar = with(&w, (const char *const[]){"at", "0 0 -4", "fixed", "yes", NULL});
+    const uint32_t hero = with(&w, (const char *const[]){"name", "Zoe", "at", "0 -9 0", "solid", "yes", NULL});
+    const uint32_t sword = with(&w, (const char *const[]){"parent", "1", "at", "0 0 1", NULL}), pillar = with(&w, (const char *const[]){"at", "0 4 0", "fixed", "yes", NULL});
     float slope[2];
     CHECK(world_floor(&w, 0, 0, false, slope) == 0 && slope[0] == 0 && world_place(&w, 0, 1).at[1] == 0);
     // Up a stair of 1.5 metres from z = 2 to z = -1, and there is a platform behind it.
-    const uint32_t stairs = with(&w, (const char *const[]){"shape", "box", "size", "4 1.5 3", "at", "0 0 0.5", "ground", "stairs", "fixed", "yes", NULL});
-    const uint32_t platform = with(&w, (const char *const[]){"shape", "box", "size", "8 1.5 6", "at", "0 0 -4", "ground", "flat", "fixed", "yes", NULL});
+    const uint32_t stairs = with(&w, (const char *const[]){"shape", "box", "size", "4 3 1.5", "at", "0 -0.5 0", "ground", "stairs", "fixed", "yes", NULL});
+    const uint32_t platform = with(&w, (const char *const[]){"shape", "box", "size", "8 6 1.5", "at", "0 4 0", "ground", "flat", "fixed", "yes", NULL});
     CHECK_EQ(w.floor_count, 2);
     CHECK(world_floor(&w, 0, 2.1f, false, NULL) == 0 && absf(world_floor(&w, 0, 0.5f, false, slope) - 0.75f) < 1e-5f && absf(slope[0]) < 1e-6f && absf(slope[1] + 0.5f) < 1e-6f);
     CHECK(world_floor(&w, 0, -3, false, slope) == 1.5f && slope[1] == 0 && world_floor(&w, 4.1f, -3, false, NULL) == 0 && world_floor(&w, 2.1f, 0.5f, false, NULL) == 0);
@@ -714,14 +714,14 @@ TEST(world_floors) {
     CHECK(before == 1.5f && level > 2100);
     // y stays what it was for the rules. The picture, the camera and what hangs on the hero go up; what is fixed stays.
     CHECK(world_set_text(&w, 0, "camera_follow", "Zoe", why) && world_set_text(&w, 0, "camera_soft", "0", why));
-    CHECK(world_set_text(&w, hero, "at", "0 0 -3", why) && world_set_text(&w, hero, "ground", "none", why));
+    CHECK(world_set_text(&w, hero, "at", "0 3 0", why) && world_set_text(&w, hero, "ground", "none", why));
     if (world_begin(&w)) world_tick(&w, &work);
     const uint32_t a = world_index(&w, hero), b = world_index(&w, sword), c = world_index(&w, pillar);
     CHECK(w.things[a].at[1] == 0 && world_place(&w, a, 1).at[1] == 1.5f && world_place(&w, b, 1).at[1] == 2.5f && world_place(&w, c, 1).at[1] == 0);
     CHECK(world_view(&w, 1).at[1] == 1.5f);
     // The highest one counts, also when both are below 0; a hidden one and one that is gone do not.
-    CHECK(world_set_text(&w, platform, "at", "0 -3 -4", why) && world_floor(&w, 0, -3, false, NULL) == -1.5f);
-    const uint32_t deeper = with(&w, (const char *const[]){"shape", "box", "size", "1 1 1", "at", "0 -9 -3", "ground", "flat", NULL});
+    CHECK(world_set_text(&w, platform, "at", "0 4 -3", why) && world_floor(&w, 0, -3, false, NULL) == -1.5f);
+    const uint32_t deeper = with(&w, (const char *const[]){"shape", "box", "size", "1 1 1", "at", "0 3 -9", "ground", "flat", NULL});
     CHECK(world_floor(&w, 0, -3, false, NULL) == -1.5f && w.floor_count == 3);
     CHECK(world_set_text(&w, platform, "hidden", "yes", why) && world_floor(&w, 0, -3, false, NULL) == -8);
     CHECK(world_remove(&w, deeper) && w.floor_count == 2 && world_floor(&w, 0, -3, false, NULL) == 0);

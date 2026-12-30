@@ -190,7 +190,7 @@ static void draw_scenes(const Size *s, const char *settings, const char *project
     robot_wait(r, 0.4f);
     shot(r, s, "4j-a-mark");
     robot_key(r, 'z', UI_CTRL);
-    ed_add_thing(e, "kind=imp\nscale=1.2 2.2 1.2\n", "", (const float[3]){-2, 0, 0.5f});                       // a big, slow one: no code
+    ed_add_thing(e, "kind=imp\nscale=1.2 1.2 2.2\n", "", (const float[3]){-2, 0, 0.5f});                       // a big, slow one: no code
     robot_event(r, EVENT_WHEEL)->y = 100;
     robot_wait(r, 0.4f);
     press_value(r, "own pace");
@@ -237,7 +237,7 @@ static void draw_scenes(const Size *s, const char *settings, const char *project
     robot_key(r, 'f', 0);
     robot_wait(r, 0.4f);
     shot(r, s, "4m-the-hero-of-a-side-room");
-    static const char MISTAKE[] = "qge scene 1\n\n[scene]\ncamera_distance = far\n";
+    static const char MISTAKE[] = "qge scene 2\n\n[scene]\ncamera_distance = far\n";
     ed_join(folder, sizeof folder, e->folder, "scenes/", "cellar.scene");
     plat_write_file(folder, MISTAKE, sizeof MISTAKE - 1);
     ed_visit(e, "scenes/cellar.scene");

@@ -68,7 +68,7 @@ bool asked_for(const char *path) {
 
 // ---- properties, with the names they have in Lua ----
 static const char *part_name(const Prop *p, int part) {    // three numbers have one name each
-    static const char *const PARTS[][4] = {{"at", "x", "y", "z"}, {"velocity", "vx", "vy", "vz"}, {"scale", "sx", "sy", "sz"}, {"size", "width", "height", "depth"}};
+    static const char *const PARTS[][4] = {{"at", "x", "y", "z"}, {"velocity", "vx", "vy", "vz"}, {"scale", "sx", "sy", "sz"}, {"size", "width", "depth", "height"}};
     for (size_t i = 0; i < sizeof PARTS / sizeof *PARTS; i++)
         if (strcmp(p->name, PARTS[i][0]) == 0) return PARTS[i][1 + part];
     return p->name;
@@ -131,7 +131,7 @@ static void look_at_thing(Look *l, const World *w, uint32_t id) {
         if (strcmp(p->name, "name") == 0 || strcmp(p->name, "id") == 0 || (strcmp(p->name, "kind") == 0 && strchr(name, '['))) continue;       // its path says that
         for (int part = 0; part < (p->kind == PROP_THREE ? 3 : 1); part++) {
             const char *called = part_name(p, part);
-            const bool place = strcmp(called, "x") == 0 || strcmp(called, w->scene.side ? "y" : "z") == 0;
+            const bool place = strcmp(called, "x") == 0 || strcmp(called, w->scene.side ? "z" : "y") == 0;
             if (is_default(p, &v, part) && !place) continue;
             snprintf(path, sizeof path, "%s.%s", name, called);
             value_text(w, p, &v, part, value, sizeof value);
@@ -315,7 +315,7 @@ bool room_default(const World *w, const char *path, char *out, size_t cap) {
 }
 
 // ---- what `qge state` says about things ----
-// room.imp[17] = { x = 3.2, z = -4, hp = 29 }: one line for each, as long as nobody asks for more.
+// room.imp[17] = { x = 3.2, y = 4, hp = 29 }: one line for each, as long as nobody asks for more.
 void say_thing(const Look *l, uint32_t at, const char *after) {
     char text[1024];
     const char *name = l->text + l->lines[at].path;
@@ -403,10 +403,10 @@ static bool on_side_picture(const World *w, const WorldView *v, const float at[2
 
 void room_hand(const World *w, Hand *h, InputFrame *f) {
     const WorldView v = world_view(w, 1);
-    const bool in_side = w->scene.side;                    // there the second number is y, and up is more
+    const bool in_side = w->scene.side;                    // the second number says how high up there, and on the ground how far away
+    const float point[2] = {h->aim[0], in_side ? h->aim[1] : -h->aim[1]}, down = -h->way[1];
     float s, c;
     world_direction(v.turn, &s, &c);
-    const float down = in_side ? -h->way[1] : h->way[1];
     float stick[2] = {h->way[0] * c - down * s, h->way[0] * s + down * c};
     const float length = sqrtf(stick[0] * stick[0] + stick[1] * stick[1]), full = 127 / (length > 1 ? length : 1);
     f->move_x = (int8_t)lroundf(stick[0] * full);
@@ -419,9 +419,9 @@ void room_hand(const World *w, Hand *h, InputFrame *f) {
     float x = (float)h->x / 16, y = (float)h->y / 16, far_x, far_y, near = 0, far = 1;
     #define SEEN(at) (in_side ? on_side_picture(w, &v, at, &far_x, &far_y) : on_picture(&v, at, &far_x, &far_y))
     const float second = in_side ? middle.at[1] : middle.at[2];
-    if (SEEN(h->aim)) near = 1, x = far_x, y = far_y;
+    if (SEEN(point)) near = 1, x = far_x, y = far_y;
     for (int i = 0; i < 20 && near < 1; i++) {
-        const float half = (near + far) / 2, at[2] = {middle.at[0] + (h->aim[0] - middle.at[0]) * half, second + (h->aim[1] - second) * half};
+        const float half = (near + far) / 2, at[2] = {middle.at[0] + (point[0] - middle.at[0]) * half, second + (point[1] - second) * half};
         if (SEEN(at)) near = half, x = far_x, y = far_y;
         else far = half;
     }

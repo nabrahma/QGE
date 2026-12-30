@@ -1,6 +1,6 @@
 # sound (`src/platform/audio.c`, `src/platform/echo.c`, `src/session/sounds.c`)
 
-From `qge.play("hit", { x = me.x, z = me.z })` to the speakers. Contracts: the audio part of `src/platform/platform.h`, the sound part of `src/session/session.h`. Order and numbers: `../work/014-sound-and-screen.md`.
+From `qge.play("hit", { x = me.x, y = me.y })` to the speakers. Contracts: the audio part of `src/platform/platform.h`, the sound part of `src/session/session.h`. Order and numbers: `../work/014-sound-and-screen.md`.
 
 ## The way of a sound
 

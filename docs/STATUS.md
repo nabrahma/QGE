@@ -2,6 +2,12 @@
 
 **2026-12-30. Everything that the PRD asks for in v0.1 and v0.2 is built and on `main`. What is left can only be done by a person: play, look, listen, measure on a Steam Deck.**
 
+## Z is up (2026-12-30)
+
+Asked for by the director: x right, y away from the camera, z up, in the editor, scenes, Lua, commands and guides, see [022](work/022-z-is-up.md) and decision 44. Scenes begin with `qge scene 2`. Inside of the world, the renderer and the importer y stays up, as in glTF, and every recorded game looks the same as before.
+
+**Next:** the director's own game. "i will feed ideas adn all from my end". It gets a folder and a repository of its own, made with `qge new`; faults of the engine come back here.
+
 ## Blender's keys for things (2026-12-30)
 
 G, R and S with X, Y, Z and numbers, Shift + D, X, Alt + G, R, S, Alt + H, A and Ctrl + I: see [021](work/021-keys-of-blender.md) and decision 43. W goes through the handles now, and lines and shapes are Shift + Alt + Z. Not tried by a hand yet.

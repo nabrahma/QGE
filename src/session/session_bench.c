@@ -85,7 +85,7 @@ TEST(session_bench_lines_of_lua) {
         {"input:pressed", "local a = input:pressed('attack')", 1},
         {"qge.nearest among 1000", "if me.id % 10 == 0 then local a = qge.nearest('imp', me) end", 0.1},      // every tenth asks
     };
-    static const char ROOM[] = "qge scene 1\n[thing]\nkind = imp\n";
+    static const char ROOM[] = "qge scene 2\n[thing]\nkind = imp\n";
     double nothing = 0, empty = 0;
     for (size_t i = 0; i < sizeof LINES / sizeof *LINES; i++) {
         char game[1024];

@@ -13,8 +13,8 @@ end
 
 function game.fill(state)
   for _ = #qge.things("imp"), state.crowd - 1 do
-    local x, z = qge.random(270) / 10 - 13.5, qge.random(170) / 10 - 8.5
-    qge.spawn("imp", x, z, { hp = 20 + qge.random(20), pace = 0.8 + qge.random(10) / 10 })
+    local x, y = qge.random(270) / 10 - 13.5, 8.5 - qge.random(170) / 10
+    qge.spawn("imp", x, y, { hp = 20 + qge.random(20), pace = 0.8 + qge.random(10) / 10 })
   end
 end
 

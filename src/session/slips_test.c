@@ -24,7 +24,7 @@ static uint32_t lines_with(const char *a, const char *b) {         // whole line
 // A hero, four imps and what one kind says beyond that. Line 1 is the head, the kinds begin on line 2.
 #define GAME(kinds, tick) "local hero, imp, arrow = { radius = 0.4 }, { radius = 0.3 }, { radius = 0.1 } local g = { scene = 'one', kinds = { hero = hero, imp = imp, arrow = arrow } }\n" kinds "\n" \
     "function g.new_state() return { n = 0, imps = 0, shots = 0 } end function g.on_tick(state, input) state.n = state.n + 1 " tick " end return g"
-static const char ONE[] = "qge scene 1\n[thing]\nkind = hero\nat = 0 0 0\n[thing]\nkind = imp\nat = 5 0 0\n[thing]\nkind = imp\nat = 5 0 3\n[thing]\nkind = imp\nat = 5 0 6\n[thing]\nkind = imp\nat = 5 0 9\n";
+static const char ONE[] = "qge scene 2\n[thing]\nkind = hero\nat = 0 0 0\n[thing]\nkind = imp\nat = 5 0 0\n[thing]\nkind = imp\nat = 5 -3 0\n[thing]\nkind = imp\nat = 5 -6 0\n[thing]\nkind = imp\nat = 5 -9 0\n";
 enum { HERO = 1, IMP = 2 };
 
 typedef struct { Session *s; SimRules rules; } Play;
@@ -86,7 +86,7 @@ TEST(slips_leave_out_a_kind) {
     static const char *const NAMES[] = {"on_tick", "on_spawn", "on_touch", "on_remove"};
     for (int i = 0; i < 4; i++) {
         char code[2048];
-        snprintf(code, sizeof code, GAME("%s", "if state.n %% 20 == 0 then state.shots = state.shots + 1 state.a = qge.spawn('arrow', 5, 3) %s elseif state.n %% 20 == 5 and state.a and not state.a.gone then state.a:remove() end"), ARROWS[i], i == 2 ? "" : "state.a.fade_ticks = 5");   // who fades touches nobody
+        snprintf(code, sizeof code, GAME("%s", "if state.n %% 20 == 0 then state.shots = state.shots + 1 state.a = qge.spawn('arrow', 5, -3) %s elseif state.n %% 20 == 5 and state.a and not state.a.gone then state.a:remove() end"), ARROWS[i], i == 2 ? "" : "state.a.fade_ticks = 5");   // who fades touches nobody
         p = play(code, true);
         const uint32_t bad = failed(&p, 400, 0);
         char every[64];
@@ -236,7 +236,7 @@ TEST(slips_a_kind_comes_back) {
 
     // One well and more broken than anybody counts: it may not begin anew each time that the well one is tried.
     static char many[4096];
-    size_t n = (size_t)snprintf(many, sizeof many, "qge scene 1\n");
+    size_t n = (size_t)snprintf(many, sizeof many, "qge scene 2\n");
     for (int i = 0; i < 40; i++) n += (size_t)snprintf(many + n, sizeof many - n, "[thing]\nkind = imp\nat = %d 0 0\n", i * 2);
     p = play(GAME("function imp.on_tick(me, state) if me.id % 20 ~= 0 then me.word.x = 1 end state.imps = state.imps + 1 end", ""), true);
     CHECK(session_set_scene(p.s, "one", many, n) && session_start(p.s, 1));
@@ -325,7 +325,7 @@ TEST(slips_that_take_long_are_few) {
 TEST(slips_in_a_shared_file) {
     static char main_lua[4096], scene[2048];
     size_t n = (size_t)snprintf(main_lua, sizeof main_lua, "local shared = require 'shared' local g = { scene = 'many', kinds = {} }\nfor i = 1, 10 do g.kinds['k' .. i] = { on_tick = function(me, state) shared.step(me) state.imps = state.imps + 1 end } end\n"
-                                                           "function g.new_state() return { n = 0, imps = 0 } end function g.on_tick(state) state.n = state.n + 1 end return g"), at = (size_t)snprintf(scene, sizeof scene, "qge scene 1\n");
+                                                           "function g.new_state() return { n = 0, imps = 0 } end function g.on_tick(state) state.n = state.n + 1 end return g"), at = (size_t)snprintf(scene, sizeof scene, "qge scene 2\n");
     CHECK(n < sizeof main_lua);
     for (int i = 0; i < 40; i++) at += (size_t)snprintf(scene + at, sizeof scene - at, "[thing]\nkind = k%d\nat = %d 0 0\n", i % 10 + 1, i);
     static const char SHARED[] = "local s = {}\nfunction s.step(me)\n  local x = me.nobody + 1\nend\nreturn s";

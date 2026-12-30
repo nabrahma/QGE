@@ -1,4 +1,4 @@
-qge scene 1
+qge scene 2
 
 # The first room. Its land lies at 0 0 of the world, and the next one begins where it ends: see rooms.lua.
 [scene]
@@ -48,47 +48,47 @@ row = ####################################
 id = 1
 name = Hero
 kind = hero
-at = 5.5 4 0
+at = 5.5 0 4
 
 # He rests here, and comes back to it after a fall.
 [thing]
 id = 2
 kind = bench
-at = 8 4 -0.4
+at = 8 0.4 4
 
 [thing]
 id = 3
 kind = crawler
-at = 23 5 0
+at = 23 0 5
 
 [thing]
 id = 4
 model = box
-at = 10 3 -8
-scale = 2 14 0.6
+at = 10 8 3
+scale = 2 0.6 14
 tint = #1a2636
 shape = none
 
 [thing]
 id = 5
 model = box
-at = 19 3 -13
-scale = 3 18 0.6
+at = 19 13 3
+scale = 3 0.6 18
 tint = #182332
 shape = none
 
 [thing]
 id = 6
 model = box
-at = 28 3 -8
-scale = 2 14 0.6
+at = 28 8 3
+scale = 2 0.6 14
 tint = #1a2636
 shape = none
 
 [thing]
 id = 7
 model = box
-at = 33 2 -13
-scale = 3 18 0.6
+at = 33 13 2
+scale = 3 0.6 18
 tint = #182332
 shape = none

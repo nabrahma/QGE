@@ -12,42 +12,42 @@ local function one_of(...)
   return function(me) me.model = models[me.id % #models + 1] end
 end
 
-local function piece(me, model, x, z, turn, scale)
-  qge.spawn("", x, z, { y = me.y, model = model, turn = turn, scale = scale, tint = me.tint, fixed = true })
+local function piece(me, model, x, y, turn, scale)
+  qge.spawn("", x, y, { z = me.z, model = model, turn = turn, scale = scale, tint = me.tint, fixed = true })
 end
 
 -- A wall in a scene is one box, however long. Here it becomes pieces of about two metres, and a buttress at each end.
 local function build(me)
-  local along_x = me.sx >= me.sz
-  local long, deep = along_x and me.sx or me.sz, along_x and me.sz or me.sx
-  local low, turn = me.sy < 1, along_x and 0 or 90
+  local along_x = me.sx >= me.sy
+  local long, deep = along_x and me.sx or me.sy, along_x and me.sy or me.sx
+  local low, turn = me.sz < 1, along_x and 0 or 90
   local n = math.max(1, math.floor(long / 2 + 0.5))
   for i = 1, n do
     local at = (i - 0.5) / n * long - long / 2
     local model = low and "sill" or ({ "wall_a", "wall_b", "wall_a", "wall_broken", "wall_b" })[(i * 3 + me.id) % 5 + 1]
-    piece(me, model, me.x + (along_x and at or 0), me.z + (along_x and 0 or at), turn, { long / n / 2, low and me.sy or me.sy / 3, deep })
+    piece(me, model, me.x + (along_x and at or 0), me.y - (along_x and 0 or at), turn, { long / n / 2, deep, low and me.sz or me.sz / 3 })
   end
   for side = -1, 1, 2 do
     local at = side * (long / 2 - 0.5)
     if not low and long > 6 then
-      piece(me, "corner", me.x + (along_x and at or 0), me.z + (along_x and 0 or at), turn, { 1, me.sy / 3, 1 })
+      piece(me, "corner", me.x + (along_x and at or 0), me.y - (along_x and 0 or at), turn, { 1, 1, me.sz / 3 })
     end
   end
   me.model = ""                                            -- the box itself is only in the way from now on
 end
 
 local function pillar(me)
-  if me.sy < 1.8 then
+  if me.sz < 1.8 then
     me.model = "pillar_broken"
   else
-    qge.spawn("", me.x, me.z, { y = me.sy, model = "torch", turn = me.id * 40 % 360, tint = "#8a94a6", fixed = true })
+    qge.spawn("", me.x, me.y, { z = me.sz, model = "torch", turn = me.id * 40 % 360, tint = "#8a94a6", fixed = true })
   end
   me.turn = me.id * 77 % 360
 end
 
 -- The edge of a pit. Its model lies along x.
 local function edge(me)
-  if me.sz > me.sx then me.turn, me.sx, me.sz = 90, me.sz, me.sx end
+  if me.sy > me.sx then me.turn, me.sx, me.sy = 90, me.sy, me.sx end
 end
 
 -- `fixed` also says that a thing is no figure: figures get a line of light around them, and stones must not.

@@ -6,15 +6,15 @@ local Gift = { shape = "circle", radius = 0.6, sensor = true, flies = true, spri
 
 function Gift.on_spawn(me, state)
   if WORLD.taken(state.world, me) then return me:remove() end
-  me.high = me.y
+  me.high = me.z
   me.sprite = "gift_" .. me.gives
-  me.halo = qge.spawn("", 0, -1.4, { parent = me, z = -0.3, sprite = "halo", sprite_height = 4.4, shine = true, tint = "#ffcf8050", shadow = false })
+  me.halo = qge.spawn("", 0, -1.4, { parent = me, y = 0.3, sprite = "halo", sprite_height = 4.4, shine = true, tint = "#ffcf8050", shadow = false })
 end
 
 function Gift.on_tick(me)
   me.time = me.time + 1
-  me.y = me.high + 0.12 * qge.sin(me.time * 3)
-  if me.time % 9 == 0 then qge.sparks { x = me.x, y = me.y + 0.6, count = 1, speed = 0.8, up = 1, gravity = -1, size = 0.08, seconds = 1.2, color = 0xFFE0A0FF } end
+  me.z = me.high + 0.12 * qge.sin(me.time * 3)
+  if me.time % 9 == 0 then qge.sparks { x = me.x, z = me.z + 0.6, count = 1, speed = 0.8, up = 1, gravity = -1, size = 0.08, seconds = 1.2, color = 0xFFE0A0FF } end
 end
 
 function Gift.on_touch(me, other, state)
@@ -30,7 +30,7 @@ function Gift.on_touch(me, other, state)
   qge.play("gift")
   qge.flash(0xFFE0A038, 30)
   qge.slow(0.3, 24)
-  qge.sparks { x = me.x, y = me.y + 0.7, count = 50, speed = 6, up = 1, gravity = 0, size = 0.1, seconds = 1, color = 0xFFD890FF }
+  qge.sparks { x = me.x, z = me.z + 0.7, count = 50, speed = 6, up = 1, gravity = 0, size = 0.1, seconds = 1, color = 0xFFD890FF }
   me.fade_ticks = 12
 end
 

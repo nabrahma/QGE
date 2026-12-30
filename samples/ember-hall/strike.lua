@@ -49,16 +49,16 @@ function strike.tick(me, state)
     if not hit.heavy then look.swing(me, side_of(me) == 1, hit.reach) end
   end
   if swung > -2 and swung <= hit.active then               -- the step goes with the blow
-    local x, z = qge.direction(me.turn)
-    me:move(x * hit.step / (hit.active + 2), z * hit.step / (hit.active + 2))
+    local x, y = qge.direction(me.turn)
+    me:move(x * hit.step / (hit.active + 2), y * hit.step / (hit.active + 2))
   end
   figures.show(me, "hit" .. me.row, me.time)
   if swung >= 1 and swung <= hit.active then
     reach(me, hit, state)
     if hit.heavy and swung == 3 then                       -- the lamp meets the ground, whether it met somebody or not
-      local x, z = qge.direction(me.turn)
-      qge.sparks { x = me.x + x * 1.9, z = me.z + z * 1.9, y = 0.15, count = 26, speed = 5, up = 3.5, seconds = 0.5 }
-      qge.spawn("ripple", me.x + x * 1.9, me.z + z * 1.9, { y = 0.01 })
+      local x, y = qge.direction(me.turn)
+      qge.sparks { x = me.x + x * 1.9, y = me.y + y * 1.9, z = 0.15, count = 26, speed = 5, up = 3.5, seconds = 0.5 }
+      qge.spawn("ripple", me.x + x * 1.9, me.y + y * 1.9, { z = 0.01 })
       qge.shake(0.08, 12)
     end
   end

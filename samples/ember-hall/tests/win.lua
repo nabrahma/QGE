@@ -5,23 +5,23 @@ local feel = require "feel"
 local waves = require "waves"
 local AGAIN = false                                        -- tools/gates/ember_hall.py says true: then it plays for ten minutes
 
-local function go(dx, dz, more) return ("move %.2f %.2f"):format(dx, dz) .. (more or "") end
+local function go(dx, dy, more) return ("move %.2f %.2f"):format(dx, dy) .. (more or "") end
 
 -- How far it is to the walls, for the rooms are not equally large.
-local function free(x, z)
-  return not qge.ray(x[1], x[2], x[1] + z[1] * 2.5, x[2] + z[2] * 2.5, { radius = 0.4, walls = true })
+local function free(x, y)
+  return not qge.ray(x[1], x[2], x[1] + y[1] * 2.5, x[2] + y[2] * 2.5, { radius = 0.4, walls = true })
 end
 
--- Away from (x, z). When a wall or a pit is there: along it, to the side with more room.
-local function away(keeper, x, z, late)
-  local dx, dz = keeper.x - x, keeper.z - z
-  local far = math.max(0.1, qge.sqrt(dx * dx + dz * dz))
-  dx, dz = dx / far, dz / far
-  local here = { keeper.x, keeper.z }
-  for _, way in ipairs { { dx, dz }, { dx * 0.7 - dz * 0.7, dz * 0.7 + dx * 0.7 }, { dx * 0.7 + dz * 0.7, dz * 0.7 - dx * 0.7 }, { -dz, dx }, { dz, -dx } } do
+-- Away from (x, y). When a wall or a pit is there: along it, to the side with more room.
+local function away(keeper, x, y, late)
+  local dx, dy = keeper.x - x, keeper.y - y
+  local far = math.max(0.1, qge.sqrt(dx * dx + dy * dy))
+  dx, dy = dx / far, dy / far
+  local here = { keeper.x, keeper.y }
+  for _, way in ipairs { { dx, dy }, { dx * 0.7 + dy * 0.7, dy * 0.7 - dx * 0.7 }, { dx * 0.7 - dy * 0.7, dy * 0.7 + dx * 0.7 }, { dy, -dx }, { -dy, dx } } do
     if free(here, way) then return go(way[1], way[2], late and "; press dash") end
   end
-  return go(-dx, -dz, "; press dash")                      -- through it, for there is no other way
+  return go(-dx, -dy, "; press dash")                      -- through it, for there is no other way
 end
 
 -- The oldest warden: out of its way when it runs, and through its ring.
@@ -29,7 +29,7 @@ local function dodge_elder(keeper)
   for _, ring in ipairs(qge.things("ring")) do
     local far = ring:distance(keeper)
     if ring.fade_ticks == 0 and far > ring.mark_radius - 0.7 and far - ring.mark_radius < 0.75 then
-      return go((ring.x - keeper.x) / far, (ring.z - keeper.z) / far, "; press dash")
+      return go((ring.x - keeper.x) / far, (ring.y - keeper.y) / far, "; press dash")
     end
   end
   local elder = qge.things("elder")[1]
@@ -37,15 +37,15 @@ local function dodge_elder(keeper)
   local far = elder:distance(keeper)
   if elder.doing == "announce" then
     local left = (elder.broken and feel.elder.quick or feel.elder.announce) - elder.time
-    if left < 42 and far < feel.elder.reach + 0.8 then return away(keeper, elder.x, elder.z, left < 14) end
+    if left < 42 and far < feel.elder.reach + 0.8 then return away(keeper, elder.x, elder.y, left < 14) end
   elseif elder.doing == "run" or elder.doing == "aim" and elder.time > feel.elder.aim - 6 then
-    local x, z = qge.direction(elder.turn)
-    local dx, dz = keeper.x - elder.x, keeper.z - elder.z
-    local ahead, beside = dx * x + dz * z, dx * z - dz * x
+    local x, y = qge.direction(elder.turn)
+    local dx, dy = keeper.x - elder.x, keeper.y - elder.y
+    local ahead, beside = dx * x + dy * y, dx * y - dy * x
     if ahead > 0 and math.abs(beside) < 2.6 then
-      local side = beside > 0 and 1 or -1
-      if not free({ keeper.x, keeper.z }, { z * side, -x * side }) then side = -side end
-      return go(z * side, -x * side, elder.doing == "run" and ahead < 5 and "; press dash")
+      local side = beside >= 0 and 1 or -1
+      if not free({ keeper.x, keeper.y }, { y * side, -x * side }) then side = -side end
+      return go(y * side, -x * side, elder.doing == "run" and ahead < 5 and "; press dash")
     end
   end
 end
@@ -55,20 +55,20 @@ local function dodge(keeper)
   local step = dodge_elder(keeper)
   if step then return step end
   for _, spit in ipairs(qge.things("spit")) do             -- a step to the side, a dash when it is close
-    local x, z = qge.direction(spit.turn)
-    local dx, dz = keeper.x - spit.x, keeper.z - spit.z
-    local ahead, beside = dx * x + dz * z, dx * z - dz * x
+    local x, y = qge.direction(spit.turn)
+    local dx, dy = keeper.x - spit.x, keeper.y - spit.y
+    local ahead, beside = dx * x + dy * y, dx * y - dy * x
     if ahead > 0 and ahead < 3.5 and math.abs(beside) < 0.9 then
-      local side = beside > 0 and 1 or -1
-      if not free({ keeper.x, keeper.z }, { z * side, -x * side }) then side = -side end
-      return go(z * side, -x * side, ahead < 1.6 and "; press dash")
+      local side = beside >= 0 and 1 or -1
+      if not free({ keeper.x, keeper.y }, { y * side, -x * side }) then side = -side end
+      return go(y * side, -x * side, ahead < 1.6 and "; press dash")
     end
   end
   for _, sort in ipairs { { "husk", feel.husk, 14, 7 }, { "warden", feel.warden, 34, 10 } } do
     for _, foe in ipairs(qge.things(sort[1])) do
       local left = sort[2].announce - foe.time
       if foe.doing == "announce" and left < sort[3] and foe:distance(keeper) < sort[2].reach + 0.8 then
-        return away(keeper, foe.x, foe.z, left < sort[4])
+        return away(keeper, foe.x, foe.y, left < sort[4])
       end
     end
   end
@@ -79,7 +79,7 @@ local function fight(keeper)
   if step then return step end
   local spitter = qge.nearest("spitter", keeper, 9)
   if spitter and keeper.embers > 0 and keeper:sees(spitter) and spitter.doing ~= "arrive" then
-    return ("move 0 0; aim %.2f %.2f; press special"):format(spitter.x, spitter.z)
+    return ("move 0 0; aim %.2f %.2f; press special"):format(spitter.x, spitter.y)
   end
   local near, best = nil, 99
   for _, kind in ipairs { "husk", "spitter", "warden", "elder" } do
@@ -87,9 +87,9 @@ local function fight(keeper)
     if foe and foe:distance(keeper) - foe.radius < best then near, best = foe, foe:distance(keeper) - foe.radius end
   end
   if not near then return "move 0 0" end
-  if best < 2 then return ("move 0 0; aim %.2f %.2f; press attack"):format(near.x, near.z) end
-  local dx, dz = keeper:way_to(near)
-  return go(dx or 0, dz or 0)
+  if best < 2 then return ("move 0 0; aim %.2f %.2f; press attack"):format(near.x, near.y) end
+  local dx, dy = keeper:way_to(near)
+  return go(dx or 0, dy or 0)
 end
 
 local function watch()
@@ -144,7 +144,7 @@ return function(state, tick)
   local goal = qge.nearest("gift", keeper) or state.open == 1 and qge.find("Door")
   if not goal then return "move 0 0" end
   if goal.kind == "gift" and goal:distance(keeper) < feel.gifts.near - 0.2 then return "move 0 0; press use" end
-  local dx, dz = keeper:way_to(goal)
-  if not dx then dx, dz = qge.direction(qge.turn_to(goal.x - keeper.x, goal.z - keeper.z)) end
-  return go(dx, dz)
+  local dx, dy = keeper:way_to(goal)
+  if not dx then dx, dy = qge.direction(qge.turn_to(goal.x - keeper.x, goal.y - keeper.y)) end
+  return go(dx, dy)
 end

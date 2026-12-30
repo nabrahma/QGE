@@ -7,7 +7,7 @@ local moment = {}
 -- far: from how far the camera looks in this room, or nil for the usual.
 function moment.new(far)
   far = far or feel.camera.distance
-  return { stop = 0, slow = 0, kick_x = 0, kick_z = 0, close = 0, far = far, distance = far, red = 0, whole = false }
+  return { stop = 0, slow = 0, kick_x = 0, kick_y = 0, close = 0, far = far, distance = far, red = 0, whole = false }
 end
 
 -- Time stands still for so many ticks.
@@ -23,8 +23,8 @@ end
 
 -- The picture jumps along with a blow, and swings back and forth on its way.
 function moment.kick(state, turn, metres)
-  local x, z = qge.direction(turn)
-  state.now.kick_x, state.now.kick_z = x * metres * feel.camera.kick, z * metres * feel.camera.kick
+  local x, y = qge.direction(turn)
+  state.now.kick_x, state.now.kick_y = x * metres * feel.camera.kick, y * metres * feel.camera.kick
   qge.shake(metres, metres > 0.1 and 24 or 9, turn)
 end
 
@@ -52,16 +52,16 @@ function moment.tick(state, input)
   room.camera_distance = now.distance
 
   local keeper = qge.find("Keeper")
-  local x, z = (input.aim_x - keeper.x) * camera.lean, (input.aim_z - keeper.z) * camera.lean
-  local far = qge.sqrt(x * x + z * z)
-  if far > camera.lean_most then x, z = x / far * camera.lean_most, z / far * camera.lean_most end
-  if keeper.hp <= 0 then x, z = 0, 0 end
+  local x, y = (input.aim_x - keeper.x) * camera.lean, (input.aim_y - keeper.y) * camera.lean
+  local far = qge.sqrt(x * x + y * y)
+  if far > camera.lean_most then x, y = x / far * camera.lean_most, y / far * camera.lean_most end
+  if keeper.hp <= 0 then x, y = 0, 0 end
   if now.whole then                                        -- the last picture shows the hall, wherever he stands
     local lamp, part = qge.find("Lamp"), (now.distance - now.far) / (camera.whole - now.far)
-    x, z = (lamp.x - keeper.x) * camera.whole_x * part, (lamp.z + camera.whole_z - keeper.z) * camera.whole_x * part
+    x, y = (lamp.x - keeper.x) * camera.whole_x * part, (lamp.y - camera.whole_y - keeper.y) * camera.whole_x * part
   end
-  if not still then now.kick_x, now.kick_z = now.kick_x * camera.kick_fades, now.kick_z * camera.kick_fades end
-  room.camera_at_x, room.camera_at_z = x + now.kick_x, z + now.kick_z
+  if not still then now.kick_x, now.kick_y = now.kick_x * camera.kick_fades, now.kick_y * camera.kick_fades end
+  room.camera_at_x, room.camera_at_y = x + now.kick_x, y + now.kick_y
   return still
 end
 

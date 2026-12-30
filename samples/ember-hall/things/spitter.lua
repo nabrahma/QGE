@@ -24,11 +24,11 @@ local function walk(me, keeper, state)
     return
   end
   if far < my.too_near then
-    local x, z = qge.direction(me.turn + 180 + 35 * me.side)
-    if not foe.step(me, x, z, my.speed) then me.side = -me.side end
+    local x, y = qge.direction(me.turn + 180 + 35 * me.side)
+    if not foe.step(me, x, y, my.speed) then me.side = -me.side end
   elseif far > my.sight - 1 or not sees then
-    local dx, dz = me:way_to(keeper)
-    if dx then foe.step(me, dx, dz, my.speed) end
+    local dx, dy = me:way_to(keeper)
+    if dx then foe.step(me, dx, dy, my.speed) end
   else
     foe.circle(me, my.stroll, 0)
   end
@@ -42,7 +42,7 @@ local function announce(me, keeper)
     for i = 1, my.shots do foe.sign(me, { mark = "line", mark_radius = my.shown, mark_width = 0.22 }) end
   end
   for i, sign in ipairs(me.signs) do                       -- one line for the way of each ember
-    sign.x, sign.z, sign.turn = me.x, me.z, me.turn + (i - (my.shots + 1) / 2) * my.fan
+    sign.x, sign.y, sign.turn = me.x, me.y, me.turn + (i - (my.shots + 1) / 2) * my.fan
     sign.mark_fill = me.time / my.announce
   end
   figures.show(me, "announce", me.time)
@@ -50,10 +50,10 @@ local function announce(me, keeper)
   if me.time < my.announce then return end
   for i = 1, my.shots do
     local turn = me.turn + (i - (my.shots + 1) / 2) * my.fan
-    local x, z = qge.direction(turn)
-    qge.spawn("spit", me.x + x * 0.8, me.z + z * 0.8, { turn = turn, vx = x * my.shot_speed, vz = z * my.shot_speed })
+    local x, y = qge.direction(turn)
+    qge.spawn("spit", me.x + x * 0.8, me.y + y * 0.8, { turn = turn, vx = x * my.shot_speed, vy = y * my.shot_speed })
   end
-  qge.sparks { at = me, turn = me.turn, width = 70, y = 1.1, count = 18, speed = 6, up = 1, color = 0xFF6A28FF }
+  qge.sparks { at = me, turn = me.turn, width = 70, z = 1.1, count = 18, speed = 6, up = 1, color = 0xFF6A28FF }
   sound("spitter_shoots", me)
   foe.drop_signs(me, 8)
   turns.give_back(me)

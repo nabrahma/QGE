@@ -285,14 +285,14 @@ TEST(room_images_of_a_project_are_square_or_smooth) {
 }
 
 // ---- the picture ----
-static const char HALL[] = "qge scene 1\n[scene]\ncamera_follow = hero\nbackground = #ff0000\n"
-    "[thing]\nid = 1\nname = hero\nkind = hero\nmodel = hero\nat = 1 0 2\nturn = 90\nradius = 0.4\nshape = circle\n"
-    "[thing]\nid = 2\nparent = 1\njoint = hand.R\nmodel = sword\nat = 0 0 0.5\n"
-    "[thing]\nid = 3\nparent = 2\nlamp = #ffffff\nlamp_range = 4\nlamp_power = 2\nlamp_height = 0\nat = 0 0 1\n"
-    "[thing]\nid = 4\nmodel = box\nat = -3 0 0\nscale = 1 2 1\ntint = #ff800080\nglow = 3\n"
-    "[thing]\nid = 5\nsprite = ghost\nat = 2 0 -1\nsprite_height = 1.5\nframe = 3\n"
-    "[thing]\nid = 6\nmodel = nothing\nat = 0 0 -3\n"
-    "[thing]\nid = 7\nsprite = nothing\nat = 1 0 -3\n"
+static const char HALL[] = "qge scene 2\n[scene]\ncamera_follow = hero\nbackground = #ff0000\n"
+    "[thing]\nid = 1\nname = hero\nkind = hero\nmodel = hero\nat = 1 -2 0\nturn = 90\nradius = 0.4\nshape = circle\n"
+    "[thing]\nid = 2\nparent = 1\njoint = hand.R\nmodel = sword\nat = 0 -0.5 0\n"
+    "[thing]\nid = 3\nparent = 2\nlamp = #ffffff\nlamp_range = 4\nlamp_power = 2\nlamp_height = 0\nat = 0 -1 0\n"
+    "[thing]\nid = 4\nmodel = box\nat = -3 0 0\nscale = 1 1 2\ntint = #ff800080\nglow = 3\n"
+    "[thing]\nid = 5\nsprite = ghost\nat = 2 1 0\nsprite_height = 1.5\nframe = 3\n"
+    "[thing]\nid = 6\nmodel = nothing\nat = 0 3 0\n"
+    "[thing]\nid = 7\nsprite = nothing\nat = 1 3 0\n"
     "[thing]\nid = 8\nmodel = sphere\nhidden = yes\nlamp = #ffffff\nlamp_range = 4\nlamp_power = 2\n"
     "[thing]\nid = 9\n";
 
@@ -415,13 +415,13 @@ TEST(room_children_lean_with_their_parent) {
     pcg32_seed(&r, 18, 3);
     double worst = 0, flat = 0;
     for (int round = 0; round < 300; round++) {
-        room("qge scene 1\n[thing]\nid = 1\nmodel = box\n[thing]\nid = 2\nparent = 1\nmodel = box\n[thing]\nid = 3\nparent = 2\nmodel = box\n"
+        room("qge scene 2\n[thing]\nid = 1\nmodel = box\n[thing]\nid = 2\nparent = 1\nmodel = box\n[thing]\nid = 3\nparent = 2\nmodel = box\n"
              "[thing]\nid = 4\nparent = 3\nmodel = box\nmark = disc\nmark_radius = 1\nlamp_range = 5\nlamp_power = 1\nlamp_height = 0\n");
         Frame tower[4];
         char text[96];
         for (uint32_t i = 0; i < 4; i++) {
             #define DICE(low, high) ((low) + ((high) - (low)) * (double)pcg32_below(&r, 10001) / 10000)
-            snprintf(text, sizeof text, "%.4f %.4f %.4f", DICE(-3, 3), DICE(0, 2), DICE(-3, 3)), set(i + 1, "at", text);
+            snprintf(text, sizeof text, "%.4f %.4f %.4f", DICE(-3, 3), DICE(-3, 3), DICE(0, 2)), set(i + 1, "at", text);
             snprintf(text, sizeof text, "%.4f %.4f %.4f", DICE(0.5, 2), DICE(0.5, 2), DICE(0.5, 2)), set(i + 1, "scale", text);
             snprintf(text, sizeof text, "%.3f", DICE(-360, 360)), set(i + 1, "turn", text);
             snprintf(text, sizeof text, "%.3f", DICE(-180, 180)), set(i + 1, "pitch", text);
@@ -450,7 +450,7 @@ TEST(room_children_lean_with_their_parent) {
     CHECK(worst < 0.001 && flat > 3);
 
     // On the way between two ticks it goes with it, and nothing jumps when the parent stands upright again.
-    room("qge scene 1\n[thing]\nid = 1\nmodel = box\nturn = 30\n[thing]\nid = 2\nparent = 1\nat = 0 2 0\nmodel = box\n");
+    room("qge scene 2\n[thing]\nid = 1\nmodel = box\nturn = 30\n[thing]\nid = 2\nparent = 1\nat = 0 0 2\nmodel = box\n");
     const Camera3D camera = room_camera(&world, 1, 1920, 1080);
     float last[3] = {0, 2, 0};
     for (int i = 0; i < 40; i++) {
@@ -476,10 +476,10 @@ TEST(room_signs_are_where_the_thing_is) {
     cook_figures(FOLDER "signs/");
     RoomArt *art = open_art(FOLDER "signs/");
     // One in the hand of somebody who strikes, one that nobody sees, one on a thing that is hidden, and a line.
-    room("qge scene 1\n[thing]\nid = 1\nkind = hero\nmodel = hero\nat = 1 0 2\nturn = 90\nscale = 1.5 1.5 1.5\nclip = swing\nshape = circle\nradius = 0.4\n"
-         "[thing]\nid = 2\nparent = 1\njoint = hand.R\nat = 0 0 0.5\nturn = 20\nmark = arc\nmark_radius = 2\nmark_open = 180\nmark_fill = 0.25\nmark_glow = 2\nmark_color = #10203080\n"
+    room("qge scene 2\n[thing]\nid = 1\nkind = hero\nmodel = hero\nat = 1 -2 0\nturn = 90\nscale = 1.5 1.5 1.5\nclip = swing\nshape = circle\nradius = 0.4\n"
+         "[thing]\nid = 2\nparent = 1\njoint = hand.R\nat = 0 -0.5 0\nturn = 20\nmark = arc\nmark_radius = 2\nmark_open = 180\nmark_fill = 0.25\nmark_glow = 2\nmark_color = #10203080\n"
          "[thing]\nid = 3\nmark = disc\nhidden = yes\n[thing]\nid = 4\nhidden = yes\n[thing]\nid = 5\nparent = 4\nmark = spot\n"
-         "[thing]\nid = 6\nat = 3 0.5 1\nturn = 90\nscale = 3 1 3\nmark = line\nmark_radius = 4\nmark_width = 0.5\n");
+         "[thing]\nid = 6\nat = 3 -1 0.5\nturn = 90\nscale = 3 3 1\nmark = line\nmark_radius = 4\nmark_width = 0.5\n");
     ticks(9);
     show(art);
     CHECK(list.item_count == 1 && list.mark_count == 3 && list.refused == 0);
@@ -499,7 +499,7 @@ TEST(room_signs_are_where_the_thing_is) {
     CHECK(line->kind == MARK_LINE && line->at[0] == 3 && line->at[1] == 0.5f && near(line->to[0], 7, 1e-5f) && line->to[1] == 0.5f && near(line->to[2], 1, 1e-5f) && line->radius == 0.25f && line->glow == 1);
 
     // In a crowd the signs of the game keep their place, and shades are missing. More signs than there is room for: the first ones.
-    room("qge scene 1\n[thing]\nname = floor\n");
+    room("qge scene 2\n[thing]\nname = floor\n");
     for (int i = 0; i < 200; i++) {
         const uint32_t id = world_add(&world);
         set(id, "model", "box"), set(id, "kind", "imp"), set(id, "shape", "circle"), set(id, "radius", "0.3"), set(id, "mark", "ring");
@@ -522,7 +522,7 @@ TEST(room_signs_are_where_the_thing_is) {
     show(crowd);
     CHECK_EQ(times("more than 256 marks, and the rest is missing"), 1);
     CHECK_EQ(times("models and sprites"), 0);
-    room("qge scene 1\n[thing]\nname = floor\n");
+    room("qge scene 2\n[thing]\nname = floor\n");
     for (int i = 0; i < 600; i++) {
         const uint32_t id = world_add(&world);
         set(id, "model", "box"), set(id, "sprite", "none");
@@ -537,7 +537,7 @@ TEST(room_signs_are_where_the_thing_is) {
 TEST(room_fading_takes_all_of_a_thing) {
     cook_figures(FOLDER "fading/");
     RoomArt *art = open_art(FOLDER "fading/");
-    room("qge scene 1\n[thing]\nid = 1\nkind = imp\nmodel = hero\nshape = circle\nradius = 0.4\ntint = #ffffff80\nlamp = #ffffff\nlamp_range = 4\nlamp_power = 2\nmark = disc\nmark_color = #ffffffc8\n"
+    room("qge scene 2\n[thing]\nid = 1\nkind = imp\nmodel = hero\nshape = circle\nradius = 0.4\ntint = #ffffff80\nlamp = #ffffff\nlamp_range = 4\nlamp_power = 2\nmark = disc\nmark_color = #ffffffc8\n"
          "[thing]\nid = 2\nparent = 1\nsprite = ghost\n[thing]\nid = 3\nparent = 1\njoint = hand.R\nmodel = sword\nfade_ticks = 6\n[thing]\nid = 4\nmodel = nothing\n[thing]\nid = 5\nsprite = nothing\n");
     ticks(1);
     show(art);
@@ -598,8 +598,8 @@ TEST(room_gpu_signs) {
     float worst = 0;
     for (int way = 0; way < 3; way++) for (size_t n = 0; n < sizeof SIGNS / sizeof *SIGNS; n++) {
         // Alone. Or on something that stands, turns and is twice as large. Or alone, and half of it is gone.
-        room("qge scene 1\n[scene]\nbackground = #000000\nvignette = 0\nbloom = 0\nfog_end = 0\n[thing]\nid = 1\nat = 0.4 0 -0.3\nturn = 50\nscale = 2 2 2\n"
-             "[thing]\nid = 2\nat = 0.3 0 -0.2\nturn = -200\nscale = 1.5 1 0.7\nmark_color = #ffffffcc\n");
+        room("qge scene 2\n[scene]\nbackground = #000000\nvignette = 0\nbloom = 0\nfog_end = 0\n[thing]\nid = 1\nat = 0.4 0.3 0\nturn = 50\nscale = 2 2 2\n"
+             "[thing]\nid = 2\nat = 0.3 0.2 0\nturn = -200\nscale = 1.5 0.7 1\nmark_color = #ffffffcc\n");
         if (way == 1) set(2, "parent", "1");
         set(2, "mark", SIGNS[n].kind), set(2, "mark_radius", SIGNS[n].radius), set(2, "mark_width", SIGNS[n].width), set(2, "mark_open", SIGNS[n].open), set(2, "mark_fill", SIGNS[n].fill);
         if (way == 2) set(2, "fade_ticks", "5"), ticks(2);
@@ -632,7 +632,7 @@ TEST(room_gpu_signs) {
 TEST(room_picture_blends_clips) {
     cook_figures(FOLDER "blend/");
     RoomArt *art = open_art(FOLDER "blend/");
-    room("qge scene 1\n[thing]\nid = 1\nmodel = hero\nclip = idle\nclip_blend = 0.2\n");
+    room("qge scene 2\n[thing]\nid = 1\nmodel = hero\nclip = idle\nclip_blend = 0.2\n");
     ticks(20);
     set(1, "clip", "swing");
     const Handle model = art_find(art, "hero", false)->handle;
@@ -679,7 +679,7 @@ TEST(room_picture_does_not_jump_when_clips_interrupt_each_other) {
     RoomArt *art = open_art(FOLDER "cut/");
     float worst[2] = {0};
     for (int way = 0; way < 2; way++) {                            // 1: as if only the last clip was remembered, for comparison
-        room("qge scene 1\n[thing]\nid = 1\nmodel = hero\nclip = walk\nclip_blend = 0.15\n[thing]\nid = 2\nparent = 1\njoint = hand.R\n"
+        room("qge scene 2\n[thing]\nid = 1\nmodel = hero\nclip = walk\nclip_blend = 0.15\n[thing]\nid = 2\nparent = 1\njoint = hand.R\n"
              "[thing]\nid = 3\nparent = 1\njoint = head\n[thing]\nid = 4\nparent = 1\njoint = foot.L\n");
         ticks(7);
         float places[3][3][3];
@@ -702,7 +702,7 @@ TEST(room_picture_does_not_jump_when_clips_interrupt_each_other) {
 TEST(room_picture_lays_clips_over_each_other) {
     cook_figures(FOLDER "over/");
     RoomArt *art = open_art(FOLDER "over/");
-    room("qge scene 1\n[thing]\nid = 1\nmodel = hero\nclip = walk\nclip_length = 0.7\n");
+    room("qge scene 2\n[thing]\nid = 1\nmodel = hero\nclip = walk\nclip_length = 0.7\n");
     ticks(9);
     char why[WORLD_WHY];
     CHECK(world_mix(&world, 1, "idle", 0.4f, why) && world_aim(&world, 1, "head", 50, 10, why));
@@ -741,7 +741,7 @@ TEST(room_picture_lays_clips_over_each_other) {
 TEST(room_picture_blends_from_the_end_of_a_clip) {
     cook_figures(FOLDER "end/");
     RoomArt *art = open_art(FOLDER "end/");
-    room("qge scene 1\n[thing]\nid = 1\nmodel = hero\nclip = swing\nclip_length = 0.5\nclip_loop = no\nclip_blend = 0.2\n");
+    room("qge scene 2\n[thing]\nid = 1\nmodel = hero\nclip = swing\nclip_length = 0.5\nclip_loop = no\nclip_blend = 0.2\n");
     ticks(200);                                                     // long over: it stands as in the last picture of the blow
     const Handle model = art_find(art, "hero", false)->handle;
     Pose3D end;
@@ -762,11 +762,11 @@ TEST(room_picture_blends_from_the_end_of_a_clip) {
 TEST(room_picture_of_a_crowd) {
     cook_figures(FOLDER "crowd/");
     RoomArt *art = open_art(FOLDER "crowd/");
-    room("qge scene 1\n[thing]\nname = floor\n");
+    room("qge scene 2\n[thing]\nname = floor\n");
     for (int i = 0; i < 200; i++) {                                 // everybody goes over from one animation to the next, and holds a sword
         char at[64], who[16];
         const uint32_t id = world_add(&world), sword = world_add(&world);
-        snprintf(at, sizeof at, "%d 0 %d", i % 20 - 10, i / 20 - 5);
+        snprintf(at, sizeof at, "%d %d 0", i % 20 - 10, 5 - i / 20);
         snprintf(who, sizeof who, "%u", id);
         set(id, "at", at), set(id, "model", "hero"), set(id, "clip", "walk"), set(id, "clip_blend", "2");
         set(sword, "parent", who), set(sword, "model", "sword"), set(sword, "joint", "hand.R");
@@ -788,7 +788,7 @@ TEST(room_picture_of_a_crowd) {
 
 TEST(room_picture_keeps_the_lamps_that_matter) {
     open_art(NULL);
-    room("qge scene 1\n[scene]\ncamera_follow = hero\n[thing]\nid = 1\nname = hero\n");
+    room("qge scene 2\n[scene]\ncamera_follow = hero\n[thing]\nid = 1\nname = hero\n");
     for (int i = 0; i < 60; i++) {                                  // a street of lamps along x, two metres apart
         char at[64];
         const uint32_t id = world_add(&world);
@@ -835,7 +835,7 @@ TEST(room_picture_keeps_the_lamps_that_matter) {
 // A spark that is over bursts into others, in the air or where it lands, always the same ones; and what it leaves behind lies on its way.
 TEST(room_sparks_make_sparks) {
     open_art(NULL);
-    room("qge scene 1\n[thing]\nat = 0 0 0\n");
+    room("qge scene 2\n[thing]\nat = 0 0 0\n");
     static Sparks s;
     const ScriptSparks shot = {.y = 1, .speed = 3, .up = 6, .width = 360, .size = 0.1f, .seconds = 1, .gravity = 12, .glow = 2, .count = 8, .color = 0xFFB050FFu, .trail = 0.1f,
         .into = {.speed = 2, .up = 2, .size = 0.05f, .seconds = 0.4f, .gravity = 10, .glow = 1, .count = 5, .color = 0xFF0000FFu}};
@@ -880,12 +880,12 @@ TEST(room_sparks_make_sparks) {
 // corners. What was taken back is gone, and whoever is taken away leaves the band to thin out.
 TEST(room_blades_leave_a_band) {
     open_art(NULL);
-    room("qge scene 1\n[thing]\nid = 1\nat = 0 1 0\nroll = 90\ntrail_seconds = 0.15\ntrail_blade = 2\ntrail = #ff8000\n[thing]\nid = 2\nat = 5 1 0\ntrail_seconds = 0.2\n");
+    room("qge scene 2\n[thing]\nid = 1\nat = 0 0 1\nroll = 90\ntrail_seconds = 0.15\ntrail_blade = 2\ntrail = #ff8000\n[thing]\nid = 2\nat = 5 0 1\ntrail_seconds = 0.2\n");
     static Trails t;
     float worst = 0;
     for (uint32_t tick = 1; tick <= 40; tick++) {
         char turn[32], at[64];
-        snprintf(turn, sizeof turn, "%d", (int)tick * 18), snprintf(at, sizeof at, "%.3f 1 0", 5 + 0.4 * tick);
+        snprintf(turn, sizeof turn, "%d", (int)tick * 18), snprintf(at, sizeof at, "%.3f 0 1", 5 + 0.4 * tick);
         world_begin(&world), set(1, "turn", turn), set(2, "at", at);
         trails_note(&t, &world, NULL, tick, 1);
         for (int k = 1; k <= 4 && tick > 12; k++) {
@@ -926,13 +926,13 @@ TEST(room_blades_leave_a_band) {
     }
     CHECK_EQ(before, 0);
     // A jump across the room is no movement.
-    set(2, "at", "-30 1 0");
+    set(2, "at", "-30 0 1");
     trails_note(&t, &world, NULL, 41, 1);
     list3d_clear(&list);
     trails_draw(&list, &t, 41, 1, 1);
     for (uint32_t i = 0; i < list.band_count; i++) CHECK(((const GpuBand *)list.bands)[i].blade);
     // Three ticks for half a circle are enough to see a circle, for between two ticks it turns as in the picture.
-    room("qge scene 1\n[thing]\nid = 1\nat = 0 1 0\nroll = 90\ntrail_seconds = 0.15\ntrail_blade = 2\n");
+    room("qge scene 2\n[thing]\nid = 1\nat = 0 0 1\nroll = 90\ntrail_seconds = 0.15\ntrail_blade = 2\n");
     static Trails fast;
     for (uint32_t tick = 1; tick <= 4; tick++) {
         char turn[32];
@@ -950,7 +950,7 @@ TEST(room_blades_leave_a_band) {
     CHECK(list.band_count >= 24 && worst < 0.02f);
     // More than 32: the others go without, and nothing breaks.
     char text[8192];
-    size_t n = (size_t)snprintf(text, sizeof text, "qge scene 1\n");
+    size_t n = (size_t)snprintf(text, sizeof text, "qge scene 2\n");
     for (int i = 0; i < 40; i++) n += (size_t)snprintf(text + n, sizeof text - n, "[thing]\nid = %d\nat = %d 0 0\ntrail_seconds = 1\n", i + 1, i);
     room(text);
     for (uint32_t tick = 50; tick < 60; tick++) trails_note(&t, &world, NULL, tick, 2);
@@ -963,7 +963,7 @@ TEST(room_blades_leave_a_band) {
 // What a scene says about a lamp is what the picture gets: a lantern on a turned arm, a spotlight, and who may have shadows when there are too many.
 TEST(room_lamps_reach_the_picture) {
     open_art(NULL);
-    room("qge scene 1\n[thing]\nid = 1\nat = 0 0 0\n[thing]\nid = 2\nat = 1 0 0\nturn = 90\nlamp_range = 5\nlamp_shadow = 0.5\nlamp_gap = 0.3\nlamp_baked = yes\n"
+    room("qge scene 2\n[thing]\nid = 1\nat = 0 0 0\n[thing]\nid = 2\nat = 1 0 0\nturn = 90\nlamp_range = 5\nlamp_shadow = 0.5\nlamp_gap = 0.3\nlamp_baked = yes\n"
          "lamp_angle = 60\nlamp_tilt = 30\nlamp_soft = 0.7\n[thing]\nid = 3\nmodel = box\nbaked = 0.25\nat = 40 0 0\n");
     show(NULL);
     CHECK_EQ(list.lamp_count, 1);
@@ -975,7 +975,7 @@ TEST(room_lamps_reach_the_picture) {
 
     // Nine lanterns: eight have room for their shadows, and the last ones of those fade before one of them goes without.
     char text[4096];
-    size_t n = (size_t)snprintf(text, sizeof text, "qge scene 1\n[scene]\ncamera_at = 0 0 0\n");
+    size_t n = (size_t)snprintf(text, sizeof text, "qge scene 2\n[scene]\ncamera_at = 0 0 0\n");
     for (int i = 0; i < 9; i++) n += (size_t)snprintf(text + n, sizeof text - n, "[thing]\nid = %d\nat = %d 0 0\nlamp_range = 4\nlamp_shadow = 1\n", i + 1, i < 7 ? i : i == 7 ? 9 : 10);
     room(text);
     show(NULL);
@@ -990,7 +990,7 @@ TEST(room_lamps_reach_the_picture) {
 // Whoever clicks on something hits what lies there in the picture, also in a window of another shape.
 TEST(room_camera_agrees_with_aiming) {
     static const int WINDOWS[][2] = {{1920, 1080}, {1280, 800}, {1024, 1024}, {3440, 1440}, {700, 900}};
-    room("qge scene 1\n[scene]\ncamera_follow = hero\n[thing]\nid = 1\nname = hero\nat = 3 0 -2\n");
+    room("qge scene 2\n[scene]\ncamera_follow = hero\n[thing]\nid = 1\nname = hero\nat = 3 2 0\n");
     Pcg32 r;
     pcg32_seed(&r, 11, 1);
     float worst = 0;
@@ -1018,7 +1018,7 @@ TEST(room_camera_agrees_with_aiming) {
 
 // A blow with a direction moves the camera that way in the room, however it is turned, and nothing else of it.
 TEST(room_camera_is_pushed_by_a_blow) {
-    room("qge scene 1\n[scene]\ncamera_turn = 30\n[thing]\nid = 1\n");
+    room("qge scene 2\n[scene]\ncamera_turn = 30\n[thing]\nid = 1\n");
     static World shaken;
     shaken = world;
     world_shake_along(&shaken, 0.5f, 10, 90);
@@ -1034,19 +1034,19 @@ TEST(room_camera_is_pushed_by_a_blow) {
 // Drawn between two ticks, at every shape of window: a bar over a head is where the picture has the head, and not where it was at the
 // last tick. The room is as restless as it gets: everybody runs, the camera follows softly, turns and shakes.
 TEST(room_to_screen_sticks_to_what_is_drawn) {
-    static const char SCENE[] = "qge scene 1\n[scene]\ncamera_follow = hero\ncamera_soft = 0.2\ncamera_distance = 14\n"
-        "[thing]\nid = 1\nkind = hero\nat = 0 0 0\n[thing]\nid = 2\nkind = imp\nat = 3 0 -2\n[thing]\nid = 3\nkind = imp\nat = -4 0.5 2\n"
-        "[thing]\nid = 4\nmodel = box\nparent = 2\nat = 0.5 1 0\n[thing]\nid = 5\nmodel = box\nat = 1 0 -5\n";
+    static const char SCENE[] = "qge scene 2\n[scene]\ncamera_follow = hero\ncamera_soft = 0.2\ncamera_distance = 14\n"
+        "[thing]\nid = 1\nkind = hero\nat = 0 0 0\n[thing]\nid = 2\nkind = imp\nat = 3 2 0\n[thing]\nid = 3\nkind = imp\nat = -4 -2 0.5\n"
+        "[thing]\nid = 4\nmodel = box\nparent = 2\nat = 0.5 0 1\n[thing]\nid = 5\nmodel = box\nat = 1 5 0\n";
     static const char SCRIPT[] = "local hero, imp = { model = 'box' }, { model = 'cone' }\n"
-        "function hero.on_tick(me, state) state.n = state.n + 1 me.x = 6 * qge.sin(state.n * 3) me.z = me.z - 0.05 qge.room().camera_turn = state.n qge.shake(0.2, 9) end\n"
-        "function imp.on_tick(me, state) me.x, me.y, me.turn, me.roll = me.x + 0.12, 1 + qge.sin(state.n * 9), state.n * 5, 50 * qge.sin(state.n * 4) end\n"
+        "function hero.on_tick(me, state) state.n = state.n + 1 me.x = 6 * qge.sin(state.n * 3) me.y = me.y + 0.05 qge.room().camera_turn = state.n qge.shake(0.2, 9) end\n"
+        "function imp.on_tick(me, state) me.x, me.z, me.turn, me.roll = me.x + 0.12, 1 + qge.sin(state.n * 9), state.n * 5, 50 * qge.sin(state.n * 4) end\n"
         "local g = { scene = 'one', kinds = { hero = hero, imp = imp } }\n"
         "function g.new_state() return { n = 0 } end\n"
         "local function dot(size, x, y, seen) qge.draw_rect(x, y, size, seen and 2 or 1, 0xFF0000FF) end\n"
         "function g.on_draw(state)\n"
         "  for _, t in ipairs(qge.things()) do dot(t.id, qge.to_screen(t, 1.25)) end\n"
         "  local t = qge.things('imp')[1]\n"
-        "  dot(10, qge.to_screen(t.x, t.y + 1.25, t.z)) dot(11, qge.to_screen(1, 0, -5)) dot(12, qge.to_screen(900, 0, -900))\n"
+        "  dot(10, qge.to_screen(t.x, t.y, t.z + 1.25)) dot(11, qge.to_screen(1, 5, 0)) dot(12, qge.to_screen(900, 900, 0))\n"
         "end\nreturn g\n";
     static const int WINDOWS[][2] = {{1920, 1080}, {1280, 720}, {3840, 2160}, {1280, 800}, {3440, 1440}, {700, 900}};
     static const float ALPHAS[] = {0.5f, 0, 0.1f, 0.9f, 1};
@@ -1142,8 +1142,8 @@ static const char *const GAME_FILES[][2] = {
     "function game.new_state() return { wait = 0, night = false } end\n"
     "function game.on_start(state) game.crowd() end\n"
     "function game.crowd()\n"
-    "  for i = 1, 9 do local x, z = qge.direction(i * 40) qge.spawn('imp', x * 5, z * 4) end\n"
-    "  for i = 1, 3 do qge.spawn('ghost', i * 2 - 4, -4) end\n"
+    "  for i = 1, 9 do local x, y = qge.direction(i * 40) qge.spawn('imp', x * 5, y * 4) end\n"
+    "  for i = 1, 3 do qge.spawn('ghost', i * 2 - 4, 4) end\n"
     "end\n"
     "function game.on_tick(state, input)\n"
     "  state.wait = state.wait + 1\n"
@@ -1152,48 +1152,48 @@ static const char *const GAME_FILES[][2] = {
     "end\n"
     "return game\n"},
 {"hero.lua", "local Hero = { model = 'hero', clip = 'idle', radius = 0.35, solid = true, team = 1, speed = 4 }\n"
-    "function Hero.on_spawn(me) me.busy = 0 qge.spawn('sword', 0, 0, { parent = me, y = -0.04 }) end\n"
+    "function Hero.on_spawn(me) me.busy = 0 qge.spawn('sword', 0, 0, { parent = me, z = -0.04 }) end\n"
     "function Hero.hurt(me, from) me.flash_ticks = 5 end\n"
     "function Hero.on_tick(me, state, input)\n"
     "  me.busy = math.max(0, me.busy - 1)\n"
     "  if input:pressed('attack') and me.busy == 0 then\n"
-    "    me.busy = 26 me:look_at(input.aim_x, input.aim_z) me:play('swing', { loop = false, again = true, blend = 0.05 })\n"
+    "    me.busy = 26 me:look_at(input.aim_x, input.aim_y) me:play('swing', { loop = false, again = true, blend = 0.05 })\n"
     "  end\n"
     "  if me.busy == 14 then for _, other in ipairs(qge.hit(me, { distance = 2.4, width = 140 })) do if other.hurt then other:hurt(me) end end end\n"
     "  if me.busy > 0 then return end\n"
-    "  local walks = input.move_x ~= 0 or input.move_z ~= 0\n"
-    "  if walks then me:move(input.move_x * me.speed / 60, input.move_z * me.speed / 60) me:look_at(me.x + input.move_x, me.z + input.move_z) end\n"
+    "  local walks = input.move_x ~= 0 or input.move_y ~= 0\n"
+    "  if walks then me:move(input.move_x * me.speed / 60, input.move_y * me.speed / 60) me:look_at(me.x + input.move_x, me.y + input.move_y) end\n"
     "  me:play(walks and 'walk' or 'idle')\n"
     "end\n"
     "return Hero\n"},
 {"imp.lua", "local Imp = { model = 'imp', clip = 'walk', scale = { 0.85, 0.85, 0.85 }, radius = 0.3, solid = true, team = 2, drag = 8 }\n"
     "function Imp.on_spawn(me) me.clip_time = qge.random(60) / 60 end\n"
     "function Imp.hurt(me, from)\n"
-    "  local dx, dz = me.x - from.x, me.z - from.z\n"
-    "  local far = math.max(0.1, qge.sqrt(dx * dx + dz * dz))\n"
-    "  me.flash_ticks, me.vx, me.vz = 6, dx / far * 7, dz / far * 7\n"
-    "  qge.sparks { at = me, y = 1.1, count = 24, turn = qge.turn_to(dx, dz), width = 100, speed = 7, glow = 5, color = 0xFFA040FF }\n"
+    "  local dx, dy = me.x - from.x, me.y - from.y\n"
+    "  local far = math.max(0.1, qge.sqrt(dx * dx + dy * dy))\n"
+    "  me.flash_ticks, me.vx, me.vy = 6, dx / far * 7, dy / far * 7\n"
+    "  qge.sparks { at = me, z = 1.1, count = 24, turn = qge.turn_to(dx, dy), width = 100, speed = 7, glow = 5, color = 0xFFA040FF }\n"
     "  qge.freeze(3)\n"
     "end\n"
     "function Imp.on_tick(me, state)\n"
     "  local hero = qge.nearest('hero', me)\n"
-    "  local dx, dz = me:way_to(hero)\n"
+    "  local dx, dy = me:way_to(hero)\n"
     "  if not dx or me:distance(hero) < 1.4 then me:play('idle') return end\n"
-    "  me:play('walk') me:move(dx * 1.5 / 60, dz * 1.5 / 60) me.turn = qge.turn_to(dx, dz)\n"
+    "  me:play('walk') me:move(dx * 1.5 / 60, dy * 1.5 / 60) me.turn = qge.turn_to(dx, dy)\n"
     "end\n"
     "return Imp\n"},
 {"ghost.lua", "local Ghost = { sprite = 'ghost', sprite_height = 1.1, frame_rate = 6, frames = 4, glow = 0.6, flies = true }\n"
-    "function Ghost.on_tick(me, state) me.y = 0.3 + 0.1 * qge.sin(state.wait * 4 + me.id * 40) end\n"
+    "function Ghost.on_tick(me, state) me.z = 0.3 + 0.1 * qge.sin(state.wait * 4 + me.id * 40) end\n"
     "return Ghost\n"},
-#define ROOM(light) "qge scene 1\n[scene]\ncamera_follow = hero\ncamera_at = 0 0.8 0\ncamera_distance = 13\n" light \
+#define ROOM(light) "qge scene 2\n[scene]\ncamera_follow = hero\ncamera_at = 0 0 0.8\ncamera_distance = 13\n" light \
     "[thing]\nid = 1\nkind = hero\nat = 0 0 0\n" \
-    "[thing]\nname = floor\nmodel = box\nat = 0 -0.1 0\nscale = 24 0.1 16\ntint = #8d8577\nshape = none\n" \
-    "[thing]\nmodel = box\nat = 0 0 -8\nscale = 24 2.5 1\ntint = #6b6470\nshape = box\nsolid = yes\nfixed = yes\n" \
-    "[thing]\nmodel = cylinder\nat = -5 0 -3\nscale = 1 2.5 1\ntint = #6b6470\nshape = circle\nradius = 0.5\nsolid = yes\nfixed = yes\n" \
-    "[thing]\nmodel = cylinder\nat = 5 0 -3\nscale = 1 2.5 1\ntint = #6b6470\nshape = circle\nradius = 0.5\nsolid = yes\nfixed = yes\n" \
+    "[thing]\nname = floor\nmodel = box\nat = 0 0 -0.1\nscale = 24 16 0.1\ntint = #8d8577\nshape = none\n" \
+    "[thing]\nmodel = box\nat = 0 8 0\nscale = 24 1 2.5\ntint = #6b6470\nshape = box\nsolid = yes\nfixed = yes\n" \
+    "[thing]\nmodel = cylinder\nat = -5 3 0\nscale = 1 1 2.5\ntint = #6b6470\nshape = circle\nradius = 0.5\nsolid = yes\nfixed = yes\n" \
+    "[thing]\nmodel = cylinder\nat = 5 3 0\nscale = 1 1 2.5\ntint = #6b6470\nshape = circle\nradius = 0.5\nsolid = yes\nfixed = yes\n" \
     ORB("-4.5", "1") ORB("-1.5", "2") ORB("1.5", "3") ORB("4.5", "4") \
-    "[thing]\nsprite = ghost\nsprite_way = lies\nsprite_height = 2\ncolumns = 4\nrows = 1\nat = 3 0.01 2\nturn = 30\n"
-#define ORB(x, glow) "[thing]\nmodel = sphere\nat = " x " 1 -6\nscale = 0.4 0.4 0.4\ntint = #ff7030\nshape = none\nglow = " glow "\nlamp = #ff7030\nlamp_range = 5\nlamp_power = " glow "\nlamp_height = 0.2\n"
+    "[thing]\nsprite = ghost\nsprite_way = lies\nsprite_height = 2\ncolumns = 4\nrows = 1\nat = 3 -2 0.01\nturn = 30\n"
+#define ORB(x, glow) "[thing]\nmodel = sphere\nat = " x " 6 1\nscale = 0.4 0.4 0.4\ntint = #ff7030\nshape = none\nglow = " glow "\nlamp = #ff7030\nlamp_range = 5\nlamp_power = " glow "\nlamp_height = 0.2\n"
 {"scenes/day.scene", ROOM("")},
 {"scenes/night.scene", ROOM("sun = 0.2 0.3 0.52\nsky = 0.05 0.075 0.15\nground = 0.045 0.035 0.06\nbackground = #07070b\nrim = 1.6\nbloom = 0.3\nvignette = 0.35\n")},
 };
@@ -1298,9 +1298,9 @@ TEST(room_feet_stand_on_stairs) {
     CHECK(plat_make_folder(folder) && plat_make_folder(models));
     cook_model(FOLDER "feet/models/hero.blob", figure(&HERO_OUTFIT));
     RoomArt *art = open_art(folder);
-    static const char HERO[] = "qge scene 1\n[thing]\nid = 1\nkind = hero\nmodel = hero\nclip = walk\nclip_length = 0.7\nat = 0 0 4\nturn = 180\nmark = ring\n";
-    static const char FLOORS[] = "[thing]\nshape = box\nfixed = yes\nground = stairs\nsize = 3 1.4 2.8\nat = 0 0 1.6\n[thing]\nshape = box\nfixed = yes\nground = flat\nsize = 3 1.4 2\nat = 0 0 -0.8\n"
-                                 "[thing]\nshape = box\nfixed = yes\nground = ramp\nsize = 3 1.4 3.5\nturn = 180\nat = 0 0 -3.55\n";
+    static const char HERO[] = "qge scene 2\n[thing]\nid = 1\nkind = hero\nmodel = hero\nclip = walk\nclip_length = 0.7\nat = 0 -4 0\nturn = 180\nmark = ring\n";
+    static const char FLOORS[] = "[thing]\nshape = box\nfixed = yes\nground = stairs\nsize = 3 2.8 1.4\nat = 0 -1.6 0\n[thing]\nshape = box\nfixed = yes\nground = flat\nsize = 3 2 1.4\nat = 0 0.8 0\n"
+                                 "[thing]\nshape = box\nfixed = yes\nground = ramp\nsize = 3 3.5 1.4\nturn = 180\nat = 0 3.55 0\n";
     static char text[1024];
     enum { STEPS = 420, FEET = 2 };
     static float flat[STEPS][FEET][3];
@@ -1356,8 +1356,8 @@ TEST(room_feet_stand_on_stairs) {
 TEST(room_sprites_lean_as_models_do) {
     cook_figures(FOLDER "lean/");
     RoomArt *art = open_art(FOLDER "lean/");
-    room("qge scene 1\n[scene]\nside = yes\n[thing]\nid = 1\nmodel = box\nroll = 30\n[thing]\nid = 2\nsprite = ghost\nroll = 30\n"
-         "[thing]\nid = 3\nmodel = box\nroll = 20\n[thing]\nid = 4\nparent = 3\nat = 0 1 0\nsprite = ghost\nroll = 10\n");
+    room("qge scene 2\n[scene]\nside = yes\n[thing]\nid = 1\nmodel = box\nroll = 30\n[thing]\nid = 2\nsprite = ghost\nroll = 30\n"
+         "[thing]\nid = 3\nmodel = box\nroll = 20\n[thing]\nid = 4\nparent = 3\nat = 0 0 1\nsprite = ghost\nroll = 10\n");
     ticks(2);
     show(art);
     const float right[2] = {item(1)->gpu.row[0][0], item(1)->gpu.row[1][0]};                    // where the right side of the box is
@@ -1370,11 +1370,11 @@ TEST(room_sprites_lean_as_models_do) {
 }
 
 // ---- rooms seen from the side ----
-#define SIDE_ROOM "qge scene 1\n\n[scene]\nside = yes\ncamera_soft = 0\ncamera_at = 3 3 0\ncamera_inside = no\ncamera_distance = 10\nland_deep = #10203080\nland_round = 0.2\n"  \
+#define SIDE_ROOM "qge scene 2\n\n[scene]\nside = yes\ncamera_soft = 0\ncamera_at = 3 0 3\ncamera_inside = no\ncamera_distance = 10\nland_deep = #10203080\nland_round = 0.2\n"  \
                   "\n[land]\nat = -2 1\nrow = ......\nrow = ..==..\nrow = ######\n"
 TEST(room_from_the_side) {
     RoomArt *art = open_art(NULL);
-    room(SIDE_ROOM "\n[thing]\nid = 1\nat = 1 2 0\nlamp_range = 3\nmark = arc\nmark_radius = 2\nmark_open = 90\nturn = 180\nsize = 1 2 1\nshape = box\n");
+    room(SIDE_ROOM "\n[thing]\nid = 1\nat = 1 0 2\nlamp_range = 3\nmark = arc\nmark_radius = 2\nmark_open = 90\nturn = 180\nsize = 1 1 2\nshape = box\n");
     show(art);
     CHECK(list.camera.tilt == 0 && list.camera.turn == 0 && list.camera.at[0] == 3 && list.camera.at[1] == 3);
     CHECK(list.land.w == 6 && list.land.h == 3 && list.land.at[0] == -2 && list.land.at[1] == 1 && list.land.cells[8] == LAND_LOW_3D && list.land.cells[0] == LAND_SOLID_3D);
@@ -1385,10 +1385,10 @@ TEST(room_from_the_side) {
     show(art);
     CHECK(list.land.mark != before && list.land.cells[12] == LAND_SOLID_3D);
     // Each of 40 lamps, one above the other: those shine that are nearest to the picture's middle, upwards too.
-    room("qge scene 1\n\n[scene]\nside = yes\ncamera_soft = 0\ncamera_at = 0 100 0\n\n[thing]\nid = 1\n");
+    room("qge scene 2\n\n[scene]\nside = yes\ncamera_soft = 0\ncamera_at = 0 0 100\n\n[thing]\nid = 1\n");
     for (int i = 0; i < 40; i++) {
         char at[32];
-        snprintf(at, sizeof at, "0 %d 0", 100 + i * 2);
+        snprintf(at, sizeof at, "0 0 %d", 100 + i * 2);
         const uint32_t id = world_add(&world);
         set(id, "at", at), set(id, "lamp_range", "4"), set(id, "lamp_height", "0");
     }
@@ -1406,7 +1406,7 @@ TEST(room_from_the_side) {
 }
 
 TEST(room_knows_who_has_a_gamepad) {
-    static const char SCENE[] = "qge scene 1\n[thing]\nid = 1\nkind = hero\n";
+    static const char SCENE[] = "qge scene 2\n[thing]\nid = 1\nkind = hero\n";
     static const char SCRIPT[] = "local hero = {} function hero.on_tick(me, state, input) assert(input.gamepad == (state.n % 3 == 0)) end\n"
         "local g = { scene = 'one', kinds = { hero = hero } } function g.new_state() return { n = 0 } end\n"
         "function g.on_tick(state, input) state.n = state.n + 1 assert(input.gamepad == (state.n % 3 == 0)) if state.n == 4 then qge.freeze(3) end end return g\n";

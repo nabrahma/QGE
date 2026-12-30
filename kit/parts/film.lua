@@ -5,10 +5,10 @@
 --   local OPENING = film {
 --     talks = TALKS,                                                  -- of talk.lua, when somebody talks in it
 --     { fade = 1 },                                                   -- black at once
---     { camera = { 0, 1, 0 }, distance = 9, pitch = 25, turn = 30 },    -- at once
+--     { camera = { 0, 0, 1 }, distance = 9, pitch = 25, turn = 30 },    -- at once
 --     { fade = 0, ticks = 60, with = true },                           -- with: the next step begins at the same time
---     { camera = { 4, 1, -2 }, distance = 6, ticks = 150 },             -- slowly
---     { walk = "Mara", to = { 3, -1 }, speed = 1.5, clip = "walk", rest = "idle" },
+--     { camera = { 4, 2, 1 }, distance = 6, ticks = 150 },             -- slowly
+--     { walk = "Mara", to = { 3, 1 }, speed = 1.5, clip = "walk", rest = "idle" },
 --     { look = "Mara", at = "Keeper" },
 --     { play = "wave", who = "Mara" },
 --     { talk = "first" },
@@ -82,11 +82,11 @@ return function(def)
   end
   function goes.walk(f, now, step, state, input, all_at_once)
     local who = somebody(step.walk, "walk")
-    local dx, dz, by = step.to[1] - who.x, step.to[2] - who.z, (step.speed or 2) / 60
-    local far = qge.sqrt(dx * dx + dz * dz)
+    local dx, dy, by = step.to[1] - who.x, step.to[2] - who.y, (step.speed or 2) / 60
+    local far = qge.sqrt(dx * dx + dy * dy)
     if far > 0.01 then who:look_at(step.to[1], step.to[2]) end
     -- Straight on, through whatever is in the way: a film knows where it wants people to be.
-    if far <= by or all_at_once then who.x, who.z = step.to[1], step.to[2] else who.x, who.z = who.x + dx / far * by, who.z + dz / far * by end
+    if far <= by or all_at_once then who.x, who.y = step.to[1], step.to[2] else who.x, who.y = who.x + dx / far * by, who.y + dy / far * by end
     if far > by and not all_at_once then return false end
     if step.rest then who:play(step.rest) end
     return true

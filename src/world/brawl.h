@@ -18,7 +18,8 @@ typedef struct {
 
 static inline void brawl_set(World *w, uint32_t id, const char *name, float x, float y, float z) {
     const int32_t n = prop_find(&THING_TABLE, name, (uint32_t)strlen(name));
-    world_set(w, id, (uint32_t)n, &(PropValue){.n = {x, y, z}}, NULL);
+    const PropValue v = world_value(&THING_TABLE.props[n], x, y, z);
+    world_set(w, id, (uint32_t)n, &v, NULL);
 }
 static inline float brawl_random(Brawl *b, float low, float high) { return low + (float)pcg32_below(&b->random, 65536) / 65536 * (high - low); }
 

@@ -39,9 +39,9 @@ end
 local function walk(me, keeper, state)
   local far = me:distance(keeper)
   if me.broken and me.calm <= 0 and #qge.things("husk") == 0 then return begin(me, "call", "elder_calls") end
-  local dx, dz = me:way_to(keeper)
-  if dx and far > my.near then foe.step(me, dx, dz, me.broken and my.angry or my.speed) end
-  if far > my.near and dx then me.turn = qge.turn_to(dx, dz) else me:look_at(keeper) end
+  local dx, dy = me:way_to(keeper)
+  if dx and far > my.near then foe.step(me, dx, dy, me.broken and my.angry or my.speed) end
+  if far > my.near and dx then me.turn = qge.turn_to(dx, dy) else me:look_at(keeper) end
   figures.go(me, 1.67 * me.sx)                                -- its legs are longer
   heat(me, 0)
   if me.time < my.think or not turns.ask(me, "near") then return end
@@ -56,7 +56,7 @@ end
 local function announce(me)
   local whole = me.broken and my.quick or my.announce
   local sign = me.signs[1] or foe.sign(me, { mark = "disc", mark_radius = my.reach, mark_width = 0.1 })
-  sign.x, sign.z, sign.mark_fill = me.x, me.z, me.time / whole
+  sign.x, sign.y, sign.mark_fill = me.x, me.y, me.time / whole
   figures.show(me, "announce", me.time, my.announce / whole)
   heat(me, me.time / whole)
   if me.time >= whole then foe.begin(me, "strike") end
@@ -68,8 +68,8 @@ local function strike(me, state)
     foe.drop_signs(me, 12)
     sound("warden_strikes", me)
     qge.shake(0.38, 32)
-    qge.sparks { at = me, y = 0.1, count = 60, speed = 10, up = 3, seconds = 0.6, color = 0xFF7A38FF }
-    if me.broken then qge.spawn("ring", me.x, me.z, { mark_radius = my.reach }) end
+    qge.sparks { at = me, z = 0.1, count = 60, speed = 10, up = 3, seconds = 0.6, color = 0xFF7A38FF }
+    if me.broken then qge.spawn("ring", me.x, me.y, { mark_radius = my.reach }) end
   end
   if me.time <= my.active then hurt_near(me, my.reach, state) end
   figures.show(me, "attack", me.time, feel.warden.rest / my.rest)
@@ -84,26 +84,26 @@ end
 local function aim(me, keeper)
   if me.time <= my.aim then me:look_at(keeper) end
   local sign = me.signs[1] or foe.sign(me, { mark = "line", mark_radius = my.run_way, mark_width = 2.4 })
-  sign.x, sign.z, sign.turn, sign.mark_fill = me.x, me.z, me.turn, me.time / my.announce_run
+  sign.x, sign.y, sign.turn, sign.mark_fill = me.x, me.y, me.turn, me.time / my.announce_run
   figures.show(me, "aim", me.time)
   heat(me, me.time / my.announce_run)
   if me.time >= my.announce_run then begin(me, "run", "elder_runs") end
 end
 
 local function run(me, state)
-  local x, z = qge.direction(me.turn)
-  local free = me:move(x * my.run / 60, z * my.run / 60)
+  local x, y = qge.direction(me.turn)
+  local free = me:move(x * my.run / 60, y * my.run / 60)
   hurt_near(me, 1.7, state)
-  qge.sparks { at = me, y = 0.1, count = 2, speed = 1.6, up = 0.8, gravity = 0, size = 1, seconds = 0.6, image = "dust", color = 0x6E7888C0, cover = 1, glow = 0 }
+  qge.sparks { at = me, z = 0.1, count = 2, speed = 1.6, up = 0.8, gravity = 0, size = 1, seconds = 0.6, image = "dust", color = 0x6E7888C0, cover = 1, glow = 0 }
   figures.loop(me, "charge")
   heat(me, 1)
-  local wall = qge.ray(me.x, me.z, me.x + x * 1.8, me.z + z * 1.8, { walls = true })
+  local wall = qge.ray(me.x, me.y, me.x + x * 1.8, me.y + y * 1.8, { walls = true })
   if me.time * my.run / 60 < my.run_way and (free or not wall) then return end
   foe.drop_signs(me, 8)
   if wall then                                             -- it ran against stone, and that costs it some time
     qge.shake(0.3, 24)
     sound("warden_strikes", me)
-    qge.sparks { at = me, y = 1, count = 14, speed = 4, up = 2, gravity = 2, size = 1.1, seconds = 0.9, image = "dust", color = 0x9AA8B8FF, cover = 1, glow = 0 }
+    qge.sparks { at = me, z = 1, count = 14, speed = 4, up = 2, gravity = 2, size = 1.1, seconds = 0.9, image = "dust", color = 0x9AA8B8FF, cover = 1, glow = 0 }
   end
   me.stun = wall and my.dazed or my.think
   begin(me, "dazed", "ember_lands")
@@ -122,7 +122,7 @@ end
 local function call(me, state)
   figures.show(me, "call", me.time)
   heat(me, 1)
-  if me.time % 12 == 1 then qge.spawn("ripple", me.x, me.z, { from = 1, to = 6, life = 26, mark_width = 0.25, mark_color = 0xFF7A3890 }) end
+  if me.time % 12 == 1 then qge.spawn("ripple", me.x, me.y, { from = 1, to = 6, life = 26, mark_width = 0.25, mark_color = 0xFF7A3890 }) end
   if me.time == 1 then qge.shake(0.2, 60) end
   if me.time >= 20 and me.time % 14 == 6 and #qge.things("husk") < my.calls then waves.come(state, "husk") end
   if me.time >= my.call then
@@ -148,7 +148,7 @@ end
 function Elder.hurt(me, hit, from, state)
   if me.hp <= hit.damage then                              -- with it, everybody whom it called falls apart
     for _, husk in ipairs(qge.things("husk")) do
-      foe.fall(husk, qge.turn_to(husk.x - me.x, husk.z - me.z), 4, feel.husk)
+      foe.fall(husk, qge.turn_to(husk.x - me.x, husk.y - me.y), 4, feel.husk)
     end
   end
   foe.hurt(me, hit, from, state, my, false)

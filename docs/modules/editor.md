@@ -42,7 +42,7 @@ The program one works in: projects, code, the running game and its past. `qge ed
 
 ## Rooms seen from the side
 
-`ed_side` asks whether the open scene is one. Then the usual fixed view is the one from the front, grid, numbers, shapes and lamps lie on the wall, things move over x and y (arrow keys too, page up and down change `z`), and the ring changes `roll`. `ed_land.c` is the brush (`B`): digits choose what it paints, `[` and `]` its size, Ctrl takes away. Painting beside the land makes the land larger, and what is new there continues the rock that was at the edge. A stroke is one step of undo. A new scene beside a side room lies right of it in the world, so that `rooms.lua` finds it.
+`ed_side` asks whether the open scene is one. Then the usual fixed view is the one from the front, grid, numbers, shapes and lamps lie on the wall, things move over x and z (arrow keys too, page up and down change `y`), and the ring changes `roll`. `ed_land.c` is the brush (`B`): digits choose what it paints, `[` and `]` its size, Ctrl takes away. Painting beside the land makes the land larger, and what is new there continues the rock that was at the edge. A stroke is one step of undo. A new scene beside a side room lies right of it in the world, so that `rooms.lua` finds it.
 
 ## Scenes
 

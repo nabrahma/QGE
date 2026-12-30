@@ -1,4 +1,4 @@
-qge scene 1
+qge scene 2
 
 # By evening. One comes at once, the others later.
 [scene]
@@ -12,8 +12,8 @@ background = #0c0a12
 camera_follow = Hero
 camera_distance = 18.5
 camera_pitch = 55
-camera_low = -2.5 0 -1.5
-camera_high = 2.5 0 0.5
+camera_low = -2.5 -0.5 0
+camera_high = 2.5 1.5 0
 bloom = 0.25
 vignette = 0.35
 contact = 1
@@ -24,70 +24,70 @@ ink_room = 0.4
 id = 1
 name = Hero
 kind = hero
-at = 0 0 4
+at = 0 -4 0
 turn = 180
 
 # The enemies. `wait` says after how many ticks one begins to come.
 [thing]
 kind = imp
-at = -6 0 -3
+at = -6 3 0
 
 [thing]
 kind = imp
-at = 6 0 -3
+at = 6 3 0
 wait = 150
 
 [thing]
 kind = imp
-at = 0 0 -4.5
+at = 0 4.5 0
 wait = 300
 
 [thing]
 kind = imp
-at = -7 0 2
+at = -7 -2 0
 wait = 400
 
 [thing]
 kind = imp
-at = 7.5 0 3
+at = 7.5 -3 0
 wait = 520
 
 # The way out, in the far wall.
 [thing]
 kind = door
-at = 0 0 -6.4
-scale = 2.6 2.4 0.7
+at = 0 6.4 0
+scale = 2.6 0.7 2.4
 leads_to = crypt
 
 # The floor, and a path that leads to the door.
 [thing]
-at = 0 -0.1 0
+at = 0 0 -0.1
 model = box
-scale = 20 0.1 14
+scale = 20 14 0.1
 tint = #6e6660
 shape = none
 
 [thing]
-at = 0 -0.095 0
+at = 0 0 -0.095
 model = box
-scale = 2.6 0.1 14
+scale = 2.6 14 0.1
 tint = #857868
 shape = none
 
 # The walls. The one that is nearest to the camera is low, or it would hide the hero.
 [thing]
-at = -5.65 0 -6.5
+at = -5.65 6.5 0
 model = box
-scale = 8.7 2.6 1
+scale = 8.7 1 2.6
 tint = #5c5468
 shape = box
 solid = yes
 fixed = yes
 
 [thing]
-at = 5.65 0 -6.5
+at = 5.65 6.5 0
 model = box
-scale = 8.7 2.6 1
+scale = 8.7 1 2.6
 tint = #5c5468
 shape = box
 solid = yes
@@ -96,7 +96,7 @@ fixed = yes
 [thing]
 at = -9.5 0 0
 model = box
-scale = 1 1.6 12
+scale = 1 12 1.6
 tint = #5c5468
 shape = box
 solid = yes
@@ -105,16 +105,16 @@ fixed = yes
 [thing]
 at = 9.5 0 0
 model = box
-scale = 1 1.6 12
+scale = 1 12 1.6
 tint = #5c5468
 shape = box
 solid = yes
 fixed = yes
 
 [thing]
-at = 0 0 6.5
+at = 0 -6.5 0
 model = box
-scale = 20 0.4 1
+scale = 20 1 0.4
 tint = #5c5468
 shape = box
 solid = yes
@@ -122,18 +122,18 @@ fixed = yes
 
 # Something to walk around.
 [thing]
-at = -4 0 -0.5
+at = -4 0.5 0
 model = box
-scale = 3 1.1 0.7
+scale = 3 0.7 1.1
 tint = #6a6070
 shape = box
 solid = yes
 fixed = yes
 
 [thing]
-at = 4 0 -0.5
+at = 4 0.5 0
 model = box
-scale = 3 1.1 0.7
+scale = 3 0.7 1.1
 tint = #6a6070
 shape = box
 solid = yes
@@ -141,16 +141,16 @@ fixed = yes
 
 [thing]
 kind = torch
-at = -8.4 0 -5.4
+at = -8.4 5.4 0
 
 [thing]
 kind = torch
-at = 8.4 0 -5.4
+at = 8.4 5.4 0
 
 [thing]
 kind = torch
-at = -8.4 0 5.4
+at = -8.4 -5.4 0
 
 [thing]
 kind = torch
-at = 8.4 0 5.4
+at = 8.4 -5.4 0

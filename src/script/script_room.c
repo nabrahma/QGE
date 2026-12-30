@@ -406,10 +406,11 @@ static const char *kind_argument(lua_State *L, int i) {
     }
     return kind;
 }
-// In a room that is seen from the side x and y are what counts. The world calls the second one z everywhere, and there it is -y.
+// Scripts have z upwards. On the ground x and y count, y away from the camera, and in a room that is seen from the side x and z. The
+// functions of the world call the second one z everywhere, and it is the other way round there: less further away, and less higher up.
 bool in_side(lua_State *L) { const World *w = self(L)->room.world; return w && w->scene.side; }
-const char *second_name(lua_State *L) { return in_side(L) ? "y" : "z"; }
-static float over(lua_State *L, float v) { return in_side(L) && v != 0 ? -v : v; }                    // y to z, or z to y. No -0
+const char *second_name(lua_State *L) { return in_side(L) ? "z" : "y"; }
+float over(float v) { return v != 0 ? -v : 0; }                    // the second one from here to there, or back. No -0
 
 static float metres(lua_State *L, int i, const char *argument) { return (float)number(L, i, argument, -WORLD_FAR, WORLD_FAR); }
 static const Body *body_at(lua_State *L, uint32_t id) { const World *w = self(L)->room.world; return &w->bodies[world_index(w, id)]; }
@@ -430,7 +431,7 @@ static int api_spawn(lua_State *L) {
     const PropValue kind = {.text = kind_argument(L, 1), .bytes = (uint32_t)strlen(lua_tostring(L, 1))};
     const bool side = w->scene.side;
     const float x = metres(L, 2, "x"), second = metres(L, 3, second_name(L));
-    const PropValue at = {.n = {x, side ? second : 0, side ? 0 : second}};
+    const PropValue at = {.n = {x, side ? 0 : second, side ? second : 0}};
     if (!lua_isnil(L, 4) && !lua_istable(L, 4)) return bad_argument(L, "fields", lua_pushfstring(L, "must be a table, such as { hp = 30 }, got a %s", type_name(L, 4)));
     if (s->coming_count == SPAWN_DEPTH) return luaL_error(L, "%s: %d things are being made inside of each other", running(L), SPAWN_DEPTH);
     const uint32_t id = world_add(w);
@@ -499,7 +500,7 @@ static int api_nearest(lua_State *L) {
     int next = 4;
     if (lua_type(L, 2) == LUA_TNUMBER) {
         x = metres(L, 2, "x");
-        z = over(L, metres(L, 3, second_name(L)));
+        z = over(metres(L, 3, second_name(L)));
     } else {
         ask.except = thing_argument(L, 2, "me");
         x = body_at(L, ask.except)->mid[0];
@@ -519,7 +520,7 @@ static int api_hit(lua_State *L) {
     Options o = options_begin(L, 2, "distance = 1");
     const float distance = option_number(&o, "distance", 1.5, 0, WORLD_FAR), width = option_number(&o, "width", 360, 0, 360);
     const float turn = option_degrees(&o, "turn", w->scene.side ? world_looks(w, world_index(w, me)) : b->turn);
-    const float x = option_number(&o, "x", b->mid[0], -WORLD_FAR, WORLD_FAR), z = over(L, option_number(&o, second_name(L), over(L, b->mid[1]), -WORLD_FAR, WORLD_FAR));
+    const float x = option_number(&o, "x", b->mid[0], -WORLD_FAR, WORLD_FAR), z = over(option_number(&o, second_name(L), over(b->mid[1]), -WORLD_FAR, WORLD_FAR));
     Ask ask = {.except = me, .not_team = b->team};
     int32_t team = -1;
     if (option(&o, "team")) {                                      // the option stays on the stack, and so does the text of the next
@@ -539,7 +540,7 @@ static int api_hit(lua_State *L) {
 }
 
 static int api_ray(lua_State *L) {
-    const float x = metres(L, 1, "x"), z = over(L, metres(L, 2, second_name(L))), to_x = metres(L, 3, "to_x"), to_z = over(L, metres(L, 4, in_side(L) ? "to_y" : "to_z"));
+    const float x = metres(L, 1, "x"), z = over(metres(L, 2, second_name(L))), to_x = metres(L, 3, "to_x"), to_z = over(metres(L, 4, in_side(L) ? "to_z" : "to_y"));
     Options o = options_begin(L, 5, "radius = 0.3");
     const float radius = option_number(&o, "radius", 0, 0, 100);
     Ask ask = {.only = option_yes(&o, "walls", false) ? ASK_WALLS : ASK_TALL};
@@ -555,9 +556,9 @@ static int api_ray(lua_State *L) {
     else lua_pushboolean(L, 1);                                    // the land is no thing, but it is there
     lua_pushnumber(L, hit.distance);
     lua_pushnumber(L, hit.x);
-    lua_pushnumber(L, over(L, hit.z));
+    lua_pushnumber(L, over(hit.z));
     lua_pushnumber(L, hit.nx);
-    lua_pushnumber(L, over(L, hit.nz));
+    lua_pushnumber(L, over(hit.nz));
     return 6;
 }
 
@@ -615,10 +616,10 @@ static int api_sparks(lua_State *L) {
     b.side = in_side(L);
     const bool has_x = option(&o, "x"), has_second = option(&o, second_name(L));
     if (!place && !(has_x && has_second)) return luaL_error(L, "%s: say where: { at = me } or { x = ..., %s = ... }", running(L), second_name(L));
-    o.count -= 2;                                                  // x and z are asked again, now with the place of `at` to fall back on
+    o.count -= 2;                                                  // both are asked again, now with the place of `at` to fall back on
     b.x = option_number(&o, "x", place ? place->at[0] : 0, -WORLD_FAR, WORLD_FAR);
-    b.z = option_number(&o, "z", place ? place->at[2] : 0, -WORLD_FAR, WORLD_FAR);
-    b.y = option_number(&o, "y", place ? place->at[1] + 1 : 1, -WORLD_FAR, WORLD_FAR);
+    b.z = over(option_number(&o, "y", place ? over(place->at[2]) : 0, -WORLD_FAR, WORLD_FAR));
+    b.y = option_number(&o, "z", place ? place->at[1] + 1 : 1, -WORLD_FAR, WORLD_FAR);         // up there
     b.turn = option_degrees(&o, "turn", 0);
     b.width = option_number(&o, "width", 360, 0, 360);
     b.speed = option_number(&o, "speed", 4, 0, 100);
@@ -676,6 +677,8 @@ static int api_to_screen(lua_State *L) {
         static const char *const NAMES[3] = {"x", "y", "z"};
         if (count < 3) bad_argument(L, NAMES[count], "is missing: give x, y and z, or a thing and how high above it");
         for (int i = 0; i < 3; i++) at[i] = (float)number(L, i + 1, NAMES[i], -WORLD_FAR, WORLD_FAR);
+        const float up = at[2];
+        at[2] = over(at[1]), at[1] = up;
     } else if (count == 2) {
         at[1] = (float)number(L, 2, "height", -WORLD_FAR, WORLD_FAR);
     }
@@ -725,13 +728,13 @@ static int api_direction(lua_State *L) {
     float x, z;
     world_direction(degrees(L, 1, "turn"), &x, &z);
     lua_pushnumber(L, x);
-    lua_pushnumber(L, over(L, z));
+    lua_pushnumber(L, over(z));
     return 2;
 }
 
 static int api_turn_to(lua_State *L) {
-    const float dx = (float)number(L, 1, "dx", -1e6, 1e6), dz = (float)number(L, 2, in_side(L) ? "dy" : "dz", -1e6, 1e6);
-    lua_pushnumber(L, world_turn_to(dx, over(L, dz)));
+    const float dx = (float)number(L, 1, "dx", -1e6, 1e6), dz = over((float)number(L, 2, in_side(L) ? "dz" : "dy", -1e6, 1e6));
+    lua_pushnumber(L, world_turn_to(dx, dz));
     return 1;
 }
 
@@ -747,7 +750,7 @@ static int side_only(lua_State *L) { return luaL_error(L, "%s: this room is seen
 static int api_land(lua_State *L) {
     const World *w = self(L)->room.world;
     if (!w->scene.side) return side_only(L);
-    const uint8_t kind = world_land(w, metres(L, 1, "x"), metres(L, 2, "y"));
+    const uint8_t kind = world_land(w, metres(L, 1, "x"), metres(L, 2, "z"));
     if (kind) lua_pushstring(L, LAND_WORDS[kind]);
     else lua_pushnil(L);
     return 1;
@@ -756,7 +759,7 @@ static int api_land(lua_State *L) {
 static int api_set_land(lua_State *L) {
     World *w = self(L)->room.world;
     if (!w->scene.side) return side_only(L);
-    const float x = metres(L, 1, "x"), y = metres(L, 2, "y");
+    const float x = metres(L, 1, "x"), z = metres(L, 2, "z");
     const char *word = lua_isnil(L, 3) ? "" : text_argument(L, 3, "what", 15);
     uint8_t kind = 0;
     while (kind < LAND_KINDS && strcmp(LAND_WORDS[kind], word) != 0) kind++;
@@ -766,7 +769,7 @@ static int api_set_land(lua_State *L) {
         return bad_argument(L, "what", lua_pushfstring(L, "is '%s'. There are nil, solid, low, up, down, up_1, up_2, down_1 and down_2%s", word, meant));
     }
     const uint32_t wide = lua_isnoneornil(L, 4) ? 1 : (uint32_t)whole(L, 4, "wide", 1, LAND_SIDE), high = lua_isnoneornil(L, 5) ? 1 : (uint32_t)whole(L, 5, "high", 1, LAND_SIDE);
-    lua_pushboolean(L, world_land_put(w, (int32_t)floorf(x), (int32_t)floorf(y), wide, high, kind));
+    lua_pushboolean(L, world_land_put(w, (int32_t)floorf(x), (int32_t)floorf(z), wide, high, kind));
     return 1;
 }
 
@@ -793,7 +796,7 @@ static void push_open(lua_State *L, const Land *l) {
             for (uint32_t k = 0; k < wide && more; k++) more = open[at + high * l->w + k];
         for (uint32_t row = 0; row < high; row++) memset(open + at + (size_t)row * l->w, 0, wide);
         lua_createtable(L, 0, 4);
-        put_whole(L, "x", l->x + (lua_Integer)x), put_whole(L, "y", l->y + (lua_Integer)y), put_whole(L, "wide", wide), put_whole(L, "high", high);
+        put_whole(L, "x", l->x + (lua_Integer)x), put_whole(L, "z", l->y + (lua_Integer)y), put_whole(L, "wide", wide), put_whole(L, "high", high);
         lua_rawseti(L, -2, ++n);
     }
 }
@@ -809,7 +812,7 @@ static int api_scene(lua_State *L) {
     if (!w) return luaL_error(L, "scenes/%s.scene:%d: %s", name, (int)error.line, error.message);
     lua_newtable(L);
     put_own_fields(L, w, 0);
-    put_whole(L, "x", w->land.x), put_whole(L, "y", w->land.y), put_whole(L, "wide", w->land.w), put_whole(L, "high", w->land.h);
+    put_whole(L, "x", w->land.x), put_whole(L, "z", w->land.y), put_whole(L, "wide", w->land.w), put_whole(L, "high", w->land.h);
     lua_pushboolean(L, w->scene.side);
     lua_setfield(L, -2, "side");
     push_open(L, &w->land);
@@ -824,8 +827,8 @@ static int api_scene(lua_State *L) {
         lua_pushstring(L, t->kind), lua_setfield(L, -2, "kind");
         lua_pushstring(L, t->name), lua_setfield(L, -2, "name");
         put_whole(L, "id", t->id);
-        put_number(L, "x", t->at[0]), put_number(L, "y", t->at[1]), put_number(L, "z", t->at[2]), put_number(L, "turn", t->turn);
-        put_number(L, "width", t->size[0]), put_number(L, "height", t->size[1]), put_number(L, "depth", t->size[2]);
+        put_number(L, "x", t->at[0]), put_number(L, "y", over(t->at[2])), put_number(L, "z", t->at[1]), put_number(L, "turn", t->turn);
+        put_number(L, "width", t->size[0]), put_number(L, "depth", t->size[2]), put_number(L, "height", t->size[1]);
         lua_rawseti(L, -2, ++n);
     }
     lua_setfield(L, -2, "things");
@@ -972,7 +975,7 @@ void push_input(lua_State *L, const ScriptInput *in) {
     lua_pushboolean(L, in->pressed);
     lua_setfield(L, -2, "pressed");
     if (in->aims) {                                                // a desk game gets exactly what it got in v0.1: it may keep this table
-        const struct { const char *name; float n; } ROOM[] = {{"move_x", in->move_x}, {in->side ? "move_y" : "move_z", over(L, in->move_z)}, {"aim_x", in->aim_x}, {in->side ? "aim_y" : "aim_z", over(L, in->aim_z)}};
+        const struct { const char *name; float n; } ROOM[] = {{"move_x", in->move_x}, {in->side ? "move_z" : "move_y", over(in->move_z)}, {"aim_x", in->aim_x}, {in->side ? "aim_z" : "aim_y", over(in->aim_z)}};
         for (int i = 0; i < 4; i++) {
             lua_pushnumber(L, ROOM[i].n);
             lua_setfield(L, -2, ROOM[i].name);

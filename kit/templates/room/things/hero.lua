@@ -21,20 +21,20 @@ local Hero = {
 
 function Hero.on_spawn(me, state)
   me.hp = me.full
-  me.sword = qge.spawn("", 0, 0, { parent = me, y = 0.45, model = "box", scale = { 0.09, 0.09, 0.85 }, tint = "#dfe8ff", glow = 0.6 })
-  qge.spawn("", 0, 0.17, { parent = me, y = 0.68, model = "box", scale = { 0.3, 0.12, 0.2 }, tint = "#102040" })     -- his eyes
+  me.sword = qge.spawn("", 0, 0, { parent = me, z = 0.45, model = "box", scale = { 0.09, 0.85, 0.09 }, tint = "#dfe8ff", glow = 0.6 })
+  qge.spawn("", 0, -0.17, { parent = me, z = 0.68, model = "box", scale = { 0.3, 0.2, 0.12 }, tint = "#102040" })     -- his eyes
 end
 
 local function walk(me, input)
-  if input.move_x == 0 and input.move_z == 0 then return end
-  me:move(input.move_x * me.speed / 60, input.move_z * me.speed / 60)
-  me:look_at(me.x + input.move_x, me.z + input.move_z)
+  if input.move_x == 0 and input.move_y == 0 then return end
+  me:move(input.move_x * me.speed / 60, input.move_y * me.speed / 60)
+  me:look_at(me.x + input.move_x, me.y + input.move_y)
 end
 
 local function dash(me)
-  local x, z = qge.direction(me.turn)
-  me:move(x * me.dash_speed / 60, z * me.dash_speed / 60)
-  qge.sparks { at = me, y = 0.6, count = 3, speed = 0.4, up = 0, gravity = 0, size = 0.25, seconds = 0.25, color = 0x48A8FFA0 }
+  local x, y = qge.direction(me.turn)
+  me:move(x * me.dash_speed / 60, y * me.dash_speed / 60)
+  qge.sparks { at = me, z = 0.6, count = 3, speed = 0.4, up = 0, gravity = 0, size = 0.25, seconds = 0.25, color = 0x48A8FFA0 }
   if me.time == me.dash then
     me.doing, me.time, me.tired = "walk", 0, me.dash_rest
   end
@@ -46,13 +46,13 @@ local function strike(me, state)
     me.blade = 70 + 60 * me.time / me.windup               -- back, from 70 degrees to 130
   elseif swung <= me.swing then
     me.blade = 130 - 200 * swung / me.swing                -- and around to -70, on his other side
-    local x, z = qge.direction(me.turn)
-    me:move(x * me.step / 60, z * me.step / 60)
+    local x, y = qge.direction(me.turn)
+    me:move(x * me.step / 60, y * me.step / 60)
     if swung == 1 then                                     -- the light that the sword leaves in the air. It opens and fades
-      me.light = qge.spawn("", 0, 0, { y = 0.75, fade_ticks = me.swing + 8,
+      me.light = qge.spawn("", 0, 0, { z = 0.75, fade_ticks = me.swing + 8,
         mark = "arc", mark_radius = me.reach, mark_width = 0, mark_color = 0xD8E8FFD0, mark_glow = 0.5 })
     end
-    me.light.x, me.light.z, me.light.turn = me.x, me.z, me.turn + me.side * (130 + me.blade) / 2
+    me.light.x, me.light.y, me.light.turn = me.x, me.y, me.turn + me.side * (130 + me.blade) / 2
     me.light.mark_open = 130 - me.blade
   elseif swung == me.swing + me.recover then
     me.doing, me.time = "walk", 0
@@ -80,10 +80,10 @@ function Hero.on_tick(me, state, input)
   if input:pressed("dash") then me.wish, me.wish_left = "dash", me.early end
 
   if me.wish == "dash" and me.doing ~= "dash" and me.tired <= 0 then       -- also in the middle of a blow, for it saves him
-    if input.move_x ~= 0 or input.move_z ~= 0 then me:look_at(me.x + input.move_x, me.z + input.move_z) end
+    if input.move_x ~= 0 or input.move_y ~= 0 then me:look_at(me.x + input.move_x, me.y + input.move_y) end
     me.doing, me.time, me.wish = "dash", 0, ""
   elseif me.wish == "attack" and me.doing == "walk" then
-    me:look_at(input.aim_x, input.aim_z)
+    me:look_at(input.aim_x, input.aim_y)
     me.doing, me.time, me.wish = "strike", 0, ""
   end
 
@@ -91,8 +91,8 @@ function Hero.on_tick(me, state, input)
   me.ghost = me.doing == "dash"                            -- in a dash he goes through enemies, but not through walls
   if me.doing ~= "strike" then me.blade = 70 end
   me.sword.turn = me.blade * me.side
-  local x, z = qge.direction(me.sword.turn)
-  me.sword.x, me.sword.z = x * 0.6, z * 0.6                -- counted from the hero, for the sword hangs on him
+  local x, y = qge.direction(me.sword.turn)
+  me.sword.x, me.sword.y = x * 0.6, y * 0.6                -- counted from the hero, for the sword hangs on him
 end
 
 -- Whoever hits him calls this: hero:hurt(1, me, state).

@@ -109,7 +109,7 @@ feel.camera = {
   lean = 0.14, lean_most = 1.5,                            -- it looks this much towards the aim, and never farther
   kick = 8, kick_fades = 0.75,                             -- a hit pushes the picture along: how strongly, what is left each tick
   whole = 23,                                              -- how far it goes back at the end, to show the warm hall,
-  whole_x = 0.75, whole_z = 1.5,                           -- how much it looks at the lamp then and not at him, and how far before it
+  whole_x = 0.75, whole_y = 1.5,                           -- how much it looks at the lamp then and not at him, and how far before it
   close = 13, close_ticks = 70,                            -- how near it comes when the last one falls, and for how long
   last_stop = 14,                                          -- ticks that time stands still then
   last_slow = 44,                                          -- ticks of slow time after that

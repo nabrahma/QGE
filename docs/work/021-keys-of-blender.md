@@ -27,7 +27,7 @@ Read in the key table of the Blender 5.2.1 that is installed (`blender_default.p
 
 On the Document screen X deletes and Shift + D duplicates, too.
 
-**Other than in Blender:** up is Y in QGE, so "one metre up" is G, Y, 1. G alone goes over the ground, for rooms are built on one, and over the plane one looks at in a view along an axis. There is no menu that asks after X.
+**Other than in Blender:** up was Y in QGE, so "one metre up" was G, Y, 1; since [022](022-z-is-up.md) it is G, Z, 1, as in Blender. G alone goes over the ground, for rooms are built on one, and over the plane one looks at in a view along an axis. There is no menu that asks after X.
 
 **Moved, because their keys were needed:** W goes to the next handles (E and R chose them before), lines and shapes are Shift + Alt + Z (before: G).
 

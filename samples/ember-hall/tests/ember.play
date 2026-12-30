@@ -1,5 +1,5 @@
 # Three embers. They are thrown one after the other, and without one nothing happens.
-5 aim 6 3
+5 aim 6 -3
 5 press special
 5 expect room.Keeper.doing == "throw"
 9 expect count room.ember == 1

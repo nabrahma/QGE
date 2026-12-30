@@ -1,4 +1,4 @@
-qge scene 1
+qge scene 2
 
 # The last room.
 [scene]
@@ -46,44 +46,44 @@ row = ##################################
 id = 1
 name = Hero
 kind = hero
-at = 54 17 0
+at = 54 0 17
 
 [thing]
 id = 2
 kind = crawler
-at = 61.5 18 0
+at = 61.5 0 18
 
 [thing]
 id = 3
 kind = crawler
-at = 72 20 0
+at = 72 0 20
 
 # Who reaches it has won.
 [thing]
 id = 4
 kind = goal
-at = 80 17 0
+at = 80 0 17
 
 [thing]
 id = 5
 model = box
-at = 58 16 -8
-scale = 2 14 0.6
+at = 58 8 16
+scale = 2 0.6 14
 tint = #2a2036
 shape = none
 
 [thing]
 id = 6
 model = box
-at = 67 16 -13
-scale = 3 18 0.6
+at = 67 13 16
+scale = 3 0.6 18
 tint = #281f32
 shape = none
 
 [thing]
 id = 7
 model = box
-at = 77 16 -8
-scale = 2 14 0.6
+at = 77 8 16
+scale = 2 0.6 14
 tint = #2a2036
 shape = none

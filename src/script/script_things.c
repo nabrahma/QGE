@@ -120,7 +120,7 @@ static uint32_t prop_of(lua_Integer m) { return (uint32_t)(m >> 8); }
 static uint32_t part_of(lua_Integer m) { return (uint32_t)(m >> 4 & 15); }
 
 static const char *part_name(const Prop *p, bool room, uint32_t part, char out[32]) {
-    static const char *const THING_PARTS[][4] = {{"at", "x", "y", "z"}, {"velocity", "vx", "vy", "vz"}, {"scale", "sx", "sy", "sz"}, {"size", "width", "height", "depth"}};
+    static const char *const THING_PARTS[][4] = {{"at", "x", "y", "z"}, {"velocity", "vx", "vy", "vz"}, {"scale", "sx", "sy", "sz"}, {"size", "width", "depth", "height"}};
     for (uint32_t i = 0; !room && i < sizeof THING_PARTS / sizeof *THING_PARTS; i++)
         if (strcmp(p->name, THING_PARTS[i][0]) == 0) return THING_PARTS[i][part + 1];
     const bool light = strcmp(p->group, "light") == 0;             // sun_r, sun_g, sun_b, but camera_at_x
@@ -416,13 +416,13 @@ static void set_number_of(World *w, uint32_t id, const char *name, double n) { w
 static uint32_t me_id(lua_State *L) { return (uint32_t)(uintptr_t)lua_touserdata(L, 1); }
 static const Body *body_of(lua_State *L, uint32_t id) { const World *w = self(L)->room.world; return &w->bodies[world_index(w, id)]; }
 
-// (other) or (x, z): how far it is from me.
+// (other) or (x, y), in a side room (x, z): how far it is from me, as the world has it.
 static void away_from_me(lua_State *L, float *dx, float *dz) {
     const Body *me = body_of(L, me_id(L));
     if (lua_gettop(L) == 3) {
-        const float second = (float)number(L, 3, second_name(L), -WORLD_FAR, WORLD_FAR);
+        const float second = over((float)number(L, 3, second_name(L), -WORLD_FAR, WORLD_FAR));
         *dx = (float)number(L, 2, "x", -WORLD_FAR, WORLD_FAR) - me->mid[0];
-        *dz = (in_side(L) ? -second : second) - me->mid[1];
+        *dz = second - me->mid[1];
         return;
     }
     if (lua_type(L, 2) == LUA_TNUMBER) bad_argument(L, second_name(L), lua_pushfstring(L, "is missing: give a thing, or x and %s", second_name(L)));
@@ -432,8 +432,8 @@ static void away_from_me(lua_State *L, float *dx, float *dz) {
 }
 
 static int me_move(lua_State *L) {
-    const float dx = (float)number(L, 2, "dx", -WORLD_FAR, WORLD_FAR), dz = (float)number(L, 3, in_side(L) ? "dy" : "dz", -WORLD_FAR, WORLD_FAR);
-    lua_pushboolean(L, world_move(self(L)->room.world, me_id(L), dx, in_side(L) ? -dz : dz));
+    const float dx = (float)number(L, 2, "dx", -WORLD_FAR, WORLD_FAR), dz = over((float)number(L, 3, in_side(L) ? "dz" : "dy", -WORLD_FAR, WORLD_FAR));
+    lua_pushboolean(L, world_move(self(L)->room.world, me_id(L), dx, dz));
     return 1;
 }
 
@@ -442,7 +442,7 @@ static int me_way_to(lua_State *L) {
     const Way way = world_way(s->room.world, s->room.work, me_id(L), thing_argument(L, 2, "other"));
     if (!way.found) return 0;
     lua_pushnumber(L, way.dx);
-    lua_pushnumber(L, in_side(L) ? -way.dz : way.dz);
+    lua_pushnumber(L, over(way.dz));
     lua_pushnumber(L, way.distance);
     return 3;
 }
@@ -588,7 +588,7 @@ static int me_hang_on(lua_State *L) {
         const Body now = *body_of(L, id);
         world_set(w, id, thing_prop("parent"), &(PropValue){.n = {0}}, NULL);
         world_set(w, id, thing_prop("joint"), &(PropValue){.text = ""}, NULL);
-        world_set(w, id, thing_prop("at"), &(PropValue){.n = {now.at[0], now.at[1], now.at[2]}}, NULL);
+        world_set(w, id, thing_prop("at"), &(PropValue){.n = {now.at[0], over(now.at[2]), now.at[1]}}, NULL);
         set_number_of(w, id, "turn", now.turn);
         return 0;
     }

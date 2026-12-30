@@ -1,9 +1,9 @@
-qge scene 1
+qge scene 2
 
 [thing]
 id = 1
 name = Zoe
-at = 1 0 2
+at = 1 -2 0
 turn = 30
 mark = arc
 mark_radius = 2.1

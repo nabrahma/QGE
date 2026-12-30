@@ -1,7 +1,7 @@
-qge scene 1
+qge scene 2
 
 [scene]
-camera_at = 0 0.5 0
+camera_at = 0 0 0.5
 camera_distance = 16
 camera_follow = Keeper
 contact = 1
@@ -11,20 +11,20 @@ name = Keeper
 kind = person
 shape = circle
 model = box
-scale = 0.6 1.7 0.6
+scale = 0.6 0.6 1.7
 tint = #5f8cf0
 
 [thing]
 name = Mara
 kind = person
-at = -4 0 -2
+at = -4 2 0
 shape = circle
 model = box
-scale = 0.6 1.6 0.6
+scale = 0.6 0.6 1.6
 tint = #c08050
 
 [thing]
 model = box
-at = 0 -0.1 0
-scale = 14 0.2 10
+at = 0 0 -0.1
+scale = 14 10 0.2
 tint = #59657a

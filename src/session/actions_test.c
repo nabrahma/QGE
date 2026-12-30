@@ -10,7 +10,7 @@
 static World world;
 static WorldWork *work;
 static void one_hero(float camera_turn) {
-    static const char HERO[] = "qge scene 1\n[scene]\ncamera_follow = hero\n[thing]\nkind = hero\nat = 3 0 -2\nturn = 90\n";
+    static const char HERO[] = "qge scene 2\n[scene]\ncamera_follow = hero\n[thing]\nkind = hero\nat = 3 2 0\nturn = 90\n";
     SceneError why = {0};
     if (!work) work = world_work_init(malloc(world_work_bytes()), world_work_bytes());
     world_init(&world);
@@ -123,7 +123,7 @@ TEST(session_actions_tell_every_press_once) {
         "function g.on_tick(state, input) count(input, state.main) end\n"
         "function g.on_draw(state) local line = '' for _, t in ipairs { state.main, state.kind } do for _, n in ipairs(names) do line = line .. t[n] .. ' ' .. t[n .. '_up'] .. ' ' end end qge.draw_text(line, 0, 0, 24) end\n"
         "return g";
-    static const char ONE[] = "qge scene 1\n[thing]\nkind = hero\n";
+    static const char ONE[] = "qge scene 2\n[thing]\nkind = hero\n";
     static uint8_t save[SESSION_SAVE_BYTES];
     enum { ROUNDS = 700 };
     Session *s = session_create(malloc(session_bytes()), session_bytes(), 0, NULL);
@@ -172,7 +172,7 @@ TEST(session_actions_tell_every_press_once) {
 
 TEST(session_actions_in_a_save_are_checked) {
     Session *s = session_create(malloc(session_bytes()), session_bytes(), 0, NULL);
-    static const char GAME[] = "return { kinds = { hero = {} }, scene = 'one' }", ONE[] = "qge scene 1\n[thing]\nkind = hero\n";
+    static const char GAME[] = "return { kinds = { hero = {} }, scene = 'one' }", ONE[] = "qge scene 2\n[thing]\nkind = hero\n";
     static uint8_t save[SESSION_SAVE_BYTES];
     CHECK(session_set_scene(s, "one", ONE, strlen(ONE)) && session_load_scripts(s, &(ScriptFile){"main.lua", GAME, strlen(GAME)}, 1) && session_start(s, 4));
     SimRules rules = session_rules(s);

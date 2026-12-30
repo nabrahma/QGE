@@ -8,7 +8,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size);
 // A small api of its own: the real one is a file, and a fuzz program has none.
 static const char API[] =
     "---@class Input\n---@field x integer cursor\n---@field pressed boolean\nlocal input = {}\nfunction input:down(name) end\n"
-    "---One.\n---@param doc string\nfunction qge.add_paper(doc, x, y) end\nfunction qge.random(n) end\nfunction qge.play(name) end\nfunction qge.spawn(kind, x, z) end\nfunction qge.log(text) end\n";
+    "---One.\n---@param doc string\nfunction qge.add_paper(doc, x, y) end\nfunction qge.random(n) end\nfunction qge.play(name) end\nfunction qge.spawn(kind, x, y) end\nfunction qge.log(text) end\n";
 
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     static uint8_t *block;

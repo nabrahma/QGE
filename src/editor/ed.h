@@ -211,7 +211,7 @@ typedef enum { HAND_FREE, HAND_LOOK, HAND_TURN, HAND_PUSH, HAND_ZOOM, HAND_DOLLY
 // LOOK: the eye stays. TURN: around what was under the mouse. DOLLY: the eye goes on, also through things. FLICK: a short way to the next axis.
 // PRESS: on a thing, and nothing has moved yet. HOLD: see Move. CARRY: a file from the list
 typedef enum { TOOL_MOVE, TOOL_TURN, TOOL_SCALE, TOOL_LAND, TOOL_COUNT } Tool;                    // LAND: only in side rooms, see ed_land.c
-typedef enum { GRAB_NONE, GRAB_X, GRAB_Y, GRAB_Z, GRAB_GROUND, GRAB_RING, GRAB_ALL } Grab;                    // the parts of the handles
+typedef enum { GRAB_NONE, GRAB_X, GRAB_Z, GRAB_Y, GRAB_GROUND, GRAB_RING, GRAB_ALL } Grab;                    // the parts of the handles, the axes in the order of the World: right, up, and into the picture
 typedef enum { LOCK_NONE, LOCK_ROOM, LOCK_OWN } Lock;       // of a move by keys: to an axis of the room, or of the thing itself
 typedef struct {                                           // what is being moved, turned or scaled
     Grab     grab;
@@ -756,7 +756,7 @@ void  ed_grab_back(Editor *e);                             // as if nothing had 
 void  ed_nudge(Editor *e, float right, float up, float away);
 uint32_t ed_tops(const World *w, const SceneTab *t, uint32_t out[MAX_THINGS]);           // the chosen things that do not hang on another chosen one
 void  ed_place_in(const World *w, uint32_t parent, const float room[3], float out[3]);   // a place of the room, measured from this thing
-void  ed_set(World *w, uint32_t id, const char *prop, double x, double y, double z);     // a number, or three; kept inside of what is allowed
+void  ed_set(World *w, uint32_t id, const char *prop, double x, double y, double z);     // a number, or three as the structs of the World have them; kept inside of what is allowed
 
 // ---- ed_code.c ----
 bool  ed_code_init(Editor *e);

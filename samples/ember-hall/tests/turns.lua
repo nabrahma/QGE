@@ -11,11 +11,11 @@ local function fight()
     if one and one:distance(keeper) < far then foe, far = one, one:distance(keeper) end
   end
   if not foe then return "move 0 0" end
-  local dx, dz = foe.x - keeper.x, foe.z - keeper.z
-  if foe.kind == "husk" and foe.doing == "announce" and far < 3 then return ("move %.2f %.2f; press dash"):format(-dz / far, dx / far) end
-  if far < 2.2 then return ("move 0 0; aim %.2f %.2f; press attack"):format(foe.x, foe.z) end
-  dx, dz = keeper:way_to(foe)
-  return ("move %.2f %.2f"):format(dx or 0, dz or 0)
+  local dx, dy = foe.x - keeper.x, foe.y - keeper.y
+  if foe.kind == "husk" and foe.doing == "announce" and far < 3 then return ("move %.2f %.2f; press dash"):format(dy / far, -dx / far) end
+  if far < 2.2 then return ("move 0 0; aim %.2f %.2f; press attack"):format(foe.x, foe.y) end
+  dx, dy = keeper:way_to(foe)
+  return ("move %.2f %.2f"):format(dx or 0, dy or 0)
 end
 
 return function(state, tick)
@@ -39,5 +39,5 @@ return function(state, tick)
   if foes >= 6 then most = math.max(most, near) end
   if begun >= 8 and most == feel.turns.near then return "end" end
   if state.come.wave < 3 or state.come.sent < 6 then return fight() end
-  return ("move %.2f %.2f"):format(qge.sin(tick * 2), qge.cos(tick * 2))
+  return ("move %.2f %.2f"):format(qge.sin(tick * 2), -qge.cos(tick * 2))
 end

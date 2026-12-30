@@ -133,7 +133,7 @@ TEST(session_reads_the_files_of_every_version) {
     "local g = { scene = 'hall', kinds = { hero = hero } } function g.new_state() return { spawned = 0, coins = 0, list = { 5, 6 }, deep = { word = 'lamp' } } end " \
     "function g.on_tick(state, input) state.coins = state.coins + 1 if state.coins == 5 then state.hall_hero = qge.things('hero')[1] state.deep.hero = state.hall_hero qge.load_scene('cellar') end " \
     "if state.coins == 10 then state.hero = qge.things('hero')[1] state.hero.gold = 7 qge.music('drip') state.kinds = #qge.things('hero') end end " more " return g"
-static const char HALL[] = "qge scene 1\n[thing]\nkind = hero\nname = Hall\n", CELLAR[] = "qge scene 1\n[thing]\nkind = hero\nat = 2 0 0\n[thing]\nkind = hero\nat = 5 0 0\nname = Second\n";
+static const char HALL[] = "qge scene 2\n[thing]\nkind = hero\nname = Hall\n", CELLAR[] = "qge scene 2\n[thing]\nkind = hero\nat = 2 0 0\n[thing]\nkind = hero\nat = 5 0 0\nname = Second\n";
 
 static uint8_t *world_part(size_t *bytes) {                        // of `save`
     uint32_t head[4];
@@ -442,7 +442,7 @@ TEST(session_on_load_begins_a_room_anew) {
         CHECK(has_line(other, i ? "1\tspawned\t1\n" : "1\tspawned\t2\n") && has_line(other, "1\tn\t11\n") && has_line(other, "1\tcape\t1\n") && steps(other, 50) && has_line(other, "1\tcape\t51\n"));
     }
     // One that has a mistake there is undone like any other tick.
-    CHECK(game(other, CAPE("function g.on_load() qge.load_scene('attic') end")) && scene(other, "attic", "qge scene 1\n[thing]\nkind = nobody\n") && load(other, again, bytes));
+    CHECK(game(other, CAPE("function g.on_load() qge.load_scene('attic') end")) && scene(other, "attic", "qge scene 2\n[thing]\nkind = nobody\n") && load(other, again, bytes));
     const uint64_t before = hash_of(other);
     const SimRules rules = session_rules(other);
     CHECK(!rules.step(other, &(InputFrame){0}) && strstr(session_error(other), "there is no kind 'nobody'") && hash_of(other) == before && session_world(other)->count == 2);

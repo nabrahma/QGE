@@ -12,7 +12,7 @@ return function(state, tick)
     local far = husk:distance(keeper)
     if husk.doing == "strike" and husk.time == 1 and dashed and far < feel.husk.reach then blows = blows + 1 end
     if husk.doing == "announce" and husk.time == feel.husk.announce - 1 and far < feel.husk.reach then
-      return ("move %.2f %.2f; press dash"):format((husk.x - keeper.x) / far, (husk.z - keeper.z) / far)
+      return ("move %.2f %.2f; press dash"):format((husk.x - keeper.x) / far, (husk.y - keeper.y) / far)
     end
   end
   return blows >= 3 and "end" or "move 0 0"

@@ -220,11 +220,11 @@ TEST(agent_reads_what_a_player_does) {
         {"5 key dash", "dash is an action: write `press dash`, `down dash` or `up dash`"},
         {"5 press w", "there is no action \"w\". There is attack, special, jump, dash, use, first, second and menu. To walk: `move 1 0`"},
         {"5 down dash 3", "\"3\" is too much for down"},
-        {"5 move 1", "z is missing: write `move 1 0`, first x and then z on the ground of the room, or y in a room seen from the side"},
+        {"5 move 1", "y is missing: write `move 1 0`, first x and then y on the ground of the room, or z in a room seen from the side"},
         {"5 move 1.5 0", "x must be a number from -1 to 1, not 1.5"},
-        {"5 aim 3 1e9", "z must be a number from -1000 to 1000, not 1e9"},
-        {"5 aim 3 nan", "z must be a number from -1000 to 1000, not nan"},
-        {"5 aim 3 1e", "z must be a number from -1000 to 1000, not 1e"},
+        {"5 aim 3 1e9", "y must be a number from -1000 to 1000, not 1e9"},
+        {"5 aim 3 nan", "y must be a number from -1000 to 1000, not nan"},
+        {"5 aim 3 1e", "y must be a number from -1000 to 1000, not 1e"},
         {"5 expect", "write `expect state.score >= 3`, `expect count state.cards == 5` or `expect drawn \"GAME OVER\"`"},
         {"5 expect score == 3", "a value is state.something, desk.something or room.something, not score. `qge state` lists them"},
         {"5 expect state.score is 3", "after state.score comes ==, ~=, <, <=, >, >= or has. write `expect state.score >= 3`, `expect count state.cards == 5` or `expect drawn \"GAME OVER\"`"},
@@ -282,7 +282,7 @@ TEST(agent_hand_moves_a_stick) {
     hand_start(&hand);
     frame = hand_frame(&hand, &world, 1);
     CHECK(frame.move_x == 0 && frame.move_y == 0 && frame.cursor_x == 960 * 16 && frame.cursor_y == 540 * 16);
-    hand.way[0] = hand.way[1] = 1;                         // longer than a stick can say
+    hand.way[0] = 1, hand.way[1] = -1;                     // longer than a stick can say
     world.scene.camera_turn = 45;
     frame = hand_frame(&hand, &world, 1);
     CHECK(frame.move_x == 0 && frame.move_y == 127 && frame.aim_x == 0 && frame.keys == 0);
@@ -686,8 +686,8 @@ static const char HERO[] =
     "local hero = { model = \"capsule\", radius = 0.35, solid = true, speed = 3 }\n"
     "function hero.on_spawn(me) me.power = 100 end\n"
     "function hero.on_tick(me, state, input)\n"
-    "  me:move(input.move_x * me.speed / 60, input.move_z * me.speed / 60)\n"
-    "  state.aim_x, state.aim_z, state.held = input.aim_x, input.aim_z, input:down(\"special\")\n"
+    "  me:move(input.move_x * me.speed / 60, input.move_y * me.speed / 60)\n"
+    "  state.aim_x, state.aim_y, state.held = input.aim_x, input.aim_y, input:down(\"special\")\n"
     "  if input:pressed(\"attack\") then for _, imp in ipairs(qge.things(\"imp\")) do imp:remove() end end\n"
     "  if input:pressed(\"dash\") then me.power = me.power - 30 end\n"
     "end\n"
@@ -696,10 +696,10 @@ static const char ROOM_MAIN[] =
     "local imp = { radius = 0.3 }\n"
     "local game = { scene = \"arena\", kinds = { hero = require \"hero\", imp = imp } }\n"
     "function game.new_state() return { ticks = 0 } end\n"
-    "function game.on_start(state) for i = 1, 3 do qge.spawn(\"imp\", i, -3) end end\n"
+    "function game.on_start(state) for i = 1, 3 do qge.spawn(\"imp\", i, 3) end end\n"
     "function game.on_tick(state) state.ticks = state.ticks + 1 end\n"
     "return game\n";
-static const char ARENA[] = "qge scene 1\n[scene]\ncamera_turn = 30\ncamera_follow = Zoe\n[thing]\nid = 5\nname = Zoe\nkind = hero\nat = 0 0 2\n";
+static const char ARENA[] = "qge scene 2\n[scene]\ncamera_turn = 30\ncamera_follow = Zoe\n[thing]\nid = 5\nname = Zoe\nkind = hero\nat = 0 -2 0\n";
 static void write_room(void) {
     write_file("main.lua", ROOM_MAIN);
     write_file("hero.lua", HERO);
@@ -732,21 +732,21 @@ TEST(agent_plays_in_a_room) {
     if (!begin("room")) return;
     write_room();
     write_file("tests/walk.play",
-               "0 expect count room.imp == 3\n0 expect room.Zoe.power == 100\n1 move 1 0\n1 aim 3 -2\n2 expect state.aim_x > 2.98\n2 expect state.aim_x < 3.02\n2 expect state.aim_z > -2.02\n2 expect state.aim_z < -1.98\n"
-               "20 expect room.Zoe.x > 0.99\n20 expect room.Zoe.x < 1.01\n20 expect room.hero[5].z < 2.01\n20 expect state.aim_x < 3.02\n"
+               "0 expect count room.imp == 3\n0 expect room.Zoe.power == 100\n1 move 1 0\n1 aim 3 2\n2 expect state.aim_x > 2.98\n2 expect state.aim_x < 3.02\n2 expect state.aim_y > 1.98\n2 expect state.aim_y < 2.02\n"
+               "20 expect room.Zoe.x > 0.99\n20 expect room.Zoe.x < 1.01\n20 expect room.hero[5].y > -2.01\n20 expect state.aim_x < 3.02\n"
                "21 move 0 0\n30 down special\n31 expect state.held == true\n33 press dash\n34 up special\n34 expect state.held == false\n35 expect room.Zoe.power == 70\n35 expect room.Zoe.tint == 0xFFFFFFFF\n"
                "36 up dash\n37 up dash\n40 press attack\n40 expect count room.imp == 0\n40 expect room.imp[1].x == nil\n40 expect count room == 1\n");
     CHECK_EQ(qge("play @ --input walk.play"), 0);
     CHECK(says("OK @/tests/walk.play: 41 ticks, 17 expectations, hash "));
     test_digest("agent_room", printed_hash());
     CHECK_EQ(qge("state @ --at 3 --path room"), 0);
-    CHECK(says("room.Zoe = { x = 0, z = 2, power = 100") && says("room.imp[6] = { x = 1, z = -3"));
+    CHECK(says("room.Zoe = { x = 0, y = -2, power = 100") && says("room.imp[6] = { x = 1, y = 3"));
     CHECK_EQ(qge("state @ --input walk.play --at 40 --diff 20"), 0);
     CHECK(says("room.Zoe.power = 70, was 100\n") && says("count room.imp = 0, was 3\n") && says("room.imp[7] is gone\n"));
     CHECK_EQ(qge("state @ --input walk.play --at 40 --diff 20 --path room.hero"), 0);
     CHECK(says_only("played by @/tests/walk.play\nroom.Zoe.power = 70, was 100\nOK from tick 20 to tick 40, 1 change\n"));
     CHECK_EQ(qge("state @ --at 3 --path room.hero"), 0);
-    CHECK(says("count room.hero = 1 (kind: speed = 3)\nroom.Zoe = { x = 0, z = 2, power = 100"));
+    CHECK(says("count room.hero = 1 (kind: speed = 3)\nroom.Zoe = { x = 0, y = -2, power = 100"));
     write_file("tests/walk.play", "1 expect room.Zoe.powr == 1\n1 expect count room.ipm == 0\n1 expect room.Tom.x == 0\n");
     CHECK_EQ(qge("play @ --input walk.play"), 1);
     CHECK(says("walk.play:1: tick 1: expect room.Zoe.powr == 1: room.Zoe.powr does not exist in this tick. Did you mean room.Zoe.power?\n"));
@@ -754,7 +754,7 @@ TEST(agent_plays_in_a_room) {
 
     // A bot that fetches the imps' corner: it sees the room, walks, and what it did can be played again.
     write_file("tests/bot.lua", "return function(state, tick)\n  local zoe, imp = qge.find \"Zoe\", qge.nearest(\"imp\", qge.find \"Zoe\")\n  if not imp then return \"end\" end\n"
-                                "  if zoe:distance(imp) < 1 then return \"move 0 0; press attack\" end\n  local x, z = zoe:way_to(imp)\n  return (\"move %f %f\"):format(x, z)\nend\n");
+                                "  if zoe:distance(imp) < 1 then return \"move 0 0; press attack\" end\n  local x, y = zoe:way_to(imp)\n  return (\"move %f %f\"):format(x, y)\nend\n");
     CHECK_EQ(qge("play @ --bot bot.lua"), 0);
     unsigned long long hash = printed_hash();
     write_file("tests/walk.play", "5 press dash\n");
@@ -768,7 +768,7 @@ TEST(agent_plays_in_a_room) {
     CHECK(printed_hash() == hash);
     write_file("tests/bot.lua", "return function(state, tick) return \"aim 5\" end\n");
     CHECK_EQ(qge("play @ --bot bot.lua"), 1);
-    CHECK(says("in tick 1 it said \"aim 5\": z is missing: write `aim 1 0`, first x and then z on the ground of the room, or y in a room seen from the side\n"));
+    CHECK(says("in tick 1 it said \"aim 5\": y is missing: write `aim 1 0`, first x and then y on the ground of the room, or z in a room seen from the side\n"));
 
     write_file("main.lua", GAME);                          // a desk has no ground
     write_file("tests/walk.play", "5 aim 1 1\n");
@@ -782,41 +782,41 @@ TEST(agent_help_shows_a_room_that_works) {
     CHECK_EQ(qge("help scene"), 0);
     char scene[2048];
     size_t n = 0;
-    for (const char *at = strstr(printed, "  qge scene 1\n"), *end; at && (*at == '\n' || at[0] == ' ') && (end = strchr(at, '\n')) != NULL; at = end + 1)
+    for (const char *at = strstr(printed, "  qge scene 2\n"), *end; at && (*at == '\n' || at[0] == ' ') && (end = strchr(at, '\n')) != NULL; at = end + 1)
         n += (size_t)snprintf(scene + n, sizeof scene - n, "%.*s\n", at == end ? 0 : (int)(end - at - 2), at + 2 * (at != end));
     write_file("scenes/page.scene", scene);
-    write_file("main.lua", "return { scene = \"page\", kinds = { hero = { solid = true, on_tick = function(me, state, input) state.hp = me.hp me:move(0, -1) end } } }\n");
-    write_file("tests/a.play", "1 expect state.hp == 100\n1 expect room.Zoe.z == 2\n30 expect room.Zoe.z < -8\n30 expect room.Zoe.z > -9\n");     // and the wall is one
+    write_file("main.lua", "return { scene = \"page\", kinds = { hero = { solid = true, on_tick = function(me, state, input) state.hp = me.hp me:move(0, 1) end } } }\n");
+    write_file("tests/a.play", "1 expect state.hp == 100\n1 expect room.Zoe.y == -2\n30 expect room.Zoe.y > 8\n30 expect room.Zoe.y < 9\n");     // and the wall is one
     CHECK_EQ(qge("play @"), 0);
     CHECK_EQ(qge("api scale"), 0);
-    CHECK(says_only("In a scene file, below [thing]: scale = 1 1 1   (the usual value)\n  How many times wider, higher and deeper it is. Its body grows with it.\nOK scale\n"));
+    CHECK(says_only("In a scene file, below [thing]: scale = 1 1 1   (the usual value)\n  How many times wider, deeper and higher it is. Its body grows with it.\nOK scale\n"));
     CHECK_EQ(qge("api shape"), 0);
     CHECK(says("shape = circle   (the usual value, none|circle|box)\n"));
     end();
 }
 
-// `aim 3 -2` and `move 1 0` mean the ground of the room, whichever way the camera looks. The camera jumps in every tick, and the
+// `aim 3 2` and `move 1 0` mean the ground of the room, whichever way the camera looks. The camera jumps in every tick, and the
 // game compares what it gets with what the bot said. A point outside of the picture has to lie in the right direction from Zoe.
 TEST(agent_aims_at_the_ground) {
     if (!begin("aims")) return;
-    write_file("where.lua", "return function(tick)\n  local far = tick % 4 == 0 and 40 or 4\n  local x, z = qge.direction(tick * 37)\n  return 1 + (tick * 7 % 21 - 10) / 10 * far, 2 + (tick * 11 % 17 - 8) / 8 * far, x, z\nend\n");
-    write_file("scenes/a.scene", "qge scene 1\n[scene]\ncamera_follow = Zoe\n[thing]\nname = Zoe\nat = 1 0 2\n");
+    write_file("where.lua", "return function(tick)\n  local far = tick % 4 == 0 and 40 or 4\n  local x, y = qge.direction(tick * 37)\n  return 1 + (tick * 7 % 21 - 10) / 10 * far, -2 + (tick * 11 % 17 - 8) / 8 * far, x, y\nend\n");
+    write_file("scenes/a.scene", "qge scene 2\n[scene]\ncamera_follow = Zoe\n[thing]\nname = Zoe\nat = 1 -2 0\n");
     write_file("main.lua",
                "local where = require \"where\"\n"
                "local game = { scene = \"a\" }\n"
                "function game.new_state() return { tick = 0, seen = 0, edge = 0, wrong = 0, way = 0 } end\n"
                "function game.on_tick(state, input)\n"
                "  state.tick = state.tick + 1\n"
-               "  local x, z, way_x, way_z = where(state.tick)\n"
-               "  local room, gx, gz, wx, wz = qge.room(), input.aim_x - 1, input.aim_z - 2, x - 1, z - 2\n"
+               "  local x, y, way_x, way_y = where(state.tick)\n"
+               "  local room, gx, gy, wx, wy = qge.room(), input.aim_x - 1, input.aim_y + 2, x - 1, y + 2\n"
                "  if input.x < 2 or input.y < 2 or input.x > 1917 or input.y > 1077 then\n"
                "    state.edge = state.edge + 1\n"
-               "    if (gx * wx + gz * wz) / qge.sqrt((gx * gx + gz * gz) * (wx * wx + wz * wz)) < 0.999 then state.wrong = state.wrong + 1 end\n"
+               "    if (gx * wx + gy * wy) / qge.sqrt((gx * gx + gy * gy) * (wx * wx + wy * wy)) < 0.999 then state.wrong = state.wrong + 1 end\n"
                "  else\n"
                "    state.seen = state.seen + 1\n"
-               "    if qge.sqrt((gx - wx) ^ 2 + (gz - wz) ^ 2) > 0.01 * room.camera_distance then state.wrong = state.wrong + 1 end\n"
+               "    if qge.sqrt((gx - wx) ^ 2 + (gy - wy) ^ 2) > 0.01 * room.camera_distance then state.wrong = state.wrong + 1 end\n"
                "  end\n"
-               "  if qge.sqrt((input.move_x - way_x) ^ 2 + (input.move_z - way_z) ^ 2) > 0.01 then state.way = state.way + 1 end\n"
+               "  if qge.sqrt((input.move_x - way_x) ^ 2 + (input.move_y - way_y) ^ 2) > 0.01 then state.way = state.way + 1 end\n"
                "  room.camera_turn, room.camera_pitch, room.camera_distance = qge.random(720) - 360, 30 + qge.random(60), 4 + qge.random(30)\n"
                "  room.camera_angle, room.camera_flat = 20 + qge.random(40), qge.random(3) == 1\n"
                "end\n"
@@ -958,7 +958,7 @@ TEST(agent_checks_a_room) {
 
     // A name of the game's own is allowed. When it looks like a slip, it is said once, and not at all when a script uses the name.
     char scene[sizeof ARENA + 32], hero[sizeof HERO + 32];
-    const char *at = strstr(ARENA, "at = 0 0 2");
+    const char *at = strstr(ARENA, "at = 0 -2 0");
     snprintf(scene, sizeof scene, "%.*sradus = 1\n%s", (int)(at - ARENA), ARENA, at);
     write_file("scenes/arena.scene", scene);
     CHECK_EQ(qge("check @"), 0);
@@ -1003,7 +1003,7 @@ TEST(agent_knows_how_long_animations_are) {
 TEST(agent_names_a_model_that_nobody_has) {
     if (!begin("models")) return;
     write_room();
-    write_file("scenes/arena.scene", "qge scene 1\n[scene]\ncamera_follow = Zoe\n[thing]\nname = Zoe\nkind = hero\nat = 0 0 2\nmodel = tree\n[thing]\nsprite = leaf\n");
+    write_file("scenes/arena.scene", "qge scene 2\n[scene]\ncamera_follow = Zoe\n[thing]\nname = Zoe\nkind = hero\nat = 0 -2 0\nmodel = tree\n[thing]\nsprite = leaf\n");
     CHECK_EQ(qge("check @"), 0);
     CHECK(says_only("WARNING scenes/arena.scene:8: there is no model \"tree\" in assets/models. A pink box stands there. Without a file there are box, sphere, cylinder, cone, capsule, plane and wedge\n"
                     "WARNING scenes/arena.scene:10: there is no image \"leaf\" in assets/images. A pink box stands there\nOK 2 .lua files, 1 scene, 0 tests written, 60 ticks without input\n"));
@@ -1030,7 +1030,7 @@ TEST(agent_names_all_art_that_nobody_has) {
                            "    qge.sparks { at = it, image = \"fire\", into = { image = \"smoke\" } }\n"
                            "    state.model = \"X\" qge.spawn(\"crow\", 1, 1)\n"
                            "  end\nend\nreturn game\n");
-    write_file("scenes/cave.scene", "qge scene 1\n[scene]\nside = yes\nland_edge = gras\nland_image = earth\n[land]\nat = 0 0\nrow = ##\n[thing]\nkind = hero\nlamp = #ffffff\nlamp_picture = window\n");
+    write_file("scenes/cave.scene", "qge scene 2\n[scene]\nside = yes\nland_edge = gras\nland_image = earth\n[land]\nat = 0 0\nrow = ##\n[thing]\nkind = hero\nlamp = #ffffff\nlamp_picture = window\n");
     CHECK_EQ(qge("check @"), 0);
     CHECK(says_only("WARNING main.lua:6: there is no image \"wing\" in assets/images\nWARNING main.lua:8: there is no model \"blok\" in assets/models. Did you mean \"box\"?\n"
                     "WARNING main.lua:11: there is no image \"fire\" in assets/images\nWARNING main.lua:11: there is no image \"smoke\" in assets/images\n"
@@ -1069,7 +1069,7 @@ TEST(agent_finds_names_that_do_not_exist) {
     CHECK(scan_says("qge.get_time()", "ERROR main.lua:1: qge.get_time does not exist. `qge api` lists what does\n"));
     CHECK(scan_says("local a = \"x\\\ny\" .. 'it\\'s' .. \"a\\z\n  b\" qge.x()", "ERROR main.lua:3: qge.x does not exist. `qge api` lists what does\n"));
     CHECK(scan_says("local x = math.random(5) + math.floor(1)", "ERROR main.lua:1: math.random is not there. Use qge.random(n), which is saved and replayed with the game\n"));
-    CHECK(scan_says("if input.clicked and input.x > 5 and my.input.any then end", "WARNING main.lua:1: input has no field clicked. It has x, y, pressed, move_x, move_z, move_y, aim_x, aim_z, aim_y, gamepad, down, released, steer, wheel\n"));
+    CHECK(scan_says("if input.clicked and input.x > 5 and my.input.any then end", "WARNING main.lua:1: input has no field clicked. It has x, y, pressed, move_x, move_y, move_z, aim_x, aim_y, aim_z, gamepad, down, released, steer, wheel\n"));
     CHECK(scan_says("qge.add_paper(\"card\", 1, 2) qge.add_paper(\"card\" .. n, 1, 2) qge.add_paper(kind, 1, 2) qge.add_paper(\"crad\", 1, 2)", "ERROR main.lua:1: game.docs has no \"crad\". Did you mean \"card\"? There is card\n"));
     CHECK(scan_says("if drop.doc == 'a' and drop.region then end if click.region and click.over then end", "WARNING main.lua:1: drop has no field region. It has paper, doc, x, y, over, area\n"
                     "WARNING main.lua:1: click has no field over. It has paper, doc, page, region, value, x, y\n"));
@@ -1080,7 +1080,7 @@ TEST(agent_finds_names_that_do_not_exist) {
     CHECK(scan_says("qge.spawn(\"imp\", 1, 2) qge.things \"hero\" qge.nearest(\"dog\", me)", "ERROR main.lua:1: game.kinds has no \"dog\". There is hero, imp\n"));
     CHECK(scan_says("qge.spawn(\"\", 1, 2, { mark = \"disc\" }) local a, b = qge.things(\"\"), qge.nearest(\"\", me)", ""));                    // things without a kind
     CHECK(scan_says("qge.add_paper(\"\", 1, 2)", "ERROR main.lua:1: game.docs has no \"\". There is card\n"));
-    CHECK(scan_says("me.position = { 1, 2 } if me.position then me.x = 1 end", "WARNING main.lua:1: me.position is only a field of your own. The place is me.x and me.z, and me:move(dx, dz) stops at walls\n"));
+    CHECK(scan_says("me.position = { 1, 2 } if me.position then me.x = 1 end", "WARNING main.lua:1: me.position is only a field of your own. The place is me.x and me.y, and me:move(dx, dy) stops at walls\n"));
     CHECK(scan_says("qge.load_scene \"arena\"", "ERROR main.lua:1: scenes/ has no \"arena\". There is none\n"));
     CHECK(scan_says("function game.on_clicked(state) end\nfunction game.on_draw(state) end\nfunction game.on_mine(state) end\ngame.on_mine()",
                     "WARNING main.lua:1: nothing calls on_clicked. A game has on_start, on_tick, on_stamp, on_click, on_drop, on_draw, on_draw_under, on_load\n"));
@@ -1243,13 +1243,13 @@ TEST(agent_api_examples_are_true) {
                                  "50 click 750 700 right\n51 expect state.score == 2\n54 click 750 700\n55 expect state.name == \"clicked answer 1\"\n56 click 960 200\n57 expect state.name == \"somebody at the window\"\n"
                                  "60 drag 960 540 960 100 10\n72 expect state.given == 1\n72 expect desk.papers[1].area == \"counter\"\n89 expect state.letter == 1\n90 expect state.letter == nil\n");
     CHECK_EQ(qge("play @"), 0);
-    write_file("scenes/cellar.scene", "qge scene 1\n[thing]\nname = end\n");
+    write_file("scenes/cellar.scene", "qge scene 2\n[thing]\nname = end\n");
     CHECK(says("tick 1: the letter is not here yet\ntick 1: letter 1 lies there\ntick 3: score 0, wait 3\n") && says("90 ticks, 11 expectations") && says("OK 1 test\n"));
     CHECK_EQ(qge("check @"), 0);
     CHECK(says_only("tick 1: the letter is not here yet\ntick 1: letter 1 lies there\ntick 3: score 0, wait 3\nOK 2 .lua files, 1 scene, 1 test written, 60 ticks without input\n"));
 
     write_file("main.lua", ROOM);
-    write_file("scenes/arena.scene", "qge scene 1\n[thing]\nkind = hero\nat = 0 0 2\n[thing]\nname = door\nat = 9 0 9\n[thing]\nname = sword\nat = 1 0 1\n");
+    write_file("scenes/arena.scene", "qge scene 2\n[thing]\nkind = hero\nat = 0 -2 0\n[thing]\nname = door\nat = 9 -9 0\n[thing]\nname = sword\nat = 1 -1 0\n");
     write_file("tests/all.play", "1 expect count room.hero == 1\n1 expect count room.imp == 1\n3 expect count room.imp == 2\n6 expect state.score == 1\n9 expect room.door.x == nil\n160 expect count room.hero == 0\n160 expect room.end.x == 0\n");
     CHECK_EQ(qge("play @ --all"), 0);
     CHECK(says("tick 1: Thing\n") && says(": cos\n") && says("160 ticks, 7 expectations"));
@@ -1493,8 +1493,8 @@ TEST(agent_bot_sees_the_room_before_the_next) {
     if (!begin("next room")) return;
     write_file("main.lua", "local hero = {} local g = { scene = 'one', kinds = { hero = hero } } function g.new_state() return { room = 'one' } end\n"
                            "function g.on_start(state) if state.room ~= 'one' then qge.load_scene(state.room) end end return g\n");
-    write_file("scenes/one.scene", "qge scene 1\n[thing]\nname = Zoe\nkind = hero\nat = 1 0 0\n");
-    write_file("scenes/two.scene", "qge scene 1\n[thing]\nname = Zoe\nkind = hero\nat = 2 0 0\n");
+    write_file("scenes/one.scene", "qge scene 2\n[thing]\nname = Zoe\nkind = hero\nat = 1 0 0\n");
+    write_file("scenes/two.scene", "qge scene 2\n[thing]\nname = Zoe\nkind = hero\nat = 2 0 0\n");
     write_file("tests/bot.lua", "return function(state, tick) local x = qge.find('Zoe').x if tick == 3 then return 'expect room.Zoe.x == ' .. (state.room == 'two' and 2 or 1) .. '; end' end end\n");
     CHECK_EQ(qge("play @ --bot bot.lua"), 0);
     CHECK_EQ(qge("play @ --bot bot.lua --set room=two"), 0);

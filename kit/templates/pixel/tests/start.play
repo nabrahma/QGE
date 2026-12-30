@@ -9,7 +9,7 @@
 30 down jump
 31 move 1 0
 46 up jump
-50 expect room.Hero.y > 6
+50 expect room.Hero.z > 6
 70 expect room.Hero.x > 12
 80 press first
 82 expect state.map == true

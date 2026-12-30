@@ -147,7 +147,7 @@ TEST(parts_a_desk_says_that_it_knows_no_press) {
     close_game(&g);
 }
 
-// `y` of qge.sparks counts from the ground of the world. In a side room, where things stand at any height, a small number there is far
+// `z` of qge.sparks counts from the ground of the world. In a side room, where things stand at any height, a small number there is far
 // below them; so the things of these templates begin with their own height.
 TEST(parts_sparks_come_from_their_thing) {
     static const char *const FILES[] = {"side/things/crawler", "side/things/gift", "side/things/hero", "pixel/things/crawler", "pixel/things/gift", "pixel/things/hero"};
@@ -160,7 +160,7 @@ TEST(parts_sparks_come_from_their_thing) {
         if (f) fclose(f);
         text[bytes] = 0;
         uint32_t bursts = 0, right = 0;
-        for (const char *at = text; (at = strstr(at, "qge.sparks { at = me, y = ")) != NULL; at++) bursts++, right += strncmp(at + 26, "me.y", 4) == 0;
+        for (const char *at = text; (at = strstr(at, "qge.sparks { at = me, z = ")) != NULL; at++) bursts++, right += strncmp(at + 26, "me.z", 4) == 0;
         CHECK(bursts > 0 && right == bursts);
     }
 }
@@ -168,9 +168,9 @@ TEST(parts_sparks_come_from_their_thing) {
 // ---- rooms and runner ----
 #define FLOOR "row = ....................\nrow = ....................\nrow = ....................\nrow = ....................\nrow = ....................\nrow = ....................\nrow = ....................\nrow = ....................\nrow = ....................\nrow = ####################\n"
 static const char *const ROOMS[][2] = {
-    {"one", "qge scene 1\n[scene]\nside = yes\ncamera_follow = Hero\n[land]\nat = 0 0\n" FLOOR "[thing]\nname = Hero\nkind = hero\nat = 5 1 0\n"},
-    {"two", "qge scene 1\n[scene]\nside = yes\ncamera_follow = Hero\n[land]\nat = 20 0\n" FLOOR "[thing]\nname = Hero\nkind = hero\nat = 30 1 0\n"},
-    {"lift", "qge scene 1\n[scene]\nside = yes\ncamera_follow = Hero\n[land]\nat = 0 0\n" FLOOR "[thing]\nid = 1\nname = Hero\nkind = hero\nat = 4 3.2 0\n[thing]\nid = 2\nkind = lift\nat = 4 2 0\n"},
+    {"one", "qge scene 2\n[scene]\nside = yes\ncamera_follow = Hero\n[land]\nat = 0 0\n" FLOOR "[thing]\nname = Hero\nkind = hero\nat = 5 0 1\n"},
+    {"two", "qge scene 2\n[scene]\nside = yes\ncamera_follow = Hero\n[land]\nat = 20 0\n" FLOOR "[thing]\nname = Hero\nkind = hero\nat = 30 0 1\n"},
+    {"lift", "qge scene 2\n[scene]\nside = yes\ncamera_follow = Hero\n[land]\nat = 0 0\n" FLOOR "[thing]\nid = 1\nname = Hero\nkind = hero\nat = 4 0 3.2\n[thing]\nid = 2\nkind = lift\nat = 4 0 2\n"},
     {NULL, NULL}};
 #define HEROES "local hero = { shape = 'box', size = { 0.6, 1.4, 0.6 }, solid = true } function hero.on_tick(me, state, input) RUN.tick(me, input) end "
 

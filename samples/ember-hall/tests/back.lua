@@ -3,7 +3,7 @@ local hits, before = 0, {}
 
 return function(state, tick)
   local keeper = qge.find("Keeper")
-  if tick == 1 then return "aim 0 6; press special" end
+  if tick == 1 then return "aim 0 -6; press special" end
   local now = {}
   for _, husk in ipairs(qge.things("husk")) do now[husk.id] = husk.hp end
   for id, hp in pairs(before) do                           -- who is gone was hit, too
@@ -19,7 +19,7 @@ return function(state, tick)
   end
   local husk = qge.nearest("husk", keeper)
   if not husk then return "move 0 0" end
-  if husk:distance(keeper) < 2.2 then return ("move 0 0; aim %.2f %.2f; press attack"):format(husk.x, husk.z) end
-  local dx, dz = keeper:way_to(husk)
-  return ("move %.2f %.2f"):format(dx or 0, dz or 0)
+  if husk:distance(keeper) < 2.2 then return ("move 0 0; aim %.2f %.2f; press attack"):format(husk.x, husk.y) end
+  local dx, dy = keeper:way_to(husk)
+  return ("move %.2f %.2f"):format(dx or 0, dy or 0)
 end

@@ -802,7 +802,7 @@ static void circle_on(Editor *e, const float at[3], float radius, uint32_t color
     circle(e, at, radius, color, width, parts);
 }
 
-static const uint32_t AXIS_COLORS[3] = {X_COLOR, Y_COLOR, Z_COLOR};
+static const uint32_t AXIS_COLORS[3] = {X_COLOR, Z_COLOR, Y_COLOR};          // in the order of the World, where the second one is up. Everybody who reads them calls that one z, as in Blender
 enum { GRID = 30, GRID_PARTS = 10 };                       // cells to each side; pieces of a line, so that it can fade out
 typedef struct { int facing, first, second, bold; float cell, step, half, mid[2], level; } Grid;             // facing: the axis across it. bold: every so many lines. mid: along the other two
 
@@ -1083,7 +1083,7 @@ static bool hinted(const Editor *e) { return (e->looked >> 3 & 1) + (e->looked >
 #define CHIP UI_RGBA(0x14, 0x15, 0x18, 180)                // under small letters: they can be read on every floor
 static Rect turner_of(const Editor *e);
 static void numbers(Editor *e, ViewFrom from) {            // metres, where the strong lines of the grid leave the picture
-    static const uint32_t COLORS[3] = {UI_RGB(0xEFA7A3), UI_RGB(0xA6D8AB), UI_RGB(0x9DC0F2)};
+    static const uint32_t COLORS[3] = {UI_RGB(0xEFA7A3), UI_RGB(0x9DC0F2), UI_RGB(0xA6D8AB)};
     const SceneView *s = &e->scene;
     const Grid g = grid_of(e);
     const Rect in = {s->shown.x + 10, s->shown.y + 48, s->shown.w - 20, s->shown.h - (from != VIEW_FREE ? 92 : hinted(e) ? 84 : 60)};     // what stands at the lower edge covers no number
@@ -1109,7 +1109,7 @@ static void numbers(Editor *e, ViewFrom from) {            // metres, where the 
             if (!free) continue;
             if (count < (int)(sizeof taken / sizeof *taken)) taken[count++] = here;
             char text[24];
-            ed_text(text, sizeof text, "%g", (double)at);
+            ed_text(text, sizeof text, "%g", (double)((axis ? g.second : g.first) == 2 && at != 0 ? -at : at));                 // y grows into the picture
             ui_fill(ui_middle(here, ui_width(FONT_TEXT, 12, text) + 8, 16), CHIP, 4);
             ui_text_font(here, FONT_TEXT, 12, text, fabsf(at) < 0.001f ? UI_TEXT : COLORS[axis ? g.second : g.first], UI_CENTRE);
         }
@@ -1171,7 +1171,7 @@ static bool round_button(Rect r, const char *icon, const char *tip, bool on, UiM
 }
 
 static void turner(Editor *e, const World *w, SceneTab *t) {
-    static const char *const NAMES[3] = {"x", "y", "z"};
+    static const char *const NAMES[2][3] = {{"x", "z", "y"}, {"-x", "-z", "-y"}};
     static const char *const TIPS[VIEW_COUNT] = {[VIEW_ABOVE] = "From above (7 on the number pad)", [VIEW_BELOW] = "From below (Ctrl+7)", [VIEW_FRONT] = "From the front (1)",
                                                  [VIEW_BACK] = "From behind (Ctrl+1)", [VIEW_RIGHT] = "From the right (3)", [VIEW_LEFT] = "From the left (Ctrl+3)"};
     SceneView *s = &e->scene;
@@ -1194,14 +1194,14 @@ static void turner(Editor *e, const World *w, SceneTab *t) {
     for (int i = 0; i < 6; i++) {
         const Ball *b = &balls[i];
         const int axis = AXES[b->from].axis;
-        const bool front = b->from == VIEW_RIGHT || b->from == VIEW_ABOVE || b->from == VIEW_FRONT, hot = ball == b->from;       // front: the end that has the letter
+        const bool front = b->from == VIEW_RIGHT || b->from == VIEW_ABOVE || b->from == VIEW_BACK, hot = ball == b->from;       // front: the end that has the letter
         const uint32_t color = between(UI_RGB(0x24262B), AXIS_COLORS[axis], 0.68f + 0.32f * b->deep);         // darker, the farther away
         const Rect at = {b->x - BALL, b->y - BALL, 2 * BALL, 2 * BALL};
         if (front) ui_line(x, y, x + (b->x - x) * 0.8f, y + (b->y - y) * 0.8f, 2, color);
         ui_fill(at, front ? color : between(UI_RGB(0x24262B), color, 0.35f), BALL);
         if (!front) ui_frame(at, color, BALL, 1.5f);
         if (hot) ui_frame(ui_inset(at, -1), UI_TEXT, BALL + 1, 1.5f);
-        if (front || hot) ui_text_font((Rect){at.x, at.y - 0.5f, at.w, at.h}, FONT_BOLD, 11, front ? NAMES[axis] : axis == 0 ? "-x" : axis == 1 ? "-y" : "-z", front ? UI_RGB(0x141518) : UI_TEXT, UI_CENTRE);
+        if (front || hot) ui_text_font((Rect){at.x, at.y - 0.5f, at.w, at.h}, FONT_BOLD, 11, NAMES[!front][axis], front ? UI_RGB(0x141518) : UI_TEXT, UI_CENTRE);
         ui_note(TIPS[b->from], at);
         if (hot) ui_tip(ui_id(TIPS[b->from]), at, TIPS[b->from]);
     }

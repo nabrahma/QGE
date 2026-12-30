@@ -10,7 +10,9 @@ static char why[WORLD_WHY];
 
 static void set(uint32_t id, const char *name, const char *text) { CHECK(world_set_text(&w, id, name, text, why)); }
 static void set3(uint32_t id, const char *name, float x, float y, float z) {
-    CHECK(world_set(&w, id, (uint32_t)prop_find(&THING_TABLE, name, (uint32_t)strlen(name)), &(PropValue){.n = {x, y, z}}, why));
+    const int32_t n = prop_find(&THING_TABLE, name, (uint32_t)strlen(name));
+    const PropValue v = world_value(&THING_TABLE.props[n], x, y, z);
+    CHECK(world_set(&w, id, (uint32_t)n, &v, why));
 }
 static float between(Pcg32 *r, float low, float high) { return low + (float)(pcg32_next(r) >> 8) / 16777216.0f * (high - low); }
 static uint32_t add_wall(float x, float z, float width, float depth, float turn) {

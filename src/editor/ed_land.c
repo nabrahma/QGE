@@ -130,7 +130,7 @@ const char *ed_side_scene(const Editor *e) {
     enum { WIDE = 40, HIGH = 22, WALL = 3 };
     static char text[2048];
     const Land *l = &e->scene.world->land;
-    ed_text(text, sizeof text, "qge scene 1\n\n[scene]\nside = yes\n\n[land]\nat = %d %d\n", l->x + (int32_t)l->w, l->y);
+    ed_text(text, sizeof text, "qge scene 2\n\n[scene]\nside = yes\n\n[land]\nat = %d %d\n", l->x + (int32_t)l->w, l->y);
     size_t n = strlen(text);
     for (int y = HIGH - 1; y >= 0; y--) {
         ed_text(text + n, sizeof text - n, "row = ");

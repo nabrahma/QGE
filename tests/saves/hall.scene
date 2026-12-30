@@ -1,4 +1,4 @@
-qge scene 1
+qge scene 2
 [scene]
 side = yes
 camera_follow = Hero
@@ -17,18 +17,18 @@ id = 1
 name = Hero
 kind = hero
 at = 0 0 0
-size = 0.8 1.6 0.8
+size = 0.8 0.8 1.6
 [thing]
 id = 2
 kind = coin
-at = 1 0.5 0
+at = 1 0 0.5
 [thing]
 id = 3
 kind = coin
-at = 9 0.5 0
+at = 9 0 0.5
 worth = 5
 [thing]
 id = 4
 parent = 1
-at = 0 1.5 0
+at = 0 0 1.5
 lamp_range = 4
