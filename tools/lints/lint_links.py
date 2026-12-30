@@ -15,7 +15,7 @@ PLACES = ("*.md", "docs/*.md", "docs/modules/*.md", "docs/research/*.md", "docs/
 
 def lint(root):
     errors = []
-    for path in sorted({path for place in PLACES for path in root.glob(place) if "worktrees" not in path.parts}):
+    for path in sorted({path for place in PLACES for path in root.glob(place) if "worktrees" not in path.relative_to(root).parts}):      # root may be such a copy itself
         for number, line in enumerate(path.read_text(encoding="utf-8").split("\n"), 1):
             errors += [f"{path.relative_to(root).as_posix()}:{number}: there is no {link}" for link in LINK.findall(line)
                        if not ELSEWHERE.match(link) and not (path.parent / link).exists()]
