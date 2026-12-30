@@ -189,7 +189,7 @@ static void check_camera(const Walk *w, const World *room, const char *name, con
 
 // Where the name ends in the name of a file, from `at` to `end`: fire@4x2.png is the image fire, as tools/cook/cook.cpp has it. fire@2x.png
 // is no sheet, and its name is fire@2x.
-static const char *name_end(const char *at, const char *end, bool image) {
+const char *art_name_end(const char *at, const char *end, bool image) {
     const char *stop = end, *mark = NULL;
     while (stop > at && *stop != '.') stop--;
     for (const char *c = at; image && c < stop; c++) if (*c == '@') mark = c;
@@ -216,7 +216,7 @@ static bool has_art(const Walk *w, bool image, const char *wanted, Nearest *near
     }
     if (plat_list_files(folder.text, "", names, sizeof names) < 0) return plat_is_folder(folder.text);   // too many to know
     for (const char *at = names, *end; (end = strchr(at, '\n')) != NULL; at = end + 1) {
-        const char *stop = name_end(at, end, image);
+        const char *stop = art_name_end(at, end, image);
         if ((size_t)(stop - at) == strlen(wanted) && memcmp(at, wanted, strlen(wanted)) == 0) return true;
         nearest_try(near, at, (size_t)(stop - at));
     }
@@ -278,7 +278,7 @@ static const char *art_names(const Walk *w, bool image) {
     if (!plat_is_folder(folder.text)) names[0] = 0;                // none
     else if (plat_list_files(folder.text, "", names, sizeof names) < 0) return NULL;
     for (const char *at = names, *end; (end = strchr(at, '\n')) != NULL; at = end + 1) {
-        const char *stop = name_end(at, end, image);
+        const char *stop = art_name_end(at, end, image);
         memcpy(list + used, at, (size_t)(stop - at));               // shorter than in the other list
         used += (size_t)(stop - at);
         list[used++] = '\n', list[used] = 0;

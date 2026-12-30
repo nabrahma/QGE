@@ -330,6 +330,14 @@ def play_pixels(qge):
     expect("--again" in text and image.read_bytes() != whole, "what somebody painted is gone: " + text)
     qge(f"art {name} --again")
     expect(image.read_bytes() == whole, "--again does not draw it again")
+    beside = folder / "assets/images/crawler.sketch.png"                            # an image of its own, whose name only begins like that of the other
+    beside.write_bytes(whole)
+    text = qge(f"art {name} --only crawler --again")
+    expect(beside.is_file() and "sketch" not in text, "it took another image away: " + text)
+    beside.rename(folder / "assets/images/crawler@3x2.png")                         # and this one is the same image
+    text = qge(f"art {name}", 1)
+    expect("assets/images/crawler@3x2.png is there too, and would be the same image as crawler@6x1.png" in text, text)
+    (folder / "assets/images/crawler@3x2.png").unlink()
 
     script = folder / "art/foes.lua"
     lua = script.read_text(encoding="utf-8")

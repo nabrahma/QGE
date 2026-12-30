@@ -107,23 +107,28 @@ void *read_all(const char *path, size_t *bytes) {
     return file;
 }
 
-// The same image with another grid, hero.png or hero@4x1.png beside hero@8x1.png: two files for one name.
+// The same image with another grid, hero.png or hero@4x1.png beside hero@8x1.png: two files for one name. hero.sketch.png is another
+// image. What `qge art` did not make goes to the recycle bin, for only a person can make it again.
 static bool clear_others(const char *folder, const char *name, const char *file) {
     const size_t n = strlen(name);
     bool clear = true;
     for (const char *at = D.images, *end; (end = strchr(at, '\n')) != NULL; at = end + 1) {
         char other[256];
-        if (strncmp(at, name, n) != 0 || (at[n] != '.' && at[n] != '@') || (size_t)(end - at) >= sizeof other) continue;
+        if ((size_t)(art_name_end(at, end, true) - at) != n || memcmp(at, name, n) != 0 || (size_t)(end - at) >= sizeof other) continue;
         snprintf(other, sizeof other, "%.*s", (int)(end - at), at);
         if (strcmp(other, file) == 0) continue;
         const Path path = path_join(folder, "/", other);
         size_t bytes;
         void *old = read_all(path.text, &bytes);
         if (!old) continue;
-        if (D.o->compare || !(made_ours(other, old, bytes) || D.o->again)) {
+        const bool ours = made_ours(other, old, bytes);
+        if (D.o->compare || !(ours || D.o->again)) {
             mistake("assets/images/%s is there too, and would be the same image as %s. %s", other, file, D.o->compare ? "`qge art` takes it away if it made it" : "`qge art` did not make it: take one of the two away");
             clear = false;
-        } else if (plat_delete(path.text)) made_forget(other), say("  %s is gone, the image has another grid now", other);
+        } else if (ours ? plat_delete(path.text) : plat_remove(path.text)) {
+            made_forget(other);
+            say("  %s is %s, the image has another grid now", other, ours || !plat_has_recycle_bin() ? "gone" : "in the recycle bin");
+        }
         free(old);
     }
     return clear;

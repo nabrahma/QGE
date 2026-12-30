@@ -277,6 +277,7 @@ bool words_close(Walk *w);                                 // writes what it sai
 uint32_t check_words(Walk *w);                             // every file of languages/. How many there are. The font has to be loaded
 int state_command(const Options *o);                       // look.c
 int check_command(const Options *o);                       // check.c
+const char *art_name_end(const char *at, const char *end, bool image);                // where the name ends in the name of a file: hero@4x2.png is hero, hero.sketch.png is hero.sketch
 bool check_game(const Options *o, char *said_last, size_t cap);                        // all of it but the last line, which is in said_last
 int export_command(const Options *o);                      // export.c
 int shot_command(const Options *o);                        // shot.c
