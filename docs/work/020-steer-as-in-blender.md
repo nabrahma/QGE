@@ -52,3 +52,8 @@ The other keys of Blender (G, R, S, X, Shift + D), views that lean or stand on t
 | `_images` | 1 | `draw3d_gpu_leaves_out_only_what_nobody_sees`: 1 byte differs, as before this order (question to the director). The other 54 pass, each run by itself |
 
 **Repaired in a check:** `export` writes over a program that it ran a moment before, and Windows sometimes still held the file. The writing waits now. What is asked did not change.
+
+**What GitHub found on the first push:** four tests that fail only when others run beside them, and four new tests had changed who runs beside whom. Each was made to fail here first.
+- `ship_saves_again_after_a_long_time` and `ship_has_room_for_long_languages` used one folder: 11 of 12 runs failed side by side, 0 of 12 now.
+- `platform_hears_that_windows_shuts_down` took the window of another test program for its own: 0 of 48 fail now on a PC that is far too busy.
+- `sounds_of_a_session` waits five seconds for a sound that comes later. On a PC with 32 other programs at work it needs 4 to 18. The engine finds the file every time. The five seconds were left as they are: a question to the director.

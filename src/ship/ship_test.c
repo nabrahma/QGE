@@ -1251,7 +1251,7 @@ static void has_room(ShipRobot *r, const char *last) {
     robot_frames(r, 2);
 }
 TEST(ship_has_room_for_long_languages) {
-    make_games("long");
+    make_games("room for words");
     CHECK(plat_make_folder(in_home("room/languages")));
     put("room/main.lua", "local g = { achievements = { { id = \"A\", name = \"First fire\", says = \"Light the great lamp\" }, { id = \"B\", name = \"The way down\", hidden = true } }, kinds = { hero = { on_tick = function(me, state, input) "
         "for _, a in ipairs { 'attack', 'special', 'dash', 'use', 'first', 'second', 'jump' } do input:pressed(a) end end } }, scene = 'hall' } function g.new_state() return { n = 0, kept = { runs = 0 } } end return g");
