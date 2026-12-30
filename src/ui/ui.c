@@ -83,6 +83,8 @@ static void close_from(int i) {
     if (i < ui.open_count) ui.open_count = i;
 }
 
+enum { NOBODYS = -2 };                                     // -1 is the list of the code field
+
 // Which layer the mouse is on: the topmost thing under it, and nothing below a dialog.
 static int layer_under(float x, float y) {
     if (!ui.open_count && ui.cover.w > 0 && ui_inside(ui.cover, x, y)) return -1;   // nobody's but the code field's
@@ -256,6 +258,8 @@ bool  ui_held(int button) { return (ui.held >> button & 1) != 0; }
 uint8_t ui_mods(void) {
     return ui.in.count ? ui.in.events[ui.in.count - 1].mods : ui.in.mods;
 }
+
+void ui_take_mouse(void) { ui.mouse_layer = NOBODYS; }
 
 float ui_wheel(Rect r) {
     float steps = 0;

@@ -5,6 +5,7 @@ Buttons, fields, lists, menus and the code field, drawn with `draw2d`. Immediate
 - A widget is known by its name and the names pushed around it. The first one that asks for a press gets it, so something small on top of something large asks first.
 - Things on top are layers: `ui_popup`, `ui_dialog`. The list of completions is no layer but a `cover`: the mouse over it belongs to the code field alone.
 - A widget with the keyboard that is not drawn in a frame loses it.
+- `ui_take_mouse`, right after `ui_begin`: in this frame no widget gets the mouse. For something that goes with the mouse while no button is held.
 - `ui_busy`: draw the next frame now. `ui_rest`: nothing changes for so many seconds; the caret and tips count.
 - `ui_find` tells a robot where a label is. Widgets of one's own say it with `ui_note`.
 - Ctrl and Alt together are AltGr and write letters. They are no shortcut.

@@ -759,7 +759,7 @@ bool code_view(Rect r, const char *name, TextDoc *d, const CodeStyle *style) {
         ui_blink();
     }
 
-    if (mine && list.doc == d && ui.mouse_layer < 0) {                   // the mouse is over the list of completions
+    if (mine && list.doc == d && ui.mouse_layer == -1) {                   // the mouse is over the list of completions
         uint32_t row = list.first + (uint32_t)fmaxf((ui_mouse_y() - list.rows.y) / 24, 0);
         bool there = row < list.count && ui_mouse_y() < list.rows.y + (float)LIST_ROWS * 24;
         float steps = 0;

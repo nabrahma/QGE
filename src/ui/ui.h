@@ -109,6 +109,7 @@ typedef struct { bool over, pressed, held, released, clicked, twice, right; floa
 UiMouse ui_mouse(UiId id, Rect r);                         // clicked: pressed and let go inside. dx, dy: moved while held
 void    ui_set_cursor(UiCursor cursor);
 float   ui_wheel(Rect r);                                  // steps, if the mouse is over r and nobody inside took them
+void    ui_take_mouse(void);                               // after ui_begin: no widget gets it in this frame. For something that goes with the mouse while no button is held
 float   ui_mouse_x(void);
 float   ui_mouse_y(void);
 bool    ui_held(int button);
