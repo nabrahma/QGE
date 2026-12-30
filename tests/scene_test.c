@@ -614,15 +614,18 @@ TEST(scene_camera_moves) {
     const float mid_x = v->shown.x + v->shown.w * 0.5f, mid_y = v->shown.y + v->shown.h * 0.5f;
     float x = 0, y = 0, was_x = 0, was_y = 0, from[3], way[3], after[3];
 
-    // The wheel: the point under the mouse stays under it.
-    CHECK(pixel(8, 0, 6, &was_x, &was_y));
+    // The wheel: straight on, what is in the middle stays there. (Until 2026-12-30 the point under the mouse did. The director wanted Blender's way.)
+    float mid[3];
+    CHECK(pixel(8, 0, 6, &x, &y));
+    ed_view_ray(e, mid_x, mid_y, from, way);
+    CHECK(ed_on_ground(from, way, 0, mid));
     const float far = v->seen.distance;
-    robot_move(r, was_x, was_y);
+    robot_move(r, x, y);
     robot_event(r, EVENT_WHEEL)->y = 3;
     r->events[0].x = 0;
     robot_frames(r, 2);
     CHECK(v->seen.distance < far * 0.8f);
-    CHECK(pixel(8, 0, 6, &x, &y) && fabsf(x - was_x) < 1 && fabsf(y - was_y) < 1);
+    CHECK(pixel(mid[0], mid[1], mid[2], &x, &y) && fabsf(x - mid_x) < 1 && fabsf(y - mid_y) < 1);
 
     // The right button looks around: the eye stays. Keys fly while it is held, and are nothing else then.
     camera3d_ray(&v->seen, 0, 0, (float)v->width, (float)v->height, from, way);
@@ -649,12 +652,13 @@ TEST(scene_camera_moves) {
     camera3d_ray(&v->seen, 0, 0, (float)v->width, (float)v->height, after, way);
     CHECK(memcmp(from, after, sizeof from) == 0 && !v->fly);
 
-    // The middle button pushes the picture: what was in its middle goes with the mouse.
-    const float c[3] = {v->seen.at[0], v->seen.at[1], v->seen.at[2]};
+    // Shift and the middle button push the picture: what was under the mouse goes with it.
+    r->in.mods = UI_SHIFT;
     robot_drag(r, mid_x, mid_y, mid_x + 100, mid_y + 50, 3);
-    CHECK(pixel(c[0], c[1], c[2], &x, &y) && fabsf(x - mid_x - 100) < 1 && fabsf(y - mid_y - 50) < 1);
+    r->in.mods = 0;
+    CHECK(pixel(v->pivot[0], v->pivot[1], v->pivot[2], &x, &y) && fabsf(x - mid_x - 100) < 1 && fabsf(y - mid_y - 50) < 1);
 
-    // F shows who is chosen, Alt and the left button go around them.
+    // F shows who is chosen, Alt and the left button go around what is under the mouse.
     robot_press(r, "Zoe", 1);
     robot_key(r, 'f', 0);
     robot_wait(r, 0.4f);
@@ -666,10 +670,10 @@ TEST(scene_camera_moves) {
     CHECK(pixel(middle[0], middle[1], middle[2], &x, &y) && fabsf(x - mid_x) < 2 && fabsf(y - mid_y) < 2);
     const float turn = v->seen.turn;
     r->in.mods = UI_ALT;
-    robot_drag(r, mid_x + 200, mid_y, mid_x + 320, mid_y + 10, 1);
+    robot_drag(r, mid_x, mid_y, mid_x + 120, mid_y + 10, 1);
     r->in.mods = 0;
     CHECK(fabsf(v->seen.turn - turn) > 0.5f && chosen() == 1);
-    CHECK(pixel(middle[0], middle[1], middle[2], &x, &y) && fabsf(x - mid_x) < 2 && fabsf(y - mid_y) < 2);
+    CHECK(pixel(v->pivot[0], v->pivot[1], v->pivot[2], &x, &y) && fabsf(x - mid_x) < 2 && fabsf(y - mid_y) < 2 && fabsf(v->pivot[0] - middle[0]) < 0.6f && fabsf(v->pivot[2] - middle[2]) < 0.6f);
 
     // From above: north is up and nothing leans. As the game sees it: its own camera, until a hand takes it.
     robot_press(r, "From above", 1);
@@ -681,8 +685,12 @@ TEST(scene_camera_moves) {
     robot_frames(r, 2);
     const Camera3D game = room_camera(room(), 1, (uint32_t)v->width, (uint32_t)v->height);
     CHECK(memcmp(&game, &v->seen, sizeof game) == 0);
+    camera3d_ray(&game, 0, 0, (float)v->width, (float)v->height, from, way);
+    r->in.mods = UI_SHIFT;
     robot_drag(r, mid_x, mid_y, mid_x + 10, mid_y, 3);
-    CHECK(t->from == VIEW_FREE && fabsf(v->seen.distance - game.distance) < 0.01f);
+    r->in.mods = 0;
+    camera3d_ray(&v->seen, 0, 0, (float)v->width, (float)v->height, after, way);
+    CHECK(t->from == VIEW_FREE && v->seen.turn == game.turn && v->seen.tilt == game.tilt && hypotf(after[0] - from[0], after[2] - from[2]) < 0.5f && near(after[1], from[1]));
     CHECK(!ed_unsaved(e));
 
     // A still room lets the PC rest, one that plays its clips does not.
@@ -696,6 +704,304 @@ TEST(scene_camera_moves) {
     robot_move(r, 2, 2);
     robot_wait(r, 1.5f);
     CHECK(editor_rest(e) > 0.05f);
+    end();
+}
+
+// ---- as in Blender 5: decision 42 ----
+static bool take_file(const char *name, float x, float y);
+#define DEGREES 57.29578f
+static bool looks(ViewFrom from, float turn, float tilt, bool flat) {
+    const bool is = ed_scene(r->e)->from == from && near(remainderf(v->seen.turn * DEGREES - turn, 360), 0) && near(v->seen.tilt * DEGREES, tilt) && (v->seen.angle == 0) == flat;
+    if (!is) printf("  it looks from %d, turn %g, tilt %g, angle %g\n", ed_scene(r->e)->from, (double)(v->seen.turn * DEGREES), (double)(v->seen.tilt * DEGREES), (double)v->seen.angle);
+    return is;
+}
+static void pad(char key, uint8_t mods) { robot_keypad(r, key, mods), robot_wait(r, 0.3f); }
+static bool still_at(const float at[3], float x, float y) {
+    float px, py;
+    return pixel(at[0], at[1], at[2], &px, &py) && fabsf(px - x) < 1 && fabsf(py - y) < 1;
+}
+static void eye_of(float out[3]) {
+    float way[3];
+    camera3d_ray(&v->seen, (float)v->width / 2, (float)v->height / 2, (float)v->width, (float)v->height, out, way);
+}
+
+TEST(scene_view_turns_as_in_blender) {
+    if (!open_room("blender's mouse")) return;
+    Editor *e = r->e;
+    const SceneTab *t = ed_scene(e);
+    const float mid_x = v->shown.x + v->shown.w * 0.5f, mid_y = v->shown.y + v->shown.h * 0.5f;
+    float x = 0, y = 0, eye[3], now[3];
+
+    // The middle button turns the room around what is under the mouse, 0.4 degrees for a unit, and nothing jumps when it goes down.
+    CHECK(pixel(8, 3, 4, &x, &y));                         // the top of a pillar
+    eye_of(eye);
+    float turn = v->seen.turn * DEGREES, tilt = v->seen.tilt * DEGREES;
+    robot_move(r, x, y), robot_button(r, 3, true, 1);
+    eye_of(now);
+    CHECK(v->hand == HAND_TURN && near3(v->pivot, 8, 3, 4) && near3(now, eye[0], eye[1], eye[2]) && near(v->seen.turn * DEGREES, turn));
+    robot_move(r, x + 50, y + 10), robot_move(r, x + 100, y + 20);
+    CHECK(looks(VIEW_FREE, turn - 40, tilt + 8, false) && still_at(v->pivot, x, y));
+    robot_move(r, x + 100, y - 2000);                      // under the floor, but never over the head
+    CHECK(v->seen.tilt * DEGREES > -90 && still_at(v->pivot, x, y));
+    robot_move(r, x, y);
+    robot_button(r, 2, true, 1), robot_button(r, 2, false, 1);                                  // the other button: as it was
+    CHECK(v->hand == HAND_FREE && looks(VIEW_FREE, turn, tilt, false));
+    robot_button(r, 3, false, 1);
+    CHECK(!ed_unsaved(e) && how_many() == 0 && !ui_wants_keys());
+
+    // Ctrl: nearer when it goes up. Shift and Ctrl: the eye itself goes on.
+    float far = v->seen.distance;
+    r->in.mods = UI_CTRL;
+    robot_drag(r, mid_x, mid_y, mid_x + 40, mid_y - 60, 3);
+    CHECK(v->seen.distance < far * 0.9f && looks(VIEW_FREE, turn, tilt, false));
+    robot_drag(r, mid_x, mid_y, mid_x, mid_y + 200, 3);
+    CHECK(v->seen.distance > far);
+    r->in.mods = UI_CTRL | UI_SHIFT;
+    robot_move(r, mid_x, mid_y), robot_button(r, 3, true, 1);
+    far = v->seen.distance, eye_of(eye);
+    robot_move(r, mid_x, mid_y - 40), robot_button(r, 3, false, 1);
+    eye_of(now);
+    CHECK(v->seen.distance == far && now[1] < eye[1] - 0.5f);
+    r->in.mods = 0;
+
+    // Left is for choosing. On the floor it draws a frame, and never moves the picture.
+    const Camera3D was = v->seen;
+    click_place(8, 3, 4, 1);
+    CHECK(chosen() == 10);
+    CHECK(pixel(-12, 0, 7, &x, &y));
+    robot_move(r, x, y), robot_button(r, 1, true, 1), robot_move(r, x + 80, y - 60);
+    CHECK(v->hand == HAND_BOX);
+    robot_button(r, 1, false, 1);
+    CHECK(memcmp(&was, &v->seen, sizeof was) == 0);
+    ed_choose(e, 0, false);
+
+    // Alt while it turns: along the axes, and without perspective. Without Alt it is where the hand is.
+    pad('1', 0), pad('5', 0);
+    robot_move(r, mid_x, mid_y), robot_button(r, 3, true, 1);
+    robot_move(r, mid_x - 200, mid_y + 20);
+    CHECK(looks(VIEW_FREE, 80, 8, false));
+    r->in.mods = UI_ALT;
+    robot_frame(r);
+    CHECK(looks(VIEW_RIGHT, 90, 0, true));
+    robot_move(r, mid_x - 20, mid_y + 200);
+    CHECK(looks(VIEW_ABOVE, 0, 90, true));
+    r->in.mods = 0;
+    robot_frame(r);
+    CHECK(looks(VIEW_FREE, 8, 80, false));
+    robot_button(r, 3, false, 1);
+
+    // Alt, and a short way: the next view on that side. Only a click: this place comes to the middle.
+    pad('1', 0);
+    r->in.mods = UI_ALT;
+    static const struct { float x, y; ViewFrom from; float turn, tilt; } FLICKS[] = {{40, 5, VIEW_RIGHT, 90, 0}, {0, -40, VIEW_ABOVE, 90, 90}, {0, 40, VIEW_RIGHT, 90, 0}, {-40, 0, VIEW_FRONT, 0, 0}, {0, 40, VIEW_BELOW, 0, -90}, {-40, 0, VIEW_LEFT, -90, 0}};
+    for (size_t i = 0; i < sizeof FLICKS / sizeof *FLICKS; i++) {
+        robot_drag(r, mid_x, mid_y, mid_x + FLICKS[i].x, mid_y + FLICKS[i].y, 3), robot_wait(r, 0.3f);
+        CHECK(looks(FLICKS[i].from, FLICKS[i].turn, FLICKS[i].tilt, true));
+    }
+    r->in.mods = 0;
+    pad('7', 0);
+    CHECK(pixel(8, 3, 4, &x, &y));
+    r->in.mods = UI_ALT;
+    robot_click_at(r, x, y, 3), robot_wait(r, 0.3f);
+    r->in.mods = 0;
+    CHECK(looks(VIEW_ABOVE, 0, 90, true) && still_at(P3(8, 3, 4), mid_x, mid_y));
+
+    // A hand that trembles stays in the view along an axis, one that turns leaves it, with perspective and the same place under the mouse.
+    robot_drag(r, x, y, x + 2, y + 1, 3);
+    CHECK(looks(VIEW_ABOVE, 0, 90, true));
+    robot_move(r, mid_x, mid_y), robot_button(r, 3, true, 1), robot_move(r, mid_x + 100, mid_y - 100);
+    CHECK(looks(VIEW_FREE, -40, 50, false) && still_at(v->pivot, mid_x, mid_y));
+    robot_button(r, 3, false, 1);
+    CHECK(t->from == VIEW_FREE && !ed_unsaved(e) && steps() == 0);
+    end();
+}
+
+TEST(scene_view_from_the_number_pad) {
+    if (!open_room("blender's keys")) return;
+    Editor *e = r->e;
+    const SceneTab *t = ed_scene(e);
+    const float mid_x = v->shown.x + v->shown.w * 0.5f, mid_y = v->shown.y + v->shown.h * 0.5f;
+    float x = 0, y = 0;
+    Rect at;
+    const Camera3D first = v->seen;
+
+    // Along every axis, without perspective, and the pill says from where.
+    static const struct { char key; uint8_t mods; ViewFrom from; float turn, tilt; const char *says; } VIEWS[] = {
+        {'1', 0, VIEW_FRONT, 0, 0, "From the front"}, {'3', 0, VIEW_RIGHT, 90, 0, "From the right"}, {'7', 0, VIEW_ABOVE, 0, 90, "From above"}, {'9', 0, VIEW_BELOW, 0, -90, "From below"},
+        {'1', UI_CTRL, VIEW_BACK, 180, 0, "From behind"}, {'9', 0, VIEW_FRONT, 0, 0, "From the front"}, {'3', UI_CTRL, VIEW_LEFT, -90, 0, "From the left"}, {'7', UI_CTRL, VIEW_BELOW, 0, -90, "From below"}};
+    for (size_t i = 0; i < sizeof VIEWS / sizeof *VIEWS; i++) {
+        pad(VIEWS[i].key, VIEWS[i].mods);
+        CHECK(looks(VIEWS[i].from, VIEWS[i].turn, VIEWS[i].tilt, true) && ui_find("Back to free view", &at));
+    }
+    robot_press(r, "Back to free view", 1), robot_wait(r, 0.3f);
+    CHECK(looks(VIEW_FREE, first.turn * DEGREES, first.tilt * DEGREES, false) && near(v->seen.distance, first.distance));
+
+    // 5: without perspective, and it stays so while one turns. The next view along an axis changes nothing about it.
+    const float high = 2 * v->seen.distance * tanf(v->seen.angle / 2);
+    pad('5', 0);
+    CHECK(looks(VIEW_FREE, first.turn * DEGREES, first.tilt * DEGREES, true) && near(v->seen.height, high) && t->flat);
+    robot_drag(r, mid_x, mid_y, mid_x + 50, mid_y, 3);
+    CHECK(looks(VIEW_FREE, first.turn * DEGREES - 20, first.tilt * DEGREES, true) && still_at(v->pivot, mid_x, mid_y));
+    pad('1', 0), pad('6', 0);
+    CHECK(looks(VIEW_FREE, 15, 0, true));
+    pad('5', 0);
+    CHECK(looks(VIEW_FREE, 15, 0, false) && !t->flat && near(2 * v->seen.distance * tanf(v->seen.angle / 2), high));
+    pad('1', 0);
+    for (int i = 0; i < 6; i++) robot_keypad(r, '6', 0);   // faster than it glides
+    robot_wait(r, 0.3f);
+    CHECK(looks(VIEW_FREE, 90, 0, false));
+    pad('8', 0), pad('4', 0), pad('2', 0), pad('2', 0);
+    CHECK(looks(VIEW_FREE, 75, -15, false));
+    pad('9', 0);
+    CHECK(looks(VIEW_FREE, 255, -15, false));
+
+    // With Ctrl they push, and + and - go nearer and back.
+    pad('7', 0);
+    CHECK(pixel(0, 0, 3, &x, &y));
+    pad('4', UI_CTRL), pad('8', UI_CTRL);
+    CHECK(still_at(P3(0, 0, 3), x + 32, y + 32) && t->from == VIEW_ABOVE);
+    pad('6', UI_CTRL), pad('2', UI_CTRL);
+    CHECK(still_at(P3(0, 0, 3), x, y));
+    float tall = v->seen.height;
+    pad('+', 0);
+    CHECK(near(v->seen.height, tall / 1.2f));
+    pad('-', 0);
+    CHECK(near(v->seen.height, tall));
+
+    // 0: what the game sees, and back. A point: who is chosen. Home: all of it, whoever is chosen.
+    const Camera3D above = v->seen;
+    pad('0', 0);
+    CHECK(t->from == VIEW_GAME && v->seen.angle > 0);
+    pad('0', 0);
+    CHECK(t->from == VIEW_FREE);
+    pad('7', 0);
+    CHECK(memcmp(above.at, first.at, sizeof above.at) != 0);
+    ed_choose(e, 1, false);
+    pad('.', 0);
+    CHECK(pixel(0, 0.8f, 3, &x, &y) && hypotf(x - mid_x, y - mid_y) < 30 && v->seen.height < tall / 2);
+    robot_key(r, UK_HOME, 0), robot_wait(r, 0.3f);
+    CHECK(v->seen.height > tall / 2 && chosen() == 1);
+
+    // A field that is typed in keeps them, and so do the digits that are not on the pad.
+    const Camera3D still = v->seen;
+    robot_key(r, '1', 0), robot_key(r, '5', 0), robot_wait(r, 0.3f);
+    CHECK(robot_press(r, "filter", 1));
+    pad('1', 0), pad('5', 0);
+    CHECK(memcmp(&still, &v->seen, sizeof still) == 0);
+    CHECK(!ed_unsaved(e));
+    end();
+}
+
+TEST(scene_works_upright) {                                // from the front one moves things to the side and up, and never into the depth
+    if (!open_room("upright")) return;
+    Editor *e = r->e;
+    const Move *m = &v->move;
+    pad('1', 0);
+    ed_choose(e, 10, false), robot_key(r, 'f', 0), robot_wait(r, 0.3f);
+    CHECK(looks(VIEW_FRONT, 0, 0, true));
+    const float *at = world_thing(room(), 10)->at;
+    CHECK(near3(at, 8, 0, 4));
+    hold(P3(8.5f, 2, 5), P3(10.5f, 3, 5));
+    CHECK(v->hand == HAND_HOLD && m->grab == GRAB_GROUND && strcmp(m->text, "x +2   y +1") == 0);
+    let_go();
+    CHECK(near3(at = world_thing(room(), 10)->at, 10, 1, 4));
+    robot_key(r, UK_UP, 0), robot_key(r, UK_LEFT, 0), robot_key(r, UK_PAGE_UP, 0);
+    CHECK(near3(at = world_thing(room(), 10)->at, 9.75f, 1.25f, 4.25f));
+
+    // The square between the arrows does the same, and there is no arrow that points at the eye.
+    float unit = metres_wide(9.75f, 1.25f, 4.25f);
+    hold(P3(9.75f + 33 * unit, 1.25f + 33 * unit, 4.25f), P3(8.75f + 33 * unit, 2.25f + 33 * unit, 4.25f));
+    CHECK(m->grab == GRAB_GROUND && m->by_handle && strcmp(m->text, "x -1   y +1") == 0);
+    let_go();
+    pad('3', 0);
+    hold(P3(8.75f, 3, 4.25f), P3(8.75f, 3, 2.25f));
+    CHECK(strcmp(m->text, "z -2") == 0);
+    let_go();
+    CHECK(near3(at = world_thing(room(), 10)->at, 8.75f, 2.25f, 2.25f));
+    robot_key(r, UK_RIGHT, 0);                             // from the right, z goes to the left
+    CHECK(near3(at = world_thing(room(), 10)->at, 8.75f, 2.25f, 2));
+    pad('7', UI_CTRL);                                     // from below the arrows go as one sees them, too
+    robot_key(r, UK_UP, 0);
+    CHECK(near3(at = world_thing(room(), 10)->at, 8.75f, 2.25f, 2.25f));
+
+    // Whatever comes into the room stands on the ground, under the mouse.
+    pad('1', 0);
+    robot_key(r, UK_HOME, 0), robot_wait(r, 0.3f);
+    float x = 0, y = 0;
+    CHECK(pixel(-6, 4, 0, &x, &y));
+    CHECK(take_file("imp.lua", x, y));
+    robot_button(r, 1, false, 1);
+    const Thing *new_one = world_thing(room(), chosen());
+    CHECK(new_one && strcmp(new_one->kind, "imp") == 0 && near(new_one->at[0], -6) && new_one->at[1] == 0 && fabsf(new_one->at[2]) < 12);
+    for (int i = 0; i < 9; i++) robot_key(r, 'z', UI_CTRL);
+    CHECK(near3(world_thing(room(), 10)->at, 8, 0, 4) && !ed_unsaved(e));
+
+    // A side room: from the front as before, and from the right into the depth.
+    if (!open_scene("scenes/cave.scene", SIDE_ROOM)) return;
+    CHECK(ui_find("From the front", &(Rect){0}) && !ui_find("From above", &(Rect){0}));
+    pad('3', 0);
+    hold(P3(4, 2.5f, 0), P3(4, 3.5f, -1));
+    CHECK(looks(VIEW_RIGHT, 90, 0, true));
+    let_go();
+    CHECK(near3(world_thing(room(), 1)->at, 4, 3, -1));
+    end();
+}
+
+TEST(scene_the_axes_in_the_corner) {
+    if (!open_room("axes")) return;
+    Editor *e = r->e;
+    const SceneTab *t = ed_scene(e);
+    const float turn = v->seen.turn * DEGREES, tilt = v->seen.tilt * DEGREES;
+    Rect at, again;
+    CHECK(ui_find("the axes", &at));
+    const float x = at.x + at.w / 2, y = at.y + at.h / 2;
+
+    // A click on one of the ends looks from there, a second one from the other side. A drag turns, wherever it begins.
+    CHECK(robot_press(r, "From the right (3)", 1)), robot_wait(r, 0.3f);
+    CHECK(looks(VIEW_RIGHT, 90, 0, true));
+    robot_click_at(r, x, y, 1), robot_wait(r, 0.3f);       // it is in the middle now
+    CHECK(looks(VIEW_LEFT, -90, 0, true));
+    CHECK(robot_press(r, "From above (7 on the number pad)", 1)), robot_wait(r, 0.3f);
+    CHECK(looks(VIEW_ABOVE, 0, 90, true));
+    robot_press(r, "Back to free view", 1), robot_wait(r, 0.3f);
+    CHECK(looks(VIEW_FREE, turn, tilt, false));
+    CHECK(ui_find("From the right (3)", &again));
+    const float middle[3] = {v->seen.at[0], v->seen.at[1], v->seen.at[2]};
+    robot_drag(r, again.x + 8, again.y + 8, again.x - 92, again.y + 8, 1);
+    CHECK(looks(VIEW_FREE, turn + 40, tilt, false) && near3(v->seen.at, middle[0], middle[1], middle[2]));
+    robot_click_at(r, x + 24, y - 34, 1), robot_wait(r, 0.3f);                                 // between the ends: nothing
+    CHECK(looks(VIEW_FREE, turn + 40, tilt, false) && how_many() == 0);
+    robot_drag(r, x, y, x - 50, y, 3);                     // the middle button and the wheel go through
+    CHECK(looks(VIEW_FREE, turn + 60, tilt, false));
+
+    // The buttons under it: nearer, push, perspective.
+    float far = v->seen.distance;
+    CHECK(ui_find("Drag up: nearer, down: farther (Wheel)", &at));
+    robot_drag(r, at.x + 14, at.y + 14, at.x + 14, at.y - 100, 1);
+    CHECK(v->seen.distance < far * 0.9f);
+    CHECK(ui_find("Drag: push the picture (Shift + middle mouse)", &at));
+    const float old[3] = {v->seen.at[0], v->seen.at[1], v->seen.at[2]};
+    robot_drag(r, at.x + 14, at.y + 14, at.x - 100, at.y + 14, 1);
+    CHECK(hypotf(v->seen.at[0] - old[0], v->seen.at[2] - old[2]) > 0.2f);
+    CHECK(robot_press(r, "With perspective, or without (5 on the number pad)", 1));
+    CHECK(t->flat && v->seen.angle == 0);
+    CHECK(robot_press(r, "With perspective, or without (5 on the number pad)", 1));
+    CHECK(!t->flat && v->seen.angle > 0 && how_many() == 0 && !ed_unsaved(e));
+
+    // In every window it lies in the picture, or is not there. It never covers another widget.
+    static const char *const OTHERS[] = {"From above", "As the game sees it", "Add", "How far one step goes"};
+    for (int w = 640; w <= 1600; w += 120) {
+        for (int h = 360; h <= 900; h += 90) {
+            r->in.width = w, r->in.height = h;
+            robot_frames(r, 3);
+            if (!ui_find("the axes", &at) || !ui_find("room", &again)) continue;
+            CHECK(at.x >= again.x && at.y >= again.y && at.x + at.w <= again.x + again.w && at.y + at.h <= again.y + again.h);
+            for (size_t i = 0; i < sizeof OTHERS / sizeof *OTHERS; i++) {
+                Rect o;
+                if (ui_find(OTHERS[i], &o)) CHECK(o.x >= at.x + at.w || o.x + o.w <= at.x || o.y >= at.y + at.h || o.y + o.h <= at.y);
+            }
+        }
+    }
     end();
 }
 
@@ -2010,6 +2316,13 @@ static const char *monkey_does(Pcg32 *random) {
         robot_frame(r);
         return "the wheel";
     }
+    if (what == 38) {                                      // the number pad
+        static const char PAD[] = "1379502468.+-";
+        if (any(random, 4) == 0) { robot_key(r, UK_HOME, 0); return "all of it"; }
+        const char key = PAD[any(random, sizeof PAD - 1)];
+        robot_keypad(r, key, any(random, 4) ? 0 : UI_CTRL);
+        return "the number pad";
+    }
     if (what == 36) { robot_key(r, 'z', UI_CTRL), robot_key(r, 'z', UI_CTRL), robot_key(r, 'z', UI_CTRL); return "undo"; }
     if (what == 37) {
         r->in.width = 1100 + (int)any(random, 1000);
@@ -2702,7 +3015,7 @@ TEST(scene_things_in_a_side_room) {
     CHECK(near(world_thing(room(), chosen())->at[2], 0));
     click_place(9, 6, -12, 1);                             // the hill far behind is there for the mouse, too
     CHECK_EQ(chosen(), 2);
-    robot_press(r, "From above", 1), robot_frames(r, 20);  // without perspective, from the front
+    robot_press(r, "From the front", 1), robot_frames(r, 20);                // without perspective
     CHECK(v->seen.angle == 0 && v->seen.tilt == 0);
     end();
 }

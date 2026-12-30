@@ -476,9 +476,8 @@ void ed_carry(Editor *e, const char *path, bool let_go) {
     }
     World *w = s->world;
     if (s->carried) {
-        float from[3], way[3], at[3];
-        ed_view_ray(e, e->ui.x, e->ui.y, from, way);
-        if (!ed_on_stage(e, from, way, 0, at)) ed_view_middle(e, at);
+        float at[3];
+        ed_view_stand(e, e->ui.x, e->ui.y, at);
         const float step = e->snap && !(ui_mods() & UI_CTRL) ? e->snap_by : 0.01f;
         const int second = ed_side(e) ? 1 : 2;                 // over the ground, or over the wall
         at[0] = roundf(at[0] / step) * step, at[second] = roundf(at[second] / step) * step, at[3 - second] = 0;

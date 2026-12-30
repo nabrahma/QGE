@@ -44,11 +44,13 @@ typedef struct {                                           // rings, both of the
 } Steps;
 enum { DRAG_THING = 1, DRAG_FILE, DRAG_ITEM, DRAG_PAGE };  // what ui_drag carries
 enum { TYPED_IN_FIELD = 1024 };                            // as much as a field of the interface takes
-typedef enum { VIEW_FREE, VIEW_ABOVE, VIEW_GAME } ViewFrom;
+typedef enum { VIEW_FREE, VIEW_GAME, VIEW_ABOVE, VIEW_BELOW, VIEW_FRONT, VIEW_BACK, VIEW_RIGHT, VIEW_LEFT, VIEW_COUNT } ViewFrom;         // from ABOVE on: along an axis of the room, without perspective. FRONT looks from +z, RIGHT from +x
 typedef struct {                                           // what an open scene has beside its text
     Camera3D camera, glide_from, glide_to;
     float    glide;                                        // how far it is on the way between the two; 1 = there
     ViewFrom from;
+    Camera3D before;                                       // the free one, from before it looked along an axis or as the game does
+    bool     flat;                                         // somebody wants no perspective, also when it is turned
     bool     placed;                                       // the camera has been put somewhere
     uint32_t chosen[MAX_THINGS], chosen_count;             // ids; the last one was chosen last
     uint32_t closed[MAX_THINGS], closed_count;             // things whose children the tree does not show
@@ -205,7 +207,9 @@ typedef struct {
 } Small;
 
 // ---- the Scene screen: the one scene that is on it ----
-typedef enum { HAND_FREE, HAND_LOOK, HAND_PUSH, HAND_ORBIT, HAND_PRESS, HAND_BOX, HAND_HOLD, HAND_CARRY, HAND_PAINT } Hand;             // PRESS: on a thing, and nothing has moved yet. HOLD: see Move. CARRY: a file from the list
+typedef enum { HAND_FREE, HAND_LOOK, HAND_TURN, HAND_PUSH, HAND_ZOOM, HAND_DOLLY, HAND_FLICK, HAND_PRESS, HAND_BOX, HAND_HOLD, HAND_CARRY, HAND_PAINT } Hand;
+// LOOK: the eye stays. TURN: around what was under the mouse. DOLLY: the eye goes on, also through things. FLICK: a short way to the next axis.
+// PRESS: on a thing, and nothing has moved yet. HOLD: see Move. CARRY: a file from the list
 typedef enum { TOOL_MOVE, TOOL_TURN, TOOL_SCALE, TOOL_LAND, TOOL_COUNT } Tool;                    // LAND: only in side rooms, see ed_land.c
 typedef enum { GRAB_NONE, GRAB_X, GRAB_Y, GRAB_Z, GRAB_GROUND, GRAB_RING, GRAB_ALL } Grab;                    // the parts of the handles
 typedef struct {                                           // what is being moved, turned or scaled
@@ -214,7 +218,8 @@ typedef struct {                                           // what is being move
     uint32_t ids[MAX_THINGS], count, leader;               // without those that come along with a parent. leader: the one that goes onto the grid
     float    at[MAX_THINGS][3], round[MAX_THINGS];         // place and turn in the room when it began
     float    turn[MAX_THINGS], scale[MAX_THINGS][3];       // and their own
-    float    middle[3], axis[3][3], arm, low, height;      // of the handles; the lowest place; the plane it is dragged on
+    float    middle[3], axis[3][3], arm, low, height;      // of the handles; the lowest place; where the plane is that it is dragged on
+    int      facing;                                       // 0 to 2: the axis that stands upright on that plane
     float    from[3], turned, shown;                       // where the mouse took hold; degrees so far, and with steps
     char     text[64];                                     // beside the mouse
 } Move;
@@ -248,6 +253,10 @@ typedef struct {
     float       last_x, last_y;                            // of the mouse in the last frame
     float       press_x, press_y, click_x, click_y;        // where the button went down; and where somebody was chosen last
     uint32_t    pressed;                                   // who was under it, 0 = nobody
+    int         button;                                    // that turns, pushes or zooms the picture
+    float       pivot[3];                                  // what it turns around: the place that was under the mouse
+    Camera3D    was_seen, loose;                           // when that began, for a hand that thinks better of it; while it turns, without Alt
+    ViewFrom    was_from, ball;                            // ball: of the axes in the corner, the one the button went down on. FREE = none
     uint32_t    carried;                                   // what stands in the room for the file that is on its way, 0 = it is nothing for a room
     uint32_t    brush, brush_size;                         // what is painted onto the land of a side room: a line of BRUSH in ed_land.c; metres
     int32_t     land_from[2], land_last[2];                // the cells where the button went down, and that were painted last
@@ -372,7 +381,7 @@ struct Editor {
     uint32_t    recent_count;
     int         recent_at;                                 // chosen with the arrow keys
     float       left_w, right_w, bottom_h;                 // 0 = nobody has chosen, so the size of the window decides
-    uint8_t     looked;                                    // which of the ways to look around in a room were used: 1 the right button, 2 the wheel, 4 F
+    uint8_t     looked;                                    // which of the ways to look around in a room were used: 8 turning, 16 nearer, 32 pushing or F. The first three bits were for the mouse of before 2026-12-30
     bool        room_bottom_open;                          // the same as bottom_open for the Scene screen, where a room needs the place
     bool        bottom_open, wide;                         // wide: only the picture, not kept
     int         window_w, window_h;                        // 0 = never closed yet
@@ -591,6 +600,10 @@ bool *ed_bottom(Editor *e);                                // are messages and p
 void  ed_frame_thing(Editor *e, const World *w, uint32_t index, uint32_t color, uint32_t lines);       // corners around it, in the picture that is being made, with at most so many lines: 72 with a dark edge for light floors, 48, 24, 4
 void  ed_view_frame(Editor *e);                            // after the interface: makes the list for the picture
 void  ed_view_show(Editor *e);                             // the chosen things fill the picture, or all of them
+void  ed_view_all(Editor *e);
+void  ed_view_keys(Editor *e);                             // the number pad, as in Blender
+int   ed_facing(const Editor *e);                          // 0 to 2: the axis that stands upright on what things are dragged over: the ground, the wall of a side room, or what one looks at along an axis
+bool  ed_on_facing(const float from[3], const float way[3], int facing, float level, float out[3]);
 void  ed_view_from(Editor *e, ViewFrom from);
 bool  ed_view_moves(const Editor *e);                      // it changes by itself, so the window must stay awake
 
@@ -613,6 +626,7 @@ void  ed_land_bar(Editor *e);
 void  ed_line_box(Editor *e, float x0, float y0, float x1, float y1, uint32_t color);       // ed_view.c: upright, at z = 0
 bool  ed_on_ground(const float from[3], const float way[3], float height, float out[3]);         // where a ray meets a level
 void  ed_view_middle(const Editor *e, float out[3]);       // the place on the ground that the picture looks at
+void  ed_view_stand(const Editor *e, float x, float y, float out[3]);            // and the one under the mouse
 
 // ---- ed_paper.c ----
 bool  ed_is_paper(const char *path);

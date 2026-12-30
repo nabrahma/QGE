@@ -585,6 +585,7 @@ static void keys(Editor *e) {                              // whatever no field,
     if (s->hand == HAND_HOLD || s->hand == HAND_CARRY) return;
     if (ui_key(UK_DELETE, 0) || ui_key(UK_BACKSPACE, 0)) ed_delete_things(e);
     if (ui_key('f', 0)) ed_view_show(e);
+    ed_view_keys(e);                                       // before the digits of the brushes
     static const char TOOLS[TOOL_COUNT] = {'w', 'e', 'r', 'b'};
     for (int i = 0; i < (ed_side(e) ? TOOL_COUNT : TOOL_LAND); i++)
         if (ui_key((uint16_t)TOOLS[i], 0)) s->tool = (Tool)i;

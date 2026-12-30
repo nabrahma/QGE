@@ -53,6 +53,7 @@ typedef struct {
     uint8_t  kind, button, clicks, mods;
     uint16_t key;
     bool     repeat, used;                                 // used: a widget took it
+    char     keypad;                                       // which key of the number pad, as in PlatEvent; 0 = none
     float    x, y;                                         // units, like everything here; the wheel in steps
     const char *text;
 } UiEvent;

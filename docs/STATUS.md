@@ -2,6 +2,10 @@
 
 **2026-12-30. Everything that the PRD asks for in v0.1 and v0.2 is built and on `main`. What is left can only be done by a person: play, look, listen, measure on a Steam Deck.**
 
+## The Scene screen is steered as in Blender (2026-12-30)
+
+The director played Ember Hall ("really really good") and asked for one thing: the navigation of Blender 5 in the Scene screen. Done, see [020](work/020-steer-as-in-blender.md) and decision 42: middle button, wheel, number pad, axes in the corner. Not tried by a hand yet.
+
 ## Vetted and merged on 2026-12-30
 
 `duet` was made in the cloud from 2026-12-25 to 27, from 2f8a333 on. `main` had not moved, so nothing was merged by hand. What was looked at on the director's PC:
@@ -66,7 +70,7 @@ the room template begins in the room that is open. `qge api` says in one line wh
 
 ## Next
 
-1. The director plays: Ember Hall whole, Tallow, The Last Ferry, Weather Permitting, and the editor. What they say comes before everything else.
+1. The director tries the new steering in the Scene screen, and plays: Tallow, The Last Ferry, Weather Permitting. Ember Hall is liked. What they say comes before everything else.
 2. If the rare crash of the picture tests ever comes back (decision 13), its lines in `build/ready/*.log` name the function.
 3. `fast` below 10 s again, see above. Ideas: opening the graphics hashes every font twice (`blob_valid`, then `watcher_add_loaded`), a fifth of the time is waiting for changed files.
 4. The desk game with more in it than one shift: the director says which.

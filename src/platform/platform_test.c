@@ -458,6 +458,17 @@ TEST(platform_keys_can_be_given_away) {
         CHECK(plat_events(&events) == 1 && events[0].key == 'p' && events[0].mods == MODS[i].ours);
     }
     push_key(SDL_SCANCODE_P, false, false);
+    static const struct { SDL_Keycode key; char keypad; uint16_t on, off; } PAD[] = {               // the number pad: what is on the key, whatever Num Lock makes of it
+        {SDLK_KP_0, '0', '0', 0}, {SDLK_KP_1, '1', '1', PKEY_END}, {SDLK_KP_2, '2', '2', PKEY_DOWN}, {SDLK_KP_3, '3', '3', PKEY_PAGE_DOWN}, {SDLK_KP_4, '4', '4', PKEY_LEFT}, {SDLK_KP_5, '5', '5', 0},
+        {SDLK_KP_6, '6', '6', PKEY_RIGHT}, {SDLK_KP_7, '7', '7', PKEY_HOME}, {SDLK_KP_8, '8', '8', PKEY_UP}, {SDLK_KP_9, '9', '9', PKEY_PAGE_UP}, {SDLK_KP_PERIOD, '.', '.', PKEY_DELETE},
+        {SDLK_KP_PLUS, '+', '+', '+'}, {SDLK_KP_MINUS, '-', '-', '-'}, {SDLK_KP_ENTER, 0, PKEY_ENTER, PKEY_ENTER}, {SDLK_1, 0, '1', '1'}, {SDLK_HOME, 0, PKEY_HOME, PKEY_HOME}};
+    for (size_t i = 0; i < 2 * sizeof PAD / sizeof *PAD; i++) {
+        const bool lock = i & 1;
+        push((SDL_Event){.key = {.type = SDL_EVENT_KEY_DOWN, .scancode = SDL_SCANCODE_KP_1, .key = PAD[i / 2].key, .mod = lock ? SDL_KMOD_NUM : 0, .down = true}});
+        plat_poll();
+        CHECK(plat_events(&events) == 1 && events[0].keypad == PAD[i / 2].keypad && events[0].key == (lock ? PAD[i / 2].on : PAD[i / 2].off) && !events[0].mods);
+    }
+    push_key(SDL_SCANCODE_KP_1, false, false);
     push_key(SDL_SCANCODE_RETURN, false, false);
     push_key(SDL_SCANCODE_RETURN, true, false);
     CHECK_EQ(plat_poll().frame.keys, KEY_LENS);

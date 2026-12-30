@@ -44,6 +44,11 @@ static inline void robot_key(Robot *r, uint16_t key, uint8_t mods) {
     e->key = key, e->mods = mods;
     robot_frame(r);
 }
+static inline void robot_keypad(Robot *r, char key, uint8_t mods) {         // of the number pad, with Num Lock on
+    PlatEvent *e = robot_event(r, EVENT_KEY);
+    e->key = (uint16_t)key, e->keypad = key, e->mods = mods;
+    robot_frame(r);
+}
 static inline void robot_type(Robot *r, const char *text) {                // as the system reports it: one character at a time
     char one[8];
     for (size_t n; *text; text += n) {

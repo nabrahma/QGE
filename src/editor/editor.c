@@ -747,6 +747,12 @@ static void delete_dialog(Editor *e) {
     ui_popup_end();
 }
 
+static void key_row(Rect row, const char *name, const char *keys) {                              // in a narrow window the name is cut off, for the keys are what one looks for
+    ui_text(ui_cut_right(&row, ui_width(FONT_TEXT, UI_SIZE, keys) + 1), keys, UI_DIM, UI_RIGHT);
+    ui_cut_right(&row, 8);
+    ui_text(row, name, UI_TEXT, UI_LEFT);
+}
+
 static void keys_dialog(Editor *e) {
     typedef struct { const char *title, *extra[13][2]; Command commands[13]; } Group;                // COMMAND_COUNT ends a list
     static const Group GROUPS[] = {
@@ -761,7 +767,8 @@ static void keys_dialog(Editor *e) {
           {"Duplicate", "Ctrl+D"}, {"Copy, cut, paste", "Ctrl+C, X, V"}, {"Delete", "Del"}, {"Hide, and show again", "H"}, {"A value back to the usual one", "Alt+Backspace"}, {"Choose more, or all", "Shift+click, Ctrl+A"}, {"Choose the next, the last", "Tab, Shift+Tab"}, {NULL}},
          {COMMAND_COUNT}},
         {"THE VIEW OF A ROOM",
-         {{"Look around", "Right button"}, {"Fly", "Right button + W, A, S, D"}, {"Fly up, down", "Right button + E, Q"}, {"Around the middle", "Alt + left button"}, {"Push", "Middle button"}, {"Nearer, farther", "Wheel"}, {"Show the chosen things, or all", "F"}, {"Lines and shapes", "G"}, {NULL}},
+         {{"Turn", "Middle button"}, {"Push", "Shift + middle button"}, {"Nearer, farther", "Wheel, Ctrl + middle"}, {"From the front, right, above", "Pad 1, 3, 7"}, {"From the other side", "Pad 9, Ctrl + 1, 3, 7"},
+          {"Turn by 15 degrees", "Pad 4, 6, 8, 2"}, {"With perspective or without", "Pad 5"}, {"As the game sees it", "Pad 0"}, {"Show who is chosen; all of it", "F; Home"}, {"Look around, and fly", "Right button + W, A, S, D"}, {"Lines and shapes", "G"}, {NULL}},
          {COMMAND_COUNT}},
         {"LAYING OUT A PAPER",                             // on the Document screen in place of the two above
          {{"Choose, text, field, picture", "V, T, E, P"}, {"Box, line, region", "B, L, R"}, {"Move by 1, or by 10", "Arrows, Shift+Arrows"}, {"Snap on or off; not for once", "N; hold Ctrl"}, {"Keep the shape, or go straight", "Hold Shift"},
@@ -771,7 +778,7 @@ static void keys_dialog(Editor *e) {
          {{"Nearer, farther", "Wheel"}, {"Push", "Middle button"}, {"Show all of the paper", "F"}, {"As in the game", "G"}, {"The lens", "Space"}, {"The page before, the next page", "PageUp, PageDown"}, {NULL}},
          {COMMAND_COUNT}},
     };
-    enum { GROUP_COUNT = 6, ROW = 22, TITLE = 24, HIGH = 2 * (TITLE + 10) + 20 * ROW, COLUMNS = 3, WIDE = 330, BETWEEN = 36 };
+    enum { GROUP_COUNT = 6, ROW = 22, TITLE = 24, HIGH = 2 * (TITLE + 10) + 23 * ROW, COLUMNS = 3, WIDE = 330, BETWEEN = 36 };
     Rect r, columns[COLUMNS];
     if (!ui_dialog("Keys", COLUMNS * WIDE + (COLUMNS - 1) * BETWEEN + 40, HIGH + 130, &r)) return;
     Rect buttons = ui_cut_bottom(&r, 30);
@@ -784,14 +791,10 @@ static void keys_dialog(Editor *e) {
         Rect *column = &columns[at / 2], title = ui_cut_top(column, TITLE);
         ui_text_font(title, FONT_BOLD, 12, GROUPS[g].title, UI_FAINT, UI_LEFT);
         for (int i = 0; GROUPS[g].commands[i] != COMMAND_COUNT; i++) {
-            Rect row = ui_cut_top(column, ROW);
-            ui_text(row, COMMANDS[GROUPS[g].commands[i]].keys, UI_DIM, UI_RIGHT);
-            ui_text(row, COMMANDS[GROUPS[g].commands[i]].name, UI_TEXT, UI_LEFT);
+            key_row(ui_cut_top(column, ROW), COMMANDS[GROUPS[g].commands[i]].name, COMMANDS[GROUPS[g].commands[i]].keys);
         }
         for (int i = 0; GROUPS[g].extra[i][0]; i++) {
-            Rect row = ui_cut_top(column, ROW);
-            ui_text(row, GROUPS[g].extra[i][1], UI_DIM, UI_RIGHT);
-            ui_text(row, GROUPS[g].extra[i][0], UI_TEXT, UI_LEFT);
+            key_row(ui_cut_top(column, ROW), GROUPS[g].extra[i][0], GROUPS[g].extra[i][1]);
         }
         ui_cut_top(column, 10);
     }
@@ -899,7 +902,7 @@ static void take_input(Editor *e, const EditorInput *in) {
     for (uint32_t i = 0; i < n; i++) {
         const PlatEvent *p = &in->events[i];
         bool wheel = p->kind == EVENT_WHEEL;
-        e->events[i] = (UiEvent){.kind = p->kind, .button = p->button, .clicks = p->clicks, .mods = p->mods, .key = p->key, .repeat = p->repeat,
+        e->events[i] = (UiEvent){.kind = p->kind, .button = p->button, .clicks = p->clicks, .mods = p->mods, .key = p->key, .keypad = p->keypad, .repeat = p->repeat,
                                  .x = wheel ? p->x : p->x * unit, .y = wheel ? p->y : p->y * unit, .text = p->text};
     }
     e->ui = (UiInput){.events = e->events, .count = n, .x = in->mouse_x * unit, .y = in->mouse_y * unit,
@@ -1096,7 +1099,7 @@ static void load_settings(Editor *e) {
             if (is_number && text_is(l.key, l.key_bytes, NUMBERS[i].key)) *NUMBERS[i].value = fminf(fmaxf(number, NUMBERS[i].low), NUMBERS[i].high);
         if (text_is(l.key, l.key_bytes, "messages")) e->bottom_open = strcmp(value, "shown") == 0;
         if (text_is(l.key, l.key_bytes, "messages_scene")) e->room_bottom_open = strcmp(value, "shown") == 0;
-        if (is_number && text_is(l.key, l.key_bytes, "looked")) e->looked = (uint8_t)fminf(fmaxf(number, 0), 7);
+        if (is_number && text_is(l.key, l.key_bytes, "looked")) e->looked = (uint8_t)fminf(fmaxf(number, 0), 63);
         if (text_is(l.key, l.key_bytes, "snapping")) e->snap = strcmp(value, "no") != 0;
         if (text_is(l.key, l.key_bytes, "maximised")) e->maximised = strcmp(value, "yes") == 0;
         if (text_is(l.key, l.key_bytes, "window")) {

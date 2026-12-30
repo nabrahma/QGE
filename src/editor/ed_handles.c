@@ -148,12 +148,15 @@ static float to_line(float x, float y, float x0, float y0, float x1, float y1) {
     return hypotf(x0 + dx * t - x, y0 + dy * t - y);
 }
 
-static void square_of(const Editor *e, const Frame *f, float out[4][2]) {                       // the handle for the ground, between the arrows
+static void square_of(const Editor *e, const Frame *f, float out[4][2]) {                       // the handle for the ground, or for what one looks at along an axis, between the arrows
     static const float CORNER[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+    const int facing = ed_facing(e);
     for (int k = 0; k < 4; k++) {
         const float a = (CORNER[k][0] > 0 ? SQUARE_TO : SQUARE_FROM) * f->arm * f->unit, b = (CORNER[k][1] > 0 ? SQUARE_TO : SQUARE_FROM) * f->arm * f->unit;
-        if (ed_side(e)) { ed_view_spot(e, (const float[3]){f->at[0] + a, f->at[1] + b, f->at[2]}, &out[k][0], &out[k][1]); continue; }
-        ed_view_spot(e, (const float[3]){f->at[0] + f->axis[0][0] * a + f->axis[2][0] * b, f->at[1], f->at[2] + f->axis[0][2] * a + f->axis[2][2] * b}, &out[k][0], &out[k][1]);
+        float at[3];
+        memcpy(at, f->at, sizeof at);
+        at[facing == 0 ? 2 : 0] += a, at[facing == 1 ? 2 : 1] += b;
+        ed_view_spot(e, at, &out[k][0], &out[k][1]);
     }
 }
 static bool in_square(float corner[4][2], float x, float y) {
@@ -218,12 +221,6 @@ static bool along_axis(const float from[3], const float way[3], const float at[3
     *out = (dot(to, axis) - d * dot(to, way)) / below;
     return fabsf(*out) < 4 * WORLD_FAR;
 }
-static bool on_plane(const float from[3], const float way[3], float height, float out[3]) {
-    const float far = fabsf(way[1]) > 1e-4f ? (height - from[1]) / way[1] : -1;
-    if (!(far > 0) || far > 4 * WORLD_FAR) return false;
-    for (int i = 0; i < 3; i++) out[i] = from[i] + way[i] * far;
-    return true;
-}
 
 // What the mouse points at, in the measure of the handle: metres along an axis, a place on the ground, degrees.
 static bool measure(const Editor *e, float x, float y, float out[3]) {
@@ -232,14 +229,14 @@ static bool measure(const Editor *e, float x, float y, float out[3]) {
     ed_view_ray(e, x, y, from, way);
     switch (m->grab) {
     case GRAB_X: case GRAB_Y: case GRAB_Z: return along_axis(from, way, m->middle, m->axis[m->grab - GRAB_X], &out[0]);
-    case GRAB_GROUND: return ed_side(e) ? ed_on_stage(e, from, way, m->height, out) : on_plane(from, way, m->height, out);
+    case GRAB_GROUND: return ed_on_facing(from, way, m->facing, m->height, out);
     case GRAB_RING:
         if (ed_side(e)) {
             if (!ed_on_stage(e, from, way, m->middle[2], out)) return false;
             out[0] = world_turn_to(out[0] - m->middle[0], out[1] - m->middle[1]);
             return true;
         }
-        if (!on_plane(from, way, m->middle[1], out)) return false;
+        if (!ed_on_facing(from, way, 1, m->middle[1], out)) return false;
         out[0] = world_turn_to(out[0] - m->middle[0], out[2] - m->middle[2]);
         return true;
     case GRAB_ALL: out[0] = x - e->scene.press_x - (y - e->scene.press_y); return true;
@@ -256,7 +253,7 @@ bool ed_grab(Editor *e, Grab grab, uint32_t leader, float height) {
     Frame f;
     if (!current_frame(e, w, t, &f)) return false;
     m->grab = grab;
-    m->height = height;
+    m->height = height, m->facing = ed_facing(e);
     memcpy(m->middle, f.at, sizeof m->middle);
     memcpy(m->axis, f.axis, sizeof m->axis);
     m->arm = f.arm * f.unit;
@@ -293,8 +290,8 @@ static void move_all(Editor *e, const float to[3]) {
     Move *m = &s->move;
     const float step = snaps(e) ? e->snap_by : 0, *start = m->at[m->leader];
     float by[3] = {0};
-    if (m->grab == GRAB_GROUND) by[0] = to[0] - m->from[0], by[ed_side(e) ? 1 : 2] = to[ed_side(e) ? 1 : 2] - m->from[ed_side(e) ? 1 : 2];
-    else by[m->grab - GRAB_X] = to[0] - m->from[0];
+    for (int k = 0; k < 3 && m->grab == GRAB_GROUND; k++) if (k != m->facing) by[k] = to[k] - m->from[k];
+    if (m->grab != GRAB_GROUND) by[m->grab - GRAB_X] = to[0] - m->from[0];
     for (int k = 0; k < 3; k++)                            // onto the grid of the room: the one that is held, and the others as far
         if (by[k] != 0) by[k] = (step > 0 ? round_to(start[k] + by[k], step) : tidy(start[k] + by[k])) - start[k];
     for (uint32_t i = 0; i < m->count; i++) {
@@ -423,8 +420,11 @@ void ed_nudge(Editor *e, float right, float up, float away) {                   
     const uint32_t count = ed_tops(s->world, t, ids);
     float dx, dz;
     world_direction(roundf(s->seen.turn / RADIAN / 90) * 90, &dx, &dz);                          // from what it looks at to the eye, along an axis of the room
-    const bool side = ed_side(e);                          // there the arrows go over the wall, and page up comes nearer
-    const float by[3] = {side ? right * e->snap_by : (right * dz - away * dx) * e->snap_by, (side ? away : up) * e->snap_by, side ? up * e->snap_by : (-right * dx - away * dz) * e->snap_by};
+    const bool upright = t->from >= VIEW_FRONT, side = ed_side(e) && !upright && t->from != VIEW_ABOVE && t->from != VIEW_BELOW;        // side: there the arrows go over the wall, and page up comes nearer
+    if (t->from == VIEW_BELOW) away = -away;               // the picture has its other side up
+    float by[3] = {side ? right * e->snap_by : (right * dz - away * dx) * e->snap_by, (side ? away : up) * e->snap_by, side ? up * e->snap_by : (-right * dx - away * dz) * e->snap_by};
+    if (upright)                                           // the arrows go over the screen, and page up comes nearer
+        by[0] = (right * dz + up * dx) * e->snap_by, by[1] = away * e->snap_by, by[2] = (up * dz - right * dx) * e->snap_by;
     for (uint32_t i = 0; i < count; i++) {
         float now[3];
         ed_seen_at(e, s->world, world_index(s->world, ids[i]), now);

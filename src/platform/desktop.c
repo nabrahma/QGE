@@ -53,6 +53,17 @@ static const char *keep(const char *text) {
     return at;
 }
 
+// SDL gives the number pad codes of its own, and leaves it to us what Num Lock does.
+static char keypad_of(SDL_Keycode key) {
+    if (key >= SDLK_KP_1 && key <= SDLK_KP_9) return (char)('1' + (key - SDLK_KP_1));
+    return key == SDLK_KP_0 ? '0' : key == SDLK_KP_PERIOD ? '.' : key == SDLK_KP_PLUS ? '+' : key == SDLK_KP_MINUS ? '-' : 0;
+}
+static uint16_t key_of_keypad(char pad, bool digits) {
+    static const uint16_t OTHER[] = {0, PKEY_END, PKEY_DOWN, PKEY_PAGE_DOWN, PKEY_LEFT, 0, PKEY_RIGHT, PKEY_HOME, PKEY_UP, PKEY_PAGE_UP};
+    if (digits || pad == '+' || pad == '-') return (uint16_t)pad;
+    return pad == '.' ? PKEY_DELETE : OTHER[pad - '0'];
+}
+
 static uint16_t key_of(SDL_Keycode key) {
     if (key < 128) return (uint16_t)key;              // SDL's codes for characters are the characters
     if (key >= SDLK_F1 && key <= SDLK_F12) return (uint16_t)(PKEY_F1 + (key - SDLK_F1));
@@ -84,10 +95,11 @@ void events_add(const SDL_Event *e, float density) {
     case SDL_EVENT_KEY_DOWN:
     case SDL_EVENT_KEY_UP:
         out.kind = e->key.down ? EVENT_KEY : EVENT_KEY_UP;
-        out.key = key_of(e->key.key);
+        out.keypad = keypad_of(e->key.key);
+        out.key = out.keypad ? key_of_keypad(out.keypad, (e->key.mod & SDL_KMOD_NUM) != 0) : key_of(e->key.key);
         out.mods = mods_of(e->key.mod);
         out.repeat = e->key.repeat;
-        if (!out.key) return;
+        if (!out.key && !out.keypad) return;
         break;
     case SDL_EVENT_TEXT_INPUT:
         out.kind = EVENT_TEXT;

@@ -191,6 +191,17 @@ static void draw_scenes(const Size *s, const char *settings, const char *project
     press(r, "From above");
     robot_wait(r, 0.3f);
     shot(r, s, "42-from-above");
+    robot_keypad(r, '1', 0), robot_wait(r, 0.4f);
+    shot(r, s, "4n-from-the-front");
+    Rect axes;
+    if (ui_find("the axes", &axes)) robot_move(r, axes.x + axes.w * 0.5f, axes.y + axes.h * 0.5f);
+    robot_keypad(r, '3', UI_CTRL), robot_keypad(r, '6', 0), robot_keypad(r, '8', 0), robot_keypad(r, '8', 0), robot_wait(r, 0.4f);
+    shot(r, s, "4o-turned");
+    robot_key(r, UK_F12, 0);
+    robot_frames(r, 2);
+    shot(r, s, "4p-keys");
+    robot_key(r, UK_ESCAPE, 0);
+    robot_move(r, 2, 2);
     press(r, "As the game sees it");
     robot_wait(r, 0.3f);
     shot(r, s, "43-as-the-game");

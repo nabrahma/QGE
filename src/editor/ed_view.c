@@ -7,8 +7,18 @@
 
 #define RADIAN 0.017453293f
 static const char FLY_KEYS[] = "wsadeq";                   // forwards, back, left, right, up, down
-static const float TURN_PER_UNIT = 0.006f;                 // of the mouse
+static const float TURN_PER_UNIT = 0.4f * RADIAN;          // of the mouse. This, the steps and the keys are Blender's: whoever builds rooms knows them already
+static const float ZOOM_STEP = 1.2f, TURN_STEP = 15 * RADIAN, PUSH_STEP = 32, GLIDE = 0.2f;     // GLIDE: seconds
+static const float ANGLE = 35 * RADIAN;                    // of a view that nobody gave another one
 enum { ICON_SIZE = 24, BAR = 34, MAX_HITS = 32 };
+
+// The views along an axis. The room stands upright in all of them.
+static const struct { float turn, tilt; const char *name; ViewFrom other; int axis; } AXES[VIEW_COUNT] = {
+    [VIEW_ABOVE] = {0, 90, "From above", VIEW_BELOW, 1}, [VIEW_BELOW] = {0, -90, "From below", VIEW_ABOVE, 1},
+    [VIEW_FRONT] = {0, 0, "From the front", VIEW_BACK, 2}, [VIEW_BACK] = {180, 0, "From behind", VIEW_FRONT, 2},
+    [VIEW_RIGHT] = {90, 0, "From the right", VIEW_LEFT, 0}, [VIEW_LEFT] = {-90, 0, "From the left", VIEW_RIGHT, 0},
+};
+static ViewFrom usual_axis(const Editor *e) { return ed_side(e) ? VIEW_FRONT : VIEW_ABOVE; }    // where the plan of a room is seen from
 
 // ---- vectors ----
 static float dot(const float a[3], const float b[3]) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
@@ -38,12 +48,25 @@ bool ed_view_spot(const Editor *e, const float at[3], float *x, float *y) {
     return true;
 }
 
+bool ed_on_facing(const float from[3], const float way[3], int facing, float level, float out[3]) {
+    const float far = fabsf(way[facing]) > 1e-4f ? (level - from[facing]) / way[facing] : -1;
+    if (!(far > 0) || far > 4 * WORLD_FAR) return false;
+    along(out, from, way, far);
+    return true;
+}
+int ed_facing(const Editor *e) {
+    const SceneTab *t = e->tabs[e->tab].scene;
+    return t && t->from >= VIEW_ABOVE ? AXES[t->from].axis : ed_side(e) ? 2 : 1;
+}
+
 // ---- the camera ----
+static float high_of(const Camera3D *c) { return c->angle > 0 ? 2 * c->distance * tanf(c->angle * 0.5f) : c->height; }          // metres from the lower to the upper edge, where it looks
+static void make_flat(Camera3D *c) { c->height = high_of(c), c->angle = 0; }
+static void make_deep(Camera3D *c, float angle) {          // what it looks at stays as large
+    if (c->angle <= 0) c->distance = c->height / (2 * tanf(angle * 0.5f)), c->angle = angle;
+}
 static float metres_per_unit(const Editor *e) {            // where it looks
-    const SceneView *s = &e->scene;
-    const Camera3D *c = &s->seen;
-    const float high = c->angle > 0 ? 2 * c->distance * tanf(c->angle * 0.5f) : c->height;
-    return high / fmaxf(s->shown.h, 1);
+    return high_of(&e->scene.seen) / fmaxf(e->scene.shown.h, 1);
 }
 
 // A thing that is nothing but a mark on the ground: then the mark is what one sees and clicks.
@@ -99,26 +122,42 @@ static bool bounds(const Editor *e, const World *w, const SceneTab *t, float low
 
 static void glide_to(SceneTab *t, Camera3D to) {
     t->glide_from = t->camera, t->glide_to = to;
-    const bool same_kind = (t->camera.angle > 0) == (to.angle > 0);
-    t->glide = same_kind ? 0 : 1;                          // between with and without perspective there is no way
-    if (!same_kind) t->camera = to;
+    t->glide = 0;
+    if (to.angle > 0) make_deep(&t->glide_from, to.angle);
     const float round = 2 * 3.14159265f;                   // the short way around
     t->glide_from.turn += roundf((to.turn - t->glide_from.turn) / round) * round;
 }
-static void look_around(Editor *e, SceneTab *t) {          // the hand takes the camera from wherever it is now
-    if (t->from == VIEW_GAME) t->camera = e->scene.seen, t->from = VIEW_FREE;
-    if (t->camera.angle <= 0 && t->from != VIEW_ABOVE) t->camera.angle = 35 * RADIAN;             // a flat game: flying needs a perspective
-    t->glide = 1;
+static void glide(SceneTab *t, float seconds) {
+    if (t->glide >= 1) return;
+    t->glide = fminf(t->glide + seconds / GLIDE, 1);
+    const float k = t->glide * t->glide * (3 - 2 * t->glide);
+    const Camera3D *a = &t->glide_from;
+    Camera3D b = t->glide_to, *c = &t->camera;
+    if (t->glide >= 1) {
+        *c = b;
+        return;
+    }
+    if (a->angle > 0) make_deep(&b, a->angle);             // it loses its perspective at the very end, when that is a small step
+    for (int i = 0; i < 3; i++) c->at[i] = a->at[i] + (b.at[i] - a->at[i]) * k;
+    c->distance = a->distance + (b.distance - a->distance) * k;
+    c->turn = a->turn + (b.turn - a->turn) * k, c->tilt = a->tilt + (b.tilt - a->tilt) * k;
+    c->angle = a->angle + (b.angle - a->angle) * k, c->height = a->height + (b.height - a->height) * k;
 }
-static void leave_flat(SceneTab *t) {                      // turning ends the view from above
+static void arrive(SceneTab *t) { if (t->glide < 1) t->camera = t->glide_to, t->glide = 1; }    // at once, for the next hand is already there
+static void look_around(Editor *e, SceneTab *t) {          // the hand takes the camera from wherever it is now
+    arrive(t);
+    if (t->from == VIEW_GAME) t->camera = e->scene.seen, t->from = VIEW_FREE;
+}
+static void turn_free(SceneTab *t, bool deep) {            // turning ends a view along an axis. deep: also for somebody who wanted no perspective
     t->from = VIEW_FREE;
-    if (t->camera.angle <= 0) t->camera.angle = 35 * RADIAN;
+    if (deep) t->flat = false;
+    if (!t->flat) make_deep(&t->camera, ANGLE);
 }
 
 // Looks at the middle of a box from where all of it is seen, and `loose` times as far away. From above the height does that.
 static void fit(const Editor *e, Camera3D *c, const float low[3], const float high[3], float loose) {
     const SceneView *s = &e->scene;
-    const float tall = tanf((c->angle > 0 ? c->angle : 35 * RADIAN) * 0.5f), wide = tall * (s->height > 0 ? (float)s->width / (float)s->height : 1.6f);
+    const float tall = tanf((c->angle > 0 ? c->angle : ANGLE) * 0.5f), wide = tall * (s->height > 0 ? (float)s->width / (float)s->height : 1.6f);
     float r[3], u[3], b[3], far = 1;
     axes(c, r, u, b);
     for (int k = 0; k < 3; k++) c->at[k] = (low[k] + high[k]) * 0.5f;
@@ -131,39 +170,65 @@ static void fit(const Editor *e, Camera3D *c, const float low[3], const float hi
     c->height = 2 * c->distance * tall;
 }
 
-void ed_view_show(Editor *e) {
+static void show(Editor *e, bool all) {
     const World *w = ed_scene_world(e);
-    e->looked |= 4;
     SceneTab *t = ed_scene(e);
     float low[3], high[3];
-    if (!w || !bounds(e, w, t, low, high)) return;
+    if (!w) return;
+    const uint32_t chosen = t->chosen_count;
+    if (all) t->chosen_count = 0;
+    const bool there = bounds(e, w, t, low, high);
+    t->chosen_count = chosen;
+    if (!there) return;
     look_around(e, t);
+    e->looked |= 32;
     Camera3D to = t->camera;
-    fit(e, &to, low, high, t->chosen_count ? 1.8f : 1.06f);                  // with room around it for the handles, and to see where it stands
-    if (t->chosen_count) to.distance = fmaxf(to.distance, 4), to.height = fmaxf(to.height, 2.5f);
+    all = all || !chosen;
+    fit(e, &to, low, high, all ? 1.06f : 1.8f);            // with room around it for the handles, and to see where it stands
+    if (!all) to.distance = fmaxf(to.distance, 4), to.height = fmaxf(to.height, 2.5f);
     glide_to(t, to);
 }
+void ed_view_show(Editor *e) { show(e, false); }
+void ed_view_all(Editor *e) { show(e, true); }
 
-void ed_view_from(Editor *e, ViewFrom from) {
-    SceneTab *t = ed_scene(e);
-    if (!t || !ed_scene_world(e)) return;
-    if (t->from == from) from = VIEW_FREE;             // the same button again: back
-    if (from == VIEW_GAME) {
-        t->from = from;
-        return;
-    }
+static void look_along(Editor *e, SceneTab *t, ViewFrom from, float more_turn) {                 // more_turn: the picture goes round, in degrees
+    arrive(t);
+    if (t->from == VIEW_FREE) t->before = t->camera;
     look_around(e, t);
     t->from = from;
     Camera3D to = t->camera;
-    if (from == VIEW_ABOVE) to.angle = 0, to.turn = 0, to.tilt = ed_side(e) ? 0 : 90 * RADIAN, to.height = 2 * to.distance * tanf(17.5f * RADIAN);
-    else to.angle = 35 * RADIAN, to.tilt = ed_side(e) ? 0 : 50 * RADIAN;
+    make_flat(&to);
+    to.turn = (AXES[from].turn + more_turn) * RADIAN, to.tilt = AXES[from].tilt * RADIAN;
+    glide_to(t, to);
+}
+void ed_view_from(Editor *e, ViewFrom from) {
+    SceneTab *t = ed_scene(e);
+    if (!t || !ed_scene_world(e)) return;
+    if (t->from != from && from >= VIEW_ABOVE) { look_along(e, t, from, 0); return; }
+    if (t->from != from && from == VIEW_GAME) {
+        arrive(t);
+        if (t->from == VIEW_FREE) t->before = t->camera;
+        t->from = from;
+        return;
+    }
+    if (t->from == VIEW_FREE) return;                      // the same button again: back
+    Camera3D to = t->before;
+    const bool game = t->from == VIEW_GAME;
+    look_around(e, t);
+    if (!game) {                                           // only turned back, for somebody may have pushed or zoomed
+        const float angle = to.angle;
+        memcpy(to.at, t->camera.at, sizeof to.at);
+        to.height = high_of(&t->camera), to.angle = 0;
+        if (angle > 0) make_deep(&to, angle);
+    }
+    t->from = VIEW_FREE;
     glide_to(t, to);
 }
 
 static void first_look(Editor *e, const World *w, SceneTab *t) {          // all of it, from where the game looks
     const Camera3D game = room_camera(w, 1, 1920, 1080);
     float low[3], high[3];
-    t->camera = (Camera3D){.distance = 16, .turn = game.turn, .tilt = w->scene.side ? 0 : fminf(fmaxf(game.tilt, 25 * RADIAN), 89 * RADIAN), .angle = 35 * RADIAN};
+    t->camera = (Camera3D){.distance = 16, .turn = game.turn, .tilt = w->scene.side ? 0 : fminf(fmaxf(game.tilt, 25 * RADIAN), 89 * RADIAN), .angle = ANGLE};
     const uint32_t chosen = t->chosen_count;
     t->chosen_count = 0;
     if (bounds(e, w, t, low, high)) fit(e, &t->camera, low, high, 1.03f);
@@ -172,14 +237,17 @@ static void first_look(Editor *e, const World *w, SceneTab *t) {          // all
     t->glide = 1;
 }
 
-static void turn_camera(Camera3D *c, const float around[3], float dx, float dy) {                // `around` stays where it is in the picture
+static void turn_to(Camera3D *c, const float around[3], float turn, float tilt) {                // `around` stays where it is in the picture
     float r[3], u[3], b[3], from[3];
     axes(c, r, u, b);
     for (int i = 0; i < 3; i++) from[i] = c->at[i] - around[i];
     const float x = dot(from, r), y = dot(from, u), z = dot(from, b);
-    c->turn -= dx, c->tilt = fminf(fmaxf(c->tilt + dy, -89 * RADIAN), 89.9f * RADIAN);
+    c->turn = turn, c->tilt = tilt;
     axes(c, r, u, b);
     for (int i = 0; i < 3; i++) c->at[i] = around[i] + r[i] * x + u[i] * y + b[i] * z;
+}
+static void turn_camera(Camera3D *c, const float around[3], float dx, float dy) {
+    turn_to(c, around, c->turn - dx, fminf(fmaxf(c->tilt + dy, -89.9f * RADIAN), 89.9f * RADIAN));
 }
 static void keep_inside(Camera3D *c) {
     for (int i = 0; i < 3; i++) c->at[i] = c->at[i] == c->at[i] ? fminf(fmaxf(c->at[i], -WORLD_FAR), WORLD_FAR) : 0;
@@ -197,6 +265,7 @@ static void fly(Editor *e, SceneTab *t) {                  // the keys, while th
     }
     if (s->hand != HAND_LOOK) s->fly = 0;
     if (!s->fly) return;
+    turn_free(t, true);                                    // without perspective nothing would come nearer
     float r[3], u[3], b[3], way[3] = {0};
     axes(&t->camera, r, u, b);
     for (int k = 0; k < 6; k++) {
@@ -306,17 +375,17 @@ static uint32_t under(Editor *e, const World *w, float x, float y, uint32_t out[
 
 static float height_of(Editor *e, const World *w, uint32_t id, float x, float y) {               // where the mouse took hold of it: it is dragged at that height
     float from[3], way[3];
+    const int facing = ed_facing(e);
     Hit3D hit;
     ed_view_ray(e, x, y, from, way);
     for (int tries = 0; tries < 256 && list3d_hit(&e->room.list, from, way, &hit); tries++) {
-        if (hit.id == id) return hit.at[w->scene.side ? 2 : 1];
+        if (hit.id == id) return hit.at[facing];
         along(from, from, way, hit.distance + 0.002f);
     }
     const uint32_t i = world_index(w, id);
     float at[3];
     drawn_at(e, w, i, at);
-    if (w->scene.side) return at[2];
-    return at[1] + (w->things[i].lamp_range > 0 ? w->things[i].lamp_height : 0);
+    return at[facing] + (facing == 1 && w->things[i].lamp_range > 0 ? w->things[i].lamp_height : 0);
 }
 
 // A floor: large and flat. Whoever draws a frame begins it there, so it is not dragged before it was chosen.
@@ -353,25 +422,172 @@ static bool went_down(const Editor *e, uint8_t button) {
     return false;
 }
 
-static void zoom(Editor *e, const World *w, SceneTab *t, float steps) {   // the point under the mouse stays under it
-    const SceneView *s = &e->scene;
-    float from[3], way[3], point[3];
+// What lies under the mouse is what the hand means: it turns around that, and pushes and zooms as fast as that is far away. So the camera
+// looks at the middle of the picture at that depth, and the picture itself does not change. Over nothing it is as deep as before.
+static void take_depth(Editor *e, const World *w, SceneTab *t, float x, float y, float pivot[3]) {
+    Camera3D *c = &t->camera;
+    float from[3], way[3], r[3], u[3], b[3], eye[3], to[3];
+    e->scene.seen = *c;
+    ed_view_ray(e, x, y, from, way);
+    axes(c, r, u, b);
+    room_picture(&e->room.list, w, 1, e->room.art, c, 0);
+    Hit3D hit;
+    if (list3d_hit(&e->room.list, from, way, &hit)) memcpy(pivot, hit.at, sizeof hit.at);
+    else {
+        for (int i = 0; i < 3; i++) to[i] = from[i] - c->at[i];
+        along(pivot, from, way, dot(to, b) / fmaxf(-dot(way, b), 0.01f));
+    }
+    along(eye, c->at, b, c->distance);
+    for (int i = 0; i < 3; i++) to[i] = eye[i] - pivot[i];
+    const float deep = dot(to, b);
+    if (c->angle > 0 && deep > 0.01f && deep < 4 * WORLD_FAR) c->distance = deep, along(c->at, eye, b, -deep);
+}
+static void zoom_by(Camera3D *c, float times) {            // times as far away
+    const float distance = c->distance;
+    c->distance = fminf(fmaxf(distance * times, fminf(distance, 0.2f)), WORLD_FAR);
+    if (c->angle <= 0) c->height = fminf(fmaxf(c->height * times, 0.05f), 2 * WORLD_FAR), c->distance = distance;
+}
+static void wheel(Editor *e, const World *w, SceneTab *t, float steps) {
+    SceneView *s = &e->scene;
+    float point[3];
     if (s->hand == HAND_LOOK) {
-        e->scene.fly_speed = fminf(fmaxf(s->fly_speed * powf(1.2f, steps), 0.1f), 10);
+        s->fly_speed = fminf(fmaxf(s->fly_speed * powf(1.2f, steps), 0.1f), 10);
         return;
     }
+    if (s->hand == HAND_TURN || s->hand == HAND_FLICK) return;                                  // it would lose what it turns around
     look_around(e, t);
-    ed_view_ray(e, e->ui.x, e->ui.y, from, way);
-    room_picture(&e->room.list, w, 1, e->room.art, &s->seen, 0);
-    Hit3D hit;
-    if (list3d_hit(&e->room.list, from, way, &hit)) memcpy(point, hit.at, sizeof point);
-    else if (!ed_on_stage(e, from, way, 0, point)) along(point, from, way, t->camera.distance);
+    take_depth(e, w, t, e->ui.x, e->ui.y, point);
+    zoom_by(&t->camera, powf(ZOOM_STEP, -steps));
+}
+
+static ViewFrom nearest_axis(const Camera3D *c, float *turn) {       // turn: how far the picture goes round, in degrees
+    const int quarter = (int)roundf(c->turn / (90 * RADIAN));
+    static const ViewFrom AROUND[4] = {VIEW_FRONT, VIEW_RIGHT, VIEW_BACK, VIEW_LEFT};
+    const ViewFrom from = c->tilt > 45 * RADIAN ? VIEW_ABOVE : c->tilt < -45 * RADIAN ? VIEW_BELOW : AROUND[quarter & 3];
+    *turn = AXES[from].axis == 1 ? 90 * (float)quarter : 0;
+    return from;
+}
+
+static void take(Editor *e, const World *w, SceneTab *t, Hand hand, int button) {                // the hand has the picture until the button goes up
+    SceneView *s = &e->scene;
+    s->was_seen = t->camera, s->was_from = t->from;
+    look_around(e, t);
+    s->hand = hand, s->button = button;
+    s->ball = VIEW_FREE;
+    s->press_x = e->ui.x, s->press_y = e->ui.y;
+    s->moved = s->flown = false;
+    if (hand != HAND_LOOK) take_depth(e, w, t, e->ui.x, e->ui.y, s->pivot);
+    s->loose = t->camera;
+}
+static void think_again(Editor *e, SceneTab *t) {          // the other button, as in Blender: the picture as it was
+    t->camera = e->scene.was_seen, t->from = e->scene.was_from;
+    e->scene.hand = HAND_FREE;
+}
+
+static void turning(Editor *e, SceneTab *t, float dx, float dy) {
+    SceneView *s = &e->scene;
     Camera3D *c = &t->camera;
-    const float distance = fminf(fmaxf(c->distance * powf(0.86f, steps), 0.4f), WORLD_FAR), f = distance / c->distance;
-    for (int i = 0; i < 3; i++) c->at[i] = point[i] + (c->at[i] - point[i]) * f;
-    c->distance = distance;
-    c->height *= f;
+    if (s->loose.angle <= 0 && !t->flat) {     // it looks at the middle of the picture where the pivot is, so that this stays under the mouse
+        float r[3], u[3], b[3], to[3];
+        axes(&s->loose, r, u, b);
+        for (int i = 0; i < 3; i++) to[i] = s->pivot[i] - s->loose.at[i];
+        along(s->loose.at, s->loose.at, b, dot(to, b));
+        make_deep(&s->loose, ANGLE);
+    }
+    turn_camera(&s->loose, s->pivot, dx * TURN_PER_UNIT, dy * TURN_PER_UNIT);
+    keep_inside(&s->loose);
+    *c = s->loose, t->from = VIEW_FREE;
+    if (s->button == 3 && (ui_mods() & UI_ALT) != 0) {     // Alt while it turns: only along the axes
+        float turn;
+        const ViewFrom from = nearest_axis(c, &turn);
+        turn_to(c, s->pivot, (AXES[from].turn + turn) * RADIAN, AXES[from].tilt * RADIAN);
+        make_flat(c);
+        t->before = s->loose, t->from = from;
+    }
+    e->looked |= 8;
+}
+
+// A short way with Alt and the middle button: the view that lies there from the axis one looks along. Only a click: that place comes to the middle.
+static void flick(Editor *e, SceneTab *t, float dx, float dy, bool moved) {
+    SceneView *s = &e->scene;
+    if (!moved) {
+        Camera3D to = t->camera;
+        memcpy(to.at, s->pivot, sizeof to.at);
+        keep_inside(&to);
+        glide_to(t, to);
+        return;
+    }
+    float turn;
+    const ViewFrom now = nearest_axis(&t->camera, &turn);
+    const float round = AXES[now].turn + turn;
+    if (fabsf(dy) >= fabsf(dx) && AXES[now].axis != 1) { look_along(e, t, dy < 0 ? VIEW_ABOVE : VIEW_BELOW, round); return; }
+    const float side = fabsf(dx) > fabsf(dy) ? (dx > 0 ? 90.0f : -90.0f) : (dy > 0) == (now == VIEW_ABOVE) ? 0 : 180;
+    look_along(e, t, nearest_axis(&(Camera3D){.turn = (round + side) * RADIAN}, &turn), 0);
+}
+
+// ---- the number pad ----
+static void orbit(Editor *e, SceneTab *t, float turn, float tilt) {
+    look_around(e, t);
+    turn_free(t, false);
+    Camera3D to = t->camera;
+    to.turn += turn, to.tilt = fminf(fmaxf(to.tilt + tilt, -90 * RADIAN), 90 * RADIAN);
+    glide_to(t, to);
+    e->looked |= 8;
+}
+static void push(Editor *e, SceneTab *t, float x, float y) {         // units of the screen
+    float r[3], u[3], b[3];
+    Camera3D *c = &t->camera;
+    axes(c, r, u, b);
+    along(c->at, c->at, r, -x * high_of(c) / fmaxf(e->scene.shown.h, 1));
+    along(c->at, c->at, u, y * high_of(c) / fmaxf(e->scene.shown.h, 1));
     keep_inside(c);
+    e->looked |= 32;
+}
+static void toggle_flat(Editor *e, SceneTab *t) {
+    look_around(e, t);
+    t->from = VIEW_FREE;
+    t->flat = t->camera.angle > 0;
+    if (t->flat) make_flat(&t->camera);
+    else make_deep(&t->camera, ANGLE);
+}
+static bool pad_key(Editor *e, SceneTab *t, char key, bool ctrl) {
+    switch (key) {
+    case '1': case '3': case '7': {
+        const ViewFrom from = key == '1' ? VIEW_FRONT : key == '3' ? VIEW_RIGHT : VIEW_ABOVE;
+        look_along(e, t, ctrl ? AXES[from].other : from, 0);
+        return true;
+    }
+    case '9':
+        if (t->from >= VIEW_ABOVE) look_along(e, t, AXES[t->from].other, 0);
+        else orbit(e, t, 180 * RADIAN, 0);
+        return true;
+    case '4': case '6':
+        if (ctrl) look_around(e, t), push(e, t, key == '4' ? PUSH_STEP : -PUSH_STEP, 0);
+        else orbit(e, t, key == '4' ? -TURN_STEP : TURN_STEP, 0);
+        return true;
+    case '8': case '2':
+        if (ctrl) look_around(e, t), push(e, t, 0, key == '8' ? PUSH_STEP : -PUSH_STEP);
+        else orbit(e, t, 0, key == '8' ? TURN_STEP : -TURN_STEP);
+        return true;
+    case '5': toggle_flat(e, t); return true;
+    case '0': ed_view_from(e, VIEW_GAME); return true;
+    case '.': ed_view_show(e); return true;
+    case '+': case '-':
+        look_around(e, t);
+        zoom_by(&t->camera, key == '+' ? 1 / ZOOM_STEP : ZOOM_STEP);
+        e->looked |= 16;
+        return true;
+    default: return false;
+    }
+}
+void ed_view_keys(Editor *e) {
+    if (e->scene.hand != HAND_FREE) return;
+    for (uint32_t i = 0; i < e->ui.count; i++) {
+        UiEvent *v = &e->events[i];
+        if (v->kind != UI_KEY || !v->keypad || v->used || (v->mods & ~UI_CTRL)) continue;
+        v->used = pad_key(e, ed_scene(e), v->keypad, v->mods != 0);
+    }
+    if (ui_key(UK_HOME, 0)) ed_view_all(e);
 }
 
 static void click(Editor *e, const World *w, bool twice) { // the button went down over the picture
@@ -433,7 +649,7 @@ static void mouse(Editor *e, const World *w, SceneTab *t, bool covered) {
     if (fabsf(e->ui.x - s->press_x) + fabsf(e->ui.y - s->press_y) > 4) s->moved = true;
     const float dx = e->ui.x - s->last_x, dy = e->ui.y - s->last_y;
     s->last_x = e->ui.x, s->last_y = e->ui.y;
-    float r[3], u[3], b[3], pivot[3], low[3], high[3];
+    float r[3], u[3], b[3], pivot[3];
     Camera3D *c = &t->camera;
     const uint32_t *who = t->chosen;
     if (s->hand != HAND_HOLD) s->hot = GRAB_NONE;
@@ -457,20 +673,18 @@ static void mouse(Editor *e, const World *w, SceneTab *t, bool covered) {
             s->moved = false;
             float seen[3];
             ed_seen_at(e, w, world_index(w, who[t->chosen_count - 1]), seen);
-            if (ed_grab(e, s->hot, 0, seen[ed_side(e) ? 2 : 1])) s->hand = HAND_HOLD, s->move.by_handle = true;
+            if (ed_grab(e, s->hot, 0, seen[ed_facing(e)])) s->hand = HAND_HOLD, s->move.by_handle = true;
         } else if (m.pressed && !(ui_mods() & UI_ALT)) click(e, w, m.twice);
-        else if (m.pressed || m.right || (m.over && went_down(e, 3))) {
-            look_around(e, t);
-            s->hand = m.right ? HAND_LOOK : m.pressed ? HAND_ORBIT : HAND_PUSH;
-            s->flown = false;
-            s->press_x = e->ui.x, s->press_y = e->ui.y;
-            s->moved = false;
+        else if (m.right) take(e, w, t, HAND_LOOK, 2);
+        else if (m.pressed || (m.over && went_down(e, 3))) {                 // Alt and the left button, for a mouse without a middle one
+            const uint8_t mods = ui_mods() & (UI_SHIFT | UI_CTRL);
+            take(e, w, t, mods == (UI_SHIFT | UI_CTRL) ? HAND_DOLLY : mods == UI_CTRL ? HAND_ZOOM : mods ? HAND_PUSH : !m.pressed && (ui_mods() & UI_ALT) ? HAND_FLICK : HAND_TURN, m.pressed ? 1 : 3);
         }
         break;
     case HAND_LOOK:
         ui_set_cursor(UI_CURSOR_MOVE);
         if (s->moved && (dx != 0 || dy != 0)) {
-            leave_flat(t);
+            turn_free(t, true);
             axes(c, r, u, b);
             along(pivot, c->at, b, c->distance);           // the eye stays
             turn_camera(c, pivot, dx * TURN_PER_UNIT, dy * TURN_PER_UNIT);
@@ -484,25 +698,27 @@ static void mouse(Editor *e, const World *w, SceneTab *t, bool covered) {
             s->menu_wanted = true;
         }
         break;
-    case HAND_ORBIT:
+    case HAND_TURN: case HAND_PUSH: case HAND_ZOOM: case HAND_DOLLY: case HAND_FLICK:
         ui_set_cursor(UI_CURSOR_MOVE);
-        if (dx != 0 || dy != 0) {
-            leave_flat(t);
-            memcpy(pivot, c->at, sizeof pivot);
-            if (t->chosen_count && bounds(e, w, t, low, high))
-                for (int k = 0; k < 3; k++) pivot[k] = (low[k] + high[k]) * 0.5f;
-            turn_camera(c, pivot, dx * TURN_PER_UNIT, dy * TURN_PER_UNIT);
+        if (went_down(e, 2)) {
+            think_again(e, t);
+            break;
+        }
+        if (s->hand == HAND_TURN && (s->moved || (!s->ball && t->from == VIEW_FREE))) {         // a hand that only trembles does not end a view along an axis
+            const bool snaps = s->button == 3 && (ui_mods() & UI_ALT) != 0;
+            if (dx != 0 || dy != 0 || snaps != (t->from != VIEW_FREE)) turning(e, t, dx, dy);
+        }
+        if (s->hand == HAND_PUSH && (dx != 0 || dy != 0)) push(e, t, dx, dy);
+        if ((s->hand == HAND_ZOOM || (s->hand == HAND_DOLLY && c->angle <= 0)) && dy != 0) zoom_by(c, expf(dy * 5 / fmaxf(all.h, 1))), e->looked |= 16;
+        else if (s->hand == HAND_DOLLY && dy != 0) {
+            axes(c, r, u, b);
+            along(c->at, c->at, b, c->distance * (expf(dy * 5 / fmaxf(all.h, 1)) - 1));
             keep_inside(c);
         }
-        if (!ui_held(1)) s->hand = HAND_FREE;
-        break;
-    case HAND_PUSH:
-        ui_set_cursor(UI_CURSOR_MOVE);
-        axes(c, r, u, b);
-        along(c->at, c->at, r, -dx * metres_per_unit(e));
-        along(c->at, c->at, u, dy * metres_per_unit(e));
-        keep_inside(c);
-        if (!ui_held(3)) s->hand = HAND_FREE;
+        if (ui_held(s->button)) break;
+        if (s->hand == HAND_FLICK) flick(e, t, e->ui.x - s->press_x, e->ui.y - s->press_y, s->moved);
+        else if (s->ball && !s->moved) ed_view_from(e, t->from == s->ball ? AXES[s->ball].other : s->ball);
+        s->hand = HAND_FREE;
         break;
     case HAND_HOLD:
         ui_set_cursor(UI_CURSOR_MOVE);
@@ -577,43 +793,53 @@ static void circle_on(Editor *e, const float at[3], float radius, uint32_t color
     circle(e, at, radius, color, width, parts);
 }
 
-static float cell_of(const Editor *e, int *bold) {         // of the grid: as fine as one can still see it. bold: every so many lines
-    const float per_metre = 1 / metres_per_unit(e);
-    static const struct { float per_metre, cell; int bold; } CELLS[] = {{70, 0.25f, 4}, {11, 1, 5}, {2.2f, 5, 4}, {0.5f, 20, 5}};
-    for (size_t i = 0; i < sizeof CELLS / sizeof *CELLS; i++)
-        if (per_metre >= CELLS[i].per_metre) return *bold = CELLS[i].bold, CELLS[i].cell;
-    return *bold = 5, 100;
-}
-
+static const uint32_t AXIS_COLORS[3] = {X_COLOR, Y_COLOR, Z_COLOR};
 enum { GRID = 30, GRID_PARTS = 10 };                       // cells to each side; pieces of a line, so that it can fade out
+typedef struct { int facing, first, second, bold; float cell, step, half, mid[2], level; } Grid;             // facing: the axis across it. bold: every so many lines. mid: along the other two
+
+// As fine as one can still see it, on the ground, on the wall of a side room, or behind everything that one looks at along an axis. How far
+// away it is comes from the ray in the middle, and not from what the camera turns around: else it would jump when a button goes down.
+static Grid grid_of(const Editor *e) {
+    static const struct { float per_metre, cell; int bold; } CELLS[] = {{70, 0.25f, 4}, {11, 1, 5}, {2.2f, 5, 4}, {0.5f, 20, 5}};
+    const SceneView *s = &e->scene;
+    const Camera3D *c = &s->seen;
+    const int usual = ed_side(e) ? 2 : 1, facing = ed_facing(e);
+    Grid g = {.facing = facing, .first = facing == 0 ? 2 : 0, .second = facing == 1 ? 2 : 1, .bold = 5, .cell = 100, .level = usual == 1 ? 0.012f : 0};
+    float r[3], u[3], b[3], eye[3], at[3], high = high_of(c);
+    axes(c, r, u, b);
+    along(eye, c->at, b, c->distance);
+    memcpy(at, c->at, sizeof at);
+    if (facing != usual) g.level = eye[facing] - b[facing] * 900;                                // nothing of a room is that far away
+    else if (c->angle > 0) {
+        const float over = fabsf(eye[facing] - g.level), way = (eye[facing] - g.level) * b[facing] > 0 ? fabsf(b[facing]) : 0;
+        const float far = fmaxf(way > 0.25f ? over / way : 4 * over, 0.5f);
+        along(at, eye, b, -far), high *= far / c->distance;
+    }
+    const float per_metre = fmaxf(s->shown.h, 1) / high;
+    for (size_t i = 0; i < sizeof CELLS / sizeof *CELLS; i++)
+        if (per_metre >= CELLS[i].per_metre) { g.bold = CELLS[i].bold, g.cell = CELLS[i].cell; break; }
+    g.step = g.cell * (float)g.bold, g.half = g.cell * GRID;
+    g.mid[0] = roundf(at[g.first] / g.step) * g.step, g.mid[1] = roundf(at[g.second] / g.step) * g.step;
+    return g;
+}
+static void on_grid(const Grid *g, float first, float second, float out[3]) { out[g->first] = first, out[g->second] = second, out[g->facing] = g->level; }
+
 static void grid(Editor *e) {
-    int bold;
-    const Camera3D *c = &e->scene.seen;
-    const float cell = cell_of(e, &bold), step = cell * (float)bold, height = 0.012f, half = cell * GRID;
-    const bool side = ed_side(e);                          // then it hangs on the wall: y takes the place of z
-    const float mid[2] = {roundf(c->at[0] / step) * step, roundf(c->at[side ? 1 : 2] / step) * step};
-    for (int axis = 0; axis < 2; axis++) {                 // 0: lines along z, at x = ...
+    const Grid g = grid_of(e);
+    const bool ground = g.facing == 1 && !ed_side(e);
+    for (int axis = 0; axis < 2; axis++) {                 // 0: lines along the second axis, where the first one is `at`
         for (int i = -GRID; i <= GRID; i++) {
-            const float at = mid[axis] + (float)i * cell;
-            const bool zero = fabsf(at) < cell * 0.01f, strong = fabsf(at / step - roundf(at / step)) < 0.01f;
-            const uint32_t color = zero ? (axis ? X_COLOR : side ? Y_COLOR : Z_COLOR) : UI_RGB(0xE2E0DA);
+            const float at = g.mid[axis] + (float)i * g.cell;
+            const bool zero = fabsf(at) < g.cell * 0.01f, strong = fabsf(at / g.step - roundf(at / g.step)) < 0.01f;
+            const uint32_t color = zero ? AXIS_COLORS[axis ? g.first : g.second] : UI_RGB(0xE2E0DA);
             for (int k = 0; k < GRID_PARTS; k++) {
-                const float a = mid[!axis] - half + (float)k * 2 * half / GRID_PARTS, b = a + 2 * half / GRID_PARTS;
-                const float away = hypotf((a + b) * 0.5f - mid[!axis], at - mid[axis]) / half, fade = 1 - away * away;
+                const float a = g.mid[!axis] - g.half + (float)k * 2 * g.half / GRID_PARTS, b = a + 2 * g.half / GRID_PARTS;
+                const float away = hypotf((a + b) * 0.5f - g.mid[!axis], at - g.mid[axis]) / g.half, fade = 1 - away * away;
                 if (fade <= 0) continue;
-                const uint32_t shown = alpha(color, fade * (zero || strong ? 0.40f : 0.16f));
-                if (side) {
-                    if (axis) line(e, a, at, 0, b, at, 0, shown, zero ? 1.5f : 1);
-                    else line(e, at, a, 0, at, b, 0, shown, zero ? 1.5f : 1);
-                    continue;
-                }
-                if (strong || zero) {
-                    const uint32_t under = alpha(DARK_LINE, fade * 0.30f);
-                    if (axis) line(e, a, height, at, b, height, at, under, 2);
-                    else line(e, at, height, a, at, height, b, under, 2);
-                }
-                if (axis) line(e, a, height, at, b, height, at, shown, zero ? 1.5f : 1);
-                else line(e, at, height, a, at, height, b, shown, zero ? 1.5f : 1);
+                float from[3], to[3];
+                on_grid(&g, axis ? a : at, axis ? at : a, from), on_grid(&g, axis ? b : at, axis ? at : b, to);
+                if (ground && (strong || zero)) add3d_line(&e->room.list, from, to, alpha(DARK_LINE, fade * 0.30f), 2 * e->scale, false);
+                add3d_line(&e->room.list, from, to, alpha(color, fade * (zero || strong ? 0.40f : 0.16f)), (zero ? 1.5f : 1) * e->scale, false);
             }
         }
     }
@@ -843,33 +1069,30 @@ bool ed_view_moves(const Editor *e) {
 }
 
 // ---- what lies over the picture ----
-static bool hinted(const Editor *e) { return (e->looked & 1) + (e->looked >> 1 & 1) + (e->looked >> 2 & 1) < 2; }                // until somebody has used two of the three
+static bool hinted(const Editor *e) { return (e->looked >> 3 & 1) + (e->looked >> 4 & 1) + (e->looked >> 5 & 1) < 2; }           // until somebody has used two of the three
 #define CHIP UI_RGBA(0x14, 0x15, 0x18, 180)                // under small letters: they can be read on every floor
-static void numbers(Editor *e, ViewFrom from) {                           // metres, where the strong lines of the grid leave the picture
-    int bold;
+static Rect turner_of(const Editor *e);
+static void numbers(Editor *e, ViewFrom from) {            // metres, where the strong lines of the grid leave the picture
+    static const uint32_t COLORS[3] = {UI_RGB(0xEFA7A3), UI_RGB(0xA6D8AB), UI_RGB(0x9DC0F2)};
     const SceneView *s = &e->scene;
-    const Camera3D *c = &s->seen;
-    const float cell = cell_of(e, &bold), step = cell * (float)bold, half = cell * GRID;
-    const bool side = ed_side(e);
-    const float mid[2] = {roundf(c->at[0] / step) * step, roundf(c->at[side ? 1 : 2] / step) * step};
+    const Grid g = grid_of(e);
     const Rect in = {s->shown.x + 10, s->shown.y + 48, s->shown.w - 20, s->shown.h - (from != VIEW_FREE ? 92 : hinted(e) ? 84 : 60)};     // what stands at the lower edge covers no number
-    float r[3], u[3], b[3], eye[3];
-    axes(c, r, u, b);
-    along(eye, c->at, b, c->angle > 0 ? c->distance : 4 * WORLD_FAR);
+    const Rect corner = ui_inset(turner_of(e), -20);       // and what turns the picture covers none
     Rect taken[2 * GRID];
     int count = 0;
     for (int axis = 0; axis < 2; axis++) {
-        for (int i = -GRID / bold; i <= GRID / bold; i++) {
-            const float at = mid[axis] + (float)i * step;
+        for (int i = -GRID / g.bold; i <= GRID / g.bold; i++) {
+            const float at = g.mid[axis] + (float)i * g.step;
             float best_x = 0, best_y = 0, best = -1e9f;
-            for (int k = 0; k <= 48; k++) {                // the last place along the line that is still in the picture: x at the bottom, z at the left
-                const float other = mid[!axis] + half * 0.8f * ((float)k / 24 - 1), second = axis ? at : other, point[3] = {axis ? other : at, side ? second : 0, side ? 0 : second};
-                float x, y;
-                if (!ed_view_spot(e, point, &x, &y) || !ui_inside(in, x, y) || (x > in.x + in.w - 84 && y > in.y + in.h - 84)) continue;     // the compass is there
+            for (int k = 0; k <= 48; k++) {                // the last place along the line that is still in the picture: the first axis at the bottom, the second at the left
+                const float other = g.mid[!axis] + g.half * 0.8f * ((float)k / 24 - 1);
+                float x, y, point[3];
+                on_grid(&g, axis ? other : at, axis ? at : other, point);
+                if (!ed_view_spot(e, point, &x, &y) || !ui_inside(in, x, y) || ui_inside(corner, x, y)) continue;
                 const float score = axis ? -x : y;
                 if (score > best) best = score, best_x = x, best_y = y;
             }
-            // A line of x that leaves the picture at its side has its number among those of z.
+            // A line that leaves the picture at its side has its number among those of the other axis.
             bool free = best > -1e8f && (axis || (best_x > in.x + 20 && best_x < in.x + in.w - 20));
             const Rect here = {best_x - 24, best_y - 8, 48, 16};
             for (int k = 0; k < count; k++) free = free && (fabsf(taken[k].x - here.x) > 34 || fabsf(taken[k].y - here.y) > 24);
@@ -878,26 +1101,109 @@ static void numbers(Editor *e, ViewFrom from) {                           // met
             char text[24];
             ed_text(text, sizeof text, "%g", (double)at);
             ui_fill(ui_middle(here, ui_width(FONT_TEXT, 12, text) + 8, 16), CHIP, 4);
-            ui_text_font(here, FONT_TEXT, 12, text, fabsf(at) < 0.001f ? UI_TEXT : axis ? side ? UI_RGB(0xA6D8AB) : UI_RGB(0x9DC0F2) : UI_RGB(0xEFA7A3), UI_CENTRE);
+            ui_text_font(here, FONT_TEXT, 12, text, fabsf(at) < 0.001f ? UI_TEXT : COLORS[axis ? g.second : g.first], UI_CENTRE);
         }
     }
 }
 
-static void compass(const SceneView *s) {                  // which way x, y and z point
+// ---- the axes in the corner: they show which way x, y and z point, turn the picture, and lead to the views along them ----
+enum { TURNER = 88, TURNER_ARM = 30, BALL = 9, ROUND_BUTTON = 28, ROUND_BUTTONS = 3 };
+static Rect card_of(const SceneView *s) { return (Rect){roundf(s->shown.x + s->shown.w * 0.5f - 175), s->shown.y + 56, 350, 136}; }
+
+static Rect turner_of(const Editor *e) {                   // with its buttons; nothing where there is no room for it
+    const SceneView *s = &e->scene;
+    Rect r = {s->shown.x + s->shown.w - 8 - TURNER, s->shown.y + BAR + 16, TURNER, TURNER + 6 + ROUND_BUTTONS * (ROUND_BUTTON + 4)};
+    const Rect land = ed_land_bar_of(e), card = card_of(s);
+    if (s->tool == TOOL_LAND && land.x + land.w + 4 > r.x) r.y = land.y + land.h + 6;
+    if (s->world->count == 0 && !ed_side(e) && card.x + card.w + 4 > r.x) return (Rect){0};
+    const float left = s->shown.y + s->shown.h - 44 - r.y; // what stands at the lower edge
+    if (left < TURNER) return (Rect){0};
+    if (left < r.h || s->shown.w < 420) r.h = TURNER;      // the mouse and the keys do what the buttons do
+    return r;
+}
+
+typedef struct { ViewFrom from; float x, y, deep; } Ball;
+static void balls_of(const Editor *e, Rect r, Ball out[6]) {         // the farthest first
+    static const ViewFrom ENDS[3][2] = {{VIEW_RIGHT, VIEW_LEFT}, {VIEW_ABOVE, VIEW_BELOW}, {VIEW_FRONT, VIEW_BACK}};
+    float a[3][3];
+    axes(&e->scene.seen, a[0], a[1], a[2]);
+    for (int n = 0; n < 6; n++) {
+        const int axis = n >> 1;
+        const float way = n & 1 ? -1.0f : 1.0f;
+        const Ball one = {ENDS[axis][n & 1], r.x + TURNER * 0.5f + a[0][axis] * way * TURNER_ARM, r.y + TURNER * 0.5f - a[1][axis] * way * TURNER_ARM, a[2][axis] * way};
+        int at = n;
+        for (; at > 0 && out[at - 1].deep > one.deep; at--) out[at] = out[at - 1];
+        out[at] = one;
+    }
+}
+static ViewFrom ball_under(const Editor *e, Rect r) {
+    Ball balls[6];
+    balls_of(e, r, balls);
+    for (int i = 5; i >= 0; i--)
+        if (hypotf(e->ui.x - balls[i].x, e->ui.y - balls[i].y) <= BALL) return balls[i].from;
+    return VIEW_FREE;
+}
+
+static uint32_t between(uint32_t a, uint32_t b, float part) {        // solid colours
+    uint32_t out = 0xFF000000u;
+    for (int k = 0; k < 24; k += 8) out |= (uint32_t)((float)(a >> k & 255) * (1 - part) + (float)(b >> k & 255) * part + 0.5f) << k;
+    return out;
+}
+
+static bool round_button(Rect r, const char *icon, const char *tip, bool on, UiMouse *m) {
+    const UiId id = ui_id(tip);
+    *m = ui_mouse(id, r);
+    ui_note(tip, r);
+    ui_tip(id, r, tip);
+    ui_fill(r, m->over ? UI_RGBA(0x3A, 0x3E, 0x46, 240) : UI_RGBA(0x1C, 0x1E, 0x22, 220), ROUND_BUTTON * 0.5f);
+    ui_icon(r, icon, 15, on ? UI_ACCENT : m->over ? UI_TEXT : UI_DIM);
+    return m->pressed;
+}
+
+static void turner(Editor *e, const World *w, SceneTab *t) {
     static const char *const NAMES[3] = {"x", "y", "z"};
-    static const uint32_t COLORS[3] = {X_COLOR, Y_COLOR, Z_COLOR};
-    const float x = s->shown.x + s->shown.w - 40, y = s->shown.y + s->shown.h - 40;
-    float axis[3][3];                                      // right, up and back of the picture
-    axes(&s->seen, axis[0], axis[1], axis[2]);
-    ui_fill((Rect){x - 32, y - 32, 64, 64}, UI_RGBA(0x14, 0x15, 0x18, 200), 32);
-    for (int pass = 0; pass < 2; pass++)                   // those that point away first
-        for (int i = 0; i < 3; i++) {
-            if ((axis[2][i] >= 0) != (pass == 1)) continue;
-            const float to_x = x + axis[0][i] * 20, to_y = y - axis[1][i] * 20;
-            const uint32_t color = pass ? COLORS[i] : ui_fade(COLORS[i], 0.55f);
-            ui_line(x, y, to_x, to_y, 2, color);
-            ui_text_font((Rect){x + axis[0][i] * 26 - 8, y - axis[1][i] * 26 - 8, 16, 16}, FONT_BOLD, 11, NAMES[i], color, UI_CENTRE);
-        }
+    static const char *const TIPS[VIEW_COUNT] = {[VIEW_ABOVE] = "From above (7 on the number pad)", [VIEW_BELOW] = "From below (Ctrl+7)", [VIEW_FRONT] = "From the front (1)",
+                                                 [VIEW_BACK] = "From behind (Ctrl+1)", [VIEW_RIGHT] = "From the right (3)", [VIEW_LEFT] = "From the left (Ctrl+3)"};
+    SceneView *s = &e->scene;
+    const Rect all = turner_of(e), r = {all.x, all.y, TURNER, TURNER};
+    if (all.w <= 0) return;
+    const float x = r.x + TURNER * 0.5f, y = r.y + TURNER * 0.5f;
+    const UiId id = ui_id("the axes");
+    const UiMouse m = ui_mouse(id, r);
+    const bool turns = s->hand == HAND_TURN && s->button == 1 && ui_inside(r, s->press_x, s->press_y);
+    const ViewFrom ball = m.over && !turns ? ball_under(e, r) : VIEW_FREE;
+    ui_note("the axes", r);
+    if (m.pressed && s->hand == HAND_FREE) {
+        take(e, w, t, HAND_TURN, 1);
+        memcpy(s->pivot, t->camera.at, sizeof s->pivot);   // nothing is under the mouse here: around the middle
+        s->ball = ball;
+    }
+    if (m.over || turns) ui_fill(r, UI_RGBA(0x50, 0x55, 0x60, turns ? 120 : 90), TURNER * 0.5f);
+    Ball balls[6];
+    balls_of(e, r, balls);
+    for (int i = 0; i < 6; i++) {
+        const Ball *b = &balls[i];
+        const int axis = AXES[b->from].axis;
+        const bool front = b->from == VIEW_RIGHT || b->from == VIEW_ABOVE || b->from == VIEW_FRONT, hot = ball == b->from;       // front: the end that has the letter
+        const uint32_t color = between(UI_RGB(0x24262B), AXIS_COLORS[axis], 0.68f + 0.32f * b->deep);         // darker, the farther away
+        const Rect at = {b->x - BALL, b->y - BALL, 2 * BALL, 2 * BALL};
+        if (front) ui_line(x, y, x + (b->x - x) * 0.8f, y + (b->y - y) * 0.8f, 2, color);
+        ui_fill(at, front ? color : between(UI_RGB(0x24262B), color, 0.35f), BALL);
+        if (!front) ui_frame(at, color, BALL, 1.5f);
+        if (hot) ui_frame(ui_inset(at, -1), UI_TEXT, BALL + 1, 1.5f);
+        if (front || hot) ui_text_font((Rect){at.x, at.y - 0.5f, at.w, at.h}, FONT_BOLD, 11, front ? NAMES[axis] : axis == 0 ? "-x" : axis == 1 ? "-y" : "-z", front ? UI_RGB(0x141518) : UI_TEXT, UI_CENTRE);
+        ui_note(TIPS[b->from], at);
+        if (hot) ui_tip(ui_id(TIPS[b->from]), at, TIPS[b->from]);
+    }
+    if (all.h <= TURNER) return;
+    Rect one = {r.x + r.w - ROUND_BUTTON - 8, r.y + r.h + 6, ROUND_BUTTON, ROUND_BUTTON};
+    UiMouse on;
+    if (round_button(one, ICON_ZOOM_IN, "Drag up: nearer, down: farther (Wheel)", s->hand == HAND_ZOOM, &on) && s->hand == HAND_FREE) take(e, w, t, HAND_ZOOM, 1);
+    one.y += ROUND_BUTTON + 4;
+    if (round_button(one, ICON_HAND, "Drag: push the picture (Shift + middle mouse)", s->hand == HAND_PUSH, &on) && s->hand == HAND_FREE) take(e, w, t, HAND_PUSH, 1);
+    one.y += ROUND_BUTTON + 4;
+    round_button(one, ICON_BOX, "With perspective, or without (5 on the number pad)", t->flat && t->from == VIEW_FREE, &on);
+    if (on.clicked) toggle_flat(e, t);
 }
 
 static void icons(Editor *e, const World *w, const SceneTab *t) {
@@ -934,11 +1240,19 @@ static void bar(Rect r) {
     ui_frame(r, UI_RGBA(255, 255, 255, 14), ROUND, 1);
 }
 
+void ed_view_stand(const Editor *e, float x, float y, float out[3]) {
+    const Camera3D *c = &e->scene.seen;
+    const int usual = ed_side(e) ? 2 : 1;
+    float from[3], way[3];
+    ed_view_ray(e, x, y, from, way);
+    if (ed_on_stage(e, from, way, 0, out) && (c->angle <= 0 || hypotf(out[0] - from[0], out[2] - from[2]) <= 200)) return;
+    if (c->angle > 0) along(out, from, way, 10);           // it looks at the sky
+    else if (!ed_on_facing(from, way, ed_facing(e), c->at[ed_facing(e)], out)) memcpy(out, c->at, 3 * sizeof *out);                  // over the ground: then where it looks
+    out[usual] = 0;
+}
 void ed_view_middle(const Editor *e, float out[3]) {
     const SceneView *s = &e->scene;
-    float from[3], way[3];
-    ed_view_ray(e, s->shown.x + s->shown.w * 0.5f, s->shown.y + s->shown.h * 0.5f, from, way);
-    if (!ed_on_stage(e, from, way, 0, out) || hypotf(out[0] - from[0], out[2] - from[2]) > 200) along(out, from, way, 10);     // it looks at the sky
+    ed_view_stand(e, s->shown.x + s->shown.w * 0.5f, s->shown.y + s->shown.h * 0.5f, out);
     out[ed_side(e) ? 2 : 1] = 0;
 }
 
@@ -955,8 +1269,9 @@ static bool choice(Rect r, const char *icon, const char *name, const char *tip, 
     if (name) ui_text(r, name, on || m.over ? UI_TEXT : UI_DIM, UI_LEFT);
     return m.clicked;
 }
+static const char *plan_of(const SceneView *s) { return s->world->scene.side ? "Front" : "Top"; }
 static float views_wide(const SceneView *s) {              // with words where there is room for them
-    return 152 + (s->shown.w > 700 ? ui_width(FONT_TEXT, UI_SIZE, "Top") + ui_width(FONT_TEXT, UI_SIZE, "Game") + 16 : 0);
+    return 152 + (s->shown.w > 700 ? ui_width(FONT_TEXT, UI_SIZE, plan_of(s)) + ui_width(FONT_TEXT, UI_SIZE, "Game") + 16 : 0);
 }
 static void view_bar(Editor *e, SceneTab *t, Rect r) {
     SceneView *s = &e->scene;
@@ -967,7 +1282,8 @@ static void view_bar(Editor *e, SceneTab *t, Rect r) {
     ui_cut_left(&r, 6);
     if (ed_tool(ui_cut_left(&r, 28), ICON_SCAN_SEARCH, "Show all of it, or what is chosen (F)", false, true)) ed_view_show(e);
     const bool words = s->shown.w > 700;
-    if (choice(ui_cut_left(&r, words ? 36 + ui_width(FONT_TEXT, UI_SIZE, "Top") : 28), ICON_ARROW_DOWN, words ? "Top" : NULL, "From above", t->from == VIEW_ABOVE)) ed_view_from(e, VIEW_ABOVE);
+    const ViewFrom plan = usual_axis(e);
+    if (choice(ui_cut_left(&r, words ? 36 + ui_width(FONT_TEXT, UI_SIZE, plan_of(s)) : 28), ICON_ARROW_DOWN, words ? plan_of(s) : NULL, AXES[plan].name, t->from == plan)) ed_view_from(e, plan);
     if (choice(ui_cut_left(&r, words ? 36 + ui_width(FONT_TEXT, UI_SIZE, "Game") : 28), ICON_CAMERA, words ? "Game" : NULL, "As the game sees it", t->from == VIEW_GAME)) ed_view_from(e, VIEW_GAME);
 }
 
@@ -1013,7 +1329,6 @@ static void tool_bar(Editor *e, Rect r, bool narrow) {     // narrow: without wo
     snap_menu(e);
 }
 
-static Rect card_of(const SceneView *s) { return (Rect){roundf(s->shown.x + s->shown.w * 0.5f - 175), s->shown.y + 56, 350, 136}; }
 static void empty_card(Editor *e) {
     Rect in = card_of(&e->scene);
     ui_fill(in, UI_RGBA(0x17, 0x15, 0x1A, 235), ROUND);
@@ -1028,14 +1343,15 @@ static void empty_card(Editor *e) {
 }
 
 // ---- the lower edge: where one is, and what the mouse can do ----
+static const char *where_from(ViewFrom from) { return from == VIEW_GAME ? "As the game sees it" : AXES[from].name; }
 static Rect pill_of(const Editor *e, ViewFrom from) {
     const SceneView *s = &e->scene;
-    const float w = ui_width(FONT_TEXT, UI_SIZE, from == VIEW_ABOVE ? "From above" : "As the game sees it") + ui_width(FONT_TEXT, UI_SIZE, "Back to free view") + 46;
+    const float w = ui_width(FONT_TEXT, UI_SIZE, where_from(from)) + ui_width(FONT_TEXT, UI_SIZE, "Back to free view") + 46;
     return (Rect){roundf(s->shown.x + (s->shown.w - w) * 0.5f), s->shown.y + s->shown.h - 40, w, 28};
 }
 static void back_pill(Editor *e, SceneTab *t) {
     Rect r = pill_of(e, t->from);
-    const char *where = t->from == VIEW_ABOVE ? "From above" : "As the game sees it";
+    const char *where = where_from(t->from);
     ui_fill(r, UI_RGBA(0x1C, 0x1E, 0x22, 236), 14);
     ui_frame(r, UI_RGBA(255, 255, 255, 24), 14, 1);
     ui_cut_left(&r, 12);
@@ -1045,7 +1361,7 @@ static void back_pill(Editor *e, SceneTab *t) {
 static void hint(Editor *e) {
     const SceneView *s = &e->scene;
     if (!hinted(e)) return;
-    const char *text = s->shown.w > 560 ? "Right mouse: look around. Wheel: nearer. F: show what is chosen" : "Right mouse: look. Wheel: nearer";
+    const char *text = s->shown.w > 560 ? "Middle mouse: turn. Shift + middle mouse: push. Wheel: nearer. F: show what is chosen" : "Middle mouse: turn. Wheel: nearer";
     const Rect r = {s->shown.x + 12, s->shown.y + s->shown.h - 30, ui_width(FONT_TEXT, 12, text) + 12, 18};
     ui_fill(r, CHIP, 4);
     ui_text_font(r, FONT_TEXT, 12, text, UI_RGB(0xC9C7C0), UI_CENTRE);
@@ -1062,15 +1378,7 @@ void ed_view(Editor *e, Rect r) {
     s->shown = (Rect){s->pixels_x / scale, s->pixels_y / scale, (float)s->width / scale, (float)s->height / scale};
     s->visible = true;
     if (!t->placed) first_look(e, w, t);
-    if (t->glide < 1) {
-        t->glide = fminf(t->glide + e->seconds / 0.18f, 1);
-        const float k = t->glide * t->glide * (3 - 2 * t->glide);
-        const Camera3D *a = &t->glide_from, *b = &t->glide_to;
-        for (int i = 0; i < 3; i++) t->camera.at[i] = a->at[i] + (b->at[i] - a->at[i]) * k;
-        t->camera.distance = a->distance + (b->distance - a->distance) * k;
-        t->camera.turn = a->turn + (b->turn - a->turn) * k, t->camera.tilt = a->tilt + (b->tilt - a->tilt) * k;
-        t->camera.angle = a->angle + (b->angle - a->angle) * k, t->camera.height = a->height + (b->height - a->height) * k;
-    }
+    glide(t, e->seconds);
     s->seen = t->from == VIEW_GAME ? room_camera(w, 1, (uint32_t)s->width, (uint32_t)s->height) : t->camera;
 
     const bool side = ed_side(e);
@@ -1082,9 +1390,8 @@ void ed_view(Editor *e, Rect r) {
         || (s->tool == TOOL_LAND && ui_inside(ed_land_bar_of(e), e->ui.x, e->ui.y))
         || (w->count && t->from != VIEW_FREE && ui_inside(pill_of(e, t->from), e->ui.x, e->ui.y));
     const float steps = covered ? 0 : ui_wheel(s->shown);
-    if (steps != 0) zoom(e, w, t, steps), e->looked |= 2;
-    if (s->hand == HAND_LOOK && s->moved) e->looked |= 1;
-    mouse(e, w, t, covered);
+    if (steps != 0) wheel(e, w, t, steps), e->looked |= 16;
+    mouse(e, w, t, covered || (ui_inside(turner_of(e), e->ui.x, e->ui.y) && !went_down(e, 3)));
     fly(e, t);
     s->seen = t->from == VIEW_GAME ? room_camera(w, 1, (uint32_t)s->width, (uint32_t)s->height) : t->camera;       // the answer is in this very frame
 
@@ -1101,7 +1408,7 @@ void ed_view(Editor *e, Rect r) {
         ui_fill(box, UI_RGBA(0xD9, 0xA4, 0x41, 30), 0);
         ui_frame(box, UI_ACCENT, 0, 1);
     }
-    compass(s);
+    turner(e, w, t);
     if (!w->count && !side) empty_card(e);
     else if (t->from != VIEW_FREE) back_pill(e, t);
     else hint(e);

@@ -46,6 +46,9 @@ One branch on GitHub. Unfinished work stays in worktrees on this PC until it is 
 **2026-12-27** "vet the whole repo nicely folder and all which file should go where nicely to make it a proper structure in house engine to make games we are aiming for"
 Every file got its place, see `structure.md`. New files go where that page says.
 
+**2026-12-30** "i tried ember hall ist really really good just the scne nagivation can you make that smae liek blneder with left click liek teh new blender control of 5 serioes rn its feels weierd becuse i am used to blender control"
+The Scene screen is steered as in Blender 5, decision 42. Where a hand has a habit from Blender, the editor follows it.
+
 ## How the director likes to work
 
 - Finish the job to a high standard, and only the job. List other ideas at the end.

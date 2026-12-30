@@ -60,6 +60,7 @@ typedef struct {
     uint8_t  kind, button, clicks, mods;                   // button 1 left, 2 right, 3 middle; clicks 2 = a double click
     uint16_t key;
     bool     repeat;
+    char     keypad;                                       // which key of the number pad: '0' to '9', '.', '+' or '-', whatever Num Lock makes of it; 0 = none of them
     float    x, y;                                         // pixels; for the wheel: steps, y up
     const char *text;                                      // EVENT_TEXT: what was typed. EVENT_FILE: a path that was dropped here
 } PlatEvent;
