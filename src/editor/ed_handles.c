@@ -1,4 +1,4 @@
-// Moving, turning and scaling with the mouse and the arrow keys. While something is held, the World is changed in every frame,
+// Moving, turning and scaling: with the handles, with G, R and S, and with the arrow keys. While something is held, the World is changed in every frame,
 // always from where the things stood when it began: so nothing adds up, and Esc has a place to go back to. Letting go writes the
 // scene as one step of undo. Handles are drawn by the interface over the picture: they keep their size and are never hidden.
 #include "editor/ed.h"
@@ -9,6 +9,7 @@
 #define RADIAN 0.017453293f
 static const float RING = 0.86f, SQUARE_FROM = 0.26f, SQUARE_TO = 0.51f;                        // of the arm
 static const float FREE = 10, NEAR = 8;                    // units on the screen. FREE: the middle belongs to the thing itself
+static const float ON_EDGE = 0.17f;                        // under ten degrees a plane is seen from its edge
 static const float LEAST = 0.05f;                          // metres, or times as large: the step for small things
 static const uint32_t AXIS_COLORS[3] = {UI_RGB(0xE5605A), UI_RGB(0x63B56A), UI_RGB(0x5C9DF0)};
 #define HOT_COLOR UI_RGB(0xF7E3B0)
@@ -16,7 +17,7 @@ static const uint32_t AXIS_COLORS[3] = {UI_RGB(0xE5605A), UI_RGB(0x63B56A), UI_R
 static float dot(const float a[3], const float b[3]) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
 static float round_to(float value, float step) { return step > 0 ? roundf(value / step) * step : value; }
 static float tidy(float value) { return roundf(value * 1000) / 1000; }                          // millimetres: nobody wants 1.2499998 in a file
-static bool snaps(const Editor *e) { return e->snap && !(ui_mods() & UI_CTRL); }
+bool ed_snaps(const Editor *e) { return e->snap != ((ui_mods() & UI_CTRL) != 0); }              // Ctrl is the other way round, as long as it is held
 
 // ---- places in the room, and in the space of a parent ----
 void ed_place_in(const World *w, uint32_t parent, const float room[3], float out[3]) {
@@ -245,18 +246,15 @@ static bool measure(const Editor *e, float x, float y, float out[3]) {
     return false;
 }
 
-bool ed_grab(Editor *e, Grab grab, uint32_t leader, float height) {
-    SceneView *s = &e->scene;
-    Move *m = &s->move;
+static void remember(Editor *e, const Frame *f, Tool how, uint32_t leader) {                     // who goes, and from where
+    Move *m = &e->scene.move;
     const SceneTab *t = ed_scene(e);
-    const World *w = s->world;
-    Frame f;
-    if (!current_frame(e, w, t, &f)) return false;
-    m->grab = grab;
-    m->height = height, m->facing = ed_facing(e);
-    memcpy(m->middle, f.at, sizeof m->middle);
-    memcpy(m->axis, f.axis, sizeof m->axis);
-    m->arm = f.arm * f.unit;
+    const World *w = e->scene.world;
+    m->how = how;
+    m->facing = ed_facing(e);
+    memcpy(m->middle, f->at, sizeof m->middle);
+    memcpy(m->axis, f->axis, sizeof m->axis);
+    m->unit = f->unit;
     m->count = ed_tops(w, t, m->ids);
     m->leader = 0;
     for (uint32_t up = leader ? leader : t->chosen[t->chosen_count - 1]; up; up = world_thing(w, up)->parent)      // who is held, or the one that takes it along
@@ -268,12 +266,25 @@ bool ed_grab(Editor *e, Grab grab, uint32_t leader, float height) {
         const Thing *one = &w->things[index];
         ed_seen_at(e, w, index, m->at[i]);
         memcpy(m->scale[i], one->scale, sizeof m->scale[i]);
-        m->turn[i] = w->scene.side ? one->roll : one->turn;
+        m->lean[i][0] = one->pitch, m->lean[i][1] = one->turn, m->lean[i][2] = one->roll;
         m->round[i] = w->bodies[index].turn;
+        m->given[i] = one->given;
         m->low = fminf(m->low, m->at[i][1]);
     }
-    m->text[0] = 0;
+    m->text[0] = m->typed[0] = 0;
+    m->turned = 0;
     m->still = true;
+    m->by_keys = m->copied = false;
+}
+
+bool ed_grab(Editor *e, Grab grab, uint32_t leader, float height) {
+    SceneView *s = &e->scene;
+    Move *m = &s->move;
+    Frame f;
+    if (!current_frame(e, s->world, ed_scene(e), &f)) return false;
+    remember(e, &f, grab == GRAB_RING ? TOOL_TURN : s->tool == TOOL_SCALE && grab != GRAB_GROUND ? TOOL_SCALE : TOOL_MOVE, leader);
+    m->grab = grab;
+    m->height = height;
     if (!measure(e, s->press_x, s->press_y, m->from)) return false;
     ed_scene_begin(e);
     return true;
@@ -288,7 +299,7 @@ static void say_axis(char *text, size_t cap, char axis, float by) {
 static void move_all(Editor *e, const float to[3]) {
     SceneView *s = &e->scene;
     Move *m = &s->move;
-    const float step = snaps(e) ? e->snap_by : 0, *start = m->at[m->leader];
+    const float step = ed_snaps(e) ? e->snap_by : 0, *start = m->at[m->leader];
     float by[3] = {0};
     for (int k = 0; k < 3 && m->grab == GRAB_GROUND; k++) if (k != m->facing) by[k] = to[k] - m->from[k];
     if (m->grab != GRAB_GROUND) by[m->grab - GRAB_X] = to[0] - m->from[0];
@@ -312,7 +323,7 @@ static float whole_turn(float degrees) {                   // -180 to 180, 180 i
 static void turn_all(Editor *e, float to) {
     SceneView *s = &e->scene;
     Move *m = &s->move;
-    const float step = snaps(e) ? e->snap_turn : 0, start = m->count != 1 ? 0 : ed_side(e) ? -m->turn[0] : m->turn[0];     // a roll goes the other way round
+    const float step = ed_snaps(e) ? e->snap_turn : 0, start = m->count != 1 ? 0 : ed_side(e) ? -m->lean[0][2] : m->lean[0][1];     // a roll goes the other way round
     m->turned = m->turned + whole_turn(to - m->from[0] - m->turned);                             // more than half a turn is one, too
     float by = step > 0 ? round_to(start + m->turned, step) - start : roundf(m->turned * 10) / 10, sine, cosine;
     world_direction(by, &sine, &cosine);
@@ -321,47 +332,63 @@ static void turn_all(Editor *e, float to) {
         if (ed_side(e)) {
             const float to_there[3] = {tidy(m->middle[0] + x * cosine + y * sine), tidy(m->middle[1] + y * cosine - x * sine), m->at[i][2]};
             if (m->count > 1) set_place(e, s->world, m->ids[i], to_there);
-            ed_set(s->world, m->ids[i], "roll", (double)tidy(whole_turn(m->turn[i] - by)), 0, 0);
+            ed_set(s->world, m->ids[i], "roll", (double)tidy(whole_turn(m->lean[i][2] - by)), 0, 0);
             continue;
         }
         const float at[3] = {tidy(m->middle[0] + x * cosine + z * sine), m->at[i][1], tidy(m->middle[2] + z * cosine - x * sine)};
         if (m->count > 1) set_place(e, s->world, m->ids[i], at);
-        ed_set(s->world, m->ids[i], "turn", (double)tidy(whole_turn(m->turn[i] + by)), 0, 0);
+        ed_set(s->world, m->ids[i], "turn", (double)tidy(whole_turn(m->lean[i][1] + by)), 0, 0);
     }
     m->shown = by;
     m->still = by == 0;
-    ed_text(m->text, sizeof m->text, "turn %+g\xC2\xB0", (double)tidy(by));
+    ed_text(m->text, sizeof m->text, "turn %+g\xC2\xB0", (double)tidy(by) + 0.0);               // + 0.0: nobody turns by -0
 }
 
-static void scale_all(Editor *e, float to) {
-    SceneView *s = &e->scene;
-    Move *m = &s->move;
-    const bool all = m->grab == GRAB_ALL;
-    float times = fmaxf(all ? 1 + to * 0.01f : fabsf(m->from[0]) > 1e-4f ? to / m->from[0] : 1, 0.01f);
-    if (all || m->count > 1) times = fmaxf(snaps(e) ? round_to(times, 0.1f) : roundf(times * 100) / 100, 0.01f);
+static float new_size(float was, float times, float step) { // a built-in shape is a metre large, so this is its size in metres
+    if (step > 0 && was < step * 2) step = LEAST;
+    return fmaxf(step > 0 ? round_to(was * times, step) : tidy(was * times), step > 0 ? step : 0.01f);
+}
+static float times_in_steps(float times, float step) { return fmaxf(step > 0 ? round_to(times, step) : roundf(times * 100) / 100, 0.01f); }
+
+// So many times as large along each of the axes: those of the room, or its own. Several come nearer to each other or go apart along the
+// room, and each has the axis of its own that lies closest.
+static void scale_by(Editor *e, uint8_t axes, bool own, float times) {
+    World *w = e->scene.world;
+    const Move *m = &e->scene.move;
     for (uint32_t i = 0; i < m->count; i++) {
         float size[3], at[3];
         memcpy(size, m->scale[i], sizeof size);
         memcpy(at, m->at[i], sizeof at);
-        if (all) {
-            for (int k = 0; k < 3; k++) size[k] = tidy(size[k] * times), at[k] = tidy((k == 1 ? m->low : m->middle[k]) + (at[k] - (k == 1 ? m->low : m->middle[k])) * times);
-        } else if (m->count == 1) {                        // a built-in shape is a metre large, so this is its size in metres
-            float *one = &size[m->grab - GRAB_X];
-            const float step = !snaps(e) ? 0 : *one >= e->snap_by * 2 ? e->snap_by : LEAST;
-            *one = fmaxf(step > 0 ? round_to(*one * times, step) : tidy(*one * times), step > 0 ? step : 0.01f);
-            ed_text(m->text, sizeof m->text, "%c %g", 'x' + m->grab - GRAB_X, (double)tidy(*one));
-        } else {                                           // several: along the room, each by the axis of its own that lies closest
-            const int k = m->grab - GRAB_X;
-            const bool aside = ((int)roundf(m->round[i] / 90) & 1) != 0;
-            const int own = k == 1 || !aside ? k : 2 - k;
+        const bool aside = !own && ((int)roundf(m->round[i] / 90) & 1) != 0;
+        for (int k = 0; k < 3; k++) {
+            if (!(axes >> k & 1)) continue;
             const float base = k == 1 ? m->low : m->middle[k];
-            size[own] = tidy(size[own] * times), at[k] = tidy(base + (at[k] - base) * times);
+            const int mine = k == 1 || !aside ? k : 2 - k;
+            size[mine] = tidy(size[mine] * times);
+            if (!own) at[k] = tidy(base + (at[k] - base) * times);
         }
-        if (m->count > 1) set_place(e, s->world, m->ids[i], at);
-        ed_set(s->world, m->ids[i], "scale", (double)size[0], (double)size[1], (double)size[2]);
+        if (m->count > 1 && !own) set_place(e, w, m->ids[i], at);
+        ed_set(w, m->ids[i], "scale", (double)size[0], (double)size[1], (double)size[2]);
+    }
+}
+
+static void scale_all(Editor *e, float to) {
+    Move *m = &e->scene.move;
+    const bool all = m->grab == GRAB_ALL;
+    float times = fmaxf(all ? 1 + to * 0.01f : fabsf(m->from[0]) > 1e-4f ? to / m->from[0] : 1, 0.01f);
+    if (all || m->count > 1) {
+        times = times_in_steps(times, ed_snaps(e) ? 0.1f : 0);
+        scale_by(e, all ? 7 : (uint8_t)(1u << (m->grab - GRAB_X)), false, times);
+        ed_text(m->text, sizeof m->text, "%.0f %%", (double)(times * 100));
+    } else {
+        float size[3];
+        memcpy(size, m->scale[0], sizeof size);
+        float *one = &size[m->grab - GRAB_X];
+        *one = new_size(*one, times, ed_snaps(e) ? e->snap_by : 0);
+        ed_set(e->scene.world, m->ids[0], "scale", (double)size[0], (double)size[1], (double)size[2]);
+        ed_text(m->text, sizeof m->text, "%c %g", 'x' + m->grab - GRAB_X, (double)tidy(*one));
     }
     m->still = times == 1;
-    if (all || m->count > 1) ed_text(m->text, sizeof m->text, "%.0f %%", (double)(times * 100));
 }
 
 void ed_grab_moves(Editor *e) {
@@ -369,8 +396,8 @@ void ed_grab_moves(Editor *e) {
     float to[3];
     if (!measure(e, e->ui.x, e->ui.y, to)) return;                           // over the horizon: it stays where it was
     m->text[0] = 0;
-    if (e->scene.tool == TOOL_TURN && m->grab == GRAB_RING) turn_all(e, to[0]);
-    else if (e->scene.tool == TOOL_SCALE && m->grab != GRAB_GROUND) scale_all(e, to[0]);
+    if (m->how == TOOL_TURN) turn_all(e, to[0]);
+    else if (m->how == TOOL_SCALE) scale_all(e, to[0]);
     else move_all(e, to);
 }
 
@@ -390,16 +417,31 @@ void ed_scene_settle(Editor *e) {
     if (s->editing) ed_inspect_settle(e);
 }
 
+static void forget_detours(Editor *e) {                    // X, and then Y after all: around X it is as it was, and the file needs no line for that
+    static const char *const NAMES[4] = {"pitch", "turn", "roll", "scale"};
+    World *w = e->scene.world;
+    const Move *m = &e->scene.move;
+    for (uint32_t i = 0; i < m->count; i++) {
+        const Thing *t = world_thing(w, m->ids[i]);
+        const bool same[4] = {t->pitch == m->lean[i][0], t->turn == m->lean[i][1], t->roll == m->lean[i][2], memcmp(t->scale, m->scale[i], sizeof t->scale) == 0};
+        for (int k = 0; k < 4; k++) {
+            const uint32_t prop = (uint32_t)prop_find(&THING_TABLE, NAMES[k], (uint32_t)strlen(NAMES[k]));
+            if (same[k] && given_has(t->given, prop) && !given_has(m->given[i], prop)) world_reset(w, m->ids[i], prop);
+        }
+    }
+}
 void ed_grab_done(Editor *e) {
     SceneView *s = &e->scene;
     Move *m = &s->move;
-    if (m->still) {                                        // it came back to where it was: that is no change, and no line in the file
+    if (m->still && !m->copied) {                          // it came back to where it was: that is no change, and no line in the file
         ed_grab_back(e);
         return;
     }
     char name[ASSET_NAME + 16];
     whom(s->world, m->ids, m->count, name, sizeof name);
-    ed_scene_done(e, s->tool == TOOL_TURN && m->grab == GRAB_RING ? "turned %s" : s->tool == TOOL_SCALE && m->grab != GRAB_GROUND ? "scaled %s" : "moved %s", name);
+    if (m->copied) ed_copy(name, sizeof name, m->name);
+    forget_detours(e);
+    ed_scene_done(e, m->copied ? "duplicated %s" : m->how == TOOL_TURN ? "turned %s" : m->how == TOOL_SCALE ? "scaled %s" : "moved %s", name);
     m->grab = GRAB_NONE;
     m->turned = 0;
 }
@@ -407,6 +449,481 @@ void ed_grab_back(Editor *e) {
     e->scene.move.grab = GRAB_NONE;
     e->scene.move.turned = 0;
     ed_scene_cancel(e);
+}
+
+// ---- G, R and S, as in Blender: what is chosen goes with the mouse, and no button is held ----
+// X, Y and Z keep it on an axis of the room, or around it; the same again on its own one, and once more frees it. With Shift: on
+// everything but that axis. A number is exactly that far.
+bool ed_by_keys(const Editor *e) { return e->scene.hand == HAND_HOLD && e->scene.move.by_keys; }
+
+static int first_axis(const Move *m) { return m->axes & 1 ? 0 : m->axes & 2 ? 1 : 2; }
+static int axes_of(const Move *m) { return (m->axes & 1) + (m->axes >> 1 & 1) + (m->axes >> 2 & 1); }
+
+// Three directions of length 1. How a thing is turned, in the space of its parent: as placed() in room.c does it.
+static void axes_of_lean(const float lean[3], float out[3][3]) {
+    float sp, cp, st, ct, sr, cr;
+    world_direction(lean[0], &sp, &cp), world_direction(lean[1], &st, &ct), world_direction(lean[2], &sr, &cr);
+    const float axes[3][3] = {{ct * cr + st * sp * sr, cp * sr, ct * sp * sr - st * cr}, {st * sp * cr - ct * sr, cp * cr, st * sr + ct * sp * cr}, {st * cp, -sp, ct * cp}};
+    memcpy(out, axes, sizeof axes);
+}
+static void axes_of_parent(const Editor *e, uint32_t index, float out[3][3]) {
+    const Place3D space = room_space(e->scene.world, index, e->room.art);
+    for (int k = 0; k < 3; k++) {
+        const float way[3] = {space.m[k], space.m[4 + k], space.m[8 + k]}, far = sqrtf(dot(way, way));
+        for (int i = 0; i < 3; i++) out[k][i] = far > 1e-6f ? way[i] / far : i == k;
+    }
+}
+static void own_axes(const Editor *e, uint32_t i, float out[3][3]) { // of the thing ids[i] in the room, as it was turned when it began
+    const Move *m = &e->scene.move;
+    float outer[3][3], mine[3][3];
+    axes_of_parent(e, world_index(e->scene.world, m->ids[i]), outer);
+    axes_of_lean(m->lean[i], mine);
+    for (int k = 0; k < 3; k++)
+        for (int n = 0; n < 3; n++) out[k][n] = outer[0][n] * mine[k][0] + outer[1][n] * mine[k][1] + outer[2][n] * mine[k][2];
+}
+static void lock_axes(Editor *e) {                         // the ones that the mouse goes along
+    static const float ROOM[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+    Move *m = &e->scene.move;
+    if (m->lock == LOCK_OWN) own_axes(e, m->leader, m->axis);
+    else memcpy(m->axis, ROOM, sizeof ROOM);
+}
+
+static void around(const float way[3], const float axis[3], float degrees, float out[3]) {
+    float sine, cosine;
+    world_direction(degrees, &sine, &cosine);
+    const float along = dot(axis, way) * (1 - cosine);
+    for (int i = 0; i < 3; i++) {
+        const int a = (i + 1) % 3, b = (i + 2) % 3;
+        out[i] = way[i] * cosine + (axis[a] * way[b] - axis[b] * way[a]) * sine + axis[i] * along;
+    }
+}
+
+// Pitch, turn or roll alone, whenever one of them goes around this axis: 0 to 2, or -1. The turn first, for the rules know no other.
+static int lean_around(const Editor *e, uint32_t i, const float axis[3], float inside[3], float *sign) {
+    float outer[3][3], mine[3][3], sine, cosine;
+    const float *lean = e->scene.move.lean[i];
+    axes_of_parent(e, world_index(e->scene.world, e->scene.move.ids[i]), outer);
+    for (int k = 0; k < 3; k++) inside[k] = dot(axis, outer[k]);
+    axes_of_lean(lean, mine);
+    world_direction(lean[1], &sine, &cosine);
+    const float ways[3][3] = {{cosine, 0, -sine}, {0, 1, 0}, {mine[2][0], mine[2][1], mine[2][2]}};
+    static const int ORDER[3] = {1, 0, 2};
+    for (int n = 0; n < 3; n++) {
+        const float same = dot(inside, ways[ORDER[n]]);
+        *sign = same < 0 ? -1.0f : 1.0f;
+        if (fabsf(same) > 0.99999f) return ORDER[n];
+    }
+    return -1;
+}
+// The three numbers for a thing whose axes point there. There are always two answers, and the body on the ground only knows the turn: so
+// it is the one that changes this least.
+static void lean_of_axes(float axes[3][3], float was, float out[3]) {
+    const float sine = fminf(fmaxf(-axes[2][1], -1), 1);
+    if (fabsf(sine) > 0.99999f) {                          // it looks straight up or down: then turn and roll go around the same line
+        out[0] = sine > 0 ? 90 : -90, out[1] = was;
+        out[2] = sine > 0 ? was - world_turn_to(axes[1][0], axes[0][0]) : world_turn_to(-axes[1][0], axes[0][0]) - was;
+        return;
+    }
+    const float pitch = asinf(sine) / RADIAN, turn = world_turn_to(axes[2][0], axes[2][2]), roll = world_turn_to(axes[0][1], axes[1][1]);
+    const bool other = fabsf(whole_turn(turn + 180 - was)) < fabsf(whole_turn(turn - was));
+    out[0] = other ? 180 - pitch : pitch, out[1] = other ? turn + 180 : turn, out[2] = other ? roll + 180 : roll;
+}
+static void turn_one(Editor *e, uint32_t i, const float axis[3], float by) {
+    static const char *const NAMES[3] = {"pitch", "turn", "roll"};
+    World *w = e->scene.world;
+    const Move *m = &e->scene.move;
+    float inside[3], sign, to[3];
+    const int alone = lean_around(e, i, axis, inside, &sign);
+    memcpy(to, m->lean[i], sizeof to);
+    if (alone >= 0) to[alone] += sign * by;
+    else if (by != 0) {
+        float mine[3][3], turned[3][3];
+        axes_of_lean(m->lean[i], mine);
+        for (int k = 0; k < 3; k++) around(mine[k], inside, by, turned[k]);
+        lean_of_axes(turned, m->lean[i][1], to);
+    }
+    const Thing *t = world_thing(w, m->ids[i]);
+    const float now[3] = {t->pitch, t->turn, t->roll};
+    for (int k = 0; k < 3; k++) {                          // what is as it was needs no line in the file
+        const float value = to[k] == m->lean[i][k] ? to[k] : tidy(whole_turn(to[k]));
+        if (value != now[k]) ed_set(w, m->ids[i], NAMES[k], (double)value, 0, 0);
+    }
+}
+
+// ---- how far the mouse means ----
+static bool on_plane(const float from[3], const float way[3], const float at[3], const float normal[3], float out[3]) {
+    const float down = dot(way, normal), far = fabsf(down) > 1e-4f ? ((at[0] - from[0]) * normal[0] + (at[1] - from[1]) * normal[1] + (at[2] - from[2]) * normal[2]) / down : -1;
+    if (!(far > 0) || far > 4 * WORLD_FAR) return false;
+    for (int k = 0; k < 3; k++) out[k] = from[k] + way[k] * far;
+    return true;
+}
+// Metres along each axis. The middle goes to where the mouse would be, had it taken hold of it there: on its axis, or on the plane of two.
+static bool metres(const Editor *e, float out[3]) {
+    const Move *m = &e->scene.move;
+    const float x = m->spot[0] + m->gone[0], y = m->spot[1] + m->gone[1];
+    float from[3], way[3], look[3], at[3];
+    ed_view_ray(e, m->spot[0], m->spot[1], from, look);
+    ed_view_ray(e, x, y, from, way);
+    out[0] = out[1] = out[2] = 0;
+    if (axes_of(m) == 1) {
+        const int k = first_axis(m);
+        if (fabsf(dot(m->axis[k], look)) > 0.985f) {       // it points at the eye: up is away
+            out[k] = m->gone[1] * m->unit * (dot(m->axis[k], look) > 0 ? -1.0f : 1.0f);
+            return true;
+        }
+        if (!along_axis(from, way, m->middle, m->axis[k], &out[k])) return false;
+        for (int n = 0; n < 3; n++) at[n] = m->middle[n] + m->axis[k][n] * out[k];
+        float there[2];
+        return ed_view_spot(e, at, &there[0], &there[1]);  // over the horizon it would come back from behind
+    }
+    const float *across = m->axis[m->axes & 1 ? m->axes & 2 ? 2 : 1 : 0];
+    if (!on_plane(from, way, m->middle, fabsf(dot(across, look)) < ON_EDGE ? look : across, at)) return false;                   // a plane that is seen from its edge has no places: then as far as it goes on the screen
+    for (int k = 0; k < 3; k++) at[k] -= m->middle[k];
+    for (int k = 0; k < 3; k++) out[k] = m->axes >> k & 1 ? dot(at, m->axis[k]) : 0;
+    return true;
+}
+static uint8_t free_axes(const Editor *e) {                // the ground, the wall of a side room, or what one looks at along an axis; at the height of the eyes that is a line, and an upright plane does it
+    const Move *m = &e->scene.move;
+    float from[3], way[3];
+    if (m->how == TOOL_SCALE) return 7;
+    ed_view_ray(e, m->spot[0], m->spot[1], from, way);
+    int across = m->facing;
+    if (m->how == TOOL_TURN) return (uint8_t)(1u << across);
+    if (fabsf(way[across]) < ON_EDGE)
+        for (int k = 0; k < 3; k++) if (fabsf(way[k]) > fabsf(way[across])) across = k;
+    return (uint8_t)(7 & ~(1u << across));
+}
+
+// ---- what is written beside the mouse ----
+static void say_which(char *text, size_t cap, const Move *m) {       // "own x, z "
+    text[0] = 0;
+    if (m->lock == LOCK_NONE) return;
+    if (m->lock == LOCK_OWN) ed_copy(text, cap, "own ");
+    for (int k = 0, said = 0; k < 3; k++) {
+        const size_t n = strlen(text);
+        if (m->axes >> k & 1) snprintf(text + n, cap - n, "%s%c", said++ ? ", " : "", 'x' + k);
+    }
+    const size_t n = strlen(text);
+    snprintf(text + n, cap - n, " ");
+}
+
+static void move_by_keys(Editor *e, bool typed, float number) {
+    World *w = e->scene.world;
+    Move *m = &e->scene.move;
+    float by[3] = {0};
+    if (typed) by[first_axis(m)] = number;
+    else if (!metres(e, by)) return;
+    const float step = typed || !ed_snaps(e) ? 0 : ui_mods() & UI_SHIFT ? e->snap_by / 10 : e->snap_by;
+    m->still = true;
+    for (int k = 0; k < 3; k++) {                          // onto the grid of the room, as with the handles
+        const float *axis = m->axis[k], start = fmaxf(fmaxf(fabsf(axis[0]), fabsf(axis[1])), fabsf(axis[2])) > 0.99999f ? dot(m->at[m->leader], axis) : 0;
+        if (!typed && by[k] != 0) by[k] = (step > 0 ? round_to(start + by[k], step) : tidy(start + by[k])) - start;
+        if (fabsf(by[k]) < 0.0005f) by[k] = 0;
+        m->still = m->still && by[k] == 0;
+    }
+    for (uint32_t i = 0; i < m->count; i++) {
+        float axes[3][3], at[3];
+        memcpy(axes, m->axis, sizeof axes);
+        if (m->lock == LOCK_OWN) own_axes(e, i, axes);
+        for (int n = 0; n < 3; n++) {
+            const float far = axes[0][n] * by[0] + axes[1][n] * by[1] + axes[2][n] * by[2];
+            at[n] = fabsf(far) < 0.0005f ? m->at[i][n] : fminf(fmaxf(tidy(m->at[i][n] + far), -WORLD_FAR), WORLD_FAR);
+        }
+        set_place(e, w, m->ids[i], at);
+    }
+    m->text[0] = 0;
+    if (typed) {                                           // one number is for one axis
+        ed_text(m->text, sizeof m->text, "%s%c ", m->lock == LOCK_OWN ? "own " : "", 'x' + first_axis(m));
+        return;
+    }
+    for (int k = 0; k < 3; k++) say_axis(m->text, sizeof m->text, (char)('x' + k), by[k]);
+    if (m->still) say_which(m->text, sizeof m->text, m), ed_join(m->text, sizeof m->text, m->text, "+0", "");
+    else if (m->lock == LOCK_OWN) {
+        char all[sizeof m->text];
+        ed_copy(all, sizeof all, m->text);
+        ed_join(m->text, sizeof m->text, "own ", all, "");
+    }
+}
+
+static void turn_by_keys(Editor *e, bool typed, float number) {
+    World *w = e->scene.world;
+    Move *m = &e->scene.move;
+    const int k = first_axis(m);
+    float by = number, from[3], look[3], inside[3], sign;
+    if (!typed) {
+        const float x = m->start[0] + m->gone[0] - m->spot[0], y = m->start[1] + m->gone[1] - m->spot[1];
+        if (hypotf(x, y) >= 4) {                           // on the middle itself every direction is as good
+            const float now = world_turn_to(-y, x);        // against the clock, as seen
+            if (m->from[1] == 0) m->from[0] = now - m->turned, m->from[1] = 1;
+            m->turned += whole_turn(now - m->from[0] - m->turned);
+        }
+        ed_view_ray(e, m->spot[0], m->spot[1], from, look);
+        by = dot(m->axis[k], look) > 0 ? -m->turned : m->turned;
+        const bool fine = (ui_mods() & UI_SHIFT) != 0;
+        const float step = !ed_snaps(e) ? 0 : fine ? 1 : e->snap_turn;
+        const int alone = m->count == 1 ? lean_around(e, 0, m->axis[k], inside, &sign) : -1;
+        const float start = alone >= 0 ? sign * m->lean[0][alone] : 0;                           // one thing comes to whole steps itself
+        by = step > 0 ? round_to(start + by, step) - start : fine ? roundf(by * 100) / 100 : roundf(by * 10) / 10;
+    }
+    for (uint32_t i = 0; i < m->count; i++) {
+        float axes[3][3], way[3], to[3];
+        memcpy(axes, m->axis, sizeof axes);
+        if (m->lock == LOCK_OWN) own_axes(e, i, axes);
+        if (m->count > 1) {                                // around their middle
+            for (int n = 0; n < 3; n++) way[n] = m->at[i][n] - m->middle[n];
+            around(way, axes[k], by, to);
+            for (int n = 0; n < 3; n++) to[n] = fabsf(to[n] - way[n]) < 0.0005f ? m->at[i][n] : tidy(m->middle[n] + to[n]);
+            set_place(e, w, m->ids[i], to);
+        }
+        turn_one(e, i, axes[k], by);
+    }
+    m->still = by == 0;
+    say_which(m->text, sizeof m->text, m);
+    if (m->lock == LOCK_NONE) ed_copy(m->text, sizeof m->text, "turn ");
+    const size_t n = strlen(m->text);
+    if (!typed) snprintf(m->text + n, sizeof m->text - n, "%+g\xC2\xB0", (double)tidy(by) + 0.0);
+}
+
+static void scale_by_keys(Editor *e, bool typed, float number) {
+    World *w = e->scene.world;
+    Move *m = &e->scene.move;
+    const float far = hypotf(m->start[0] + m->gone[0] - m->spot[0], m->start[1] + m->gone[1] - m->spot[1]), was = hypotf(m->start[0] - m->spot[0], m->start[1] - m->spot[1]);
+    float times = fmaxf(typed ? number : 1 + (far - was) / fmaxf(was, 30), 0.01f);               // who begins on the middle itself has some way to go
+    const float fine = ui_mods() & UI_SHIFT ? 0.1f : 1;
+    const bool own = m->lock == LOCK_OWN;
+    char text[24];
+    if (m->count == 1 && axes_of(m) == 1 && !typed) {      // then its size in metres is more than how many times
+        float size[3];
+        const int k = first_axis(m);
+        memcpy(size, m->scale[0], sizeof size);
+        size[k] = new_size(size[k], times, ed_snaps(e) ? e->snap_by * fine : 0);
+        ed_set(w, m->ids[0], "scale", (double)size[0], (double)size[1], (double)size[2]);
+        m->still = size[k] == m->scale[0][k];
+        ed_text(m->text, sizeof m->text, "%c %g", 'x' + k, (double)tidy(size[k]));
+        return;
+    }
+    if (!typed) times = times_in_steps(times, ed_snaps(e) ? 0.1f * fine : 0);
+    scale_by(e, m->axes, own, times);
+    m->still = times == 1;
+    say_which(m->text, sizeof m->text, m);
+    if (m->count == 1 && own) memmove(m->text, m->text + 4, strlen(m->text + 4) + 1);            // one thing has no other axes to be scaled along
+    ed_text(text, sizeof text, "%g %%", (double)(roundf(times * 1000) / 10));
+    if (!typed) ed_join(m->text, sizeof m->text, m->text, text, "");
+}
+
+static void follow(Editor *e) {                            // to where the mouse is now, or as far as the number says
+    Move *m = &e->scene.move;
+    const bool typed = m->typed[0] != 0;
+    float number = m->how == TOOL_SCALE ? 1 : 0;           // "-" or "." alone is none yet, and then nothing is other than before
+    const char *at = m->typed;
+    if (typed) text_number(&at, at + strlen(at), &number);
+    if (m->how == TOOL_TURN) turn_by_keys(e, typed, number);
+    else if (m->how == TOOL_SCALE) scale_by_keys(e, typed, number);
+    else move_by_keys(e, typed, number);
+    if (!typed) return;
+    char text[24];
+    ed_text(text, sizeof text, m->how == TOOL_SCALE ? "\xC3\x97 %s|" : m->how == TOOL_TURN ? "%s|\xC2\xB0" : "%s| m", m->typed);
+    ed_join(m->text, sizeof m->text, m->text, text, "");
+}
+
+// ---- beginning, the keys on the way, and the end ----
+static bool start_by_keys(Editor *e, Tool how, bool copy) {
+    SceneView *s = &e->scene;
+    Move *m = &s->move;
+    const SceneTab *t = ed_scene(e);
+    char name[sizeof m->name] = "";
+    Frame f;
+    ed_view_still(e);
+    if (!current_frame(e, s->world, t, &f)) return false;  // behind the eye
+    if (copy && !ed_copies(e, name, sizeof name)) return true;       // and that was said
+    if (!copy) ed_scene_begin(e);
+    remember(e, &f, how, 0);
+    m->grab = GRAB_ALL;
+    m->by_keys = true, m->by_handle = false;
+    m->copied = copy, ed_copy(m->name, sizeof m->name, name);
+    m->spot[0] = f.x, m->spot[1] = f.y;
+    m->start[0] = m->mouse[0] = e->ui.x, m->start[1] = m->mouse[1] = e->ui.y;
+    m->gone[0] = m->gone[1] = 0;
+    m->from[1] = 0;                                        // no direction yet, see turn_by_keys
+    m->lock = LOCK_NONE;
+    lock_axes(e);
+    m->axes = free_axes(e);
+    s->hand = HAND_HOLD;
+    s->hot = GRAB_NONE;
+    follow(e);
+    return true;
+}
+
+static void give_up(Editor *e) {
+    SceneView *s = &e->scene;
+    const bool copied = s->move.copied;
+    char name[sizeof s->move.name], text[MESSAGE_BYTES];
+    ed_grab_back(e);
+    s->hand = HAND_FREE;
+    if (!copied) return;
+    const uint32_t said = e->status_count;                 // as in Blender: the move is given up, and not the copy
+    if (!ed_copies(e, name, sizeof name)) return;
+    const bool called = e->status_count != said;
+    if (!ed_scene_done(e, "duplicated %s", name) || called) return;
+    ed_text(text, sizeof text, "Duplicated %s. The copy lies exactly where the first one is", name);
+    ed_status(e, SAY_NOTE, text);
+}
+static void settle_down(Editor *e) {
+    follow(e);
+    e->scene.hand = HAND_FREE;
+    ed_grab_done(e);
+}
+
+static void lock_to(Editor *e, int k, bool all_others) {
+    Move *m = &e->scene.move;
+    const uint8_t axes = (uint8_t)(all_others && m->how != TOOL_TURN ? 7 & ~(1u << k) : 1u << k);
+    const bool only_own = m->how == TOOL_SCALE && m->count == 1;     // a size is always along the thing itself
+    if (m->lock == LOCK_NONE || m->axes != axes) m->lock = only_own ? LOCK_OWN : LOCK_ROOM, m->axes = axes;
+    else if (m->lock == LOCK_ROOM) m->lock = LOCK_OWN;
+    else m->lock = LOCK_NONE, m->axes = free_axes(e);
+    lock_axes(e);
+}
+static void lock_to_way(Editor *e) {                       // the middle button: the axis along which the mouse went
+    Move *m = &e->scene.move;
+    float best = 0;
+    int axis = -1;
+    if (m->how == TOOL_TURN) return;
+    for (int k = 0; k < 3; k++) {
+        float at[3], x, y;
+        for (int n = 0; n < 3; n++) at[n] = m->middle[n] + (n == k ? 60 * m->unit : 0);
+        if (!ed_view_spot(e, at, &x, &y)) continue;
+        const float dx = x - m->spot[0], dy = y - m->spot[1], far = hypotf(dx, dy);
+        if (far < 8) continue;                             // it points at the eye
+        const float same = fabsf(dx * m->gone[0] + dy * m->gone[1]) / far;
+        if (same > best) best = same, axis = k;
+    }
+    if (hypotf(m->gone[0], m->gone[1]) < 4 || (m->lock != LOCK_NONE && axis >= 0 && m->axes == 1u << axis)) axis = -1;
+    m->lock = LOCK_NONE;
+    if (axis >= 0) lock_to(e, axis, false);
+    else m->axes = free_axes(e), lock_axes(e);
+}
+
+static void type_number(Move *m, uint16_t key) {
+    const size_t n = strlen(m->typed);
+    if (key == ',') key = '.';
+    if (key == '-') {                                      // wherever one is in the number
+        if (m->how == TOOL_SCALE) return;                  // there is nothing smaller than nothing
+        if (n && m->typed[0] == '-') memmove(m->typed, m->typed + 1, n);
+        else if (n + 1 < sizeof m->typed) memmove(m->typed + 1, m->typed, n + 1), m->typed[0] = '-';
+        return;
+    }
+    if (n + 1 >= sizeof m->typed || (key == '.' && strchr(m->typed, '.'))) return;
+    m->typed[n] = (char)key, m->typed[n + 1] = 0;
+}
+
+static bool key_on_the_way(Editor *e, const UiEvent *v) {  // false: somebody else may have it
+    SceneView *s = &e->scene;
+    Move *m = &s->move;
+    const uint16_t key = v->keypad ? (uint16_t)(uint8_t)v->keypad : v->key;
+    const bool shift = (v->mods & UI_SHIFT) != 0;
+    if (key >= UK_F1 && key <= UK_F12) return false;       // F5 plays the room as one sees it
+    if (v->mods & UI_CTRL) return key == 'z' || key == 'y';                                      // Ctrl+S saves it so. Nothing is there to be undone yet
+    if (v->mods & UI_ALT || (v->repeat && key != UK_BACKSPACE)) return true;
+    static const struct { char key; Tool how; } HOW[] = {{'g', TOOL_MOVE}, {'r', TOOL_TURN}, {'s', TOOL_SCALE}};
+    for (int i = 0; i < 3; i++) {
+        if (key != HOW[i].key || shift || m->how == HOW[i].how) continue;
+        const bool copied = m->copied;                     // from the beginning, and the other way
+        ed_grab_back(e);
+        s->hand = HAND_FREE;
+        start_by_keys(e, HOW[i].how, copied);
+        return true;
+    }
+    if (key >= 'x' && key <= 'z') lock_to(e, key - 'x', shift);
+    else if (key == 'c' && !shift) m->lock = LOCK_NONE, m->axes = free_axes(e), lock_axes(e);
+    else if ((key >= '0' && key <= '9' && !shift) || key == '.' || key == ',' || key == '-') type_number(m, key);
+    else if (key == UK_BACKSPACE && m->typed[0]) m->typed[strlen(m->typed) - 1] = 0;
+    else if ((key == UK_TAB && shift) || (key == 'n' && !shift)) e->snap = !e->snap;
+    else if (key == UK_ENTER || key == ' ') settle_down(e);
+    else if (key == UK_ESCAPE) give_up(e);
+    return true;
+}
+static void hear(Editor *e, uint32_t from, bool buttons) {
+    for (uint32_t i = from; i < e->ui.count && ed_by_keys(e); i++) {
+        UiEvent *v = &e->events[i];
+        if (v->used) continue;
+        if (v->kind == UI_KEY) v->used = key_on_the_way(e, v);
+        else if (v->kind == UI_TYPED || v->kind == UI_WHEEL) v->used = true;
+        else if (v->kind != UI_BUTTON || !buttons) continue;
+        else if (v->button == 1) settle_down(e);
+        else if (v->button == 2) give_up(e);
+        else if (v->button == 3) lock_to_way(e);
+    }
+}
+
+void ed_grab_by_keys(Editor *e, Tool how, bool copy, uint32_t next) {
+    const SceneTab *t = ed_scene(e);
+    if (!t->chosen_count) { ed_status(e, SAY_NOTE, copy ? "Choose something first, then Shift+D makes another one" : "Choose something first, then G moves it, R turns it and S scales it"); return; }
+    if (!start_by_keys(e, how, copy)) {
+        if (copy) ed_duplicate(e);
+        else ed_status(e, SAY_NOTE, "What is chosen lies behind you. F shows it");
+        return;
+    }
+    hear(e, next, false);
+    if (ed_by_keys(e)) follow(e);
+}
+
+void ed_grab_frame(Editor *e) {
+    SceneView *s = &e->scene;
+    Move *m = &s->move;
+    if (!ed_by_keys(e) || !ed_scene_world(e) || !ed_by_keys(e) || !s->visible) return;           // the text may have become another one, and then nothing is held
+    if (e->ask || e->palette || ui_wants_keys()) { ed_scene_settle(e); return; }
+    ui_take_mouse();
+    const float part = ui_mods() & UI_SHIFT ? 0.1f : 1;    // with Shift the hand is ten times as fine
+    m->gone[0] += (e->ui.x - m->mouse[0]) * part, m->gone[1] += (e->ui.y - m->mouse[1]) * part;
+    m->mouse[0] = e->ui.x, m->mouse[1] = e->ui.y;
+    ed_view_spot(e, m->middle, &m->spot[0], &m->spot[1]);  // the window may have another size
+    hear(e, 0, true);
+    if (ed_by_keys(e)) follow(e);
+}
+
+// The axes that it is kept on, right through the room. Its own ones for each, as long as one can tell them apart.
+void ed_grab_lines(Editor *e) {
+    const Move *m = &e->scene.move;
+    if (!ed_by_keys(e) || m->lock == LOCK_NONE) return;
+    const uint32_t count = m->lock == LOCK_OWN ? m->count < 24 ? m->count : 24 : 1;
+    for (uint32_t i = 0; i < count; i++) {
+        float axes[3][3];
+        const float *at = m->lock == LOCK_OWN ? m->at[i] : m->middle;
+        memcpy(axes, m->axis, sizeof axes);
+        if (m->lock == LOCK_OWN) own_axes(e, i, axes);
+        for (int k = 0; k < 3; k++) {
+            float from[3], to[3];
+            if (!(m->axes >> k & 1)) continue;
+            for (int n = 0; n < 3; n++) from[n] = at[n] - axes[k][n] * WORLD_FAR, to[n] = at[n] + axes[k][n] * WORLD_FAR;
+            add3d_line(&e->room.list, from, to, ui_fade(AXIS_COLORS[k], 0.45f), 1.6f * e->scale, true);
+            add3d_line(&e->room.list, from, to, AXIS_COLORS[k], 1.6f * e->scale, false);
+        }
+    }
+}
+
+void ed_grab_draw(Editor *e) {
+    const Move *m = &e->scene.move;
+    const Rect all = e->scene.shown;
+    const float x = m->spot[0], y = m->spot[1], dx = e->ui.x - x, dy = e->ui.y - y, far = hypotf(dx, dy);
+    if (m->how != TOOL_MOVE && !m->typed[0]) {
+        for (float at = 8; at < far - 6; at += 11) {
+            const float end = fminf(at + 6, far - 6);
+            ui_line(x + dx * at / far, y + dy * at / far, x + dx * end / far, y + dy * end / far, 3.5f, UI_RGBA(0x14, 0x15, 0x18, 120));
+            ui_line(x + dx * at / far, y + dy * at / far, x + dx * end / far, y + dy * end / far, 1.6f, HOT_COLOR);
+        }
+    }
+    ui_fill((Rect){x - 5, y - 5, 10, 10}, UI_RGBA(0x14, 0x15, 0x18, 160), 5);
+    ui_fill((Rect){x - 3.5f, y - 3.5f, 7, 7}, HOT_COLOR, 3.5f);
+    static const char *const WAYS[TOOL_LAND][2] = {
+        [TOOL_MOVE] = {"X, Y, Z: only along that axis. With Shift: all but that. A number: exactly so far. Click: done. Right click: back", "X, Y, Z: along an axis. Click: done. Right click: back"},
+        [TOOL_TURN] = {"X, Y, Z: around that axis. A number: exactly so many degrees. Click: done. Right click: back", "X, Y, Z: around an axis. Click: done. Right click: back"},
+        [TOOL_SCALE] = {"X, Y, Z: only along that axis. With Shift: all but that. A number: so many times. Click: done. Right click: back", "X, Y, Z: along an axis. Click: done. Right click: back"}};
+    const char *text = WAYS[m->how][0];
+    if (ui_width(FONT_TEXT, 12, text) + 40 > all.w) text = WAYS[m->how][1];
+    if (ui_width(FONT_TEXT, 12, text) + 40 > all.w) return;
+    const Rect r = {all.x + 12, all.y + all.h - 32, ui_width(FONT_TEXT, 12, text) + 16, 20};
+    ui_fill(r, UI_RGBA(0x14, 0x15, 0x18, 210), 4);
+    ui_text_font(r, FONT_TEXT, 12, text, UI_TEXT, UI_CENTRE);
 }
 
 // ---- the arrow keys ----

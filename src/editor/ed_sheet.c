@@ -927,8 +927,8 @@ static void keys(Editor *e) {
     if (ui_key('g', 0)) v->bare = !v->bare;
     if (ui_key(' ', 0)) v->lens = !v->lens;
     if (ui_key('f', 0)) ed_sheet_show(e);
-    if (ui_key(UK_DELETE, 0) || ui_key(UK_BACKSPACE, 0)) ed_paper_delete(e);
-    if (ui_key('d', UI_CTRL)) ed_paper_double(e);
+    if (ui_key(UK_DELETE, 0) || ui_key(UK_BACKSPACE, 0) || ui_key('x', 0)) ed_paper_delete(e);
+    if (ui_key('d', UI_CTRL) || ui_key('d', UI_SHIFT)) ed_paper_double(e);
     if (ui_key('c', UI_CTRL)) ed_paper_copy(e, false);
     if (ui_key('x', UI_CTRL)) ed_paper_copy(e, true);
     if (ui_key('v', UI_CTRL)) ed_paper_paste(e, NULL);

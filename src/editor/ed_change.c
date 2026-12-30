@@ -127,27 +127,31 @@ static void choose_only(Editor *e, const uint32_t *ids, uint32_t count) {
 }
 static void room_full(Editor *e) { ed_status(e, SAY_BAD, "This room is full: a scene has at most 1,024 things"); }
 
-void ed_duplicate(Editor *e) {
+bool ed_copies(Editor *e, char *name, size_t cap) {
     static uint32_t tops[MAX_THINGS], who[MAX_THINGS];
-    const SceneTab *t = ed_scene(e);
-    char name[ASSET_NAME + 16], why[WORLD_WHY] = "";
-    if (!t->chosen_count) return;
+    char why[WORLD_WHY] = "";
     ed_scene_begin(e);
     World *w = e->scene.world;
-    const uint32_t count = ed_tops(w, t, tops), all = family_of(w, tops, count, who);
-    whom(w, tops, count, name, sizeof name);
+    const uint32_t count = ed_tops(w, ed_scene(e), tops), all = family_of(w, tops, count, who);
+    whom(w, tops, count, name, cap);
     if (!copy_things(w, who, all, w, why)) {
         ed_scene_cancel(e);
         refuse(e, "Not duplicated", why);
-        return;
+        return false;
     }
     for (uint32_t i = 0; i < count; i++)
         for (uint32_t k = 0; k < all; k++)
             if (who[k] == tops[i]) { tops[i] = copy_of[k]; break; }
     ed_give_kinds(e, w);
     for (uint32_t i = 0; i < all; i++) ed_own_name(e, copy_of[i]);
-    aside(w, tops, count, ASIDE);
     choose_only(e, tops, count);
+    return true;
+}
+void ed_duplicate(Editor *e) {
+    const SceneTab *t = ed_scene(e);
+    char name[ASSET_NAME + 16];
+    if (!t->chosen_count || !ed_copies(e, name, sizeof name)) return;
+    aside(e->scene.world, t->chosen, t->chosen_count, ASIDE);
     ed_scene_done(e, "duplicated %s", name);
 }
 
@@ -246,6 +250,33 @@ void ed_hide_things(Editor *e, uint32_t id) {              // this one, or all t
     ed_scene_done(e, hide ? "hid %s" : "showed %s", whom(w, id ? &id : t->chosen, id ? 1 : t->chosen_count, name, sizeof name));
 }
 
+void ed_show_hidden(Editor *e) {
+    static uint32_t ids[MAX_THINGS];
+    char name[ASSET_NAME + 16];
+    uint32_t count = 0;
+    ed_scene_begin(e);
+    World *w = e->scene.world;
+    for (uint32_t i = 0; i < w->count; i++) if (w->things[i].hidden) ids[count++] = w->things[i].id;
+    if (!count) { ed_status(e, SAY_NOTE, "Nothing is hidden here"); return; }
+    for (uint32_t i = 0; i < count; i++) ed_set(w, ids[i], "hidden", 0, 0, 0);
+    choose_only(e, ids, count);
+    ed_scene_done(e, "showed %s", whom(w, ids, count, name, sizeof name));
+}
+
+// Place, turn or size as it would be if nobody had said one: that of its kind, and otherwise the middle of the room, or of its parent.
+void ed_make_usual(Editor *e, Tool what) {
+    static const char *const PROPS[TOOL_LAND][3] = {[TOOL_MOVE] = {"at"}, [TOOL_TURN] = {"turn", "pitch", "roll"}, [TOOL_SCALE] = {"scale"}};
+    static const char *const WORDS[TOOL_LAND] = {[TOOL_MOVE] = "put %s back", [TOOL_TURN] = "turned %s back", [TOOL_SCALE] = "reset the size of %s"};
+    const SceneTab *t = ed_scene(e);
+    char name[ASSET_NAME + 16];
+    if (!t->chosen_count) return;
+    ed_scene_begin(e);
+    World *w = e->scene.world;
+    for (uint32_t i = 0; i < t->chosen_count; i++)
+        for (int k = 0; k < 3 && PROPS[what][k]; k++) world_reset(w, t->chosen[i], (uint32_t)prop_find(&THING_TABLE, PROPS[what][k], (uint32_t)strlen(PROPS[what][k])));
+    ed_scene_done(e, WORDS[what], whom(w, t->chosen, t->chosen_count, name, sizeof name));
+}
+
 static bool comes_along(const World *w, uint32_t id, const uint32_t *ids, uint32_t count, uint32_t parent) {                      // for it hangs on one of these, and that one goes to the parent
     for (uint32_t up = world_thing(w, id)->parent; up && up != parent; up = world_thing(w, up)->parent)
         for (uint32_t i = 0; i < count; i++)
@@ -289,6 +320,13 @@ bool ed_hang(Editor *e, const uint32_t *ids, uint32_t count, uint32_t parent) {
     whom(w, mine, count, name, sizeof name);
     if (parent) ed_thing_name(w, world_index(w, parent), to, sizeof to);
     return parent ? ed_scene_done(e, "hung %.20s on %.20s", name, to) : ed_scene_done(e, "took %s off", name);
+}
+
+void ed_take_off(Editor *e) {
+    const SceneTab *t = ed_scene(e);
+    bool hangs = false;
+    for (uint32_t i = 0; i < t->chosen_count; i++) hangs |= world_thing(e->scene.world, t->chosen[i])->parent != 0;
+    if (hangs) ed_hang(e, t->chosen, t->chosen_count, 0);
 }
 
 void ed_rename_thing(Editor *e, uint32_t id, const char *name) {
@@ -478,7 +516,7 @@ void ed_carry(Editor *e, const char *path, bool let_go) {
     if (s->carried) {
         float at[3];
         ed_view_stand(e, e->ui.x, e->ui.y, at);
-        const float step = e->snap && !(ui_mods() & UI_CTRL) ? e->snap_by : 0.01f;
+        const float step = ed_snaps(e) ? e->snap_by : 0.01f;
         const int second = ed_side(e) ? 1 : 2;                 // over the ground, or over the wall
         at[0] = roundf(at[0] / step) * step, at[second] = roundf(at[second] / step) * step, at[3 - second] = 0;
         ed_set(w, s->carried, "at", (double)at[0], (double)at[1], (double)at[2]);
@@ -601,10 +639,10 @@ void ed_thing_menu(Editor *e) {
     if (ui_item(&menu, one && one->hidden ? ICON_EYE : ICON_EYE_OFF, one && one->hidden ? "Show" : "Hide", "H", one != NULL)) ed_hide_things(e, 0);
     ui_item_line(&menu);
     if (ui_item(&menu, ICON_COPY, "Copy", "Ctrl+C", one != NULL)) ed_copy_things(e);
-    if (ui_item(&menu, ICON_LAYERS, "Duplicate", "Ctrl+D", one != NULL)) ed_duplicate(e);
-    if (ui_item(&menu, ICON_LOCK_OPEN, "Take off its parent", "", hangs)) ed_hang(e, t->chosen, t->chosen_count, 0);
+    if (ui_item(&menu, ICON_LAYERS, "Duplicate", "Shift+D", one != NULL)) ed_grab_by_keys(e, TOOL_MOVE, true, e->ui.count);
+    if (ui_item(&menu, ICON_LOCK_OPEN, "Take off its parent", "Alt+P", hangs)) ed_take_off(e);
     ui_item_line(&menu);
-    if (ui_item(&menu, ICON_TRASH_2, "Delete", "Del", one != NULL)) ed_delete_things(e);
+    if (ui_item(&menu, ICON_TRASH_2, "Delete", "X", one != NULL)) ed_delete_things(e);
     ui_popup_end();
 }
 

@@ -2,6 +2,10 @@
 
 **2026-12-30. Everything that the PRD asks for in v0.1 and v0.2 is built and on `main`. What is left can only be done by a person: play, look, listen, measure on a Steam Deck.**
 
+## Blender's keys for things (2026-12-30)
+
+G, R and S with X, Y, Z and numbers, Shift + D, X, Alt + G, R, S, Alt + H, A and Ctrl + I: see [021](work/021-keys-of-blender.md) and decision 43. W goes through the handles now, and lines and shapes are Shift + Alt + Z. Not tried by a hand yet.
+
 ## The Scene screen is steered as in Blender (2026-12-30)
 
 The director played Ember Hall ("really really good") and asked for one thing: the navigation of Blender 5 in the Scene screen. Done, see [020](work/020-steer-as-in-blender.md) and decision 42: middle button, wheel, number pad, axes in the corner. Not tried by a hand yet.

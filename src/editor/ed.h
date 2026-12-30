@@ -212,16 +212,24 @@ typedef enum { HAND_FREE, HAND_LOOK, HAND_TURN, HAND_PUSH, HAND_ZOOM, HAND_DOLLY
 // PRESS: on a thing, and nothing has moved yet. HOLD: see Move. CARRY: a file from the list
 typedef enum { TOOL_MOVE, TOOL_TURN, TOOL_SCALE, TOOL_LAND, TOOL_COUNT } Tool;                    // LAND: only in side rooms, see ed_land.c
 typedef enum { GRAB_NONE, GRAB_X, GRAB_Y, GRAB_Z, GRAB_GROUND, GRAB_RING, GRAB_ALL } Grab;                    // the parts of the handles
+typedef enum { LOCK_NONE, LOCK_ROOM, LOCK_OWN } Lock;       // of a move by keys: to an axis of the room, or of the thing itself
 typedef struct {                                           // what is being moved, turned or scaled
     Grab     grab;
+    Tool     how;                                          // by a handle it is that of the tool, by keys that of G, R or S
     bool     by_handle, still;                             // false: the thing itself is held. still: nothing is another than before
+    bool     by_keys, copied;                              // by_keys: no button is held, see ed_grab_by_keys. copied: they were made for it, and stay when it is given up
     uint32_t ids[MAX_THINGS], count, leader;               // without those that come along with a parent. leader: the one that goes onto the grid
     float    at[MAX_THINGS][3], round[MAX_THINGS];         // place and turn in the room when it began
-    float    turn[MAX_THINGS], scale[MAX_THINGS][3];       // and their own
-    float    middle[3], axis[3][3], arm, low, height;      // of the handles; the lowest place; where the plane is that it is dragged on
+    float    lean[MAX_THINGS][3], scale[MAX_THINGS][3];    // and their own: pitch, turn and roll, each around one axis
+    Given    given[MAX_THINGS];                            // what their lines in the file said then
+    float    middle[3], axis[3][3], unit, low, height;     // of the handles; metres in one unit of the screen, there; the lowest place; where the plane is that it is dragged on
     int      facing;                                       // 0 to 2: the axis that stands upright on that plane
     float    from[3], turned, shown;                       // where the mouse took hold; degrees so far, and with steps
     char     text[64];                                     // beside the mouse
+    uint8_t  axes;                                         // the ones it goes along or around, a bit for each
+    Lock     lock;                                         // by keys, from here on: what X, Y and Z said
+    float    gone[2], mouse[2], start[2], spot[2];         // units: how far the mouse went, slower with Shift; where it was in the last frame, and when it began; where the middle is
+    char     typed[10], name[ASSET_NAME + 16];             // the number, "" = the mouse says how far; who was copied
 } Move;
 typedef struct {
     void       *block;                                     // NULL until the first scene is opened
@@ -602,6 +610,7 @@ void  ed_view_frame(Editor *e);                            // after the interfac
 void  ed_view_show(Editor *e);                             // the chosen things fill the picture, or all of them
 void  ed_view_all(Editor *e);
 void  ed_view_keys(Editor *e);                             // the number pad, as in Blender
+void  ed_view_still(Editor *e);                            // a picture on its way to another view is there at once
 int   ed_facing(const Editor *e);                          // 0 to 2: the axis that stands upright on what things are dragged over: the ground, the wall of a side room, or what one looks at along an axis
 bool  ed_on_facing(const float from[3], const float way[3], int facing, float level, float out[3]);
 void  ed_view_from(Editor *e, ViewFrom from);
@@ -686,11 +695,15 @@ void  ed_layers_menu(Editor *e);
 void  ed_align_bar(Editor *e, Rect r);                     // eight buttons side by side
 
 // ---- ed_change.c ----
-void  ed_duplicate(Editor *e);                             // the chosen things, with all that hangs on them
+void  ed_duplicate(Editor *e);                             // the chosen things, with all that hangs on them: beside the first ones
+bool  ed_copies(Editor *e, char *name, size_t cap);        // the same exactly where the first ones are, and not done yet: ed_scene_done or ed_scene_cancel comes next. False: they do not fit, and it was said
 bool  ed_copy_things(Editor *e);                           // into the clipboard. False: nobody is chosen
 void  ed_paste_things(Editor *e);
 void  ed_delete_things(Editor *e);
 void  ed_hide_things(Editor *e, uint32_t id);              // or shows them; 0 = the chosen ones
+void  ed_show_hidden(Editor *e);                           // all of them, and they are the chosen ones then
+void  ed_make_usual(Editor *e, Tool what);                 // place, turn or size of the chosen things, as if nobody had given one
+void  ed_take_off(Editor *e);                              // the chosen things from their parents
 bool  ed_hang(Editor *e, const uint32_t *ids, uint32_t count, uint32_t parent);          // parent 0 = on nobody. They stay where they are
 void  ed_rename_thing(Editor *e, uint32_t id, const char *name);
 void  ed_own_name(Editor *e, uint32_t id);                // before ed_scene_done, after ed_give_kinds: a new "Hero" beside another is "Hero 2"
@@ -727,9 +740,15 @@ void  ed_small_draw(Editor *e, int width, int height);
 Grab  ed_handles_under(const Editor *e, const World *w, const SceneTab *t);              // the mouse
 void  ed_handles_draw(Editor *e, const World *w, const SceneTab *t);
 void  ed_handles_text(const Editor *e);
+bool  ed_snaps(const Editor *e);                           // in steps now: the magnet, or Ctrl where it is off
 bool  ed_grab(Editor *e, Grab grab, uint32_t leader, float height);                      // at press_x, press_y. leader 0 = the one that was chosen last
 void  ed_grab_moves(Editor *e);                            // to where the mouse is now
 void  ed_grab_done(Editor *e);
+void  ed_grab_by_keys(Editor *e, Tool how, bool copy, uint32_t next);         // G, R and S: what is chosen goes with the mouse until a click. copy: Shift+D. next: the first event that came after the key
+bool  ed_by_keys(const Editor *e);                         // that is going on
+void  ed_grab_frame(Editor *e);                            // then keys and mouse are for it alone: before anybody else gets them
+void  ed_grab_draw(Editor *e);                             // over the picture
+void  ed_grab_lines(Editor *e);                            // in the room: the axes that it goes along or around
 void  ed_scene_settle(Editor *e);                          // before something takes the screen away: a drag ends where it is, as a step
 void  ed_inspect_settle(Editor *e);                        // the same for a value
 bool  ed_over_chosen(const Editor *e, const World *w, const SceneTab *t, float x, float y, float *middle_x, float *middle_y, float *tall);       // is a chosen thing the first one there? And where its middle is, and how high it is in the picture

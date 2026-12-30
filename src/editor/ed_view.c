@@ -144,6 +144,11 @@ static void glide(SceneTab *t, float seconds) {
     c->angle = a->angle + (b.angle - a->angle) * k, c->height = a->height + (b.height - a->height) * k;
 }
 static void arrive(SceneTab *t) { if (t->glide < 1) t->camera = t->glide_to, t->glide = 1; }    // at once, for the next hand is already there
+void ed_view_still(Editor *e) {
+    SceneTab *t = ed_scene(e);
+    arrive(t);
+    if (t->from != VIEW_GAME) e->scene.seen = t->camera;
+}
 static void look_around(Editor *e, SceneTab *t) {          // the hand takes the camera from wherever it is now
     arrive(t);
     if (t->from == VIEW_GAME) t->camera = e->scene.seen, t->from = VIEW_FREE;
@@ -649,6 +654,10 @@ static void mouse(Editor *e, const World *w, SceneTab *t, bool covered) {
     if (fabsf(e->ui.x - s->press_x) + fabsf(e->ui.y - s->press_y) > 4) s->moved = true;
     const float dx = e->ui.x - s->last_x, dy = e->ui.y - s->last_y;
     s->last_x = e->ui.x, s->last_y = e->ui.y;
+    if (ed_by_keys(e)) {                                   // see ed_grab_frame
+        ui_set_cursor(UI_CURSOR_MOVE);
+        return;
+    }
     float r[3], u[3], b[3], pivot[3];
     Camera3D *c = &t->camera;
     const uint32_t *who = t->chosen;
@@ -1058,6 +1067,7 @@ void ed_view_frame(Editor *e) {
     if (s->aids) grid(e), shapes(e, w, t), lamps(e, w, t);
     if (w->scene.side && (s->aids || s->tool == TOOL_LAND)) ed_land_lines(e, w);
     if (s->aids && t->from != VIEW_GAME && w->count && !w->scene.side) sun(e, w, t), camera(e, w, t);
+    ed_grab_lines(e);
     frames(e, w, t);
 }
 
@@ -1277,7 +1287,7 @@ static void view_bar(Editor *e, SceneTab *t, Rect r) {
     SceneView *s = &e->scene;
     bar(r);
     r = ui_inset(r, 3);
-    if (ed_tool(ui_cut_left(&r, 28), ICON_GRID_3X3, "Grid, shapes, reach of lamps, camera (G)", s->aids, true)) s->aids = !s->aids;
+    if (ed_tool(ui_cut_left(&r, 28), ICON_GRID_3X3, "Grid, shapes, reach of lamps, camera (Shift+Alt+Z)", s->aids, true)) s->aids = !s->aids;
     if (ed_tool(ui_cut_left(&r, 28), s->clips ? ICON_PAUSE : ICON_FOOTPRINTS, s->clips ? "Hold the animations" : "Play the animations", s->clips, true)) s->clips = !s->clips, s->clip_time = 0;
     ui_cut_left(&r, 6);
     if (ed_tool(ui_cut_left(&r, 28), ICON_SCAN_SEARCH, "Show all of it, or what is chosen (F)", false, true)) ed_view_show(e);
@@ -1306,7 +1316,7 @@ static void snap_menu(Editor *e) {                         // how far one step g
 enum { TOOLS_W = 74 + 6 + 3 * 28 + 6 + 28 + 66 + 6, NARROW_W = 28 + 6 + 3 * 28 + 6 + 28 + 20 + 6, LAND_W = 28 };      // LAND_W more in a side room
 static void tool_bar(Editor *e, Rect r, bool narrow) {     // narrow: without words, so that both bars have room in the smallest window
     SceneView *s = &e->scene;
-    static const char *const ICONS[TOOL_COUNT] = {ICON_MOVE, ICON_ROTATE_CW, ICON_SCALING, ICON_PENCIL}, *const TIPS[TOOL_COUNT] = {"Move (W)", "Turn (E)", "Scale (R)", "Paint the land (B)"};
+    static const char *const ICONS[TOOL_COUNT] = {ICON_MOVE, ICON_ROTATE_CW, ICON_SCALING, ICON_PENCIL}, *const TIPS[TOOL_COUNT] = {"Pull arrows to move it (W). Without them: G", "Pull a ring to turn it (W). Without it: R", "Pull cubes to scale it (W). Without them: S", "Paint the land (B)"};
     const float x = r.x;
     bar(r);
     r = ui_inset(r, 3);
@@ -1315,7 +1325,7 @@ static void tool_bar(Editor *e, Rect r, bool narrow) {     // narrow: without wo
     for (int i = 0; i < (ed_side(e) ? TOOL_COUNT : TOOL_LAND); i++)
         if (choice(ui_cut_left(&r, 28), ICONS[i], NULL, TIPS[i], s->tool == (Tool)i)) s->tool = (Tool)i;
     ui_cut_left(&r, 6);
-    if (ed_tool(ui_cut_left(&r, 28), ICON_MAGNET, "In steps (N). Hold Ctrl for none", e->snap, true)) e->snap = !e->snap;
+    if (ed_tool(ui_cut_left(&r, 28), ICON_MAGNET, "In steps (N). Hold Ctrl for the other way", e->snap, true)) e->snap = !e->snap;
     char text[32];
     if (s->tool == TOOL_TURN) ed_text(text, sizeof text, "%g\xC2\xB0", (double)e->snap_turn);
     else ed_text(text, sizeof text, "%g m", (double)e->snap_by);
@@ -1367,6 +1377,7 @@ static void hint(Editor *e) {
     ui_text_font(r, FONT_TEXT, 12, text, UI_RGB(0xC9C7C0), UI_CENTRE);
 }
 
+static Camera3D seen_from(const SceneView *s, const World *w, const SceneTab *t) { return t->from == VIEW_GAME ? room_camera(w, 1, (uint32_t)s->width, (uint32_t)s->height) : t->camera; }
 void ed_view(Editor *e, Rect r) {
     SceneView *s = &e->scene;
     SceneTab *t = ed_scene(e);
@@ -1379,7 +1390,7 @@ void ed_view(Editor *e, Rect r) {
     s->visible = true;
     if (!t->placed) first_look(e, w, t);
     glide(t, e->seconds);
-    s->seen = t->from == VIEW_GAME ? room_camera(w, 1, (uint32_t)s->width, (uint32_t)s->height) : t->camera;
+    if (!ed_by_keys(e)) s->seen = seen_from(s, w, t);      // the camera of the game goes with the hero, and he with the mouse: it waits until he stands
 
     const bool side = ed_side(e);
     if (!side && s->tool == TOOL_LAND) s->tool = TOOL_MOVE;
@@ -1393,7 +1404,7 @@ void ed_view(Editor *e, Rect r) {
     if (steps != 0) wheel(e, w, t, steps), e->looked |= 16;
     mouse(e, w, t, covered || (ui_inside(turner_of(e), e->ui.x, e->ui.y) && !went_down(e, 3)));
     fly(e, t);
-    s->seen = t->from == VIEW_GAME ? room_camera(w, 1, (uint32_t)s->width, (uint32_t)s->height) : t->camera;       // the answer is in this very frame
+    if (!ed_by_keys(e)) s->seen = seen_from(s, w, t);      // the answer is in this very frame
 
     ui_clip(s->shown);
     if (t->from == VIEW_GAME) game_frame(s, scale);
@@ -1402,7 +1413,9 @@ void ed_view(Editor *e, Rect r) {
     float at[3], x, y;
     if (s->aids && t->from != VIEW_GAME && w->count && !side && sun_place(w, at) && ed_view_spot(e, at, &x, &y) && ui_inside(s->shown, x, y))
         ui_icon((Rect){x - 10, y - 10, 20, 20}, ICON_SUN, 18, alpha(LAMP_COLOR, strength(t)));
-    if (t->chosen_count && s->tool != TOOL_LAND && s->hand != HAND_BOX && s->hand != HAND_CARRY) ed_handles_draw(e, w, t);
+    const bool by_keys = ed_by_keys(e);
+    if (by_keys) ed_grab_draw(e);
+    else if (t->chosen_count && s->tool != TOOL_LAND && s->hand != HAND_BOX && s->hand != HAND_CARRY) ed_handles_draw(e, w, t);
     if (s->hand == HAND_BOX && s->moved) {
         const Rect box = {fminf(s->press_x, e->ui.x), fminf(s->press_y, e->ui.y), fabsf(e->ui.x - s->press_x), fabsf(e->ui.y - s->press_y)};
         ui_fill(box, UI_RGBA(0xD9, 0xA4, 0x41, 30), 0);
@@ -1410,6 +1423,7 @@ void ed_view(Editor *e, Rect r) {
     }
     turner(e, w, t);
     if (!w->count && !side) empty_card(e);
+    else if (by_keys) (void)0;                             // it says there what the keys do now
     else if (t->from != VIEW_FREE) back_pill(e, t);
     else hint(e);
     ed_handles_text(e);

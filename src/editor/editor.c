@@ -754,7 +754,7 @@ static void key_row(Rect row, const char *name, const char *keys) {             
 }
 
 static void keys_dialog(Editor *e) {
-    typedef struct { const char *title, *extra[13][2]; Command commands[13]; } Group;                // COMMAND_COUNT ends a list
+    typedef struct { const char *title, *extra[19][2]; Command commands[13]; } Group;                // COMMAND_COUNT ends a list
     static const Group GROUPS[] = {
         {"FILES", {{NULL}}, {DO_FILES, DO_SAVE, DO_SAVE_ALL, DO_CLOSE_TAB, DO_NEXT_TAB, DO_LAST_TAB, DO_NEW_SCRIPT, DO_NEW_PROJECT, DO_OPEN_PROJECT, COMMAND_COUNT}},
         {"WINDOW", {{NULL}}, {DO_SCENE, DO_PAPER, DO_CODE, DO_GAME, DO_BOTTOM, DO_LARGER, DO_SMALLER, DO_USUAL_SIZE, DO_COMMANDS, DO_KEYS, DO_QUIT, COMMAND_COUNT}},
@@ -763,22 +763,24 @@ static void keys_dialog(Editor *e) {
         {"WRITING", {{"Complete a word", "Ctrl+Space"}, {"Undo, redo", "Ctrl+Z, Ctrl+Y"}, {"Double a line", "Ctrl+D"}, {"Move lines", "Alt+Up, Alt+Down"}, {"Indent, and back", "Tab, Shift+Tab"}, {NULL}},
          {DO_FIND, DO_REPLACE, DO_GO_TO_LINE, DO_COMMENT, COMMAND_COUNT}},
         {"BUILDING A ROOM",
-         {{"Move, turn, scale", "W, E, R"}, {"Push by a step", "Arrows, PageUp, PageDown"}, {"Snap on or off; not for once", "N; hold Ctrl"}, {"Add something", "Shift+A"}, {"Name; the first of its values", "F2; Enter"},
-          {"Duplicate", "Ctrl+D"}, {"Copy, cut, paste", "Ctrl+C, X, V"}, {"Delete", "Del"}, {"Hide, and show again", "H"}, {"A value back to the usual one", "Alt+Backspace"}, {"Choose more, or all", "Shift+click, Ctrl+A"}, {"Choose the next, the last", "Tab, Shift+Tab"}, {NULL}},
+         {{"Move, turn, scale with the mouse", "G, R, S"}, {"   along an axis; all but that one", "X, Y, Z; with Shift"}, {"   exactly so far; done; back", "1.5; Enter; Esc"}, {"The next handles", "W"}, {"Push by a step", "Arrows, PageUp, PageDown"},
+          {"Snap on or off; for once", "N; hold Ctrl"}, {"Add something", "Shift+A"}, {"Name; the first of its values", "F2; Enter"}, {"Duplicate and move; beside it", "Shift+D; Ctrl+D"}, {"Copy, cut, paste", "Ctrl+C, X, V"}, {"Delete", "X, Del"},
+          {"Hide or show; show all hidden", "H; Alt+H"}, {"Usual place, turn, size", "Alt+G, Alt+R, Alt+S"}, {"Take off its parent", "Alt+P"}, {"A value back to the usual one", "Alt+Backspace"},
+          {"Choose all, nobody, the others", "A, Alt+A, Ctrl+I"}, {"Choose one more, or one less", "Shift+click"}, {"Choose the next, the last", "Tab, Shift+Tab"}, {NULL}},
          {COMMAND_COUNT}},
         {"THE VIEW OF A ROOM",
          {{"Turn", "Middle button"}, {"Push", "Shift + middle button"}, {"Nearer, farther", "Wheel, Ctrl + middle"}, {"From the front, right, above", "Pad 1, 3, 7"}, {"From the other side", "Pad 9, Ctrl + 1, 3, 7"},
-          {"Turn by 15 degrees", "Pad 4, 6, 8, 2"}, {"With perspective or without", "Pad 5"}, {"As the game sees it", "Pad 0"}, {"Show who is chosen; all of it", "F; Home"}, {"Look around, and fly", "Right button + W, A, S, D"}, {"Lines and shapes", "G"}, {NULL}},
+          {"Turn by 15 degrees", "Pad 4, 6, 8, 2"}, {"With perspective or without", "Pad 5"}, {"As the game sees it", "Pad 0"}, {"Show who is chosen; all of it", "F; Home"}, {"Look around, and fly", "Right button + W, A, S, D"}, {"Lines and shapes", "Shift+Alt+Z"}, {NULL}},
          {COMMAND_COUNT}},
         {"LAYING OUT A PAPER",                             // on the Document screen in place of the two above
          {{"Choose, text, field, picture", "V, T, E, P"}, {"Box, line, region", "B, L, R"}, {"Move by 1, or by 10", "Arrows, Shift+Arrows"}, {"Snap on or off; not for once", "N; hold Ctrl"}, {"Keep the shape, or go straight", "Hold Shift"},
-          {"Type in place", "Double click, Enter"}, {"Duplicate", "Ctrl+D"}, {"Copy, cut, paste", "Ctrl+C, X, V"}, {"Delete", "Del"}, {"Nearer, farther away", "Ctrl+PageUp, PageDown"}, {"Choose the next, the last, all", "Tab, Shift+Tab, Ctrl+A"}, {NULL}},
+          {"Type in place", "Double click, Enter"}, {"Duplicate", "Shift+D, Ctrl+D"}, {"Copy, cut, paste", "Ctrl+C, X, V"}, {"Delete", "X, Del"}, {"Nearer, farther away", "Ctrl+PageUp, PageDown"}, {"Choose the next, the last, all", "Tab, Shift+Tab, Ctrl+A"}, {NULL}},
          {COMMAND_COUNT}},
         {"THE VIEW OF A PAPER",
          {{"Nearer, farther", "Wheel"}, {"Push", "Middle button"}, {"Show all of the paper", "F"}, {"As in the game", "G"}, {"The lens", "Space"}, {"The page before, the next page", "PageUp, PageDown"}, {NULL}},
          {COMMAND_COUNT}},
     };
-    enum { GROUP_COUNT = 6, ROW = 22, TITLE = 24, HIGH = 2 * (TITLE + 10) + 23 * ROW, COLUMNS = 3, WIDE = 330, BETWEEN = 36 };
+    enum { GROUP_COUNT = 6, ROW = 22, TITLE = 24, HIGH = 2 * (TITLE + 10) + 29 * ROW, COLUMNS = 3, WIDE = 330, BETWEEN = 36 };
     Rect r, columns[COLUMNS];
     if (!ui_dialog("Keys", COLUMNS * WIDE + (COLUMNS - 1) * BETWEEN + 40, HIGH + 130, &r)) return;
     Rect buttons = ui_cut_bottom(&r, 30);
@@ -933,6 +935,7 @@ bool editor_frame(Editor *e, const EditorInput *in) {
     draw_list_clear(&e->list);
     text_make_room();                                      // before the first text_layout of the frame, and session_draw comes after the last
     ui_begin(&e->list, &e->ui);
+    ed_grab_frame(e);                                      // before anybody else gets a key or the mouse
     outside(e, in);
     shortcuts(e);
     ed_files_frame(e);

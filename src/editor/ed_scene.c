@@ -573,9 +573,41 @@ static void choose_next(Editor *e, int way) {              // so that nobody nee
     ed_choose(e, w->things[(at + w->count + (uint32_t)way) % w->count].id, false);
 }
 
+static void choose_all(Editor *e, bool others) {           // everything, or what was not chosen until now
+    static bool was[MAX_THINGS];
+    const World *w = e->scene.world;
+    SceneTab *t = ed_scene(e);
+    for (uint32_t i = 0; i < w->count; i++) was[i] = false;
+    for (uint32_t i = 0; others && i < t->chosen_count; i++) was[world_index(w, t->chosen[i])] = true;
+    t->chosen_count = 0;
+    for (uint32_t i = 0; i < w->count; i++) if (!was[i]) t->chosen[t->chosen_count++] = w->things[i].id;
+}
+
+// ---- G, R, S and Shift+D: see ed_grab_by_keys ----
+static bool begins_move(const UiEvent *v, Tool *how, bool *copy) {
+    if (v->kind != UI_KEY || v->used || v->repeat) return false;
+    *copy = v->key == 'd' && v->mods == UI_SHIFT;
+    *how = v->key == 'r' ? TOOL_TURN : v->key == 's' ? TOOL_SCALE : TOOL_MOVE;
+    return *copy || (!v->mods && (v->key == 'g' || v->key == 'r' || v->key == 's'));
+}
+
+static void other_keys(Editor *e);
 static void keys(Editor *e) {                              // whatever no field, menu or running game wanted
+    static bool was_used[PLAT_EVENTS];
+    if (e->ask || e->palette || ui_wants_keys() || e->scene.hand == HAND_LOOK) return;
+    Tool how = TOOL_MOVE;
+    bool copy = false;
+    uint32_t at = 0;
+    while (at < e->ui.count && !begins_move(&e->events[at], &how, &copy)) at++;
+    // What was pressed after it is for the move, also in the same frame: a quick G and X is an axis, and deletes nobody.
+    for (uint32_t i = at; i < e->ui.count; i++) was_used[i] = e->events[i].used, e->events[i].used = true;
+    other_keys(e);
+    for (uint32_t i = at + 1; i < e->ui.count; i++) e->events[i].used = was_used[i];
+    if (at < e->ui.count && e->scene.hand == HAND_FREE && !ui_wants_keys() && ed_scene_world(e)) ed_grab_by_keys(e, how, copy, at + 1);
+}
+
+static void other_keys(Editor *e) {
     SceneView *s = &e->scene;
-    if (e->ask || e->palette || ui_wants_keys() || s->hand == HAND_LOOK) return;
     if (s->hand == HAND_HOLD && ui_key(UK_ESCAPE, 0)) ed_grab_back(e), s->hand = HAND_FREE;
     if (s->hand == HAND_PAINT && ui_key(UK_ESCAPE, 0)) ed_land_back(e);
     if (s->hand == HAND_PAINT) return;
@@ -583,34 +615,35 @@ static void keys(Editor *e) {                              // whatever no field,
     if (ui_key('y', UI_CTRL) || ui_key('z', UI_CTRL | UI_SHIFT)) ed_undo(e, true);
     if (!ed_scene_world(e)) return;
     if (s->hand == HAND_HOLD || s->hand == HAND_CARRY) return;
-    if (ui_key(UK_DELETE, 0) || ui_key(UK_BACKSPACE, 0)) ed_delete_things(e);
+    if (ui_key(UK_DELETE, 0) || ui_key(UK_BACKSPACE, 0) || (s->hand == HAND_FREE && ui_key('x', 0))) ed_delete_things(e);
     if (ui_key('f', 0)) ed_view_show(e);
     ed_view_keys(e);                                       // before the digits of the brushes
-    static const char TOOLS[TOOL_COUNT] = {'w', 'e', 'r', 'b'};
-    for (int i = 0; i < (ed_side(e) ? TOOL_COUNT : TOOL_LAND); i++)
-        if (ui_key((uint16_t)TOOLS[i], 0)) s->tool = (Tool)i;
+    if (ui_key('w', 0)) s->tool = s->tool < TOOL_SCALE ? (Tool)(s->tool + 1) : TOOL_MOVE;
+    if (ed_side(e) && ui_key('b', 0)) s->tool = TOOL_LAND;
     if (ui_key('a', UI_SHIFT)) ed_want_add(e);
     if (ui_key('d', UI_CTRL)) ed_duplicate(e);
     if (ui_key('c', UI_CTRL)) ed_copy_things(e);
     if (ui_key('x', UI_CTRL) && ed_copy_things(e)) ed_delete_things(e);
     if (ui_key('v', UI_CTRL)) ed_paste_things(e);
     if (ui_key('h', 0)) ed_hide_things(e, 0);
+    if (ui_key('h', UI_ALT)) ed_show_hidden(e);
+    if (ui_key('g', UI_ALT)) ed_make_usual(e, TOOL_MOVE);
+    if (ui_key('r', UI_ALT)) ed_make_usual(e, TOOL_TURN);
+    if (ui_key('s', UI_ALT)) ed_make_usual(e, TOOL_SCALE);
+    if (ui_key('p', UI_ALT)) ed_take_off(e);
     if (ui_key(UK_F1 + 1, 0)) ed_want_rename(e);
-    if (ui_key(UK_ENTER, 0)) s->first_field = true;
+    if (ui_key(UK_ENTER, 0)) s->first_field = ed_scene(e)->chosen_count > 0;   // not after X, by whoever expects a question there
     ed_land_keys(e);
     if (ui_key('n', 0)) e->snap = !e->snap;
-    if (ui_key('g', 0)) s->aids = !s->aids;
+    if (ui_key('z', UI_SHIFT | UI_ALT)) s->aids = !s->aids;
     static const struct { uint16_t key; float right, up, away; } ARROWS[] = {{UK_LEFT, -1, 0, 0}, {UK_RIGHT, 1, 0, 0}, {UK_UP, 0, 0, 1}, {UK_DOWN, 0, 0, -1}, {UK_PAGE_UP, 0, 1, 0}, {UK_PAGE_DOWN, 0, -1, 0}};
     for (size_t i = 0; i < sizeof ARROWS / sizeof *ARROWS; i++)
         while (ui_key(ARROWS[i].key, 0)) ed_nudge(e, ARROWS[i].right, ARROWS[i].up, ARROWS[i].away);
     if (ui_key(UK_TAB, 0)) choose_next(e, 1);
     if (ui_key(UK_TAB, UI_SHIFT)) choose_next(e, -1);
-    if (ui_key('a', UI_CTRL)) {
-        SceneTab *t = ed_scene(e);
-        t->chosen_count = 0;
-        for (uint32_t i = 0; i < e->scene.world->count; i++) t->chosen[t->chosen_count++] = e->scene.world->things[i].id;
-    }
-    if (ui_key(UK_ESCAPE, 0)) ed_choose(e, 0, false);
+    if (ui_key('a', UI_CTRL) || ui_key('a', 0)) choose_all(e, false);
+    if (ui_key('i', UI_CTRL)) choose_all(e, true);
+    if (ui_key(UK_ESCAPE, 0) || ui_key('a', UI_ALT)) ed_choose(e, 0, false);
 }
 
 void ed_scene_screen(Editor *e, Rect r) {

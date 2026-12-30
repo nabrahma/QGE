@@ -608,7 +608,10 @@ TEST(sheet_copies) {
     CHECK(blocks() == 4 && v->kinds[3] == DOC_TEXT);
     robot_key(r, UK_DELETE, 0);
     CHECK_EQ(blocks(), 3);
-    CHECK(as_its_text());
+    robot_key(r, 'a', UI_CTRL), robot_key(r, 'd', UI_SHIFT);   // the keys of the Scene screen, which has them from Blender
+    CHECK_EQ(blocks(), 5);
+    robot_key(r, 'x', 0);
+    CHECK(blocks() == 3 && as_its_text());
     end();
 }
 
@@ -896,7 +899,7 @@ static void anywhere(Pcg32 *random, Rect in, float *x, float *y) {
 static bool is_sheet(void) { return r->e->has_project && ed_tab(r->e) && ed_as_sheet(ed_tab(r->e)) && ed_paper(r->e); }
 
 static const char *monkey_does(Pcg32 *random) {
-    static const uint16_t KEYS[] = {'v', 't', 'e', 'p', 'b', 'l', 'r', 'n', 'g', ' ', 'f', UK_DELETE, UK_LEFT, UK_RIGHT, UK_UP, UK_DOWN, UK_PAGE_UP, UK_PAGE_DOWN, UK_TAB, UK_ESCAPE, UK_ENTER, UK_ESCAPE, UK_ESCAPE, UK_ENTER};
+    static const uint16_t KEYS[] = {'v', 't', 'e', 'p', 'b', 'l', 'r', 'n', 'g', ' ', 'f', 'x', UK_DELETE, UK_LEFT, UK_RIGHT, UK_UP, UK_DOWN, UK_PAGE_UP, UK_PAGE_DOWN, UK_TAB, UK_ESCAPE, UK_ENTER, UK_ESCAPE, UK_ESCAPE, UK_ENTER};
     static const uint16_t WITH_CTRL[] = {'d', 'c', 'v', 'x', 'a', 'v', 'd', 's', 'z', 'z', 'z', 'y', 'y', UK_PAGE_UP, UK_PAGE_DOWN, UK_ENTER};
     static const char *const WORDS[] = {"1", "-2.5", "0", "name", "PASSPORT", "#40ff80", "x", " ", "120", "90", "\xC3\xBC", "\\n", "ada", ".", "\\", "a longer text\nof two lines"};
     Editor *e = r->e;
@@ -968,7 +971,11 @@ static const char *monkey_does(Pcg32 *random) {
         r->in.mods = 0;
         return "the hand on the paper";
     }
-    if (what < 18) { robot_key(r, KEYS[any(random, sizeof KEYS / sizeof *KEYS)], 0); return "a key"; }
+    if (what < 18) {
+        if (any(random, 12) == 0) robot_key(r, 'd', UI_SHIFT);
+        else robot_key(r, KEYS[any(random, sizeof KEYS / sizeof *KEYS)], 0);
+        return "a key";
+    }
     if (what < 23) { robot_key(r, WITH_CTRL[any(random, sizeof WITH_CTRL / sizeof *WITH_CTRL)], UI_CTRL); return "a key with Ctrl"; }
     if (what < 25) { robot_type(r, WORDS[any(random, sizeof WORDS / sizeof *WORDS)]); return "a word"; }
     if (what < 30) {                                       // the inspector: a click, a word, a number that is dragged
