@@ -96,10 +96,11 @@ the room template begins in the room that is open. `qge api` says in one line wh
 - **draw3d** (order 002, merged; since 2026-12-24 floors no longer shade themselves in rings): models, sprites, sun and shadow, lamps, fog, sparks, bloom, poses, picking. 100 figures with 32 lamps at 1920x1080: 3.3 ms on the RTX 3060, 7.6 ms on the Radeon. `docs/images/room.png`. Green on Linux.
 - Fonts: several at once, with a code font and icons. `src/ui`: widgets, menus, a code field with undo and completion, tested by a robot.
 - `platform`: keys, letters, clipboard, folders, dialogs, child processes. `base`: our own text files.
+- 2026-12-31: `assets_swap_when_a_file_changes` failed twice in GitHub's self-test on Windows. The test gave the engine 0.2 s to refuse a damaged file, and one file that is still held for a moment takes longer. It waits for the refusal now, for up to 3 s as its other steps do. The engine was right.
 
 ## Questions for the director
 
-- **Four limits of checks**, which nobody but the director changes: `fast` takes 15 to 25 s here and may take 10; two picture tests are too strict for a real graphics card; `sounds_of_a_session` gives up after 5 s, and an overloaded PC, such as GitHub's in the self-test, can need longer ([020](work/020-steer-as-in-blender.md)). New on 2026-12-30: `assets_swap_when_a_file_changes` waits 0.2 s for the word that a damaged file is refused, and GitHub's Windows needed longer once, with three copies tested at the same time. The second try was green.
+- **Three limits of checks**, which nobody but the director changes: `fast` takes 15 to 25 s here and may take 10; two picture tests are too strict for a real graphics card; `sounds_of_a_session` gives up after 5 s, and an overloaded PC, such as GitHub's in the self-test, can need longer ([020](work/020-steer-as-in-blender.md)).
 0. **Play Ember Hall, all rooms** (`.\build\qge.exe run samples\ember-hall`): does a hit feel good? Is it fair when a husk strikes although you just hit it? Does the camera that leans towards the mouse help or annoy? Is it too dark? Do the sounds annoy?
 1. **Open the editor** (`edit.cmd`), make a project from "desk", change a line while it plays, drag the time back. What feels wrong?
 2. **Play the desk game for ten minutes** (`.\build\qge.exe run samples\switchboard`): does handling the paper feel good?

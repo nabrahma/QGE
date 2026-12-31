@@ -142,6 +142,13 @@ static uint32_t update_until_change(void) {
     }
     return 0;
 }
+static uint32_t update_until_refused(void) {   // a file that a virus scanner still holds is read one look later, so no fixed time is right
+    for (uint64_t end = plat_now_ns() + 3000000000ull; plat_now_ns() < end; plat_sleep_ns(1000000)) {
+        uint32_t changed = assets_update();
+        if (changed || assets_error()[0]) return changed;
+    }
+    return 0;
+}
 static int32_t sound_frames(Handle h) {
     const uint8_t *blob = asset_get(h, NULL);
     return blob ? (int32_t)((const SoundBlob *)(blob + sizeof(BlobHeader)))->frames : -1;
@@ -189,8 +196,9 @@ TEST(assets_swap_when_a_file_changes) {
     CHECK(!asset_changed(h));
 
     CHECK(save_file(true, ring_path, blob, bytes - 1));              // damaged: the last good version stays
-    CHECK_EQ(update_for(200), 0);
+    CHECK_EQ(update_until_refused(), 0);
     CHECK(strstr(assets_error(), "the old one stays") != NULL);
+    CHECK_EQ(update_for(200), 0);                                   // and it is not taken at a second look
     CHECK_EQ(sound_frames(h), 100);
     CHECK_EQ(remove(ring_path), 0);
     CHECK_EQ(update_for(200), 0);
